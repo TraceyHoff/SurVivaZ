@@ -14,7 +14,9 @@ export interface DiagSources { renderer(): IsoRenderer | undefined; entities(): 
   /** World spawn points (ADR-106) and the seed they were computed for. */
   spawnPoints?(): { seed: number; points: { x: number; y: number }[] } | undefined;
   /** ADR-566: structure dump text (pieces + terrain heights near the camera) on demand; undefined when no world is live. */
-  structureDump?(): string | undefined }
+  structureDump?(): string | undefined;
+  /** ADR-600: build / asset-cache / atlas versions and the nearest building's per-face wall-vs-roof numbers. */
+  buildingReport?(): string[] | undefined }
 let lastError = "";
 const hex = (r: number, g: number, b: number): string => "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
 
@@ -55,6 +57,8 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
   setInterval(() => {
     const now = performance.now(), k = src.tick(); rate = ((k - k0) * 1000) / (now - t0); t0 = now; k0 = k; want = true;
     const r = src.renderer(); const L: string[] = [];
+    // ADR-600: first, so a phone screenshot of the (long) overlay always carries it.
+    const br = src.buildingReport?.(); if (br) L.push(...br);
     if (r) {
       const c = r.capabilities, a = r.atlas.stats, v = r.vram as unknown as Record<string, unknown>, f = r.stats as unknown as Record<string, number>;
       L.push(`gl ${c.renderer}`, `prec frag ${c.precision.fragment} vert ${c.precision.vertex} lowEnd=${c.lowEnd} mobile=${c.mobile} flags=${c.flags.join(",") || "-"}`);

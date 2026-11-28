@@ -16,6 +16,18 @@ const waiters: Array<() => void> = [];
 const inflight = new Map<string, Promise<Response>>();
 
 export function assetCacheName(ver = version): string { return ASSET_CACHE_PREFIX + ver; }
+/**
+ * ADR-600: the URL a network fetch actually asks for. Art files are not content-hashed (`art/pack/.../building_t1.png`), and the
+ * HTTP-cache reads below are `force-cache` (any cached entry, however old). After a deploy, a phone whose HTTP cache still held an
+ * older atlas PNG next to a freshly fetched manifest drew the new frame table over old art. Stamping the build hash on the network
+ * URL gives every deploy its own HTTP-cache key (GitHub Pages ignores the query), so the manifest and the atlas pages of one
+ * session always come from the same build. The Cache Storage key stays the bare URL (its bucket is already per build); "dev" and
+ * blob:/data: URLs are left alone.
+ */
+export function versionedAssetUrl(url: string, ver: string = version): string {
+  if (!ver || ver === "dev" || /^(blob|data):/i.test(url) || /[?&]v=/.test(url)) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(ver)}`;
+}
 export function setAssetCacheVersion(v: string): Promise<void> { version = v || "dev"; return dropOldAssetCaches(); }
 export function setAssetFetchConcurrency(n: number): void { limit = Math.max(1, n | 0); }
 export function resetAssetFetchForTests(): void {
@@ -103,8 +115,9 @@ async function doFetch(url: string, init?: RequestInit): Promise<Response> {
   const cache = await cacheStore();
   try { const hit = cache ? await cache.match(url) : undefined; if (hit) { assetSourceStats.cacheHits++; return hit; } } catch { /* ignore */ }
   let res: Response;
-  try { res = await fetch(url, { cache: "force-cache", ...init }); if (!res.ok) throw new Error(String(res.status)); }
-  catch { res = await fetch(url, init); }
+  const netUrl = versionedAssetUrl(url);
+  try { res = await fetch(netUrl, { cache: "force-cache", ...init }); if (!res.ok) throw new Error(String(res.status)); }
+  catch { res = await fetch(netUrl, init); }
   assetSourceStats.networkFetches++;
   if (res.ok && cache) { try { await cache.put(url, res.clone()); } catch { /* quota / private mode */ } }
   return res;
@@ -173,7 +186,7 @@ async function gzText(url: string, opts?: AssetJsonGzOptions): Promise<string | 
   if (cache && !opts?.bypassCache) { try { const hit = await cache.match(url); if (hit) return await hit.text(); } catch { /* ignore */ } }
   const delays = opts?.retryDelays ?? GZ_TEXT_RETRY_DELAYS;
   const tryFetch = async (init?: RequestInit, bust = false): Promise<Response | undefined> => {
-    try { return await fetch(bust ? cacheBustUrl(url + ".gz", opts?.bustToken) : url + ".gz", init); } catch { return undefined; }
+    try { return await fetch(bust ? cacheBustUrl(url + ".gz", opts?.bustToken) : versionedAssetUrl(url + ".gz"), init); } catch { return undefined; }
   };
   // A fetch that throws (network error) returns undefined here; the caller reassigns `res` only when
   // a response actually arrived, so a transient blip on one attempt never overwrites an earlier

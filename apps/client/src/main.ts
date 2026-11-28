@@ -20,7 +20,7 @@ let camRot: CameraRotateControl | undefined; // ADR-253
 import { mountUi } from "./ui-root.js";
 import { showRenderError, glInfo } from "./glcheck.js";
 import { BUILD_HASH, errorLog, installGlobalErrorCapture, logRecoverable } from "./error-log.js";
-import { assetBytes, setAssetCacheVersion, setRenderErrorSink, Sprite } from "@engine/render";
+import { assetBytes, assetCacheName, versionedAssetUrl, setAssetCacheVersion, setRenderErrorSink, Sprite } from "@engine/render";
 import { startDiag } from "./diag.js";
 import { installFullscreenRestore, exitFullscreen } from "./fullscreen.js";
 import { uiRoot, safeAreaInsets } from "./ui-root.js";
@@ -48,7 +48,8 @@ import { stanceMode, StanceMode, liftableNear, bedNear } from "@engine/gameplay"
  */
 import { BODY_TYPES, cosmeticsHashes, createGameLoop, World, PlayerId, Transform, PrevTransform, lerp, entityIndex, InputState, type FixedLoop, type Entity } from "@engine/core";
 import { TileMap, worldToScreen, screenToWorld, DEFAULT_ISO, ProceduralGenerator, computeSpawnPoints, CHUNK_SIZE, tileToChunk, tileToLocal } from "@engine/world";
-import { structureDumpText, type StructureDumpPiece } from "./structure-dump.js";
+import { structureDumpText, collectStructureDump, type StructureDumpPiece } from "./structure-dump.js";
+import { buildingFaceReport } from "./building-diag.js";
 import { InputSystem, AimResolver, DEFAULT_ACTIONS, DEFAULT_CONTEXTS, DEFAULT_PROFILES, DEFAULT_TOUCH_LAYOUTS } from "@engine/input";
 import { attachBrowserInput } from "@engine/input/browser";
 import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, MountEventEvt, gameplayNet, installDemoWorld, onGameplayRejected } from "@engine/server/protocol";
@@ -323,6 +324,19 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
       }
       return structureDumpText({ center: { x: pt.x, y: pt.y }, view: iso?.renderer.camera.view ?? 0, pieces,
         heightAt: (tx, ty) => { const c = tiles.getChunk(tileToChunk(tx), tileToChunk(ty)); return c ? c.height[tileToLocal(ty) * CHUNK_SIZE + tileToLocal(tx)] : undefined; } });
+    } catch { return undefined; }
+  },
+  // ADR-600: which build / asset bucket / atlas pages this phone has, plus the nearest building's wall-vs-roof numbers per face.
+  buildingReport: () => {
+    try {
+      const L: string[] = [`build ${BUILD_HASH} assetCache ${assetCacheName()} urls ${versionedAssetUrl("x") === "x" ? "bare" : "versioned"}`];
+      const ats = iso?.registry.atlases; if (ats) L.push(`atlases ${[...ats.values()].filter((a) => /^building_t\d/.test(a.key)).map((a) => `${a.key} ${a.columns}x${a.rows}@${a.frameW}x${a.frameH}`).join(" ")}`);
+      const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined; const tiles = session.client?.tiles.tiles;
+      if (!pt || !tiles || !world.isRegistered(BuildPiece)) return L;
+      const defs = gameplayDefs(world); const pieces: StructureDumpPiece[] = [];
+      for (const e of world.query([BuildPiece, Transform])) { const t = world.get(e, Transform)!; const bp = world.get(e, BuildPiece)!; const def = defs.pieces.get(bp.type); if (def) pieces.push({ key: def.key, x: t.x, y: t.y, z: t.z, rot: bp.rot, tier: bp.tier, variant: bp.variant }); }
+      const data = collectStructureDump({ center: { x: pt.x, y: pt.y }, pieces, heightAt: (tx, ty) => { const c = tiles.getChunk(tileToChunk(tx), tileToChunk(ty)); return c ? c.height[tileToLocal(ty) * CHUNK_SIZE + tileToLocal(tx)] : undefined; } });
+      return [...L, ...buildingFaceReport(data, { x: pt.x, y: pt.y })];
     } catch { return undefined; }
   },
   snapshot: () => session.client ? { received: session.client.latestTick >= 0, latestTick: session.client.latestTick, snapshots: session.client.stats.snapshots } : undefined,

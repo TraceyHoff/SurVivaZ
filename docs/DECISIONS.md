@@ -16537,3 +16537,36 @@ when the nearer chunk was inserted first; the same pair and a 2×2 of seam-adjac
 them still sees a geometric notch at a post-less corner, which is not the seam slit). Terrain-straddle grounding
 (ADR-433, maxSlope 2) is unchanged. Intra-chunk rim depth-writes are unchanged; the slits we reproduced were at chunk
 seams and go away with painter order.
+
+## ADR-600: version the art URLs on the network path, and add a ?diag building readout for the wall-top / roof gap (SurVivaZ)
+
+**Context.** A phone screenshot of a generated 1-storey log house (brand-new world, after ADR-599) showed the gable end
+open between the wall tops and the roof, with unclipped wall-top caps visible on the east face. We could not reproduce
+an open gable end on any generated stamp: not the 28 classic kinds, not the 28 ADR-595 kinds, not in WebGL2 or Canvas2D,
+at all 4 rotations, on flat or stepped terrain (1–2 levels), at quality presets low/ultra, or with legacy `z = level*3`
+pieces simulated. The tiling scan shows every gab/gam/shd region emits its end strips and the roof footprint equals the
+wall footprint. The occluder-fade premise was disproved by her full screenshot (player ~150 px from the wall, outside the
+focus rect); no fade change was made. No service worker is registered (`apps/client/public` has only icons and the web
+manifest).
+
+**Decision — what is changed, honestly unproven as the cause.**
+1. *Versioned art URLs.* Art files are not content-hashed (`art/pack/building/atlases/building_t1.png`) and
+   `doFetch` uses `fetch(url, { cache: "force-cache" })`, which returns an HTTP-cached entry of any age. A phone that
+   cached an older deploy's atlas page could therefore draw it against a fresh manifest (frame layout differs → wall top
+   and roof art no longer line up, caps visible). `versionedAssetUrl(url)` appends `?v=<BUILD_HASH>` to network reads
+   (`doFetch`, the non-bust `.gz` manifest fetch); GitHub Pages ignores the query string, so no server change is needed.
+   `blob:`/`data:` URLs, `dev` builds and URLs already carrying `v=` are untouched. The Cache Storage key stays the bare
+   URL (ADR-405/406 recovery is unchanged; the cache bucket is already per build hash).
+2. *?diag building readout.* The `?diag=1` overlay now starts with: build hash, asset cache name, whether URLs are
+   versioned, the `building_t*` atlas grids (columns×rows@frame), and for the wall cluster nearest the player, per face
+   (N/E/S/W): wall count, wall z, raw terrain height on the inside row vs the outside ring row (`RING LOWER` when the
+   ring is lower, the shore/step case), and roof count / z / keys over the footprint. Pure function `buildingFaceReport`
+   (`apps/client/src/building-diag.ts`) over the ADR-566 structure dump; the dump format is unchanged.
+
+**Consequences / limits.** Not a proven root cause: the open gable end in her screenshot is still unexplained. If it
+recurs, the overlay screenshot (with the existing [Dump structure] text) identifies a stale build/atlas, a per-face
+wall-vs-roof z mismatch, or a lower ring tile. Not reproduced: shore/water ring (no water-adjacent flat footprint found
+in the sandbox); saved-world age (dropped, her world was new). Art itself is not stretched or changed; no Art & Assets
+keys are implicated by anything we could render.
+
+**Tests.** `packages/render/test/adr600_asset_url_version.test.ts`, `apps/client/test/adr600_building_diag.test.ts`.
