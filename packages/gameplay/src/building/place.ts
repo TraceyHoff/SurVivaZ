@@ -27,9 +27,10 @@ import { makeNoise } from "../systems/noise.js";
 import { recordRecentBuild } from "../recent.js";
 import { isCreativePlayer } from "../creative.js";
 import { TerrainRes } from "../world.js";
-import { POWER, poweredTierAllowed, poweredTierIndex, powerSpecFor } from "../power/data.js";
+import { POWER, poweredTierAllowed, poweredTierIndex, powerHeatOf, powerSpecFor } from "../power/data.js";
 import { addPowerState } from "../power/state.js";
 import { hydroSpots } from "../power/hydro.js";
+import { besideFlowingWater, isFlowingWaterAt } from "../power/water.js";
 import { MIN_SHAFT_DROP, shaftDrop, shaftSidesLevel } from "./terrain-hatch.js";
 import { attachmentsOf, linkAttachment } from "./links.js";
 import { reseatSmallOn, smallPieceZ, surfaceHeightAt } from "./surface.js";
@@ -358,6 +359,8 @@ export function validatePlacement(world: World, builder: Entity, sn: Snapped, op
         const depth = waterDepthAt(terrain.tileAt, x, y, defs.movement.shallowRadius);
         if (def.requiresWater === "deep" ? depth !== WaterDepth.Deep : depth === WaterDepth.None) return BuildFail.NeedsDeepWater;
       }
+      // ADR-596: an in-stream water turbine stands in FLOWING water only
+      if (POWER.pieces[def.key]?.water === "on" && !tiles.every(([x, y]) => isFlowingWaterAt(world, x, y))) return BuildFail.NeedsFlowingWater;
     } else {
       let lo = Infinity, hi = -Infinity;
       for (const [x, y] of tiles) {
@@ -365,8 +368,12 @@ export function validatePlacement(world: World, builder: Entity, sn: Snapped, op
         const h = terrain.heightAt(x, y); lo = Math.min(lo, h); hi = Math.max(hi, h);
       }
       if (hi - lo > (def.maxSlope >= 0 ? def.maxSlope : b.maxSlope)) return BuildFail.Terrain;
-      // ADR-590: a water wheel stands on the bank — at least one tile beside its footprint must be water
-      if (POWER.pieces[def.key]?.water === "adjacent" && !besideWater(terrain.tileAt, tiles)) return BuildFail.NeedsWaterEdge;
+      // ADR-590: a water wheel stands on the bank — at least one tile beside its footprint must be water;
+      // ADR-596: and that water must flow (a river / stream / channel / waterfall, never a still lake or pond)
+      if (POWER.pieces[def.key]?.water === "adjacent") {
+        if (!besideWater(terrain.tileAt, tiles)) return BuildFail.NeedsWaterEdge;
+        if (!besideFlowingWater(world, tiles)) return BuildFail.NeedsFlowingWater;
+      }
     }
   }
   // ADR-265: terrain face, not a wall socket. Check BOTH landing tiles and their claims.
@@ -522,7 +529,8 @@ export function spawnAttachments(world: World, piece: Entity, def: PieceDef, sn:
   const power = powerSpecFor(def, sn.tier, gameplayDefs(world).tiers);
   if (light) world.add(link(AttachKind.Light), Emitter, { kind: light.kind, radius: light.radius, strength: def.fired || power ? 0 : light.strength, falloff: Falloff.Quadratic });
   else if (power && def.tiered) world.add(link(AttachKind.Light), Emitter, { kind: EmitterKind.Light, radius: POWER.poweredTier.lightRadius, strength: 0, falloff: Falloff.Quadratic });
-  if (power?.heat) world.add(link(AttachKind.Heat), Emitter, { kind: EmitterKind.Heat, radius: power.heatRadius ?? 3, strength: 0, falloff: Falloff.Linear });
+  const ph = power ? powerHeatOf(power) : undefined; // ADR-596: every powered item warms a little (heater much more)
+  if (ph && ph.c > 0) world.add(link(AttachKind.Heat), Emitter, { kind: EmitterKind.Heat, radius: ph.r, strength: 0, falloff: Falloff.Linear });
   // ADR-486: a fired piece smokes — a Smell sibling beside the fire and light attachments, starting
   // unlit (strength 0); setEmittersLit turns it on with the fire and off when the fire goes out.
   const smell = specs.find((s) => s.kind === EmitterKind.Smell);
@@ -538,7 +546,7 @@ export function grantPoweredTier(world: World, piece: Entity): void {
   const defs = gameplayDefs(world); const bp = world.get(piece, BuildPiece); if (!bp) return;
   const def = defs.pieces.get(bp.type); const power = def ? powerSpecFor(def, bp.tier, defs.tiers) : undefined; if (!def || !power) return;
   addPowerState(world, piece, power);
-  if (attachmentsOf(world, piece).some((a) => world.getField(a, PieceLink, "kind") === AttachKind.Heat)) return;
+  if (attachmentsOf(world, piece).some((a) => { const k = world.getField(a, PieceLink, "kind"); return k === AttachKind.Heat || k === AttachKind.Light; })) return; // ADR-596: tier heat is 0 now (thermostat), so the light marks a granted piece
   const slot = structures(world).slotOf(piece); const pos = world.get(piece, Transform); if (!slot || !pos) return;
   const link = (kind: AttachKind): Entity => {
     const a = world.create();
@@ -547,6 +555,18 @@ export function grantPoweredTier(world: World, piece: Entity): void {
   };
   world.add(link(AttachKind.Light), Emitter, { kind: EmitterKind.Light, radius: POWER.poweredTier.lightRadius, strength: 0, falloff: Falloff.Quadratic });
   if (power.heat) world.add(link(AttachKind.Heat), Emitter, { kind: EmitterKind.Heat, radius: power.heatRadius ?? 3, strength: 0, falloff: Falloff.Linear });
+}
+/** ADR-596: grow the draw-heat sibling on a powered piece placed before ADR-596 (authority; idempotent). */
+export function ensurePowerHeat(world: World, piece: Entity): void {
+  const defs = gameplayDefs(world); const bp = world.get(piece, BuildPiece); if (!bp) return;
+  const def = defs.pieces.get(bp.type); const power = def ? powerSpecFor(def, bp.tier, defs.tiers) : undefined; if (!def || !power) return;
+  const ph = powerHeatOf(power); if (ph.c <= 0) return;
+  if (attachmentsOf(world, piece).some((a) => world.getField(a, PieceLink, "kind") === AttachKind.Heat)) return;
+  const slot = structures(world).slotOf(piece); const pos = world.get(piece, Transform); if (!slot || !pos) return;
+  const a = world.create();
+  world.add(a, Transform, pos).add(a, PieceLink, { tx: slot.tx, ty: slot.ty, z: slot.z, side: slot.side, kind: AttachKind.Heat, layer: def.placement === Placement.Opening ? LAYER_OPENING : def.layer });
+  linkAttachment(world, piece, a); markLinked(world, a); indexEntity(world, a);
+  world.add(a, Emitter, { kind: EmitterKind.Heat, radius: ph.r, strength: 0, falloff: Falloff.Linear });
 }
 /** Validate + place (the Place intent). Returns the piece entity or the failure. */
 export type PlaceResult = { ok: true; piece: Entity } | { ok: false; reason: BuildFail };

@@ -20,7 +20,7 @@ import { recomputeRegion } from "./integrity.js";
 import { pieceOf } from "./links.js";
 import { LoadedQueueRes, structures } from "./structure.js";
 import { Transform } from "@engine/core";
-import { POWER, powerSpecFor } from "../power/data.js";
+import { POWER, powerHeatOf, powerSpecFor } from "../power/data.js";
 import { addPowerState } from "../power/state.js";
 import { invalidateZoneGrid, zonesNear, zonesShareOwner } from "./zones.js";
 
@@ -63,7 +63,8 @@ export function rehydrateLoadedStructures(world: World): void {
     } else if (kind === AttachKind.Heat) {
       // ADR-590: powered heat sibling (heater / powered tier) — starts cold; the grid sets it from Power.active
       const ps = powerSpecFor(def, world.getField(p, BuildPiece, "tier") ?? 0, defs.tiers);
-      if (ps?.heat && !world.has(a, Emitter)) world.add(a, Emitter, { kind: EmitterKind.Heat, radius: ps.heatRadius ?? 3, strength: 0, falloff: Falloff.Linear });
+      const ph = ps ? powerHeatOf(ps) : undefined; // ADR-596: draw heat for every powered item
+      if (ph && ph.c > 0 && !world.has(a, Emitter)) world.add(a, Emitter, { kind: EmitterKind.Heat, radius: ph.r, strength: 0, falloff: Falloff.Linear });
     } else if (kind === AttachKind.Storage && world.has(a, StallHeader) && !world.has(a, StallSign)) world.add(a, StallSign, { soldOut: 1 });
   }
   for (const a of atts) if (world.isAlive(a) && world.getField(a, Fuel, "lit")) setEmittersLit(world, a, 1);

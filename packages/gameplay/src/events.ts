@@ -54,6 +54,8 @@ export const enum BuildFail {
   NeedsDeepWater = 35,
   /** ADR-590: a water wheel must stand on land beside a water tile (river for full output). */
   NeedsWaterEdge = 36,
+  /** ADR-596: a water mill needs FLOWING water (river, stream, channel, waterfall) — still lakes and ponds refuse. */
+  NeedsFlowingWater = 37,
 }
 export const enum DestroyCause { Damage = 1, Collapse = 2, Demolish = 3 }
 

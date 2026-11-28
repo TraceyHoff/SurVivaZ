@@ -27,7 +27,7 @@ import { holdingTorch, stationInRange } from "../systems/crafting.js";
 import { checkItemRepair, isRepairableSlot, itemRepairCost, itemRepairTier } from "../item_repair.js";
 import { ItemRepairCmd } from "../item_repair_commands.js";
 import { PowerToggleCmd } from "../power/commands.js";
-import { POWER, poweredTierAllowed, poweredTierIndex } from "../power/data.js";
+import { POWER, poweredTierAllowed, poweredTierIndex, powerWhyText } from "../power/data.js";
 import { CancelQueuedCraftCmd, MAX_CRAFT_COUNT, QueueCraftCmd, craftQueueReason, owedOf } from "../systems/craft_queue.js";
 import { pieceCost, pieceGates, zonesAt } from "../building/place.js";
 import { isCreativePlayer } from "../creative.js";
@@ -35,7 +35,8 @@ import { hasSkillUnlock, unlockRequirement, xpToNext } from "../skills/tree.js";
 import { activeDiseases, careStatus, diseasePresentation, CARE_DRY_MAX } from "../diseases.js";
 import { ambientTemperature, effectiveInsulation, heatAt, shelteredAirTemp, weatherDef, worldSeason } from "../systems/environment.js";
 import { BoilCmd, DepositCmd, EquipCmd, PaintCmd, PlaceCmd, ToggleDoorCmd, ToggleFireCmd, UseCmd, WearCmd, WithdrawCmd } from "../input.js";
-import { Equipment, Power, Worn } from "../components.js";
+import { Equipment, PieceLink, Power, PowerInfo, Worn } from "../components.js";
+import { pieceOf } from "../building/links.js";
 import { ItemCategory, StationKind, WEAR_SLOTS, WeatherKind } from "../defs.js";
 import { entityIndex } from "@engine/core";
 import { installSpatialIndex } from "@engine/world";
@@ -584,7 +585,8 @@ export function interactPanel(c: MenuCtx): InteractPanel | undefined {
 }
 /**
  * ADR-590: nearest powered piece whose Use is its switch (within build reach): not a container (fridge, generator tank,
- * hydroponic tray open as storage), not a crafting station (opens the station), not a battery, not a building-tier piece.
+ * hydroponic tray open as storage), not a crafting station (opens the station), not a building-tier piece. ADR-596:
+ * batteries are switches too (off = disconnected); containers / stations switch from the power row in their window.
  */
 export function nearestPowerSwitch(c: MenuCtx, r = gameplayDefs(c.world).building.buildReach): { entity: Entity; d: number } | undefined {
   const w = c.world; const me = w.get(c.player, Transform); if (!me || !w.isRegistered(Power)) return undefined;
@@ -592,7 +594,7 @@ export function nearestPowerSwitch(c: MenuCtx, r = gameplayDefs(c.world).buildin
   for (const e of w.query([Power, BuildPiece, Transform])) {
     if (w.has(e, Dead)) continue;
     const def = defs.pieces.get(w.getField(e, BuildPiece, "type") ?? 0); const spec = def ? POWER.pieces[def.key] : undefined;
-    if (!def || !spec || def.container > 0 || def.station !== StationKind.None || spec.role === "battery") continue;
+    if (!def || !spec || def.container > 0 || def.station !== StationKind.None) continue; // ADR-596: batteries switch too
     const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y);
     if (d <= r && (!best || d < best.d)) best = { entity: e, d };
   }
@@ -611,6 +613,52 @@ export function powerStatusText(w: World, piece: Entity): string {
   if (spec?.role === "source") return p.active ? `On · grid ${kw(p.supply)} / ${kw(p.demand)}` : spec.kind === "fuel" ? "Idle" : "No output";
   if (!p.powered) return "No power";
   return p.active ? `On · ${kw(Math.round((spec?.watts ?? 0) / 10))}` : "Standby";
+}
+/** ADR-596: a readout for the hint card / window power row. `switchable` = the player may flip it (every electricity
+ *  piece; the powered building tier never). Lines are short (<= ~22 chars) so they fit a phone in portrait. */
+export interface PowerReadout { piece: Entity; name: string; on: boolean; switchable: boolean; status: string; lines: string[] }
+const kwText = (tens: number): string => tens >= 100 ? `${(tens / 100).toFixed(tens >= 1000 ? 0 : 1)} kW` : `${tens * 10} W`;
+const whText = (wh: number): string => wh >= 10000 ? `${(wh / 1000).toFixed(1)} kWh` : `${Math.round(wh)} Wh`;
+/** ADR-596: the powered piece behind an entity — the piece itself, or the piece a storage / light sibling belongs to. */
+export function powerPieceOf(w: World, e: Entity | undefined): Entity | undefined {
+  if (e === undefined || !w.isRegistered(Power)) return undefined;
+  if (w.has(e, Power)) return e;
+  const p = pieceOf(w, e); if (p !== undefined) return w.has(p, Power) ? p : undefined;
+  // replica fallback (no attachment map): siblings share their piece's position
+  const t = w.get(e, Transform); if (!t || !w.isRegistered(PieceLink) || !w.has(e, PieceLink)) return undefined;
+  for (const q of w.query([Power, Transform])) { const u = w.get(q, Transform)!; if (Math.abs(u.x - t.x) < 0.01 && Math.abs(u.y - t.y) < 0.01) return q; }
+  return undefined;
+}
+export function powerReadout(w: World, piece: Entity): PowerReadout | undefined {
+  if (!w.isRegistered(Power) || !w.has(piece, Power)) return undefined;
+  const p = w.get(piece, Power)!; const defs = gameplayDefs(w);
+  const def = defs.pieces.get(w.getField(piece, BuildPiece, "type") ?? 0); const key = def?.key ?? ""; const spec = POWER.pieces[key];
+  const info = w.isRegistered(PowerInfo) ? w.get(piece, PowerInfo) : undefined;
+  const on = p.on !== 0; const lines: string[] = [];
+  let status = !on ? "Off" : !p.powered ? "No power" : p.active ? "On" : "Standby";
+  if (spec?.role === "battery") {
+    const cap = spec.store ?? 0; const own = info?.stored ?? Math.round(cap * p.level / 100);
+    status = on ? (info && info.inW > 0 ? "Charging" : info && info.out > 0 ? "Draining" : "On") : "Off";
+    lines.push(`This ${own} / ${whText(cap)}`);
+    if (on && info) { lines.push(`All ${Math.round(info.gStored)} / ${whText(info.gCap)}`); lines.push(`In ${kwText(info.gIn)} · Out ${kwText(info.gOut)}`); }
+    else lines.push("Disconnected");
+    if (info?.cold) lines.push(`Cold: losing ${info.cold}%/day`); // ADR-596 cold self-discharge
+  } else if (spec?.role === "source") {
+    const out = info?.out ?? 0; const why = powerWhyText(info?.why ?? 0);
+    status = !on ? "Off" : out > 0 ? "On" : spec.kind === "fuel" ? (why || "Idle") : "No output";
+    if (on) lines.push(`Making ${kwText(out)}`);
+    if (on && why && why !== status) lines.push(why);
+    if (spec.store) lines.push(`Stored ${info?.stored ?? 0} / ${whText(spec.store)}`);
+    if (spec.kind === "fuel") lines.push(`Fuel ${p.level}%`);
+  } else if (spec?.role === "pylon") {
+    if (on) lines.push(p.powered ? `Grid ${kwText(p.supply)} / ${kwText(p.demand)}` : "No source in reach");
+    else lines.push("Not relaying");
+  } else {
+    const watts = spec?.watts ?? 0; const now = p.active ? watts : Math.round(watts * POWER.standbyFraction);
+    if (on && p.powered) lines.push(`Uses ${kwText(Math.round(now / 10))}`);
+    else if (on) lines.push("Needs a power source");
+  }
+  return { piece, name: containerDisplayName(w, piece), on, switchable: !!spec, status, lines };
 }
 /** ADR-303: nearest door or gate (`def.door`) within build reach — the same range `doorSystem` accepts. */
 export function nearestDoor(c: MenuCtx, r = gameplayDefs(c.world).building.buildReach): { entity: Entity; d: number } | undefined {

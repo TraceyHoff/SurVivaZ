@@ -31,7 +31,8 @@
  "water": {
   "riverMul": 1.0,
   "shallowRiverMul": 0.7,
-  "stillMul": 0.15
+  "stillMul": 0,
+  "$comment": "ADR-596: only FLOWING water drives a mill (rivers, streams, dug channels, waterfalls; deep riverMul, shallow shallowRiverMul); still lakes / ponds refuse placement (BuildFail.NeedsFlowingWater) and give stillMul (0). Ice stops every mill while the waters are frozen (frozen.ts isWaterFrozen: blended season mean below 0 C)."
  },
  "fuel": {
   "liquidSeconds": {
@@ -63,7 +64,7 @@
    "pillar": 10
   },
   "lightRadius": 6,
-  "heat": 5,
+  "heat": 0,
   "heatRadius": 3,
   "pieces": [
    "foundation",
@@ -81,7 +82,12 @@
    "wall_corner_outer",
    "wall_corner_angled",
    "pillar"
-  ]
+  ],
+  "holdC": 21,
+  "holdTauS": 300,
+  "driftTauS": 2400,
+  "roomRadius": 4,
+  "$comment": "ADR-596: a powered-tier piece holds its interior at holdC (thermostat: heats in the cold, cools in the heat), easing in over holdTauS while powered; unpowered it drifts toward the outside air over driftTauS (insulated). Enclosed spots within roomRadius of powered-tier pieces on their level read the mean of those pieces (still clamped to the comfort band like any enclosed room). heat 0: the thermostat replaces ADR-593's +5 C wall heat."
  },
  "pieces": {
   "electrician_workstation": {
@@ -253,5 +259,24 @@
    "reach": 0,
    "use": "grow"
   }
+ },
+ "battery": {
+  "$comment": "ADR-596: batteries self-discharge, faster in the cold. Loss per in-game day (fraction of capacity) = warmPerDay at or above warmC, coldPerDay at or below coldC, linear between. Temperature = the air at the battery (sheltered / indoor, powered-tier rooms, plus nearby heat). The readout warns below coldWarnC.",
+  "warmC": 15,
+  "coldC": -20,
+  "warmPerDay": 0.02,
+  "coldPerDay": 0.35,
+  "coldWarnC": 5,
+  "tempEverySolves": 10
+ },
+ "heatFromDraw": {
+  "$comment": "ADR-596: every powered item (except the powered building tier) gives off a little heat while powered, on and in use: wattsPerC watts per deg C at its centre, clamped to minC..maxC, over radius (bigRadius at >= bigWatts). A fuel generator running gives generatorC. Pieces with their own heat (the heater) keep it.",
+  "wattsPerC": 600,
+  "minC": 0.25,
+  "maxC": 3,
+  "radius": 1.5,
+  "bigRadius": 2.5,
+  "bigWatts": 1000,
+  "generatorC": 3
  }
 }

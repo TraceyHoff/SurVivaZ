@@ -10,6 +10,7 @@
  * WeatherKind values are stable (renderer contract): 0 Clear, 1 Rain, 2 Storm, 3 Snow, 4 Fog, 5 Overcast, 6 Heat, 7 Blizzard, 8 Windy.
  *  - seasons (ADR-239): core Season on the environment; season weather tables + seasonal temperature live here.
  */
+import { poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
 import { addModifier, dayNoise, entityIndex, evaluate, ModOp, Season, seasonFromDays, timeOfDay, sunFractionOf, Transform, Weather, type Entity, type SeasonInfo, type TimeOfDayInfo, type World } from "@engine/core";
 import { CHUNK_SIZE, ClimateRes, climateAt, EmitterIndexRes, isWaterId, ALTITUDE_LAPSE_COLD_CAP, ALTITUDE_LAPSE_WARM_CAP, altitudeLapseEffect, type BaseClimate, type ClimateContext, type ClimateModel, type ClimateSample } from "@engine/world";
 import { Buffs, ChunkSurface, Exposure, Inventory, RoomHeat, Stat, Wetness } from "../components.js";
@@ -254,7 +255,8 @@ export function shelteredAirTemp(world: World, x: number, y: number, z = 0, wind
   const sh = shelterAt(world, x, y, z, windDir);
   const t = ambient + shelterTempShift(sh, ambient, vt, env.shelterTempBonus);
   const enclosed = sh.exposure === 0;
-  return { temp: enclosed ? Math.min(vt.comfortMax, Math.max(vt.comfortMin, t)) + fireHeat : t, sheltered: sh.exposure < 1, enclosed, exposure: sh.exposure };
+  const base = enclosed ? poweredRoomTempAt(world, x, y, z) ?? t : t; // ADR-596: a powered-tier room holds its thermostat temperature
+  return { temp: enclosed ? Math.min(vt.comfortMax, Math.max(vt.comfortMin, base)) + fireHeat : t, sheltered: sh.exposure < 1, enclosed, exposure: sh.exposure };
 }
 export function threatLevel(world: World): number {
   return dayPhase(sunFractionOf(timeOfDay(world))) === DayPhase.Night ? gameplayDefs(world).environment.nightThreatMul : 1;
@@ -385,7 +387,9 @@ export function exposureSystem(world: World, dt: number): void {
       - env.windChillPerSpeed * Math.sqrt(Math.max(0, w.windSpeed)) * wet * env.windWetSynergyMul * sh.wind;
     // Fully enclosed + roofed: protected from the elements and from death by them — felt never leaves the comfort
     // band, except for the room's own fire heat on top (a sealed room with a roaring fire can still overheat).
-    if (enclosed) felt = Math.min(vt.comfortMax, Math.max(vt.comfortMin, felt)) + roomHeat;
+    // ADR-596: inside a powered-tier room the thermostat sets the base (warm in winter, cool in summer); unpowered it
+    // drifts toward the outside air, still clamped to the band like any enclosed room.
+    if (enclosed) felt = Math.min(vt.comfortMax, Math.max(vt.comfortMin, poweredRoomTempAt(world, x, y, z) ?? felt)) + roomHeat;
     else felt += heat;
     ex.data.wetness[s] = wet; ex.data.feltTemp[s] = felt; ex.data.sheltered[s] = Math.round(sh.factor * 100); /* ADR-312: shelter percent 0..100 (HUD icon) */ ex.markChanged(idx);
 

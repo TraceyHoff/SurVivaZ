@@ -4,7 +4,7 @@
  * (gameplay seasonalTemperature) evaluated on the client's server-tick day clock, so every peer reads the same number.
  */
 import { seasonAtDays, Weather, type World } from "@engine/core";
-import { gameplayDefs, seasonalTemperature, shelterAt, shelterTempShift } from "@engine/gameplay";
+import { gameplayDefs, poweredRoomTempAt, seasonalTemperature, shelterAt, shelterTempShift } from "@engine/gameplay";
 
 export type TempUnit = "C" | "F";
 const SETTINGS_KEY = "engine-settings"; // menu.ts Settings (tempUnit)
@@ -65,5 +65,6 @@ export function hudShelteredTemp(w: World, days: number, x: number, y: number, z
   const t = air + shelterTempShift(sh, air, vt, env.shelterTempBonus);
   const enclosed = sh.exposure === 0;
   // Task 24: inside an enclosed room the gauge shows the room's smoothed fire heat on top of the clamped base.
-  return { temp: enclosed ? Math.min(vt.comfortMax, Math.max(vt.comfortMin, t)) + fireHeat : t, sheltered: sh.exposure < 1, enclosed };
+  const base = enclosed ? poweredRoomTempAt(w, x, y, z) ?? t : t; // ADR-596: powered-tier thermostat rooms
+  return { temp: enclosed ? Math.min(vt.comfortMax, Math.max(vt.comfortMin, base)) + fireHeat : t, sheltered: sh.exposure < 1, enclosed };
 }

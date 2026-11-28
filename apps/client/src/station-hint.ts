@@ -10,7 +10,7 @@
  * DOM hook: `#station-hint[data-show][data-kind][data-device]`.
  */
 import { Transform, type Entity, type World } from "@engine/core";
-import { CraftingStation, powerStatusText, STATION_NAMES } from "@engine/gameplay";
+import { CraftingStation, powerReadout, STATION_NAMES, type PowerReadout } from "@engine/gameplay";
 import { worldToScreen } from "@engine/world";
 import { setAttr, setData } from "./dom-diff.js";
 import { drawToolPlaceholder, type ArtFrame } from "./tool-hint.js";
@@ -42,6 +42,10 @@ export function holdStation(prev: HintHold, pick: InteractPick, near: (e: Entity
   const lostAt = prev.lostAt || now;
   return now - lostAt > STATION_HINT.graceMs ? { kind: 0, lostAt: 0 } : { ...prev, lostAt };
 }
+/** ADR-596: the readout card above a switchable powered piece: "Name · Status" then the piece's own lines. */
+export const powerCardLines = (r: PowerReadout): string[] => [`${r.name} · ${r.status}`, ...r.lines];
+/** ADR-596: the pill under the hand says what Use does ("[E] Turn off"). */
+export const powerPillText = (prompt: string, r: PowerReadout | undefined): string => !r ? prompt : r.switchable ? `${prompt} ${r.on ? "Turn off" : "Turn on"}` : `${prompt} ${r.status}`;
 /** Device hint text under the hand. */
 export const stationPrompt = (device: PromptDevice, key: string): string => (device === "touch" ? "Tap" : key ? `[${key}]` : "Use");
 
@@ -55,13 +59,18 @@ export interface StationHintDeps {
 const CSS = `#station-hint{position:absolute;left:0;top:0;z-index:4;pointer-events:none;opacity:0;transition:opacity .2s ease;will-change:transform,opacity;display:flex;flex-direction:column;align-items:center;gap:3px}
 #station-hint[data-show="true"]{opacity:1}#station-hint[data-device="touch"][data-show="true"]{pointer-events:auto;cursor:pointer}
 #station-hint .key{font:700 12px Fredoka,system-ui,sans-serif;color:#F2D27E;background:rgba(20,16,12,.78);border:1.5px solid #F2D27E;border-radius:8px;padding:1px 7px;white-space:nowrap;box-shadow:0 0 8px rgba(255,200,90,.45)}
-#station-hint[data-device="touch"] .key{font-size:14px;padding:4px 12px;min-height:24px}`;
+#station-hint[data-device="touch"] .key{font-size:14px;padding:4px 12px;min-height:24px}
+#station-hint .pinfo{position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(calc(-50% + var(--dx,0px)));font:600 12px/1.3 Fredoka,system-ui,sans-serif;color:#F6EAD2;background:rgba(20,16,12,.84);border:1.5px solid rgba(242,210,126,.8);border-radius:8px;padding:4px 9px;white-space:pre;text-align:left;max-width:calc(100vw - 16px);overflow:hidden;text-overflow:ellipsis}
+#station-hint .pinfo:empty{display:none}#station-hint .pinfo::first-line{color:#F2D27E;font-weight:700}
+#station-hint[data-device="touch"] .pinfo{font-size:13px;padding:5px 10px}
+#station-hint[data-below="true"] .pinfo{bottom:auto;top:calc(100% + 4px)}`;
 
 export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destroy(): void; current(): HintHold } {
   const style = document.createElement("style"); style.textContent = CSS; document.head.append(style);
   const el = document.createElement("div"); el.id = "station-hint"; el.setAttribute("role", "button"); el.dataset["show"] = "false";
   const cv = document.createElement("canvas"); cv.className = "icon"; const pill = document.createElement("span"); pill.className = "key";
-  el.append(cv, pill); root.append(el);
+  const card = document.createElement("div"); card.className = "pinfo"; card.setAttribute("role", "status"); card.setAttribute("aria-live", "polite");
+  el.append(cv, pill, card); root.append(el); let cardW = 0, cardH = 0;
   let hold: HintHold = { kind: 0, lostAt: 0 }; let shown: HintHold | undefined; let lastScan = -1e9; let raf = 0; let lastTf = ""; let drawn = ""; let img: HTMLImageElement | null | undefined;
   const near = (e: Entity): boolean => { // getField: no per-scan object allocation (ADR-212 heap churn)
     const w = d.world(); const p = d.player(); if (p === undefined || !w.isAlive(e)) return false;
@@ -94,15 +103,23 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
       const w = d.world(); const tx = w.getField(shown.station, Transform, "x"), ty = w.getField(shown.station, Transform, "y"); if (tx === undefined || ty === undefined) return;
       const dev = d.device(); const size = dev === "touch" ? 44 : 34; draw(size);
       setData(el, "kind", String(shown.kind)); setData(el, "device", dev);
-      const status = shown.kind === POWER_HINT_KIND ? powerStatusText(w, shown.station) : "";
-      const name = shown.kind === DOOR_HINT_KIND ? "Door" : shown.kind === CLAIM_HINT_KIND ? "Claim border" : shown.kind === POWER_HINT_KIND ? `Switch (${status})` : (STATION_NAMES[shown.kind] ?? "Station");
-      const txt = shown.kind === POWER_HINT_KIND ? `${stationPrompt(dev, d.key())} ${status}` : stationPrompt(dev, d.key()); // ADR-590: one short pill, e.g. "[E] On · 60 W"
+      const pr = shown.kind === POWER_HINT_KIND ? powerReadout(w, shown.station) : undefined; // ADR-596: readout card + action pill
+      const name = shown.kind === DOOR_HINT_KIND ? "Door" : shown.kind === CLAIM_HINT_KIND ? "Claim border" : pr ? pr.name : (STATION_NAMES[shown.kind] ?? "Station");
+      const txt = shown.kind === POWER_HINT_KIND ? powerPillText(stationPrompt(dev, d.key()), pr) : stationPrompt(dev, d.key());
       if (pill.textContent !== txt) pill.textContent = txt;
-      setAttr(el, "aria-label", `${txt} ${name}`); setAttr(el, "title", name);
+      const ct = pr ? powerCardLines(pr).join("\n") : "";
+      if (card.textContent !== ct) { card.textContent = ct; cardW = ct ? card.offsetWidth : 0; cardH = ct ? card.offsetHeight : 0; }
+      setAttr(el, "aria-label", pr ? `${txt}. ${powerCardLines(pr).join(". ")}` : `${txt} ${name}`); setAttr(el, "title", name);
       const s = worldToScreen(tx, ty, w.getField(shown.station, Transform, "z") ?? 0, camIso(cam)); const z = cam.drawZoom;
       const x = (s.sx - cam.x) * z + cam.viewW / cam.dpr / 2, y = (s.sy - cam.y) * z + cam.viewH / cam.dpr / 2;
       const lift = STATION_HINT_LIFT * Math.max(0.6, Math.min(2, z));
-      const tf = `translate(${Math.round(x - size / 2)}px,${Math.round(y - lift - size - (dev === "touch" ? 30 : 22))}px)`; if (tf !== lastTf) { lastTf = tf; el.style.transform = tf; } // pill sits above the sprite top
+      const top = Math.round(y - lift - size - (dev === "touch" ? 30 : 22));
+      const tf = `translate(${Math.round(x - size / 2)}px,${top}px)`; if (tf !== lastTf) { lastTf = tf; el.style.transform = tf; } // pill sits above the sprite top
+      if (cardW) { // ADR-596: keep the card on screen — nudge sideways at the edges, flip below the pill near the top
+        const vw = cam.viewW / cam.dpr; const half = cardW / 2; const dx = Math.round(Math.max(8 + half - x, Math.min(0, vw - 8 - half - x)));
+        const dxs = `${dx}px`; if (card.style.getPropertyValue("--dx") !== dxs) card.style.setProperty("--dx", dxs);
+        setData(el, "below", String(top - cardH - 4 < 4));
+      }
     } catch { el.dataset["show"] = "false"; }
   };
   el.addEventListener("click", (ev) => { ev.preventDefault(); if (hold.station !== undefined && d.device() === "touch") d.open(hold.station, hold.kind); });

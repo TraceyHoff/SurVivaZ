@@ -34,18 +34,18 @@ describe("ADR-593 powered building tier", () => {
   it("a powered foundation lights and warms its spot only while the grid powers it", () => {
     const w = makeWorld(); steps(w, 1);
     const f = put(w, "foundation", 10.5, 10.5, PT);
-    expect(w.has(f, G.Power)).toBe(true); expect(emitter(w, f, G.AttachKind.Light)).toBe(0); expect(emitter(w, f, G.AttachKind.Heat)).toBe(0);
+    expect(w.has(f, G.Power)).toBe(true); expect(emitter(w, f, G.AttachKind.Light)).toBe(0); expect(w.has(f, G.PoweredRoom)).toBe(true); // ADR-596: thermostat replaces the +5 C wall heat
     steps(w, G.POWER.everyTicks); expect(w.getField(f, G.Power, "powered")).toBe(0);
     const gen = put(w, "generator_fuel", 13.5, 10.5, 3); G.addItem(w, G.resolveAttachment(w, gen, G.AttachKind.Storage)!, d.itemId("lamp_oil"), 2);
     steps(w, G.POWER.everyTicks);
-    expect(w.getField(f, G.Power, "active")).toBe(1); expect(emitter(w, f, G.AttachKind.Light)).toBe(1); expect(emitter(w, f, G.AttachKind.Heat)).toBe(G.POWER.poweredTier.heat);
+    expect(w.getField(f, G.Power, "active")).toBe(1); expect(emitter(w, f, G.AttachKind.Light)).toBe(1); expect(G.POWER.poweredTier.heat).toBe(0);
   });
   it("a reinforced foundation upgraded to powered gains its grid state and emitters", () => {
     const w = makeWorld(); steps(w, 1);
     const f = put(w, "foundation", 10.5, 10.5, 4); expect(w.has(f, G.Power)).toBe(false);
     w.setField(f, G.BuildPiece, "tier", PT); G.grantPoweredTier(w, f);
-    expect(w.has(f, G.Power)).toBe(true); expect(emitter(w, f, G.AttachKind.Heat)).toBe(0);
-    G.grantPoweredTier(w, f); expect(G.attachmentsOf(w, f).filter((a) => w.getField(a, G.PieceLink, "kind") === G.AttachKind.Heat).length).toBe(1); // idempotent
+    expect(w.has(f, G.Power)).toBe(true); expect(emitter(w, f, G.AttachKind.Light)).toBe(0); expect(w.has(f, G.PoweredRoom)).toBe(true);
+    G.grantPoweredTier(w, f); expect(G.attachmentsOf(w, f).filter((a) => w.getField(a, G.PieceLink, "kind") === G.AttachKind.Light).length).toBe(1); // idempotent
   });
   it("the build menu offers the powered tier on its pieces only", () => {
     const w = makeWorld(); steps(w, 1); const p = spawnLearned(w, { x: 0, y: 0 });

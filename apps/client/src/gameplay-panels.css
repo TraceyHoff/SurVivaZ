@@ -1491,3 +1491,7 @@ html[data-slot-dragging] .gm-modal .gm-panel [data-role=inv-layout] button[data-
    loudly instead of showing a blank tile. Hand-written after the generated ICONS block, like ADR-264/265. */
 [data-icon="pet_dog_lab"]{--cz-icon:image-set(url("../../../packages/assets/pack/nature/atlases/pets_dog_lab.png") 1x, url("../../../packages/assets/pack/nature/atlases/pets_dog_lab@2x.png") 2x);--cz-isize:1380% 1250%;--cz-ipos:50.69% 68.75%}
 [data-icon="mount_horse"]{--cz-icon:image-set(url("../../../packages/assets/pack/nature/atlases/nature_mounts_horse_0.png") 1x, url("../../../packages/assets/pack/nature/atlases/nature_mounts_horse_0@2x.png") 2x);--cz-isize:1365% 936.6%;--cz-ipos:48.16% 53.5%}
+/* ADR-596: power row in a powered container / station window — status wraps (never cut off), one toggle button */
+.gm-modal [data-role=power-row]{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:4px 0}
+.gm-modal [data-role=power-row] [data-role=power-status]{flex:1 1 180px;min-width:0;margin:0;overflow-wrap:anywhere;font-size:13px;line-height:1.3}
+.gm-modal [data-role=power-row] button{flex:0 0 auto}

@@ -588,6 +588,17 @@ export const Fishing = defineComponent("Fishing", { waitUntilTick: "u32", castX:
 export const Power = defineComponent("Power", { on: "u8", powered: "u8", active: "u8", level: "u8", supply: "u16", demand: "u16" }, { networked: true });
 /** ADR-590: server-only exact energy state (stored Wh for batteries / solar generator, fuel seconds left for a fuel generator); saved via STRC v7. */
 export const PowerStore = defineComponent("PowerStore", { stored: "f32", fuel: "f32" });
+/**
+ * ADR-596: networked readout of a power SOURCE or BATTERY (the readout card / window power section). out = this piece's
+ * own output in 10 W units (source: what it makes now; battery: what it is discharging), inW = battery charge rate
+ * (10 W units), why = PowerWhy code (why a source is low / off), stored = this battery's stored Wh (whole Wh),
+ * gStored / gCap = every switched-on battery on its network (Wh), gIn / gOut = that bank's total charge / discharge
+ * (10 W units), cold = battery self-discharge in % of capacity per in-game day at its temperature. Written by the grid on change only (stored values on a >= 1 Wh move), so steady state stays quiet.
+ */
+/** ADR-596: interior air temperature (deg C) a powered-tier piece holds — eased toward poweredTier.holdC while powered,
+ *  drifting slowly toward the outside air when not (the grid writes it on a >= 0.1 C move; the exact value is server-side). */
+export const PoweredRoom = defineComponent("PoweredRoom", { tempC: "f32" }, { networked: true });
+export const PowerInfo = defineComponent("PowerInfo", { out: "u16", inW: "u16", why: "u8", stored: "u32", gStored: "u32", gCap: "u32", gIn: "u16", gOut: "u16", cold: "u8" }, { networked: true });
 
 export const GAMEPLAY_COMPONENTS = [
   Emitter, Buffs,
@@ -655,4 +666,6 @@ export const GAMEPLAY_COMPONENTS = [
   Fishing, // append-only (ADR-493 per-fisher cast state; transient, derived — not networked, not persistent)
   PackMember, // append-only (ADR-539 predator pack member; server-only)
   Power, PowerStore, // append-only (ADR-590 electricity tier: grid state networked; exact store server-only, saved via STRC v7)
+  PowerInfo, // append-only (ADR-596 source / battery readout; networked, derived — never saved)
+  PoweredRoom, // append-only (ADR-596 powered-tier interior temperature; networked, derived — never saved)
 ] as const;

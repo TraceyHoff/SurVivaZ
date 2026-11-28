@@ -26,7 +26,7 @@ import { hasDisease, iconForItem, ROADS, clanTintIndex,
   SKILLS, equipIntent, wearIntent, equipmentView, boilIntent, nearLitCampfire, holdingTorch, itemRepairIntent, itemRepairView,
   mountView, mountRideIntent, mountDismountIntent, mountFeedIntent, mountSaddleIntent, mountUnsaddleIntent, mountRepairIntent, mountHarnessIntent, mountUnharnessIntent, mountHitchIntent, mountUnhitchIntent, MOUNT_SPECIES,
   petView, petsOf, petOfferIntent, petCommandIntent, petGuardIntent, animalSkillIntent, animalSkillView, petStatusLabel, dropItemIntent, placeItemIntent, splitStackIntent, moveSlotIntent, containerToSlotIntent, slotToContainerIntent, defaultSplit, HOTBAR_SIZE, PACK_SLOTS, HOTBAR_OFFSET, PET_HELP, petName, petSpecies, Pet, Animal, BuildPiece, Tamed,
-  ropeLeadIntent, ropeEquipped,
+  ropeLeadIntent, ropeEquipped, powerPieceOf, powerReadout, powerToggleIntent,
   workerView, WORKER_JOBS, WORKER_JOB_LABELS, WORKER_JOB_HELP, WORKER_HELP, hireWorkerIntent, dismissWorkerIntent,
   treeShortName, treeIndex, readSlots, SPRITE_FALLBACKS, characterSheetView, dyeView, dyeIntent, wetnessStage,
   recentBuildsView, recentCraftsView,
@@ -226,6 +226,17 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
     b.onclick = fn; return b; // property (not listener) so the diffing refresh can swap in fresh closures
   };
   const send = (i: MenuIntent, ok: string): void => { kit.status(src.send(i) ? ok : "Not connected."); kit.rerender(); };
+  // ADR-596: power row for a powered container / station window (fridge, freezer, generator tank, hydroponic tray, electric
+  // stations): status + readout lines and ONE focusable Turn on / Turn off button (D-pad, keys, touch alike). Use never
+  // flips these pieces (Use opens their window), so the switch lives here.
+  const powerRow = (e: Entity | undefined): HTMLElement | undefined => {
+    const piece = powerPieceOf(c.world, e); const r = piece !== undefined ? powerReadout(c.world, piece) : undefined; if (!r || piece === undefined) return undefined;
+    const sec = el("section", { "data-role": "power-row" });
+    const txt = el("p", { "data-role": "power-status" }, [`Power · ${r.status}`, ...r.lines].join(" · "));
+    sec.append(txt);
+    if (r.switchable) sec.append(btn(r.on ? "Turn off" : "Turn on", "power-toggle", () => send(powerToggleIntent(piece, !r.on), r.on ? "Switched off." : "Switched on."), { role: "toggle", pressed: r.on, alt: !r.on, title: r.on ? "Switch this off" : "Switch this on" }));
+    return sec;
+  };
   switch (id) {
     case "inventory": {
       const v = inventoryView(c); const box = openContainer(c); const cv = box !== undefined ? containerView(c, box, containerPage) : undefined;
@@ -245,6 +256,7 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
         else fs.append(g);
         out.push(heading("Fuel"), fs);
       }
+      const prow = cv ? powerRow(cv.entity) : undefined; if (prow) out.push(prow); // ADR-596
       // ADR-204/205 split / to-hotbar pickers take over the details pane while active (pad X / Y on a slot, or the pane's
       // buttons). where 0 = pack, 1 = the open container (to hotbar moves it into the pack's hotbar slot, swapping the old one back).
       type Ent = { slot: number; item: number; count: number; name: string; icon: string; tooltip: string };
@@ -498,6 +510,7 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
           fs.append(btn(fv.lit ? "Put out" : "Light", "fire-toggle", () => send(toggleFireIntent(st.entity), fv.lit ? "Put out." : "Lit."), { role: "toggle", pressed: fv.lit, disabled: !fv.lit && secs <= 0, title: fv.lit ? "Extinguish (X)" : secs > 0 ? "Light (X)" : "Add fuel first", data: { pad: "X" } }));
           const f0 = fv.fuels[0]; if (f0) fs.append(btn(`Add ${f0.name} ×${f0.count}`, `fuel-${f0.item}`, () => send(depositIntent(st.entity, f0.item, f0.count), `Added ${f0.name} ×${f0.count}.`), { role: "slot", title: `${f0.seconds}s each · add as fuel` }));
           out.push(fs); }
+        const prow = powerRow(st.entity); if (prow) out.push(prow); // ADR-596
       } else {
         const pc = capacityBar(c, c.player, "Pack"); if (pc) out.push(pc);
       }

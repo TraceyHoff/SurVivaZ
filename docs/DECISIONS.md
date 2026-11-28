@@ -16372,3 +16372,78 @@ x 4 rotations place fully at full HP), `adr595_settlements.test.ts` (determinism
 door orientation, biome tables, all kinds reachable, stored chunk gets nothing new, map = stamp, plan cost and pump budget),
 `packages/persist/test/adr595_stored_chunks.test.ts`. Art wish list (stand-ins named per row):
 `/workspace/share/building_variety/ART_NEEDS.md`.
+
+## ADR-596: electricity controls — weather-driven solar / wind, flowing-water mills that freeze, readouts, a switch on every electricity piece (SurVivaZ)
+
+Tracey asked (t401u) for solar to follow the weather, wind turbines to follow the wind, water mills to need flowing water
+and stop when it freezes, battery / generator readouts, an on / off switch on everything powered except the powered building
+tier, and lamps that really light the world while powered; then (t402u) cold batteries, heat from every powered item, and
+powered-tier rooms that hold ~21 C.
+
+- **Solar** (unchanged maths, now explained): output = rated x sun elevation (sin curve sunrise..sunset, 0 at night) x season
+  mix x weather (power.json `solar.weatherMul`: clear 1, cloudy / overcast 0.5, fog 0.4, rain 0.35, snow 0.25, storm 0.15,
+  blizzard 0.1, scaled by intensity); 0 underground. Battery charge follows from the surplus.
+- **Wind**: the core Weather env already carries a networked, deterministic `windSpeed` rolled per weather spell (clear 1-4,
+  rain 3-7, windy 7-13, storm 8-16, blizzard 10-18 tiles/s), so turbines read it (ADR-590 curve: 0 below cut-in 1.5, squared
+  ramp to rated 12, 0 at cut-out 30; large hub x1.2). No new state.
+- **Water mills**: `power/water.ts isFlowingWaterAt` = a water tile that carries the flow encoding (channels, spillways /
+  waterfalls, network rivers) or lies on a forced / network river (riverCurrentAt). Wheels need a flowing tile beside the
+  footprint (no water at all = NeedsWaterEdge 36, still water only = **NeedsFlowingWater 37**, appended); the in-stream turbine
+  needs flowing water under its tile. The ghost shows "Needs flowing water — not a lake or pond". The site factor counts only
+  flowing tiles (deep 1.0 / shallow 0.7; still 0 for legacy mills on ponds, readout "No flowing water"). **Freeze**: every mill
+  stops while `isWaterFrozen` (the ADR-450 blended season mean < 0 C, the same moment lakes ice over) and turns again on the
+  thaw; `active` drops, so the idle animation stops with the output. Rivers still render liquid (ADR-450) — the wheel and race
+  ice up.
+- **Readout state**: new networked component `PowerInfo {out, inW, why, stored, gStored, gCap, gIn, gOut}` (appended) on
+  sources and batteries only (addPowerState; derived, never saved), written by the 1 Hz solve on change only. `why` codes
+  (`POWER_WHY`, `powerWhyText`): Off, Night, Low sun, No sky above, Calm, Light wind, Strong wind, Too windy, Frozen, No flowing
+  water, Slow stream, Flowing, Sunny, No fuel, Idle, Running, and weather + kind (Cloudy, Fog, Rain, Snow, Storm, Blizzard).
+  Bank totals cover the switched-on batteries of the piece's network.
+- **Switch on every electricity piece**: `checkPowerToggle` accepts any power.json piece and refuses the powered building tier
+  (`not_powered_piece`). Off: a source makes nothing; a **battery disconnects** (no charge, no discharge, out of the bank totals,
+  readout "Disconnected"); a **pylon stops relaying** (reach 0; the topology signature includes switched-off pylons, so the
+  network splits on the next solve); consumers draw nothing and go dark / cold. The switch state already saves (STRC v7) and
+  rides Power.on.
+- **Design — one rule per piece type**: pieces with no window (lamps, heater, solar, wind, water mills, batteries, pylons): Use
+  = the switch (never a panel, never the inventory), and the hint over the piece grows a small **readout card** (name ·
+  status, then 1-3 short lines, e.g. "This 45 / 60 Wh", "All 300 / 310 Wh", "In 120 W · Out 0 W", or "Making 320 W", "Cloudy")
+  while the action pill says "[E] Turn off" / "[X] Turn on" / "Tap Turn on". The card needs no focus, so keyboard, gamepad and
+  touch read it alike; it is nudged inside the screen at the edges and flips below the pill near the top (portrait and
+  landscape); touch taps the hint to switch. Pieces with a window (fridge, chest freezer, fuel generator tank, hydroponic tray,
+  electric stations, electrician's workstation): Use opens the window as before, and the window has a **power row** (status +
+  readout on one wrapping line, one focusable Turn on / Turn off button, reached with the D-pad like any other button).
+- **Lights**: lamps and every Light / Heat sibling already followed `Power.active` (ADR-591) and the client light table draws
+  them (steady LEDs, powered-tier interior light). Now emitters are written only on change and are re-synced for every node
+  after any topology rebuild (a reload, a placed / removed piece, a pylon switch), so a saved lamp never stays lit unpowered.
+
+- **Cold batteries (t402u)**: every battery self-discharges each solve by `batteryLossPerDay(T)` of its capacity per in-game
+  day (power.json `battery`: 2 %/day at >= 15 C rising linearly to 35 %/day at <= -20 C), on or off. T = the air at the
+  battery: `shelteredAirTemp` (indoor clamp, powered-tier rooms) + nearby heat emitters (capped 15 C), sampled every 10 s.
+  Below 5 C the readout adds "Cold: losing N%/day" (`PowerInfo.cold`).
+- **Draw heat (t402u)**: `powerHeatOf(spec)` — every electricity consumer and pylon gives off watts / 600 C (0.25..3 C, radius
+  1.5, 2.5 at >= 1 kW) at its centre while powered, on and in use; a running fuel generator 3 C; the heater keeps its 16 C /
+  4 tiles; renewables and batteries none. It is a Heat sibling (placePiece; older pieces grow one on the next topology build,
+  `ensurePowerHeat`), so room heat (RoomHeat), felt temperature, hydroponic table air and battery temperature all see it.
+- **Powered-tier thermostat (t402u)**: new networked component `PoweredRoom {tempC}` (appended) on powered-tier pieces.
+  The 1 Hz solve eases it toward `poweredTier.holdC` 21 C (70 F) over `holdTauS` 300 s while powered (warms in winter, cools in
+  summer) and toward the outdoor air over `driftTauS` 2400 s when not (insulated: under 1.5 C in the first minute). The exact
+  value is server-side; the networked copy moves in 0.1 C steps. `power/thermal.ts poweredRoomTempAt` (mean of the powered-tier
+  pieces within 4 tiles on the level; per-world cell buckets rebuilt at most once a second) replaces the base of an ENCLOSED
+  spot in `shelteredAirTemp`, the exposure system's felt temperature and the client HUD gauge (`hudShelteredTemp`), still
+  clamped to the comfort band like any sealed room, with fire / draw heat on top. ADR-593's +5 C wall heat is retired
+  (`poweredTier.heat` 0); `grantPoweredTier` now keys idempotency on the light sibling. Known limit: the room temperature is not
+  saved — after a restart it starts from the ordinary enclosed base and re-converges.
+
+Tests: `packages/gameplay/test/adr596_power_heat.test.ts` (loss curve, winter vs summer loss + cold readout, heater keeps a
+battery warm, lamp / heater heat on / off and strength, heat for every consumer, heat sibling grown for old pieces, winter
+room warms to ~21 C with gauge + felt, summer room cools to 21 C, unpowered drift gradual then large, floor at the comfort
+band, none outdoors), the client gauge case in `apps/client/test/adr596_power_controls.test.ts`, ADR-593 test updated for the
+retired wall heat.
+`packages/gameplay/test/adr596_power_controls.test.ts` (solar ordering by weather + night, readout reasons, battery
+charge sunny vs storm, wind calm / breeze / rated + data ranks, wheel / turbine placement on stream vs pond vs dry land,
+freeze stop + thaw resume + animation flag, isFlowingWaterAt, battery own / bank / in / out + draining, disconnected battery,
+switch accepted on every piece type and refused on the powered tier, batteries are Use switches, containers keep their window,
+off pylon stops relaying, powerPieceOf, every electric light follows power + switch, stale emitter after reset),
+`apps/client/test/adr596_power_controls.test.ts` (card + pill text, line length for portrait, hint card mount + touch tap,
+fridge window and electric stove window power row reached and pressed with the D-pad). Schema hash pins updated (PowerInfo +
+power.json).

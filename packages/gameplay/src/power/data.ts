@@ -18,6 +18,8 @@ export interface PowerSpec {
   readonly water?: "on" | "adjacent";
   /** fridge / freezer: food temperature while powered (C) */
   readonly coldC?: number;
+  /** ADR-596: powered building tier — holds its interior at poweredTier.holdC while powered */
+  readonly room?: boolean;
 }
 export interface PowerData {
   everyTicks: number; topologyEveryTicks: number; standbyFraction: number;
@@ -26,7 +28,9 @@ export interface PowerData {
   water: { riverMul: number; shallowRiverMul: number; stillMul: number };
   fuel: { liquidSeconds: Record<string, number>; solidMul: number; minLoad: number };
   hydroponics: { growMul: number; yieldMul: number; tempMinC: number; tempMaxC: number; diseaseResist: number; spots: number; fertilizerItems: Record<string, number> };
-  poweredTier: { tier: string; watts: Record<string, number>; lightRadius: number; heat: number; heatRadius: number; pieces: string[] };
+  poweredTier: { tier: string; watts: Record<string, number>; lightRadius: number; heat: number; heatRadius: number; pieces: string[]; holdC: number; holdTauS: number; driftTauS: number; roomRadius: number };
+  battery: { warmC: number; coldC: number; warmPerDay: number; coldPerDay: number; coldWarnC: number; tempEverySolves: number };
+  heatFromDraw: { wattsPerC: number; minC: number; maxC: number; radius: number; bigRadius: number; bigWatts: number; generatorC: number };
   pieces: Record<string, PowerSpec>;
 }
 export const POWER: PowerData = raw as unknown as PowerData;
@@ -44,7 +48,7 @@ const tierSpecs = new Map<string, PowerSpec>();
 function tierSpec(key: string, family: string): PowerSpec {
   let s = tierSpecs.get(key); if (s) return s;
   const fam = key === "pillar" ? "pillar" : family === "foundation" ? "foundation" : family === "floor" ? "floor" : "wall";
-  s = { role: "consumer", watts: POWER.poweredTier.watts[fam] ?? 20, reach: 0, use: "always", heat: POWER.poweredTier.heat, heatRadius: POWER.poweredTier.heatRadius };
+  s = { role: "consumer", watts: POWER.poweredTier.watts[fam] ?? 20, reach: 0, use: "always", heat: POWER.poweredTier.heat, heatRadius: POWER.poweredTier.heatRadius, room: true };
   tierSpecs.set(key, s); return s;
 }
 /** Power spec of a piece def at a tier (undefined = not part of the grid). `tiers` = defs.tiers. */
@@ -56,3 +60,39 @@ export function powerSpecFor(def: { key?: string; family?: string; tiered?: bool
 }
 /** True for any electricity-tier piece key (fixed pieces only; powered-tier pieces are tier-dependent). */
 export const isPowerPieceKey = (key: string | undefined): boolean => !!key && key in POWER.pieces;
+
+/**
+ * ADR-596: why a source makes what it makes (PowerInfo.why). Weather reasons are WEATHER + the Weather kind id
+ * (1 rain, 2 storm, 3 snow, 4 fog, 5 overcast, 7 blizzard). Plain numbers (not a const enum) so the client reads them too.
+ */
+export const POWER_WHY = {
+  none: 0, off: 1, night: 2, lowSun: 3, underground: 4, calm: 5, lightWind: 6, tooWindy: 7, frozen: 8, noFlow: 9,
+  noFuel: 10, idle: 11, shallow: 12, sunny: 13, strongWind: 14, flowing: 15, running: 16, weather: 32,
+} as const;
+const WEATHER_WHY: Record<number, string> = { 1: "Rain", 2: "Storm", 3: "Snow", 4: "Fog", 5: "Cloudy", 6: "Heat haze", 7: "Blizzard", 8: "Windy" };
+const WHY_TEXT: Record<number, string> = {
+  1: "Off", 2: "Night", 3: "Low sun", 4: "No sky above", 5: "Calm", 6: "Light wind", 7: "Too windy", 8: "Frozen",
+  9: "No flowing water", 10: "No fuel", 11: "Idle", 12: "Slow stream", 13: "Sunny", 14: "Strong wind", 15: "Flowing", 16: "Running",
+};
+/** Short label for a PowerInfo.why code ("" = nothing to say). */
+export function powerWhyText(why: number): string {
+  if (why >= POWER_WHY.weather) return WEATHER_WHY[why - POWER_WHY.weather] ?? "Cloudy";
+  return WHY_TEXT[why] ?? "";
+}
+
+/** ADR-596: heat (deg C at the centre, radius tiles) a powered piece gives off while active. Pieces with their own heat keep
+ *  it (heater 16 C; the powered tier 0 — its thermostat sets the room instead); others scale with their draw. */
+export function powerHeatOf(spec: PowerSpec): { c: number; r: number } {
+  const h = POWER.heatFromDraw;
+  if (spec.heat !== undefined) return { c: spec.heat, r: spec.heatRadius ?? 3 };
+  if (spec.role === "source") return spec.kind === "fuel" ? { c: h.generatorC, r: h.bigRadius } : { c: 0, r: 0 };
+  if ((spec.role !== "consumer" && spec.role !== "pylon") || !spec.watts) return { c: 0, r: 0 };
+  return { c: Math.max(h.minC, Math.min(h.maxC, spec.watts / h.wattsPerC)), r: spec.watts >= h.bigWatts ? h.bigRadius : h.radius };
+}
+/** ADR-596: battery self-discharge, fraction of capacity per in-game day at an air temperature (deg C). */
+export function batteryLossPerDay(tempC: number): number {
+  const b = POWER.battery;
+  if (tempC >= b.warmC) return b.warmPerDay;
+  if (tempC <= b.coldC) return b.coldPerDay;
+  return b.warmPerDay + (b.coldPerDay - b.warmPerDay) * (b.warmC - tempC) / (b.warmC - b.coldC);
+}

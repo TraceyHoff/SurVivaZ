@@ -144,6 +144,8 @@ export * from "./power/data.js"; // ADR-590: electricity tier data
 export * from "./power/commands.js"; // ADR-590: power switch command
 export * from "./power/grid.js"; // ADR-590: power grid (solve, toggle handler)
 export * from "./power/hydro.js"; // ADR-592: hydroponic tables
+export * from "./power/water.js"; // ADR-596: flowing water for the mills
+export * from "./power/thermal.js"; // ADR-596: powered-tier thermostat rooms
 export * from "./rope_defs.js"; // ADR-351: rope data + leadable-species helpers
 export * from "./tameable_defs.js"; // ADR-354: the single tameable-species list
 export * from "./rope_commands.js";

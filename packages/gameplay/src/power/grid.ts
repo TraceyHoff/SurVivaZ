@@ -10,18 +10,21 @@
  * browns out consumers in a deterministic (entity id) order. Clients only read Power (view + UI).
  */
 import { DEFAULT_TICK_HZ, entityIndex, timeOfDay, Transform, Weather, seasonAt, type CommandHandlers, type Entity, type World } from "@engine/core";
-import { installSpatialIndex, isWaterId, waterDepthAt, WaterDepth } from "@engine/world";
-import { AttachKind, BuildPiece, Container, CraftQueue, Crafter, CraftingStation, Crop, Dead, Emitter, PieceLink, Power, PowerStore, Tribe } from "../components.js";
+import { installSpatialIndex, waterDepthAt, WaterDepth } from "@engine/world";
+import { AttachKind, BuildPiece, Container, CraftQueue, Crafter, CraftingStation, Crop, Dead, Emitter, PieceLink, Power, PoweredRoom, PowerInfo, PowerStore, Tribe } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { StationKind, type GameDefs, type PieceDef } from "../defs.js";
 import { attachmentsOf, resolveAttachment } from "../building/links.js";
-import { hasPrivilege } from "../building/place.js";
+import { ensurePowerHeat, hasPrivilege } from "../building/place.js";
+import { ambientTemperature, heatAt, shelteredAirTemp } from "../systems/environment.js";
+import { approachTemp } from "./thermal.js";
 import { readSlots, removeItem } from "../inventory.js";
 import { runningQueueStation } from "../systems/craft_queue.js";
-import { riverCurrentAt } from "../river_current.js";
+import { isWaterFrozen } from "../frozen.js";
+import { isFlowingWaterAt } from "./water.js";
 import { isUnderground } from "../terrain_depth.js";
 import { TerrainRes } from "../world.js";
-import { POWER, powerSpecFor, type PowerSpec } from "./data.js";
+import { batteryLossPerDay, POWER, POWER_WHY, powerHeatOf, powerSpecFor, type PowerSpec } from "./data.js";
 export { addPowerState } from "./state.js";
 import { PowerToggleCmd } from "./commands.js";
 
@@ -41,20 +44,22 @@ export function pieceSpec(world: World, e: Entity, defs: GameDefs = gameplayDefs
   const t = world.getField(e, BuildPiece, "type"); if (t === undefined) return undefined;
   return powerSpecFor(defs.pieces.get(t), world.getField(e, BuildPiece, "tier") ?? 0, defs.tiers);
 }
+/** ADR-596: site flow of a water mill — only FLOWING water counts (deep 1.0 / shallow 0.7); still water gives 0. */
 function waterSite(world: World, n: { x: number; y: number; spec: PowerSpec }): number {
   const terrain = world.getResource(TerrainRes); if (!terrain || !n.spec.water) return 0;
   const shallowR = gameplayDefs(world).movement.shallowRadius;
   const tx = Math.floor(n.x), ty = Math.floor(n.y); let best = 0;
   const r = n.spec.water === "on" ? 0 : 2;
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-    const x = tx + dx, y = ty + dy; if (!isWaterId(terrain.tileAt(x, y))) continue;
-    let river: unknown; try { river = riverCurrentAt(world, x + 0.5, y + 0.5); } catch { river = undefined; }
-    const m = river ? (waterDepthAt(terrain.tileAt, x, y, shallowR) === WaterDepth.Deep ? POWER.water.riverMul : POWER.water.shallowRiverMul) : POWER.water.stillMul;
+    const x = tx + dx, y = ty + dy; if (!isFlowingWaterAt(world, x, y)) continue;
+    const m = waterDepthAt(terrain.tileAt, x, y, shallowR) === WaterDepth.Deep ? POWER.water.riverMul : POWER.water.shallowRiverMul;
     if (m > best) best = m;
   }
   return best;
 }
 
+/** ADR-596: a switched-off pylon stops relaying (reach 0); every other node keeps its reach while off. */
+const reachOf = (world: World, n: { e: Entity; spec: PowerSpec }): number => n.spec.role === "pylon" && (world.getField(n.e, Power, "on") ?? 1) === 0 ? 0 : n.spec.reach;
 function buildTopology(world: World, defs: GameDefs, list: Entity[], sig: string): GridState {
   const tf = world.store(Transform); const nodes: Node[] = [];
   for (const e of list) {
@@ -63,6 +68,7 @@ function buildTopology(world: World, defs: GameDefs, list: Entity[], sig: string
     const def = defs.pieces.get(world.getField(e, BuildPiece, "type")!)!;
     const n: Node = { e, spec, def, x: tf.data.x[s]!, y: tf.data.y[s]!, tribe: world.getField(e, Tribe, "id") ?? 0, water: 0 };
     if (spec.kind === "water") n.water = waterSite(world, n);
+    if (powerHeatOf(spec).c > 0) ensurePowerHeat(world, e); // ADR-596: pieces placed before draw heat gain their heat sibling
     nodes.push(n);
   }
   // union-find over a spatial hash (cell = LINK_CELL; max reach 16 => neighbours within the 3x3 / 5x5 block)
@@ -72,11 +78,11 @@ function buildTopology(world: World, defs: GameDefs, list: Entity[], sig: string
   nodes.forEach((n, i) => { const k = `${Math.floor(n.x / LINK_CELL)},${Math.floor(n.y / LINK_CELL)}`; (cells.get(k) ?? cells.set(k, []).get(k)!).push(i); });
   const maxReach = Math.max(1, ...nodes.map((n) => n.spec.reach)); const span = Math.ceil(maxReach / LINK_CELL);
   nodes.forEach((a, i) => {
-    if (a.spec.reach <= 0) return; // consumers link only from a node with reach
+    if (reachOf(world, a) <= 0) return; // consumers (and switched-off pylons, ADR-596) link only from a node with reach
     const cx = Math.floor(a.x / LINK_CELL), cy = Math.floor(a.y / LINK_CELL);
     for (let dy = -span; dy <= span; dy++) for (let dx = -span; dx <= span; dx++) for (const j of cells.get(`${cx + dx},${cy + dy}`) ?? []) {
       if (j === i) continue; const b = nodes[j]!; if (b.tribe !== a.tribe) continue;
-      if (Math.hypot(a.x - b.x, a.y - b.y) <= Math.max(a.spec.reach, b.spec.reach)) { const ra = find(i), rb = find(j); if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb); }
+      if (Math.hypot(a.x - b.x, a.y - b.y) <= Math.max(reachOf(world, a), reachOf(world, b))) { const ra = find(i), rb = find(j); if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb); }
     }
   });
   const groups = new Map<number, Node[]>();
@@ -84,21 +90,25 @@ function buildTopology(world: World, defs: GameDefs, list: Entity[], sig: string
   return { sig, builtTick: world.tick, nets: [...groups.values()], nodes: new Map(nodes.map((n) => [n.e, n])) };
 }
 
-/** Per-solve globals: solar factor (sun elevation x season x weather) and wind speed. */
-function environment(world: World): { solar: number; wind: number } {
-  let solar = 1, wind = 0;
+/** Per-solve globals: solar factor (sun elevation x season x weather), wind speed, the reasons behind them, and the freeze. */
+interface Env { solar: number; wind: number; sun: number; kind: number; weatherMul: number; frozen: boolean; outside: (x: number, y: number) => number }
+function environment(world: World): Env {
+  let sun = 1, wind = 0, kind = 0, weatherMul = 1;
   const tod = timeOfDay(world);
   if (tod.dayLengthTicks > 0 && tod.sun) {
     const { sunrise, sunset } = tod.sun; const h = tod.hours;
-    solar = h >= sunrise && h < sunset ? Math.sin(Math.PI * (h - sunrise) / (sunset - sunrise)) : 0;
+    sun = h >= sunrise && h < sunset ? Math.sin(Math.PI * (h - sunrise) / (sunset - sunrise)) : 0;
   }
   const w = seasonAt(world).weights; const sm = POWER.solar.seasonMul;
-  solar *= (w[0] ?? 1) * (sm.summer ?? 1) + (w[1] ?? 0) * (sm.fall ?? 1) + (w[2] ?? 0) * (sm.winter ?? 1) + (w[3] ?? 0) * (sm.spring ?? 1);
+  const season = (w[0] ?? 1) * (sm.summer ?? 1) + (w[1] ?? 0) * (sm.fall ?? 1) + (w[2] ?? 0) * (sm.winter ?? 1) + (w[3] ?? 0) * (sm.spring ?? 1);
   try {
     const wx = world.env(Weather); const m = POWER.solar.weatherMul[String(wx.kind)] ?? 1;
-    solar *= 1 + (m - 1) * Math.min(1, Math.max(0.5, wx.intensity || 1)); wind = wx.windSpeed;
+    kind = wx.kind; weatherMul = 1 + (m - 1) * Math.min(1, Math.max(0.5, wx.intensity || 1)); wind = wx.windSpeed;
   } catch { /* no weather env: clear, calm */ }
-  return { solar: Math.max(0, solar), wind };
+  let frozen = false; try { frozen = isWaterFrozen(world); } catch { frozen = false; }
+  const cells = new Map<string, number>(); // outdoor air per 8-tile cell, sampled lazily once per solve (powered-tier rooms)
+  const outside = (x: number, y: number): number => { const k = `${Math.floor(x / 8)},${Math.floor(y / 8)}`; let v = cells.get(k); if (v === undefined) { try { v = ambientTemperature(world, x, y); } catch { v = POWER.poweredTier.holdC; } cells.set(k, v); } return v; };
+  return { solar: Math.max(0, sun * season * weatherMul), wind, sun: sun * season, kind, weatherMul, frozen, outside };
 }
 /** Wind turbine output fraction for a hub wind speed (tiles/s): cubic-ish ramp from cutIn to rated, 0 above cutOut. */
 export function windFraction(speed: number): number {
@@ -107,13 +117,27 @@ export function windFraction(speed: number): number {
   if (speed >= rated) return 1;
   const f = (speed - cutIn) / (rated - cutIn); return f * f;
 }
-function sourceOutput(world: World, n: Node, env: { solar: number; wind: number }): number {
+/** ADR-596: a source's output (W) and why (POWER_WHY) — solar by sun x season x weather, wind by the weather's wind
+ *  speed, water by site flow and the winter freeze (ice stops the wheel; it turns again on the thaw). */
+function sourceOutput(world: World, n: Node, env: Env): { w: number; why: number } {
   const p = n.spec.produce ?? 0;
   switch (n.spec.kind) {
-    case "solar": return isUnderground(world, n.x, n.y) ? 0 : p * env.solar;
-    case "wind": return p * windFraction(env.wind * (n.spec.reach >= 10 ? POWER.wind.largeHubMul : 1));
-    case "water": return p * n.water;
-    default: return 0;
+    case "solar": {
+      if (isUnderground(world, n.x, n.y)) return { w: 0, why: POWER_WHY.underground };
+      const w = p * env.solar;
+      const why = env.sun <= 0 ? POWER_WHY.night : env.weatherMul < 0.9 ? POWER_WHY.weather + env.kind : env.sun < 0.5 ? POWER_WHY.lowSun : POWER_WHY.sunny;
+      return { w, why };
+    }
+    case "wind": {
+      const v = env.wind * (n.spec.reach >= 10 ? POWER.wind.largeHubMul : 1); const f = windFraction(v);
+      return { w: p * f, why: v >= POWER.wind.cutOut ? POWER_WHY.tooWindy : f <= 0 ? POWER_WHY.calm : f < 0.5 ? POWER_WHY.lightWind : POWER_WHY.strongWind };
+    }
+    case "water": {
+      if (n.water <= 0) return { w: 0, why: POWER_WHY.noFlow };
+      if (env.frozen) return { w: 0, why: POWER_WHY.frozen };
+      return { w: p * n.water, why: n.water < 1 ? POWER_WHY.shallow : POWER_WHY.flowing };
+    }
+    default: return { w: 0, why: POWER_WHY.none };
   }
 }
 
@@ -174,6 +198,30 @@ function craftingNow(world: World): UseCtx["crafting"] {
 
 const pct = (v: number): number => Math.max(0, Math.min(100, Math.round(v * 100)));
 const q10 = (w: number): number => Math.min(0xffff, Math.round(w / 10)); // tens of watts
+type InfoField = "out" | "inW" | "why" | "stored" | "gStored" | "gCap" | "gIn" | "gOut" | "cold";
+const daySeconds = (world: World): number => { const d = timeOfDay(world).dayLengthTicks; return d > 0 ? d / DEFAULT_TICK_HZ : 3600; };
+/** Air at a battery (deg C), refreshed every battery.tempEverySolves solves: sheltered / indoor air + nearby heat (capped). */
+const BTEMP = new WeakMap<World, Map<Entity, { at: number; t: number }>>();
+function batteryTempC(world: World, n: Node): number {
+  let m = BTEMP.get(world); if (!m) BTEMP.set(world, (m = new Map()));
+  const c = m.get(n.e); if (c && world.tick - c.at < POWER.everyTicks * POWER.battery.tempEverySolves) return c.t;
+  const z = world.getField(n.e, Transform, "z") ?? 0;
+  let t: number; try { t = shelteredAirTemp(world, n.x, n.y, z).temp + Math.min(15, heatAt(world, n.x, n.y, z)); } catch { t = POWER.battery.warmC; }
+  m.set(n.e, { at: world.tick, t }); return t;
+}
+/** Exact interior temperatures (server-side; PoweredRoom.tempC is the networked copy, written on a >= 0.1 C move). */
+const ROOM = new WeakMap<World, Map<Entity, number>>();
+function roomTemp(world: World, n: Node, powered: boolean, outside: (x: number, y: number) => number): void {
+  let m = ROOM.get(world); if (!m) ROOM.set(world, (m = new Map()));
+  const pt = POWER.poweredTier; const out = outside(n.x, n.y);
+  let cur = m.get(n.e);
+  if (cur === undefined) { const net = world.getField(n.e, PoweredRoom, "tempC"); const vt = gameplayDefs(world).vitals; cur = net !== undefined && !Number.isNaN(net) ? net : Math.min(vt.comfortMax, Math.max(vt.comfortMin, out)); }
+  cur = powered ? approachTemp(cur, pt.holdC, DT, pt.holdTauS) : approachTemp(cur, out, DT, pt.driftTauS);
+  m.set(n.e, cur);
+  const prev = world.getField(n.e, PoweredRoom, "tempC");
+  if (prev === undefined || Number.isNaN(prev) || Math.abs(prev - cur) >= 0.1) world.setField(n.e, PoweredRoom, "tempC", Math.round(cur * 10) / 10);
+}
+function writeInfo(world: World, e: Entity, f: InfoField, v: number): void { if (world.getField(e, PowerInfo, f) !== v) world.setField(e, PowerInfo, f, v); }
 function write(world: World, e: Entity, f: "on" | "powered" | "active" | "level" | "supply" | "demand", v: number): boolean {
   if (world.getField(e, Power, f) === v) return false; world.setField(e, Power, f, v); return true;
 }
@@ -187,24 +235,24 @@ export function setPowerEmitters(world: World, piece: Entity, spec: PowerSpec, a
   for (const a of attachmentsOf(world, piece)) {
     if (!world.has(a, Emitter)) continue;
     const kind = world.getField(a, PieceLink, "kind");
-    if (kind === AttachKind.Light) world.setField(a, Emitter, "strength", active ? 1 : 0);
-    else if (kind === AttachKind.Heat) world.setField(a, Emitter, "strength", active ? spec.heat ?? 0 : 0);
+    const want = kind === AttachKind.Light ? (active ? 1 : 0) : kind === AttachKind.Heat ? (active ? powerHeatOf(spec).c : 0) : undefined; // ADR-596: draw heat
+    if (want !== undefined && world.getField(a, Emitter, "strength") !== want) world.setField(a, Emitter, "strength", want);
   }
 }
 
 /** One network's solve. Exported for tests. */
-function solveNet(world: World, defs: GameDefs, net: Node[], env: { solar: number; wind: number }, ctx: UseCtx): void {
+function solveNet(world: World, defs: GameDefs, net: Node[], env: Env, ctx: UseCtx, force: boolean): void {
   const standby = POWER.standbyFraction;
   let renew = 0, demand = 0;
-  const out = new Map<Entity, number>(); const draw = new Map<Entity, number>(); const use = new Map<Entity, boolean>();
+  const out = new Map<Entity, number>(); const draw = new Map<Entity, number>(); const use = new Map<Entity, boolean>(); const why = new Map<Entity, number>();
   const batteries: Node[] = []; const gens: Node[] = []; const loads: Node[] = [];
   for (const n of net) {
     const on = (world.getField(n.e, Power, "on") ?? 1) !== 0;
-    if (n.spec.store) batteries.push(n);
+    if (n.spec.store && on) batteries.push(n); // ADR-596: a switched-off battery is disconnected (no charge, no discharge)
     if (n.spec.role === "source") {
-      if (!on) { out.set(n.e, 0); continue; }
+      if (!on) { out.set(n.e, 0); why.set(n.e, POWER_WHY.off); continue; }
       if (n.spec.kind === "fuel") gens.push(n);
-      else { const w = sourceOutput(world, n, env); out.set(n.e, w); renew += w; }
+      else { const r = sourceOutput(world, n, env); out.set(n.e, r.w); why.set(n.e, r.why); renew += r.w; }
     } else if (n.spec.role === "consumer" || n.spec.role === "pylon") {
       if (!on) { draw.set(n.e, 0); use.set(n.e, false); continue; }
       const u = inUse(world, n, ctx); use.set(n.e, u);
@@ -221,7 +269,7 @@ function solveNet(world: World, defs: GameDefs, net: Node[], env: { solar: numbe
   let need = Math.max(0, demand - renew) + (cap > 0 && stored / cap < 0.5 ? charge : 0);
   for (const g of gens) {
     const p = g.spec.produce ?? 0; const w = need > 0 && fuelReserve(world, defs, g) > 0 ? Math.min(p, need) : 0;
-    out.set(g.e, w); need -= w; renew += w;
+    out.set(g.e, w); need -= w; renew += w; why.set(g.e, w > 0 ? POWER_WHY.running : fuelReserve(world, defs, g) > 0 ? POWER_WHY.idle : POWER_WHY.noFuel);
     if (w > 0) burnFuel(world, defs, g, DT * Math.max(POWER.fuel.minLoad, w / p));
   }
   const supply = renew;
@@ -248,6 +296,9 @@ function solveNet(world: World, defs: GameDefs, net: Node[], env: { solar: numbe
     world.setField(b.e, PowerStore, "stored", Math.max(0, Math.min(c, s + w * WH)));
   }
   const energised = supply > 0 || discharge > 0;
+  // ADR-596: bank totals for the battery readout (switched-on batteries only)
+  let gStored = 0, gIn = 0, gOut = 0;
+  for (const b of batteries) { gStored += world.getField(b.e, PowerStore, "stored") ?? 0; const f = bflow.get(b.e) ?? 0; if (f > 0) gIn += f; else gOut -= f; }
   const sup10 = q10(supply), dem10 = q10(demand);
   for (const n of net) {
     const e = n.e; let powered = false, active = false, level = 0;
@@ -258,14 +309,32 @@ function solveNet(world: World, defs: GameDefs, net: Node[], env: { solar: numbe
         if (n.spec.kind === "fuel") level = pct(Math.min(1, fuelReserve(world, defs, n) / Math.max(1, POWER.fuel.liquidSeconds.lamp_oil ?? 600) / 4));
         break;
       }
-      case "battery": powered = energised; active = Math.abs(bflow.get(e) ?? 0) > 1; break;
+      case "battery": powered = on && energised; active = on && Math.abs(bflow.get(e) ?? 0) > 1; break;
       default: powered = on && poweredSet.has(e); active = powered && (use.get(e) ?? false);
     }
     if (n.spec.store) level = pct((world.getField(e, PowerStore, "stored") ?? 0) / n.spec.store);
     const wasActive = (world.getField(e, Power, "active") ?? 0) !== 0;
     write(world, e, "powered", powered ? 1 : 0); write(world, e, "active", active ? 1 : 0);
     write(world, e, "level", level); writeTotal(world, e, "supply", sup10); writeTotal(world, e, "demand", dem10);
-    if (wasActive !== active || world.tick < POWER.everyTicks * 2) setPowerEmitters(world, e, n.spec, active);
+    if (force || wasActive !== active || world.tick < POWER.everyTicks * 2) setPowerEmitters(world, e, n.spec, active);
+    let cold = 0;
+    if (n.spec.role === "battery") { // ADR-596: self-discharge, faster in the cold (air at the battery, indoors / heated rooms count)
+      const t = batteryTempC(world, n); const loss = batteryLossPerDay(t);
+      const s = world.getField(e, PowerStore, "stored") ?? 0;
+      if (s > 0) world.setField(e, PowerStore, "stored", Math.max(0, s - n.spec.store! * loss * DT / daySeconds(world)));
+      cold = t < POWER.battery.coldWarnC ? Math.min(255, Math.round(loss * 100)) : 0;
+    }
+    if (n.spec.room) roomTemp(world, n, powered, env.outside); // ADR-596 thermostat
+    if (world.has(e, PowerInfo)) { // ADR-596 readout (sources + batteries)
+      writeInfo(world, e, "cold", cold);
+      const f = bflow.get(e) ?? 0; const isSrc = n.spec.role === "source";
+      const o = isSrc ? (out.get(e) ?? 0) + (f < 0 ? -f : 0) : f < 0 ? -f : 0;
+      writeInfo(world, e, "out", q10(o)); writeInfo(world, e, "inW", q10(f > 0 ? f : 0));
+      writeInfo(world, e, "why", isSrc ? why.get(e) ?? POWER_WHY.none : on ? POWER_WHY.none : POWER_WHY.off);
+      writeInfo(world, e, "stored", Math.round(world.getField(e, PowerStore, "stored") ?? 0));
+      writeInfo(world, e, "gStored", Math.round(gStored)); writeInfo(world, e, "gCap", Math.round(cap));
+      writeInfo(world, e, "gIn", q10(gIn)); writeInfo(world, e, "gOut", q10(gOut));
+    }
   }
 }
 
@@ -275,11 +344,13 @@ export function powerGridSystem(world: World): void {
   const list = [...world.query([Power, BuildPiece, Transform])].filter((e) => !world.has(e, Dead)).sort((a, b) => a - b);
   if (!list.length) { STATE.delete(world); return; }
   const defs = gameplayDefs(world);
-  const sig = `${list.length}:${list.join(",")}`;
-  let st = STATE.get(world);
-  if (!st || st.sig !== sig || world.tick - st.builtTick >= POWER.topologyEveryTicks) { st = buildTopology(world, defs, list, sig); STATE.set(world, st); }
+  let off = ""; // ADR-596: a pylon switch changes the topology (an off pylon does not relay)
+  for (const e of list) if ((world.getField(e, Power, "on") ?? 1) === 0 && pieceSpec(world, e, defs)?.role === "pylon") off += `,${e}`;
+  const sig = `${list.length}:${list.join(",")}|${off}`;
+  let st = STATE.get(world); let force = false;
+  if (!st || st.sig !== sig || world.tick - st.builtTick >= POWER.topologyEveryTicks) { force = !st || st.sig !== sig; st = buildTopology(world, defs, list, sig); STATE.set(world, st); }
   const env = environment(world); const ctx: UseCtx = { crafting: craftingNow(world) };
-  for (const net of st.nets) solveNet(world, defs, net, env, ctx);
+  for (const net of st.nets) solveNet(world, defs, net, env, ctx, force); // force: emitters re-synced after a load / topology change
 }
 /** Force a topology rebuild next solve (tests; tribe changes). */
 export function invalidatePowerGrid(world: World): void { STATE.delete(world); }
@@ -293,6 +364,9 @@ export function powerNetworkOf(world: World, e: Entity): Entity[] {
 export function checkPowerToggle(world: World, actor: Entity, piece: Entity): string | undefined {
   if (!world.isAlive(piece)) return "not_found";
   if (!world.has(piece, Power) || world.has(piece, Dead)) return "not_powered_piece";
+  // ADR-596: every electricity piece switches; the powered building tier (walls / floors) is always on while powered
+  const key = gameplayDefs(world).pieces.get(world.getField(piece, BuildPiece, "type") ?? 0)?.key;
+  if (!key || !(key in POWER.pieces)) return "not_powered_piece";
   const tf = world.store(Transform); const a = tf.slot(entityIndex(actor)), b = tf.slot(entityIndex(piece)); if (a < 0 || b < 0) return "not_found";
   const x = tf.data.x[b]!, y = tf.data.y[b]!;
   if (Math.hypot(tf.data.x[a]! - x, tf.data.y[a]! - y) > 4) return "too_far";
