@@ -44,7 +44,8 @@ for k in keys:
         col = Image.open(BLD / (a['pages'][0]['image'] if sc == 2 else a['image'])).convert('RGBA')
         emp = (a['masks']['emissive'].replace('.png', '@2x.png') if sc == 2 else a['masks']['emissive'])
         em = Image.open(BLD / emp).convert('RGBA')
-    idle = s['animations']['idle']; un = s['animations']['unlit']
+    idle = s['animations']['idle']; un = s['animations'].get('unlit', idle)   # static decor-style pieces (ADR-596 bedroll, cold_frame): no unlit
+    if 'rotations' not in idle and len(set(r[0] for r in (s.get('building') or {}).get('frames', [[0]]))) > 1: idle = dict(idle, rotations=[[r[0]] for r in s['building']['frames']]); un = idle
     rots = idle.get('rotations', [idle['frames']]); unr = un.get('rotations', [un['frames']])
     lit0 = rots[0]; tiles = [frame(col, a, unr[0][0], sc), frame(col, a, lit0[0], sc), frame(col, a, lit0[len(lit0) // 2], sc),
                             night(frame(col, a, lit0[0], sc), frame(em, a, lit0[0], sc))]

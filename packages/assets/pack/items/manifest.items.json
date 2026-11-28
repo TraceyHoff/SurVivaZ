@@ -320,6 +320,40 @@
     }
    ],
    "ktx2": "atlases/items_old.ktx2"
+  },
+  {
+   "key": "items_build_plc",
+   "image": "atlases/items_build_plc.png",
+   "frameW": 32,
+   "frameH": 32,
+   "columns": 8,
+   "rows": 3,
+   "residency": "stream",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/items_build_plc@2x.png",
+     "ktx2": "atlases/items_build_plc@2x.ktx2"
+    }
+   ],
+   "ktx2": "atlases/items_build_plc.ktx2"
+  },
+  {
+   "key": "items_plc",
+   "image": "atlases/items_plc.png",
+   "frameW": 32,
+   "frameH": 32,
+   "columns": 2,
+   "rows": 1,
+   "residency": "resident",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/items_plc@2x.png",
+     "ktx2": "atlases/items_plc@2x.ktx2"
+    }
+   ],
+   "ktx2": "atlases/items_plc.ktx2"
   }
  ],
  "sprites": [
@@ -19748,6 +19782,635 @@
     "idle": {
      "frames": [
       12
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_drying_rack",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_tanning_rack",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      1
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_tripwire_alarm",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      2
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_bedroll",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      3
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_rain_barrel",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      4
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_compost_bin",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      5
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_smokehouse",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      6
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_chicken_coop",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      7
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_cold_frame",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      8
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_cistern",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      9
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_charcoal_kiln",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      10
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_brick_kiln",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      11
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_sand_filter",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      12
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_mini_fridge",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      13
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_mini_fridge",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      13
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_upright_freezer",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      14
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_upright_freezer",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      14
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_food_dehydrator",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      15
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_food_dehydrator",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      15
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_water_purifier",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      16
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_water_purifier",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      16
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_electric_grain_mill",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      17
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_electric_grain_mill",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      17
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_sprinkler",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      18
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_sprinkler",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      18
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_air_conditioner",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      19
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_air_conditioner",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      19
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_bed_heated",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      20
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_bed_heated",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      20
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_electric_fence",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      21
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_electric_fence",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      21
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_security_camera",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      22
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_security_camera",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      22
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_door_opener",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      23
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_door_opener",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      23
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_fish",
+   "category": "item",
+   "atlas": "items_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_fruit",
+   "category": "item",
+   "atlas": "items_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      1
      ],
      "fps": 1
     }

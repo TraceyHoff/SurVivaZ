@@ -77,7 +77,8 @@ def L(on, lit, off='off_led'):
 # ---------------------------------------------------------------- frame classes (w, h, ox, oy) at 1x
 CLS = {'S': (64, 88, 32, 70), 'T': (72, 120, 36, 102), 'W': (104, 120, 52, 94), 'WT': (144, 152, 72, 118),
        'XT': (72, 168, 36, 144), 'XW': (184, 216, 92, 180), 'XXL_T': (112, 240, 56, 216), 'XXL_L': (176, 376, 88, 348),
-       'BT': (84, 120, 42, 99)}   # BT = building_t* tier frame (ADR-504 84x120, pivot (42, 99)), used by the powered tier (tier5.py)
+       'BT': (84, 120, 42, 99),   # BT = building_t* tier frame (ADR-504 84x120, pivot (42, 99)), used by the powered tier (tier5.py)
+       'L': (136, 152, 68, 116)}  # decor_*_l class (2x2 placeables, ADR-596)   # BT = building_t* tier frame (ADR-504 84x120, pivot (42, 99)), used by the powered tier (tier5.py)
 
 class Geom:
     def __init__(self, bx, dec=(), soft=(), ramps=()):
