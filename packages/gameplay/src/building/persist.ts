@@ -16,6 +16,10 @@
  * ADR-317 v6: flag 64 adds u32 owner (PieceOwner) + u32 builder (PieceBuilder) after the worker target. Pieces from
  * older blobs load without a PieceBuilder (builder unknown: Demolish falls back to the piece's tribe, see building/edit.ts).
  * ADR-590 v7: flag 128 (powered piece) adds u8 on, f32 stored Wh, f32 fuel seconds at the END of the record (after the stall).
+ * ADR-601/604 v8: every record ends with a u8 extension flags byte (after the v7 power block): bit 1 adds f32
+ * PoweredRoom.tempC (a powered room keeps its temperature across a reload instead of re-easing from the outdoor
+ * air), bit 2 adds f32 progress, f32 fuel, i16 rule of an unattended processor's run state (a part-finished
+ * batch resumes instead of restarting).
  * v1 blobs (no crafterId, no stall block) and v2 blobs (no sign text) still decode.
  * Records are sorted (decks, structure cells, edges, furniture, openings; then level, y, x, type, rot) so hosts
  * decode before openings and re-encoding a decoded chunk is byte-identical. Times are relative to the save tick.
@@ -23,7 +27,8 @@
 import { BinaryReader, BinaryWriter, entityIndex, Transform, type Entity, type World } from "@engine/core";
 import { refreshSoldOut, stallName, writeStallName } from "../economy/stall.js";
 import { CHUNK_SIZE, chunkKey, type ChunkKey } from "@engine/world";
-import { AttachKind, BuildPiece, Container, DoorState, Fuel, LEDGER_SIZE, Listings, PieceBuilder, PieceLink, PieceOwner, PieceSlot, PieceStability, Power, PowerStore, StallHeader, StallLedger, Tribe, WorkerTarget } from "../components.js";
+import { AttachKind, BuildPiece, Container, DoorState, Fuel, LEDGER_SIZE, Listings, PieceBuilder, PieceLink, PieceOwner, PieceSlot, PieceStability, Power, PoweredRoom, PowerStore, StallHeader, StallLedger, Tribe, WorkerTarget } from "../components.js";
+import { processorRunPeek, restoreProcessorRun } from "../placeables/processor_state.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { Placement, type PieceDef } from "../defs.js";
 import { attachmentsOf, unlinkPiece } from "./links.js";
@@ -33,7 +38,7 @@ import { edgeKey, isFineRot, lCornerArms, openingParent, slotFromPos, slotTransf
 import { setEmittersLit } from "../systems/fuel.js";
 import { setStallOwnership } from "../economy/stall.js";
 
-export const STRC_VERSION = 7;
+export const STRC_VERSION = 8;
 const MAGIC = [0x53, 0x54, 0x52, 0x43];
 export class StructureCodecError extends Error {}
 
@@ -73,6 +78,11 @@ export function encodeStructures(world: World, cx: number, cy: number): Uint8Arr
     for (const c of [fire, store]) if (c !== undefined) writeContainer(world, w, c);
     if (stall !== undefined) writeStall(world, w, stall, atts.find((a) => world.getField(a, PieceLink, "kind") === AttachKind.Till));
     if (world.has(r.e, Power)) { w.write("u8", world.getField(r.e, Power, "on") ?? 1); w.write("f32", world.getField(r.e, PowerStore, "stored") ?? 0); w.write("f32", world.getField(r.e, PowerStore, "fuel") ?? 0); } // ADR-590 (v7)
+    const roomT = world.isRegistered(PoweredRoom) && world.has(r.e, PoweredRoom) ? world.getField(r.e, PoweredRoom, "tempC") : undefined;
+    const run = processorRunPeek(world, r.e);
+    w.write("u8", (roomT !== undefined ? 1 : 0) | (run ? 2 : 0)); // ADR-601/604 (v8) extension flags
+    if (roomT !== undefined) w.write("f32", roomT);
+    if (run) { w.write("f32", run.progress); w.write("f32", run.fuel); w.write("i16", run.rule); }
   }
   return w.finish();
 }
@@ -130,7 +140,7 @@ export interface DecodedStructures { cx: number; cy: number; pieces: Entity[]; h
 export function decodeStructures(world: World, bytes: Uint8Array, opts: { strictHashes?: boolean } = {}): DecodedStructures {
   const defs = gameplayDefs(world); const idx = structures(world); const r = new BinaryReader(bytes); const lh = defs.building.levelHeight;
   for (const m of MAGIC) if (r.read("u8") !== m) throw new StructureCodecError("not a structure blob (bad magic)");
-  const version = r.read("u16"); if (version !== STRC_VERSION && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6) throw new StructureCodecError(`unsupported structure blob version ${version} (expected ${STRC_VERSION})`);
+  const version = r.read("u16"); if (version !== STRC_VERSION && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7) throw new StructureCodecError(`unsupported structure blob version ${version} (expected ${STRC_VERSION})`);
   const cx = r.read("i32"), cy = r.read("i32"); const ph = r.read("u32"), ih = r.read("u32");
   const hashMismatch = ph !== defs.hashes.pieces || ih !== defs.hashes.items;
   if (hashMismatch && opts.strictHashes) throw new StructureCodecError("structure blob was written with different piece/item ids");
@@ -168,6 +178,11 @@ export function decodeStructures(world: World, bytes: Uint8Array, opts: { strict
       const on = r.read("u8"), stored = r.read("f32"), fuel = r.read("f32");
       if (e !== undefined && world.has(e, Power)) world.setField(e, Power, "on", on);
       if (e !== undefined && world.has(e, PowerStore)) { world.setField(e, PowerStore, "stored", stored); world.setField(e, PowerStore, "fuel", fuel); }
+    }
+    if (version >= 8) { // ADR-601/604 (v8): extension blocks at the very end of the record
+      const ext = r.read("u8");
+      if (ext & 1) { const t = r.read("f32"); if (e !== undefined && world.isRegistered(PoweredRoom) && world.has(e, PoweredRoom)) world.setField(e, PoweredRoom, "tempC", t); }
+      if (ext & 2) { const progress = r.read("f32"), fuel = r.read("f32"), rule = r.read("i16"); if (e !== undefined) restoreProcessorRun(world, e, { progress, fuel, rule }); }
     }
   }
   if (isAuthority(world)) migrateWallPairsToCorners(world, idx, pieces);

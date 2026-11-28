@@ -16570,3 +16570,72 @@ in the sandbox); saved-world age (dropped, her world was new). Art itself is not
 keys are implicated by anything we could render.
 
 **Tests.** `packages/render/test/adr600_asset_url_version.test.ts`, `apps/client/test/adr600_building_diag.test.ts`.
+
+## ADR-601: a powered room's temperature is saved with its pieces — no more reset to 70 °F on restart (SurVivaZ)
+
+**Context.** A powered-tier room's exact temperature lived only in a server-side runtime map; the networked
+PoweredRoom.tempC was marked "derived — never saved", so a server restart (or a chunk reload) dropped it. On load
+the piece came back with tempC = NaN, the grid re-seeded it from the clamped outdoor air, and the room spent the
+next minutes easing back to the 21 °C (70 °F) thermostat hold — the player's heated room "reset" on every restart.
+
+**Decision.** The STRC structure codec goes to v8: every record now ends with a u8 extension-flags byte (after
+the v7 power block). Bit 1 adds an f32: the piece's PoweredRoom.tempC. The grid's existing re-seed path already
+prefers a non-NaN networked tempC, so a reloaded room resumes from its saved temperature and keeps easing from
+there — powered rooms stay at their hold, unpowered rooms keep drifting from where they were. A never-sampled
+piece keeps NaN and re-seeds exactly as before. v1–v7 blobs still decode (v7 accepted as legacy; its records
+simply have no extension byte). Decode → re-encode stays byte-identical.
+
+**Tests.** `packages/gameplay/test/adr601_604_strc_v8.test.ts` (tempC round-trip at 7.5 °C, NaN preservation,
+byte-identical re-encode, STRC_VERSION = 8).
+
+## ADR-602: a powered room's temperature no longer reads through the wall into the next room (SurVivaZ)
+
+**Context.** poweredRoomTempAt averaged every powered-tier piece within roomRadius (4 tiles) of the spot, gated
+only by the spot being enclosed somewhere. Stand in a small room beside a powered room and your room — and your
+felt temperature and HUD gauge — read the powered room's thermostat temperature through the shared wall.
+
+**Decision.** The mean now only counts pieces of the spot's own room, using StructureIndex.roomBoundary (the
+same flood fill that decides enclosure, cached per structure version). A floor/foundation counts when its tile
+is in the room's fill; a wall counts when it is on the room's boundary and the space across it is not a different
+enclosed room (a wall facing an open hall or the outdoors still counts; the shared wall between two sealed
+rooms counts for neither side's air). An open doorway merges the fills, so two rooms joined by an open doorway
+share temperature, as heat already does under ADR-440. When the spot is in no enclosed room (open region, or a
+room too large for the fill) the old radius mean is kept — every shipped caller already gates on enclosed, so
+this only preserves the previous behaviour for open-air lookups.
+
+**Tests.** `packages/gameplay/test/adr602_powered_room_walls.test.ts` (two adjacent 1-tile rooms: inside reads
+30 °C, through the wall reads undefined while still enclosed; open doorway joins the rooms; lone room unchanged).
+
+## ADR-603: alarm sounds for the tripwire and the security camera (SurVivaZ)
+
+**Context.** The ADR-597 sensors fired their ring animation (Working) and the RaidAlarm event, but no sound: the
+client audio director maps a Defense ready-tick jump to trap/turret sounds by piece key, and the two sensors
+fell through to "turret.fire".
+
+**Decision.** The director now branches first on the sensor keys: tripwire_alarm -> "alarm.tripwire", security_camera
+-> "alarm.camera", played positionally on the same ready edge (radius audibility 30 tiles via the bank's maxDist).
+Both are synth-only bank entries (no audio files shipped): the tripwire rings a bell (synth "bell", 1100 Hz,
+1.4 s — the piece fiction is a ringing alarm bell), and the camera uses a new phase-continuous two-tone synth
+recipe "alarm" (880 Hz alternating with a perfect fourth up every 0.16 s, 1.6 s). Turrets and traps keep their
+sounds.
+
+**Tests.** `apps/client/test/adr603_sensor_alarms.test.ts` (director mapping for both sensors + turret/trap
+controls, bank resolution as synth placeholders, alarm synth renders two audible alternating tones).
+
+## ADR-604: a processor's part-finished batch survives a reload (SurVivaZ)
+
+**Context.** The ADR-597/598 unattended processors (smokehouse, dehydrator, kilns, drying rack, filters…) kept
+their run state — current rule, batch progress seconds, fuel left — in a runtime-only map, documented at the
+time as "a reload restarts the current batch; nothing is lost". The stock was saved (it lives in the piece's
+container) but the work was not: reload mid-batch and the batch started over.
+
+**Decision.** The run state moves to a shared leaf module (placeables/processor_state.ts) so the STRC codec can
+save and restore it without an import cycle: in v8's extension flags, bit 2 adds f32 progress, f32 fuel, i16
+rule index at the end of the record. Decode restores the run onto the freshly placed piece, so the batch resumes
+with its progress and remaining fuel; a processor that never ran has no entry and saves nothing. The rule index
+is data-stable (rules are data-driven), and the step's existing rule-change check still resets progress if the
+stock no longer matches the restored rule.
+
+**Tests.** `packages/gameplay/test/adr601_604_strc_v8.test.ts` (smokehouse saved 15 s into smoking fish: stock,
+progress, fuel and rule round-trip; the resumed batch finishes in the remaining ~25 s while a fresh smokehouse
+given the same 25 s has not finished).

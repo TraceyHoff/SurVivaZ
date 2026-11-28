@@ -136,7 +136,7 @@ export class AudioDirector {
           if (snuffer) { at(snuffer, "zombie.snuffer.snuff"); at(e, "fire.snuffed"); } else at(e, "fire.extinguish"); }
         if (e.lit) loops.push({ id: `fire:${e.id}`, key: e.kind === "fire" ? "fire.burning" : "fire.crackle", pos: { x: e.x, y: e.y }, indoors: !!e.indoors, gain: 1 });
       }
-      if (p && e.ready !== undefined && p.ready !== undefined && e.ready > p.ready) at(e, e.sub.includes("trap") ? (e.sub.includes("spike") ? "trap.spike" : "trap.snap") : e.sub.includes("gun") ? "turret.fire.gun" : "turret.fire");
+      if (p && e.ready !== undefined && p.ready !== undefined && e.ready > p.ready) at(e, e.sub === "tripwire_alarm" ? "alarm.tripwire" : e.sub === "security_camera" ? "alarm.camera" : e.sub.includes("trap") ? (e.sub.includes("spike") ? "trap.spike" : "trap.snap") : e.sub.includes("gun") ? "turret.fire.gun" : "turret.fire"); // ADR-603: sensors ring their alarms, not a turret shot
       if (e.kind === "crop" && e.crop) {
         if (fresh) at(e, e.crop.kind === 0 ? "farm.till" : "farm.plant");
         else if (p?.crop) { if (p.crop.kind === 0 && e.crop.kind !== 0) at(e, "farm.plant"); if (e.crop.water > p.crop.water + 5) at(e, "farm.water"); if (e.crop.stage > p.crop.stage && near(e, 6)) at(e, "farm.grow"); }

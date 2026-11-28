@@ -3,8 +3,8 @@
  * Authority, 1 Hz. Each processor piece owns a Container; per pass the piece looks for the first rule whose inputs are
  * in its slots, works on it (progress seconds, wood / charcoal fuel for fired machines, open-air + night rules for the
  * drying rack, grid power for electric ones) and on completion swaps inputs for outputs. A full container holds the
- * finished batch (never voids it). Progress / fuel are runtime-only (a reload restarts the current batch; nothing is
- * lost). Powered machines draw full watts only while `Working.on` (power.json use "work").
+ * finished batch (never voids it). ADR-604: progress / fuel are saved with the piece (STRC v8), so a reload resumes
+ * the current batch instead of restarting it. Powered machines draw full watts only while `Working.on` (use "work").
  */
 import { DEFAULT_TICK_HZ, Transform, Weather, type Entity, type World } from "@engine/core";
 import { AttachKind, BuildPiece, Power, Working } from "../components.js";
@@ -30,12 +30,8 @@ function compile(defs: GameDefs, key: string, spec: ProcessorSpec): Compiled {
   m.set(key, c); return c;
 }
 
-interface Run { progress: number; fuel: number; rule: number }
-const runs = new WeakMap<World, Map<Entity, Run>>();
-const runOf = (world: World, e: Entity): Run => {
-  let m = runs.get(world); if (!m) runs.set(world, (m = new Map()));
-  let r = m.get(e); if (!r) m.set(e, (r = { progress: 0, fuel: 0, rule: -1 })); return r;
-};
+import { processorRunMap, processorRunOf, type ProcessorRun as Run } from "./processor_state.js";
+const runOf = processorRunOf;
 
 const groupCount = (v: ScratchSlots, ids: readonly number[]): number => { let n = 0; for (const id of ids) n += slotsCount(v, id); return n; };
 function findRule(v: ScratchSlots, c: Compiled): number {
@@ -115,7 +111,7 @@ export { setWorking };
 export function processorSystem(world: World): void {
   if (!isAuthority(world) || world.isReplaying) return;
   const defs = gameplayDefs(world); const dt = PLACEABLES.everyTicks / DEFAULT_TICK_HZ;
-  const runMap = runs.get(world);
+  const runMap = processorRunMap(world);
   for (const e of piecesWhere(world, "processor", (d) => isProcessorKey(d.key))) {
     const key = defs.pieces.get(world.getField(e, BuildPiece, "type") ?? 0)!.key;
     setWorking(world, e, step(world, defs, e, key, PLACEABLES.processors[key]!, dt));

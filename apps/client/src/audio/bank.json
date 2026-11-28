@@ -4067,6 +4067,36 @@
     "len": 0.4
    }
   },
+  "alarm.tripwire": {
+   "bus": "sfx",
+   "volume": 0.85,
+   "pitchJitter": 0.03,
+   "volumeJitter": 0.08,
+   "loop": false,
+   "priority": 85,
+   "maxVoices": 2,
+   "maxDist": 30,
+   "synth": {
+    "r": "bell",
+    "f": 1100,
+    "len": 1.4
+   }
+  },
+  "alarm.camera": {
+   "bus": "sfx",
+   "volume": 0.8,
+   "pitchJitter": 0.01,
+   "volumeJitter": 0.05,
+   "loop": false,
+   "priority": 85,
+   "maxVoices": 2,
+   "maxDist": 30,
+   "synth": {
+    "r": "alarm",
+    "f": 880,
+    "len": 1.6
+   }
+  },
   "turret.fire.gun": {
    "bus": "sfx",
    "files": [

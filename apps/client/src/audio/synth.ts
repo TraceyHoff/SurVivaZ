@@ -25,6 +25,7 @@ export function synthesize(spec: SynthSpec, sr: number, variant = 0): Float32Arr
     case "splash": fill((t) => { const x = noise(); lp2 += 0.3 * (x - lp2); return (x - lp2) * env(t, 0.02, len / 3) * 0.6; }); break;
     case "smack": case "crack": fill((t) => (noise() * env(t, 0.001, 0.02) + Math.sin(TAU * f0 * t * (1 - t)) * env(t, 0.002, 0.06)) * 0.8); break;
     case "clank": case "bell": fill((t) => [1, 2.76, 5.4].reduce((a, m, k) => a + Math.sin(TAU * f0 * m * t) * env(t, 0.001, (spec.r === "bell" ? 0.5 : 0.15) / (k + 1)), 0) * 0.35 + noise() * env(t, 0.001, 0.01) * 0.3); break;
+    case "alarm": fill((t) => { const f = Math.floor(t / 0.16) % 2 === 0 ? f0 : f0 * 1.335; ph += f / sr; const a = Math.min(1, t / 0.01) * Math.min(1, Math.max(0, (len - t) / 0.08)); return (Math.sin(TAU * ph) + 0.35 * Math.sin(TAU * ph * 2)) * a * 0.4; }); break; // ADR-603: two-tone security alarm (phase-continuous)
     case "whoosh": fill((t) => { const p = Math.sin(Math.PI * t / len); return onePole(noise(), f0 * (0.5 + p)) * p * 2; }); break;
     case "rustle": case "crunch": fill((t) => noise() * (rnd() < 0.08 ? 1 : 0.25) * env(t, 0.01, len / 3) * 0.6); break;
     case "pop": case "click": case "tick": fill((t) => Math.sin(TAU * f0 * t * (spec.r === "pop" ? 1 + 4 * t : 1)) * env(t, 0.001, spec.r === "pop" ? 0.05 : 0.012) * 0.6); break;

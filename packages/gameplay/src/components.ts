@@ -673,6 +673,6 @@ export const GAMEPLAY_COMPONENTS = [
   PackMember, // append-only (ADR-539 predator pack member; server-only)
   Power, PowerStore, // append-only (ADR-590 electricity tier: grid state networked; exact store server-only, saved via STRC v7)
   PowerInfo, // append-only (ADR-596 source / battery readout; networked, derived — never saved)
-  PoweredRoom, // append-only (ADR-596 powered-tier interior temperature; networked, derived — never saved)
+  PoweredRoom, // append-only (ADR-596 powered-tier interior temperature; networked; ADR-601: tempC saved via STRC v8)
   Working, // append-only (ADR-597/598 new placeables: machine-working flag; networked, derived — not persistent)
 ] as const;
