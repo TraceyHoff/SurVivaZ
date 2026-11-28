@@ -5094,6 +5094,19 @@
     {"key": "kit_ceiling_light", "name": "Ceiling Light Kit", "category": "placeable", "maxStack": 5, "weight": 4},
     {"key": "kit_flood_light", "name": "Flood Light Kit", "category": "placeable", "maxStack": 5, "weight": 4},
     {"key": "kit_electric_heater", "name": "Electric Heater Kit", "category": "placeable", "maxStack": 5, "weight": 4},
-    {"key": "kit_hydroponic_table", "name": "Hydroponic Table Kit", "category": "placeable", "maxStack": 1, "weight": 35}
+    {"key": "kit_hydroponic_table", "name": "Hydroponic Table Kit", "category": "placeable", "maxStack": 1, "weight": 35},
+    {"key": "unit_mini_fridge", "name": "Mini Fridge", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_upright_freezer", "name": "Upright Freezer", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_food_dehydrator", "name": "Food Dehydrator", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_water_purifier", "name": "Water Purifier", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_electric_grain_mill", "name": "Electric Grain Mill", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_sprinkler", "name": "Garden Sprinkler", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_air_conditioner", "name": "Air Conditioner", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_bed_heated", "name": "Heated Bed", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_electric_fence", "name": "Electric Fence (x2)", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_security_camera", "name": "Security Camera", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_door_opener", "name": "Automatic Door Opener", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "dried_fish", "name": "Dried Fish", "category": "food", "maxStack": 20, "weight": 0.1, "food": {"hunger": 18, "thirst": -6, "health": 1}, "spoilSeconds": 10800},
+    {"key": "dried_fruit", "name": "Dried Fruit", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 14, "thirst": -2, "health": 1}, "spoilSeconds": 14400}
   ]
 }

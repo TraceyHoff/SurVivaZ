@@ -28,7 +28,8 @@ describe("ADR-590 power data", () => {
     for (const key of Object.keys(G.POWER.pieces)) {
       const def = d.pieces.get(pid(key)); expect(def, key).toBeDefined();
       if (key === "electrician_workstation") { expect(def!.station).toBe(G.StationKind.Electrician); continue; }
-      const kit = [...d.recipes.values()].find((r) => r.output.item === d.itemId(`kit_${key}`));
+      let id = 0; try { id = d.itemId(`kit_${key}`); } catch { id = d.itemId(`unit_${key}`); } // ADR-598: new appliances are unit_<key>, not kit_<key>
+      const kit = [...d.recipes.values()].find((r) => r.output.item === id);
       expect(kit?.station, key).toBe(G.StationKind.Electrician);
     }
   });

@@ -258,7 +258,18 @@
    "watts": 300,
    "reach": 0,
    "use": "grow"
-  }
+  },
+   "mini_fridge": {"role": "consumer", "watts": 60, "reach": 0, "use": "food", "coldC": 4},
+   "upright_freezer": {"role": "consumer", "watts": 180, "reach": 0, "use": "food", "coldC": -18},
+   "food_dehydrator": {"role": "consumer", "watts": 250, "reach": 0, "use": "work"},
+   "water_purifier": {"role": "consumer", "watts": 180, "reach": 0, "use": "work"},
+   "electric_grain_mill": {"role": "consumer", "watts": 300, "reach": 0, "use": "work"},
+   "sprinkler": {"role": "consumer", "watts": 120, "reach": 0, "use": "work"},
+   "air_conditioner": {"role": "consumer", "watts": 900, "reach": 0, "use": "switch", "heat": -14, "heatRadius": 5},
+   "bed_heated": {"role": "consumer", "watts": 80, "reach": 0, "use": "switch", "heat": 8, "heatRadius": 2},
+   "electric_fence": {"role": "consumer", "watts": 40, "reach": 0, "use": "switch"},
+   "security_camera": {"role": "consumer", "watts": 25, "reach": 0, "use": "work"},
+   "door_opener": {"role": "consumer", "watts": 30, "reach": 0, "use": "always"}
  },
  "battery": {
   "$comment": "ADR-596: batteries self-discharge, faster in the cold. Loss per in-game day (fraction of capacity) = warmPerDay at or above warmC, coldPerDay at or below coldC, linear between. Temperature = the air at the battery (sheltered / indoor, powered-tier rooms, plus nearby heat). The readout warns below coldWarnC.",

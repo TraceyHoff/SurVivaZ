@@ -13,7 +13,7 @@
  */
 import { addModifier, ModOp, PlayerId, Transform, Weather, type Entity, type World } from "@engine/core";
 import fireRaw from "../../data/fire.json";
-import { BuildPiece, Buffs, Burning, DamageCause, Dead, DoorState, Health, LightningFire, ResourceNode, Stat, Survival, Tribe } from "../components.js";
+import { BuildPiece, Buffs, Burning, DamageCause, Dead, DoorState, Health, LightningFire, Power, ResourceNode, Stat, Survival, Tribe } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, ToolKind, WeatherKind, type PieceDef } from "../defs.js";
 import { emit, Extinguished, Ignited, RaidAlarm, WeatherChanged } from "../events.js";
@@ -248,6 +248,7 @@ export function contactSystem(world: World, dt: number): void {
   const period = CONTACT_EVERY * dt;
   for (const s of spikes.sort((a, b) => a - b)) {
     const c = defOf(world, s)!.features.contact!; const p = pos(world, s)!; const tribe = world.getField(s, Tribe, "id") ?? 0;
+    if (c.powered && !world.getField(s, Power, "powered")) continue; // ADR-597/598: an electric fence bites only while live
     for (const v of nearby(world, p.x, p.y, c.radius, (v) => world.has(v, Health) && !world.has(v, Dead) && !world.has(v, BuildPiece))) {
       if (tribe !== 0 && world.getField(v, Tribe, "id") === tribe) continue;
       applyDamage(world, v, c.dps * period, s, DamageCause.Contact);
@@ -272,6 +273,7 @@ export function predictContactSlow(world: World, dt: number): void {
     if (spikes.length === 0) return;
     for (const s of spikes) {
       const c = defOf(world, s)!.features.contact!; const p = pos(world, s)!;
+      if (c.powered && !world.getField(s, Power, "powered")) continue; // ADR-597
       if (Math.hypot(q.x - p.x, q.y - p.y) > c.radius) continue;
       const tribe = world.getField(s, Tribe, "id") ?? 0; if (tribe !== 0 && world.getField(v, Tribe, "id") === tribe) continue;
       addModifier(world, v, Buffs, { stat: Stat.MoveSpeed, op: ModOp.Mul, value: c.slowMul, expiresAtTick: tick + secondsToTicks(c.slowSeconds, dt) });

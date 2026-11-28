@@ -62,7 +62,10 @@ describe("ADR-596 every powered item gives off a little heat", () => {
   it("heat scales with draw and every electricity consumer has some", () => {
     const h = (k: string) => G.powerHeatOf(G.POWER.pieces[k]!).c;
     expect(h("electric_stove")).toBeGreaterThan(h("electric_floor_lamp")); expect(h("electric_heater")).toBe(16);
-    for (const [k, s] of Object.entries(G.POWER.pieces)) if (s.role === "consumer" || s.role === "pylon") expect(h(k), k).toBeGreaterThan(0);
+    for (const [k, s] of Object.entries(G.POWER.pieces)) if (s.role === "consumer" || s.role === "pylon") {
+      if (s.heat !== undefined && s.heat < 0) { expect(h(k), k).toBe(s.heat); continue; } // ADR-598: air conditioner
+      expect(h(k), k).toBeGreaterThan(0);
+    }
     expect(h("solar_panel")).toBe(0); expect(h("generator_fuel")).toBeGreaterThan(0);
   });
   it("a piece placed before ADR-596 (no heat sibling) grows one on the next topology build", () => {

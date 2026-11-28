@@ -17,6 +17,7 @@ import { animalSkillMods, awardAnimalXp, ensureAnimalSkills } from "../animal_sk
 import { hasPerk, SKILLS, skillLevelOf, skillMod } from "./tree.js";
 import { pieceOf, resolveAttachment } from "../building/links.js";
 import { StructureIndexRes } from "../building/structure.js";
+import { PLACEABLES, piecesWhere } from "../placeables/data.js"; // ADR-597 poultry coop
 import { tamedOwnerTribe } from "../territory.js";
 import { indexEntity } from "../spawn.js";
 import { TerrainRes } from "../world.js";
@@ -174,6 +175,8 @@ export const HUSBANDRY_EVERY = DEFAULT_TICK_HZ; // once per second
 export function husbandrySystem(world: World): void {
   if (!isAuthority(world) || world.isReplaying) return;
   const defs = gameplayDefs(world); const now = world.tick;
+  // ADR-597/598: chicken coops (their Storage attachments), version-cached by piecesWhere; empty on most worlds.
+  const coops = piecesWhere(world, "coop", (d) => !!d.features.poultryNest).map((c) => resolveAttachment(world, c, AttachKind.Storage)).filter((x): x is Entity => x !== undefined);
   const lists = stationLists(world); const tr = lists.troughs.filter((e) => world.isAlive(e)); const ap = lists.apiaries.filter((e) => world.isAlive(e));
   const animals = [...world.query([Tamed, Transform], [Dead])].sort((a, b) => a - b);
   for (const a of animals) if (!world.has(a, Animal)) {
@@ -184,14 +187,16 @@ export function husbandrySystem(world: World): void {
   // ADR-368: each animal's station + owner lookups, computed once per pass. atTrough / atApiary used to
   // re-scan every trough / apiary (with a Transform copy per station) up to 5x per animal per pass
   // (grouping, eating, production, grazing), plus tamedOwnerId / tamedOwnerTribe / canUsePens each time.
-  interface AnimalStation { trough: Entity | undefined; apiary: Entity | undefined; ownerId: number; tribeId: number; kindKey: string | undefined; pens: boolean }
+  interface AnimalStation { trough: Entity | undefined; apiary: Entity | undefined; coop: Entity | undefined; ownerId: number; tribeId: number; kindKey: string | undefined; pens: boolean }
   const stations = new Map<Entity, AnimalStation>();
   const stationOf = (a: Entity): AnimalStation => {
     let s = stations.get(a); if (s) return s;
     const t = world.get(a, Transform)!;
     const near = (list: readonly Entity[]): Entity | undefined => list.find((b) => { const bt = world.get(b, Transform)!; return (bt.x - t.x) ** 2 + (bt.y - t.y) ** 2 <= H.troughRange ** 2; });
     const owner = world.get(a, Tamed)!.owner;
-    s = { trough: near(tr), apiary: near(ap), ownerId: tamedOwnerId(world, a), tribeId: tamedOwnerTribe(world, a), kindKey: animalDefs()[world.get(a, Tamed)!.kind]?.key, pens: canUsePens(world, owner) };
+    const kk = animalDefs()[world.get(a, Tamed)!.kind]?.key;
+    const coop = coops.length && kk && PLACEABLES.poultry.kinds.includes(kk) ? coops.find((b) => { const bt = world.get(b, Transform)!; return (bt.x - t.x) ** 2 + (bt.y - t.y) ** 2 <= PLACEABLES.poultry.radius ** 2; }) : undefined;
+    s = { trough: near(tr), apiary: near(ap), coop, ownerId: tamedOwnerId(world, a), tribeId: tamedOwnerTribe(world, a), kindKey: animalDefs()[world.get(a, Tamed)!.kind]?.key, pens: canUsePens(world, owner) };
     stations.set(a, s); return s;
   };
   const perTrough = new Map<Entity, Entity[]>();
@@ -206,15 +211,19 @@ export function husbandrySystem(world: World): void {
   // Task 34: one animal's production at its station (trough or Apiary). Bees deposit honey into the nearest Apiary
   // in range INSTEAD of the trough; if there is no Apiary, or it cannot fit the whole harvest, the trough is tried;
   // if neither fits, the honey is kept (produceAt stays past-due, retried next tick) — never silently lost.
-  const produceOne = (a: Entity, station: Entity): void => {
+  const produceOne = (a: Entity, station: Entity, timeMul = 1): void => {
     const t = world.get(a, Tamed)!; if (t.fedUntil <= now) return;
     const bt = world.get(station, Transform)!; world.set(a, Animal, { homeX: bt.x, homeY: bt.y });
     const p = H.animals[animalDefs()[t.kind]?.key ?? ""]; if (!p || t.produceAt > now) return;
     const owner = t.owner && world.isAlive(t.owner) ? t.owner : 0;
     const mods = animalSkillMods(world, a); // Task 15: production + produce-speed nodes
     const mul = (1 + (owner ? skillMod(world, owner, "produce") : 0)) * (1 + mods.produceSpeed);
-    const nextAt = now + sec(p.seconds / mul);
+    const nextAt = now + sec(p.seconds * timeMul / mul);
     if (stationOf(a).kindKey !== "animal_bee") {
+      if (timeMul !== 1) { // ADR-597/598: a coop keeps the eggs when it is full and retries (nothing is lost)
+        let id = 0; try { id = defs.itemId(p.produce); } catch { /* unknown produce item */ }
+        if (!id || canAddItem(world, station, id, 1 + mods.produce) < 1 + mods.produce) return;
+      }
       world.set(a, Tamed, { produceAt: nextAt });
       try { addItem(world, station, defs.itemId(p.produce), 1 + mods.produce); awardAnimalXp(world, a, defs.animalSkillsTuning.xp.produceXp); } catch { /* unknown produce item */ }
       return;
@@ -243,7 +252,7 @@ export function husbandrySystem(world: World): void {
     world.set(a, Tamed, { fedUntil: now + sec(H.fedSeconds) });
   }
   for (const [b, list] of perTrough) {
-    for (const a of list) produceOne(a, b);
+    for (const a of list) if (stationOf(a).coop === undefined) produceOne(a, b); // ADR-597/598: coop fowl lay into the coop
     if (list.length >= H.maxPerTrough) continue;
     const byKind = new Map<number, Entity[]>();
     for (const a of list) { const t = world.get(a, Tamed)!; if (t.fedUntil > now && t.breedAt <= now && t.owner && world.isAlive(t.owner) && hasPerk(world, t.owner, "breeding")) { const l = byKind.get(t.kind) ?? []; l.push(a); byKind.set(t.kind, l); } }
@@ -257,6 +266,8 @@ export function husbandrySystem(world: World): void {
       break;
     }
   }
+  // ADR-597/598: tame fowl near a coop lay into it (PLACEABLES.poultry.layMul of the usual time), trough or no trough.
+  for (const a of animals) { const stn = stationOf(a); if (stn.coop !== undefined && stn.pens) produceOne(a, stn.coop, PLACEABLES.poultry.layMul); }
   // Task 34: bees settled at an Apiary (no trough in range) produce into it; breeding still needs a trough.
   for (const [b, list] of perApiary) for (const a of list) produceOne(a, b);
   // Task 28 grazing: a hungry tamed animal with no food at a trough grazes the grass tile it stands on — GRAZE_SECONDS

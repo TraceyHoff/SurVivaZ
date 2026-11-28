@@ -1,0 +1,70 @@
+{
+ "$comment": "ADR-596/597 usable placeables (t401u). processors: unattended container machines (drying rack, smokehouse, compost bin, kilns, filters, dehydrator, mill, purifier). The system runs every everyTicks (1 Hz): for the first rule whose inputs (summed over each `items` group) are present and whose outputs fit, progress += dt x speed; at `seconds` it consumes the inputs and adds the outputs. Fuel: `seconds` = one item burns that long while a rule is running, `uses` = one item supports that many finished batches. env open_air = not rained / snowed on (piece rain shelter < 0.5), x nightMul after dark. power = needs Power.powered. water = converts each raw water container to its wellTarget (safe) variant, one per `seconds`. rulesFrom copies another processor's rules. Working{on} (networked, derived) mirrors 'a rule is progressing' for the idle animation (unpowered machines; powered ones use Power.active).",
+ "everyTicks": 20,
+ "processors": {
+  "drying_rack": {
+   "env": "open_air", "nightMul": 0.25,
+   "rules": [
+    {"ins": [{"items": ["raw_meat"], "count": 1}], "outs": [{"item": "jerky", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["raw_venison"], "count": 1}], "outs": [{"item": "cured_venison", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["raw_poultry"], "count": 1}], "outs": [{"item": "cured_poultry", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["raw_prime_cut"], "count": 1}], "outs": [{"item": "cured_prime_cut", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["fish"], "count": 1}], "outs": [{"item": "dried_fish", "count": 1}], "seconds": 90},
+    {"ins": [{"items": ["apple", "pear", "peach", "cherry", "orange", "berries", "blueberry", "raspberry", "blackberry", "strawberry"], "count": 2}], "outs": [{"item": "dried_fruit", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["wet_wood"], "count": 1}], "outs": [{"item": "wood", "count": 1}], "seconds": 60}
+   ]
+  },
+  "food_dehydrator": { "power": true, "speed": 4, "rulesFrom": "drying_rack" },
+  "tanning_rack": {
+   "env": "open_air", "nightMul": 0.25,
+   "rules": [
+    {"ins": [{"items": ["hide"], "count": 2}], "outs": [{"item": "leather", "count": 1}], "seconds": 90},
+    {"ins": [{"items": ["snake_skin"], "count": 3}], "outs": [{"item": "leather", "count": 1}], "seconds": 90}
+   ]
+  },
+  "smokehouse": {
+   "fuel": {"items": ["wood", "hardwood", "charcoal"], "seconds": 120},
+   "rules": [
+    {"ins": [{"items": ["raw_meat"], "count": 2}], "outs": [{"item": "jerky", "count": 2}], "seconds": 30},
+    {"ins": [{"items": ["raw_venison"], "count": 2}], "outs": [{"item": "cured_venison", "count": 2}], "seconds": 30},
+    {"ins": [{"items": ["raw_poultry"], "count": 2}], "outs": [{"item": "cured_poultry", "count": 2}], "seconds": 30},
+    {"ins": [{"items": ["raw_prime_cut"], "count": 2}], "outs": [{"item": "cured_prime_cut", "count": 2}], "seconds": 30},
+    {"ins": [{"items": ["fish"], "count": 2}], "outs": [{"item": "smoked_fish", "count": 2}], "seconds": 30}
+   ]
+  },
+  "compost_bin": {
+   "rules": [
+    {"ins": [{"items": ["rot", "dung", "hay", "fiber"], "count": 4}], "outs": [{"item": "dung_fertilizer", "count": 1}], "seconds": 90}
+   ]
+  },
+  "charcoal_kiln": {
+   "rules": [
+    {"ins": [{"items": ["wood"], "count": 6}], "outs": [{"item": "charcoal", "count": 4}], "seconds": 150},
+    {"ins": [{"items": ["hardwood"], "count": 6}], "outs": [{"item": "charcoal", "count": 5}], "seconds": 150}
+   ]
+  },
+  "brick_kiln": {
+   "fuel": {"items": ["wood", "charcoal", "coal"], "seconds": 90},
+   "rules": [
+    {"ins": [{"items": ["clay"], "count": 2}, {"items": ["sand"], "count": 1}], "outs": [{"item": "clay_brick", "count": 2}], "seconds": 60}
+   ]
+  },
+  "electric_grain_mill": {
+   "power": true,
+   "rules": [
+    {"ins": [{"items": ["wheat"], "count": 3}], "outs": [{"item": "flour", "count": 1}], "seconds": 8},
+    {"ins": [{"items": ["wild_grain"], "count": 3}], "outs": [{"item": "flour", "count": 1}], "seconds": 8}
+   ]
+  },
+  "sand_filter": { "water": true, "seconds": 60, "fuel": {"items": ["charcoal"], "uses": 6} },
+  "water_purifier": { "water": true, "power": true, "seconds": 20 }
+ },
+ "water": {
+  "rain_barrel": { "rainSecondsPerSip": 20 },
+  "cistern": { "rainSecondsPerSip": 7 }
+ },
+ "sprinkler": { "radius": 4, "waterTileRange": 10, "storeRange": 8, "storeSecondsPerSip": 120, "scanSeconds": 10 },
+ "sensor": { "rearmSeconds": 20, "ringSeconds": 15, "scanEveryTicks": 10 },
+ "autoDoor": { "openRadius": 2, "closeAfterSeconds": 3, "doorRange": 3 },
+ "poultry": { "kinds": ["animal_chicken", "animal_duck", "animal_goose", "animal_turkey"], "radius": 10, "layMul": 0.7 }
+}

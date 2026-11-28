@@ -599,6 +599,12 @@ export const PowerStore = defineComponent("PowerStore", { stored: "f32", fuel: "
  *  drifting slowly toward the outside air when not (the grid writes it on a >= 0.1 C move; the exact value is server-side). */
 export const PoweredRoom = defineComponent("PoweredRoom", { tempC: "f32" }, { networked: true });
 export const PowerInfo = defineComponent("PowerInfo", { out: "u16", inW: "u16", why: "u8", stored: "u32", gStored: "u32", gCap: "u32", gIn: "u16", gOut: "u16", cold: "u8" }, { networked: true });
+/**
+ * ADR-597/598 new placeables: "this machine is working right now" (drying rack drying, smokehouse smoking, kiln firing, composting,
+ * coop laying, an alarm ringing...). Networked and derived (not persistent): mirrored 1 Hz from the placeables system so every
+ * peer plays the piece's `idle` loop; powered machines use Power.active instead. Same pattern as StoreFill.
+ */
+export const Working = defineComponent("Working", { on: "u8" }, { networked: true });
 
 export const GAMEPLAY_COMPONENTS = [
   Emitter, Buffs,
@@ -668,4 +674,5 @@ export const GAMEPLAY_COMPONENTS = [
   Power, PowerStore, // append-only (ADR-590 electricity tier: grid state networked; exact store server-only, saved via STRC v7)
   PowerInfo, // append-only (ADR-596 source / battery readout; networked, derived — never saved)
   PoweredRoom, // append-only (ADR-596 powered-tier interior temperature; networked, derived — never saved)
+  Working, // append-only (ADR-597/598 new placeables: machine-working flag; networked, derived — not persistent)
 ] as const;

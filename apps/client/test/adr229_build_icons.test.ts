@@ -40,7 +40,8 @@ describe("ADR-229 build window icons", () => {
       // below minTier the nearest tier's art is used, never the glyph
       if (p.tiered) expect(buildIconKey(p.key, 0, true, has), p.key).toBeDefined();
     }
-    expect(missing).toEqual([]); expect(pending).toEqual([]); // ADR-590: Art shipped build_<key> for every electricity piece (items_build_elec), so none borrows a neighbour's tile any more. ADR-250 art shipped: build_basic_storage_box (fallback path stays for future art-pending pieces)
+    expect(missing).toEqual([]);
+    expect(pending).toEqual([]); // ADR-597/598: Art shipped build_<key> for every new placeable (items_build_plc). ADR-590: Art shipped build_<key> for every electricity piece (items_build_elec), so none borrows a neighbour's tile any more. ADR-250 art shipped: build_basic_storage_box (fallback path stays for future art-pending pieces)
     expect(buildIconKey("basic_storage_box", 0, false, has)).toBe("build_basic_storage_box");
     // ADR-593: the powered tier (5) shows its own build_<piece>_t5 icon (items_build_elec), not tier 4's
     for (const k of G.POWER.poweredTier.pieces) expect(buildIconKey(k, 5, true, has), k).toBe(`build_${k}_t5`);

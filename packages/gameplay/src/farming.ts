@@ -21,6 +21,7 @@ import { nearWater, tileIsWater } from "./systems/vitals.js";
 import { HYDRO, hydroTableAt, hydroTables, takeTrayFertilizer } from "./power/hydro.js";
 import { surfaceTemperature } from "./systems/environment.js";
 import { isRaining } from "./realism.js";
+import { coldFrames, inColdFrame, sprayedAt } from "./placeables/farm.js"; // ADR-597/598
 import { isUnderground } from "./terrain_depth.js";
 import { lightAt } from "./systems/lights.js";
 import { swapChunkNode } from "./world.js"; // ADR-469: a wild sapling's matured node inherits its chunk tracking
@@ -184,8 +185,8 @@ export function plantNeed(world: World, e: Entity): PlantNeed | undefined {
   const c = world.get(e, Crop); const t = world.get(e, Transform); if (!c || !t || !plantableOf(c.kind)) return undefined;
   if (hydroTableAt(hydroTables(world), t.x, t.y)?.live) return "growing"; // ADR-592: the table lights and waters it
   const under = isUnderground(world, t.x, t.y);
-  if (!under && isCropDormant(world)) return "dormant";
-  if (!(c.waterUntilTick > world.tick || (!under && isRaining(world.env(Weather).kind)) || nearWater(world, t.x, t.y))) return "water";
+  if (!under && isCropDormant(world) && !inColdFrame(coldFrames(world), t.x, t.y)) return "dormant"; // ADR-597/598: a cold frame grows through winter
+  if (!(c.waterUntilTick > world.tick || (!under && isRaining(world.env(Weather).kind)) || nearWater(world, t.x, t.y) || sprayedAt(world, t.x, t.y))) return "water";
   if ((under || !isSunUp(world)) && lightAt(world, t.x, t.y, 0) === undefined) return "dark";
   return "growing";
 }
@@ -260,12 +261,15 @@ export function cropGrowthSystem(world: World): void {
     }
   }
   const tables = hydroTables(world); // ADR-592: powered hydroponic tables this pass (usually none)
+  const frames = coldFrames(world); // ADR-597/598: cold frames this pass (usually none)
   for (const e of [...world.query([Crop, Transform])].sort((a, b) => a - b)) {
     const c = world.get(e, Crop)!; const p = plantableOf(c.kind); if (!p) continue;
     const tf = world.get(e, Transform)!; const under = isUnderground(world, tf.x, tf.y); // ADR-263: no seasons underground
     const hydro = tables.length ? hydroTableAt(tables, tf.x, tf.y) : undefined;
     if (hydro?.live) { hydroGrow(world, e, c, p, tf.x, tf.y, hydro.e, dt); continue; }
-    if (frost && p.type === "crop" && !under) { world.set(e, Crop, { kind: 0, stage: 0, growth: 0 }); continue; } // ADR-263: 60°F underground
+    const framed = frames.length > 0 && inColdFrame(frames, tf.x, tf.y); // ADR-597/598: a cold frame ignores frost and winter dormancy
+    const dorm = dormant && !framed;
+    if (frost && p.type === "crop" && !under && !framed) { world.set(e, Crop, { kind: 0, stage: 0, growth: 0 }); continue; } // ADR-263: 60°F underground
     // Migrate legacy permanent fertilizer once; expired doses can be reapplied.
     let fertilizerUntilTick = c.fertilizerUntilTick;
     if (c.fertilized && !fertilizerUntilTick) fertilizerUntilTick = world.tick + fertilizerTicks();
@@ -273,15 +277,15 @@ export function cropGrowthSystem(world: World): void {
     if (fertilized !== c.fertilized || fertilizerUntilTick !== c.fertilizerUntilTick) world.set(e, Crop, { fertilized, fertilizerUntilTick });
     // ADR-286 water / drought clock: rain (open sky only) or water beside the plant keeps it watered; a legacy 0 starts now.
     let wut = c.waterUntilTick;
-    if ((!under && raining) || nearWater(world, tf.x, tf.y)) wut = Math.max(wut, world.tick + Math.round(FARMING.wateredSeconds * DEFAULT_TICK_HZ));
+    if ((!under && raining) || nearWater(world, tf.x, tf.y) || sprayedAt(world, tf.x, tf.y)) wut = Math.max(wut, world.tick + Math.round(FARMING.wateredSeconds * DEFAULT_TICK_HZ));
     else if (wut === 0) wut = dryClock(world);
-    if (dormant && !under && wut < world.tick) wut = world.tick; // ADR-286: no drought clock while dormant (winter)
+    if (dorm && !under && wut < world.tick) wut = world.tick; // ADR-286: no drought clock while dormant (winter)
     if (wut !== c.waterUntilTick) world.set(e, Crop, { waterUntilTick: wut });
     if (world.tick > wut + drought) { // ADR-286: died of prolonged drought (crop -> bare tilled soil; sapling / bush gone)
       if (p.type === "crop") world.set(e, Crop, { kind: 0, stage: 0, growth: 0, waterUntilTick: 0, fertilized: 0 }); else world.destroy(e);
       emit(world, PlantDied, { x: tf.x, y: tf.y, kind: c.kind }); continue;
     }
-    if (dormant && !under) continue;
+    if (dorm && !under) continue;
     const cw = { waterUntilTick: wut, fertilized };
     const mul = under ? undergroundGrowthMul(world, cw, tf.x, tf.y) : growthMul(world, cw, tf.x, tf.y, { raining, sunUp }); if (!(mul > 0)) continue;
     const growth = Math.min(1, c.growth + (dt / p.growSeconds) * mul);

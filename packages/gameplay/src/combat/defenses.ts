@@ -35,7 +35,7 @@ const clanOf = (world: World, e: Entity): number => (world.isRegistered(Membersh
 
 /** Adds Defense state to a freshly placed turret / trap piece (building/place.ts). */
 export function initDefense(world: World, piece: Entity, def: PieceDef, builder: Entity | undefined): void {
-  if (!def.features.turret && !def.features.trap) return;
+  if (!def.features.turret && !def.features.trap && !def.features.sensor) return; // ADR-597/598: sensors (tripwire / camera) share the owner + hostile rules
   world.add(piece, Defense, { readyTick: world.tick, owner: builder ? pid(world, builder) : 0, target: 0 });
 }
 
@@ -59,7 +59,7 @@ function ownerClan(world: World, owner: number): number {
   return 0;
 }
 const scratch: Entity[] = [];
-function hostilesNear(world: World, piece: Entity, x: number, y: number, r: number): Entity[] {
+export function hostilesNear(world: World, piece: Entity, x: number, y: number, r: number): Entity[] {
   const idx = installSpatialIndex(world); idx.update(); scratch.length = 0; idx.queryRadius(x, y, r, scratch);
   return scratch.filter((v) => isHostileTo(world, piece, v)).sort((a, b) => a - b);
 }

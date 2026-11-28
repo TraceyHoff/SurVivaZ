@@ -11,7 +11,7 @@
  */
 import { DEFAULT_TICK_HZ, entityIndex, timeOfDay, Transform, Weather, seasonAt, type CommandHandlers, type Entity, type World } from "@engine/core";
 import { installSpatialIndex, waterDepthAt, WaterDepth } from "@engine/world";
-import { AttachKind, BuildPiece, Container, CraftQueue, Crafter, CraftingStation, Crop, Dead, Emitter, PieceLink, Power, PoweredRoom, PowerInfo, PowerStore, Tribe } from "../components.js";
+import { AttachKind, BuildPiece, Container, CraftQueue, Crafter, CraftingStation, Crop, Dead, Emitter, PieceLink, Power, PoweredRoom, PowerInfo, PowerStore, Tribe, Working } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { StationKind, type GameDefs, type PieceDef } from "../defs.js";
 import { attachmentsOf, resolveAttachment } from "../building/links.js";
@@ -68,7 +68,7 @@ function buildTopology(world: World, defs: GameDefs, list: Entity[], sig: string
     const def = defs.pieces.get(world.getField(e, BuildPiece, "type")!)!;
     const n: Node = { e, spec, def, x: tf.data.x[s]!, y: tf.data.y[s]!, tribe: world.getField(e, Tribe, "id") ?? 0, water: 0 };
     if (spec.kind === "water") n.water = waterSite(world, n);
-    if (powerHeatOf(spec).c > 0) ensurePowerHeat(world, e); // ADR-596: pieces placed before draw heat gain their heat sibling
+    if (powerHeatOf(spec).c !== 0) ensurePowerHeat(world, e); // ADR-596: pieces placed before draw heat gain their heat sibling; ADR-598: chillers too
     nodes.push(n);
   }
   // union-find over a spatial hash (cell = LINK_CELL; max reach 16 => neighbours within the 3x3 / 5x5 block)
@@ -171,6 +171,7 @@ interface UseCtx { crafting: { x: number; y: number; kind: StationKind }[] }
 function inUse(world: World, n: Node, ctx: UseCtx): boolean {
   switch (n.spec.use) {
     case "always": return true;
+    case "work": return (world.getField(n.e, Working, "on") ?? 0) !== 0; // ADR-597/598
     case "switch": case undefined: return true; // the on switch gates draw already
     case "food": {
       const st = resolveAttachment(world, n.e, AttachKind.Storage); if (st === undefined) return false;

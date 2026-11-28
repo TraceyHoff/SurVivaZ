@@ -29,6 +29,7 @@ import { readSlots, writeSlots } from "./inventory.js";
 import { WeatherChanged } from "./events.js";
 import { WeatherKind } from "./defs.js";
 import { isRaining } from "./realism.js";
+import { piecesWhere } from "./placeables/data.js";
 
 /** Runtime-only rain/drought clock for wells (resets on reload; see the header note). */
 const WellWaterRes = defineResource<{ rainStartTick: number; lastRainEndTick: number; lastDrainDay: number }>("gameplay.WellWater");
@@ -59,11 +60,19 @@ export function wellsOf(world: World): Entity[] {
   return [...world.query([BuildPiece, Transform])].filter((e) => world.get(e, BuildPiece)?.type === id);
 }
 
+/** ADR-597/598: a rain barrel / cistern piece (features.waterStore) behaves as a well with its own capacity (and starts empty). */
+export function waterStoreCapacity(world: World, e: Entity): number {
+  const t = world.getField(e, BuildPiece, "type"); return t === undefined ? 0 : gameplayDefs(world).pieces.get(t)?.features?.waterStore?.capacity ?? 0;
+}
+/** Capacity of a well (environment.wells.capacity) or of a water store (its def). */
+export function wellCapacity(world: World, e: Entity): number { return waterStoreCapacity(world, e) || gameplayDefs(world).environment.wells.capacity; }
+
 /** Sips left in a well. A well without the component yet (stamped, placed or loaded before this
- *  ADR) is lazy-attached at full on first touch — a pre-471 well starts full. On a non-authority
- *  replica the level is only read (the attach is authority-only, like the draw). */
+ *  ADR) is lazy-attached at full on first touch — a pre-471 well starts full; a water store starts empty.
+ *  On a non-authority replica the level is only read (the attach is authority-only, like the draw). */
 export function wellLevel(world: World, e: Entity): number {
-  const cap = gameplayDefs(world).environment.wells.capacity;
+  const store = waterStoreCapacity(world, e) > 0;
+  const cap = store ? 0 : gameplayDefs(world).environment.wells.capacity;
   const w = world.get(e, Well);
   if (!w) {
     if (isAuthority(world)) world.add(e, Well, { level: cap });
@@ -73,26 +82,29 @@ export function wellLevel(world: World, e: Entity): number {
 }
 
 export function setWellLevel(world: World, e: Entity, level: number): void {
-  const cap = gameplayDefs(world).environment.wells.capacity;
+  const cap = wellCapacity(world, e);
   const clamped = Math.max(0, Math.min(cap, Math.floor(level)));
   const w = world.get(e, Well);
   if (w) world.setField(e, Well, "level", clamped);
   else if (isAuthority(world)) world.add(e, Well, { level: clamped });
 }
 
-/** Nearest well within reach of an entity (the same reach the Boil action uses). */
+/** Nearest well (or rain barrel / cistern, ADR-597/598) within reach of an entity (the same reach the Boil action uses). */
 export function nearestWell(world: World, e: Entity): Entity | undefined {
   const t = world.get(e, Transform);
   if (!t) return undefined;
   const reach = gameplayDefs(world).building.containerReach + rangeSlack(world, e);
   let best: Entity | undefined;
   let bestD = reach * reach;
-  for (const w of wellsOf(world)) {
+  let bestWet = false; // ADR-597/598: a barrel that still holds water beats a nearer dry one
+  for (const w of [...wellsOf(world), ...piecesWhere(world, "waterstore", (d) => !!d.features?.waterStore)]) {
     const wt = world.get(w, Transform);
     if (!wt) continue;
     const dx = wt.x - t.x, dy = wt.y - t.y;
     const d = dx * dx + dy * dy;
-    if (d <= bestD) { best = w; bestD = d; }
+    if (d > reach * reach) continue;
+    const wet = wellLevel(world, w) > 0;
+    if ((wet && !bestWet) || (wet === bestWet && d <= bestD)) { best = w; bestD = d; bestWet = wet; }
   }
   return best;
 }

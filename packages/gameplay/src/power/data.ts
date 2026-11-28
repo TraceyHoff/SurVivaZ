@@ -6,7 +6,8 @@ import raw from "../../data/power.json";
 
 export type PowerRole = "source" | "battery" | "consumer" | "pylon";
 export type PowerSourceKind = "fuel" | "solar" | "wind" | "water";
-export type PowerUse = "switch" | "craft" | "food" | "grow" | "always";
+/** "work" (ADR-597/598): in use only while the piece's Working flag is on (a powered machine mid-batch, a sprinkler spraying, a camera ringing). */
+export type PowerUse = "switch" | "craft" | "food" | "grow" | "always" | "work";
 export interface PowerSpec {
   readonly role: PowerRole; readonly kind?: PowerSourceKind; readonly produce?: number; readonly watts?: number;
   /** battery / solar-generator capacity (Wh of sim time) and max charge / discharge (W) */

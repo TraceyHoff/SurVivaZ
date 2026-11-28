@@ -2684,7 +2684,9 @@
    ],
    "effects": {
     "unlock": [
-     "piece:furnace"
+     "piece:furnace",
+     "piece:charcoal_kiln",
+     "piece:brick_kiln"
     ]
    },
    "desc": "Build a furnace and smelt ingots.",
@@ -3022,7 +3024,10 @@
     "unlock": [
      "piece:electrician_workstation",
      "piece:electric_stove",
-     "piece:power_workbench"
+     "piece:power_workbench",
+     "item:unit_food_dehydrator",
+     "item:unit_bed_heated",
+     "item:unit_security_camera"
     ]
    },
    "desc": "End game: build the electrician's workstation and craft generators, solar panels, wind turbines, water wheels, batteries, pylons and electric stations.",
@@ -3049,7 +3054,14 @@
      "item:kit_electric_furnace",
      "item:kit_power_hammer",
      "item:kit_chest_freezer",
-     "item:kit_flood_light"
+     "item:kit_flood_light",
+     "item:unit_mini_fridge",
+     "item:unit_upright_freezer",
+     "item:unit_water_purifier",
+     "item:unit_electric_grain_mill",
+     "item:unit_air_conditioner",
+     "item:unit_electric_fence",
+     "item:unit_door_opener"
     ]
    },
    "desc": "Heavy power: large wind turbine, overshot water wheel, large battery, electric furnace, power hammer, chest freezer and flood light.",
@@ -3068,7 +3080,8 @@
    ],
    "effects": {
     "unlock": [
-     "item:kit_hydroponic_table"
+     "item:kit_hydroponic_table",
+     "item:unit_sprinkler"
     ]
    },
    "desc": "Craft powered hydroponic tables: grow any crop indoors all year, auto light and water, bigger harvests, no blight.",

@@ -530,7 +530,7 @@ export function spawnAttachments(world: World, piece: Entity, def: PieceDef, sn:
   if (light) world.add(link(AttachKind.Light), Emitter, { kind: light.kind, radius: light.radius, strength: def.fired || power ? 0 : light.strength, falloff: Falloff.Quadratic });
   else if (power && def.tiered) world.add(link(AttachKind.Light), Emitter, { kind: EmitterKind.Light, radius: POWER.poweredTier.lightRadius, strength: 0, falloff: Falloff.Quadratic });
   const ph = power ? powerHeatOf(power) : undefined; // ADR-596: every powered item warms a little (heater much more)
-  if (ph && ph.c > 0) world.add(link(AttachKind.Heat), Emitter, { kind: EmitterKind.Heat, radius: ph.r, strength: 0, falloff: Falloff.Linear });
+  if (ph && ph.c !== 0) world.add(link(AttachKind.Heat), Emitter, { kind: EmitterKind.Heat, radius: ph.r, strength: 0, falloff: Falloff.Linear }); // ADR-598: air conditioner heat is negative
   // ADR-486: a fired piece smokes — a Smell sibling beside the fire and light attachments, starting
   // unlit (strength 0); setEmittersLit turns it on with the fire and off when the fire goes out.
   const smell = specs.find((s) => s.kind === EmitterKind.Smell);
@@ -560,7 +560,7 @@ export function grantPoweredTier(world: World, piece: Entity): void {
 export function ensurePowerHeat(world: World, piece: Entity): void {
   const defs = gameplayDefs(world); const bp = world.get(piece, BuildPiece); if (!bp) return;
   const def = defs.pieces.get(bp.type); const power = def ? powerSpecFor(def, bp.tier, defs.tiers) : undefined; if (!def || !power) return;
-  const ph = powerHeatOf(power); if (ph.c <= 0) return;
+  const ph = powerHeatOf(power); if (ph.c === 0) return; // ADR-598: chillers (negative heat) still get an emitter
   if (attachmentsOf(world, piece).some((a) => world.getField(a, PieceLink, "kind") === AttachKind.Heat)) return;
   const slot = structures(world).slotOf(piece); const pos = world.get(piece, Transform); if (!slot || !pos) return;
   const a = world.create();

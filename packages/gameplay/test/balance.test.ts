@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { defaultDefs, ItemCategory, ToolKind } from "../src/index.js";
+import { defaultDefs, ItemCategory, ToolKind, PLACEABLES, rulesOf } from "../src/index.js";
 import ai from "../data/ai.json";
 
 const d = defaultDefs();
@@ -28,7 +28,14 @@ function reachable(): Set<number> {
     for (const it of d.items.values()) if (it.boilSource && have.has(it.boilSource) && !have.has(it.id)) { have.add(it.id); grew = true; }
     // ADR-471: well draw is a container-preserving transform, not a recipe — a well variant is
     // reachable whenever its raw form is (draw the filled container at a well).
-    for (const it of d.items.values()) if (it.wellSource && have.has(it.wellSource) && !have.has(it.id)) { have.add(it.id); grew = true; } }
+    for (const it of d.items.values()) if (it.wellSource && have.has(it.wellSource) && !have.has(it.id)) { have.add(it.id); grew = true; }
+    // ADR-597: unattended processors (drying rack, dehydrator, kilns, ...) transform inputs to outputs, not recipes.
+    for (const key of Object.keys(PLACEABLES.processors)) for (const rule of rulesOf(key)) {
+      if (rule.ins.every((g) => g.items.some((k) => { try { return have.has(d.itemId(k)); } catch { return false; } }))) {
+        for (const o of rule.outs) { const id = d.itemId(o.item); if (!have.has(id)) { have.add(id); grew = true; } }
+      }
+    }
+  }
   return have;
 }
 /** Raw-material cost (sum of base-source units) of the cheapest recipe chain. */

@@ -16447,3 +16447,60 @@ off pylon stops relaying, powerPieceOf, every electric light follows power + swi
 `apps/client/test/adr596_power_controls.test.ts` (card + pill text, line length for portrait, hint card mount + touch tap,
 fridge window and electric stove window power row reached and pressed with the D-pad). Schema hash pins updated (PowerInfo +
 power.json).
+## ADR-597: new placeables, part 1 — unattended processors, water stores, farm and early defence (SurVivaZ)
+
+Tracey asked for more usable furniture, buildables and placeables across the tiers, with dedicated art
+that matches the game and stays small. This ADR is the unpowered half; ADR-598 is the electrician-crafted half.
+Weather solar/wind, hydro, on/off toggles, readouts and lamp light are ADR-596 (the grid job) and are untouched here.
+
+**Decision.** 13 new pieces, plus two foods (`dried_fish`, `dried_fruit`):
+
+- **Primitive:** drying rack (open-air: meat, fish, fruit, wet wood; stalls in rain, 4× slower at night),
+  tanning rack (hides to leather, same weather rule), tripwire alarm (RaidAlarm + a 15 s rattle when a
+  hostile crosses; re-arms in 20 s; never you, party or clan), bedroll (cheapest single bed).
+- **Wood:** rain barrel (24 sips of clean well-style water, 1 sip / 20 s of open-sky rain), compost bin
+  (4 waste → 1 dung fertilizer / 90 s), smokehouse (fuelled; meats and fish, 30 s a batch), chicken coop
+  (tame fowl within 10 tiles lay into it at 0.7× the usual time, even with no trough), cold frame
+  (a planter that ignores winter dormancy and frost).
+- **Stone:** cistern (96 sips, 1 sip / 7 s of rain), charcoal kiln (6 wood → 4 charcoal / 150 s),
+  brick kiln (fuelled; 2 clay + 1 sand → 2 clay brick / 60 s), sand filter (raw water containers become
+  safe well-style water in 60 s, 1 charcoal per 6 flasks).
+
+Processors are 1 Hz, first matching rule, hold a finished batch when the container is full (nothing is
+voided). Progress is runtime-only (a reload restarts the current batch; stock is saved). A derived,
+networked, non-persistent `Working { on }` flag (same pattern as `StoreFill`) drives the piece's `idle`
+loop on every peer. Rain barrels and cisterns reuse the `Well` component (draw with an empty flask;
+a nearer dry barrel does not hide a wet well). Processors and the coop are not AI base storage (bots
+must not dump loot into a kiln). Use opens only containers, loot bags, death bags and crafting stations
+— these processors and the coop are containers. Kilns are gated by the existing Furnace node; the rest
+of this half is ungated. Schema hash `0xd88e4005` (Working appended after ADR-596 PowerInfo + PoweredRoom).
+
+**Tests.** `packages/gameplay/test/adr597_placeables.test.ts`. Art brief: `docs/ART_KEYS_PLACEABLES.md`
+(placeholders in `sprite_fallbacks.json` until each key lands). Known limits: no toast or audio for
+RaidAlarm (the tripwire plays its rattle animation); a reload restarts an in-progress batch.
+
+## ADR-598: new placeables, part 2 — electrician appliances, sprinkler, climate, fence, camera and door opener (SurVivaZ)
+
+The powered half of Tracey's new-placeables request. Crafted as `unit_<key>` at the electrician's
+workstation (not `kit_<key>`, so existing electricity-icon pins stay intact). Skill gates: Power Grid,
+Electrician, Hydroponics, on the existing nodes.
+
+**Decision.** 11 pieces. Each is a grid consumer (`reach: 0`) with a new power use `"work"` (a 3-line
+addition to the grid, no other grid change): full watts only while `Working.on` is set, otherwise
+standby. Fridges use the existing `"food"` use. The on/off toggle is the grid job's. Unlit / idle /
+emissive convention, same as ADR-590.
+
+- Mini fridge (60 W, 8 slots, spoil 0.3×) and upright freezer (180 W, 20 slots, −18 °C, age stands still).
+- Food dehydrator (250 W, the drying rack's recipes at 4×, any weather), water purifier (180 W, 20 s per
+  flask, no charcoal), electric grain mill (300 W, 3 wheat or wild grain → 1 flour / 8 s).
+- Sprinkler (120 W): waters crops within 4 tiles from a water tile within 10 or a wet barrel/cistern/well
+  within 8 (1 sip / 2 min). Air conditioner (900 W, heat −14, radius 5). Heated bed (80 W, heat 8,
+  radius 2, a single bed).
+- Electric fence (40 W, contact 10 dps only while powered). Security camera (25 W, wall mount, 12-tile
+  motion alarm, 15 s red lamp). Automatic door opener (30 W always, wall mount): opens every door of
+  its tribe within 3 tiles when a tribe-mate (and past any lock) is within 2 tiles of the door, closes
+  3 s after they leave; unpowered, doors work by hand.
+
+**Tests.** `packages/gameplay/test/adr598_powered_placeables.test.ts`. Same art brief as ADR-597.
+Known limits: no new toast, camera-feed or monitor UI; the air conditioner chills through the existing
+heat-emitter field (negative strength).

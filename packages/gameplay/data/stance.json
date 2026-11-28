@@ -18,7 +18,7 @@
  "timeSkipMul": 30,
  "timeSkipWakeHour": 6,
  "timeSkipFromHour": 19,
- "beds": { "bed": ["single"], "bed_double_*": ["left", "right"], "bunk_bed": ["lower", "upper"] },
+ "beds": { "bed": ["single"], "bedroll": ["single"], "bed_heated": ["single"], "bed_double_*": ["left", "right"], "bunk_bed": ["lower", "upper"] },
  "underSpots": ["lower"],
  "sleepQuality": {
    "goodHours": 6,

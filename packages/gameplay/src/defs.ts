@@ -264,13 +264,26 @@ export interface PieceFeatures {
   readonly shaftHatch?: boolean;
   /** ADR-112 planter: placing spawns tilled soil (Crop kind 0) on the piece; crops planted there ignore the terrain tile rule. */
   readonly planter?: boolean;
-  readonly contact?: { readonly dps: number; readonly radius: number; readonly slowMul: number; readonly slowSeconds: number };
+  /** ADR-597/598: `powered` = the spikes / wires only bite while the piece's grid state is powered AND switched on (electric fence). */
+  readonly contact?: { readonly dps: number; readonly radius: number; readonly slowMul: number; readonly slowSeconds: number; readonly powered?: boolean };
   readonly alarm?: { readonly radius: number; readonly cooldownSeconds: number };
   /** ADR-108 auto turret: shoots the nearest hostile in range every cooldownSeconds, using one `ammo` item (any listed key)
    *  from its Container per shot. igniteChance > 0 = flame turret (ignites the target). */
   readonly turret?: { readonly range: number; readonly damage: number; readonly cooldownSeconds: number; readonly ammo: readonly string[]; readonly igniteChance?: number };
   /** ADR-108 one-shot trap (bear trap): springs on the first hostile within radius, damage + root (MoveSpeed x0) for rootSeconds, re-arms after rearmSeconds. */
   readonly trap?: { readonly radius: number; readonly damage: number; readonly rootSeconds: number; readonly rearmSeconds: number };
+  /** ADR-597 (data/placeables.json): rain collector - sips held (Well component) and drawn with an empty water container. */
+  readonly waterStore?: { readonly capacity: number };
+  /** ADR-597/598: crops on this planter ignore winter dormancy and frost (cold frame). */
+  readonly coldFrame?: boolean;
+  /** ADR-597/598: powered irrigation - waters crops within placeables.json sprinkler.radius while it has water. */
+  readonly sprinkler?: boolean;
+  /** ADR-597/598: motion sensor / tripwire - a hostile inside radius fires the alarm (RaidAlarm) and rings the piece. */
+  readonly sensor?: { readonly radius: number };
+  /** ADR-597/598: poultry house - tame fowl nearby lay into its container faster. */
+  readonly poultryNest?: boolean;
+  /** ADR-597/598: door that opens for its tribe while powered. */
+  readonly autoDoor?: boolean;
 }
 /** ADR-108 light behaviour of a zombie kind (zombies.json `light`). Absent = avoids lit areas at night. */
 export interface ZombieLightDef { readonly ignoresLight: boolean; readonly targetsLights: boolean; readonly seekRange: number; readonly snuffDamage: number; readonly extinguishChance: number }

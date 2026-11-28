@@ -91,7 +91,7 @@ describe("ADR-470 varied diet bonus", () => {
       if (petTreats.has(item.key)) { expect(seen.has(item.key)).toBe(false); continue; }
       expect(seen.has(item.key)).toBe(true); // a real food is grouped
     }
-    expect(seen.size).toBe(94);
+    expect(seen.size).toBe(96); // ADR-597: +dried_fish, +dried_fruit
   });
   it("dietGroupOf maps keys to group indices and returns undefined off the list", () => {
     expect(G.dietGroupOf(d, "cooked_meat")).toBe(0);
