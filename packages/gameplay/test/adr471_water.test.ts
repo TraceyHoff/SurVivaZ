@@ -102,7 +102,7 @@ describe("ADR-471 river risk", () => {
     }
   });
 
-  it("well-water defs: raw containers map to well variants that are safe and reuse the raw sprite", () => {
+  it("well-water defs: raw containers map to well variants that are safe and have their own sprite", () => {
     for (const [rawKey, wellKey] of [["waterskin", "well_waterskin"], ["water_flask", "well_water_flask"], ["canteen", "well_canteen"], ["water_bottle", "well_water_bottle"]] as const) {
       const rawDef = d.items.get(id(rawKey))!;
       const wellDef = d.items.get(id(wellKey))!;
@@ -110,7 +110,8 @@ describe("ADR-471 river risk", () => {
       expect(wellDef.safeWater).toBe(true);
       expect(wellDef.wellSource).toBe(id(rawKey));
       expect(wellDef.sips).toBe(rawDef.sips);
-      expect(wellDef.spriteKey).toBe(rawKey); // no new art: the well variant draws the raw container
+      expect(wellDef.spriteKey).toBe(wellKey); // dedicated art (items_old), not the raw container's
+      expect(wellDef.spriteKey).not.toBe(rawDef.spriteKey);
       expect(wellDef.boiled).toBe(false);
     }
   });

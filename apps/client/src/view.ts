@@ -95,9 +95,8 @@ import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale 
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
 import { installGuideArt } from "./task364-art.js";
 import { installGuideMenuIcon } from "./guide-art.js";
-import { installWetWoodIcon } from "./wetwood-art.js"; // ADR-457: wet firewood's own icon
 import { footprintAtlasSources, trackAtlasSources, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
-import { installFishingRodIcon, rodAtlasSources } from "./fishing-rod-art.js"; // ADR-493: the fishing rod's own icon + held sprite
+import { rodAtlasSources } from "./fishing-rod-art.js"; // ADR-493: the fishing rod's held sprite
 import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, snowCoverOf } from "./footprints.js"; // ADR-455
 import { stumpKeys } from "./stumps.js";
 import { RoofTiler, rfxStandIn, roofWallMaterial } from "./roof-tiler.js";
@@ -603,7 +602,7 @@ export class IsoView {
     // in the shipped atlas (no binary could ship through the snapshot route) — paint them at runtime from
     // the stores' own world art so the build menu shows them. Safe no-op without a canvas.
     installStoreMenuIcons();
-    // ADR-361: the nine drawn-vehicle kits, three wooden parts and harness have no atlas cell or CSS rule
+    // ADR-361: the nine drawn-vehicle kits and three wooden parts have no atlas cell or CSS rule
     // (they fall back to the fiber category icon) — paint them at runtime from the world art. Safe no-op
     // without a canvas.
     installVehicleMenuIcons();
@@ -628,14 +627,9 @@ export class IsoView {
     // from the guide-art painter and registered in ICON_DATA, so the pause/settings Guide buttons and
     // the Guide panel headers render it. Safe no-op without a canvas.
     installGuideMenuIcon();
-    // ADR-457: wet firewood's own icon (a wet pine log, not a tinted dry log) — painted at runtime
-    // from the wetwood-art painter and registered in ICON_DATA, so the inventory / hotbar / toast /
-    // crafting icons for wet_wood render it. Safe no-op without a canvas.
-    installWetWoodIcon();
-    // ADR-493: the fishing rod's own icon (a diagonal rod + reel + line and hook) — painted at
-    // runtime from the fishing-rod-art painter and registered in ICON_DATA, so the inventory /
-    // hotbar / toast / crafting icons for fishing_rod render it. Safe no-op without a canvas.
-    installFishingRodIcon();
+    // wet_wood, dung, dung_fertilizer, harness, fishing_rod, the cured meats, smoked fish and the four well-water
+    // containers now ship binary icons (items_old atlas), so their runtime painters (ADR-457 / ADR-493 / the ADR-361
+    // harness tile) are gone; the CSS [data-icon] rules come from the generated gameplay-panels.css block.
     paintedGroups.push({ name: "painted.icons", ms: Math.round(performance.now() - iconsT0) });
     // Art's customization pack (~220 paper-doll atlases, 1008x960): the renderer packs every atlas into one 2048² texture
     // array, so these alone need ~1.7 GiB of VRAM ("Texture total allocation size is too large" -> every sprite black).

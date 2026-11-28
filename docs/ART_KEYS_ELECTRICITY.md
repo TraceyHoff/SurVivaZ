@@ -226,9 +226,10 @@ every deck).
   `kit_<key>` (25 kit items, category item) share their piece's `build_<key>` cell.
 - Item defs checked (items.json + vehicle_items.json): every electricity ingredient already had its own icon (copper wire =
   `item_copper_wire`, battery acid, battery, fuel tank, small engine, steel plate, iron pipe, glass); the 4 new components are
-  painted here. 15 older non-electricity items still have no icon of their own (wet_wood, reeds, flax, cured_venison,
-  cured_poultry, cured_prime_cut, smoked_fish, well_water_flask, well_canteen, well_water_bottle, well_waterskin, dung,
-  dung_fertilizer, harness, fishing_rod) - outside this drop.
+  painted here. The 13 older non-electricity items that had no icon of their own (wet_wood, cured_venison, cured_poultry,
+  cured_prime_cut, smoked_fish, well_water_flask, well_canteen, well_water_bottle, well_waterskin, dung, dung_fertilizer,
+  harness, fishing_rod) were painted afterwards: see docs/ART_KEYS_OLD_ITEMS.md. (reeds and flax, listed with them in the first
+  count, already own `item_reeds` / `item_flax` in vitems_icons.)
 - `items_elec` (resident, 32 px + @2x): `circuit_board`, `electric_motor`, `solar_cell`, `led_bulb` (items), `skill_electrician`,
   `skill_power_grid`, `skill_hydroponics` (crafting medallions), `skill_powered_tier` (building medallion), `icon_power_on`,
   `icon_power_off`, `icon_battery` (interact-prompt glyphs), painted with draw.C in cel mode.

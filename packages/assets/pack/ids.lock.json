@@ -6448,7 +6448,20 @@
     "kit_water_wheel": 6446,
     "kit_water_wheel_overshot": 6447,
     "kit_wind_turbine": 6448,
-    "kit_wind_turbine_large": 6449
+    "kit_wind_turbine_large": 6449,
+    "cured_poultry": 6450,
+    "cured_prime_cut": 6451,
+    "cured_venison": 6452,
+    "dung": 6453,
+    "dung_fertilizer": 6454,
+    "fishing_rod": 6455,
+    "harness": 6456,
+    "smoked_fish": 6457,
+    "well_canteen": 6458,
+    "well_water_bottle": 6459,
+    "well_water_flask": 6460,
+    "well_waterskin": 6461,
+    "wet_wood": 6462
   },
   "sounds": {
     "amb_rain": 1,

@@ -1060,8 +1060,7 @@
         "thirst": -4,
         "health": 4
       },
-      "spoilSeconds": 14400,
-      "sprite": "jerky"
+      "spoilSeconds": 14400
     },
     {
       "key": "cured_poultry",
@@ -1074,8 +1073,7 @@
         "thirst": -4,
         "health": 3
       },
-      "spoilSeconds": 14400,
-      "sprite": "jerky"
+      "spoilSeconds": 14400
     },
     {
       "key": "cured_prime_cut",
@@ -1088,8 +1086,7 @@
         "thirst": -4,
         "health": 6
       },
-      "spoilSeconds": 14400,
-      "sprite": "jerky"
+      "spoilSeconds": 14400
     },
     {
       "key": "baked_potato",
@@ -1180,8 +1177,7 @@
         "thirst": -6,
         "health": 2
       },
-      "spoilSeconds": 14400,
-      "sprite": "salted_fish"
+      "spoilSeconds": 14400
     },
     {
       "key": "berry_pie",
@@ -5028,13 +5024,13 @@
     {"key": "egg_crunch", "name": "Egg Crunch", "category": "food", "maxStack": 30, "weight": 0.05, "food": {"hunger": 4, "thirst": 0, "health": 0}, "spoilSeconds": 7200, "petTreat": true}
     ,{"key": "waterskin", "name": "Waterskin", "category": "food", "maxStack": 1, "weight": 0.8, "food": {"hunger": 0, "thirst": 30, "health": 0}, "sips": 3, "durability": 3, "boilTo": "boiled_waterskin", "wellTo": "well_waterskin"}
     ,{"key": "boiled_water_flask", "name": "Boiled Water Flask", "category": "food", "maxStack": 1, "weight": 1.0, "food": {"hunger": 0, "thirst": 35, "health": 0}, "sips": 4, "durability": 4, "boiled": true}
-    ,{"key": "well_water_flask", "name": "Well Water Flask", "category": "food", "maxStack": 1, "weight": 1.0, "food": {"hunger": 0, "thirst": 35, "health": 0}, "sips": 4, "durability": 4, "safeWater": true, "sprite": "water_flask"}
+    ,{"key": "well_water_flask", "name": "Well Water Flask", "category": "food", "maxStack": 1, "weight": 1.0, "food": {"hunger": 0, "thirst": 35, "health": 0}, "sips": 4, "durability": 4, "safeWater": true}
     ,{"key": "boiled_canteen", "name": "Boiled Canteen", "category": "food", "maxStack": 1, "weight": 0.8, "food": {"hunger": 0, "thirst": 48, "health": 0}, "sips": 6, "durability": 6, "boiled": true}
-    ,{"key": "well_canteen", "name": "Well Canteen", "category": "food", "maxStack": 1, "weight": 0.8, "food": {"hunger": 0, "thirst": 48, "health": 0}, "sips": 6, "durability": 6, "safeWater": true, "sprite": "canteen"}
+    ,{"key": "well_canteen", "name": "Well Canteen", "category": "food", "maxStack": 1, "weight": 0.8, "food": {"hunger": 0, "thirst": 48, "health": 0}, "sips": 6, "durability": 6, "safeWater": true}
     ,{"key": "boiled_water_bottle", "name": "Boiled Water Bottle", "category": "food", "maxStack": 1, "weight": 0.4, "food": {"hunger": 0, "thirst": 20, "health": 0}, "sips": 2, "durability": 2, "boiled": true}
-    ,{"key": "well_water_bottle", "name": "Well Water Bottle", "category": "food", "maxStack": 1, "weight": 0.4, "food": {"hunger": 0, "thirst": 20, "health": 0}, "sips": 2, "durability": 2, "safeWater": true, "sprite": "water_bottle"}
+    ,{"key": "well_water_bottle", "name": "Well Water Bottle", "category": "food", "maxStack": 1, "weight": 0.4, "food": {"hunger": 0, "thirst": 20, "health": 0}, "sips": 2, "durability": 2, "safeWater": true}
     ,{"key": "boiled_waterskin", "name": "Boiled Waterskin", "category": "food", "maxStack": 1, "weight": 0.8, "food": {"hunger": 0, "thirst": 30, "health": 0}, "sips": 3, "durability": 3, "boiled": true}
-    ,{"key": "well_waterskin", "name": "Well Waterskin", "category": "food", "maxStack": 1, "weight": 0.8, "food": {"hunger": 0, "thirst": 30, "health": 0}, "sips": 3, "durability": 3, "safeWater": true, "sprite": "waterskin"}
+    ,{"key": "well_waterskin", "name": "Well Waterskin", "category": "food", "maxStack": 1, "weight": 0.8, "food": {"hunger": 0, "thirst": 30, "health": 0}, "sips": 3, "durability": 3, "safeWater": true}
     ,{"key": "cloth_mask", "name": "Cloth Mask", "category": "clothing", "maxStack": 1, "weight": 0.1, "tier": 1, "wear": {"slot": "accessory", "insulation": 0.5}, "mask": true}
     ,{"key": "charcoal_tonic", "name": "Charcoal Tonic", "category": "food", "maxStack": 10, "weight": 0.3, "food": {"hunger": 0, "thirst": 10, "health": 2}, "cures": ["food_poisoning"]}
     ,{"key": "salt_brew", "name": "Salt Brew", "category": "food", "maxStack": 10, "weight": 0.3, "food": {"hunger": 0, "thirst": 15, "health": 2}, "cures": ["dysentery"]}

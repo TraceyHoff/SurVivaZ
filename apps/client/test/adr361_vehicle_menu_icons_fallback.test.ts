@@ -19,6 +19,5 @@ describe("ADR-361 kit icon fallback before install", () => {
     seed.textContent = `[data-icon="fiber"]{--cz-ipos:0% 0%}[data-icon="build_crate_decor"]{--cz-ipos:0% 0%}`;
     document.head.append(seed);
     expect(panelIcon(w, "item_vehicle_kit_wagon_small", String(G.gameplayDefs(w).itemId("vehicle_kit_wagon_small")))).toBe("fiber");
-    expect(panelIcon(w, "harness", String(G.gameplayDefs(w).itemId("harness")))).toBe("fiber");
   });
 });

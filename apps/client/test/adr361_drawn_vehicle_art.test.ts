@@ -21,6 +21,7 @@ import {
   TASK361_ATLAS_KEYS,
   TASK361_HARNESS_ARTS,
   VEHICLE_MENU_ICON_KEYS,
+  VEHICLE_MENU_OVERRIDE_KEYS,
   drawnVehicleAtlasCols,
   drawnVehicleAtlasRows,
   drawnVehicleFrame,
@@ -297,12 +298,13 @@ describe("ADR-361 runtime-painted vehicle menu icons", () => {
   });
 
   it("the override stylesheet carries one centred, contained rule per icon", () => {
-    const fakeUrls = new Map(VEHICLE_MENU_ICON_KEYS.map((s) => [s, `data:image/png;base64,${s}`]));
+    const fakeUrls = new Map(VEHICLE_MENU_OVERRIDE_KEYS.map((s) => [s, `data:image/png;base64,${s}`]));
     const css = vehicleMenuIconsCss(fakeUrls);
-    for (const key of VEHICLE_MENU_ICON_KEYS) {
+    for (const key of VEHICLE_MENU_OVERRIDE_KEYS) {
       expect(css).toContain(`[data-icon="${key}"]{--cz-icon:url("data:image/png;base64,${key}");--cz-ipos:center;--cz-isize:contain}`);
     }
     expect(vehicleMenuIconsCss(new Map())).toBe("");
+    expect(vehicleMenuIconsCss(new Map(VEHICLE_MENU_ICON_KEYS.map((s) => [s, "data:x"])))).not.toContain('[data-icon="harness"]'); // real art (items_old), not overridden
   });
 });
 // The install + panelIcon routing checks live in adr361_vehicle_menu_icons.test.ts (jsdom): this file runs

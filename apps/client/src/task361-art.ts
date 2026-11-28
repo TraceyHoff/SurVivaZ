@@ -542,15 +542,14 @@ export async function task361AtlasSources(env: PaintedCacheEnv = {}, pool?: Pain
 // ---- menu icons (ADR-357 pattern) -------------------------------------------------------
 // The nine kit items' sprite keys (`item_vehicle_kit_<def>`) have no CSS rule and no atlas cell (the
 // generated vitems_icons block covers the motor kits only), the three wooden parts (`item_wooden_wheel`,
-// `item_canvas_cover`, `item_wagon_frame`) likewise, and the harness item's sprite key is `harness` (no
-// `sprite` field in items.json, so spriteKey = key) with no rule either — all three fall back to the
-// category icon (fiber) today. Until a binary art pass paints those cells, the crafting recipe tiles and
+// `item_canvas_cover`, `item_wagon_frame`) likewise — all of them fall back to the category icon (fiber) today. (The
+// harness item now has its own binary icon in `items_old`, so it is no longer overridden here.) Until a binary art pass paints those cells, the crafting recipe tiles and
 // inventory/hotbar slots show each item's own art, painted at runtime from the world art below (kits reuse
 // the world cell painter at icon scale, so the icon IS the vehicle). The manifest + CSS entries stay as
 // the documented home for these icons; a future binary art pass should remove installVehicleMenuIcons()
 // (one call in view.ts) and the icons will light up from the atlas with no other code change.
 
-/** Item icon keys this module paints, in display order: nine kits, three parts, the harness. */
+/** Item icon keys this module can paint, in display order: nine kits, three parts, the harness (guide image only; see VEHICLE_MENU_OVERRIDE_KEYS). */
 export const VEHICLE_MENU_ICON_KEYS = [
   "item_vehicle_kit_wagon_small", "item_vehicle_kit_wagon_small_covered", "item_vehicle_kit_wagon_medium",
   "item_vehicle_kit_wagon_medium_covered", "item_vehicle_kit_wagon_large", "item_vehicle_kit_wagon_large_covered",
@@ -558,6 +557,13 @@ export const VEHICLE_MENU_ICON_KEYS = [
   "item_wooden_wheel", "item_canvas_cover", "item_wagon_frame", "harness",
 ] as const;
 export type VehicleMenuIconKey = (typeof VEHICLE_MENU_ICON_KEYS)[number];
+
+/**
+ * The keys installVehicleMenuIcons() overrides at runtime: everything except the harness, which now ships a real
+ * dedicated binary icon (items_old atlas, generated [data-icon="harness"] rule). paintVehicleMenuIconPixels("harness")
+ * stays for the guide's composite image (task364-art.ts) only.
+ */
+export const VEHICLE_MENU_OVERRIDE_KEYS: readonly VehicleMenuIconKey[] = VEHICLE_MENU_ICON_KEYS.filter((k) => k !== "harness");
 
 /** The def id behind a kit icon key, or undefined for the parts / harness. */
 export const kitDefOfIcon = (key: VehicleMenuIconKey): DrawnVehicleId | undefined => {
@@ -653,7 +659,7 @@ export function vehicleMenuIconDataUrl(key: VehicleMenuIconKey, doc?: Document):
  */
 export function vehicleMenuIconsCss(urls: ReadonlyMap<string, string>): string {
   const rules: string[] = [];
-  for (const key of VEHICLE_MENU_ICON_KEYS) {
+  for (const key of VEHICLE_MENU_OVERRIDE_KEYS) {
     const url = urls.get(key);
     if (url) rules.push(`[data-icon="${key}"]{--cz-icon:url("${url}");--cz-ipos:center;--cz-isize:contain}`);
   }
@@ -661,7 +667,7 @@ export function vehicleMenuIconsCss(urls: ReadonlyMap<string, string>): string {
 }
 
 /**
- * Install the runtime menu icons for the nine kits, three parts and harness: paint each icon, build the
+ * Install the runtime menu icons for the nine kits and three parts: paint each icon, build the
  * override stylesheet, and append (or replace) <style id="task361-menu-icons"> in the document head.
  * Idempotent; safe no-op (returns false, appends nothing) when no canvas exists and no URLs are supplied.
  * `urls` is a test seam — production callers omit it and the icons are painted from the canvas.
@@ -670,7 +676,7 @@ export function installVehicleMenuIcons(doc?: Document, urls?: ReadonlyMap<strin
   const d = doc ?? (globalThis as { document?: Document }).document;
   if (!d) return false;
   const resolved = new Map<string, string>();
-  for (const key of VEHICLE_MENU_ICON_KEYS) {
+  for (const key of VEHICLE_MENU_OVERRIDE_KEYS) {
     const u = urls?.get(key) ?? vehicleMenuIconDataUrl(key, d);
     if (u) resolved.set(key, u);
   }

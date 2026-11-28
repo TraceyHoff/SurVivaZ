@@ -2,7 +2,8 @@
  * ADR-459: salt curing and smoking meat — JSON-only. Curing already ships (jerky, salted_fish);
  * this ADR adds the smoked/cured variants on the jerky pattern: 2 raw + 1 salt -> 2 at a campfire
  * in 4 s, spoilSeconds 14400 (16x raw meat's 900 s). Smoked fish is the distinct smoking line
- * (fish + salt + wood). New items reuse existing sprites via "sprite" — no new art.
+ * (fish + salt + wood). They shipped on the jerky / salted_fish sprites; each now has its own icon (items_old),
+ * so spriteKey is the item's own key.
  */
 import { describe, it, expect } from "vitest";
 import { defaultDefs, StationKind } from "../src/index.js";
@@ -12,17 +13,17 @@ const item = (k: string) => d.items.get(d.itemId(k))!;
 const recipe = (k: string) => d.recipes.get(d.recipeId(k))!;
 
 describe("ADR-459 salt curing and smoking meat", () => {
-  it("new cured/smoked items exist with 14400 s spoilage and reused sprites", () => {
-    for (const [key, sprite, hunger] of [
-      ["cured_venison", "jerky", 30],
-      ["cured_poultry", "jerky", 20],
-      ["cured_prime_cut", "jerky", 40],
-      ["smoked_fish", "salted_fish", 22],
+  it("new cured/smoked items exist with 14400 s spoilage and their own (unshared) sprites", () => {
+    for (const [key, hunger] of [
+      ["cured_venison", 30],
+      ["cured_poultry", 20],
+      ["cured_prime_cut", 40],
+      ["smoked_fish", 22],
     ] as const) {
       const it = item(key);
       expect(it.spoilSeconds).toBe(14400);
       expect(it.food!.hunger).toBe(hunger);
-      expect(it.spriteKey).toBe(sprite);
+      expect(it.spriteKey).toBe(key); // dedicated art (items_old), not jerky / salted_fish
     }
   });
 

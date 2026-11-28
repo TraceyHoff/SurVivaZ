@@ -303,6 +303,23 @@
     }
    ],
    "ktx2": "atlases/items_elec.ktx2"
+  },
+  {
+   "key": "items_old",
+   "image": "atlases/items_old.png",
+   "frameW": 32,
+   "frameH": 32,
+   "columns": 13,
+   "rows": 1,
+   "residency": "resident",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/items_old@2x.png",
+     "ktx2": "atlases/items_old@2x.ktx2"
+    }
+   ],
+   "ktx2": "atlases/items_old.ktx2"
   }
  ],
  "sprites": [
@@ -19510,6 +19527,227 @@
     "idle": {
      "frames": [
       10
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "wet_wood",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dung",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      1
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dung_fertilizer",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      2
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "harness",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      3
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "fishing_rod",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      4
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "cured_venison",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      5
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "cured_poultry",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      6
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "cured_prime_cut",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      7
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "smoked_fish",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      8
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "well_water_flask",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      9
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "well_canteen",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      10
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "well_water_bottle",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      11
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "well_waterskin",
+   "category": "item",
+   "atlas": "items_old",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      12
      ],
      "fps": 1
     }

@@ -1,7 +1,5 @@
 /**
- * ADR-493: fishing rod art, painted at runtime. Two surfaces, two precedents: the inventory
- * icon (128x128, wetwood-style — a diagonal rod + reel + hanging line and hook, in the game's
- * own bark/metal/line ramps) and the held sprite (48x48 x 8 facings, footprints-style — the rod
+ * ADR-493: fishing rod art, painted at runtime: the held sprite (48x48 x 8 facings, footprints-style — the rod
  * held at its butt, angling up-forward along the facing direction, with the axe's grip anchor).
  * The `held` atlas is full (120/120 frames), so the rod gets its own atlas; emitHeld resolves
  * the sprite's own atlas, so that is all it needs. Fragment carries layout only.
@@ -10,33 +8,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  paintFishingRodIconPixels, paintRodPixels, rodAtlasSources, installFishingRodIcon,
-  ROD_ATLAS_KEY, ROD_SPRITE_KEY, FISHING_ROD_ICON_FILE,
+  paintRodPixels, rodAtlasSources,
+  ROD_ATLAS_KEY, ROD_SPRITE_KEY,
 } from "../src/fishing-rod-art.js";
 
 describe("ADR-493 fishing rod art", () => {
-  it("the icon is a diagonal rod: 128x128, painted in the game's own ramps, reading at 24px", () => {
-    const a = paintFishingRodIconPixels();
-    expect(a.width).toBe(128); expect(a.height).toBe(128);
-    let painted = 0, bark = 0;
-    for (let i = 0; i < a.pixels.length; i += 4) {
-      if (a.pixels[i + 3]! > 0) {
-        painted++;
-        if (a.pixels[i] === 74 && a.pixels[i + 1] === 52 && a.pixels[i + 2] === 30) bark++; // wetwood bark
-      }
-    }
-    expect(painted).toBeGreaterThan(500); // fills most of the frame
-    expect(bark).toBeGreaterThan(100); // the rod itself, in the game's bark ramp
-    // Diagonal: paint in both the bottom-left (butt) and top-right (tip) quadrants.
-    const inQuad = (x0: number, y0: number): number => {
-      let n = 0;
-      for (let y = y0; y < y0 + 64; y++) for (let x = x0; x < x0 + 64; x++) if (a.pixels[(y * 128 + x) * 4 + 3]! > 0) n++;
-      return n;
-    };
-    expect(inQuad(0, 64)).toBeGreaterThan(50); // butt, bottom-left
-    expect(inQuad(64, 0)).toBeGreaterThan(50); // tip, top-right
-  });
-
   it("the held rod is 8 distinct 48x48 frames, one per facing, with paint in every frame", () => {
     const a = paintRodPixels();
     expect(a.width).toBe(384); expect(a.height).toBe(48);
@@ -71,10 +47,5 @@ describe("ADR-493 fishing rod art", () => {
   it("rodAtlasSources is a no-op map in a canvas-less environment (no crash)", async () => {
     const m = await rodAtlasSources();
     expect(m instanceof Map).toBe(true);
-  });
-
-  it("installFishingRodIcon is a safe no-op without a canvas (returns false, registers nothing)", () => {
-    expect(installFishingRodIcon()).toBe(false);
-    expect(FISHING_ROD_ICON_FILE).toBe("fishing_rod.png");
   });
 });

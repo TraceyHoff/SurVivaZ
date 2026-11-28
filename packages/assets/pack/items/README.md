@@ -13,3 +13,9 @@ Regenerate: `cd src && python3 build.py .. <preview dir>` then `pnpm --filter @e
 Seasons HUD temperature gauge (`src/temps.py`, items_temp, resident, 32px + @2x, solid cel): `icon_temp`, `icon_temp_hot`,
 `icon_temp_cold` (CSS aliases `data-icon="temp"|"temp_hot"|"temp_cold"`). Run after adr224.py:
 `CEL=1 python3 packages/assets/pack/items/src/temps.py [preview dir]`, then ktx2.py, gen_icon_css.py, lock:ids:pack.
+
+Older-item icons (`src/old_icons.py`, `items_old`, resident, 32px + @2x, solid cel): `wet_wood`, `dung`, `dung_fertilizer`, `harness`, `fishing_rod`,
+`cured_venison`, `cured_poultry`, `cured_prime_cut`, `smoked_fish`, `well_water_flask`, `well_canteen`, `well_water_bottle`, `well_waterskin`
+(docs/ART_KEYS_OLD_ITEMS.md). Add-only: `python3 packages/assets/pack/items/src/old_icons.py`, then
+`python3 packages/assets/pack/building/src/elec_encode.py items_old`, `python3 packages/assets/pack/vehicle_items/src/gen_icon_css.py`,
+`pnpm --filter @engine/assets lock:ids:pack`.

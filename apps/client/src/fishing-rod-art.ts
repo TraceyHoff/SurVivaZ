@@ -1,31 +1,25 @@
 // ADR-493: fishing rod art, painted at runtime (no PNG file on disk — the snapshot push
 // route carries text only, and the pack pipeline cannot ship new binary art).
 //
-// A rod needs TWO surfaces, and the two runtime-paint precedents cover them:
-//  - Inventory icon (128x128, wetwood-style): a diagonal rod + reel + hanging line and hook,
-//    painted with the same Px software canvas as the ADR-457 wet-wood icon, installed into
-//    ICON_DATA under `fishing_rod.png`, so inventory / hotbar / toast / crafting render it
-//    through the existing icon path. The rod fills most of the frame so it still reads at 24px.
-//  - Held in hand (48x48 x 8 facings, footprints-style): the rod is held at its butt (the grip
-//    anchor, like the axe's) and angles up-forward along the facing direction, so the character
-//    renderer draws it at the hand from any facing. Registered as the `held_fishing_rod` atlas
-//    source and merged over the manifest's debug path in view.ts — the fragment
-//    (pack/task493/manifest.task493.json) carries layout only. The `held` atlas itself is full
-//    (120/120 frames), so the rod gets its own atlas; emitHeld resolves the sprite's own atlas,
-//    so that is all it needs. Idempotent; safe no-op (returns an empty map / false) when no
-//    canvas exists. A future binary art pass should ship a real rod atlas + icon and remove this.
+// Held in hand (48x48 x 8 facings, footprints-style): the rod is held at its butt (the grip
+// anchor, like the axe's) and angles up-forward along the facing direction, so the character
+// renderer draws it at the hand from any facing. Registered as the `held_fishing_rod` atlas
+// source and merged over the manifest's debug path in view.ts — the fragment
+// (pack/task493/manifest.task493.json) carries layout only. The `held` atlas itself is full
+// (120/120 frames), so the rod gets its own atlas; emitHeld resolves the sprite's own atlas,
+// so that is all it needs. Safe no-op (returns an empty map) when no canvas exists.
+// The inventory / hotbar / crafting ICON is no longer painted here: Art shipped a real, dedicated
+// `fishing_rod` icon in the `items_old` atlas (packages/assets/pack/items/src/old_icons.py), so the
+// ADR-493 runtime icon painter and its [data-icon] override were removed.
 //
 // Colours are the game's own ramps (wetwood's bark browns, cut-wood pale, water blue for the
 // line, dark metal for the reel and hook) — never invented in a different style. Nothing here
 // tints or reuses another sprite, and no sprite is reused for a different thing — a rod is a rod.
-import { ICON_DATA } from "./game-icons-data.js";
 import { Px, TASK34_DIR_VEC } from "./task34-art.js";
 import { type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 import type { AtlasSource } from "@engine/render";
 
-/** The ICON_DATA key (and [data-icon] key) the painted rod icon is installed under. */
-export const FISHING_ROD_ICON_FILE = "fishing_rod.png";
 /** The atlas key (fragment + painter agree) and the sprite key the renderer resolves. */
 export const ROD_ATLAS_KEY = "held_fishing_rod";
 export const ROD_SPRITE_KEY = "held_fishing_rod";
@@ -41,77 +35,6 @@ const SHADOW: RGBA = [0, 0, 0, 70];
 
 const FRAME = 48; // one 48x48 frame per facing (the held atlas cell, like the `held` atlas)
 const GRIP: readonly [number, number] = [-3, -5]; // hand-grip anchor, like the axe's (frameMeta)
-
-/**
- * Paint the rod icon (128x128, pure — no DOM). A diagonal rod from the bottom-left butt to the
- * top-right tip, a cork grip and a metal reel near the butt, a pale line hanging from the tip
- * with a small hook. The rod fills most of the frame so it still reads at 24px.
- */
-export function paintFishingRodIconPixels(): { width: number; height: number; pixels: Uint8ClampedArray } {
-  const px = new Px(128, 128);
-  const ang = Math.atan2(28 - 100, 100 - 28); // butt (28,100) -> tip (100,28): -45 degrees
-  // Ground shadow under the butt.
-  px.ellipse(30, 108, 16, 4, SHADOW, null);
-  // Rod: butt section (thicker) + tip section (thinner) — a stepped taper along the diagonal.
-  px.ellipseRot(46, 82, 27, 4.5, ang, BARK);
-  px.ellipseRot(82, 46, 27, 3, ang, BARK);
-  // Sheen along the top edge.
-  px.line(30, 96, 98, 28, BARK_LIGHT);
-  // Cork grip at the butt.
-  px.ellipseRot(32, 96, 8, 5, ang, CUT);
-  // Reel: a dark-metal circle below the rod near the butt, with a lighter hub.
-  px.ellipse(40, 102, 7, 7, METAL);
-  px.ellipse(40, 102, 3, 3, METAL_LIGHT, null);
-  // Line hanging from the tip, with a small hook at the end.
-  px.line(100, 28, 104, 52, LINE);
-  px.ellipse(104, 56, 3, 4, METAL, null);
-  px.line(104, 56, 108, 52, METAL);
-  return { width: 128, height: 128, pixels: px.data };
-}
-
-/**
- * Painted 128px rod icon -> PNG data URL via a document canvas (sync); undefined when no canvas
- * exists (jsdom / headless). The browser downscales the 128px PNG into the 24px slot box
- * (image-rendering:pixelated in iconImg).
- */
-export function fishingRodIconDataUrl(doc?: Document): string | undefined {
-  try {
-    const d = doc ?? (globalThis as { document?: Document }).document;
-    if (!d) return undefined;
-    const { width, height, pixels } = paintFishingRodIconPixels();
-    const data = new ImageData(new Uint8ClampedArray(pixels), width, height);
-    const cv = d.createElement("canvas"); cv.width = width; cv.height = height;
-    const ctx = cv.getContext("2d");
-    if (!ctx) return undefined;
-    ctx.putImageData(data, 0, 0);
-    const url = cv.toDataURL("image/png");
-    return url && url !== "data:," ? url : undefined;
-  } catch { return undefined; }
-}
-
-/** One override rule: the [data-icon="fishing_rod"] span shows the painted PNG, centred and contained. */
-export function fishingRodMenuIconsCss(url: string): string {
-  return `[data-icon="fishing_rod"]{--cz-icon:url("${url}");--cz-ipos:center;--cz-isize:contain}`;
-}
-
-/**
- * Install the rod icon: paint it, register the PNG in ICON_DATA under `fishing_rod.png`
- * (so iconImg/iconUrl serve it like the embedded ic_ icons), and append (or replace) the
- * <style id="fishing-rod-icons"> override rule for [data-icon="fishing_rod"] spans. Idempotent;
- * safe no-op (returns false, registers nothing) when no canvas exists and no URLs are supplied.
- * `urls` is a test seam — production callers omit it and the icon is painted from the canvas.
- */
-export function installFishingRodIcon(doc?: Document, urls?: ReadonlyMap<string, string>): boolean {
-  const d = doc ?? (globalThis as { document?: Document }).document;
-  if (!d) return false;
-  const url = urls?.get(FISHING_ROD_ICON_FILE) ?? fishingRodIconDataUrl(d);
-  if (!url) return false;
-  ICON_DATA[FISHING_ROD_ICON_FILE] = url;
-  let style = d.getElementById("fishing-rod-icons") as HTMLStyleElement | null;
-  if (!style) { style = d.createElement("style"); style.id = "fishing-rod-icons"; d.head.appendChild(style); }
-  style.textContent = fishingRodMenuIconsCss(url);
-  return true;
-}
 
 /**
  * Paint one held rod in frame `f` (facing 0..7). The grip sits at the sprite anchor's grip point
