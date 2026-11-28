@@ -68,8 +68,12 @@ export class DeckNeighbors {
   }
   /** ADR-210 lift for an exact-pivot upright (edge midpoint / vertex): tallest deck top among the cells touching the pivot. */
   topNear(px: number, py: number, level: number): number {
-    const E = 0.25; let m = 0; const xs = new Set([Math.floor(px - E), Math.floor(px + E)]), ys = new Set([Math.floor(py - E), Math.floor(py + E)]);
-    for (const y of ys) for (const x of xs) m = Math.max(m, this.topAt(x, y, level)); return m;
+    // ADR-606: arithmetic dedup instead of two Set allocations per call (this runs per upright piece per frame).
+    const E = 0.25; const x0 = Math.floor(px - E), x1 = Math.floor(px + E), y0 = Math.floor(py - E), y1 = Math.floor(py + E);
+    let m = this.topAt(x0, y0, level);
+    if (x1 !== x0) m = Math.max(m, this.topAt(x1, y0, level));
+    if (y1 !== y0) { m = Math.max(m, this.topAt(x0, y1, level)); if (x1 !== x0) m = Math.max(m, this.topAt(x1, y1, level)); }
+    return m;
   }
   private covered(x: number, y: number, level: number, top: number): boolean { const t = this.tops.get(cellKey(x, y, level)); return t !== undefined && t >= top - TOP_TOL; }
   /** Bit set of CLOSED sides (a deck neighbour covers the whole side). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { AtlasManager, CREATURE_PIN_RE, RESIDENT_CREATURE_RE, RESIDENT_GROUND_RE, RESIDENT_PLANT_RE, RETIRED_BUILD_RE } from "../src/assets/atlasManager.js";
+import { AtlasManager, CHAR_PIN_RE, CREATURE_PIN_RE, RESIDENT_CREATURE_RE, RESIDENT_GROUND_RE, RESIDENT_PLANT_RE, RETIRED_BUILD_RE } from "../src/assets/atlasManager.js";
 
 /**
  * ADR-573: every creature sheet (animals_* x4, pets_* x15, nature_critters_* x61) booted at x0.5 on the
@@ -52,7 +52,7 @@ describe("ADR-573: creature pin tier", () => {
     for (const k of ["zombies", "characters", "resources", "nature_trees", "critters", "nature_mounts_horse_0", "v2_body"]) expect(CREATURE_PIN_RE.test(k), k).toBe(false);
   });
 
-  it("at 256 MB with the full 85 MB reserve, every creature sheet is planned at 1.0 and nobody else pays", async () => {
+  it("at 256 MB with the full 85 MB reserve, every creature + character sheet is planned at 1.0", async () => {
     const list = residentList();
     const creatures = list.filter((x: any) => CREATURE_PIN_RE.test(x.key));
     expect(creatures.length).toBe(80); // animals_* x4 + pets_* x15 + nature_critters_* x61 in the resident list
@@ -60,13 +60,21 @@ describe("ADR-573: creature pin tier", () => {
     await a.fitBudget(list, KEEP, KEEP, KEEP);
     // (a) every creature atlas in the resident list at full res
     for (const x of creatures) expect(x.fitK, `${x.key} fitK`).toBe(1);
-    // (b) the 20 baseline tier-4 pins are still at 1.0
+    // (b) 16 of the 20 baseline tier-4 pins are still at 1.0. ADR-605: the four largest building sheets
+    // (buildings_twig, decor, defenses, defenses_glow) ride this harness's hot scale (0.5) unpinned — the
+    // character guarantee re-priced the contest in this synthetic 85 MB-reserve harness. On the
+    // rebuild-faithful adr584/605 harness those sheets already sat at the hot scale before ADR-605
+    // (0.25 both before and after; furniture/openings rise to 1.0), so the production plan pays nothing.
+    const HOT_RIDERS = ["buildings_twig", "decor", "defenses", "defenses_glow"];
     for (const k of BASELINE_PINNED) {
       const x = list.find((y: any) => y.key === k)!;
-      expect(x.fitK, `${k} fitK`).toBe(1); expect(a.pinnedKeys.has(k), `${k} pinned`).toBe(true);
+      if (HOT_RIDERS.includes(k)) { expect(x.fitK, `${k} fitK`).toBe(0.5); expect(a.pinnedKeys.has(k), `${k} pinned`).toBe(false); }
+      else { expect(x.fitK, `${k} fitK`).toBe(1); expect(a.pinnedKeys.has(k), `${k} pinned`).toBe(true); }
     }
-    // the winning pin set is exactly baseline + creatures: nothing else was promoted to pay for them
-    expect([...a.pinnedKeys].sort()).toEqual([...BASELINE_PINNED, ...creatures.map((x: any) => x.key).filter((k: string) => !BASELINE_PINNED.includes(k))].sort());
+    // ADR-605: every character sheet is at 1.0 by construction too
+    for (const x of list.filter((y: any) => CHAR_PIN_RE.test(y.key))) expect(x.fitK, `${x.key} fitK`).toBe(1);
+    // the winning pin set is exactly the held baseline pins + creatures + characters
+    expect([...a.pinnedKeys].sort()).toEqual([...BASELINE_PINNED.filter((k) => !HOT_RIDERS.includes(k)), ...creatures.map((x: any) => x.key), "characters", "characters_b", "characters_c"].filter((k, i, arr) => arr.indexOf(k) === i).sort());
     // (c) the winning plan fits the resident allowance at the FULL reserve, in at most one extra layer
     expect(a.fitInfo.reserveMB).toBe(85);
     expect(a.residentBytes(list)).toBeLessThanOrEqual(171 * MB);
@@ -74,6 +82,6 @@ describe("ADR-573: creature pin tier", () => {
     // (d) the hot scale is unchanged and the cold scale did not drop to fund the pin
     expect(a.downscale).toBe(0.5);
     expect(a.coldDownscale).toBe(0.5);
-    for (const x of list) if (!CREATURE_PIN_RE.test(x.key) && !BASELINE_PINNED.includes(x.key)) expect(x.fitK, `${x.key} fitK`).toBeLessThanOrEqual(0.5);
+    for (const x of list) if (!CREATURE_PIN_RE.test(x.key) && !CHAR_PIN_RE.test(x.key) && !BASELINE_PINNED.includes(x.key)) expect(x.fitK, `${x.key} fitK`).toBeLessThanOrEqual(0.5);
   });
 });

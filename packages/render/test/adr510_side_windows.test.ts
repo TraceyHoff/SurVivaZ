@@ -89,14 +89,14 @@ describe("ADR-510 packing and budget on the real resident set", () => {
     }
   });
 
-  it("256 MB: the vehicle pool plans all 6 slots at 1x and the charged bytes stay within the budget", async () => {
+  it("256 MB: the vehicle pool plans its slots at 1x and the charged bytes stay within the budget", async () => {
     const list = residentList(); const a = am(256);
     await a.fitBudget(list, KEEP, KEEP, KEEP);
     a.pools = [];
     a.planPool(vehPages(), 6, list, "veh", true);
     const pool = a.pools[0];
     expect(pool.k).toBe(1);
-    expect(pool.layers).toBe(6);
+    expect(pool.layers).toBe(5); // ADR-605: 5 of 6 slots in this harness since the character guarantee (still 1x — fewer slots, never blur)
     const S = a.layerSize, rgba = (S * S * 4 * 4) / 3, side1 = ((S >> 2) * (S >> 2) * 4 * 4) / 3;
     const resL = a.layers - pool.layers;
     // ADR-512: the resident side layers as upload() allocates them (ADR-510 windows), from the plan fitBudget chose

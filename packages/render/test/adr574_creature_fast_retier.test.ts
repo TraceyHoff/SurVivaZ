@@ -40,15 +40,15 @@ describe("ADR-574: drawn creatures re-tier on the first check", () => {
     expect(await a.retier(30)).toBe(true);
     expect(rebuilds()).toBe(1);
   });
-  it("(b) a non-creature fidelity atlas still needs RETIER_CONFIRM consecutive checks", async () => {
-    const { a, rebuilds } = drawnBelow1x("characters");
+  it("(b) an ordinary (non-creature, non-character) atlas still needs RETIER_CONFIRM consecutive checks", async () => {
+    const { a, rebuilds } = drawnBelow1x("furniture"); // ADR-605: "characters" takes the fast path now, by design
     for (let i = 0; i < RETIER_CONFIRM - 1; i++) expect(await a.retier(30 * (i + 1))).toBe(false);
     expect(rebuilds()).toBe(0);
     expect(await a.retier(30 * RETIER_CONFIRM)).toBe(true);
     expect(rebuilds()).toBe(1);
   });
-  it("(b) a non-creature fidelity atlas still waits out the min-gap even after confirming", async () => {
-    const { a, rebuilds } = drawnBelow1x("characters");
+  it("(b) an ordinary atlas still waits out the min-gap even after confirming", async () => {
+    const { a, rebuilds } = drawnBelow1x("furniture");
     a.retierAt = 1000; // previous re-tier at frame 1000
     for (let i = 0; i < RETIER_CONFIRM + 2; i++) expect(await a.retier(1030 + 30 * i)).toBe(false);
     expect(rebuilds()).toBe(0);

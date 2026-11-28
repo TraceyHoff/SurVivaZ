@@ -718,11 +718,27 @@ export class SpriteBatch {
   /** ADR-239: current season visual (IsoRenderer sets it per frame) + snow-cap amount for Snowcap sprites. */
   season: SeasonVisual = SUMMER_VISUAL; seasonSnowCap = 0;
   private seasonArt: SeasonArt | null = null; private seasonArtReg: unknown = null;
+  /** ADR-606: seasonPick is called per sprite + per piece per frame, but its result depends only on the
+   *  sprite id and the season's discrete art index (plus whether any season amount is non-zero) — both
+   *  change a handful of times per game year, not per frame. Memoize per sid in flat arrays stamped with
+   *  a season epoch; the scratch result object is reused (callers read sid/flags immediately). */
+  private pickSid = new Int32Array(0); private pickFlags = new Int32Array(0); private pickStamp = new Int32Array(0); private pickEpoch = 0; private pickKey = -1;
+  private pickOut = { sid: 0, flags: 0 };
   /** `<key>_<season>` art when the registry has it (no procedural pass), else the sprite + its season class flags. */
   seasonPick(atlas: AtlasManager, sid: number): { sid: number; flags: number } {
-    const reg = atlas.registry; if (!reg) return { sid, flags: 0 };
-    if (this.seasonArtReg !== reg) { this.seasonArt = new SeasonArt(reg); this.seasonArtReg = reg; }
-    return this.seasonArt!.resolve(sid, this.season);
+    const out = (this.pickOut ??= { sid: 0, flags: 0 }); // lazy: tests Object.create this class without field initializers
+    const reg = atlas.registry; if (!reg) { out.sid = sid; out.flags = 0; return out; }
+    if (this.seasonArtReg !== reg) { this.seasonArt = new SeasonArt(reg); this.seasonArtReg = reg; this.pickKey = -1; }
+    const vis = this.season; const key = vis.art * 2 + (vis.fall + vis.winter + vis.spring > 0 ? 1 : 0); // numeric epoch key: no per-call string
+    if (key !== this.pickKey) { this.pickKey = key; this.pickEpoch = (this.pickEpoch ?? 0) + 1; }
+    this.pickSid ??= new Int32Array(0); this.pickFlags ??= new Int32Array(0); this.pickStamp ??= new Int32Array(0);
+    if (sid >= this.pickSid.length) { const n = Math.max(1024, sid + 1); const a = new Int32Array(n); a.set(this.pickSid); this.pickSid = a; const b = new Int32Array(n); b.set(this.pickFlags); this.pickFlags = b; const c = new Int32Array(n); c.set(this.pickStamp); this.pickStamp = c; }
+    if (this.pickStamp[sid] !== this.pickEpoch) {
+      const r = this.seasonArt!.resolve(sid, vis);
+      this.pickSid[sid] = r.sid; this.pickFlags[sid] = r.flags; this.pickStamp[sid] = this.pickEpoch;
+    }
+    out.sid = this.pickSid[sid]!; out.flags = this.pickFlags[sid]!;
+    return out;
   }
   /** occlusion fade state per entity index (smoothed 0..1) */
   private occT = new Float32Array(1024); private occLast = -1;

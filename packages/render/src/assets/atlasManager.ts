@@ -384,6 +384,10 @@ export const CORE_PIN_RE = /^(resources(_tall|_huge)?|nature_(trees|crops|sprout
  *  fidelity tier (pin=2, 107 pins) misses the 171 MB resident allowance by 117 MB on the shelf yardstick; the
  *  narrower core + base + creature set fits on the PACKED yardstick (the ADR-438 precedent). */
 export const CREATURE_PIN_RE = /^(animals|pets|nature_critters)(_|$)/;
+/** ADR-605: the character and zombie sheets (the player, AI humans, and every zombie) — the FIDELITY set minus
+ * the creatures ADR-584 already guarantees. Measured on the real registry at 256 MB: every one of these planned
+ * at 0.25 (the tier-2 pin lost the contest), which is the player reading blurry when zoomed in. */
+export const CHAR_PIN_RE = /^(characters|zombies|v2s?)(_|$)/;
 /** ADR-237: creature, character and zombie sheets (small pixel art, magnified ~2-4x on a dpr-3 phone) keep x1 when the
  *  budget halves the hot tier: the rest of the hot art takes the x0.5, these never become 2x-magnified mush (mobile only
  *  ever ran them at x0.5 / the stream pool's x0.25 - "animals blurry on mobile, sharp on desktop"). */
@@ -931,6 +935,12 @@ export class AtlasManager {
   private get creatureRetierDue(): boolean {
     return this.atlases.some((a) => !a.lazy && CREATURE_PIN_RE.test(a.key) && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1);
   }
+  /** ADR-605: a drawn character / zombie sheet below full res is due the same first-check re-tier as a creature
+   *  sheet — the player is on screen every frame, so it must not wait out the hysteresis either. Cold sheets are
+   *  excluded: the guarantee (and this fast path) covers the resident set only, as in planFit's charPin. */
+  private get charRetierDue(): boolean {
+    return this.atlases.some((a) => !a.lazy && !a.cold && CHAR_PIN_RE.test(a.key) && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1);
+  }
   /** Rebuild so recently drawn atlases move to the hot (full-res) tier; at most once per `minGap` frames. */
   async retier(frame: number, minGap = RETIER_MIN_GAP_FRAMES): Promise<boolean> {
     // ADR-190 hysteresis: the need must hold on RETIER_CONFIRM consecutive checks (a passing zoom / a sprite drawn
@@ -942,7 +952,7 @@ export class AtlasManager {
     // records its scale and closes the door, so the fast path cannot thrash rebuilds.
     if (!this.registry || this.retierBusy) return false;
     if (!this.needsRetier) { this.retierWant = 0; return false; }
-    if (!this.creatureRetierDue && (++this.retierWant < RETIER_CONFIRM || frame - this.retierAt < minGap)) return false;
+    if (!this.creatureRetierDue && !this.charRetierDue && (++this.retierWant < RETIER_CONFIRM || frame - this.retierAt < minGap)) return false; // ADR-605: char sheets take the fast path too
     this.retierWant = 0; this.retierAt = frame; this.retierBusy = true;
     try { for (const k of this.recentlyUsed) this.retiered.add(k);
     await this.rebuild(this.registry, new Map(this.atlases.map((a) => [a.key, a.source] as [string, AtlasSource])));
@@ -1528,7 +1538,7 @@ export class AtlasManager {
           // before it blurs as a whole: vehicles / building tiers used to drop to 0.5x/0.25x when the free layers
           // ran short, so every vehicle on screen went soft at once. Stream already had this floor; veh/bld take
           // it at 1x only (a 2x slot would waste a double-size layer on a 1x sheet, a 0.5x floor would lock the blur in).
-          if (room > 0 && room * g.perLayer >= Math.min(minSlots, STREAM_FLOOR_SLOTS) && (cls === "stream" || (k === 1 && (cls === "veh" || cls === "bld")))) { pick = mk(k, g, room); break; }
+          if (room > 0 && room * g.perLayer >= Math.min(minSlots, STREAM_FLOOR_SLOTS) && (cls === "stream" || (k === 1 && (cls === "veh" || cls === "bld" || cls === "body")))) { pick = mk(k, g, room); break; } // ADR-605: the v2 body pool keeps the 1x floor too — fewer slots, never a blurred body
           continue;
         }
         pick = mk(k, g, layers); break;
@@ -1619,9 +1629,13 @@ export class AtlasManager {
     // the same 6 layers the phone already spends, so no other family pays for the guarantee.
     // Below 256 MB the tier contest still applies (a 128 MB device cannot carry the creature set at 1x).
     const creatureGuaranteed = this.textureBudgetMB >= 256;
+    // ADR-605: character + zombie sheets get the same by-construction guarantee at the same budget: measured on
+    // the real registry they all planned at 0.25 through the tier contest (the player blurry when zoomed in).
+    const charPin = list.map((a) => !a.cold && CHAR_PIN_RE.test(a.key));
+    const charGuaranteed = this.textureBudgetMB >= 256;
     let pin = 0; // 2 = creature + visible + core pins, 1 = ADR-251 visible + ADR-438 core pins, 5 = ADR-573 core + base + creature pins, 4 = ADR-512 base + core pins, 3 = ADR-438 core pins only, 0 = none
     const pinSet = (): boolean[] | null => pin === 2 ? pinned : pin === 1 ? visCorePin : pin === 5 ? creatureTierPin : pin === 4 ? baseCorePin : pin === 3 ? corePin : null;
-    const scaleOf = (i: number, h: number, c: number): number => { const a = list[i]!; const p = (pinSet()?.[i] ?? false) || (creatureGuaranteed && creaturePin[i]!); return Math.min(caps[i]!, a.cold ? c : p ? 1 : h); };
+    const scaleOf = (i: number, h: number, c: number): number => { const a = list[i]!; const p = (pinSet()?.[i] ?? false) || (creatureGuaranteed && creaturePin[i]!) || (charGuaranteed && charPin[i]!); return Math.min(caps[i]!, a.cold ? c : p ? 1 : h); };
     const dims = (h: number, c: number) => list.map((a, i) => { const k = scaleOf(i, h, c); return { ...a, img: { width: Math.max(1, Math.floor(a.img!.width * k)), height: Math.max(1, Math.floor(a.img!.height * k)) } as ImageLike }; });
     const fits1 = (h: number, budget: number): number | null => {
       const anyCold = list.some((a) => a.cold);
@@ -1715,6 +1729,7 @@ export class AtlasManager {
     if (!best) pin = 0;
     this.pinnedKeys = new Set(pin ? list.filter((_, i) => pinSet()![i]).map((a) => a.key) : []);
     if (creatureGuaranteed) for (let i = 0; i < list.length; i++) if (creaturePin[i]) this.pinnedKeys.add(list[i]!.key); // ADR-584: ?diag=1 and the runtime scaleOf report the guarantee truthfully
+    if (charGuaranteed) for (let i = 0; i < list.length; i++) if (charPin[i]) this.pinnedKeys.add(list[i]!.key); // ADR-605: same for the character + zombie guarantee
     this.fitInfo = { reserveMB: Math.round(keptReserve / 1048576), reserveWantedMB: Math.round(reserveBytes / 1048576), demoted, pinned: [...this.pinnedKeys], keepMB: Math.round(keepBytes / 1048576), floorMB: Math.round(floorBytes / 1048576) };
     this.pack(dims(h, c));
     if (h < 1) {
@@ -2563,7 +2578,22 @@ export class AtlasManager {
    * Resolve a build-piece frame through AssetRegistry.buildingFrame (rotation, damage stage, piece state, mirror
    * rotationArt -> out.flipX). out.hasDamageFrames is false when the stage has no own frame (crack overlay fallback).
    */
+  /** ADR-606: resolvePiece is a pure function of (spriteId, variant, rotation, damage, state) for a fixed
+   *  registry + atlas layout, and a base repeats the same tuple for dozens of pieces every frame (every wall,
+   *  every floor). Memoize the resolved frame per tuple; the memo is dropped when the layout version or the
+   *  registry changes (atlas base offsets move on a rebuild). Output is copied verbatim, so callers see
+   *  byte-identical results. */
+  private pieceMemo = new Map<number, ResolvedFrame>(); private pieceMemoEpoch = -1; private pieceMemoReg: unknown = null;
   resolvePiece(spriteId: number, variant: number, rotation: number, damage: number, out: ResolvedFrame, state = -1): boolean {
+    if (this.pieceMemoEpoch !== this.layoutVersion || this.pieceMemoReg !== this.registry) { this.pieceMemo.clear(); this.pieceMemoEpoch = this.layoutVersion; this.pieceMemoReg = this.registry; }
+    const mkey = spriteId * 33554432 + (variant & 255) * 131072 + (rotation & 3) * 32768 + (damage & 15) * 2048 + ((state + 1) & 2047); // exact in double precision for every in-range field
+    const memo = this.pieceMemo.get(mkey);
+    if (memo) { out.atlas = memo.atlas; out.entry = memo.entry; out.w = memo.w; out.h = memo.h; out.ax = memo.ax; out.ay = memo.ay; out.hasDamageFrames = memo.hasDamageFrames; out.flipX = memo.flipX; out.sprite = memo.sprite; out.frame = memo.frame; out.anim = memo.anim; out.dfi = memo.dfi; return true; }
+    const ok = this.resolvePieceRaw(spriteId, variant, rotation, damage, out, state);
+    if (ok) { if (this.pieceMemo.size > 8192) this.pieceMemo.clear(); this.pieceMemo.set(mkey, { ...out }); }
+    return ok;
+  }
+  private resolvePieceRaw(spriteId: number, variant: number, rotation: number, damage: number, out: ResolvedFrame, state = -1): boolean {
     if (variant > 0) { const g = this.variantById.get(spriteId); if (g?.length) { spriteId = g[variant % g.length]!; variant = 0; } }
     const s = this.sprites[spriteId]; if (!s || !this.registry) return false;
     const a = this.atlases[s.atlasIdx]!;
