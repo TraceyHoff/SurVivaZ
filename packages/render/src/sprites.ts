@@ -635,6 +635,7 @@ export class SpriteBatch {
   /** Pieces drawn with streaming fallback art this frame (tier page not resident yet) / crack overlays drawn. */
   tierFallbacks = 0; crackOverlays = 0;
   private statics = new Map<string, StaticChunk>();
+  private staticOrder: { sc: StaticChunk; x0: number; y0: number }[] = [];
   private staticScratch = new Map<string, number[]>();
   /** ADR-328: chunk keys with a piece drawn dynamically this frame (swinging door, faded occluder), cleared per
    * gather — a chunk emptied only because its pieces went dynamic must not be deleted (see the rebuild loop). */
@@ -1845,9 +1846,16 @@ export class SpriteBatch {
     const gl = this.gl; const { u } = this.prog;
     this.setup("sprite", u, view, depth, atlas, time, 0, SpriteBatch.ZERO2, 0, style);
     const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE; let drawn = 0;
+    const order = this.staticOrder; order.length = 0; const vq = this.iso.view ?? 0;
     for (const [ck, sc] of this.statics) {
       if (activeKeys && !activeKeys.has(ck)) continue;
-      const vr = viewRect(sc.cx * S, sc.cy * S, S, S, this.iso.view ?? 0); const x0 = vr.x, y0 = vr.y; // ADR-253
+      const vr = viewRect(sc.cx * S, sc.cy * S, S, S, vq); order.push({ sc, x0: vr.x, y0: vr.y });
+    }
+    // ADR-599: far chunks first (view-space painter order: u + v, then u). Map insertion order is arbitrary and every static
+    // instance writes depth, so a nearer chunk drawn first made its half-transparent edge texels block the farther chunk's
+    // wall behind them: a 1-3 px see-through slit on every wall joint that straddles a chunk seam.
+    order.sort((a, b) => (a.x0 + a.y0) - (b.x0 + b.y0) || a.x0 - b.x0);
+    for (const { sc, x0, y0 } of order) {
       const sxMin = (x0 - (y0 + S)) * hw - 128, sxMax = (x0 + S - y0) * hw + 128;
       const syMin = (x0 + y0) * hh - 1024, syMax = (x0 + y0 + 2 * S) * hh + 64;
       if (sxMax < rect.x0 || sxMin > rect.x1 || syMax < rect.y0 || syMin > rect.y1) continue;

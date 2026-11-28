@@ -16504,3 +16504,36 @@ emissive convention, same as ADR-590.
 **Tests.** `packages/gameplay/test/adr598_powered_placeables.test.ts`. Same art brief as ADR-597.
 Known limits: no new toast, camera-feed or monitor UI; the air conditioner chills through the existing
 heat-emitter field (negative strength).
+
+## ADR-599: static build-piece chunks draw far-to-near so wall joints on a chunk seam stay solid (SurVivaZ)
+
+**Context.** Player-built walls showed 1–3 px see-through slits where adjacent segments met, at corners, and at the
+storey seam — visible on a phone (WebGL2, high DPR). Generated sites (ADR-595) looked solid. The wall art itself is
+gapless: an 84×120 wall frame has an opaque span of 44 px against a 32 px edge pitch (~12 px overlap), and body rows
+cover the 80 px floor. The difference is where the buildings sit. Player bases land on arbitrary 32-tile chunk seams;
+generated stamps often sit inside one chunk.
+
+Static build pieces are instanced per chunk (`SpriteBatch.statics`, one `drawArraysInstanced` per chunk) and every
+instance writes depth. The fragment shader discards only `α < 0.35`, so rim texels with `α ≥ 0.35` both blend and write
+depth. Chunks were drawn in `Map` insertion order. When a wall joint straddled a seam and the nearer chunk was drawn
+first, those half-transparent edge texels blocked the farther chunk's overlapping wall and left a hairline of
+background (or interior) showing through.
+
+Confirmed in the sandbox (`?dev=sandbox`, seed 424242) with a 3×3 two-storey wood house and a stone one on the y = −128
+seam, mobile portrait, WebGL2, DPR 2.625. The same wall run off the seam was solid. Reversing the new painter order
+brings the slit back on every rotation that puts the joint on a far/near pair. Canvas2D already painter-sorts every
+sprite (ADR-197) and did not show the slit.
+
+**Decision.** Each frame, `SpriteBatch.drawStatic` collects the visible static chunks and sorts them far-to-near in
+view space: `viewRect` of the chunk square, key `u + v`, then `u`. The order follows the camera's four quarter-turns
+(ADR-253) and is independent of insertion order. The scratch list `staticOrder` is reused so the sort does not allocate.
+No art change, no compass change, no shader change.
+
+**Tests.** `packages/render/test/adr599_static_chunk_order.test.ts`: a y-neighbour pair at view 0 draws far first even
+when the nearer chunk was inserted first; the same pair and a 2×2 of seam-adjacent chunks stay in painter order for all
+4 rotations under both insertion orders.
+
+**Limits.** This does not add automatic `wall_corner_outer` posts (generated stamps include them; a player who omits
+them still sees a geometric notch at a post-less corner, which is not the seam slit). Terrain-straddle grounding
+(ADR-433, maxSlope 2) is unchanged. Intra-chunk rim depth-writes are unchanged; the slits we reproduced were at chunk
+seams and go away with painter order.
