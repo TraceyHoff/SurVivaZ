@@ -27,7 +27,7 @@ import { consumeSystem, deathSystem, vitalsSystem } from "./systems/vitals.js";
 import { diseaseSystem } from "./systems/diseases.js";
 import { installDiseases } from "./diseases.js";
 import { installLightning } from "./combat/pvp_pieces.js";
-import { processorSystem, rainCatchSystem, sprinklerSystem, sensorSystem, autoDoorSystem, PLACEABLES } from "./placeables/index.js"; // ADR-597/598
+import { processorSystem, rainCatchSystem, sprinklerSystem, sensorSystem, autoDoorSystem, poweredGateSystem, PLACEABLES } from "./placeables/index.js"; // ADR-597/598
 import { installWells } from "./wells.js"; // ADR-471: rain recharges wells, dry days drain them
 import { floodSystem, installFlood } from "./flood.js"; // ADR-467: rivers that flood, then recede
 import { installSmokeMarkers } from "./map_markers.js";
@@ -91,6 +91,7 @@ export const GAMEPLAY_SYSTEM_ORDER: readonly (readonly [Phase, string, number?])
   ["simulation", "gameplay.placeables", PLACEABLES.everyTicks], // ADR-597/598: unattended processors, rain catch, sprinklers (after power so powered state is current)
   ["simulation", "gameplay.sensors", PLACEABLES.sensor.scanEveryTicks], // ADR-597/598: tripwire / camera alarms
   ["simulation", "gameplay.autoDoors", 5], // ADR-597/598: powered automatic doors
+  ["simulation", "gameplay.poweredGates", 5], // ADR-608: powered gates auto-close while powered
   ["simulation", "gameplay.farmUse"], // ADR-110
   ["simulation", "gameplay.crops", CROP_EVERY], // ADR-110
   ["simulation", "gameplay.terrainFlow", TERRAIN.flowEveryTicks], // ADR-263: water flows into shovel-dug channels (authority)
@@ -159,7 +160,7 @@ export function installGameplay(world: World, options: GameplayOptions | number 
   const sys: Record<string, (w: World, dt: number) => void> = {
     "gameplay.commands": commandIntentSystem, "gameplay.clock": clockSystem, "gameplay.weather": weatherSystem,
     "gameplay.wear": wearSystem, "gameplay.exposure": exposureSystem, "gameplay.fuel": fuelSystem, "gameplay.respawn": respawnSystem, "gameplay.gather": gatherSystem, "gameplay.fish": fishingSystem,
-    "gameplay.placeables": (w) => { processorSystem(w); rainCatchSystem(w); sprinklerSystem(w); }, "gameplay.sensors": sensorSystem, "gameplay.autoDoors": autoDoorSystem,
+    "gameplay.placeables": (w) => { processorSystem(w); rainCatchSystem(w); sprinklerSystem(w); }, "gameplay.sensors": sensorSystem, "gameplay.autoDoors": autoDoorSystem, "gameplay.poweredGates": poweredGateSystem,
     "gameplay.craft": craftingSystem, "gameplay.consume": consumeSystem, "gameplay.vitals": vitalsSystem, "gameplay.death": deathSystem, "gameplay.diseases": diseaseSystem,
     "gameplay.spoilage": spoilageSystem, "gameplay.chunkSurface": chunkSurfaceSystem,
     "gameplay.recruitment": recruitmentSystem,

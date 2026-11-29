@@ -29,6 +29,8 @@ const DOORS: [string, string | undefined, string, number][] = [
   ["window_shutters", undefined, "window_shutters_swing", 16], ["garden_gate", undefined, "dec_garden_gate_swing", 16],
   ["garden_gate", "picket", "dec_garden_gate__picket_swing", 16], ["garden_gate", "iron", "dec_garden_gate__iron_swing", 16],
   ["garden_gate", "rustic", "dec_garden_gate__rustic_swing", 16], ["gate_clan", undefined, "gate_clan_swing", 11], ["clan_hall_door", undefined, "clan_hall_door_swing", 11],
+  // ADR-608: the powered gates swing by hand at 8 fps (their motor set, 20 fps, is picked by DoorView while powered)
+  ["gate_powered_1", undefined, "gate_powered_1_swing", 8], ["gate_powered_2", undefined, "gate_powered_2_swing", 8],
 ];
 
 describe("ADR-314 door art", () => {

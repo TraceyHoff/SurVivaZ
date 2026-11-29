@@ -35,8 +35,8 @@ import { hasSkillUnlock, unlockRequirement, xpToNext } from "../skills/tree.js";
 import { activeDiseases, careStatus, diseasePresentation, CARE_DRY_MAX } from "../diseases.js";
 import { ambientTemperature, effectiveInsulation, heatAt, shelteredAirTemp, weatherDef, worldSeason } from "../systems/environment.js";
 import { BoilCmd, DepositCmd, EquipCmd, PaintCmd, PlaceCmd, ToggleDoorCmd, ToggleFireCmd, UseCmd, WearCmd, WithdrawCmd } from "../input.js";
-import { Equipment, PieceLink, Power, PowerInfo, Worn } from "../components.js";
-import { pieceOf } from "../building/links.js";
+import { AttachKind, Equipment, PieceLink, Power, PowerInfo, PowerStore, Worn } from "../components.js";
+import { pieceOf, resolveAttachment } from "../building/links.js";
 import { ItemCategory, StationKind, WEAR_SLOTS, WeatherKind } from "../defs.js";
 import { entityIndex } from "@engine/core";
 import { installSpatialIndex } from "@engine/world";
@@ -584,11 +584,13 @@ export function interactPanel(c: MenuCtx): InteractPanel | undefined {
   return cands[0]!.pick;
 }
 /**
- * ADR-590: nearest powered piece whose Use is its switch (within build reach): not a container (fridge, generator tank,
- * hydroponic tray open as storage), not a crafting station (opens the station), not a building-tier piece. ADR-596:
- * batteries are switches too (off = disconnected); containers / stations switch from the power row in their window.
+ * ADR-590: nearest powered piece whose Use is its switch (within open reach, ADR-607 — was build reach):
+ * not a container (fridge, generator tank, hydroponic tray open as storage), not a crafting station
+ * (opens the station), not a building-tier piece. ADR-596: batteries are switches too (off = disconnected);
+ * containers / stations switch from the power row in their window. The server still validates the toggle
+ * at 4 tiles (checkPowerToggle); the human pick is stricter so the hand prompt never over-promises.
  */
-export function nearestPowerSwitch(c: MenuCtx, r = gameplayDefs(c.world).building.buildReach): { entity: Entity; d: number } | undefined {
+export function nearestPowerSwitch(c: MenuCtx, r = gameplayDefs(c.world).building.containerReach): { entity: Entity; d: number } | undefined {
   const w = c.world; const me = w.get(c.player, Transform); if (!me || !w.isRegistered(Power)) return undefined;
   const defs = gameplayDefs(w); let best: { entity: Entity; d: number } | undefined;
   for (const e of w.query([Power, BuildPiece, Transform])) {
@@ -617,6 +619,30 @@ export function powerStatusText(w: World, piece: Entity): string {
 /** ADR-596: a readout for the hint card / window power row. `switchable` = the player may flip it (every electricity
  *  piece; the powered building tier never). Lines are short (<= ~22 chars) so they fit a phone in portrait. */
 export interface PowerReadout { piece: Entity; name: string; on: boolean; switchable: boolean; status: string; lines: string[] }
+/** ADR-610: compact duration for the fuel lines ("45 min", "2 h 15 min", "1 d 4 h"). */
+export const fuelTimeText = (seconds: number): string => {
+  const m = Math.max(1, Math.round(seconds / 60));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  if (h < 24) return r ? `${h} h ${r} min` : `${h} h`;
+  const dd = Math.floor(h / 24);
+  return h % 24 ? `${dd} d ${h % 24} h` : `${dd} d`;
+};
+/** ADR-610: full-rate seconds of fuel in a fuel generator — the item currently burning
+ *  (PowerStore.fuel) plus every fuel item in its tank, at the solver's own rates
+ *  (power/grid.ts fuelSecondsOf: liquidSeconds by key, else fuelSeconds x solidMul). */
+export function generatorFuelSeconds(w: World, piece: Entity): number {
+  let s = w.isRegistered(PowerStore) ? w.getField(piece, PowerStore, "fuel") ?? 0 : 0;
+  const st = resolveAttachment(w, piece, AttachKind.Storage); if (st === undefined) return s;
+  const defs = gameplayDefs(w);
+  for (const slot of listSlots(w, st)) {
+    if (!slot.item || !slot.count) continue;
+    const d = defs.items.get(slot.item); if (!d) continue;
+    const l = POWER.fuel.liquidSeconds[d.key];
+    s += slot.count * (l ?? (d.fuelSeconds > 0 ? d.fuelSeconds * POWER.fuel.solidMul : 0));
+  }
+  return s;
+}
 const kwText = (tens: number): string => tens >= 100 ? `${(tens / 100).toFixed(tens >= 1000 ? 0 : 1)} kW` : `${tens * 10} W`;
 const whText = (wh: number): string => wh >= 10000 ? `${(wh / 1000).toFixed(1)} kWh` : `${Math.round(wh)} Wh`;
 /** ADR-596: the powered piece behind an entity — the piece itself, or the piece a storage / light sibling belongs to. */
@@ -649,7 +675,15 @@ export function powerReadout(w: World, piece: Entity): PowerReadout | undefined 
     if (on) lines.push(`Making ${kwText(out)}`);
     if (on && why && why !== status) lines.push(why);
     if (spec.store) lines.push(`Stored ${info?.stored ?? 0} / ${whText(spec.store)}`);
-    if (spec.kind === "fuel") lines.push(`Fuel ${p.level}%`);
+    if (spec.kind === "fuel") {
+      lines.push(`Fuel ${p.level}%`);
+      const secs = generatorFuelSeconds(w, piece); // ADR-610: how long the tank lasts
+      if (secs > 0) {
+        const outW = (info?.out ?? 0) * 10; // PowerInfo.out is in tens of watts; produce is watts
+        const frac = on && outW > 0 && spec.produce ? Math.max(POWER.fuel.minLoad, outW / spec.produce) : 0;
+        lines.push(frac > 0 ? `Fuel left ~${fuelTimeText(secs / frac)}` : `Full load ~${fuelTimeText(secs)}`);
+      }
+    }
   } else if (spec?.role === "pylon") {
     if (on) lines.push(p.powered ? `Grid ${kwText(p.supply)} / ${kwText(p.demand)}` : "No source in reach");
     else lines.push("Not relaying");
@@ -660,8 +694,11 @@ export function powerReadout(w: World, piece: Entity): PowerReadout | undefined 
   }
   return { piece, name: containerDisplayName(w, piece), on, switchable: !!spec, status, lines };
 }
-/** ADR-303: nearest door or gate (`def.door`) within build reach — the same range `doorSystem` accepts. */
-export function nearestDoor(c: MenuCtx, r = gameplayDefs(c.world).building.buildReach): { entity: Entity; d: number } | undefined {
+/** ADR-303: nearest door or gate (`def.door`). ADR-607: the pick range is the open reach (containerReach),
+ *  not buildReach — the hand prompt and the Use pick must only offer a door the player is close enough to
+ *  open, like storage / loot / stations. `doorSystem` still accepts the command at buildReach (bots and
+ *  direct commands are unaffected); the human panel path is deliberately stricter so the two never disagree. */
+export function nearestDoor(c: MenuCtx, r = gameplayDefs(c.world).building.containerReach): { entity: Entity; d: number } | undefined {
   const w = c.world; const me = w.get(c.player, Transform); if (!me || !w.isRegistered(BuildPiece)) return undefined;
   const defs = gameplayDefs(w); let best: { entity: Entity; d: number } | undefined;
   for (const e of w.query([BuildPiece, Transform])) {
@@ -672,9 +709,10 @@ export function nearestDoor(c: MenuCtx, r = gameplayDefs(c.world).building.build
   }
   return best;
 }
-/** ADR-315: nearest Claim Flag (a piece with a privilege radius) within build reach, any owner — viewing a claim's
- *  border is harmless, and seeing a neighbour's helps plan a flag that only touches it. */
-export function nearestClaimFlag(c: MenuCtx, r = gameplayDefs(c.world).building.buildReach): { entity: Entity; d: number } | undefined {
+/** ADR-315: nearest Claim Flag (a piece with a privilege radius) within open reach (ADR-607, like
+ *  nearestDoor), any owner — viewing a claim's border is harmless, and seeing a neighbour's helps
+ *  plan a flag that only touches it. */
+export function nearestClaimFlag(c: MenuCtx, r = gameplayDefs(c.world).building.containerReach): { entity: Entity; d: number } | undefined {
   const w = c.world; const me = w.get(c.player, Transform); if (!me || !w.isRegistered(BuildPiece)) return undefined;
   const defs = gameplayDefs(w); let best: { entity: Entity; d: number } | undefined;
   for (const e of zonesAt(w, me.x, me.y, r)) { // every zone whose disk comes within reach (flag d <= reach is a subset)

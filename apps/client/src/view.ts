@@ -91,6 +91,7 @@ import { task421AtlasSources, installBoatMenuIcons, TASK421_ATLAS_KEYS } from ".
 import { task422AtlasSources, installMotorboatMenuIcons, TASK422_ATLAS_KEYS } from "./task421-art.js";
 import { task479AtlasSources, installSailboatMenuIcons, TASK479_ATLAS_KEYS } from "./task421-art.js";
 import { task540AtlasSources, TASK540_ATLAS_KEYS } from "./task540-art.js"; // ADR-540: cougar + wolverine
+import { adr608AtlasSources, installAdr608MenuIcons, ADR608_ATLAS_KEYS } from "./adr608-art.js"; // ADR-608: powered gates + tall / wide electric fences
 import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale painted-PNG hashes after boot
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
 import { installGuideArt } from "./task364-art.js";
@@ -588,6 +589,7 @@ export class IsoView {
         paintGroup("task422", () => task422AtlasSources({}, paintPool)),
         paintGroup("task479", () => task479AtlasSources({}, paintPool)),
         paintGroup("task540", () => task540AtlasSources({}, paintPool)),
+        paintGroup("adr608", () => adr608AtlasSources({}, paintPool)),
         paintGroup("footprint", () => footprintAtlasSources({}, paintPool)),
         paintGroup("track", () => trackAtlasSources({}, paintPool)),
         paintGroup("rod", () => rodAtlasSources({}, paintPool)),
@@ -610,6 +612,9 @@ export class IsoView {
     // the shipped atlas — paint them at runtime from the structures' own world art. Safe no-op without
     // a canvas.
     installTask420MenuIcons();
+    // ADR-608: the powered-gate / tall-fence build icons and kit icons point at transparent atlas
+    // cells — paint them at runtime from the pieces' own world art. Safe no-op without a canvas.
+    installAdr608MenuIcons();
     // ADR-421: the three boat kits have no atlas cell or CSS rule either — paint them at runtime from
     // the boats' own world art. Safe no-op without a canvas.
     installBoatMenuIcons();
@@ -648,7 +653,7 @@ export class IsoView {
     // ADR-118: count atlas/KTX2 image responses as they land (Resource Timing works for fetch and <img>); expected =
     // the eager atlases (paper-doll/streamed ones load on demand later), so the fraction stays honest and capped < 1.
     // Task 34 blob URLs carry no file extension, so the png-regex watcher never counts them; exclude them so the fraction stays honest.
-    const paintedAtlas = new Set<string>([...(TASK34_ATLAS_KEYS as readonly string[]), ...(TASK256_ATLAS_KEYS as readonly string[]), ...(TASK355_ATLAS_KEYS as readonly string[]), ...(TASK361_ATLAS_KEYS as readonly string[]), ...(TASK410_ATLAS_KEYS as readonly string[]), ...(TASK420_ATLAS_KEYS as readonly string[]), ...(TASK421_ATLAS_KEYS as readonly string[]), ...(TASK422_ATLAS_KEYS as readonly string[]), ...(TASK540_ATLAS_KEYS as readonly string[])]);
+    const paintedAtlas = new Set<string>([...(TASK34_ATLAS_KEYS as readonly string[]), ...(TASK256_ATLAS_KEYS as readonly string[]), ...(TASK355_ATLAS_KEYS as readonly string[]), ...(TASK361_ATLAS_KEYS as readonly string[]), ...(TASK410_ATLAS_KEYS as readonly string[]), ...(TASK420_ATLAS_KEYS as readonly string[]), ...(TASK421_ATLAS_KEYS as readonly string[]), ...(TASK422_ATLAS_KEYS as readonly string[]), ...(TASK540_ATLAS_KEYS as readonly string[]), ...(ADR608_ATLAS_KEYS as readonly string[])]);
     const expected = [...registry.atlases.keys()].filter((k) => !custom.includes(k) && !paintedAtlas.has(k)).length;
     const stopWatch = watchResources(/\.(png|webp|ktx2|avif|jpe?g)(\?|$)/i, (n, bytes) => onStage("atlases", countFraction(n, expected), `Loading sprite atlases (${n}/${expected}${bytes ? `, ${(bytes / 1048576).toFixed(1)} MB` : ""})`));
     // ADR-380: the initial setRegistry has no frames to protect — disable the ADR-190 resize slicer for it (its
@@ -1253,7 +1258,8 @@ export class IsoView {
       const att = resolveAttachment(net, e, AttachKind.Door); const open = att !== undefined ? net.getField(att, DoorState, "open") ?? 0 : 0;
       const vid = this.view.get(ve, VPiece)?.visualId ?? 0;
       const opts = { tier: p0.tier, pieceKey: (typ: number) => this.pk(defs.pieces.get(typ)?.key), ...pieceVariantOpts(pieceDef.variantNames, p0.variant) };
-      const st = this.doors.sync(ve, open, () => doorArt(this.registry, pieceDef.key, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage }, opts), vid);
+      const gatePowered = pieceDef.features.poweredGate !== undefined && net.isRegistered(GPower) && net.has(e, GPower) && net.getField(e, GPower, "active") === 1; // ADR-608: motor swing while the gate has power
+      const st = this.doors.sync(ve, open, () => doorArt(this.registry, pieceDef.key, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage }, opts), vid, gatePowered);
       if (st >= 0) this.pieceStates.set(ve, st); else this.pieceStates.delete(ve);
       return;
     }

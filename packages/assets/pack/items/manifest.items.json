@@ -20298,6 +20298,142 @@
    }
   },
   {
+   "key": "build_gate_powered_1",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      41
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_gate_powered_1",
+   "category": "item",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      41
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_gate_powered_2",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      42
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_gate_powered_2",
+   "category": "item",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      42
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_fence_powered_tall",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      43
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_fence_powered_tall",
+   "category": "item",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      43
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_fence_powered_wide",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      44
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_fence_powered_wide",
+   "category": "item",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      44
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
    "key": "unit_electric_fence",
    "category": "item",
    "atlas": "items_build_plc",

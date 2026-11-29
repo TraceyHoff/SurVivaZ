@@ -59,6 +59,9 @@ export const MANIFEST_INDEX: readonly ManifestFragmentRef[] = [
   // ADR-540: dedicated cougar + wolverine art (atlases painted at runtime by
   // apps/client/src/task540-art.ts; the fragment carries layout only, no PNG files).
   { name: "task540", url: "pack/task540/manifest.task540.json", optional: true },
+  // ADR-608: powered gates + tall / wide electric fences (atlases painted at runtime by
+  // apps/client/src/adr608-art.ts; the fragment carries layout only, no PNG files).
+  { name: "adr608", url: "pack/adr608/manifest.adr608.json", optional: true },
   // ADR-242: Art's PvP/clan drop (raid fx, clan banners/gates, nameplates, loot beams) and the stalls drop (stall art,
   // sale coins). Both repeat keys the building pack already serves; mergeManifests keeps building's (first wins).
   { name: "pvp_clan", url: "pvp_clan/manifest.fragment.json", optional: true, root: "", stream: true, dropClanPalettes: true },

@@ -5106,6 +5106,10 @@
     {"key": "unit_electric_fence", "name": "Electric Fence (x2)", "category": "placeable", "maxStack": 5, "weight": 6},
     {"key": "unit_security_camera", "name": "Security Camera", "category": "placeable", "maxStack": 5, "weight": 6},
     {"key": "unit_door_opener", "name": "Automatic Door Opener", "category": "placeable", "maxStack": 5, "weight": 6},
+    {"key": "unit_gate_powered_1", "name": "Powered Gate Kit (Single)", "category": "placeable", "maxStack": 3, "weight": 14},
+    {"key": "unit_gate_powered_2", "name": "Powered Gate Kit (Double)", "category": "placeable", "maxStack": 2, "weight": 24},
+    {"key": "unit_fence_powered_tall", "name": "Tall Electric Fence (x2)", "category": "placeable", "maxStack": 5, "weight": 7},
+    {"key": "unit_fence_powered_wide", "name": "Wide Electric Fence Panel", "category": "placeable", "maxStack": 3, "weight": 12},
     {"key": "dried_fish", "name": "Dried Fish", "category": "food", "maxStack": 20, "weight": 0.1, "food": {"hunger": 18, "thirst": -6, "health": 1}, "spoilSeconds": 10800},
     {"key": "dried_fruit", "name": "Dried Fruit", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 14, "thirst": -2, "health": 1}, "spoilSeconds": 14400}
   ]

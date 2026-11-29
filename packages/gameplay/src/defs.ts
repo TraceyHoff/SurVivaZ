@@ -284,6 +284,9 @@ export interface PieceFeatures {
   readonly poultryNest?: boolean;
   /** ADR-597/598: door that opens for its tribe while powered. */
   readonly autoDoor?: boolean;
+  /** ADR-608: a powered gate — while powered it swings on its motor (the `<key>_swing_powered` art) and
+   *  auto-closes after `autoCloseSeconds`; unpowered it opens by hand (the plain `<key>_swing` art). */
+  readonly poweredGate?: { readonly autoCloseSeconds: number };
 }
 /** ADR-108 light behaviour of a zombie kind (zombies.json `light`). Absent = avoids lit areas at night. */
 export interface ZombieLightDef { readonly ignoresLight: boolean; readonly targetsLights: boolean; readonly seekRange: number; readonly snuffDamage: number; readonly extinguishChance: number }

@@ -268,6 +268,10 @@
    "air_conditioner": {"role": "consumer", "watts": 900, "reach": 0, "use": "switch", "heat": -14, "heatRadius": 5},
    "bed_heated": {"role": "consumer", "watts": 80, "reach": 0, "use": "switch", "heat": 8, "heatRadius": 2},
    "electric_fence": {"role": "consumer", "watts": 40, "reach": 0, "use": "switch"},
+   "gate_powered_1": {"role": "consumer", "watts": 25, "reach": 0, "use": "switch"},
+   "gate_powered_2": {"role": "consumer", "watts": 40, "reach": 0, "use": "switch"},
+   "fence_powered_tall": {"role": "consumer", "watts": 40, "reach": 0, "use": "switch"},
+   "fence_powered_wide": {"role": "consumer", "watts": 60, "reach": 0, "use": "switch"},
    "security_camera": {"role": "consumer", "watts": 25, "reach": 0, "use": "work"},
    "door_opener": {"role": "consumer", "watts": 30, "reach": 0, "use": "always"}
  },

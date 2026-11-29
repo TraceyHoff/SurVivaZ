@@ -568,7 +568,11 @@
     "unit_security_camera": 566,
     "unit_door_opener": 567,
     "dried_fish": 568,
-    "dried_fruit": 569
+    "dried_fruit": 569,
+    "unit_fence_powered_tall": 570,
+    "unit_fence_powered_wide": 571,
+    "unit_gate_powered_1": 572,
+    "unit_gate_powered_2": 573
   },
   "resources": {
     "fallen_branches": 1,
@@ -1116,7 +1120,11 @@
     "unit_bed_heated": 446,
     "unit_electric_fence": 447,
     "unit_security_camera": 448,
-    "unit_door_opener": 449
+    "unit_door_opener": 449,
+    "unit_fence_powered_tall": 450,
+    "unit_fence_powered_wide": 451,
+    "unit_gate_powered_1": 452,
+    "unit_gate_powered_2": 453
   },
   "pieces": {
     "anvil": 1,
@@ -1366,7 +1374,11 @@
     "bed_heated": 245,
     "electric_fence": 246,
     "security_camera": 247,
-    "door_opener": 248
+    "door_opener": 248,
+    "fence_powered_tall": 249,
+    "fence_powered_wide": 250,
+    "gate_powered_1": 251,
+    "gate_powered_2": 252
   },
   "zombies": {
     "zombie_brute": 1,

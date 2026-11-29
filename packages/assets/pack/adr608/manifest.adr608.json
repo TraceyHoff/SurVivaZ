@@ -1,0 +1,1343 @@
+{
+ "$comment": "ADR-608: powered gates + tall/wide electric fences. Layout only \u2014 every atlas is painted at runtime by apps/client/src/adr608-art.ts (no binary ships through the snapshot route). Cells are 64px per tile wide x 128 tall, ground line 110px (anchor y 0.859375), drawn at the game scale (53px = 1.75m): gates 2.2m, tall fences 2.4m. Gate atlases: rows = state*2+rot (closed/open), cols = damage stage. Swing atlases: rows = step*2+rot, cols = damage. Fence atlases: rows 0-1 unlit (rot), rows 2-5 spark frames rot0, rows 6-9 spark rot1, cols = damage.",
+ "atlases": [
+  {
+   "key": "adr608_gate1",
+   "image": "../nature/atlases/nature_icons.png",
+   "ktx2": "../nature/atlases/nature_icons.ktx2",
+   "frameW": 64,
+   "frameH": 128,
+   "columns": 4,
+   "rows": 4
+  },
+  {
+   "key": "adr608_gate1_swing",
+   "image": "../nature/atlases/nature_icons.png",
+   "ktx2": "../nature/atlases/nature_icons.ktx2",
+   "frameW": 64,
+   "frameH": 128,
+   "columns": 4,
+   "rows": 8
+  },
+  {
+   "key": "adr608_gate1_swing_powered",
+   "image": "../nature/atlases/nature_icons.png",
+   "ktx2": "../nature/atlases/nature_icons.ktx2",
+   "frameW": 64,
+   "frameH": 128,
+   "columns": 4,
+   "rows": 8
+  },
+  {
+   "key": "adr608_gate2",
+   "image": "../nature/atlases/nature_icons.png",
+   "ktx2": "../nature/atlases/nature_icons.ktx2",
+   "frameW": 128,
+   "frameH": 128,
+   "columns": 4,
+   "rows": 4
+  },
+  {
+   "key": "adr608_gate2_swing",
+   "image": "../nature/atlases/nature_icons.png",
+   "ktx2": "../nature/atlases/nature_icons.ktx2",
+   "frameW": 128,
+   "frameH": 128,
+   "columns": 4,
+   "rows": 8
+  },
+  {
+   "key": "adr608_gate2_swing_powered",
+   "image": "../nature/atlases/nature_icons.png",
+   "ktx2": "../nature/atlases/nature_icons.ktx2",
+   "frameW": 128,
+   "frameH": 128,
+   "columns": 4,
+   "rows": 8
+  },
+  {
+   "key": "adr608_fence_tall",
+   "image": "../nature/atlases/nature_icons.png",
+   "ktx2": "../nature/atlases/nature_icons.ktx2",
+   "frameW": 64,
+   "frameH": 128,
+   "columns": 4,
+   "rows": 10
+  },
+  {
+   "key": "adr608_fence_wide",
+   "image": "../nature/atlases/nature_icons.png",
+   "ktx2": "../nature/atlases/nature_icons.ktx2",
+   "frameW": 128,
+   "frameH": 128,
+   "columns": 4,
+   "rows": 10
+  }
+ ],
+ "sprites": [
+  {
+   "key": "gate_powered_1",
+   "category": "building",
+   "atlas": "adr608_gate1",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.859375
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    },
+    "open": {
+     "frames": [
+      8
+     ],
+     "fps": 1
+    }
+   },
+   "building": {
+    "piece": "gate_powered_1",
+    "footprint": {
+     "w": 1,
+     "h": 1
+    },
+    "layer": 1,
+    "frames": [
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ]
+    ],
+    "states": {
+     "closed": [
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ],
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ]
+     ],
+     "open": [
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ],
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ]
+     ]
+    },
+    "crackOverlay": "bld_crack"
+   },
+   "rotationArt": "unique4"
+  },
+  {
+   "key": "gate_powered_1_swing",
+   "category": "building",
+   "atlas": "adr608_gate1_swing",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.859375
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    },
+    "swing": {
+     "frames": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "fps": 8,
+     "loop": false,
+     "rotations": [
+      [
+       0,
+       8,
+       16,
+       24
+      ],
+      [
+       4,
+       12,
+       20,
+       28
+      ],
+      [
+       0,
+       8,
+       16,
+       24
+      ],
+      [
+       4,
+       12,
+       20,
+       28
+      ]
+     ]
+    }
+   },
+   "building": {
+    "piece": "gate_powered_1_swing",
+    "footprint": {
+     "w": 1,
+     "h": 1
+    },
+    "layer": 1,
+    "frames": [
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ]
+    ],
+    "states": {
+     "swing1": [
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ],
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ]
+     ],
+     "swing2": [
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ],
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ]
+     ],
+     "swing3": [
+      [
+       16,
+       17,
+       18,
+       19
+      ],
+      [
+       20,
+       21,
+       22,
+       23
+      ],
+      [
+       16,
+       17,
+       18,
+       19
+      ],
+      [
+       20,
+       21,
+       22,
+       23
+      ]
+     ],
+     "swing4": [
+      [
+       24,
+       25,
+       26,
+       27
+      ],
+      [
+       28,
+       29,
+       30,
+       31
+      ],
+      [
+       24,
+       25,
+       26,
+       27
+      ],
+      [
+       28,
+       29,
+       30,
+       31
+      ]
+     ]
+    }
+   },
+   "rotationArt": "unique4"
+  },
+  {
+   "key": "gate_powered_1_swing_powered",
+   "category": "building",
+   "atlas": "adr608_gate1_swing_powered",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.859375
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    },
+    "swing": {
+     "frames": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "fps": 20,
+     "loop": false,
+     "rotations": [
+      [
+       0,
+       8,
+       16,
+       24
+      ],
+      [
+       4,
+       12,
+       20,
+       28
+      ],
+      [
+       0,
+       8,
+       16,
+       24
+      ],
+      [
+       4,
+       12,
+       20,
+       28
+      ]
+     ]
+    }
+   },
+   "building": {
+    "piece": "gate_powered_1_swing_powered",
+    "footprint": {
+     "w": 1,
+     "h": 1
+    },
+    "layer": 1,
+    "frames": [
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ]
+    ],
+    "states": {
+     "swing1": [
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ],
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ]
+     ],
+     "swing2": [
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ],
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ]
+     ],
+     "swing3": [
+      [
+       16,
+       17,
+       18,
+       19
+      ],
+      [
+       20,
+       21,
+       22,
+       23
+      ],
+      [
+       16,
+       17,
+       18,
+       19
+      ],
+      [
+       20,
+       21,
+       22,
+       23
+      ]
+     ],
+     "swing4": [
+      [
+       24,
+       25,
+       26,
+       27
+      ],
+      [
+       28,
+       29,
+       30,
+       31
+      ],
+      [
+       24,
+       25,
+       26,
+       27
+      ],
+      [
+       28,
+       29,
+       30,
+       31
+      ]
+     ]
+    }
+   },
+   "rotationArt": "unique4"
+  },
+  {
+   "key": "gate_powered_2",
+   "category": "building",
+   "atlas": "adr608_gate2",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.859375
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    },
+    "open": {
+     "frames": [
+      8
+     ],
+     "fps": 1
+    }
+   },
+   "building": {
+    "piece": "gate_powered_2",
+    "footprint": {
+     "w": 2,
+     "h": 1
+    },
+    "layer": 1,
+    "frames": [
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ]
+    ],
+    "states": {
+     "closed": [
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ],
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ]
+     ],
+     "open": [
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ],
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ]
+     ]
+    },
+    "crackOverlay": "bld_crack"
+   },
+   "rotationArt": "unique4"
+  },
+  {
+   "key": "gate_powered_2_swing",
+   "category": "building",
+   "atlas": "adr608_gate2_swing",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.859375
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    },
+    "swing": {
+     "frames": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "fps": 8,
+     "loop": false,
+     "rotations": [
+      [
+       0,
+       8,
+       16,
+       24
+      ],
+      [
+       4,
+       12,
+       20,
+       28
+      ],
+      [
+       0,
+       8,
+       16,
+       24
+      ],
+      [
+       4,
+       12,
+       20,
+       28
+      ]
+     ]
+    }
+   },
+   "building": {
+    "piece": "gate_powered_2_swing",
+    "footprint": {
+     "w": 2,
+     "h": 1
+    },
+    "layer": 1,
+    "frames": [
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ]
+    ],
+    "states": {
+     "swing1": [
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ],
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ]
+     ],
+     "swing2": [
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ],
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ]
+     ],
+     "swing3": [
+      [
+       16,
+       17,
+       18,
+       19
+      ],
+      [
+       20,
+       21,
+       22,
+       23
+      ],
+      [
+       16,
+       17,
+       18,
+       19
+      ],
+      [
+       20,
+       21,
+       22,
+       23
+      ]
+     ],
+     "swing4": [
+      [
+       24,
+       25,
+       26,
+       27
+      ],
+      [
+       28,
+       29,
+       30,
+       31
+      ],
+      [
+       24,
+       25,
+       26,
+       27
+      ],
+      [
+       28,
+       29,
+       30,
+       31
+      ]
+     ]
+    }
+   },
+   "rotationArt": "unique4"
+  },
+  {
+   "key": "gate_powered_2_swing_powered",
+   "category": "building",
+   "atlas": "adr608_gate2_swing_powered",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.859375
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    },
+    "swing": {
+     "frames": [
+      0,
+      8,
+      16,
+      24
+     ],
+     "fps": 20,
+     "loop": false,
+     "rotations": [
+      [
+       0,
+       8,
+       16,
+       24
+      ],
+      [
+       4,
+       12,
+       20,
+       28
+      ],
+      [
+       0,
+       8,
+       16,
+       24
+      ],
+      [
+       4,
+       12,
+       20,
+       28
+      ]
+     ]
+    }
+   },
+   "building": {
+    "piece": "gate_powered_2_swing_powered",
+    "footprint": {
+     "w": 2,
+     "h": 1
+    },
+    "layer": 1,
+    "frames": [
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ],
+     [
+      0,
+      1,
+      2,
+      3
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ]
+    ],
+    "states": {
+     "swing1": [
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ],
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ]
+     ],
+     "swing2": [
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ],
+      [
+       8,
+       9,
+       10,
+       11
+      ],
+      [
+       12,
+       13,
+       14,
+       15
+      ]
+     ],
+     "swing3": [
+      [
+       16,
+       17,
+       18,
+       19
+      ],
+      [
+       20,
+       21,
+       22,
+       23
+      ],
+      [
+       16,
+       17,
+       18,
+       19
+      ],
+      [
+       20,
+       21,
+       22,
+       23
+      ]
+     ],
+     "swing4": [
+      [
+       24,
+       25,
+       26,
+       27
+      ],
+      [
+       28,
+       29,
+       30,
+       31
+      ],
+      [
+       24,
+       25,
+       26,
+       27
+      ],
+      [
+       28,
+       29,
+       30,
+       31
+      ]
+     ]
+    }
+   },
+   "rotationArt": "unique4"
+  },
+  {
+   "key": "fence_powered_tall",
+   "category": "building",
+   "atlas": "adr608_fence_tall",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.859375
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      8,
+      12,
+      16,
+      20
+     ],
+     "fps": 8,
+     "loop": true,
+     "rotations": [
+      [
+       8,
+       12,
+       16,
+       20
+      ],
+      [
+       24,
+       28,
+       32,
+       36
+      ],
+      [
+       8,
+       12,
+       16,
+       20
+      ],
+      [
+       24,
+       28,
+       32,
+       36
+      ]
+     ]
+    },
+    "unlit": {
+     "frames": [
+      0
+     ],
+     "fps": 1,
+     "rotations": [
+      [
+       0
+      ],
+      [
+       4
+      ],
+      [
+       0
+      ],
+      [
+       4
+      ]
+     ]
+    }
+   },
+   "building": {
+    "piece": "fence_powered_tall",
+    "footprint": {
+     "w": 1,
+     "h": 1
+    },
+    "layer": 2,
+    "frames": [
+     [
+      8,
+      9,
+      10,
+      11
+     ],
+     [
+      24,
+      25,
+      26,
+      27
+     ],
+     [
+      8,
+      9,
+      10,
+      11
+     ],
+     [
+      24,
+      25,
+      26,
+      27
+     ]
+    ],
+    "states": {
+     "unlit": [
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ],
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ]
+     ]
+    },
+    "crackOverlay": "bld_crack"
+   },
+   "rotationArt": "unique4"
+  },
+  {
+   "key": "fence_powered_wide",
+   "category": "building",
+   "atlas": "adr608_fence_wide",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.859375
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      8,
+      12,
+      16,
+      20
+     ],
+     "fps": 8,
+     "loop": true,
+     "rotations": [
+      [
+       8,
+       12,
+       16,
+       20
+      ],
+      [
+       24,
+       28,
+       32,
+       36
+      ],
+      [
+       8,
+       12,
+       16,
+       20
+      ],
+      [
+       24,
+       28,
+       32,
+       36
+      ]
+     ]
+    },
+    "unlit": {
+     "frames": [
+      0
+     ],
+     "fps": 1,
+     "rotations": [
+      [
+       0
+      ],
+      [
+       4
+      ],
+      [
+       0
+      ],
+      [
+       4
+      ]
+     ]
+    }
+   },
+   "building": {
+    "piece": "fence_powered_wide",
+    "footprint": {
+     "w": 2,
+     "h": 1
+    },
+    "layer": 2,
+    "frames": [
+     [
+      8,
+      9,
+      10,
+      11
+     ],
+     [
+      24,
+      25,
+      26,
+      27
+     ],
+     [
+      8,
+      9,
+      10,
+      11
+     ],
+     [
+      24,
+      25,
+      26,
+      27
+     ]
+    ],
+    "states": {
+     "unlit": [
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ],
+      [
+       0,
+       1,
+       2,
+       3
+      ],
+      [
+       4,
+       5,
+       6,
+       7
+      ]
+     ]
+    },
+    "crackOverlay": "bld_crack"
+   },
+   "rotationArt": "unique4"
+  }
+ ]
+}

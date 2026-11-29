@@ -8,8 +8,10 @@
 import { buildPieceVisual, type AssetRegistry, type BuildPieceIn, type BuildPieceVisualOpts } from "@engine/assets";
 import { DOOR_SWING_FPS, DOOR_SWING_FPS_CLAN, DOOR_SWING_STEPS, DoorSwingTracker } from "@engine/render";
 
-/** Resolved art of one door piece: its own state indices and its swing sprite (if Art ships one). */
-export interface DoorArt { visualId: number; closed: number; open: number; breached: number; swingVis?: number; swing: readonly number[]; fps: number }
+/** Resolved art of one door piece: its own state indices and its swing sprite (if Art ships one).
+ *  ADR-608: a powered gate also resolves its motor swing (`<key>_swing_powered`, faster fps); the
+ *  manual swing plays while the gate has no power. */
+export interface DoorArt { visualId: number; closed: number; open: number; breached: number; swingVis?: number; swing: readonly number[]; fps: number; swingVisPowered?: number; swingPowered: readonly number[]; fpsPowered: number }
 
 const CLAN_DOORS = new Set(["gate_clan", "clan_hall_door"]);
 /** Default swing rate for a piece class when the sprite declares none (Art: doors 16 fps, clan gate / hall door 11 fps). */
@@ -30,7 +32,15 @@ export function doorArt(registry: AssetRegistry, pieceKey: string, base: Omit<Bu
     swing = Array.from({ length: DOOR_SWING_STEPS }, (_, k) => names.indexOf(`swing${k + 1}`));
     if (swing.every((i) => i >= 0)) { swingVis = sw.visualId; const f = def.animations.get("swing")?.fps; if (f && f > 0) fps = f; } else swing = [];
   }
-  return { visualId: c.visualId, closed: c.stateIndex, open, breached, ...(swingVis !== undefined ? { swingVis } : {}), swing, fps };
+  // ADR-608: the motor swing set for powered gates (absent on ordinary doors).
+  const swp = buildPieceVisual(registry, { ...base, state: "swing1" }, { ...opts, pieceKey: () => `${pieceKey}_swing_powered` });
+  let swingVisPowered: number | undefined; let swingPowered: number[] = []; let fpsPowered = 20;
+  if (swp.visualId) {
+    const def = registry.sprite(swp.visualId); const names = def.building?.stateNames ?? [];
+    swingPowered = Array.from({ length: DOOR_SWING_STEPS }, (_, k) => names.indexOf(`swing${k + 1}`));
+    if (swingPowered.every((i) => i >= 0)) { swingVisPowered = swp.visualId; const f = def.animations.get("swing")?.fps; if (f && f > 0) fpsPowered = f; } else swingPowered = [];
+  }
+  return { visualId: c.visualId, closed: c.stateIndex, open, breached, ...(swingVis !== undefined ? { swingVis } : {}), swing, fps, ...(swingVisPowered !== undefined ? { swingVisPowered } : {}), swingPowered, fpsPowered };
 }
 
 /** Building state index to draw for DoorState.open (0 closed, 1 open, 2 breached). */
@@ -40,21 +50,33 @@ export const doorStateIndex = (art: DoorArt, open: number): number => (open === 
 export class DoorView {
   readonly tracker = new DoorSwingTracker();
   private readonly arts = new Map<number, DoorArt>();
-  /** Record the door's replicated state; returns the building state index to draw when not swinging. A first sighting snaps. */
-  sync(ve: number, open: number, art: () => DoorArt, visualId: number): number {
+  /** ADR-608: which swing set the in-flight swing of a ve uses (true = the motor set), chosen when
+   *  the swing starts from the gate's powered state at that moment. */
+  private readonly poweredSwing = new Map<number, boolean>();
+  private readonly lastPowered = new Map<number, boolean>();
+  /** Record the door's replicated state; returns the building state index to draw when not swinging. A first sighting snaps.
+   *  `powered` (ADR-608) selects the motor swing art + fps for a powered gate's next swing. */
+  sync(ve: number, open: number, art: () => DoorArt, visualId: number, powered = false): number {
     let a = this.arts.get(ve);
     if (!a || a.visualId !== visualId) { a = art(); this.arts.set(ve, a); }
-    this.tracker.observe(ve, open, a.fps);
+    const motor = powered && a.swingVisPowered !== undefined;
+    this.lastPowered.set(ve, motor);
+    if (this.tracker.observe(ve, open, motor ? a.fpsPowered : a.fps)) this.poweredSwing.set(ve, motor);
     return doorStateIndex(a, open);
   }
   /** Renderer binding: swing sprite + swing state to draw at render time `now` (s), else undefined. */
   swing(ve: number, now: number): { vis: number; state: number } | undefined {
-    const a = this.arts.get(ve); if (a?.swingVis === undefined) return undefined;
+    const a = this.arts.get(ve); if (!a) return undefined;
+    const motor = this.poweredSwing.get(ve) === true && a.swingVisPowered !== undefined;
+    const vis = motor ? a.swingVisPowered : a.swingVis; if (vis === undefined) return undefined;
     const s = this.tracker.step(ve, now); if (!s) return undefined;
-    return { vis: a.swingVis, state: a.swing[s - 1]! };
+    return { vis, state: (motor ? a.swingPowered : a.swing)[s - 1]! };
   }
   /** Renderer binding: the door's swing sprite (warm its streamed page while on screen). */
-  swingSprite(ve: number): number | undefined { return this.arts.get(ve)?.swingVis; }
+  swingSprite(ve: number): number | undefined {
+    const a = this.arts.get(ve); if (!a) return undefined;
+    return this.lastPowered.get(ve) && a.swingVisPowered !== undefined ? a.swingVisPowered : a.swingVis;
+  }
   has(ve: number): boolean { return this.arts.has(ve); }
-  forget(ve: number): void { this.arts.delete(ve); this.tracker.forget(ve); }
+  forget(ve: number): void { this.arts.delete(ve); this.tracker.forget(ve); this.poweredSwing.delete(ve); this.lastPowered.delete(ve); }
 }

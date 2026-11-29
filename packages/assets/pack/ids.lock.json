@@ -6522,7 +6522,15 @@
     "unit_upright_freezer": 6520,
     "unit_water_purifier": 6521,
     "upright_freezer": 6522,
-    "water_purifier": 6523
+    "water_purifier": 6523,
+    "build_fence_powered_tall": 6524,
+    "build_fence_powered_wide": 6525,
+    "build_gate_powered_1": 6526,
+    "build_gate_powered_2": 6527,
+    "unit_fence_powered_tall": 6528,
+    "unit_fence_powered_wide": 6529,
+    "unit_gate_powered_1": 6530,
+    "unit_gate_powered_2": 6531
   },
   "sounds": {
     "amb_rain": 1,

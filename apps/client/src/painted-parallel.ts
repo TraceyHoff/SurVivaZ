@@ -52,6 +52,7 @@ import { TASK410_ATLAS_KEYS, paintTask410Variants, task410Specs } from "./task41
 import { paintTask420Atlases, task420Specs } from "./task420-art.js";
 import { paintTask421Atlases, paintTask422Atlases, paintTask479Atlases, task421Specs, task422Specs, task479Specs } from "./task421-art.js";
 import { paintTask540Atlases, task540Specs } from "./task540-art.js";
+import { paintAdr608Atlases, adr608Specs } from "./adr608-art.js";
 import { FOOTPRINT_ATLAS_KEY, TRACK_ATLAS_KEY, footprintSpecs, paintFootprintPixels, paintTrackPixels, trackSpecs } from "./footprints-art.js";
 import { ROD_ATLAS_KEY, paintRodPixels, rodSpecs } from "./fishing-rod-art.js";
 import type { PaintedCacheEnv } from "./painted-cache.js";
@@ -74,7 +75,7 @@ const assembleTask410Sources: PaintedGroupDef["assemble"] = (_specKeys, urls) =>
   return out;
 };
 
-/** The 13 group defs, in `view.ts` start order. Built lazily (see header). */
+/** The 14 group defs, in `view.ts` start order. Built lazily (see header). */
 export function paintedGroupDefs(): PaintedGroupDef[] {
   if (cachedDefs) return cachedDefs;
   const def = (
@@ -93,6 +94,7 @@ export function paintedGroupDefs(): PaintedGroupDef[] {
     def("task422", task422Specs, paintTask422Atlases),
     def("task479", task479Specs, paintTask479Atlases),
     def("task540", task540Specs, paintTask540Atlases),
+    def("adr608", adr608Specs, paintAdr608Atlases),
     def("footprint", footprintSpecs, () => [{ key: FOOTPRINT_ATLAS_KEY, ...paintFootprintPixels() }]),
     def("track", trackSpecs, () => [{ key: TRACK_ATLAS_KEY, ...paintTrackPixels() }]),
     def("rod", rodSpecs, () => [{ key: ROD_ATLAS_KEY, ...paintRodPixels() }]),

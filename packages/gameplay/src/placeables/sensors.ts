@@ -44,6 +44,33 @@ export function sensorSystem(world: World): void {
 }
 const sensorRadius = (world: World, e: Entity): number => gameplayDefs(world).pieces.get(world.getField(e, BuildPiece, "type") ?? 0)?.features.sensor?.radius ?? 1;
 
+const gateOpenAt = new WeakMap<World, Map<Entity, number>>();
+/**
+ * ADR-608: powered gates (features.poweredGate) close themselves while powered: once a gate has
+ * stood open with grid power for autoCloseSeconds, the motor shuts it (DoorToggled, like a hand
+ * toggle). The clock only runs while the gate is powered and switched on — an unpowered gate is
+ * opened and closed by hand and stays exactly as the player left it, and the deadline slides
+ * while power is out, so a gate never slams the moment power returns.
+ */
+export function poweredGateSystem(world: World): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  let openAt = gateOpenAt.get(world); if (!openAt) gateOpenAt.set(world, (openAt = new Map()));
+  for (const e of piecesWhere(world, "poweredGate", (d) => !!d.features.poweredGate)) {
+    const d = resolveAttachment(world, e, AttachKind.Door); if (d === undefined) { openAt.delete(e); continue; }
+    const st = world.get(d, DoorState)!;
+    if (st.open !== 1) { openAt.delete(e); continue; }
+    const powered = world.has(e, Power) && world.getField(e, Power, "on") === 1 && world.getField(e, Power, "powered") === 1 && world.getField(e, Power, "active") === 1;
+    if (!powered) { openAt.set(e, world.tick); continue; } // deadline slides while unpowered
+    const since = openAt.get(e); if (since === undefined) { openAt.set(e, world.tick); continue; }
+    const secs = gameplayDefs(world).pieces.get(world.getField(e, BuildPiece, "type") ?? 0)?.features.poweredGate?.autoCloseSeconds ?? 6;
+    if (world.tick - since >= Math.round(secs * DEFAULT_TICK_HZ)) {
+      world.setField(d, DoorState, "open", 0); structures(world).version++;
+      emit(world, DoorToggled, { door: d, open: 0 });
+      openAt.delete(e);
+    }
+  }
+}
+
 const lastNear = new WeakMap<World, Map<Entity, number>>();
 export function autoDoorSystem(world: World): void {
   if (!isAuthority(world) || world.isReplaying) return;
