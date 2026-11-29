@@ -4,6 +4,7 @@
  * snapshot-received, sim tick rate, gl.getError, a centre-pixel readback, and the last error.
  */
 import { mountUi } from "./ui-root.js";
+import { backendLine, navigatorGpu, startGpuProbe } from "./gpu-probe.js";
 import type { IsoRenderer } from "@engine/render";
 
 export interface DiagSources { renderer(): IsoRenderer | undefined; entities(): number; tick(): number; snapshot(): { received: boolean; latestTick: number; snapshots: number } | undefined; player(): unknown;
@@ -27,6 +28,8 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
   const ce = console.error.bind(console), cw = console.warn.bind(console);
   console.error = (...a: unknown[]) => { lastError = a.map(String).join(" ").slice(0, 240); ce(...a); };
   console.warn = (...a: unknown[]) => { const t = a.map(String).join(" "); if (/\[render\]|oom|exceed|incomplete/i.test(t)) lastError = "warn: " + t.slice(0, 240); cw(...a); };
+  // ADR-611: WebGPU capability probe (engine route 1, slice 0) — diag-only, kicked once here.
+  const gpuProbe = startGpuProbe(navigatorGpu());
   const el = document.createElement("pre"); el.id = "diag";
   el.style.cssText = "position:fixed;left:4px;top:4px;z-index:9999;margin:0;padding:6px 8px;max-width:min(96vw,560px);white-space:pre-wrap;font:11px/1.35 ui-monospace,monospace;color:#cfe;background:rgba(0,0,0,.72);border-radius:6px;pointer-events:none";
   mountUi(el);
@@ -59,9 +62,13 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
     const r = src.renderer(); const L: string[] = [];
     // ADR-600: first, so a phone screenshot of the (long) overlay always carries it.
     const br = src.buildingReport?.(); if (br) L.push(...br);
+    // ADR-611: WebGPU probe answer — high in the overlay so a screenshot always carries it.
+    L.push(gpuProbe.line());
     if (r) {
       const c = r.capabilities, a = r.atlas.stats, v = r.vram as unknown as Record<string, unknown>, f = r.stats as unknown as Record<string, number>;
       L.push(`gl ${c.renderer}`, `prec frag ${c.precision.fragment} vert ${c.precision.vertex} lowEnd=${c.lowEnd} mobile=${c.mobile} flags=${c.flags.join(",") || "-"}`);
+      // ADR-611: the backend this session actually runs on + the GPU-compressed families it accepts.
+      L.push(backendLine(r.gl, (c as { compressed?: { etc2: boolean; astc: boolean; s3tc: boolean; bptc: boolean } }).compressed));
       L.push(`limits tex ${c.limits.maxTextureSize} layers ${c.limits.maxArrayLayers} units ${c.limits.maxTextureUnits}`);
       L.push(`atlas ${a.atlases} atl, ${a.layers} layers${a.layers > c.limits.maxArrayLayers ? " (OVER MAX!)" : ""} @${a.layerSize}px x${a.downscale} ${a.gpuMB}MB / budget ${c.textureBudgetMB}MB, ${a.sprites} sprites`);
       const vs = Object.entries(v ?? {}).filter(([, x]) => typeof x !== "object").map(([n, x]) => `${n}=${typeof x === "number" && x > 1e5 ? `${Math.round(x / 1048576)}M` : x}`);
