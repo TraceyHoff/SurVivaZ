@@ -11,7 +11,46 @@ import { iconUrl } from "./game-icons.js";
 import { setData, setDisabled, setHidden, setStyle, setText } from "./dom-diff.js";
 import { PlayerId, Transform, type Entity, type World } from "@engine/core";
 import { worldToScreen, DEFAULT_ISO } from "@engine/world";
-import { Dead, PVP, deathBagsOf } from "@engine/gameplay";
+import { Dead, KILLER, PVP, animalDefs, deathBagsOf, gameplayDefs } from "@engine/gameplay";
+
+/** ADR-612: DamageCause values (components.ts — a const enum, mirrored here as numbers). */
+const CAUSE = { None: 0, Starvation: 1, Dehydration: 2, Hypothermia: 3, Hyperthermia: 4, Combat: 5, Sunlight: 6, Fire: 7, Contact: 8, Explosion: 9, Turret: 10, Trap: 11, Disease: 12, Fall: 13, Drowning: 14 } as const;
+/** ADR-612: display label for a Dead.killer code's creature ("a wolf", "a brute zombie"); undefined for non-creature killers. */
+export function killerLabel(world: World, killer: number): string | undefined {
+  if (killer >= KILLER.ANIMAL && killer < KILLER.ZOMBIE) {
+    const key = animalDefs()[killer - KILLER.ANIMAL]?.key;
+    return key ? `a ${key.replace(/^animal_/, "").replace(/_/g, " ")}` : "a creature";
+  }
+  if (killer >= KILLER.ZOMBIE && killer < KILLER.PLAYER) {
+    const key = gameplayDefs(world).zombies.get(killer - KILLER.ZOMBIE)?.key;
+    if (!key) return "a zombie";
+    const kind = key.replace(/^zombie_/, "");
+    return kind === "walker" ? "a zombie" : `a ${kind} zombie`;
+  }
+  return undefined;
+}
+/** ADR-612: exactly what killed the player, for the death card. `label` = killerLabel() for creature killers. */
+export function deathCauseText(cause: number, killer: number, label?: string): string {
+  if (killer === KILLER.PLAYER) return "Killed by another survivor.";
+  if (killer === KILLER.AI_HUMAN) return "Killed by an AI survivor.";
+  switch (cause) {
+    case CAUSE.Combat: return label ? `Killed by ${label}.` : "Killed in combat.";
+    case CAUSE.Contact: return killer === KILLER.PIECE ? "A live fence or barbed wire got you." : label ? `Killed by ${label}.` : "Something you touched got you.";
+    case CAUSE.Explosion: return label ? `Blown up by ${label}.` : "You were blown up.";
+    case CAUSE.Turret: return "Shot by a turret.";
+    case CAUSE.Trap: return "A trap got you.";
+    case CAUSE.Fire: return "You burned to death.";
+    case CAUSE.Starvation: return "You starved to death.";
+    case CAUSE.Dehydration: return "You died of thirst.";
+    case CAUSE.Hypothermia: return "You froze to death.";
+    case CAUSE.Hyperthermia: return "The heat got you.";
+    case CAUSE.Disease: return "Disease took you.";
+    case CAUSE.Fall: return "You fell to your death.";
+    case CAUSE.Drowning: return "You drowned.";
+    case CAUSE.Sunlight: return "The sunlight destroyed you.";
+    default: return killer === KILLER.PIECE ? "A built defence got you." : "You died.";
+  }
+}
 
 /** Seconds after death before the button unlocks (server rule + a little slack for tick / latency skew). */
 export const RESPAWN_UNLOCK_S = PVP.respawnSeconds + 0.4;
@@ -50,6 +89,7 @@ const CSS = `#death-screen{position:fixed;inset:0;z-index:90;display:flex;align-
 #death-screen .card{background:rgba(246,234,210,.98);color:#3B2433;border:3px solid #74432C;border-radius:14px;box-shadow:0 4px 0 #432C24;padding:18px 22px;max-width:min(380px,calc(100vw - 32px));text-align:center}
 #death-screen h2{margin:0 0 6px;font-size:28px;color:#8B1E1E}
 #death-screen p{margin:0 0 14px}
+#death-screen .cause{font-size:19px;font-weight:700;color:#8B1E1E;margin:0 0 8px}
 #death-respawn{font:700 20px Fredoka,system-ui,sans-serif;min-width:200px;min-height:52px;padding:8px 18px;border-radius:12px;border:3px solid #432C24;background:#6FA84B;color:#FFFAF0;cursor:pointer}
 #death-respawn:disabled{background:#9A8F80;cursor:default}
 #death-respawn:focus-visible,#death-respawn:focus{outline:3px solid #FFD45A;outline-offset:3px}
@@ -62,8 +102,9 @@ export function mountDeathScreen(root: HTMLElement, o: DeathScreenOptions): Deat
   const now = o.now ?? (() => performance.now());
   if (!document.getElementById("death-screen-css")) { const st = document.createElement("style"); st.id = "death-screen-css"; st.textContent = CSS; document.head.append(st); }
   const el = document.createElement("div"); el.id = "death-screen"; el.hidden = true; el.setAttribute("role", "alertdialog"); el.setAttribute("aria-labelledby", "death-title");
-  el.innerHTML = `<div class="card"><h2 id="death-title">You died</h2><p>Your items dropped in a bag where you fell. Follow the bag compass to get them back.</p><button type="button" id="death-respawn" disabled>Respawn</button><div class="hint">Click, tap, press Enter / R, or Ⓐ on a controller</div></div>`;
+  el.innerHTML = `<div class="card"><h2 id="death-title">You died</h2><p class="cause"></p><p>Your items dropped in a bag where you fell. Follow the bag compass to get them back.</p><button type="button" id="death-respawn" disabled>Respawn</button><div class="hint">Click, tap, press Enter / R, or Ⓐ on a controller</div></div>`;
   const btn = el.querySelector<HTMLButtonElement>("#death-respawn")!;
+  const causeEl = el.querySelector<HTMLElement>(".cause")!;
   const compass = document.createElement("div"); compass.id = "bag-compass"; compass.hidden = true; compass.innerHTML = `<img src="${iconUrl("ic_backpack.png")}" alt="" style="width:18px;height:18px;image-rendering:pixelated"> <span class="lbl">Your bag</span> <span class="dist"></span> <span class="arrow">➜</span>`;
   root.append(el, compass);
   let dead = false; let deadAt = 0; let deathSpot: { x: number; y: number } | undefined; let sentAt: number | undefined; let prevPad = false; let lastLabel = "";
@@ -92,7 +133,7 @@ export function mountDeathScreen(root: HTMLElement, o: DeathScreenOptions): Deat
   function frame(): void {
     const w = o.world(); const p = o.player();
     const isDead = p !== undefined && w.isRegistered(Dead) && w.has(p, Dead);
-    if (isDead && !dead) { dead = true; deadAt = now(); sentAt = undefined; const t0 = p !== undefined ? w.get(p, Transform) : undefined; deathSpot = t0 ? { x: t0.x, y: t0.y } : undefined; o.onDeath?.(); }
+    if (isDead && !dead) { dead = true; deadAt = now(); sentAt = undefined; const t0 = p !== undefined ? w.get(p, Transform) : undefined; deathSpot = t0 ? { x: t0.x, y: t0.y } : undefined; const kc = w.getField(p!, Dead, "cause") ?? 0, kk = w.getField(p!, Dead, "killer") ?? 0; setText(causeEl, deathCauseText(kc, kk, killerLabel(w, kk))); o.onDeath?.(); }
     else if (!isDead && dead) { dead = false; sentAt = undefined; (document.activeElement as HTMLElement | null)?.blur?.(); }
     if (dead) {
       const g = navPad(pads as never), pad = padHeld(g, "A") || padHeld(g, "START"); // ADR-213: merged + mapping "" normalised

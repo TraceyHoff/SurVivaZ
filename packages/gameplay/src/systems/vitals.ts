@@ -9,8 +9,8 @@ import { temperatureTier } from "../exposure-stages.js";
 import { stanceMode, STANCE } from "../stance.js";
 import { StanceMode } from "../components.js";
 import { contractDisease, cureDiseasesForItem, hasDisease } from "../diseases.js";
-import { addModifier, defineResource, entityIndex, evaluate, ModOp, Transform, Weather, type Entity, type World } from "@engine/core";
-import { Anim, AnimState, BodyTemp, NO_SLOT, Buffs, DamageCause, Dead, Driver, Exposure, Health, IntentAction, PlayerIntent, Riding, Stat, Survival, VitalsState, snapStamina } from "../components.js";
+import { addModifier, defineResource, entityIndex, evaluate, ModOp, PlayerId, Transform, Weather, type Entity, type World } from "@engine/core";
+import { Anim, AnimState, Animal, BodyTemp, BuildPiece, NO_SLOT, Buffs, DamageCause, Dead, Driver, Exposure, Health, IntentAction, KILLER, PlayerIntent, Riding, Stat, Survival, VitalsState, Zombie, snapStamina } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks } from "../defs.js";
 import { ConsumeFail, ConsumeFailed, Died, emit, ItemConsumed, WaterDrunk, Vital, VitalDepleted } from "../events.js";
@@ -23,6 +23,7 @@ import { isFrozenWaterAt } from "../frozen.js"; // ADR-450: frozen still water i
 import { heatAt } from "./environment.js";
 import { pendingReady } from "../ready.js";
 import { isCreativePlayer } from "../creative.js";
+import { isAiHuman } from "../skills/xp.js";
 import { TerrainRes } from "../world.js";
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -329,6 +330,19 @@ export function writeBodyTemp(world: World, e: Entity, body: number): void {
   else if (cur.cold !== cold || cur.heat !== heat || cur.shivering !== shivering) world.set(e, BodyTemp, { cold, heat, shivering });
 }
 
+/** ADR-612: causes no entity can be the killer for — the Dead.killer code stays NONE for these,
+ *  however stale the last damage source is (a wolf bite an hour ago did not starve you). */
+const KILLERLESS_CAUSES: ReadonlySet<number> = new Set([DamageCause.None, DamageCause.Starvation, DamageCause.Dehydration, DamageCause.Hypothermia, DamageCause.Hyperthermia, DamageCause.Sunlight, DamageCause.Disease, DamageCause.Fall, DamageCause.Drowning]);
+/** ADR-612: classify the entity that dealt the last damage into a Dead.killer code (KILLER). */
+export function killerCodeFor(world: World, cause: DamageCause, source: Entity): number {
+  if (!source || KILLERLESS_CAUSES.has(cause)) return KILLER.NONE;
+  if (world.isRegistered(Animal) && world.has(source, Animal)) return KILLER.ANIMAL + (world.getField(source, Animal, "kind") ?? 0);
+  if (world.isRegistered(Zombie) && world.has(source, Zombie)) return KILLER.ZOMBIE + (world.getField(source, Zombie, "kind") ?? 0);
+  if (world.isRegistered(PlayerId) && world.has(source, PlayerId)) return isAiHuman(world, source) ? KILLER.AI_HUMAN : KILLER.PLAYER;
+  if (world.isRegistered(BuildPiece) && world.has(source, BuildPiece)) return KILLER.PIECE;
+  return KILLER.NONE;
+}
+
 /** hp <= 0 -> Dead {cause, tick} + Died event. Authority decides death; clients see Dead by replication. */
 export function deathSystem(world: World): void {
   if (!isAuthority(world)) return;
@@ -337,7 +351,9 @@ export function deathSystem(world: World): void {
     const idx = entityIndex(e);
     if (hs.data.hp[hs.slot(idx)]! > 0) continue;
     const cause = (world.getField(e, VitalsState, "lastDamageCause") ?? DamageCause.Combat) as DamageCause;
-    world.add(e, Dead, { cause, tick: world.tick });
+    const src = (world.getField(e, VitalsState, "lastDamageSource") ?? 0) as Entity;
+    const killer = src !== e ? killerCodeFor(world, cause, src) : KILLER.NONE;
+    world.add(e, Dead, { cause, tick: world.tick, killer });
     emit(world, Died, { entity: e, cause });
   }
 }

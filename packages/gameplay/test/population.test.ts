@@ -31,7 +31,7 @@ describe("population data", () => {
     const g = spawns.tables.humans[0]!;
     expect(chunkTarget(g, 3, "day", "sp")).toBeGreaterThan(0); expect(chunkTarget(g, 3, "day", "mp")).toBe(0);
     expect(entriesForMode("mp").some((x) => x.category === "humans")).toBe(false);
-    expect(capFor(wolf, "mp").global).toBe(15);
+    expect(capFor(wolf, "mp").global).toBe(12); // ADR-613: base cap 8 x mp 1.5 (was 10 -> 15)
   });
   it("rejects bad spawn data", () => {
     const d = clone(spawns) as SpawnData;

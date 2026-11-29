@@ -34,7 +34,7 @@ export const Survival = defineComponent("Survival", {
 }, { networked: true });
 
 export const enum DamageCause { None = 0, Starvation = 1, Dehydration = 2, Hypothermia = 3, Hyperthermia = 4, Combat = 5, Sunlight = 6, Fire = 7, Contact = 8, Explosion = 9, Turret = 10, Trap = 11, Disease = 12, Fall = 13, Drowning = 14 }
-export const VitalsState = defineComponent("VitalsState", { lastDamageCause: "u8" });
+export const VitalsState = defineComponent("VitalsState", { lastDamageCause: "u8", /** ADR-612: entity that dealt the last damage (0 = none / environment); appended, server-only. */ lastDamageSource: "u32" });
 /** Buff/debuff stat ids (core modifier stacks; 1..255, append only). */
 export const enum Stat { HungerRate = 1, ThirstRate = 2, StaminaRegen = 3, HealthRegen = 4, Insulation = 5, MoveSpeed = 6 }
 /** Buff kinds are just (stat, op) pairs with expiry; see systems/environment.ts + vitals.ts for the rules. */
@@ -45,7 +45,9 @@ export const Exposure = defineComponent("Exposure", {
   wetness: { type: "f32", quant: { bits: 7, min: 0, max: 1 } },
   feltTemp: { type: "f32", quant: { bits: 10, min: -40, max: 60 }, default: 20 },
 }, { networked: true });
-export const Dead = defineComponent("Dead", { cause: "u8", tick: "u32" }, { networked: true });
+export const Dead = defineComponent("Dead", { cause: "u8", tick: "u32", /** ADR-612: who landed the killing blow, as a KILLER code (appended field; 0 = no identified killer). */ killer: "u16" }, { networked: true });
+/** ADR-612: Dead.killer codes — animal: ANIMAL + Animal.kind, zombie: ZOMBIE + Zombie.kind, then flat codes. */
+export const KILLER = { NONE: 0, ANIMAL: 100, ZOMBIE: 200, PLAYER: 300, AI_HUMAN: 301, PIECE: 400 } as const;
 
 /** Shared shape of Inventory and Container so inventory ops work on both. */
 export type InvSchema = {

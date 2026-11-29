@@ -695,6 +695,60 @@ export interface AbandonedOpts {
   /** ADR-595: only finish a stamp a restart cut off (a stored chunk never gets a NEW settlement site). */
   resumeOnly?: boolean;
 }
+
+/** ADR-614: the most of a floor's interior that furniture + storage may cover. Small ruins were
+ *  furnished from the same templates as large ones, leaving no room to move inside. */
+export const FURNISH_FLOOR_CAP = 0.5;
+/** ADR-614: furniture a site always keeps — sleeping, cooking, crafting, heating, real storage,
+ *  work surfaces, dining tables, landmarks, plumbed pieces and animal care are the site's
+ *  function and identity; only movable clutter (chairs, stools, side/coffee tables, sofas,
+ *  benches, planters, decor crates...) is ever thinned. A 1-slot container is a lamp's fuel
+ *  slot, not storage. */
+function furnishKeep(key: string, def: PieceDef | undefined): boolean {
+  if (key === "bed" || key.startsWith("bed_") || key === "bunk_bed" || key === "bedroll" || key === "campfire" || key === "feeding_trough") return true;
+  if (key.startsWith("desk_") || key.startsWith("statue") || key.startsWith("table_dining_") || key === "fountain" || key === "tool_bench") return true;
+  return !!def && (def.station !== 0 || def.heat > 0 || def.container >= 4);
+}
+/**
+ * ADR-614: scale a site's furnishing to its size. Per floor level, when furniture + loot pieces
+ * cover more than FURNISH_FLOOR_CAP of the interior tiles, decorative furniture-role pieces are
+ * dropped (smallest footprint first, seeded tie-break) until the floor is at the cap. Beds,
+ * campfires, stations, containers and loot are never dropped, the piece order is preserved (the
+ * ADR-301 loot stream consumes rolls in loot order, which thinning cannot disturb), and a floor
+ * already under the cap — every large site — comes out byte-identical.
+ */
+export function thinFurnishings(pieces: readonly PlannedPiece[], w: number, h: number, seed: number, originX: number, originY: number): PlannedPiece[] {
+  const iw = w - 2, ih = h - 2;
+  if (iw < 1 || ih < 1) return [...pieces];
+  const cap = Math.ceil(iw * ih * FURNISH_FLOOR_CAP);
+  const defs = defaultDefs();
+  const areaOf = (p: PlannedPiece): number => { const d = defs.pieces.get(defs.pieceId(p.key)); const f = d?.footprint; return f ? f.w * f.h : 1; };
+  // Only pieces inside the walls count: realistic sites carry yards (paths, hedges, lamps)
+  // under the same furniture role, and yard dressing must not cost a room its chairs. The
+  // per-level wall bounding box is the interior; a level with no walls counts everything.
+  const wallBox = new Map<number, { x0: number; y0: number; x1: number; y1: number }>();
+  for (const p of pieces) if (p.role === "wall") {
+    const tx = Math.floor(p.x), ty = Math.floor(p.y); const b = wallBox.get(p.level);
+    if (b) { b.x0 = Math.min(b.x0, tx); b.y0 = Math.min(b.y0, ty); b.x1 = Math.max(b.x1, tx); b.y1 = Math.max(b.y1, ty); }
+    else wallBox.set(p.level, { x0: tx, y0: ty, x1: tx, y1: ty });
+  }
+  const interior = (p: PlannedPiece): boolean => { const b = wallBox.get(p.level); if (!b) return true; const tx = Math.floor(p.x), ty = Math.floor(p.y); return tx >= b.x0 && tx <= b.x1 && ty >= b.y0 && ty <= b.y1; };
+  // Layer-3 pieces sit on surfaces and walls (lamps, baskets, small decor): they take no floor
+  // and block nobody (ADR-615 leaves them non-solid), so they neither count nor are thinned.
+  const floorPiece = (p: PlannedPiece): boolean => (defs.pieces.get(defs.pieceId(p.key))?.layer ?? 2) <= 2;
+  const byLevel = new Map<number, PlannedPiece[]>();
+  for (const p of pieces) if ((p.role === "furniture" || p.role === "loot") && interior(p) && floorPiece(p)) { const g = byLevel.get(p.level); if (g) g.push(p); else byLevel.set(p.level, [p]); }
+  const drop = new Set<PlannedPiece>();
+  for (const group of byLevel.values()) {
+    let occupied = 0; for (const p of group) occupied += areaOf(p);
+    if (occupied <= cap) continue;
+    const candidates = group.filter((p) => p.role === "furniture" && !furnishKeep(p.key, defs.pieces.get(defs.pieceId(p.key))));
+    const order = new Map<PlannedPiece, number>(); pieces.forEach((p, i) => order.set(p, i));
+    candidates.sort((a, b) => (areaOf(a) - areaOf(b)) || (hashU32(seed >>> 0, originX, originY, order.get(a)!) - hashU32(seed >>> 0, originX, originY, order.get(b)!)));
+    for (const c of candidates) { if (occupied <= cap) break; drop.add(c); occupied -= areaOf(c); }
+  }
+  return drop.size ? pieces.filter((p) => !drop.has(p)) : [...pieces];
+}
 export function planAbandonedSite(seed: number, originX: number, originY: number, opts: AbandonedOpts = {}): PlannedSite {
   const rand = rng(hashU32(seed >>> 0, originX, originY, 0xA5B30001));
   const kind = opts.kind ?? pickKind(rand);
@@ -720,7 +774,7 @@ export function planAbandonedSite(seed: number, originX: number, originY: number
   // ADR-594: abandoned structures spawn fully formed — every planned piece is placed at full HP (damage stage 0).
   // The old ruin-scaled omission / HP / broken-stair rolls are gone; `ruin` stays on the plan only as the seeded
   // value the chunk planner and the survey map already carry (it no longer changes a single piece).
-  const pieces: PlannedPiece[] = built.pieces.map((s) => ({ ...s, x: originX + s.x, y: originY + s.y, tier, omit: false, hpFrac: 1 }));
+  const pieces: PlannedPiece[] = thinFurnishings(built.pieces.map((s) => ({ ...s, x: originX + s.x, y: originY + s.y, tier, omit: false, hpFrac: 1 })), built.w, built.h, seed, originX, originY);
   return {
     kind, kindKey: ABANDONED_KIND_KEYS[kind] ?? "cottage", originX, originY,
     width: built.w, height: built.h, stories: built.stories, rot, ruin, tier,
@@ -741,10 +795,10 @@ function planRealisticSite(seed: number, originX: number, originY: number, kind:
   const ruin = opts.ruin ?? (0.18 + rand() * 0.62);
   // The material is part of the design: a steel-framed warehouse or a stone lighthouse is never built below its tier.
   const tier = Math.max(opts.tier ?? def.tier, def.tier);
-  const pieces: PlannedPiece[] = built.pieces.map((s) => {
+  const pieces: PlannedPiece[] = thinFurnishings(built.pieces.map((s) => {
     const free = s.role === "furniture" || s.role === "loot" || s.role === "garden" || s.role === "fence";
     return { ...s, rot: free ? quarterToSteps(s.key, s.rot) : s.rot, x: originX + s.x, y: originY + s.y, tier, omit: false, hpFrac: 1 };
-  });
+  }), built.w, built.h, seed, originX, originY);
   return {
     kind, kindKey: def.key, originX, originY, width: built.w, height: built.h, stories: built.stories, rot, ruin, tier,
     garden: built.garden, pen: built.pen, pieces, roofStyle: ROOF_OF[def.roof], chimney: false,

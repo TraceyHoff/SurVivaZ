@@ -130,20 +130,20 @@ describe("ADR-540 new predators: spawn table", () => {
   it("spawn entries exist (caps, groups, biomes); zombies-off boost x3 like wolf/bear", () => {
     const { sp } = tableRig(true);
     const c = sp.entry(COUGAR)!;
-    expect(c).toMatchObject({ globalCap: 4, perChunkCap: 1, minPlayerDistance: 10, group: [1, 1] });
-    expect(c.density).toBeCloseTo(0.08, 5); // base 0.05 x night 1.6
+    expect(c).toMatchObject({ globalCap: 3, perChunkCap: 1, minPlayerDistance: 10, group: [1, 1] });
+    expect(c.density).toBeCloseTo(0.056, 5); // ADR-613 base 0.035 x night 1.6
     const v = sp.entry(WOLVERINE)!;
-    expect(v).toMatchObject({ globalCap: 6, perChunkCap: 2, minPlayerDistance: 10, group: [1, 2] });
-    expect(v.density).toBeCloseTo(0.112, 5); // base 0.08 x night 1.4
+    expect(v).toMatchObject({ globalCap: 5, perChunkCap: 2, minPlayerDistance: 10, group: [1, 2] });
+    expect(v.density).toBeCloseTo(0.0784, 5); // ADR-613 base 0.056 x night 1.4
     const off = tableRig(false).sp;
-    expect(off.entry(COUGAR)).toMatchObject({ globalCap: 12, perChunkCap: 3 });
-    expect(off.entry(COUGAR)!.density).toBeCloseTo(0.24, 5);
-    expect(off.entry(WOLVERINE)).toMatchObject({ globalCap: 18, perChunkCap: 6 });
-    expect(off.entry(WOLVERINE)!.density).toBeCloseTo(0.336, 5);
+    expect(off.entry(COUGAR)).toMatchObject({ globalCap: 9, perChunkCap: 3 });
+    expect(off.entry(COUGAR)!.density).toBeCloseTo(0.168, 5);
+    expect(off.entry(WOLVERINE)).toMatchObject({ globalCap: 15, perChunkCap: 6 });
+    expect(off.entry(WOLVERINE)!.density).toBeCloseTo(0.2352, 5);
     // The boost is the same pure transform as ADR-536 (mp composes after the mode caps).
     const mp = G.applyZombiesOffPredatorBoost(G.toSpawnEntries("mp"));
-    expect(mp.find((e) => e.kind === COUGAR)!.globalCap).toBe(18); // 4 -> 6 mp, x3
-    expect(mp.find((e) => e.kind === WOLVERINE)!.globalCap).toBe(27); // 6 -> 9 mp, x3
+    expect(mp.find((e) => e.kind === COUGAR)!.globalCap).toBe(12); // 3 -> 4 mp (floored), x3
+    expect(mp.find((e) => e.kind === WOLVERINE)!.globalCap).toBe(21); // 5 -> 7 mp (floored), x3
   });
 
   it("data validates: new archetypes + spawn rows + boost entries pass the population validators", () => {

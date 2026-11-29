@@ -110,6 +110,9 @@ export function isFreshProgression(world: World, e: Entity): boolean {
  * ADR-582: the Creative start — max character level, every tree at max level, and enough points in
  * each tree to learn all of its skills (CREATIVE_TREE_POINTS; max level alone earns 71 per tree but
  * the crafting tree costs 77, so the points come from the node costs, not the level curve).
+ * ADR-616: the start also LEARNS every (non-retired) skill node outright — points alone left every
+ * build/craft gate shut until the player clicked through hundreds of nodes, which is what
+ * "unable to build anything" in a Creative world actually was.
  */
 export function applyCreativeStart(world: World, e: Entity): boolean {
   if (!world.has(e, Progression)) return false;
@@ -120,14 +123,35 @@ export function applyCreativeStart(world: World, e: Entity): boolean {
     world.setElement(e, Progression, "tlevel", i, i < TREE_KEYS.length ? SKILLS.treeLevels.maxLevel : 1);
     world.setElement(e, Progression, "tpoints", i, CREATIVE_TREE_POINTS[i] ?? 0);
   }
+  for (let i = 0; i < SKILLS.nodes.length; i++) {
+    if (skillNode(i)?.retired) continue;
+    const a = world.getArray(e, Progression, "nodes")!;
+    world.setElement(e, Progression, "nodes", i >>> 5, (a[i >>> 5]! | (1 << (i & 31))) >>> 0);
+  }
   return true;
 }
-/** ADR-582: grants the Creative start to fresh human players in a Creative world (AI humans are
- *  excluded by isCreativePlayer, as with every ADR-581 waiver). The fresh check makes it fire once:
- *  a restored character with any progress keeps it, and a granted character is no longer fresh. */
+/** ADR-616: true when a character already holds the full Creative unlock (levels + every live node). */
+export function isFullyUnlocked(world: World, e: Entity): boolean {
+  const p = world.get(e, Progression); if (!p || p.level < SKILLS.levels.maxLevel) return false;
+  const t = treesOf(world, e); if (!t) return false;
+  for (let i = 0; i < TREE_KEYS.length; i++) if ((t[i]?.level ?? 1) < SKILLS.treeLevels.maxLevel) return false;
+  const owned = new Set(ownedNodes(world, e));
+  for (let i = 0; i < SKILLS.nodes.length; i++) if (!skillNode(i)?.retired && !owned.has(i)) return false;
+  return true;
+}
+/** ADR-582: grants the Creative start to human players in a Creative world (AI humans are
+ *  excluded by isCreativePlayer, as with every ADR-581 waiver).
+ *  ADR-616: eligibility is no longer "pristine-fresh only" — a character who had gained a scrap
+ *  of XP before the grant ran (travel XP lands fast) was locked out of it forever. The grant now
+ *  reaches any Creative player who has not got the full unlock and has never respecced; a
+ *  deliberate respec (respecs > 0) keeps its choices, and a fully unlocked character is a no-op. */
 export function creativeStartSystem(world: World): void {
   if (!isAuthority(world) || world.isReplaying || !worldRules(world).creative) return;
-  for (const e of world.query([Progression])) if (isCreativePlayer(world, e) && isFreshProgression(world, e)) applyCreativeStart(world, e);
+  for (const e of world.query([Progression])) {
+    if (!isCreativePlayer(world, e)) continue;
+    if ((world.getField(e, Progression, "respecs") ?? 0) > 0) continue;
+    if (!isFullyUnlocked(world, e)) applyCreativeStart(world, e);
+  }
 }
 /** Authority/test/QA: add unspent points to one tree. */
 export function grantTreePoints(world: World, e: Entity, tree: number | string, n: number): void {

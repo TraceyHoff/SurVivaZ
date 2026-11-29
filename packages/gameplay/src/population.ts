@@ -34,6 +34,7 @@ import { populationData, resolveBehavior, toSpawnEntries, applyZombiesOffPredato
 import scalesRaw from "../data/animal_scales.json";
 import { Died } from "./events.js";
 import { inSpawnSafeRadius } from "./spawn_points.js";
+import { isCreativePlayer } from "./creative.js";
 
 /** Task 33: "aggressive" for the spawn safe radius — zombies plus animals whose ai.json aggro mode is hostile
  * (today: the wolf). Territorial / defensive animals only engage when provoked or approached, so they may spawn
@@ -486,7 +487,7 @@ function packMemberTick(world: World, e: Entity, def: AnimalDef, tx: number, ty:
   const pm = world.get(e, PackMember)!;
   const a = world.get(e, Animal)!;
   const prey = pm.prey as Entity;
-  if (!world.isAlive(prey) || world.has(prey, Dead)) {
+  if (!world.isAlive(prey) || world.has(prey, Dead) || isCreativePlayer(world, prey)) {
     world.remove(e, PackMember);
     world.setField(e, Animal, "state", AnimalState.Wander);
     world.setField(e, Animal, "goalX", a.homeX); world.setField(e, Animal, "goalY", a.homeY);
@@ -695,7 +696,7 @@ export function animalAISystem(world: World, dt: number): void {
     let retaliating = false;
     if (!tame && aggressive && hurt) {
       const la = lastAttacker(world, e);
-      if (la && world.tick - la.tick <= gameplayDefs(world).ai.retaliateSeconds * DEFAULT_TICK_HZ) {
+      if (la && !isCreativePlayer(world, la.e) && world.tick - la.tick <= gameplayDefs(world).ai.retaliateSeconds * DEFAULT_TICK_HZ) {
         const at = world.get(la.e, Transform);
         if (at && world.has(la.e, Survival) && !world.has(la.e, Dead)) {
           const rdx = at.x - tx, rdy = at.y - ty; const d2 = rdx * rdx + rdy * rdy;
@@ -711,7 +712,7 @@ export function animalAISystem(world: World, dt: number): void {
     // defensive-when-hurt) only apply to non-tameables. An engaged or retaliating tameable still presses
     // its actual attacker (the branch above), so self-defence is unchanged.
     const safeTarget = threat !== undefined && !retaliating && inSpawnSafeRadius(world, threat.x, threat.y);
-    const wants = aggressive && threat && !safeTarget && ((engaged || retaliating) ? threat.d2 <= leash2 && homeD2 <= pressHome2
+    const wants = aggressive && threat && !safeTarget && !isCreativePlayer(world, threat.e) && ((engaged || retaliating) ? threat.d2 <= leash2 && homeD2 <= pressHome2
       : !isTameableAnimalKey(def.key) && threat.d2 <= (def.aggro.range * fog * aggroActivity) * (def.aggro.range * fog * aggroActivity) && (def.aggro.mode === "hostile" || (def.aggro.mode === "territorial" && homeD2 <= leash2) || (def.aggro.mode === "defensive" && hurt)));
     // Task 14: tame animals defend their owner's claim. Passive farm animals have no species attack, so they
     // get a generic bite; goat/cow reuse their own attack. Movement still goes through creatureStep, so a

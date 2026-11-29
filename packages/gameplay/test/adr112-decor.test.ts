@@ -56,7 +56,9 @@ describe("ADR-112 wall mounts", () => {
 
 describe("ADR-112 planters", () => {
   it("placing a planter makes soil that accepts herbs on any terrain", () => {
-    const w = makeWorld(); const p = G.spawnPlayer(w, { x: 40, y: 41 });
+    // ADR-615: the planter is solid now, and a solid piece cannot be placed onto a spot a
+    // body stands in (the standing placement rule), so the player waits a step away.
+    const w = makeWorld(); const p = G.spawnPlayer(w, { x: 40, y: 43 });
     place(w, "herb_planter", 40.5, 40.5);
     expect(G.inPlanter(w, 40.5, 40.5)).toBe(true);
     expect(G.plant(w, p, "herbs_seeds", 40.5, 40.5)).toBe(G.FarmFail.None);

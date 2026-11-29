@@ -498,7 +498,7 @@
         "w": 1,
         "h": 2
       },
-      "solid": false,
+      "solid": true,
       "cost": [
         {
           "resource": "planks",
@@ -517,7 +517,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "cost": [
         {
           "resource": "planks",
@@ -1719,7 +1719,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -1745,7 +1745,7 @@
       "layer": 2,
       "tier": 2,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -1775,7 +1775,7 @@
       "layer": 2,
       "tier": 3,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -1809,7 +1809,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -1833,7 +1833,7 @@
       "layer": 2,
       "tier": 2,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -1861,7 +1861,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -1890,7 +1890,7 @@
       "layer": 2,
       "tier": 2,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -1923,7 +1923,7 @@
       "layer": 2,
       "tier": 2,
       "hp": 150,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -1956,7 +1956,7 @@
       "layer": 2,
       "tier": 3,
       "hp": 150,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -1993,7 +1993,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 200,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -2023,7 +2023,7 @@
       "layer": 2,
       "tier": 2,
       "hp": 200,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -2057,7 +2057,7 @@
       "layer": 2,
       "tier": 3,
       "hp": 200,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -2095,7 +2095,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 180,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "category": "furniture",
       "rotSteps": 4,
@@ -2285,7 +2285,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -2310,7 +2310,7 @@
       "layer": 2,
       "tier": 2,
       "hp": 80,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "cost": [
         {
@@ -4341,7 +4341,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 60,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "category": "furniture",
       "features": {
@@ -5014,7 +5014,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 150,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "category": "outdoor",
       "rotSteps": 4,
@@ -5047,7 +5047,7 @@
       "layer": 2,
       "tier": 1,
       "hp": 60,
-      "solid": false,
+      "solid": true,
       "ground": true,
       "category": "furniture",
       "features": {
@@ -5464,7 +5464,7 @@
     {"key": "power_hammer", "$comment": "Electricity tier (station). Power spec in data/power.json; art brief docs/ART_KEYS_ELECTRICITY.md.", "placement": "free", "layer": 2, "tier": 3, "hp": 600, "category": "power", "ground": true, "rotSteps": 4, "station": "anvil", "cost": [{"resource": "kit_power_hammer", "amount": 1}]},
     {"key": "fridge", "$comment": "Electricity tier (storage). Power spec in data/power.json; art brief docs/ART_KEYS_ELECTRICITY.md.", "placement": "free", "layer": 2, "tier": 3, "hp": 300, "category": "power", "ground": true, "rotSteps": 4, "container": 16, "spoilMul": 0.25, "cost": [{"resource": "kit_fridge", "amount": 1}]},
     {"key": "chest_freezer", "$comment": "Electricity tier (storage). Power spec in data/power.json; art brief docs/ART_KEYS_ELECTRICITY.md.", "placement": "free", "layer": 2, "tier": 3, "hp": 300, "category": "power", "ground": true, "rotSteps": 4, "footprint": {"w": 2, "h": 1}, "container": 24, "spoilMul": 0.05, "cost": [{"resource": "kit_chest_freezer", "amount": 1}]},
-    {"key": "electric_floor_lamp", "$comment": "Electricity tier (furniture). Power spec in data/power.json; art brief docs/ART_KEYS_ELECTRICITY.md.", "placement": "free", "layer": 2, "tier": 3, "hp": 80, "category": "power", "ground": true, "solid": false, "light": true, "lightRadius": 7, "cost": [{"resource": "kit_electric_floor_lamp", "amount": 1}]},
+    {"key": "electric_floor_lamp", "$comment": "Electricity tier (furniture). Power spec in data/power.json; art brief docs/ART_KEYS_ELECTRICITY.md.", "placement": "free", "layer": 2, "tier": 3, "hp": 80, "category": "power", "ground": true, "solid": true, "light": true, "lightRadius": 7, "cost": [{"resource": "kit_electric_floor_lamp", "amount": 1}]},
     {"key": "electric_table_lamp", "$comment": "Electricity tier (furniture). Power spec in data/power.json; art brief docs/ART_KEYS_ELECTRICITY.md.", "placement": "free", "layer": 3, "tier": 3, "hp": 80, "category": "power", "ground": true, "solid": false, "small": true, "light": true, "lightRadius": 5, "cost": [{"resource": "kit_electric_table_lamp", "amount": 1}]},
     {"key": "electric_wall_light", "$comment": "Electricity tier (furniture). Power spec in data/power.json; art brief docs/ART_KEYS_ELECTRICITY.md.", "placement": "edge", "layer": 3, "tier": 3, "hp": 80, "category": "power", "rotSteps": 4, "features": {"mount": true}, "solid": false, "light": true, "lightRadius": 6, "cost": [{"resource": "kit_electric_wall_light", "amount": 1}]},
     {"key": "ceiling_light", "$comment": "Electricity tier (furniture). Power spec in data/power.json; art brief docs/ART_KEYS_ELECTRICITY.md.", "placement": "free", "layer": 3, "tier": 3, "hp": 80, "category": "power", "ground": false, "solid": false, "light": true, "lightRadius": 8, "cost": [{"resource": "kit_ceiling_light", "amount": 1}]},
@@ -5474,16 +5474,16 @@
     {"key": "drying_rack", "$comment": "ADR-596/597 new placeable (Primitive). Open-air A-frame rack. Hang raw meat, fish, fruit or wet logs on it and they dry without salt or fuel: raw meats become jerky / cured cuts, fish becomes dried fish, 2 fruit become ", "placement": "free", "layer": 2, "tier": 0, "hp": 80, "ground": true, "category": "furniture", "rotSteps": 4, "container": 8, "accepts": ["raw_meat", "raw_venison", "raw_poultry", "raw_prime_cut", "fish", "apple", "pear", "peach", "cherry", "orange", "berries", "blueberry", "raspberry", "blackberry", "strawberry", "wet_wood"], "cost": [{"resource": "sticks", "amount": 8}, {"resource": "rope", "amount": 2}]},
     {"key": "tanning_rack", "$comment": "ADR-596/597 new placeable (Primitive). Stretch hides on a frame and they cure to leather without a workbench: 2 hide -> 1 leather, 3 snake skin -> 1 leather, one batch per 90 s, only while it is dry out. 4 slots.", "placement": "free", "layer": 2, "tier": 0, "hp": 80, "ground": true, "category": "furniture", "rotSteps": 4, "container": 4, "accepts": ["hide", "snake_skin"], "cost": [{"resource": "sticks", "amount": 8}, {"resource": "rope", "amount": 2}]},
     {"key": "tripwire_alarm", "$comment": "ADR-596/597 new placeable (Primitive). A cord between two stakes hung with tin cans. The first hostile (zombie, or a raider your base rules allow) to cross it rattles the cans: the alarm fires (RaidAlarm event, piece pl", "placement": "free", "layer": 2, "tier": 0, "hp": 20, "ground": true, "category": "outdoor", "rotSteps": 4, "solid": false, "features": {"sensor": {"radius": 1.2}}, "cost": [{"resource": "sticks", "amount": 2}, {"resource": "rope", "amount": 1}, {"resource": "tin_can", "amount": 2}]},
-    {"key": "bedroll", "$comment": "ADR-596/597 new placeable (Primitive). A rolled hide-and-fibre sleeping mat: the cheapest place to sleep (one sleeper, same sleep rules as a bed). Lets a new survivor save the night skip before they can afford a bed.", "placement": "free", "layer": 2, "tier": 0, "hp": 60, "ground": true, "category": "furniture", "rotSteps": 4, "footprint": {"w": 1, "h": 2}, "solid": false, "cost": [{"resource": "hide", "amount": 3}, {"resource": "fiber", "amount": 8}]},
+    {"key": "bedroll", "$comment": "ADR-596/597 new placeable (Primitive). A rolled hide-and-fibre sleeping mat: the cheapest place to sleep (one sleeper, same sleep rules as a bed). Lets a new survivor save the night skip before they can afford a bed.", "placement": "free", "layer": 2, "tier": 0, "hp": 60, "ground": true, "category": "furniture", "rotSteps": 4, "footprint": {"w": 1, "h": 2}, "solid": true, "cost": [{"resource": "hide", "amount": 3}, {"resource": "fiber", "amount": 8}]},
     {"key": "rain_barrel", "$comment": "ADR-596/597 new placeable (Wood). Collects rain while it is raining (1 sip per 20 s of rain, 24 sips). Use a water flask, canteen, bottle or waterskin next to it to draw clean water (never causes dysentery, like a ", "placement": "free", "layer": 2, "tier": 1, "hp": 100, "ground": true, "category": "furniture", "features": {"waterStore": {"capacity": 24}}, "cost": [{"resource": "planks", "amount": 6}, {"resource": "rope", "amount": 1}]},
     {"key": "compost_bin", "$comment": "ADR-596/597 new placeable (Wood). Slatted bin that turns waste into fertilizer: 4 of rot / dung / hay / fiber -> 1 dung fertilizer every 90 s, unattended. 12 slots.", "placement": "free", "layer": 2, "tier": 1, "hp": 120, "ground": true, "category": "furniture", "rotSteps": 4, "container": 12, "accepts": ["rot", "dung", "hay", "fiber"], "cost": [{"resource": "planks", "amount": 8}, {"resource": "rope", "amount": 2}]},
     {"key": "smokehouse", "$comment": "ADR-596/597 new placeable (Wood). Smoke shed over a firebox. Burns 1 wood per 2 minutes while it works: raw meats become cured cuts and jerky with no salt (30 s each batch), fish becomes smoked fish. Food keeps for", "placement": "free", "layer": 2, "tier": 1, "hp": 400, "ground": true, "category": "furniture", "rotSteps": 4, "footprint": {"w": 2, "h": 2}, "container": 16, "accepts": ["raw_meat", "raw_venison", "raw_poultry", "raw_prime_cut", "fish", "wood", "hardwood", "charcoal"], "cost": [{"resource": "planks", "amount": 16}, {"resource": "nails", "amount": 6}, {"resource": "stone_brick", "amount": 4}]},
     {"key": "chicken_coop", "$comment": "ADR-596/597 new placeable (Wood). Hen house with nest boxes. Tame chickens, ducks, geese and turkeys within 10 tiles lay into it (eggs land in its 12 slots) 30% faster than at a trough, even with no trough nearby. ", "placement": "free", "layer": 2, "tier": 1, "hp": 250, "ground": true, "category": "furniture", "rotSteps": 4, "footprint": {"w": 2, "h": 1}, "container": 12, "accepts": ["egg"], "features": {"poultryNest": true}, "cost": [{"resource": "planks", "amount": 12}, {"resource": "nails", "amount": 6}, {"resource": "hay", "amount": 4}]},
-    {"key": "cold_frame", "$comment": "ADR-596/597 new placeable (Wood). Glass-lidded planter box. The crop inside ignores winter dormancy and frost, so you can grow through the cold months outdoors (still needs water and light, no yield bonus). One soi", "placement": "free", "layer": 2, "tier": 1, "hp": 100, "ground": true, "category": "furniture", "rotSteps": 4, "solid": false, "features": {"planter": true, "coldFrame": true}, "cost": [{"resource": "planks", "amount": 6}, {"resource": "glass", "amount": 3}, {"resource": "nails", "amount": 4}]},
+    {"key": "cold_frame", "$comment": "ADR-596/597 new placeable (Wood). Glass-lidded planter box. The crop inside ignores winter dormancy and frost, so you can grow through the cold months outdoors (still needs water and light, no yield bonus). One soi", "placement": "free", "layer": 2, "tier": 1, "hp": 100, "ground": true, "category": "furniture", "rotSteps": 4, "solid": true, "features": {"planter": true, "coldFrame": true}, "cost": [{"resource": "planks", "amount": 6}, {"resource": "glass", "amount": 3}, {"resource": "nails", "amount": 4}]},
     {"key": "cistern", "$comment": "ADR-596/597 new placeable (Stone). Roof-fed stone tank: 96 sips, fills 3x faster than a rain barrel while it rains. Use a water container next to it to draw clean water. The water source for a sprinkler.", "placement": "free", "layer": 2, "tier": 2, "hp": 500, "ground": true, "category": "furniture", "footprint": {"w": 2, "h": 2}, "features": {"waterStore": {"capacity": 96}}, "cost": [{"resource": "stone_brick", "amount": 16}, {"resource": "mortar", "amount": 8}]},
     {"key": "charcoal_kiln", "$comment": "ADR-596/597 new placeable (Stone). Beehive kiln that chars wood unattended: 6 wood -> 4 charcoal (6 hardwood -> 5) every 150 s, no fuel needed. Stock it and walk away. 12 slots.", "placement": "free", "layer": 2, "tier": 2, "hp": 350, "ground": true, "category": "furniture", "footprint": {"w": 2, "h": 2}, "container": 12, "accepts": ["wood", "hardwood"], "cost": [{"resource": "stone_brick", "amount": 14}, {"resource": "mortar", "amount": 4}, {"resource": "clay", "amount": 6}]},
     {"key": "brick_kiln", "$comment": "ADR-596/597 new placeable (Stone). Clamp kiln for bulk bricks: burns 1 wood or charcoal per 90 s while it works; 2 clay + 1 sand -> 2 clay brick every 60 s, unattended. 12 slots (fuel and stock share them).", "placement": "free", "layer": 2, "tier": 2, "hp": 350, "ground": true, "category": "furniture", "footprint": {"w": 2, "h": 2}, "container": 12, "accepts": ["clay", "sand", "wood", "charcoal", "coal"], "cost": [{"resource": "stone_brick", "amount": 12}, {"resource": "mortar", "amount": 4}, {"resource": "clay", "amount": 4}]},
-    {"key": "sand_filter", "$comment": "ADR-596/597 new placeable (Stone). Gravel, sand and charcoal column. Put raw water containers inside (and a few charcoal): each becomes safe well-style water in 60 s; burns 1 charcoal per 6 containers. Accepts only ", "placement": "free", "layer": 2, "tier": 2, "hp": 120, "ground": true, "category": "furniture", "solid": false, "container": 6, "accepts": ["water_flask", "canteen", "water_bottle", "waterskin", "charcoal"], "cost": [{"resource": "planks", "amount": 4}, {"resource": "iron_pipe", "amount": 2}, {"resource": "gravel", "amount": 6}, {"resource": "sand", "amount": 6}]},
+    {"key": "sand_filter", "$comment": "ADR-596/597 new placeable (Stone). Gravel, sand and charcoal column. Put raw water containers inside (and a few charcoal): each becomes safe well-style water in 60 s; burns 1 charcoal per 6 containers. Accepts only ", "placement": "free", "layer": 2, "tier": 2, "hp": 120, "ground": true, "category": "furniture", "solid": true, "container": 6, "accepts": ["water_flask", "canteen", "water_bottle", "waterskin", "charcoal"], "cost": [{"resource": "planks", "amount": 4}, {"resource": "iron_pipe", "amount": 2}, {"resource": "gravel", "amount": 6}, {"resource": "sand", "amount": 6}]},
     {"key": "mini_fridge", "$comment": "ADR-596/597 new placeable (Powered). Compact 8-slot fridge (60 W) for a hut or a battery-only bank: food inside spoils at 0.3x while powered. Half the draw of the full fridge.", "placement": "free", "layer": 2, "tier": 3, "hp": 150, "ground": true, "category": "power", "rotSteps": 4, "container": 8, "spoilMul": 0.3, "cost": [{"resource": "unit_mini_fridge", "amount": 1}]},
     {"key": "upright_freezer", "$comment": "ADR-596/597 new placeable (Powered). Single-door freezer, 20 slots (180 W): food sits at -18 C and its age stands still, like the chest freezer but in a 1x1 footprint.", "placement": "free", "layer": 2, "tier": 3, "hp": 300, "ground": true, "category": "power", "rotSteps": 4, "container": 20, "spoilMul": 0.05, "cost": [{"resource": "unit_upright_freezer", "amount": 1}]},
     {"key": "food_dehydrator", "$comment": "ADR-596/597 new placeable (Powered). Stackable-tray dehydrator (250 W): the drying rack's recipes (jerky, cured cuts, dried fish, dried fruit, dry wood) in any weather and 4x faster (30 s a batch). 8 slots.", "placement": "free", "layer": 2, "tier": 3, "hp": 150, "ground": true, "category": "power", "rotSteps": 4, "container": 8, "accepts": ["raw_meat", "raw_venison", "raw_poultry", "raw_prime_cut", "fish", "apple", "pear", "peach", "cherry", "orange", "berries", "blueberry", "raspberry", "blackberry", "strawberry", "wet_wood"], "cost": [{"resource": "unit_food_dehydrator", "amount": 1}]},
@@ -5491,7 +5491,7 @@
     {"key": "electric_grain_mill", "$comment": "ADR-596/597 new placeable (Powered). Hopper and burr mill (300 W): 3 wheat or wild grain -> 1 flour every 8 s, unattended, so no workbench trip per batch. 8 slots.", "placement": "free", "layer": 2, "tier": 3, "hp": 200, "ground": true, "category": "power", "rotSteps": 4, "container": 8, "accepts": ["wheat", "wild_grain"], "cost": [{"resource": "unit_electric_grain_mill", "amount": 1}]},
     {"key": "sprinkler", "$comment": "ADR-596/597 new placeable (Powered). Pop-up rotary sprinkler (120 W): while powered it waters every crop within 4 tiles. Needs water: a water tile within 10 tiles, or a cistern, rain barrel or well with water within 8", "placement": "free", "layer": 2, "tier": 3, "hp": 80, "ground": true, "category": "power", "solid": false, "features": {"sprinkler": true}, "cost": [{"resource": "unit_sprinkler", "amount": 1}]},
     {"key": "air_conditioner", "$comment": "ADR-596/597 new placeable (Powered). Wall-style split unit (900 W): chills the air within 5 tiles by up to 14 C while switched on, so a sealed room stays safe in a heat wave. The opposite of the electric heater.", "placement": "free", "layer": 2, "tier": 3, "hp": 200, "ground": true, "category": "power", "rotSteps": 4, "cost": [{"resource": "unit_air_conditioner", "amount": 1}]},
-    {"key": "bed_heated", "$comment": "ADR-596/597 new placeable (Powered). Single bed with an electric underblanket (80 W): sleeping in it works like any bed and the warmth around it stops a cold night from ruining your sleep.", "placement": "free", "layer": 2, "tier": 3, "hp": 200, "ground": true, "category": "power", "rotSteps": 4, "footprint": {"w": 1, "h": 2}, "solid": false, "cost": [{"resource": "unit_bed_heated", "amount": 1}]},
+    {"key": "bed_heated", "$comment": "ADR-596/597 new placeable (Powered). Single bed with an electric underblanket (80 W): sleeping in it works like any bed and the warmth around it stops a cold night from ruining your sleep.", "placement": "free", "layer": 2, "tier": 3, "hp": 200, "ground": true, "category": "power", "rotSteps": 4, "footprint": {"w": 1, "h": 2}, "solid": true, "cost": [{"resource": "unit_bed_heated", "amount": 1}]},
     {"key": "electric_fence", "$comment": "ADR-596/597 new placeable (Powered). Insulated posts with live wire strands (40 W per segment). While powered and switched on, anyone outside your tribe who touches it takes 10 damage/s and is slowed. Dead without pow", "placement": "free", "layer": 2, "tier": 3, "hp": 300, "ground": true, "category": "power", "rotSteps": 4, "features": {"contact": {"dps": 10, "radius": 0.7, "slowMul": 0.5, "slowSeconds": 1.5, "powered": true}}, "cost": [{"resource": "unit_electric_fence", "amount": 1}]},
     {"key": "security_camera", "$comment": "ADR-596/597 new placeable (Powered). Wall-mounted camera with a motion sensor (25 W): when a hostile comes within 12 tiles it fires the alarm (RaidAlarm event, red siren light on the camera for 15 s), once per 20 s. I", "placement": "edge", "layer": 3, "tier": 3, "hp": 60, "category": "power", "rotSteps": 4, "solid": false, "features": {"mount": true, "sensor": {"radius": 12}}, "cost": [{"resource": "unit_security_camera", "amount": 1}]},
     {"key": "door_opener", "$comment": "ADR-596/597 new placeable (Powered). Wall-mounted motion sensor and door motor (30 W). While powered it opens every door of your tribe within 3 tiles when you, your party or your clan come within 2 tiles of the door, ", "placement": "edge", "layer": 3, "tier": 3, "hp": 60, "category": "power", "rotSteps": 4, "solid": false, "features": {"mount": true, "autoDoor": true}, "cost": [{"resource": "unit_door_opener", "amount": 1}]},

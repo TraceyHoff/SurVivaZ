@@ -186,12 +186,15 @@ describe("ADR-539 predator packs replace hordes", () => {
   it("safe-radius exemption: a pack hunts a prey standing at their bed; a plain wolf does not", () => {
     const w = rig({ zombies: false });
     installPermissions(w);
-    const p = playerAt(w, 401, 0.5, 1);
+    // ADR-615: beds are solid now, so the prey stands BESIDE the bed (402), not on its
+    // footprint — a prey inside a solid cell is unreachable and a pack would only watch,
+    // which is the indoor behaviour, not this test's subject.
+    const p = playerAt(w, 402, 0.5, 1);
     const bed = [...G.gameplayDefs(w).pieces.values()].find((q) => q.key === "bed")!;
     const b = w.create();
     w.add(b, Transform, { x: 400, y: 0 }).add(b, G.BuildPiece, { type: bed.id } as never).add(b, G.PieceOwner, { player: 1 });
     G.installBedRespawn(w);
-    expect(G.inSpawnSafeRadius(w, 401, 0.5)).toBe(true);
+    expect(G.inSpawnSafeRadius(w, 402, 0.5)).toBe(true);
     w.set(p, G.Health, { hp: 1000, max: 1000 });
     const [wolf] = packNear(w, p, 406, 0.5, 1);
     steps(w, 240);
@@ -201,7 +204,7 @@ describe("ADR-539 predator packs replace hordes", () => {
     // wolf at the same spot will not engage the safe-radius prey.
     const w2 = rig({ zombies: false });
     installPermissions(w2);
-    const p2 = playerAt(w2, 401, 0.5, 1);
+    const p2 = playerAt(w2, 402, 0.5, 1);
     const bed2 = [...G.gameplayDefs(w2).pieces.values()].find((q) => q.key === "bed")!;
     const b2 = w2.create();
     w2.add(b2, Transform, { x: 400, y: 0 }).add(b2, G.BuildPiece, { type: bed2.id } as never).add(b2, G.PieceOwner, { player: 1 });

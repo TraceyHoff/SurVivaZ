@@ -1,8 +1,9 @@
 // ADR-582: Creative start. A human player starting in a Creative world (ADR-580/581) begins at
 // max character level with every skill tree at max level and enough points in each tree to learn
-// ALL of its skills — proven end-to-end by actually unlocking every node. AI humans get no grant,
-// a survival world is unchanged, a character with any progress keeps it (no top-ups), and the
-// grant fires once (spending points afterwards is not undone by re-running the system).
+// ALL of its skills — proven end-to-end by actually unlocking every node. AI humans get no grant
+// and a survival world is unchanged. ADR-616 amendment: the grant now also learns every node
+// itself and reaches progressed characters too (the fresh-only rule locked real players out);
+// the last test below pins the amended behaviour, and adr616_creative_unlock.test.ts has the matrix.
 import { describe, expect, it } from "vitest";
 import { PlayerId, type Entity, type World } from "@engine/core";
 import * as G from "../src/index.js";
@@ -60,22 +61,18 @@ describe("ADR-582 creative start", () => {
     for (const t of G.treesOf(w, bot)!) { expect(t.level).toBe(1); expect(t.points).toBe(0); }
   });
 
-  it("a character with progress keeps it (no top-up), and the grant never re-fires after spending", () => {
+  it("ADR-616 supersedes the no-top-up rule: progress no longer locks a Creative character out", () => {
+    // ADR-582's original rule (any progress = keep it, no grant) is what left real Creative
+    // characters locked out of building entirely; ADR-616 replaces it — see adr616 tests for
+    // the full matrix (top-up, respec respect, no re-fire once unlocked). What remains pinned
+    // here: the grant reaches a progressed character and is a no-op once fully unlocked.
     const w = makeWorld({ worldRules: { creative: true } });
     const vet = player(w, 3);
     G.awardXpRaw(w, vet, "gather", 5000, false); // real progress before the system looks
-    const before = { level: prog(w, vet).level, trees: G.treesOf(w, vet)!.map((t) => ({ ...t })) };
     G.creativeStartSystem(w);
-    expect(prog(w, vet).level).toBe(before.level);
-    expect(G.treesOf(w, vet)!.map((t) => ({ ...t }))).toEqual(before.trees);
-
-    const p = player(w, 4);
-    G.creativeStartSystem(w);
-    const anyNode = G.SKILLS.nodes.findIndex((n, i) => !n.retired && (G.SKILL_REQS[i]?.length ?? 0) === 0);
-    expect(anyNode).toBeGreaterThanOrEqual(0);
-    expect(G.unlockSkill(w, p, anyNode)).toBe(undefined);
-    const spent = G.treesOf(w, p)!.map((t) => t.points);
-    G.creativeStartSystem(w); // must not refill
-    expect(G.treesOf(w, p)!.map((t) => t.points)).toEqual(spent);
+    expect(prog(w, vet).level).toBe(G.SKILLS.levels.maxLevel);
+    const spent = G.treesOf(w, vet)!.map((t) => t.points);
+    G.creativeStartSystem(w); // must not refill or re-grant
+    expect(G.treesOf(w, vet)!.map((t) => t.points)).toEqual(spent);
   });
 });

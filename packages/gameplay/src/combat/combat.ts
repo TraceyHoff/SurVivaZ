@@ -92,7 +92,7 @@ export function applyDamage(world: World, target: Entity, amount: number, source
     const mul = blockMul(world, target, source); if (mul < 1) blocked = true; amount *= mul; // ADR-244 / ADR-298
   }
   world.setField(target, Health, "hp", Math.max(0, hp - amount));
-  if (world.has(target, VitalsState)) world.setField(target, VitalsState, "lastDamageCause", cause);
+  if (world.has(target, VitalsState)) { world.setField(target, VitalsState, "lastDamageCause", cause); world.setField(target, VitalsState, "lastDamageSource", source); }
   emit(world, Damaged, { target, source, amount, cause });
   // ADR-492: bleeding wounds — a heavy hit (post-armor, post-block) can leave a survivor bleeding.
   // Outermost call only (nested = the mount-share recursion: a rider hit must not roll once for the

@@ -33,39 +33,39 @@ describe("ADR-536 predator spawn boost when zombies are off", () => {
     const { sp } = tableRig(false);
     expect(sp.entry("zombie_walker")).toBeUndefined();
     const wolf = sp.entry("animal_wolf")!;
-    expect(wolf).toMatchObject({ globalCap: 30, perChunkCap: 9, minPlayerDistance: 10, group: [1, 3] });
-    expect(wolf.density).toBeCloseTo(0.81, 5); // base 0.15 x night 1.8 = 0.27, x3
+    expect(wolf).toMatchObject({ globalCap: 24, perChunkCap: 9, minPlayerDistance: 10, group: [1, 3] });
+    expect(wolf.density).toBeCloseTo(0.567, 5); // ADR-613 base 0.105 x night 1.8 = 0.189, x3
     const bear = sp.entry("animal_bear")!;
-    expect(bear).toMatchObject({ globalCap: 12, perChunkCap: 3, minPlayerDistance: 10, group: [1, 1] });
-    expect(bear.density).toBeCloseTo(0.252, 5); // base 0.06 x night 1.4 = 0.084, x3
-    // not predators, not boosted: the spawns.json numbers come through unchanged
-    expect(sp.entry("animal_rabbit")!.globalCap).toBe(80);
-    expect(sp.entry("animal_boar")!.globalCap).toBe(25);
-    expect(sp.entry("animal_boar")!.density).toBeCloseTo(0.3, 5);
+    expect(bear).toMatchObject({ globalCap: 9, perChunkCap: 3, minPlayerDistance: 10, group: [1, 1] });
+    expect(bear.density).toBeCloseTo(0.1764, 5); // ADR-613 base 0.042 x night 1.4 = 0.0588, x3
+    // not predators, not boosted: the (ADR-613) spawns.json numbers come through unchanged
+    expect(sp.entry("animal_rabbit")!.globalCap).toBe(60);
+    expect(sp.entry("animal_boar")!.globalCap).toBe(19);
+    expect(sp.entry("animal_boar")!.density).toBeCloseTo(0.21, 5);
   });
 
-  it("zombies on control: the table is the pre-ADR-536 table (wolf 10, bear 4, zombies present)", () => {
+  it("zombies on control: the unboosted table (ADR-613 bases: wolf 8, bear 3, zombies present)", () => {
     const { sp } = tableRig(true);
     const wolf = sp.entry("animal_wolf")!;
-    expect(wolf).toMatchObject({ globalCap: 10, perChunkCap: 3, minPlayerDistance: 10, group: [1, 3] });
-    expect(wolf.density).toBeCloseTo(0.27, 5);
+    expect(wolf).toMatchObject({ globalCap: 8, perChunkCap: 3, minPlayerDistance: 10, group: [1, 3] });
+    expect(wolf.density).toBeCloseTo(0.189, 5);
     const bear = sp.entry("animal_bear")!;
-    expect(bear).toMatchObject({ globalCap: 4, perChunkCap: 1, minPlayerDistance: 10, group: [1, 1] });
-    expect(bear.density).toBeCloseTo(0.084, 5);
+    expect(bear).toMatchObject({ globalCap: 3, perChunkCap: 1, minPlayerDistance: 10, group: [1, 1] });
+    expect(bear.density).toBeCloseTo(0.0588, 5);
     expect(sp.entry("zombie_walker")!.globalCap).toBe(60);
   });
 
   it("the boost is a pure table transform: it composes after the mode caps and leaves zombies alone", () => {
     const sp = G.applyZombiesOffPredatorBoost(G.toSpawnEntries("sp"));
-    expect(sp.find((e) => e.kind === "animal_wolf")!.globalCap).toBe(30);
-    expect(sp.find((e) => e.kind === "animal_bear")!.globalCap).toBe(12);
-    expect(sp.find((e) => e.kind === "animal_rabbit")!.globalCap).toBe(80);
+    expect(sp.find((e) => e.kind === "animal_wolf")!.globalCap).toBe(24);
+    expect(sp.find((e) => e.kind === "animal_bear")!.globalCap).toBe(9);
+    expect(sp.find((e) => e.kind === "animal_rabbit")!.globalCap).toBe(60);
     // zombie entries pass through the boost untouched (installPopulation filters them, not the boost)
     expect(sp.find((e) => e.kind === "zombie_walker")!.globalCap).toBe(60);
-    // mp caps first (wolf 10 -> 15, bear 4 -> 6), then the x3 boost
+    // mp caps first (ADR-613 bases: wolf 8 -> 12, bear 3 -> 4 floored), then the x3 boost
     const mp = G.applyZombiesOffPredatorBoost(G.toSpawnEntries("mp"));
-    expect(mp.find((e) => e.kind === "animal_wolf")!.globalCap).toBe(45);
-    expect(mp.find((e) => e.kind === "animal_bear")!.globalCap).toBe(18);
+    expect(mp.find((e) => e.kind === "animal_wolf")!.globalCap).toBe(36);
+    expect(mp.find((e) => e.kind === "animal_bear")!.globalCap).toBe(12);
     // no data block, no boost: a table without zombiesOff comes back identical
     const raw = G.toSpawnEntries("sp");
     const noBoost = { ...G.populationData().spawns }; delete noBoost.zombiesOff;

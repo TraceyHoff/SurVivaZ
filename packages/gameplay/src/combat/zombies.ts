@@ -155,6 +155,7 @@ function acquire(world: World, z: Entity, x: number, y: number, def: ZombieDef, 
   let best: { e: Entity; seen: boolean; d: number } | undefined;
   for (const p of survivors) {
     if (world.has(p, Dead)) continue;
+    if (isCreativePlayer(world, p)) continue; // ADR-617: zombies ignore Creative players entirely — even a recent attacker
     const t = world.get(p, Transform)!; const d = dist(x, y, t.x, t.y);
     // Task 33: survivors inside a spawn safe radius are not targets — except a recent attacker
     // (retaliation still re-engages, so the zone is not a free shooting gallery) and except horde
@@ -183,7 +184,7 @@ export function zombieAggressive(world: World, z: Entity, t = sunFractionOf(time
 /** ADR-194: a calm zombie's target — the last living attacker within ai.retaliateSeconds and loseTargetMul x sight. */
 function provoker(world: World, z: Entity, x: number, y: number, def: ZombieDef, dt: number): { e: Entity; seen: boolean } | undefined {
   const h = lastAttacker(world, z); const ai = gameplayDefs(world).ai;
-  if (!h || world.tick - h.tick > secondsToTicks(ai.retaliateSeconds, dt) || !world.isAlive(h.e) || world.has(h.e, Dead) || world.has(h.e, Zombie)) return undefined;
+  if (!h || world.tick - h.tick > secondsToTicks(ai.retaliateSeconds, dt) || !world.isAlive(h.e) || world.has(h.e, Dead) || world.has(h.e, Zombie) || isCreativePlayer(world, h.e)) return undefined;
   const t = world.get(h.e, Transform); if (!t || dist(x, y, t.x, t.y) > def.sightRange * ai.loseTargetMul) return undefined;
   return { e: h.e, seen: true };
 }
@@ -407,6 +408,7 @@ function snuffLight(world: World, z: Entity, L: ActiveLight, def: ZombieDef): vo
   else if (world.has(L.e, Health)) applyDamage(world, L.e, lt.snuffDamage, z);
 }
 import { stepBlocker } from "./path.js";
+import { isCreativePlayer } from "../creative.js";
 import { StructureIndexRes } from "../building/structure.js";
 function stepBlockerCached(world: World, x: number, y: number, nx: number, ny: number): Entity | 0 { return stepBlocker(world.getResource(StructureIndexRes), x, y, nx, ny); }
 
