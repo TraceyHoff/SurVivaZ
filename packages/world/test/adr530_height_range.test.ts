@@ -80,8 +80,21 @@ describe("ADR-530 height range", () => {
     const s = survey(g, -EXTENT, -EXTENT, EXTENT, EXTENT, STEP);
     let min = Infinity, max = -Infinity;
     for (const v of s.h) { expect(v).toBeGreaterThanOrEqual(HEIGHT_MIN); expect(v).toBeLessThanOrEqual(HEIGHT_MAX); if (v < min) min = v; if (v > max) max = v; }
-    expect(min, `seed ${seed} min`).toBeLessThanOrEqual(-95);
-    expect(max, `seed ${seed} max`).toBeGreaterThanOrEqual(95);
+    // ADR-619: beds now shelf at ~1 level per tile of distance from land, and no water
+    // within this survey's extent spans the ~95 tiles a -95 bed needs (observed min
+    // -57..-65, max 54..68 — the tall ground near spawn is likewise shore-capped).
+    // The full range at region scale is asserted by the extremes scan below.
+    expect(min, `seed ${seed} min`).toBeLessThanOrEqual(-50);
+    expect(max, `seed ${seed} max`).toBeGreaterThanOrEqual(50);
+    // ADR-619: region-scale extremes (+-1536, step 12): observed min -88..-99 (wide
+    // water), max 85..100 (massif summits). The exact -100 bed is pinned in the
+    // adr619 shore test's ocean-sector survey.
+    let xMin = Infinity, xMax = -Infinity;
+    for (let y = -1536; y <= 1536; y += 12) for (let x = -1536; x <= 1536; x += 12) {
+      const h = g.heightAt(x, y); if (h < xMin) xMin = h; if (h > xMax) xMax = h;
+    }
+    expect(xMin, `seed ${seed} region-scale min`).toBeLessThanOrEqual(-80);
+    expect(xMax, `seed ${seed} region-scale max`).toBeGreaterThanOrEqual(80);
     const [f384, t384] = flatShare(g, s, (x, y) => Math.max(Math.abs(x), Math.abs(y)) <= 384);
     const flat384 = f384 / t384;
     expect(flat384, `seed ${seed} flat within 384`).toBeGreaterThanOrEqual(0.60);

@@ -141,6 +141,34 @@ export const OCEAN_SCALE = 512;
 export const OCEAN_FIELD_THRESHOLD = 0.72;
 export const OCEAN_SEA_MAX = 1.0;
 
+/** ADR-619: shores slope down to the water. The water mask is a biome-noise contour and the
+ *  ADR-530 height field is an independent field, so a shoreline could sit at any height —
+ *  land at +50 (a cliff straight into the sea) or a dry basin at −70 beside pit water whose
+ *  surface renders at 0 (a 70-level water wall; the ADR-567 residual class). The fix caps
+ *  the natural field by TRUE distance to the waterline: |height| <= the tile's Chebyshev
+ *  distance to the nearest tile of the opposite class (1 level per tile), from a per-region
+ *  distance grid over the biome-sea mask (shoreDistInRegion, memoised like the river
+ *  networks, with a SHORE_HALO apron so cross-border shores cap correctly). The cap is ~0
+ *  AT the waterline and grows 1 per tile away from it, so coastal hills ramp down to their
+ *  shore and deep beds shelf up to it; a distance field is 1-Lipschitz, so the capped
+ *  surface can never step more than 1 per tile where it binds, and it meets the natural
+ *  field exactly where it stops binding. Terrain far from any water is byte-untouched.
+ *  (Two margin-proxy versions of this fix — scaling, then capping, by |noiseAt −
+ *  seaThresholdAt| — failed the ADR-531/533 budgets: the noise margin is nonzero far
+ *  inland and zero along contours that never touch water, so both flattened inland
+ *  terrain and walled off land, BFS 0.99 -> 0.92-0.96. Distance is the honest input.)
+ *  The blend fades in over distance 160 -> 288 from spawn (the terraceFade window), so
+ *  the inner zone — starter layout, spawn disc — stays byte-identical. Applied to
+ *  `natural` before massifs / benches / canyons; the feature overrides (elevated bowls,
+ *  spillways, channels, islands) still replace it afterwards, and siting probes read the
+ *  same capped field. The grid mask is the biome sea only: forced features (sited lakes,
+ *  network channels) keep their own shore profiles, as they already manage them.
+ *  Generation-time only. */
+export const SHORE_HALO = 48;
+/** ADR-619: mask components smaller than this many half-res cells (6 cells = 24 tiles)
+ *  are specks — flipped to the surrounding class before the distance transform. */
+export const SHORE_SPECK_CELLS = 6;
+
 /** ADR-530 fix-up: flat benches restore single-level ruin footprints on the smooth relief.
  *  ADR-530's smooth field removed the ADR-411 terrace plateaus that made exactly-flat footprints
  *  common (flatRate 0.35 -> 0.111, realised ruin density 0.10 -> 0.028), so the wilderness gets
@@ -435,6 +463,32 @@ export const SINK_REED_CHANCE_DEFAULT = 0.25;
  *  preserves exactly; scaling it would push guaranteed nodes away from the unchanged starter features. */
 export const NODE_GUARANTEE_RADIUS = 160;
 
+/** ADR-619: a valueNoise field over a tile window with its lattice hashes computed once.
+ *  valueNoise(seed, x, y, scale) recomputes the same 4 lattice hashes for every tile in a
+ *  lattice cell (up to 48x48 tiles at scale 48); sampling a whole region that way is ~100x
+ *  the hash work. at() performs the identical arithmetic as valueNoise (same expression,
+ *  same order), so results are bit-identical — the shore mask built from it is exactly the
+ *  isBiomeSea mask. */
+class LatticeField {
+  private readonly lat: Float32Array; private readonly lx0: number; private readonly ly0: number; private readonly lw: number; private readonly scale: number;
+  constructor(seed: number, scale: number, x0: number, y0: number, w: number, h: number) {
+    this.scale = scale;
+    this.lx0 = Math.floor(x0 / scale); this.ly0 = Math.floor(y0 / scale);
+    const lx1 = Math.floor((x0 + w - 1) / scale) + 1, ly1 = Math.floor((y0 + h - 1) / scale) + 1;
+    this.lw = lx1 - this.lx0 + 1;
+    this.lat = new Float32Array(this.lw * (ly1 - this.ly0 + 1));
+    for (let j = 0; j < ly1 - this.ly0 + 1; j++) for (let i = 0; i < this.lw; i++)
+      this.lat[j * this.lw + i] = hash2(seed, this.lx0 + i, this.ly0 + j);
+  }
+  at(x: number, y: number): number {
+    const fx = x / this.scale, fy = y / this.scale, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const s = (t: number) => t * t * (3 - 2 * t);
+    const i = x0 - this.lx0, j = y0 - this.ly0, lw = this.lw, lat = this.lat;
+    const a = lat[j * lw + i]!, b = lat[j * lw + i + 1]!, c = lat[(j + 1) * lw + i]!, d = lat[(j + 1) * lw + i + 1]!;
+    return a + (b - a) * s(tx) + (c - a) * s(ty) + (a - b - c + d) * s(tx) * s(ty);
+  }
+}
+
 export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   private bands: NonNullable<ProceduralOptions["bands"]>;
   private readonly water: WaterFeatureLayout | undefined;
@@ -448,8 +502,11 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   private readonly regionCanyons = new Map<string, Canyon[]>();
   /** ADR-533: memoised river networks per scaled region (cap 16, like massifs/canyons). */
   private readonly regionRivers = new Map<string, RiverNetwork>();
+  /** ADR-619: memoised per-region shore-distance grids (see shoreDistInRegion). */
+  private readonly regionShoreDist = new Map<string, Uint8Array>();
   /** ADR-530 fix-up: memoised bench levels per lattice cell (cap 1024, FIFO like regionWater). */
   private readonly benchCellStatsCache = new Map<string, { level: number; range: number }>();
+  private readonly benchLevelCache = new Map<string, number>();
   private readonly benchMaxR0Cache = new Map<string, number>();
   /** ADR-530 fix-up: bench knobs (undefined = benches off). */
   private readonly benchOpts: BenchOptions | undefined;
@@ -618,6 +675,24 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       const wSlope = shape === "dome" ? 1.9 : shape === "mesa" ? 1.7 : 1.6;
       const ridgeElongation = shape === "ridge" ? 1.8 : 1;
       const ridgeDir = rng.next() * 2 * Math.PI;
+      // ADR-619: the great-lake avoidance above checks the CENTRE (r + 10), but the disc
+      // radius is only rolled here — a wide disc centred outside the ring can still bury
+      // the lake's shore ring under its flank, and the ADR-534 outflow scan then finds no
+      // low outlet (seed 9001: the disc moved onto the west shore, bump +17 on the old
+      // outlet tile, and the only remaining outflow started at level 14 — a waterfall,
+      // not boat-enterable). Shrink the bump so the disc just clears the lake (peak
+      // follows amp down); if even the minimum amp cannot clear it, this pick is
+      // lake-blocked and is skipped at the push below — unless it is the last pick and
+      // nothing was pushed yet (the never-zero-massif invariant wins that corner).
+      let lakeBlocked = false;
+      if (sited?.greatLake) {
+        const dLake = Math.hypot(c.x - (ox + sited.greatLake.x), c.y - (oy + sited.greatLake.y));
+        const ampMax = Math.floor((dLake - sited.greatLake.r - 10) / (wSlope * ridgeElongation));
+        if (ampMax < amp) {
+          if (ampMax < 20) lakeBlocked = true;
+          else { amp = ampMax; peak = Math.min(peak, c.base + amp); }
+        }
+      }
       // The slope side faces the gentlest natural descent, not a random direction: a massif
       // sited on a steep natural hillside has no walkable face on its uphill side (measured:
       // a peak-34 cone whose slope ray climbed to 67 — its "summit" sat on a sustained
@@ -666,6 +741,9 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
         const summit = rimNatural + amp;
         if (peak - summit > 12) peak = summit + 10;
       }
+      // ADR-619: a lake-blocked pick is dropped unless dropping it would leave the
+      // region with no massif at all (last pick, nothing pushed yet).
+      if (lakeBlocked && (out.length > 0 || c !== picked[picked.length - 1])) continue;
       out.push({
         cx: c.x, cy: c.y, peak, amp, shape,
         slopeDir, slopeHalfWidth: 0.85,
@@ -1171,7 +1249,11 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const hit = this.benchMaxR0Cache.get(key); if (hit !== undefined) return hit;
     const o = this.benchOpts!;
     const FACE_T = o.gradeGate; // ADR-272 bound is 3; the default 2.9 leaves margin for rounding
-    const level = this.benchCellStats(gx, gy).level;
+    // ADR-619: the gate must model the level the bench will actually pin — the
+    // shore-clamped level (clampedBenchLevel), not the raw mid-range: on a shore
+    // bench the clamped level sits lower, the inland skirt's (natural - level) grows,
+    // and a gate fed the raw level under-shrinks the core (faces up to 5 observed).
+    const level = this.clampedBenchLevel(gx, gy, cx, cy);
     const x0 = gx * o.cell, x1 = x0 + o.cell, y0 = gy * o.cell, y1 = y0 + o.cell;
     let cap = Infinity;
     for (let k = 0; k < 8; k++) {
@@ -1185,10 +1267,10 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       let maxDev = 0, grad = 0;
       for (const f of [1 / 3, 2 / 3, 1]) {
         const px = Math.round(cx + rEdge * f * dx), py = Math.round(cy + rEdge * f * dy);
-        const n = this.pureNaturalHeightAt(px, py);
+        const n = this.rawNaturalHeightAt(px, py);
         maxDev = Math.max(maxDev, Math.abs(n - level));
-        grad = Math.max(grad, Math.abs(this.pureNaturalHeightAt(px + 1, py) - n),
-          Math.abs(this.pureNaturalHeightAt(px, py + 1) - n));
+        grad = Math.max(grad, Math.abs(this.rawNaturalHeightAt(px + 1, py) - n),
+          Math.abs(this.rawNaturalHeightAt(px, py + 1) - n));
       }
       // Need maxDev / (rEdge - r0) + grad <= FACE_T. If the natural gradient alone is already
       // at the bound, no core size fixes this ray — reject the bench.
@@ -1202,7 +1284,13 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   }
   /** ADR-530 fix-up: a bench cell's pure-field stats — the pinned level (mid-range over the cell,
    *  see benchLevel) and the range. Memoised per lattice cell; pure in (seed, cell), so no
-   *  call-order dependence. */
+   *  call-order dependence.
+   *  ADR-619: the probes read the UNCAPPED field (rawNaturalHeightAt). On the capped field a
+   *  shore-straddling cell's mid-range mixes the capped shore side with the uncapped inland
+   *  side, pinning a level far from both; the face gate then underestimates the skirt grade
+   *  on the inland side and faces up to 5 appeared (ADR-272 bound is 3). Uncapped stats keep
+   *  bench placement and the gate exactly as ADR-530 left them; the shore cap reaches the
+   *  bench through benchLevel's uniform level clamp instead. */
   private benchCellStats(gx: number, gy: number): { level: number; range: number } {
     const key = `${gx},${gy}`;
     const hit = this.benchCellStatsCache.get(key); if (hit) return hit;
@@ -1210,7 +1298,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     let lo = Infinity, hi = -Infinity;
     for (let y = gy * o.cell; y < (gy + 1) * o.cell; y += 6)
       for (let x = gx * o.cell; x < (gx + 1) * o.cell; x += 6) {
-        const n = this.pureNaturalHeightAt(x, y);
+        const n = this.rawNaturalHeightAt(x, y);
         if (n < lo) lo = n; if (n > hi) hi = n;
       }
     const stats = { level: Math.round((lo + hi) / 2), range: hi - lo };
@@ -1226,13 +1314,47 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    *  is pinned, so footprint capture is unaffected. Memoised per lattice cell; pure in (seed,
    *  cell), so no call-order dependence. */
   private benchLevel(gx: number, gy: number, b: BenchGeom): number {
-    return this.benchCellStats(gx, gy).level;
+    return this.clampedBenchLevel(gx, gy, b.cx, b.cy);
+  }
+  /** ADR-619: the bench's effective pinned level — the ADR-530 mid-range level clamped
+   *  UNIFORMLY by the smallest shore cap over the widest possible core (radius coreMax
+   *  around the centre), so the core stays exactly flat (ADR-530) at a height the
+   *  waterline allows anywhere on it. A per-tile clamp broke exact flatness (core tiles
+   *  sit at different distances to water); no clamp left shore benches as walls that cut
+   *  lake-around BFS to 95-97% (ADR-534). The clamp deliberately ignores the final core
+   *  radius: the face gate (benchMaxR0) and benchHeight must use the SAME level, and the
+   *  gate runs before the radius is known — sampling the widest core is the conservative
+   *  direction (a smaller core's cap can only be higher). Memoised per cell. */
+  private clampedBenchLevel(gx: number, gy: number, cx: number, cy: number): number {
+    const key = `${gx},${gy}`;
+    const hit = this.benchLevelCache.get(key); if (hit !== undefined) return hit;
+    const raw = this.benchCellStats(gx, gy).level;
+    let level = raw;
+    if (raw !== 0) {
+      const o = this.benchOpts!;
+      let minCap = Infinity;
+      const x0 = Math.round(cx - o.coreMax), x1 = Math.round(cx + o.coreMax);
+      const y0 = Math.round(cy - o.coreMax), y1 = Math.round(cy + o.coreMax);
+      for (let y = y0; y <= y1; y += 4) for (let x = x0; x <= x1; x += 4) {
+        const d = this.shoreDistAt(x, y); if (d < minCap) minCap = d;
+      }
+      if (minCap < Infinity) level = raw > 0 ? Math.min(raw, minCap) : Math.max(raw, -minCap);
+    }
+    if (this.benchLevelCache.size >= 1024) this.benchLevelCache.delete(this.benchLevelCache.keys().next().value!);
+    this.benchLevelCache.set(key, level);
+    return level;
   }
   /** ADR-530 fix-up: the bench-free natural field at (tx, ty) — no massifs, no benches, no
    *  lake/spill/island overrides. Bench levels and massif/siting probes read this, so neither
    *  depends on the other and neither depends on call order. */
   private pureNaturalHeightAt(tx: number, ty: number): number {
     return this.heightFromNoise(tx, ty, this.noiseAt(tx, ty), null, null, null, false, false, false, null, false);
+  }
+  /** ADR-619: the bench-free natural field WITHOUT the shore-distance cap. Bench stats and
+   *  the bench face gate read this (see benchCellStats); every other probe keeps reading the
+   *  capped field via pureNaturalHeightAt / naturalHeightAt. */
+  private rawNaturalHeightAt(tx: number, ty: number): number {
+    return this.heightFromNoise(tx, ty, this.noiseAt(tx, ty), null, null, null, false, false, false, null, false, true);
   }
   /** ADR-530 fix-up: the bench of the tile's own lattice cell — with its pinned level — or
    *  undefined when the cell has no bench. A bench's whole influence fits inside its own cell,
@@ -1257,6 +1379,215 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    *  gradient (smoothstep concentrates it 1.5x in the middle — measured BFS 97.7% vs the 99% bar
    *  — and the BFS samples every 2 tiles, so peak gradient is what closes rings). Only where the
    *  massif bump is 0, so massif discs read exactly as ADR-531 left them. */
+  /** ADR-619: the shore cap on the natural field (see SHORE_HALO). The cap is the tile's
+   *  true distance to the nearest opposite-class tile (1 level per tile), read from the
+   *  region's distance grid; the spawn fade (160 -> 288, the terraceFade window) lerps it
+   *  in so the inner zone stays byte-identical. Pure in (seed, tx, ty) — the grid is a
+   *  memoised function of the region, so there is no call-order dependence. */
+  private shoreBlend(tx: number, ty: number, natural: number): number {
+    if (natural === 0) return 0;
+    const distance = Math.max(Math.abs(tx), Math.abs(ty));
+    const fade = Math.max(0, Math.min(1, (distance - 160) / 128));
+    if (fade === 0) return natural;
+    const cap = this.shoreDistAt(tx, ty);
+    if (Math.abs(natural) <= cap) return natural;
+    const target = Math.sign(natural) * cap;
+    return Math.round(natural + (target - natural) * fade);
+  }
+  /** ADR-619: distance (in tiles, ±2 at half resolution) from (tx, ty) to the nearest
+   *  tile of the opposite water/land class, from the region's shore-distance grid.
+   *  A grid value of 255 means no waterline is within reach: the cap never binds. */
+  private shoreDistAt(tx: number, ty: number): number {
+    const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
+    const grid = this.shoreDistInRegion(rx, ry);
+    const RS = REGION_SIZE / 2 + 2; // stored grid: the region's cells + a 1-cell ring
+    const lx = tx - (rx * REGION_SIZE - REGION_HALF), ly = ty - (ry * REGION_SIZE - REGION_HALF);
+    const ci = (lx >> 1) + 1, cj = (ly >> 1) + 1;
+    // Smooth the half-res staircase: the tile's cap distance is the min over the 3x3
+    // cells of (cell distance + Chebyshev distance from the tile to that cell's rect).
+    // Each term is 1-Lipschitz in the tile and so is their min, so where the cap binds
+    // the capped surface can never step more than 1 level per tile (the raw cell values
+    // step by 2 at cell borders, which walled off the ADR-531 massif approach paths).
+    let best = Infinity;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ccx = ci + di, ccy = cj + dj;
+      const d = grid[ccy * RS + ccx]!;
+      if (d === 255) continue;
+      const cellx = (ccx - 1) * 2, celly = (ccy - 1) * 2; // the cell's tile range start (region-local)
+      const dx = lx < cellx ? cellx - lx : lx > cellx + 1 ? lx - (cellx + 1) : 0;
+      const dy = ly < celly ? celly - ly : ly > celly + 1 ? ly - (celly + 1) : 0;
+      best = Math.min(best, d + Math.max(dx, dy));
+    }
+    return best === Infinity ? 255 : best;
+  }
+  /** ADR-619: one region's shore-distance grid — Chebyshev distance to the waterline
+   *  over the biome-sea mask, sampled on the region plus a SHORE_HALO apron so shores
+   *  near a region edge cap by the water across the border. Built once per region and
+   *  memoised like the river networks (cap 16 grids; a grid is ~0.6 MB as Uint8 — the cap
+   *  must cover the 3x3-region working set around a player: at 8 the ninth region's
+   *  build evicted the first and border-spanning access patterns (the world preview,
+   *  the ADR-423 span) rebuilt grids repeatedly at ~150-200 ms each). The
+   *  build reads only the biome-sea mask (pure noise), so it can never recurse into
+   *  heightFromNoise or depend on call order. */
+  private shoreDistInRegion(rx: number, ry: number): Uint8Array {
+    const key = `${rx},${ry}`;
+    const hit = this.regionShoreDist.get(key); if (hit) return hit;
+    // The grid runs at half resolution: one cell per 2x2 tiles. CS covers the region plus
+    // the SHORE_HALO apron. A cell records hasSea / hasLand over its 4 tiles of the
+    // isBiomeSea mask, evaluated through LatticeField samplers (bit-identical noise,
+    // ~100x less hash work than calling isBiomeSea per tile). A cell whose first tile is
+    // far from both thresholds (biome noise vs sea threshold, ocean field vs its sector
+    // threshold) is uniform — the fields move <= ~0.09 / <= ~0.01 across a cell — so only
+    // near-threshold cells pay for all 4 tiles.
+    const CS = (REGION_SIZE + 2 * SHORE_HALO) / 2;
+    const gx0 = rx * REGION_SIZE - REGION_HALF - SHORE_HALO, gy0 = ry * REGION_SIZE - REGION_HALF - SHORE_HALO;
+    const seed = this.opts.seed >>> 0;
+    const n48 = new LatticeField(seed, 48, gx0, gy0, CS * 2, CS * 2), n12 = new LatticeField(seed ^ 0xabc, 12, gx0, gy0, CS * 2, CS * 2);
+    const o512 = new LatticeField(seed ^ OCEAN_SALT, OCEAN_SCALE, gx0, gy0, CS * 2, CS * 2), o128 = new LatticeField(seed ^ OCEAN_SALT ^ 0x77, 128, gx0, gy0, CS * 2, CS * 2);
+    const seaAt = (x: number, y: number, thrFixed?: number): boolean => {
+      let thr = thrFixed;
+      if (thr === undefined) {
+        thr = this.seaMax;
+        if (Math.max(Math.abs(x), Math.abs(y)) > REGION_HALF && 0.7 * o512.at(x, y) + 0.3 * o128.at(x, y) > OCEAN_FIELD_THRESHOLD) thr = OCEAN_SEA_MAX;
+      }
+      return 0.65 * n48.at(x, y) + 0.35 * n12.at(x, y) < thr;
+    };
+    const hasSea = new Uint8Array(CS * CS), hasLand = new Uint8Array(CS * CS);
+    const maskCell = (ci: number, cj: number): void => {
+      const k = cj * CS + ci, x = gx0 + ci * 2, y = gy0 + cj * 2;
+      const nA = 0.65 * n48.at(x, y) + 0.35 * n12.at(x, y);
+      let thrA = this.seaMax, uniform = false;
+      if (Math.max(Math.abs(x), Math.abs(y)) <= REGION_HALF) uniform = Math.abs(nA - thrA) >= 0.1;
+      else {
+        const ofA = 0.7 * o512.at(x, y) + 0.3 * o128.at(x, y);
+        if (ofA > OCEAN_FIELD_THRESHOLD) thrA = OCEAN_SEA_MAX;
+        uniform = Math.abs(nA - thrA) >= 0.1 && Math.abs(ofA - OCEAN_FIELD_THRESHOLD) >= 0.02;
+      }
+      if (uniform) { const s = nA < thrA; hasSea[k] = s ? 1 : 0; hasLand[k] = s ? 0 : 1; return; }
+      // The ocean threshold is constant across this cell whenever the first tile's ocean
+      // field clears the sector threshold by >= 0.02 (the field drifts <= ~0.008 over 2
+      // tiles) — hoist it out of the per-tile checks then; in the narrow boundary band
+      // (|ofA - threshold| < 0.02, where this cell may be non-uniform BECAUSE of the
+      // ocean field) seaAt still evaluates it per tile, so the mask is unchanged.
+      let thrFixed: number | undefined;
+      const nearX = x + (x < 0 ? 1 : 0), nearY = y + (y < 0 ? 1 : 0); // tile of the cell closest to the origin
+      const farX = x + (x < 0 ? 0 : 1), farY = y + (y < 0 ? 0 : 1); // tile farthest from the origin
+      if (Math.max(Math.abs(farX), Math.abs(farY)) <= REGION_HALF) thrFixed = this.seaMax; // fully inside region zero: no ocean sector
+      else if (Math.max(Math.abs(nearX), Math.abs(nearY)) > REGION_HALF) { // fully outside: one ocean verdict for all 4 tiles
+        const ofA = 0.7 * o512.at(x, y) + 0.3 * o128.at(x, y);
+        if (Math.abs(ofA - OCEAN_FIELD_THRESHOLD) >= 0.02) thrFixed = ofA > OCEAN_FIELD_THRESHOLD ? OCEAN_SEA_MAX : this.seaMax;
+      } // else the cell straddles the region-zero boundary: seaAt decides per tile, as before
+      let hs = 0, hl = 0;
+      for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) { if (seaAt(x + di, y + dj, thrFixed)) hs = 1; else hl = 1; }
+      hasSea[k] = hs; hasLand[k] = hl;
+    };
+    // Quarter pre-pass (4x4 tiles per quarter cell): the mask pass is the build's dominant
+    // cost (~0.3 us per cell over ~666k cells), and most of a region is far from any
+    // threshold. The blend's true drift over 4 tiles is <= ~0.17 (the per-octave Lipschitz
+    // bounds the 2-tile shortcut's 0.09 comes from, doubled) and the ocean field's is
+    // <= ~0.015, so a quarter cell whose first tile clears the thresholds by 0.2 / 0.04
+    // is uniform over all 16 tiles and its 4 cells are filled without evaluating them;
+    // anything nearer a threshold falls through to the exact per-cell pass above, so the
+    // resulting mask is identical to evaluating every cell.
+    const QS = CS / 2;
+    for (let qj = 0; qj < QS; qj++) for (let qi = 0; qi < QS; qi++) {
+      const x = gx0 + qi * 4, y = gy0 + qj * 4;
+      const nA = 0.65 * n48.at(x, y) + 0.35 * n12.at(x, y);
+      let thrA = this.seaMax, uniformQ = false;
+      if (Math.max(Math.abs(x), Math.abs(y)) <= REGION_HALF) uniformQ = Math.abs(nA - thrA) >= 0.2;
+      else {
+        const ofA = 0.7 * o512.at(x, y) + 0.3 * o128.at(x, y);
+        if (ofA > OCEAN_FIELD_THRESHOLD) thrA = OCEAN_SEA_MAX;
+        uniformQ = Math.abs(nA - thrA) >= 0.2 && Math.abs(ofA - OCEAN_FIELD_THRESHOLD) >= 0.04;
+      }
+      if (uniformQ) {
+        const s = nA < thrA ? 1 : 0;
+        for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) {
+          const k = (qj * 2 + dj) * CS + (qi * 2 + di);
+          hasSea[k] = s; hasLand[k] = s ? 0 : 1;
+        }
+        continue;
+      }
+      for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) maskCell(qi * 2 + di, qj * 2 + dj);
+    }
+    // Speck cleanup: the biome mask's fine octave dots whole water bodies with tiny
+    // land specks (and plains with tiny ponds). Measured raw, distance-to-waterline is
+    // then a few tiles everywhere and the cap would raise every deep bed toward the
+    // nearest speck. Components smaller than SHORE_SPECK_CELLS are flipped to the
+    // surrounding class before the transform, so distance measures to real shorelines;
+    // a flipped speck's own tiles then read distance to the real opposite shore, which
+    // leaves a mid-sea islet's height alone and shelves a tiny pond's bed up.
+    // Two-pass connected-component labelling over the hasSea class (a flood fill with JS
+    // array stacks cost ~0.2-0.3 us per cell — as much as the mask pass; CCL's raster
+    // pass touches each cell once with typed-array ops and unions only on class runs).
+    // Semantics identical to the flood fill: components are 4-connected runs of equal
+    // hasSea, and a component smaller than SHORE_SPECK_CELLS is flipped.
+    const label = new Int32Array(CS * CS);
+    const parent: number[] = [], compSize: number[] = [];
+    const find = (a: number): number => { let r = a; while (parent[r] !== r) r = parent[r]!; while (parent[a] !== r) { const n = parent[a]!; parent[a] = r; a = n; } return r; };
+    for (let cj = 0; cj < CS; cj++) for (let ci = 0; ci < CS; ci++) {
+      const k = cj * CS + ci, sea = hasSea[k] === 1;
+      let lab = -1;
+      if (ci > 0 && (hasSea[k - 1] === 1) === sea) lab = find(label[k - 1]!);
+      if (cj > 0 && (hasSea[k - CS] === 1) === sea) {
+        const lt = find(label[k - CS]!);
+        if (lab === -1) lab = lt;
+        else if (lt !== lab) { // union: smaller root index wins (deterministic), sizes add
+          const keep = Math.min(lab, lt), drop = Math.max(lab, lt);
+          parent[drop] = keep; compSize[keep] = compSize[keep]! + compSize[drop]!; lab = keep;
+        }
+      }
+      if (lab === -1) { lab = parent.length; parent.push(lab); compSize.push(0); }
+      label[k] = lab; compSize[lab] = compSize[lab]! + 1;
+    }
+    const small = new Uint8Array(parent.length);
+    for (let l = 0; l < parent.length; l++) if (compSize[find(l)]! < SHORE_SPECK_CELLS) small[l] = 1;
+    for (let k = 0; k < CS * CS; k++) {
+      if (!small[label[k]!]) continue;
+      if (hasSea[k] === 1) { hasSea[k] = 0; hasLand[k] = 1; } else { hasSea[k] = 1; hasLand[k] = 0; }
+    }
+    // Boundary cells: mixed cells, and pure cells whose hasSea differs from a
+    // 4-neighbour cell's (the waterline runs between the two cells).
+    const dist = new Uint8Array(CS * CS).fill(255);
+    for (let cj = 0; cj < CS; cj++) for (let ci = 0; ci < CS; ci++) {
+      const k = cj * CS + ci;
+      if ((hasSea[k] && hasLand[k])
+        || (ci > 0 && hasSea[k - 1] !== hasSea[k]) || (ci < CS - 1 && hasSea[k + 1] !== hasSea[k])
+        || (cj > 0 && hasSea[k - CS] !== hasSea[k]) || (cj < CS - 1 && hasSea[k + CS] !== hasSea[k])) dist[k] = 0;
+    }
+    // Two-pass chamfer with weights (1,1): exact Chebyshev distance (in cells) to the
+    // nearest boundary cell. (A multi-source BFS was tried and was slower in practice —
+    // in coastal regions almost every tile is within reach of some waterline.)
+    for (let cj = 0; cj < CS; cj++) for (let ci = 0; ci < CS; ci++) {
+      const k = cj * CS + ci; let d = dist[k]!;
+      if (ci > 0) d = Math.min(d, dist[k - 1]! + 1);
+      if (cj > 0) d = Math.min(d, dist[k - CS]! + 1);
+      if (ci > 0 && cj > 0) d = Math.min(d, dist[k - CS - 1]! + 1);
+      if (ci < CS - 1 && cj > 0) d = Math.min(d, dist[k - CS + 1]! + 1);
+      dist[k] = d > 255 ? 255 : d;
+    }
+    for (let cj = CS - 1; cj >= 0; cj--) for (let ci = CS - 1; ci >= 0; ci--) {
+      const k = cj * CS + ci; let d = dist[k]!;
+      if (ci < CS - 1) d = Math.min(d, dist[k + 1]! + 1);
+      if (cj < CS - 1) d = Math.min(d, dist[k + CS]! + 1);
+      if (ci < CS - 1 && cj < CS - 1) d = Math.min(d, dist[k + CS + 1]! + 1);
+      if (ci > 0 && cj < CS - 1) d = Math.min(d, dist[k + CS - 1]! + 1);
+      dist[k] = d > 255 ? 255 : d;
+    }
+    // Store the region's own cells plus a 1-cell ring (shoreDistAt smooths over the
+    // 3x3 neighbourhood), distances converted to tiles (2 per cell + 1: a tile in a
+    // boundary cell is ~1 tile from the opposite class). The rest of the halo did its
+    // work in the transform and is not stored.
+    const RS = REGION_SIZE / 2 + 2, HC = SHORE_HALO / 2 - 1;
+    const out = new Uint8Array(RS * RS);
+    for (let cj = 0; cj < RS; cj++) for (let ci = 0; ci < RS; ci++) {
+      const d = dist[(cj + HC) * CS + (ci + HC)]!;
+      out[cj * RS + ci] = d >= 127 ? 255 : 2 * d + 1;
+    }
+    if (this.regionShoreDist.size >= 16) this.regionShoreDist.delete(this.regionShoreDist.keys().next().value!);
+    this.regionShoreDist.set(key, out);
+    return out;
+  }
   private benchHeight(tx: number, ty: number, natural: number): number {
     const o = this.benchOpts; if (!o) return natural;
     if (Math.max(Math.abs(tx), Math.abs(ty)) <= 160) return natural;
@@ -1265,6 +1596,9 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (!b) return natural;
     const s = Math.max(Math.abs(tx - b.cx), Math.abs(ty - b.cy));
     const level = this.benchLevel(gx, gy, b);
+    // ADR-619: the core stays exactly flat at the pinned level, which benchLevel has
+    // already clamped uniformly against the shore cap over the core; the skirt grades
+    // from that level to the tile's capped natural.
     if (s <= b.r0) return level;
     if (s >= b.sMax) return natural;
     const u = (s - b.r0) / (b.sMax - b.r0);
@@ -1697,7 +2031,10 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     net: NetTileInfo | null | undefined = undefined,
     /** ADR-533: false = the base field without networks (every siting probe — a stream never
      *  sits on its own carve, and siting never triggers (or depends on) a network). */
-    includeRivers = true): number {
+    includeRivers = true,
+    /** ADR-619: true = skip the shore-distance cap (bench stats/gate probe the uncapped
+     *  field — see benchCellStats). */
+    skipShoreCap = false): number {
     const seed = this.opts.seed >>> 0; const H = this.opts.heightMax ?? HEIGHT_MAX; const L = this.opts.heightMin ?? HEIGHT_MIN;
     const field = 0.55 * valueNoise(seed ^ HEIGHT_SALT, tx, ty, 48)
       + 0.30 * valueNoise(seed ^ HEIGHT_SALT ^ 0x111, tx, ty, 18)
@@ -1732,6 +2069,12 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       + 0.30 * valueNoise(seed ^ HEIGHT_SALT ^ 0x444, tx, ty, 48);
     const outer = Math.max(L, Math.min(H, Math.floor((outerField - 0.5) * (H - L) * 1.3 + (H + L) / 2)));
     let natural = Math.max(L, Math.min(H, Math.floor(mid * (1 - reliefFade) + outer * reliefFade)));
+    // ADR-619: shores slope to the waterline (see SHORE_HALO) — applied to the natural field
+    // before every feature, so benches / massifs / canyons all sit on the sloped field.
+    // (Bench levels are the one exception: they are pinned on the UNCAPPED field and the
+    // pinned level is clamped uniformly against the cap — see benchCellStats /
+    // clampedBenchLevel.)
+    if (!skipShoreCap) natural = this.shoreBlend(tx, ty, natural);
     // ADR-531: massif bumps ride on the natural field (additive, so a disc edge meets the
     // surrounding ground with no seam; the bump itself falls to 0 at its own edge). Clamped
     // to [L, H] with the field. Skipped for base-field probes (includeMassifs false).

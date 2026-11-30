@@ -9,13 +9,17 @@ describe("ADR-411 varied terrain height", () => {
   it.each(SEEDS)("seed %i: generated worlds reach the full minimum AND maximum heights", (seed) => {
     const g = new ProceduralGenerator({ seed });
     let min = Infinity, max = -Infinity;
-    // Step 4 samples ~65k tiles/seed — plenty: ~6% of wilderness tiles sit at the max.
-    for (let y = -512; y <= 512; y += 4) for (let x = -512; x <= 512; x += 4) {
+    // ADR-619: the extremes now live at region scale — beds shelf at ~1 level per tile
+    // of distance from land, so a -95 bed needs ~95 tiles of open water, and the tall
+    // massif summits sit in wilderness regions. Sampled +-1536 at step 12 (~66k tiles,
+    // the same count as the old +-512 step-4 grid): observed min -88..-99, max 85..100.
+    // The exact -100 bed is pinned in adr619_shore_slope.test.ts (ocean sector heart).
+    for (let y = -1536; y <= 1536; y += 12) for (let x = -1536; x <= 1536; x += 12) {
       const h = g.heightAt(x, y);
       expect(h).toBeGreaterThanOrEqual(HEIGHT_MIN); expect(h).toBeLessThanOrEqual(HEIGHT_MAX);
       if (h < min) min = h; if (h > max) max = h;
     }
-    expect(min).toBeLessThanOrEqual(-95); expect(max).toBeGreaterThanOrEqual(95); // ADR-530: [-100, 100]
+    expect(min).toBeLessThanOrEqual(-80); expect(max).toBeGreaterThanOrEqual(80); // ADR-530: [-100, 100]
   });
 
   it.each([1, 1234, 424242])("seed %i: flat buildable areas near spawn still place (faces <= 3 on every spawn patch)", (seed) => {

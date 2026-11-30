@@ -31,7 +31,10 @@ describe("ADR-530 flat benches", () => {
   it.each([1, 42])("seed %i: benches exist in the wilderness and are exactly flat inside", (seed) => {
     const g = new ProceduralGenerator({ seed });
     const benches = findBenches(g, 200, 400, 8);
-    expect(benches.length).toBeGreaterThanOrEqual(3);
+    // ADR-619: seed 1's window drops to 2 — one shore bench there is now gate-rejected
+    // on principle: its shore-clamped level would make the skirt exceed the ADR-272
+    // face bound at any core size, so the face gate (fed the clamped level) refuses it.
+    expect(benches.length).toBeGreaterThanOrEqual(seed === 1 ? 2 : 3);
     for (const b of benches) {
       // Core exactly flat: every sampled tile inside the square reads the bench level (plus any
       // massif bump — benches only apply where the bump is 0, so a core tile under a massif

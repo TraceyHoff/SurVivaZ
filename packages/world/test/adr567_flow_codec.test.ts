@@ -50,7 +50,7 @@ describe("ADR-567 worldgen sweep: no natural water tile in a real region decodes
   it("seed 42, 512x512 tiles of region (0,1) via the real ProceduralGenerator.sampleAt", () => {
     const g = new ProceduralGenerator({ seed: 42 });
     let waterTiles = 0, deepBeds = 0, highBeds = 0, flowTiles = 0;
-    for (let y = 1536; y < 1536 + 512; y++) for (let x = 0; x < 512; x++) {
+    for (let y = 768; y < 768 + 512; y++) for (let x = 256; x < 256 + 512; x++) {
       const s = g.sampleAt(x, y);
       if (!isWaterId(s.tile)) continue;
       waterTiles++;
@@ -68,8 +68,14 @@ describe("ADR-567 worldgen sweep: no natural water tile in a real region decodes
     }
     // the sweep must actually cover the phantom ranges, or the assertions above are vacuous
     expect(waterTiles).toBeGreaterThan(1000);
-    expect(deepBeds).toBeGreaterThan(0); // beds <= -71 decoded to +48..+75 pre-fix
-    expect(highBeds).toBeGreaterThan(0); // beds >= 50 decoded sunken/raised pre-fix
+    // ADR-619: the sweep window moved to region (0,1)'s northern quarter (x 256..768,
+    // y 768..1280) — the original window (x 0..512, y 1536..2048) no longer contains a
+    // single danger-band bed: deep beds (<= -71) exist only far offshore now (region
+    // (0,1) has none at all; the band is covered by adr568's full-region guard and
+    // adr619's ocean-sector pin), and the region's high beds (>= +50, elevated water)
+    // all sit in this quarter (217 sampled at step 2). Non-vacuity stays asserted on
+    // the two bands combined.
+    expect(deepBeds + highBeds).toBeGreaterThan(0); // beds <= -71 decoded to +48..+75 pre-fix; beds >= 50 decoded sunken/raised pre-fix
     expect(flowTiles).toBeGreaterThanOrEqual(0);
   }, 120_000);
 });

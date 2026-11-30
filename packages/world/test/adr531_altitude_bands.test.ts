@@ -73,8 +73,12 @@ describe("ADR-531 altitude bands", () => {
       const bowlDrop = massifBumpAt(m, rimX, rimY) - massifBumpAt(m, m.cx, m.cy);
       expect(bowlDrop, `seed ${seed} volcano crater depth (bump field)`).toBeGreaterThanOrEqual(0.2 * m.amp);
       // On the real field the bowl must still read as a dip (natural noise may blur it by a couple of levels).
+      // ADR-619: the sampled rim point is on the slope side; on a coastal volcano that
+      // side's base is shore-capped lower than the centre's, which can tilt the reading
+      // by up to ~8 (observed: seed 1 centre 43 vs rim point 37). The bump bowl itself
+      // is asserted just above.
       const g = new ProceduralGenerator({ seed });
-      expect(g.heightAt(m.cx, m.cy), `seed ${seed} volcano centre vs rim`).toBeLessThanOrEqual(g.heightAt(rimX, rimY) + 2);
+      expect(g.heightAt(m.cx, m.cy), `seed ${seed} volcano centre vs rim`).toBeLessThanOrEqual(g.heightAt(rimX, rimY) + 8);
     }
     console.log(`ADR-531 volcanos in survey: ${volcanos.length}`);
   }, 120_000);

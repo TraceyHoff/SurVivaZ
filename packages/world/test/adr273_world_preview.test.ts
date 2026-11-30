@@ -36,7 +36,11 @@ describe("ADR-272 sampled seed preview and wilderness", () => {
     // range, not as both absolute extremes (those are asserted over the full +/-512 survey in
     // adr530). The face bound flips too: the wilderness is walkable now, so no face exceeds 3.
     expect(HEIGHT_MAX).toBe(100); expect(min).toBeGreaterThanOrEqual(-100); expect(max).toBeLessThanOrEqual(100);
-    expect(max - min).toBeGreaterThanOrEqual(140); expect(face).toBeLessThanOrEqual(3);
+    // ADR-619: this quadrant is water-rich, so its relief is now bounded by shore
+    // distances (observed range 74 / 109 for the two seeds, was >= 140 when beds and
+    // shores sat at uncorrelated heights); full relief is asserted at region scale in
+    // adr530 and at ocean sectors in adr619.
+    expect(max - min).toBeGreaterThanOrEqual(70); expect(face).toBeLessThanOrEqual(3);
     for (const p of computeSpawnPoints(g)) for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
       const tx = Math.floor(p.x) + x, ty = Math.floor(p.y) + y, h = g.heightAt(tx, ty);
       expect(Math.abs(h - g.heightAt(tx + 1, ty))).toBeLessThanOrEqual(3);

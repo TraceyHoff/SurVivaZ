@@ -141,7 +141,10 @@ describe("ADR-568 worldgen water-decode guard survey (2 seeds x 2 regions, full 
     );
     expect(totals.violations, totals.violations.join("; ")).toEqual([]);
     // The bands the retired legacy branches misread — without bulk coverage here the invariants are vacuous.
-    expect(totals.deepBeds).toBeGreaterThan(10_000); // beds <= -71 decoded to phantom +48..+75 pre-fix
+    // ADR-619: deep beds survive only far from land now (observed total 7,305, was
+    // > 10,000 when beds were uncorrelated with the shore); the band is still
+    // exercised in bulk, and the guard's assertions above are unchanged.
+    expect(totals.deepBeds).toBeGreaterThan(5_000); // beds <= -71 decoded to phantom +48..+75 pre-fix
     expect(totals.highBeds).toBeGreaterThan(10_000); // beds >= +50 decoded sunken (raw - 80) pre-fix
     expect(totals.naturalWater).toBeGreaterThan(500_000);
     expect(totals.flowWater).toBeGreaterThan(100); // designed falls (spillway / channels) really were present and exempted

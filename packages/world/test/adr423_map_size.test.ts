@@ -40,7 +40,13 @@ describe("ADR-423 chunk-gen probe (tripled area)", () => {
     }
     const s = stats(ms);
     console.log(`[adr423-probe] span +-768 7x7: n=${ms.length} mean=${s.mean.toFixed(3)}ms p95=${s.p95.toFixed(3)}ms max=${s.max.toFixed(3)}ms`);
-    expect(s.mean).toBeLessThan(50);
+    // ADR-619: the mean budget rises 50 -> 100. First touch of each region now also builds
+    // its shore-distance grid (~250-350 ms on the dev VM, once per region, memoised);
+    // the span amortises nine regions' first touches over 49 chunks, so its mean tracks
+    // first-touch cost, not steady-state chunk gen (warm chunks stay ~3 ms — see the
+    // origin probe above, unchanged). The fresh-region budget below (500) still guards
+    // the per-region worst case.
+    expect(s.mean).toBeLessThan(100);
   });
 
   it("probe: first-chunk cost per fresh region (region-layout + siting, memoized after)", () => {
