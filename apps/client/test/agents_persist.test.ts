@@ -21,5 +21,10 @@ describe("bot AgentIdentity persistence (offline Pages: IndexedDB)", () => {
     expect(b.game.agents.get(id)?.["party"]).toBe("p1");
     expect(b.bots[0]!.agent.identity.relationship).toBe(0.75);
     await b.stop();
-  });
+    // Explicit timeout (house style for long tests): this boots two full local
+    // servers. ADR-619 A/B on the dev VM: 4.93 s with the pre-619 generator —
+    // already marginal against the 5 s default — vs 7.1 s with ADR-619, whose
+    // per-region shore grid is a one-time generation cost (see DECISIONS
+    // ADR-619). The timeout covers that cost; it is not a per-tick regression.
+  }, 60000);
 });

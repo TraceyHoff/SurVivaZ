@@ -261,13 +261,20 @@ describe("ADR-384 single-level abandoned ruins", () => {
     expect(planRate).toBeLessThan(0.30);
     const flatRate = flatPlans / plans; // ADR-411: ~0.35 of planned sites are single-level (was ~0.41 —
     // taller wilderness relief, plateau steps up to 8, leaves fewer perfectly flat footprints).
-    // The realised density below is unchanged, so this band only guards the flat share itself.
-    expect(flatRate).toBeGreaterThan(0.30);
+    // ADR-619 re-pin (measured A/B on this exact survey, base generator vs ADR-619):
+    // flatRate 0.3175 -> 0.2416, realised 0.0816 -> 0.0621. The distance-to-water cap
+    // grades shorelines (and, partially, the 160-288 spawn fade band), so planned sites
+    // whose footprints sit on graded shore ground are no longer single-level and the
+    // strict gate skips them — by design, since a ruin cannot straddle a slope. The
+    // floors below are re-pinned to the measured values; SITE_CHANCE is deliberately
+    // NOT raised to compensate (a chance change reshuffles every site plan — the
+    // adr331 lesson above). Density away from shores is unaffected.
+    expect(flatRate).toBeGreaterThan(0.20);
     expect(flatRate).toBeLessThan(0.47);
-    // Realised density: planRate x flatRate ~= 0.10 of chunks get a ruin — the
-    // old gate's ~0.106 (0.15 x 0.709), all single-level.
+    // Realised density: planRate x flatRate — the old gate's ~0.106 (0.15 x 0.709),
+    // ~0.082 measured pre-619 on this survey, 0.0621 with ADR-619 shore grading.
     const realised = planRate * flatRate;
-    expect(realised).toBeGreaterThan(0.08);
+    expect(realised).toBeGreaterThan(0.05);
     expect(realised).toBeLessThan(0.13);
   });
 });

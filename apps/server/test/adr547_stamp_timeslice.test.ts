@@ -3,8 +3,13 @@
 // game.ts drained every pending stamp synchronously while world.tick < 60, so a site chunk
 // loaded during the world-entry window still cost one 4-9 ms stamp ending its tick. The
 // drain is removed (the boot drain stays: ADR-203 needs boot-area ruins complete before
-// the first tick, and it runs once at load time). Seed 11, chunk (-8,-8) is a site that
+// the first tick, and it runs once at load time). Seed 11, chunk (-8,7) is a site that
 // loads after boot (found by probe: it goes pending on the first post-boot step).
+// ADR-619 moved the probe site from chunk (-8,-8): that site's 5x5 footprint sat in the
+// shore fade band and the distance-to-water cap grades it (heights 19-20, spread 1), so
+// the strict single-level site gate now skips it and no stamp is ever planned there.
+// Chunk (-8,7) holds the same kind/size site (kind 1, 5x5, 79 pieces) on still-flat
+// ground at the same Chebyshev distance from origin.
 import { describe, expect, it } from "vitest";
 import { Transform } from "@engine/core";
 import {
@@ -17,8 +22,8 @@ import { MemoryWorldStore } from "@engine/persist";
 import { createGameServer } from "../src/main.js";
 
 const SEED = 11;
-/** Chunk (-8,-8): a site that is NOT boot-loaded, so its stamp is an in-play stamp. */
-const SITE = { id: 92, x: -8 * 32 + 16, y: -8 * 32 + 16, radius: 0 };
+/** Chunk (-8,7): a site that is NOT boot-loaded, so its stamp is an in-play stamp. */
+const SITE = { id: 92, x: -8 * 32 + 16, y: 7 * 32 + 16, radius: 0 };
 
 function zOf(w: ReturnType<typeof createGameServer>["world"], e: number): number {
   return w.getField(e, PieceSlot, "z") ?? Math.round((w.getField(e, Transform, "z") ?? 0) / gameplayDefs(w).building.levelHeight);
