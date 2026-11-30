@@ -115,6 +115,10 @@ export interface TutorialOverlayOptions {
   device(): TutDevice; probe(): Probe;
   /** Hide (but keep progress) while not in a world: boot menu, character creator. */
   hidden(): boolean;
+  /** ADR-620: show the one-time "Play the tutorial?" choice card instead of a lesson (new game, no saved decision, world loaded). */
+  prompt?(): boolean;
+  /** ADR-620: the player's answer to the prompt card (true = start the tutorial, false = turn it off). */
+  onPrompt?(accept: boolean): void;
   onChange?(): void;
 }
 // ADR-150: also the hotbar / tool bar, tool hint and pickup toasts (needed to progress) and the touch overlay's controls
@@ -140,9 +144,27 @@ export function mountTutorial(o: TutorialOverlayOptions): { update(): void; fram
       + (d === "gamepad" ? `<div class="tut-hint">${isDo ? `Hold ${renderTokens("{A:Reload}", o.bindings, d)} to skip <b class="tut-hold"><i></i></b>` : `${nextKeys} Got it`}</div>` : d === "keyboardMouse" && !isDo ? `<div class="tut-hint">${nextKeys} Got it</div>` : "");
     el.dataset["step"] = s.id; el.dataset["device"] = d; el.dataset["kind"] = isDo ? "do" : "info";
   };
+  /** ADR-620: the opt-in prompt card (no lesson, no spotlight target): accept starts the tutorial, decline turns it off. */
+  let promptKey = ""; let promptOn = false;
+  const buildPrompt = (d: TutDevice): void => {
+    el.innerHTML = `<div class="tut-head"><span>Tutorial</span></div>`
+      + `<h3>New to SurVivaZ?</h3><p>Play the short tutorial? It covers the basics: your buttons, moving, gathering, your bag, crafting, building and the world map.</p>`
+      + `<div class="tut-btns"><button type="button" data-tut="accept">Show me the basics</button><button type="button" class="alt" data-tut="decline">No thanks</button></div>`
+      + (d === "gamepad" ? `<div class="tut-hint">${renderTokens("{A:Jump}", o.bindings, d)} Show me the basics · Hold ${renderTokens("{A:Reload}", o.bindings, d)} for No thanks <b class="tut-hold"><i></i></b></div>`
+        : d === "keyboardMouse" ? `<div class="tut-hint">${renderTokens("{A:Jump}", o.bindings, d)} Show me the basics</div>` : "");
+    el.dataset["step"] = "prompt"; el.dataset["device"] = d; el.dataset["kind"] = "prompt";
+  };
+  const layoutPrompt = (): void => {
+    const rr = rootRect(); const avoid: Rect[] = [];
+    for (const n of Array.from(document.querySelectorAll(AVOID))) { if (!shown(n)) continue; const r = rectOf(n); if (r) avoid.push({ x: r.x - rr.left, y: r.y - rr.top, w: r.w, h: r.h }); }
+    const pos = placeCard({ w: rr.width, h: rr.height }, { w: el.offsetWidth, h: el.offsetHeight }, undefined, avoid);
+    el.style.left = `${Math.round(pos.x)}px`; el.style.top = `${Math.round(pos.y)}px`;
+  };
   el.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tut]"); if (!b) return; e.stopPropagation();
-    const a = b.dataset["tut"]; if (a === "next") p.next(); else if (a === "skip") p.skip();
+    const a = b.dataset["tut"];
+    if (a === "next") p.next(); else if (a === "skip") p.skip();
+    else if (a === "accept") o.onPrompt?.(true); else if (a === "decline") o.onPrompt?.(false);
     o.onChange?.(); update();
   });
   // keep taps on the card from reaching the game canvas (touch controls / build placement)
@@ -172,6 +194,15 @@ export function mountTutorial(o: TutorialOverlayOptions): { update(): void; fram
     } else { spot.hidden = true; arrow.hidden = true; }
   };
   function update(): void {
+    // ADR-620: the opt-in prompt outranks lessons (progress is not active yet) and is itself gated by hidden(),
+    // so it can never appear over the boot menu, the creator, or a loading screen.
+    if (o.prompt?.() && !o.hidden()) {
+      const d = o.device();
+      if (promptKey !== d) { promptKey = d; buildPrompt(d); }
+      promptOn = true; el.hidden = false; spot.hidden = true; arrow.hidden = true; ghost.hidden = true;
+      layoutPrompt(); return;
+    }
+    promptKey = ""; promptOn = false;
     if (!p.active || o.hidden() || p.step.ghost === undefined || o.device() !== "touch") ghost.hidden = true;
     if (!p.active || o.hidden()) { if (p.active) o.probe(); /* ADR-275: keep sampling (e.g. death → respawn) while hidden */ el.hidden = true; spot.hidden = true; arrow.hidden = true; key = ""; return; }
     const d = o.device(); const probe = o.probe();
@@ -188,6 +219,17 @@ export function mountTutorial(o: TutorialOverlayOptions): { update(): void; fram
     el, update,
     /** Per input update: info cards move on with Jump (A / Space); gamepad B goes back. Skipped while a menu is open. */
     frame(i: { pressed(a: string): boolean; down(a: string): boolean }, menuOpen: boolean): void {
+      if (promptOn && !menuOpen && !el.hidden) { // ADR-620 prompt input: Jump accepts; gamepad hold Y (Reload) declines
+        const d = o.device();
+        if (d === "gamepad") {
+          const down = i.down("Reload"); const now = performance.now();
+          if (!down) { if (yStart) { yStart = 0; setHold(0); } }
+          else if (yStart < 0) { /* wait for release after a decline */ }
+          else { if (!yStart) yStart = now; yHeld = (now - yStart) / HOLD_MS; setHold(yHeld); if (yHeld >= 1) { yStart = -1; setHold(0); o.onPrompt?.(false); o.onChange?.(); update(); return; } }
+        }
+        if (d !== "touch" && i.pressed("Jump")) { o.onPrompt?.(true); o.onChange?.(); update(); }
+        return;
+      }
       if (!p.active || menuOpen || el.hidden) { if (yStart > 0) yStart = 0; return; }
       const d = o.device();
       if (d === "gamepad" && p.step.done) { // ADR-144: hold Y (Reload) 1 s to skip an action tip

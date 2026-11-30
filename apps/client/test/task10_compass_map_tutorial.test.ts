@@ -73,19 +73,16 @@ describe("tutorial checkpoints (ADR-275 triggers)", () => {
   test("real lessons carry the requested triggers", () => {
     const build = TUTORIAL_STEPS[stepIdx("build")]!;
     expect(build.when?.({})).toBe(false); expect(build.when?.({ gainLog: 1 })).toBe(true);
-    const station = TUTORIAL_STEPS[stepIdx("station")]!;
-    expect(station.when?.({})).toBe(false); expect(station.when?.({ campfire: 1 })).toBe(true);
-    const craftStation = TUTORIAL_STEPS[stepIdx("craft-station")]!;
-    expect(craftStation.when?.({})).toBe(false); expect(craftStation.when?.({ stationBuilt: 1 })).toBe(true);
+    const map = TUTORIAL_STEPS[stepIdx("map")]!; // ADR-620: the world-map lesson is one of the basics
+    expect(map.when?.({})).toBe(false); expect(map.when?.({ gain: 4 })).toBe(true);
+    expect(map.done?.({ "menu:map": 1 }, {})).toBe(true);
     expect(TUTORIAL_STEPS[stepIdx("move")]!.when).toBeUndefined(); // only the first Walk tip is untriggered
   });
   test("a triggered do-lesson measures from when it appeared", () => {
-    const p = new TutorialProgress(TUTORIAL_STEPS, mem(), "k", { gapMs: 0 }); p.start(); p.seen.add("move");
-    expect(p.gated({ build: 99 })).toBe(false); expect(p.step.id).toBe("ghost"); p.next();
-    expect(p.gated({ build: 99 })).toBe(false); expect(p.step.id).toBe("rotate"); p.next();
-    expect(p.gated({ build: 99 })).toBe(false); expect(p.step.id).toBe("place");
-    expect(p.observe({ build: 99, place: 3 })).toBe(false); // baseline captured when it appeared
-    expect(p.observe({ build: 99, place: 4 })).toBe(true); expect(p.seen.has("place")).toBe(true);
+    const p = new TutorialProgress(TUTORIAL_STEPS, mem(), "k", { gapMs: 0 }); p.start(); p.seen.add("move"); p.seen.add("build");
+    expect(p.gated({ build: 1 })).toBe(false); expect(p.step.id).toBe("place");
+    expect(p.observe({ build: 1, place: 3 })).toBe(false); // baseline captured when it appeared
+    expect(p.observe({ build: 1, place: 4 })).toBe(true); expect(p.seen.has("place")).toBe(true);
   });
   test("prober fires campfire / stationBuilt once when the first nearby one appears", () => {
     const b = new TutorialProber(); const base = { sprinting: false, aiming: false, menuOpen: false, toolKind: 0, buildActive: false, buildRot: 0 };

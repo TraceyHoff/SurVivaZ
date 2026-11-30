@@ -21,46 +21,41 @@ describe("ADR-275 contextual tips", () => {
   });
   const cases: [string, Probe, string][] = [
     ["first time near a gatherable", { nearNode: 1 }, "gather"], ["first item picked up", { gain: 1 }, "inventory"],
-    ["opened the bag", { "menu:inventory": 1 }, "bag-info"], ["getting hungry", { hungry: 1 }, "hunger"], ["getting thirsty", { thirsty: 1 }, "thirst"],
-    ["a few materials", { gain: 4 }, "craft"], ["first craft", { craft: 1 }, "equip"], ["holding a tool", { hadTool: 1 }, "chop"],
-    ["first log", { gainLog: 1 }, "build"], ["opened build menu", { "menu:build": 1 }, "ghost"], ["first piece placed", { place: 1 }, "roads"],
-    ["first station", { stationBuilt: 1 }, "craft-station"], ["first campfire", { campfire: 1 }, "station"],
-    ["first skill point", { skillPoint: 1 }, "skills"], ["opened skills", { "menu:skills": 1 }, "skills-info"], ["learned a skill", { skillNode: 1 }, "skill-unlock"],
-    ["hurt", { hurt: 1 }, "health"], ["low stamina", { tired: 1 }, "stamina"], ["dusk", { dusk: 1 }, "daynight"],
-    ["zombie seen", { zombieNear: 1 }, "zombies"], ["zombie close", { zombieClose: 1 }, "fight"], ["day 2", { day: 2 }, "hordes"],
-    ["near a loot bag", { nearBag: 1 }, "carry"], ["near a bed", { nearBed: 1 }, "sleep"], ["respawned", { respawned: 1 }, "death"],
-    ["opened pause", { "menu:pause": 1 }, "save"], ["opened chat", { "menu:chat": 1 }, "chat"], ["opened party", { "menu:party": 1 }, "party"],
-    ["opened clan", { "menu:clan": 1 }, "clan"], ["opened trade", { "menu:trade": 1 }, "trade"], ["opened settings", { "menu:settings": 1 }, "settings"],
-    ["broke a leg", { brokenLeg: 1 }, "broken-leg"],
+    ["a few materials", { gain: 4 }, "craft"], ["first log", { gainLog: 1 }, "build"],
+    ["opened the world map", { gain: 4, "menu:map": 1 }, "map"], ["walked a little", { moved: 3 }, "ui"],
+    ["getting hungry", { hungry: 1 }, "hunger"], ["getting thirsty", { thirsty: 1 }, "thirst"], ["hungry, so eat", { hungry: 1 }, "eat"],
+    ["first station built", { stationBuilt: 1 }, "craft-station"], ["first campfire nearby", { campfire: 1 }, "station"],
+    ["hurt", { hurt: 1 }, "health"], ["bleeding", { bleeding: 1 }, "wounds"], ["wound infected", { infected: 1 }, "infection"],
+    ["getting cold", { chilly: 1 }, "temperature"], ["getting hot", { hot: 1 }, "temperature"], ["broke a leg", { brokenLeg: 1 }, "broken-leg"],
   ];
   for (const [name, probe, id] of cases) test(`${name} → ${id}`, () => {
     const p = fresh(); p.seen.add("move");
     expect(p.pending({}).map((s) => s.id)).not.toContain(id);
     expect(drain(p, probe)).toContain(id);
   });
-  test("every old guide topic is still taught by some trigger", () => {
-    const ids = new Set(TUTORIAL_STEPS.map((s) => s.id));
-    for (const old of LEGACY_ORDER) if (old !== "welcome" && old !== "done") expect(ids.has(old), old).toBe(true);
+  test("ADR-620: the catalogue is exactly the basics + staying-alive lessons, each triggered except Walk", () => {
+    expect(TUTORIAL_STEPS.map((s) => s.id)).toEqual(["move", "ui", "gather", "inventory", "hunger", "thirst", "eat", "craft", "craft-station", "build", "place", "station", "health", "wounds", "infection", "temperature", "broken-leg", "map"]);
     for (const s of TUTORIAL_STEPS) if (s.id !== "move") expect(typeof s.when, s.id).toBe("function");
+    expect(LEGACY_ORDER).toContain("build"); // the v1 migration list stays for old saves
   });
   test("one tip at a time, with a quiet gap between tips", () => {
     let t = 0; const p = new TutorialProgress(TUTORIAL_STEPS, mem(), "k", { now: () => t }); p.start(); p.seen.add("move");
-    const z: Probe = { zombieNear: 1, zombieClose: 1, night: 1 };
-    expect(p.gated(z)).toBe(false); expect(p.step.id).toBe("zombies"); p.next();
+    const z: Probe = { nearNode: 1, gain: 1 };
+    expect(p.gated(z)).toBe(false); expect(p.step.id).toBe("gather"); p.next();
     expect(p.gated(z)).toBe(true); t += TIP_GAP_MS - 1; expect(p.gated(z)).toBe(true);
-    t += 1; expect(p.gated(z)).toBe(false); expect(p.step.id).toBe("fight");
+    t += 1; expect(p.gated(z)).toBe(false); expect(p.step.id).toBe("inventory");
   });
   test("a dismissed tip never repeats, also after reload", () => {
     const st = mem(); const p = new TutorialProgress(TUTORIAL_STEPS, st, tutorialKey("1"), { gapMs: 0 }); p.start(); p.seen.add("move");
-    expect(drain(p, { brokenLeg: 1 })).toEqual(["broken-leg"]); expect(drain(p, { brokenLeg: 1 })).toEqual([]);
+    expect(drain(p, { nearNode: 1 })).toEqual(["gather"]); expect(drain(p, { nearNode: 1 })).toEqual([]);
     const q = new TutorialProgress(TUTORIAL_STEPS, st, tutorialKey("1"), { gapMs: 0 });
-    expect(q.active).toBe(true); expect(drain(q, { brokenLeg: 1 })).toEqual([]);
+    expect(q.active).toBe(true); expect(drain(q, { nearNode: 1 })).toEqual([]);
   });
   test("a save that finished or skipped the old guide gets no tip flood", () => {
     for (const status of ["done", "skipped"]) {
       const st = mem(); st.setItem(tutorialKey("1"), JSON.stringify({ status, step: "settings", v: 1 }));
       const p = new TutorialProgress(TUTORIAL_STEPS, st, tutorialKey("1"), { gapMs: 0 });
-      expect(p.shouldAutoStart(true)).toBe(false); expect(p.seen.size).toBe(TUTORIAL_STEPS.length);
+      expect(p.shouldPrompt(true)).toBe(false); expect(p.seen.size).toBe(TUTORIAL_STEPS.length);
       const everything = Object.fromEntries(["nearNode", "gain", "gainLog", "hungry", "zombieNear", "brokenLeg", "menu:inventory", "skillPoint"].map((k) => [k, 9]));
       expect(p.gated(everything)).toBe(true);
     }
@@ -69,22 +64,24 @@ describe("ADR-275 contextual tips", () => {
     const st = mem(); st.setItem(tutorialKey("1"), JSON.stringify({ status: "active", step: "build", v: 1 }));
     const p = new TutorialProgress(TUTORIAL_STEPS, st, tutorialKey("1"), { gapMs: 0 });
     expect(p.active).toBe(true); expect(p.seen.has("chop")).toBe(true); expect(p.seen.has("build")).toBe(false);
-    expect(drain(p, { gain: 9, gainLog: 1 })).toEqual(["build"]);
+    expect(drain(p, { gainLog: 1 })).toEqual(["build"]);
   });
-  test("old worlds with no guide save and not a new character stay quiet", () => {
-    expect(new TutorialProgress(TUTORIAL_STEPS, mem(), "k").shouldAutoStart(false)).toBe(false);
+  test("ADR-620: no save + a new game is offered the choice; an old world is not", () => {
+    const p = new TutorialProgress(TUTORIAL_STEPS, mem(), "k");
+    expect(p.shouldPrompt(true)).toBe(true); expect(p.shouldPrompt(false)).toBe(false);
   });
   test("gamepad: A dismisses an info tip; hold Y skips an action tip; pause menu lets pad users dismiss or turn tips off", () => {
     document.body.innerHTML = `<div id="game-root" style="width:390px;height:844px"></div>`; const root = document.getElementById("game-root")!;
-    const p = fresh(); p.seen.add("move"); let probe: Probe = { hungry: 1 };
+    const p = fresh(); p.seen.add("move"); let probe: Probe = { moved: 3 };
     const ui = mountTutorial({ root, progress: p, bindings: input() as unknown as BindingSource, device: () => "gamepad", probe: () => probe, hidden: () => false });
-    ui.update(); expect(ui.el.hidden).toBe(false); expect(ui.el.dataset["step"]).toBe("hunger"); expect(ui.el.textContent).toContain("Got it");
+    ui.update(); expect(ui.el.hidden).toBe(false); expect(ui.el.dataset["step"]).toBe("ui"); expect(ui.el.textContent).toContain("Got it");
     ui.frame({ pressed: (a: string) => a === "Jump", down: () => false }, false);
-    expect(p.seen.has("hunger")).toBe(true); expect(ui.el.dataset["step"]).toBe("eat"); // next one-topic tip, never the old one again
+    expect(p.seen.has("ui")).toBe(true);
+    probe = { nearNode: 1 }; ui.update(); expect(ui.el.dataset["step"]).toBe("gather"); // next one-topic tip, never the old one again
     const t0 = 1000; let t = t0; const spy = vi.spyOn(performance, "now").mockImplementation(() => t);
     const held = { pressed: () => false, down: (a: string) => a === "Reload" };
     ui.frame(held, false); t += 1100; ui.frame(held, false); spy.mockRestore();
-    expect(p.seen.has("eat")).toBe(true); probe = {}; ui.update(); expect(ui.el.hidden).toBe(true);
+    expect(p.seen.has("gather")).toBe(true); probe = {}; ui.update(); expect(ui.el.hidden).toBe(true);
     ui.destroy();
     let next = 0, skip = 0;
     const m = new GameMenus({ root, onQuit: () => {}, pollGamepads: false, tutorial: { active: () => true, replay: () => {}, next: () => { next++; }, skip: () => { skip++; } } });
@@ -94,23 +91,12 @@ describe("ADR-275 contextual tips", () => {
   });
   test("prober latches the new triggers", () => {
     const b = new TutorialProber(); const base: ProbeSample = { sprinting: false, aiming: false, menuOpen: false, toolKind: 0, buildActive: false, buildRot: 0 };
-    b.sample({ ...base, hunger: 90, thirst: 90, hp: 100, hpMax: 100, stamina: 100, hours: 12, day: 0.5, zombieDist: 30, skillPoints: 0, skillNodes: 0 });
-    const p0 = b.probe(); for (const k of ["hungry", "thirsty", "hurt", "tired", "dusk", "night", "zombieNear", "skillPoint", "brokenLeg", "respawned"]) expect(p0[k], k).toBeUndefined();
-    b.sample({ ...base, hunger: 50, thirst: 50, hp: 80, hpMax: 100, stamina: 30, hours: 21, day: 2.1, zombieDist: 4, skillPoints: 1, skillNodes: 1, brokenLeg: true, nearBed: true, nearBag: true, nearNode: true });
+    b.sample({ ...base, hunger: 90, thirst: 90, hp: 100, hpMax: 100, stamina: 100, hours: 12, day: 0.5, zombieDist: 30, skillPoints: 0, skillNodes: 0, bodyTemp: 37 });
+    const p0 = b.probe(); for (const k of ["hungry", "thirsty", "hurt", "tired", "dusk", "night", "zombieNear", "skillPoint", "brokenLeg", "respawned", "bleeding", "infected", "chilly", "hot"]) expect(p0[k], k).toBeUndefined();
+    b.sample({ ...base, hunger: 50, thirst: 50, hp: 80, hpMax: 100, stamina: 30, hours: 21, day: 2.1, zombieDist: 4, skillPoints: 1, skillNodes: 1, brokenLeg: true, nearBed: true, nearBag: true, nearNode: true, bleeding: true, infected: true, bodyTemp: 36 });
     b.sample({ ...base, dead: true });
     b.sample({ ...base, dead: false, hunger: 90 });
-    const p = b.probe(); for (const k of ["hungry", "thirsty", "hurt", "tired", "dusk", "night", "zombieNear", "zombieClose", "skillPoint", "skillNode", "brokenLeg", "nearBed", "nearBag", "nearNode", "respawned"]) expect(p[k], k).toBe(1);
+    const p = b.probe(); for (const k of ["hungry", "thirsty", "hurt", "tired", "dusk", "night", "zombieNear", "zombieClose", "skillPoint", "skillNode", "brokenLeg", "nearBed", "nearBag", "nearNode", "respawned", "bleeding", "infected", "chilly"]) expect(p[k], k).toBe(1);
     expect(p["day"]).toBe(2);
   });
-});
-
-test("ADR-289 teaches real auto-sprint and direct hotbar taps, never removed controls", () => {
-  const run = TUTORIAL_STEPS.find(s => s.id === "sprint")!;
-  expect(JSON.stringify(run.text)).toContain("Keep moving in one direction"); expect(JSON.stringify(run.text)).toContain("turn while running");
-  expect(JSON.stringify(run.text)).not.toContain("{A:Sprint}"); expect(run.target?.("touch")).toBe("#hud [data-stat=stamina]");
-  expect(run.when?.({ moved: 24 })).toBe(false); expect(run.when?.({ moved: 25 })).toBe(true);
-  expect(run.done?.({ sprint: 2 }, { sprint: 0 })).toBe(false); expect(run.done?.({ sprint: 3 }, { sprint: 0 })).toBe(true);
-  const equip = TUTORIAL_STEPS.find(s => s.id === "equip")!;
-  expect(JSON.stringify(equip.text)).toContain("Double-tap a slot to use an item or equip a tool"); expect(equip.target?.("touch")).toBe("#hotbar");
-  expect(JSON.stringify(TUTORIAL_STEPS)).not.toMatch(/data-touch=(sprint|hotbar)/);
 });

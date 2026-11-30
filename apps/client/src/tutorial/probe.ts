@@ -17,6 +17,8 @@ export interface ProbeSample {
   hours?: number | undefined; day?: number | undefined;
   /** Nearest zombie distance in tiles (undefined = none loaded). */
   zombieDist?: number | undefined; brokenLeg?: boolean; skillPoints?: number | undefined; skillNodes?: number | undefined;
+  /** ADR-620 survival lessons: active Bleeding / Wound Infection diseases, and the player's body temperature (°C). */
+  bleeding?: boolean; infected?: boolean; bodyTemp?: number | undefined;
   nearBed?: boolean; nearBag?: boolean; dead?: boolean;
 }
 /** ADR-275 trigger thresholds. */
@@ -43,6 +45,9 @@ export class TutorialProber {
     if (s.day !== undefined) this.c["day"] = Math.max(this.c["day"] ?? 0, Math.floor(s.day));
     this.flag("zombieNear", s.zombieDist !== undefined && s.zombieDist < ZOMBIE_NEAR); this.flag("zombieClose", s.zombieDist !== undefined && s.zombieDist < ZOMBIE_CLOSE);
     this.flag("brokenLeg", s.brokenLeg); this.flag("skillPoint", (s.skillPoints ?? 0) > 0); this.flag("skillNode", (s.skillNodes ?? 0) > 0);
+    this.flag("bleeding", s.bleeding); this.flag("infected", s.infected);
+    // temperatureTier thresholds (gameplay exposure-stages): first warning tier on each side
+    this.flag("chilly", s.bodyTemp !== undefined && s.bodyTemp <= 36.5); this.flag("hot", s.bodyTemp !== undefined && s.bodyTemp >= 37.5);
     this.flag("nearBed", s.nearBed); this.flag("nearBag", s.nearBag);
     if (l?.dead && !s.dead) this.add("respawned");
     if (l?.pos && s.pos) { const d = Math.hypot(s.pos.x - l.pos.x, s.pos.y - l.pos.y); if (d > 0.01 && d < 8) { this.add("moved", d); if (s.sprinting || l.sprinting) this.add("sprint", d); } }

@@ -209,6 +209,8 @@ let menuWorldSeed: number | undefined;
 /** ADR-153: death screen (mounted below, after the tutorial). */
 let deathUi: DeathScreen | undefined;
 let tutorialNewGame = false; let tutProgress: TutorialProgress | undefined; const tutProber = new TutorialProber();
+/** ADR-620: true only once world entry has fully completed (loading overlay lifted, world ready). The tutorial — lessons and the opt-in prompt alike — stays off screen until then. */
+let enteredWorld = false;
 let tutorialUi: ReturnType<typeof mountTutorial> | undefined;
 function tutorialProgress(): TutorialProgress {
   if (!tutProgress) { let store: Storage | undefined; try { store = localStorage; } catch { /* private mode */ }
@@ -218,7 +220,8 @@ function tutorialProgress(): TutorialProgress {
 function maybeStartTutorial(): void {
   const t = tutorialProgress();
   if (params.get("tutorial") === "1" && !t.active) t.start(true);
-  else if (t.shouldAutoStart(tutorialNewGame)) t.start();
+  // ADR-620: no auto-start. A tutorial already accepted (saved status "active") resumes on its own; a new
+  // game with no saved decision is offered the choice by the overlay once the world has finished loading.
   tutorialUi?.update();
 }
 function startMenus(): void {
@@ -773,20 +776,21 @@ if (creatorShot) {
         session.connect(choice.url, playerName()).then(useWorld, (e: unknown) => backToMenu(`Couldn't connect to ${choice.url}: ${e instanceof Error ? e.message : String(e)}`, "multiplayer"));
       }
     });
+    enteredWorld = true; tutorialUi?.update(); // ADR-620: entry (and its loading screen) is over — the tutorial may show now
   })().catch((e: unknown) => console.error("start failed", e));
 } else if (!serverParam && (params.get("offline") === "1" || (params.get("menu") === "0" && import.meta.env["VITE_DEFAULT_OFFLINE"] === "1"))) {
-  startMenus(); startSingleplayer().then(signalReady).catch((e: unknown) => console.error("local server failed", e));
+  startMenus(); startSingleplayer().then(async () => { await signalReady(); enteredWorld = true; tutorialUi?.update(); }).catch((e: unknown) => console.error("local server failed", e));
 } else {
   // ?server= / ?menu=0 (tests, QA links): connect straight away, no box over the game (ADR-236); Pause → Session has
   // Reconnect / Disconnect and the tiny indicator shows problems. ?autoconnect=0 = stay idle until Session → Reconnect.
   startMenus(); netStatus ??= mountNetStatus(session, uiRoot());
   const url = serverParam ?? session.savedUrl ?? defaultUrl;
   connectRemote(url);
-  if (params.get("autoconnect") !== "0") { connectTo(url, session.savedName ?? ""); void signalReady(); }
+  if (params.get("autoconnect") !== "0") { connectTo(url, session.savedName ?? ""); void signalReady().then(() => { enteredWorld = true; tutorialUi?.update(); }); }
 }
 
 /** ADR-275 contextual-tip triggers: cheap reads of the local player (each guarded; a missing component just means "not yet"). */
-function tutorialTriggers(p: Entity | undefined, pt: { x: number; y: number } | undefined, sv: { stamina?: number; maxStamina?: number } | undefined): Partial<ProbeSample> {
+function tutorialTriggers(p: Entity | undefined, pt: { x: number; y: number } | undefined, sv: { stamina?: number; maxStamina?: number; bodyTemp?: number } | undefined): Partial<ProbeSample> {
   const out: { -readonly [K in keyof ProbeSample]?: ProbeSample[K] } = { dead: !!deathUi?.dead };
   if (p === undefined) return out;
   try { out.nearNode = toolHint(world, p) !== undefined; } catch { /* none */ }
@@ -795,6 +799,8 @@ function tutorialTriggers(p: Entity | undefined, pt: { x: number; y: number } | 
   try { const t = timeOfDay(world); if (t.dayLengthTicks > 0) { out.hours = sunFractionOf(t) * 24; out.day = worldDays(world); } } catch { /* none */ }
   try { if (pt && world.isRegistered(Zombie)) { let best = Infinity; for (const z of world.query([Zombie, Transform])) { const t = world.get(z, Transform)!; best = Math.min(best, Math.hypot(t.x - pt.x, t.y - pt.y)); } if (best < Infinity) out.zombieDist = best; } } catch { /* none */ }
   try { out.brokenLeg = hasDisease(world, p, "broken_leg"); } catch { /* none */ }
+  try { out.bleeding = hasDisease(world, p, "bleeding"); out.infected = hasDisease(world, p, "wound_infection"); } catch { /* none */ }
+  if (sv?.bodyTemp !== undefined) out.bodyTemp = sv.bodyTemp;
   try { if (world.isRegistered(Progression) && world.has(p, Progression)) { const g = world.get(p, Progression) as unknown as { points: number; tpoints?: ArrayLike<number>; nodes?: ArrayLike<number> }; let pts = g.points; for (const v of Array.from(g.tpoints ?? [])) pts += v; let n = 0; for (const w of Array.from(g.nodes ?? [])) { let x = w >>> 0; while (x) { n += x & 1; x >>>= 1; } } out.skillPoints = pts; out.skillNodes = n; } } catch { /* none */ }
   try { out.nearBed = bedNear(world, p) !== undefined; } catch { /* none */ }
   try { out.nearBag = liftableNear(world, p) !== undefined; } catch { /* none */ }
@@ -802,14 +808,16 @@ function tutorialTriggers(p: Entity | undefined, pt: { x: number; y: number } | 
 }
 const promptDevice = (): PromptDevice => { const c = input.activeDevice?.deviceClass; return c === "gamepad" || c === "touch" ? c : "keyboardMouse"; };
 tutorialUi = mountTutorial({ root, progress: tutorialProgress(), bindings: input, device: promptDevice,
-  hidden: () => session.player === undefined || !!deathUi?.dead || !!document.querySelector(".creator:not([hidden]),#boot:not([hidden])"),
+  hidden: () => !enteredWorld || session.player === undefined || !!deathUi?.dead || !!document.querySelector(".creator:not([hidden]),#boot:not([hidden])"),
+  prompt: () => enteredWorld && tutorialProgress().shouldPrompt(tutorialNewGame),
+  onPrompt: (accept: boolean) => { const t = tutorialProgress(); if (accept) t.start(); else t.skip(); },
   probe: () => {
     const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined; const c = menuCtx();
-    let items: Map<string, number> | undefined; let tk = 0; let pieces: number | undefined; let campfires: number | undefined; let stations: number | undefined; let sv: { hunger: number; thirst: number; stamina?: number; maxStamina?: number } | undefined;
+    let items: Map<string, number> | undefined; let tk = 0; let pieces: number | undefined; let campfires: number | undefined; let stations: number | undefined; let sv: { hunger: number; thirst: number; stamina?: number; maxStamina?: number; bodyTemp?: number } | undefined;
     if (c) { try { items = new Map(); for (const v of inventoryView(c)) if (v.item) items.set(v.name, (items.get(v.name) ?? 0) + v.count); } catch { items = undefined; }
       try { tk = heldTool(world, c.player, gameplayDefs(world)).kind; } catch { tk = 0; }
       try { if (pt && world.isRegistered(BuildPiece)) { pieces = 0; campfires = 0; stations = 0; const defs = gameplayDefs(world); for (const e of world.query([BuildPiece, Transform])) { const t = world.get(e, Transform)!; if ((t.x - pt.x) ** 2 + (t.y - pt.y) ** 2 < 144) { pieces++; const def = defs.pieces.get(world.getField(e, BuildPiece, "type") ?? -1); if (def?.key === "campfire") campfires++; if (def && def.station !== 0) stations++; /* StationKind.None = 0 */ } } } } catch { pieces = undefined; campfires = undefined; stations = undefined; }
-      try { if (world.has(c.player, Survival)) sv = world.get(c.player, Survival) as { hunger: number; thirst: number; stamina: number; maxStamina: number }; } catch { /* none */ } }
+      try { if (world.has(c.player, Survival)) sv = world.get(c.player, Survival) as { hunger: number; thirst: number; stamina: number; maxStamina: number; bodyTemp: number }; } catch { /* none */ } }
     const av = input.vector("Aim");
     tutProber.sample({ pos: pt ? { x: pt.x, y: pt.y } : undefined, sprinting: !!(c?.player !== undefined && world.getField(c.player, PlayerIntent, "sprint") && (sv?.stamina ?? 0) > 0), zoom: iso?.renderer.camera.zoom, aiming: Math.hypot(av[0], av[1]) > 0.3 || input.down("Primary"),
       items, menuOpen: !!menus?.nav.isOpen, hunger: sv?.hunger, thirst: sv?.thirst, toolKind: tk, buildActive: buildMode.active, buildRot: buildMode.rot, menuTop: menus?.nav.top, pieces, campfires, stations, ...tutorialTriggers(p, pt, sv) });
