@@ -24,6 +24,9 @@ describe("singleplayer server in a Web Worker", () => {
     expect(await startWorkerServer({ dbName: "x", bots: 0, status: { state: "", store: "", error: undefined }, makeWorker: () => fake as never })).toBeUndefined();
   });
 
+  // 120s, not 30s: solo this takes ~6s on batch and base alike (measured both ways for ADR-623),
+  // but CI's single 951-file run starved it past 30s once (run #664) — the agents_persist class of
+  // load timeout, given headroom the same way.
   test("player connects, plays and saves through the worker bridge", async () => {
     const g = globalThis as unknown as { postMessage?: (m: unknown) => void; onmessage?: ((e: { data: unknown }) => void) | null };
     const fake = { onmessage: null as ((e: { data: unknown }) => void) | null, onerror: null,
@@ -39,5 +42,5 @@ describe("singleplayer server in a Web Worker", () => {
     expect(session.client?.stats.snapshots ?? 0).toBeGreaterThan(5);
     await h!.save(); session.disconnect(); await h!.stop();
     delete g.postMessage; g.onmessage = null;
-  }, 30_000);
+  }, 120_000);
 });
