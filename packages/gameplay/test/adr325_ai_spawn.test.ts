@@ -28,7 +28,7 @@ describe("ADR-325 world-wide AI spawn points", () => {
     const a = G.computeAiSpawnPoints(gen, 11, st, unwalk), b = G.computeAiSpawnPoints(new ProceduralGenerator({ seed: 11 }), 11, st, unwalk);
     expect(a).toEqual(b);
     const world = a.filter((p) => p.source !== "starter"); expect(world.length).toBeGreaterThanOrEqual(G.AI_SPAWN.points.count * 0.6);
-    expect(a.filter((p) => p.source === "starter")).toHaveLength(4);
+    expect(a.filter((p) => p.source === "starter")).toHaveLength(12); // the installed points: 4 quadrant + 8 outer (ADR-623)
     const sectors = new Set(world.map((p) => Math.floor(((Math.atan2(p.y, p.x) + Math.PI) / (Math.PI * 2)) * 8) % 8)); expect(sectors.size).toBe(8);
     const rs = world.map((p) => Math.hypot(p.x, p.y)); expect(Math.max(...rs)).toBeGreaterThan(G.AI_SPAWN.points.maxRadius * 0.8); expect(Math.min(...rs)).toBeGreaterThan(G.AI_SPAWN.points.minRadius - G.AI_SPAWN.points.searchTiles * 1.5);
     for (const p of world) expect(unwalk.has(gen.tileAt(Math.floor(p.x), Math.floor(p.y)))).toBe(false);

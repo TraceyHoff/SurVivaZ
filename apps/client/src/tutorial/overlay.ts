@@ -107,7 +107,7 @@ const CSS = `#tutorial{position:absolute;z-index:45;width:min(330px,calc(100vw -
 @media (prefers-reduced-motion:reduce){#tutorial-spot{animation:none}#tutorial{transition:none}}
 @media (min-width:1600px) and (min-height:900px){#tutorial{width:430px;font-size:18px;padding:12px 14px}#tutorial h3{font-size:21px}#tutorial .tut-key{font-size:16px}#tutorial button{font-size:17px;min-height:44px}#tutorial .tut-hint{font-size:14px}}
 @media (max-width:480px){#tutorial{width:min(280px,calc(100vw - 16px));font-size:13px;padding:6px 8px}#tutorial h3{font-size:14px}}
-@media (orientation:portrait){#tutorial .tut-head button.hb{display:inline-block;font-size:12px}#tutorial .tut-btns{display:none}#tutorial .tut-head{position:sticky;top:0;background:inherit}#tutorial{width:min(245px,calc(100vw - 16px));max-height:max(80px,calc(50dvh - 248px));overflow-y:auto;pointer-events:auto;overscroll-behavior:contain}}
+@media (orientation:portrait){#tutorial .tut-head button.hb{display:inline-block;font-size:12px}#tutorial:not([data-kind="prompt"]) .tut-btns{display:none}#tutorial .tut-head{position:sticky;top:0;background:inherit}#tutorial{width:min(245px,calc(100vw - 16px));max-height:max(80px,calc(50dvh - 248px));overflow-y:auto;pointer-events:auto;overscroll-behavior:contain}#tutorial[data-kind="prompt"]{max-height:calc(100dvh - 32px)}#tutorial[data-kind="prompt"] .tut-btns{display:flex}}
 @media (max-height:420px){#tutorial{width:min(260px,calc(100vw - 16px));padding:6px 8px;font-size:13px}#tutorial h3{font-size:14px}}`;
 
 export interface TutorialOverlayOptions {

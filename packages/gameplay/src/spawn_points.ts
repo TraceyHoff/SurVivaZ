@@ -1,5 +1,5 @@
 /**
- * World spawn points (ADR-106). The authority installs the seed's four points (`@engine/world` computeSpawnPoints) with
+ * World spawn points (ADR-106). The authority installs the seed's twelve points (`@engine/world` computeSpawnPoints; ADR-623 added eight outer ones) with
  * `setSpawnPoints`; joins, human bots and respawns then use `pickSpawnPoint`: the least crowded point (players/bots
  * within CROWD_RADIUS), ties broken by a deterministic rngFor stream, plus a small jitter. Without installed points
  * `spawnPoints(world)` falls back to data/pvp.json spawnPoints. `setRespawnLocator` is the bed / claim hook: when it

@@ -77,9 +77,9 @@ export interface GameServerOptions {
   mode?: GameMode;
   /** Singleplayer only: the host that connects a virtual player (a loopback client driven by an AgentController). */
   virtualPlayers?: VirtualPlayerHost;
-  /** Override the seed's four spawn points (tests / dev: e.g. [SPAWN] keeps every join co-located). */
+  /** Override the seed's spawn points (tests / dev: e.g. [SPAWN] keeps every join co-located). */
   spawnPoints?: readonly { x: number; y: number }[];
-  /** ADR-589: the world creator's chosen spawn point (index into the seed's four, picked on the
+  /** ADR-589: the world creator's chosen spawn point (index into the seed's twelve, picked on the
    * world-generation screen). The first human join spawns there instead of at the least-crowded
    * point; consumed once — a join later marked virtual (a bot) hands it back, and friend-code
    * guests (joinNearClient) and the dev sandbox keep their own placement. */
@@ -132,7 +132,7 @@ export interface GameServer {
   players: ReadonlyMap<number, Player>;
   /** Resolved mode flags: humanBots in singleplayer, and in multiplayer when AI humans are on (Task 22). */
   modeConfig: GameModeConfig;
-  /** The world's four spawn points (deterministic per seed, ADR-106). */
+  /** The world's twelve spawn points (deterministic per seed, ADR-106 + ADR-623). */
   spawnPoints: { x: number; y: number }[];
   /** Ambient population spawner (undefined with population: false). */
   population: PopulationSpawner | undefined;

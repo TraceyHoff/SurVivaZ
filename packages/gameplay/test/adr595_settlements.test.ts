@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChunkManager, ProceduralGenerator } from "@engine/world";
+import { ChunkManager, ProceduralGenerator, computeSpawnPoints } from "@engine/world";
 import * as G from "../src/index.js";
 import { makeWorld } from "./helpers.js";
 
@@ -30,10 +30,16 @@ describe("ADR-595 settlements", () => {
   });
 
   it("keeps the start areas open: no settlement building near a spawn point", () => {
-    for (const seed of [1, 11, 42]) for (let cy = -8; cy <= 7; cy++) for (let cx = -8; cx <= 7; cx++) {
-      const sp = G.planSettlementChunk(seed, cx, cy); if (!sp) continue;
-      const mx = sp.originX + sp.width / 2, my = sp.originY + sp.height / 2;
-      for (const [sx, sy] of [[96, 96], [96, -96], [-96, 96], [-96, -96]] as const) expect(Math.hypot(mx - sx - 0.5, my - sy - 0.5)).toBeGreaterThanOrEqual(G.SETTLE_SPAWN_CLEAR);
+    // ADR-623: measured from the seed's real twelve spawn points (the ADR-595 version measured
+    // from the four nominal (±96, ±96) points, which the real search can sit ~68 tiles away from),
+    // over a range wide enough to cover the outer ring too.
+    for (const seed of [1, 11, 42]) {
+      const pts = computeSpawnPoints(new ProceduralGenerator({ seed }));
+      for (let cy = -14; cy <= 13; cy++) for (let cx = -14; cx <= 13; cx++) {
+        const sp = G.planSettlementChunk(seed, cx, cy); if (!sp) continue;
+        const mx = sp.originX + sp.width / 2, my = sp.originY + sp.height / 2;
+        for (const p of pts) expect(Math.hypot(mx - p.x, my - p.y)).toBeGreaterThanOrEqual(G.SPAWN_BUILDING_CLEAR);
+      }
     }
   });
 
@@ -115,7 +121,10 @@ describe("ADR-595 settlements", () => {
       const stamped = new Set<string>();
       for (const e of w.query([G.AbandonedSite])) if (G.isRealisticKind(w.getField(e, G.AbandonedSite, "kind")!)) stamped.add(`${w.getField(e, G.AbandonedSite, "originX")},${w.getField(e, G.AbandonedSite, "originY")}`);
       const mapped = new Set(G.mapAbandonedSites(seed, (x, y) => gen.sampleAt(x, y), CX0, CY0, CX1, CY1).filter((s) => G.isRealisticKind(s.kind)).map((s) => `${s.originX},${s.originY}`));
-      expect(stamped.size).toBeGreaterThan(5);
+      // ADR-623: the floor was > 5; the wider spawn clear (96 from the real twelve points) removes
+      // the realistic sites that stood near the starts inside this ±10-chunk window — observed
+      // exactly 5 for one seed. The identity assertion below is the substance of this test.
+      expect(stamped.size).toBeGreaterThanOrEqual(5);
       expect([...stamped].sort()).toEqual([...mapped].sort());
     }
   }, 120_000);

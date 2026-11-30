@@ -52,14 +52,13 @@ describe("ADR-589 seed-page spawn choice", () => {
     return { choice };
   };
 
-  it("the Spawn point button cycles the four points and the survey paints the selection yellow", async () => {
+  it("the Spawn point button cycles the twelve points (ADR-623 added the outer eight) and the survey paints the selection yellow", async () => {
     await openSeedPage();
     const btn = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.dataset["action"] === "survey-spawn")!;
     expect(btn.textContent).toBe("Spawn point: east");
-    btn.click(); expect(btn.textContent).toBe("Spawn point: south");
-    btn.click(); expect(btn.textContent).toBe("Spawn point: west");
-    btn.click(); expect(btn.textContent).toBe("Spawn point: north");
-    btn.click(); expect(btn.textContent).toBe("Spawn point: east");
+    for (const name of ["south", "west", "north", "far north", "far north-east", "far east", "far south-east", "far south", "far south-west", "far west", "far north-west", "east"]) {
+      btn.click(); expect(btn.textContent).toBe(`Spawn point: ${name}`);
+    }
     const note = document.querySelector(".preview-note")!;
     expect(note.textContent).toMatch(/yellow ○ is your spawn point/);
     const img = document.querySelector<HTMLImageElement>("[data-role=world-preview]")!;

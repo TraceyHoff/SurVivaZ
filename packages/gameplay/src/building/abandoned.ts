@@ -6,7 +6,7 @@
  */
 import roofFormsJson from "../../data/roof_forms.json";
 import { PlayerId, Transform, type Entity, type World } from "@engine/core";
-import { CHUNK_SIZE, installSpatialIndex, isWaterId, parseChunkKey, waterDepthAt, WaterDepth, type ChunkKey } from "@engine/world";
+import { CHUNK_SIZE, computeSpawnPoints, installSpatialIndex, isWaterId, parseChunkKey, ProceduralGenerator, waterDepthAt, WaterDepth, type ChunkKey } from "@engine/world";
 import { AbandonedSite, BuildPiece, Health, PieceOwner, PieceSlot, ResourceNode, Tribe } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { defaultDefs } from "../data.js";
@@ -872,10 +872,27 @@ export function siteTerrainOk(world: World, ox: number, oy: number, w: number, h
   return footprintSpread(world, ox, oy, w, h, 0) === 0;
 }
 
-function nearSpawn(ox: number, oy: number, w: number, h: number, clear = 32): boolean {
+/**
+ * ADR-623: no abandoned building of either layer stands within this many tiles (footprint centre) of a
+ * spawn point, so starts stay open country instead of sitting in a cluster of ruins. Before ADR-623 the
+ * check measured from the four NOMINAL quadrant points (±96, ±96) — but the real points are searched
+ * anywhere in a ±48..144 window, so a ruin could stand ~10 tiles from where a player actually appears —
+ * and the legacy layer used a clear of only 32 (the settlement layer 72). Now every layer measures from
+ * the seed's real twelve points (ADR-623) with this one radius.
+ */
+export const SPAWN_BUILDING_CLEAR = 96;
+/** The seed's real spawn points, computed once per seed (the same plain-generator points the menu and
+ * the authority install — see ai/travel.ts's seededGenerator precedent). */
+const spawnPointsBySeed = new Map<number, readonly { x: number; y: number }[]>();
+function spawnPointsForSeed(seed: number): readonly { x: number; y: number }[] {
+  let pts = spawnPointsBySeed.get(seed);
+  if (!pts) { pts = computeSpawnPoints(new ProceduralGenerator({ seed })); spawnPointsBySeed.set(seed, pts); }
+  return pts;
+}
+function nearSpawn(seed: number, ox: number, oy: number, w: number, h: number, clear = SPAWN_BUILDING_CLEAR): boolean {
   const cx = ox + w / 2, cy = oy + h / 2;
-  for (const [sx, sy] of [[1, -1], [1, 1], [-1, 1], [-1, -1]] as const) {
-    if (Math.hypot(cx - sx * 96 - 0.5, cy - sy * 96 - 0.5) < clear) return true;
+  for (const p of spawnPointsForSeed(seed)) {
+    if (Math.hypot(cx - p.x, cy - p.y) < clear) return true;
   }
   return false;
 }
@@ -1214,7 +1231,7 @@ export function stampAbandonedSite(world: World, originX: number, originY: numbe
     if (!resumed) return skipped;
   }
   if (opts.resumeOnly && !resumed) return skipped;
-  if (nearSpawn(plan.originX, plan.originY, plan.width, plan.height)) return skipped;
+  if (nearSpawn(world.seed, plan.originX, plan.originY, plan.width, plan.height)) return skipped;
   // ADR-384: a footprint straddling tile levels is SKIPPED, not stamped crooked and not
   // relocated (relocation was tried and removed — see siteTerrainOk). ADR-435: the gate
   // also runs on a resumed stamp. The old resume bypass ("grandfathered: the site
@@ -1369,8 +1386,8 @@ export const TOWN_SITE_CHANCE = 0.85;
 export const RURAL_SITE_CHANCE = 0.1;
 /** Origins tried per settlement chunk (first one on single-level, dry ground wins). */
 const SETTLE_TRIES = 6;
-/** Settlement buildings keep this far (tiles, footprint centre) from each spawn point, so new players and bots start in open country. */
-export const SETTLE_SPAWN_CLEAR = 72;
+/** ADR-623: settlement buildings keep SPAWN_BUILDING_CLEAR (96) from every real spawn point, like the
+ * legacy layer — the old settlement-only 72-from-nominal constant is retired. */
 
 export interface SiteEnv {
   /** Terrain tile at a world tile (live world or the generator's sampler); undefined = unknown (plains). */
@@ -1445,8 +1462,8 @@ export function planSettlementChunk(seed: number, cx: number, cy: number, env: S
     cands.push([ox, oy]);
   }
   const pick = env.terrainOk ? cands.find(([ox, oy]) => env.terrainOk!(ox, oy, w, h)) ?? cands[0]! : cands[0]!;
-  // ADR-595: the start areas stay open country — no settlement building within SETTLE_SPAWN_CLEAR of a spawn point
-  if (nearSpawn(pick[0], pick[1], w, h, SETTLE_SPAWN_CLEAR)) return undefined;
+  // ADR-595/623: the start areas stay open country — no settlement building within SPAWN_BUILDING_CLEAR of a real spawn point
+  if (nearSpawn(seed, pick[0], pick[1], w, h)) return undefined;
   return { originX: pick[0], originY: pick[1], kind, rot, ruin, width: w, height: h, town: !!town, setting: town ? "town" : setting };
 }
 
@@ -1540,7 +1557,7 @@ export function mapAbandonedSites(seed: number, sampleAt: (x: number, y: number)
   const out: MapAbandonedSite[] = [];
   for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
     const planned = planAbandonedChunkForMap(seed, cx, cy); if (!planned) continue;
-    if (nearSpawn(planned.originX, planned.originY, planned.width, planned.height)) continue;
+    if (nearSpawn(seed, planned.originX, planned.originY, planned.width, planned.height)) continue;
     if (!mapSiteTerrainOk(sampleAt, planned.originX, planned.originY, planned.width, planned.height)) continue;
     out.push({ originX: planned.originX, originY: planned.originY, kind: planned.kind, width: planned.width, height: planned.height });
   }
@@ -1548,7 +1565,7 @@ export function mapAbandonedSites(seed: number, sampleAt: (x: number, y: number)
   const terrainOk = (ox: number, oy: number, w: number, h: number): boolean => mapSiteTerrainOk(sampleAt, ox, oy, w, h);
   for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
     const sp = planSettlementChunk(seed, cx, cy, { tileAt: (x, y) => sampleAt(x, y).tile, terrainOk }); if (!sp) continue;
-    if (nearSpawn(sp.originX, sp.originY, sp.width, sp.height) || !terrainOk(sp.originX, sp.originY, sp.width, sp.height)) continue;
+    if (nearSpawn(seed, sp.originX, sp.originY, sp.width, sp.height) || !terrainOk(sp.originX, sp.originY, sp.width, sp.height)) continue;
     out.push({ originX: sp.originX, originY: sp.originY, kind: sp.kind, width: sp.width, height: sp.height });
   }
   return out;

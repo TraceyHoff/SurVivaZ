@@ -315,7 +315,8 @@ export class BootUI {
         // metres-per-tile constant anywhere in the game, so no distance in metres is claimed.
         // The survey is one window on an endless world: it streams on beyond it, no fixed edge.
         let strideIdx = 3; // SURVEY_STRIDES[3] = 24 → 3,072 tiles across by default
-        // ADR-589: the player's chosen spawn point (index into the seed's four). The selected
+        // ADR-589: the player's chosen spawn point (index into the seed's points; ADR-623: twelve —
+        // the four quadrant starts plus eight outer ones). The selected
         // ring paints yellow; the choice rides the MenuChoice into world creation.
         let selectedSpawn = 0;
         let lastSpawnPx: { px: number; py: number }[] = [];
@@ -325,8 +326,9 @@ export class BootUI {
         let showStructures = loadShowStructures();
         // Name by where the marker sits on the north-up survey: computeSpawnPoints keeps
         // SPAWN_QUADRANTS order (NE, SE, SW, NW) and never flips a point's signs, and on the
-        // north-up survey those land at the screen's right / bottom / left / top.
-        const SPAWN_NAMES = ["east", "south", "west", "north"] as const;
+        // north-up survey those land at the screen's right / bottom / left / top. ADR-623 appends
+        // the eight outer points in compass order (N, NE, E, SE, S, SW, W, NW), named "far …".
+        const SPAWN_NAMES = ["east", "south", "west", "north", "far north", "far north-east", "far east", "far south-east", "far south", "far south-west", "far west", "far north-west"] as const;
         const spawnName = (i: number): string => SPAWN_NAMES[i] ?? "east";
         const surveyNote = (stride: number): string => {
           const extent = PREVIEW.width * stride;
@@ -340,7 +342,7 @@ export class BootUI {
         const zoomOut = mpButton("Zoom out −", "survey-zoom-out", () => setStride(strideIdx + 1));
         // ADR-589: cycle the chosen spawn point (gamepad/keyboard path; tapping a ring on the
         // survey does the same). The label names the point's side of the survey.
-        const spawnBtn = mpButton("", "survey-spawn", () => selectSpawn((selectedSpawn + 1) % 4));
+        const spawnBtn = mpButton("", "survey-spawn", () => selectSpawn((selectedSpawn + 1) % (surveyGen?.spawns.length ?? SPAWN_NAMES.length)));
         const refreshSpawnBtn = (): void => { spawnBtn.textContent = `Spawn point: ${spawnName(selectedSpawn)}`; };
         // ADR-588: show/hide the abandoned-structure diamonds (shared with the in-game map).
         const structuresBtn = mpButton("", "survey-structures", () => {

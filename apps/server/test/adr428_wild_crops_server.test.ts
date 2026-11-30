@@ -59,17 +59,19 @@ describe("ADR-428: wild crops and fruit trees spawn on the production server", {
     }
   });
 
-  it("spawn points stay one per quadrant, on grass, with a node-free patch around them", () => {
+  it("spawn points stay one per quadrant (the inner four), with eight outer points on clear starter patches", () => {
     for (const seed of SEEDS) {
       const net = new LoopbackNetwork(3);
       const gs = createGameServer({ transport: net.createServer(), seed, population: false });
-      expect(gs.spawnPoints).toHaveLength(4);
-      const quads = new Set(gs.spawnPoints.map((p) => `${Math.sign(p.x)},${Math.sign(p.y)}`));
+      expect(gs.spawnPoints).toHaveLength(12); // ADR-623: four inner + eight outer
+      const quads = new Set(gs.spawnPoints.slice(0, 4).map((p) => `${Math.sign(p.x)},${Math.sign(p.y)}`));
       expect(quads.size, `seed ${seed} quadrants`).toBe(4);
       // Chunks around the spawn points are loaded at boot (radius-1 sources), so tiles + nodes read live.
-      for (const p of gs.spawnPoints) {
+      for (const [i, p] of gs.spawnPoints.entries()) {
         const tx = Math.floor(p.x), ty = Math.floor(p.y);
-        expect(gs.chunks.getTile(tx, ty), `seed ${seed} spawn tile at ${tx},${ty}`).toBe(3); // grass
+        // the inner four sit on grass; an outer point may sit on a fallback tile (sand/forest)
+        if (i < 4) expect(gs.chunks.getTile(tx, ty), `seed ${seed} spawn tile at ${tx},${ty}`).toBe(3); // grass
+        else expect([3, 2, 4], `seed ${seed} outer spawn tile at ${tx},${ty}`).toContain(gs.chunks.getTile(tx, ty));
         for (const e of gs.world.query([ResourceNode])) {
           const t = gs.world.get(e, Transform)!;
           expect(Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)), `seed ${seed} node near spawn ${p.x},${p.y}`).toBeGreaterThan(2);

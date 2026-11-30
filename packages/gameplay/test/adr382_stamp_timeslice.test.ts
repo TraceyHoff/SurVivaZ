@@ -117,9 +117,11 @@ describe("ADR-382 time-sliced abandoned stamping", () => {
 
   it("caps the total per tick across concurrent stamps", () => {
     const w = makeWorld();
+    // ADR-623: origins picked clear of every spawn point — stampAbandonedSite skips a site within
+    // 96 tiles of a start, and seed 42's outer-east point now stands near the old (200, 8) origin.
     stampManor(w, 8, 8);
-    stampManor(w, 200, 8);
-    stampManor(w, 400, 8);
+    stampManor(w, 600, 8);
+    stampManor(w, 1200, 8);
     expect(G.pendingAbandonedStamps(w).length).toBe(3);
     steps(w, 1);
     expect([...w.query([G.BuildPiece])].length).toBeLessThanOrEqual(G.ABANDONED_STAMP_PIECES_PER_TICK);

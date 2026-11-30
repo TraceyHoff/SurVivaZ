@@ -6,9 +6,10 @@
  * ADR-618: the list grows to cover the whole game (claims, power, mounts, AI humans, farming, boats,
  * seasons, Creative…) and rotation returns to a brisk 2.5 s at the user's request — with this many tips,
  * a loading screen shows several, and the full set cycles across loads.
+ * ADR-621: rotation eased to 3 s at the user's request — a touch more reading time per tip.
  */
 /** ADR-618: milliseconds between tip rotations on both loading screens (Task 16 had slowed it to 10000). */
-export const TIP_ROTATION_MS = 2500;
+export const TIP_ROTATION_MS = 3000;
 /**
  * Task 16: tip text color (was #C9C2B8). A medium warm gray: visibly darker than before, but still
  * ≥ ~4.5:1 against the mid/dark zones of the loading gradient (#22301f → #14110f) where the tip sits,

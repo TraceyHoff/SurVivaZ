@@ -97,6 +97,11 @@ describe("vehicle prediction + reconciliation", () => {
 describe("trailers on observers", () => {
   it("a remote hitched trailer moves smoothly in its tow's hitch frame", async () => {
     const s = await setup(); const A = await s.connect(); const B = await s.connect({ latencyMs: 60, jitterMs: 30, loss: 0.05 });
+    // ADR-623: joins spread over twelve spawn points now, and the tie-break can land A on an outer
+    // point whose sloped (but gentle) patch changes the truck's speed profile enough to overshoot
+    // the smoothness bound below by ~5e-6. The bound is about netcode interpolation, not terrain —
+    // stage the drive from the first (inner, ADR-106) spawn point, whose starter terrain is unchanged.
+    const sp = s.gs.spawnPoints[0]!; s.w.set(A.e, Transform, { x: sp.x, y: sp.y });
     const p = s.pos(s.w, A.e); s.w.set(B.e, Transform, { x: p.x - 2, y: p.y - 2 });
     const pk = s.vehicle("truck_pickup", p.x + 1, p.y); const tr = s.vehicle("trailer_cargo_medium", p.x + 1 - (2.9 + 2.6), p.y); s.tick(4);
     expect(hitchVehicles(s.w, A.e, tr.v, pk.v)).toBeUndefined();

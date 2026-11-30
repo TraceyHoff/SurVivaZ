@@ -204,16 +204,19 @@ describe("ADR-423 spawn patches stay dry and clear at the unchanged radius", () 
     for (const seed of [1, 42, 1234, 424242, 7, 99, 2024, 55555]) {
       const g = new ProceduralGenerator({ seed });
       const pts = computeSpawnPoints(g);
-      expect(pts).toHaveLength(4);
-      for (const p of pts) {
+      expect(pts).toHaveLength(12); // ADR-623: the four below plus eight outer points
+      for (const p of pts.slice(0, 4)) {
         const tx = Math.floor(p.x), ty = Math.floor(p.y);
         expect(Math.abs(tx)).toBeGreaterThanOrEqual(48); expect(Math.abs(tx)).toBeLessThanOrEqual(144);
         expect(Math.abs(ty)).toBeGreaterThanOrEqual(48); expect(Math.abs(ty)).toBeLessThanOrEqual(144);
         // No diagonal-closeness bound: the search maximises outward distance first (score
         // (i+j)*1024 - |i-j|), so a clear patch at (144, 96) legitimately beats (120, 120).
+      }
+      for (const p of pts) {
+        const tx = Math.floor(p.x), ty = Math.floor(p.y);
         for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
           const t = g.tileAt(tx + dx, ty + dy);
-          expect(t).not.toBe(1); expect(t).not.toBe(8); // never water
+          expect(t).not.toBe(1); expect(t).not.toBe(8); // never water — the outer eight included
         }
       }
     }

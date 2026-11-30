@@ -8,8 +8,11 @@
 // ADR-619 moved the probe site from chunk (-8,-8): that site's 5x5 footprint sat in the
 // shore fade band and the distance-to-water cap grades it (heights 19-20, spread 1), so
 // the strict single-level site gate now skips it and no stamp is ever planned there.
-// Chunk (-8,7) holds the same kind/size site (kind 1, 5x5, 79 pieces) on still-flat
-// ground at the same Chebyshev distance from origin.
+// Chunk (-8,7) held the replacement site until ADR-623: seed 11's outer south-west spawn
+// point now stands at (-220.5, 243.5), ~20 tiles from that site's centre, inside the
+// 96-tile building clear every start now keeps, so the site is correctly never planned.
+// Chunk (-1,-17) holds a kind-27 4x6 site 246 tiles from the nearest of the twelve
+// points, far outside every clear and the boot-loaded area.
 import { describe, expect, it } from "vitest";
 import { Transform } from "@engine/core";
 import {
@@ -22,8 +25,8 @@ import { MemoryWorldStore } from "@engine/persist";
 import { createGameServer } from "../src/main.js";
 
 const SEED = 11;
-/** Chunk (-8,7): a site that is NOT boot-loaded, so its stamp is an in-play stamp. */
-const SITE = { id: 92, x: -8 * 32 + 16, y: 7 * 32 + 16, radius: 0 };
+/** Chunk (-1,-17): a site that is NOT boot-loaded, so its stamp is an in-play stamp. */
+const SITE = { id: 92, x: -1 * 32 + 16, y: -17 * 32 + 16, radius: 0 };
 
 function zOf(w: ReturnType<typeof createGameServer>["world"], e: number): number {
   return w.getField(e, PieceSlot, "z") ?? Math.round((w.getField(e, Transform, "z") ?? 0) / gameplayDefs(w).building.levelHeight);
