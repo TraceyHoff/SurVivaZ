@@ -116,6 +116,7 @@ export const GAMEPLAY_SYSTEM_ORDER: readonly (readonly [Phase, string, number?])
   ["postSim", "gameplay.equipmentSync"],
   ["postSim", "gameplay.xpTravel", 20],
   ["postSim", "gameplay.progressionMigrate"], // ADR-209 legacy / fresh Progression -> per-tree
+  ["postSim", "gameplay.creativeStart"], // ADR-624: was in the system map since ADR-582 but never scheduled, so the Creative start grant never ran in a live game (its tests called the system directly)
   ...BUILDING_SYSTEMS.postSim,
   ["postSim", "gameplay.abandonedStamps"], // ADR-382: time-sliced stamp pump (plan on chunk load, place ≤20/tick)
   ...COMBAT_SYSTEMS.postSim,

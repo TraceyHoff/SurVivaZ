@@ -31,7 +31,7 @@ import { SpriteFlag, TileId } from "./ids.js";
 import { GroundArt, groundHash, groundLayers, GroundLayerKind, type GroundLayer } from "./groundArt.js";
 import { STATE_ANIMS, type AtlasSource } from "./assets/atlasManager.js";
 import { computeDayLighting, dimForWeather, undergroundInto } from "./timeOfDay.js";
-import { weatherTargets } from "./weather.js";
+import { precipDrops, weatherTargets, type WeatherLevels } from "./weather.js";
 import { SEASON_GROUND, SeasonArt, seasonGroundRgb, seasonSpritePixels, seasonVisual, SUMMER_VISUAL, type SeasonVisual } from "./season.js";
 import { readDayFraction, readDayNumber, readWeather, readWind } from "./env.js";
 import { VfxLayer } from "./vfx.js";
@@ -141,7 +141,9 @@ export class Canvas2DRenderer {
   /** ADR-253: rotate the view (instant 90-degree snap), keeping `pivot` (e.g. the player) at the same screen spot. */
   setViewRotation(q: number, pivot?: { x: number; y: number; z?: number }): void { this.camera.setView(q, pivot); }
   readonly capabilities = { renderer: "Canvas2D (no WebGL2)", vendor: "", mobile: false, lowEnd: true, basicAdapter: false, console: false, safe: true, flags: ["lowend"] as string[], fallbacks: ["Canvas2D sprite renderer (WebGL2 unavailable)"], problems: [] as string[], textureBudgetMB: 0 };
-  readonly settings = { lights: true, shadows: true, weather: false, fog: false };
+  /** ADR-628: weather defaults ON now that the fallback draws real precipitation (drawPrecip);
+   *  previews opt out explicitly. fog stays a separate (unused-here) toggle for parity with IsoRenderer. */
+  readonly settings = { lights: true, shadows: true, weather: true, fog: false };
   stats: FrameStats = newStats();
   tilemap: TileMap | undefined;
   private tintCache = new WeakMap<Chunk, { stamp: string; t: Float32Array }>(); private waterCanvas: HTMLCanvasElement | undefined;
@@ -522,6 +524,33 @@ export class Canvas2DRenderer {
     if (this.gBlocks.size > cap) { const old = [...this.gBlocks.entries()].sort((a, b) => a[1].used - b[1].used); for (let i = 0; i < old.length - cap; i++) this.gBlocks.delete(old[i]![0]); }
     return true;
   }
+  /** ADR-628: screen-space precipitation + fog veil for the fallback (the WebGL2 WeatherPass's
+   *  counterpart), drawn over the scene and under the lightmap so the light pass tints it too.
+   *  Rain streaks are batched into three alpha buckets (three strokes total, not one per drop). */
+  private drawPrecip(wt: WeatherLevels, time: number, stats: FrameStats): void {
+    if (!this.settings.weather) return;
+    const g = this.ctx, w = this.w, h = this.h;
+    if (w <= 0 || h <= 0) return;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    if (wt.fog > 0.02) { g.fillStyle = `rgba(203,212,220,${(wt.fog * 0.32).toFixed(3)})`; g.fillRect(0, 0, w, h); }
+    if (wt.rain > 0.01) {
+      const drops = precipDrops("rain", wt.rain, w, h, time, wt.wind, 260);
+      g.strokeStyle = "rgb(174,194,224)"; g.lineWidth = 1;
+      for (const a of [0.3, 0.5, 0.7]) {
+        g.globalAlpha = a * Math.min(1, wt.rain * 1.5); g.beginPath();
+        for (const d of drops) { if (Math.abs(d.alpha - a) > 0.15) continue; g.moveTo(d.x, d.y); g.lineTo(d.x + d.dx, d.y + d.dy); }
+        g.stroke();
+      }
+      stats.particles += drops.length; stats.drawCalls++;
+    }
+    if (wt.snow > 0.01) {
+      const drops = precipDrops("snow", wt.snow, w, h, time, wt.wind, 200);
+      g.fillStyle = "rgb(240,246,252)"; g.globalAlpha = 0.75 * Math.min(1, wt.snow * 1.5);
+      for (const d of drops) g.fillRect(d.x - d.size / 2, d.y - d.size / 2, d.size, d.size);
+      stats.particles += drops.length; stats.drawCalls++;
+    }
+    g.globalAlpha = 1;
+  }
   private wvfx = new VfxLayer(); readonly weatherFx = new WeatherFx();
   private drawWeatherFx(world: World, reg: AssetRegistry, kind: number, wt: { snow: number; wind: number }, daylight: number, time: number, s: number, ox: number, oy: number, stats: FrameStats): void {
     const dt = Math.max(0, Math.min(0.1, time - this.wvfx.now)); this.wvfx.update(time); this.weatherFx.scale = 0.5;
@@ -869,6 +898,7 @@ export class Canvas2DRenderer {
     flushGlass(Infinity);
     // ADR-246: weather sprites (same spawner as WebGL2, half the rate), over the scene and under the lightmap
     if (reg) this.drawWeatherFx(world, reg, wr.kind, wt, day.daylight, time, s, ox, oy, stats);
+    this.drawPrecip(wt, time, stats); // ADR-628: the fallback's own rain / snow / fog (was: no precipitation at all)
     // ADR-216: real lightmap (ambient + additive iso light ellipses) multiplied onto the scene, like the WebGL LightPass
     g.setTransform(1, 0, 0, 1, 0, 0);
     const a = day.ambient;

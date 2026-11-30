@@ -16,8 +16,8 @@ import { indexEntity } from "../spawn.js";
 import { TerrainRes, addChunkLoadHook } from "../world.js";
 import { AttachKind } from "../components.js";
 import { resolveAttachment, unlinkPiece } from "./links.js";
-import { gridRot, structures, unmarkLinked, type Slot } from "./structure.js";
-import type { PieceDef } from "../defs.js";
+import { anchorFor, gridRot, rotatedSize, structures, unmarkLinked, type Slot } from "./structure.js";
+import { Placement, type PieceDef } from "../defs.js";
 import { damageStageFor, maxHpOf } from "./integrity.js";
 import { hasOwnClaim, placePiece, snapPlacement, tribeOf, validatePlacement } from "./place.js";
 import { exteriorStairsFor } from "./stairs.js";
@@ -749,6 +749,273 @@ export function thinFurnishings(pieces: readonly PlannedPiece[], w: number, h: n
   }
   return drop.size ? pieces.filter((p) => !drop.has(p)) : [...pieces];
 }
+/** ADR-630: facing in quarter turns — the realistic furnisher's convention (realistic.ts furnish):
+ *  a piece backed against the north wall takes rot 2, east 3, south 0, west 1; the front of a piece
+ *  at rot q faces (0,-1) / (+1,0) / (0,+1) / (-1,0) for q = 0 / 1 / 2 / 3. */
+const WALL_FACE: Readonly<Record<string, number>> = { n: 2, e: 3, s: 0, w: 1 };
+const FACE_VEC: readonly (readonly [number, number])[] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+/**
+ * ADR-630: arrange a planned site's furnishings so the inside of a ruin is always walkable.
+ * The realistic furnisher already seats its rooms this way (keep-tiles + a connectivity check per
+ * placement); the hand-authored templates never had the guarantee — a bed could land in the
+ * doorway or a sofa wall off half a cabin. Per floor level, working in plan space (deck tiles are
+ * the floor, door and stair tiles are the entries):
+ *  - no solid furnishing covers a door tile, a stair tile, or the floor tile just inside a door;
+ *  - every floor tile stays reachable from an entry (BFS) — a piece that breaks this is
+ *    re-seated against a wall (rotated to face the room, long pieces along the wall, mirroring
+ *    the realistic furnisher), and a decorative piece that fits nowhere legal is dropped
+ *    (keeps and loot are never dropped — they move or stay);
+ *  - with `nudgeToWalls` (template sites), a loose decorative piece with a legal wall seat
+ *    nearby takes it, so rooms read as furnished around their edges;
+ *  - a chair directly beside a table is rotated to face it.
+ * Deterministic (fixed candidate order, no rng), piece order preserved (the loot stream is safe),
+ * and a compliant plan comes out byte-identical.
+ */
+export function arrangeFurnishings(pieces: readonly PlannedPiece[], opts: { nudgeToWalls?: boolean } = {}): PlannedPiece[] {
+  const defs = defaultDefs();
+  const out = pieces.map((p) => ({ ...p }));
+  const defOf = (p: PlannedPiece) => defs.pieces.get(defs.pieceId(p.key));
+  const K = (x: number, y: number): string => `${x},${y}`;
+  const parse = (k: string): [number, number] => { const i = k.indexOf(","); return [Number(k.slice(0, i)), Number(k.slice(i + 1))]; };
+  const quartersOf = (p: PlannedPiece): number => { const d = defOf(p); return d ? gridRot(d, p.rot) & 3 : p.rot & 3; };
+  const rotForQuarters = (p: PlannedPiece, q: number): number => {
+    const d = defOf(p); if (!d) return q;
+    const steps = d.rotSteps || defs.building.freeRotSteps || 4;
+    return d.placement === Placement.Free ? Math.round(q * steps / 4) % steps : q;
+  };
+  // Footprints follow the game's own anchor rule (anchorFor): a piece's stored position is the
+  // CENTRE of its footprint, so a 2×2 bed authored at (3,6) covers (2,5)..(3,6), not (3,6)..(4,7).
+  // When an anchor is supplied it is used verbatim (the tiles footprintTiles would return for it).
+  const tilesOf = (p: PlannedPiece, quarters = quartersOf(p), ax?: number, ay?: number): [number, number][] => {
+    const d = defOf(p);
+    const [tx, ty] = ax !== undefined && ay !== undefined ? [ax, ay] : d ? anchorFor(d, p.x, p.y, quarters) : [Math.floor(p.x), Math.floor(p.y)];
+    const [w, h] = d ? rotatedSize(d, quarters) : [1, 1];
+    const tiles: [number, number][] = [];
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) tiles.push([tx + i, ty + j]);
+    return tiles;
+  };
+  /** The stored position whose footprint anchor is exactly (ax, ay) at the given quarters. */
+  const posForAnchor = (p: PlannedPiece, quarters: number, ax: number, ay: number): [number, number] => {
+    const d = defOf(p); const [w, h] = d ? rotatedSize(d, quarters) : [1, 1];
+    return [ax + w / 2, ay + h / 2];
+  };
+  const solidFurnishing = (p: PlannedPiece): boolean => {
+    if (p.role !== "furniture" && p.role !== "loot") return false;
+    const d = defOf(p); return !!d && (d.layer ?? 2) <= 2 && d.solid !== false;
+  };
+  const faceRotQuarters = (p: PlannedPiece, side: string): number => {
+    const f = defOf(p)?.footprint ?? { w: 1, h: 1 };
+    const face = WALL_FACE[side]!;
+    if (f.w === f.h) return face;
+    const along = face === 1 || face === 3 ? 1 : 0; // the realistic furnisher's along-the-wall rule
+    return along === 0 ? (f.w >= f.h ? face & 2 : (face & 2) + 1) : (f.w >= f.h ? 1 + (face & 2) : face & 2);
+  };
+
+  const dropped = new Set<PlannedPiece>();
+  for (const level of [...new Set(out.map((p) => p.level))].sort((a, b) => a - b)) {
+    const at = out.filter((p) => p.level === level);
+    // Walls in both site families stand on tile EDGES (template edgeAim puts them on the boundary
+    // line; realistic walls on edge midpoints), so they never consume a floor tile — they define
+    // edges. A wall piece at a tile centre is a pillar/post: that tile is permanently blocked.
+    const floorAll = new Set<string>(), edges = new Set<string>(), pillars = new Set<string>(), stairs = new Set<string>();
+    const edgeOf = (p: PlannedPiece): void => {
+      const tx = Math.floor(p.x), ty = Math.floor(p.y), fx = p.x - tx, fy = p.y - ty;
+      let added = false;
+      if (fx < 0.4) { edges.add(`E:${K(tx - 1, ty)}`); added = true; }
+      if (fx > 0.6) { edges.add(`E:${K(tx, ty)}`); added = true; }
+      if (fy < 0.4) { edges.add(`N:${K(tx, ty)}`); added = true; }
+      if (fy > 0.6) { edges.add(`N:${K(tx, ty + 1)}`); added = true; }
+      if (!added) pillars.add(K(tx, ty));
+    };
+    for (const p of at) {
+      const tx = Math.floor(p.x), ty = Math.floor(p.y);
+      if (p.role === "deck") floorAll.add(K(tx, ty));
+      else if (p.role === "wall") edgeOf(p);
+      else if (p.role === "stair") stairs.add(K(tx, ty));
+    }
+    for (const s of stairs) floorAll.add(s);
+    for (const pl of pillars) floorAll.delete(pl);
+    if (floorAll.size === 0) continue;
+    // Connected floor regions (a multi-block site's buildings are separate regions; rooms of one
+    // building connect through their door edges): the access guarantee is per region — a region
+    // is judged only by its own doors and stairs, and a region with no entry is left as authored.
+    const regions: Set<string>[] = [];
+    { const left = new Set(floorAll);
+      while (left.size) {
+        const first = left.values().next().value as string; const reg = new Set<string>([first]); left.delete(first); const q = [first];
+        while (q.length) { const [x, y] = parse(q.pop()!); for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) { const k = K(nx, ny); if (!left.has(k)) continue; left.delete(k); reg.add(k); q.push(k); } }
+        regions.push(reg);
+      } }
+    for (const floor of regions) {
+    // Entries: the floor tiles on both sides of every door edge, plus stair tiles and their
+    // neighbours (you arrive from the flight). A door whose position yields no clean edge falls
+    // back to its own tile + neighbours.
+    const entries = new Set<string>();
+    const addEntry = (x: number, y: number): void => { const k = K(x, y); if (floor.has(k)) entries.add(k); };
+    for (const p of at) {
+      if (p.role !== "opening" || !p.key.startsWith("door")) continue;
+      const tx = Math.floor(p.x), ty = Math.floor(p.y), fx = p.x - tx, fy = p.y - ty;
+      let sided = false;
+      if (fx < 0.4) { addEntry(tx - 1, ty); addEntry(tx, ty); sided = true; }
+      if (fx > 0.6) { addEntry(tx, ty); addEntry(tx + 1, ty); sided = true; }
+      if (fy < 0.4) { addEntry(tx, ty - 1); addEntry(tx, ty); sided = true; }
+      if (fy > 0.6) { addEntry(tx, ty); addEntry(tx, ty + 1); sided = true; }
+      if (!sided) { addEntry(tx, ty); addEntry(tx + 1, ty); addEntry(tx - 1, ty); addEntry(tx, ty + 1); addEntry(tx, ty - 1); }
+    }
+    for (const s of stairs) { const [x, y] = parse(s); entries.add(s); addEntry(x + 1, y); addEntry(x - 1, y); addEntry(x, y + 1); addEntry(x, y - 1); }
+    if (entries.size === 0) continue; // a region with no door and no stair has no access to protect
+    const solids = at.filter((p) => { if (!solidFurnishing(p)) return false; const d = defOf(p); const [ax0, ay0] = d ? anchorFor(d, p.x, p.y, quartersOf(p)) : [Math.floor(p.x), Math.floor(p.y)]; return floor.has(K(ax0, ay0)); });
+    if (solids.length === 0) continue;
+    const tilesMap = new Map<PlannedPiece, [number, number][]>();
+    const refresh = (): void => { tilesMap.clear(); for (const p of solids) if (!dropped.has(p)) tilesMap.set(p, tilesOf(p)); };
+    refresh();
+    const reachable = (exclude?: PlannedPiece): Set<string> => {
+      const b = new Set<string>();
+      for (const p of solids) { if (p === exclude || dropped.has(p)) continue; for (const [x, y] of tilesMap.get(p) ?? []) b.add(K(x, y)); }
+      const seen = new Set<string>(); const q: [number, number][] = [];
+      for (const e of entries) if (!b.has(e) && floor.has(e)) { seen.add(e); q.push(parse(e)); }
+      while (q.length) { const [x, y] = q.pop()!; for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) { const k = K(nx, ny); if (seen.has(k) || b.has(k) || !floor.has(k)) continue; seen.add(k); q.push([nx, ny]); } }
+      return seen;
+    };
+    // The invariant: every floor tile NOT under a solid furnishing is reachable (you cannot stand
+    // on the bed's own tiles, and you never need to).
+    const allReached = (seen: Set<string>): boolean => {
+      const b = new Set<string>();
+      for (const p of solids) if (!dropped.has(p)) for (const [x, y] of tilesMap.get(p) ?? []) b.add(K(x, y));
+      for (const t of floor) if (!seen.has(t) && !b.has(t)) return false;
+      return true;
+    };
+    const wallSideAt = (x: number, y: number): string | undefined =>
+      edges.has(`N:${K(x, y)}`) || !floor.has(K(x, y - 1)) ? "n" : edges.has(`N:${K(x, y + 1)}`) || !floor.has(K(x, y + 1)) ? "s" : edges.has(`E:${K(x - 1, y)}`) || !floor.has(K(x - 1, y)) ? "w" : edges.has(`E:${K(x, y)}`) || !floor.has(K(x + 1, y)) ? "e" : undefined;
+    /** Try to re-seat `p` on a wall-adjacent floor tile (nearest first). With maxDist, only seats
+     *  within that Chebyshev distance of the current anchor count (the wall nudge). */
+    // Access is measured in unreachable OPEN tiles, not raw reachable count: two pieces authored
+    // onto the same tile share one blocked tile, so a reachable-count rule would refuse to move
+    // either off the overlap (un-overlapping "loses" the shared tile). Stranding another open
+    // tile is what a move must never do; freeing one is what a repair move must do (minGain = 1).
+    const unreachedOpen = (): number => {
+      const seen = reachable();
+      const b = new Set<string>();
+      for (const p of solids) if (!dropped.has(p)) for (const [x, y] of tilesMap.get(p) ?? []) b.add(K(x, y));
+      let n = 0; for (const t of floor) if (!seen.has(t) && !b.has(t)) n++;
+      return n;
+    };
+    const overlapsAny = (p: PlannedPiece): boolean => {
+      const mine = new Set((tilesMap.get(p) ?? []).map(([x, y]) => K(x, y)));
+      for (const q of solids) { if (q === p || dropped.has(q)) continue; for (const [x, y] of tilesMap.get(q) ?? []) if (mine.has(K(x, y))) return true; }
+      return false;
+    };
+    const relocate = (p: PlannedPiece, maxDist = Infinity, minGain = 0): boolean => {
+      const d0 = defOf(p); const [curAx, curAy] = d0 ? anchorFor(d0, p.x, p.y, quartersOf(p)) : [Math.floor(p.x), Math.floor(p.y)];
+      const others = new Set<string>();
+      for (const q of solids) { if (q === p || dropped.has(q)) continue; for (const [x, y] of tilesMap.get(q) ?? []) others.add(K(x, y)); }
+      const curU = unreachedOpen();
+      const anchors: { ax: number; ay: number; d: number }[] = [];
+      for (const t of floor) { const [x, y] = parse(t); const d = Math.max(Math.abs(x - curAx), Math.abs(y - curAy)); if (d <= maxDist) anchors.push({ ax: x, ay: y, d }); }
+      anchors.sort((a, b) => a.d - b.d || a.ay - b.ay || a.ax - b.ax);
+      for (const { ax, ay } of anchors) {
+        if (ax === curAx && ay === curAy) continue;
+        const side = wallSideAt(ax, ay);
+        if (maxDist !== Infinity && side === undefined) continue; // the nudge only moves pieces TO walls
+        const q0 = quartersOf(p);
+        const rots = [...new Set([side !== undefined ? faceRotQuarters(p, side) : q0, q0, (q0 + 2) % 4, (q0 + 1) % 4, (q0 + 3) % 4])];
+        for (const q of rots) {
+          const tiles = tilesOf(p, q, ax, ay);
+          if (!tiles.every(([x, y]) => floor.has(K(x, y)))) continue;
+          if (tiles.some(([x, y]) => { const k = K(x, y); return stairs.has(k) || entries.has(k) || others.has(k); })) continue;
+          const saved = tilesMap.get(p); tilesMap.set(p, tiles);
+          const u = unreachedOpen();
+          if (saved) tilesMap.set(p, saved); else tilesMap.delete(p);
+          if (u > curU - minGain) continue; // a move may never strand another open tile (minGain = 1 must free one)
+          const [nx, ny] = posForAnchor(p, q, ax, ay); p.x = nx; p.y = ny; p.rot = rotForQuarters(p, q); tilesMap.set(p, tiles);
+          return true;
+        }
+      }
+      return false;
+    };
+    // Repair: restore full reachability, moving (or, for decoration only, dropping) blockers.
+    // A move only counts as progress when it clears a defect (a piece covering a door/stair tile
+    // or overlapping another piece), strictly frees a stranded open tile, or — for joint
+    // blockers, whose partner still seals the gap — shuffles a piece whose absence would help
+    // (each piece may shuffle once, so nothing ping-pongs).
+    const stuck = new Set<PlannedPiece>();
+    const shuffled = new Set<PlannedPiece>();
+    const coversAny = (p: PlannedPiece): boolean => (tilesMap.get(p) ?? []).some(([x, y]) => { const k = K(x, y); return entries.has(k) || stairs.has(k); });
+    const uWithout = (excl: PlannedPiece): number => {
+      const seenE = reachable(excl);
+      const b = new Set<string>();
+      for (const p of solids) { if (p === excl || dropped.has(p)) continue; for (const [x, y] of tilesMap.get(p) ?? []) b.add(K(x, y)); }
+      let n = 0; for (const t of floor) if (!seenE.has(t) && !b.has(t)) n++;
+      return n;
+    };
+    for (let iter = 0; iter < solids.length + 2; iter++) {
+      refresh();
+      const seen = reachable();
+      if (allReached(seen) && !solids.some((p) => !dropped.has(p) && (coversAny(p) || overlapsAny(p)))) break;
+      const uNow = unreachedOpen();
+      const blockedNow = new Set<string>();
+      for (const p of solids) if (!dropped.has(p)) for (const [x, y] of tilesMap.get(p) ?? []) blockedNow.add(K(x, y));
+      const unreached = new Set([...floor].filter((t) => !seen.has(t) && !blockedNow.has(t)));
+      const cands = solids.filter((p) => !stuck.has(p) && !dropped.has(p)).map((p) => {
+        const tiles = tilesMap.get(p) ?? [];
+        const covers = tiles.some(([x, y]) => { const k = K(x, y); return entries.has(k) || stairs.has(k); });
+        const grows = uWithout(p) < uNow;
+        const touches = tiles.some(([x, y]) => ([[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const).some(([nx, ny]) => unreached.has(K(nx, ny))));
+        return { p, score: (covers ? 0 : 4) + (grows ? 0 : 2) + (touches ? 0 : 1) };
+      }).sort((a, b) => a.score - b.score);
+      if (cands.length === 0) break;
+      let progressed = false;
+      for (const { p } of cands) if ((coversAny(p) || overlapsAny(p)) && relocate(p)) { progressed = true; break; } // clear defects first
+      if (!progressed) for (const { p } of cands) if (relocate(p, Infinity, 1)) { progressed = true; break; } // free a stranded tile
+      if (!progressed) for (const { p } of cands) { // joint blockers: one sideways shuffle each
+        if (shuffled.has(p) || uWithout(p) >= uNow) continue;
+        if (relocate(p)) { shuffled.add(p); progressed = true; break; }
+      }
+      if (!progressed) {
+        const dropCand = cands.find(({ p }) => p.role === "furniture" && !furnishKeep(p.key, defOf(p)));
+        if (dropCand) { dropped.add(dropCand.p); progressed = true; }
+      }
+      if (!progressed) { for (const { p } of cands) stuck.add(p); break; }
+    }
+    // Chairs sit AT tables: a piece beside one is seated, not loose (the nudge below skips it).
+    refresh();
+    const tableTiles = new Map<string, PlannedPiece>();
+    for (const p of solids) if (!dropped.has(p) && p.key.startsWith("table") && !p.key.includes("lamp")) for (const [x, y] of tilesMap.get(p) ?? []) tableTiles.set(K(x, y), p);
+    const besideTable = (p: PlannedPiece): boolean => (tilesMap.get(p) ?? []).some(([x, y]) => ([[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const).some(([nx, ny]) => tableTiles.has(K(nx, ny))));
+    // Wall nudge (template sites): a loose decorative piece with a legal wall seat nearby takes it.
+    if (opts.nudgeToWalls && allReached(reachable())) {
+      refresh();
+      for (const p of solids) {
+        if (dropped.has(p) || p.role !== "furniture" || furnishKeep(p.key, defOf(p))) continue;
+        if (p.key.startsWith("table")) continue; // tables anchor their seating group — they stay mid-room
+        const tiles = tilesMap.get(p) ?? [];
+        if (tiles.some(([x, y]) => wallSideAt(x, y) !== undefined)) continue; // already against a wall
+        if (besideTable(p)) continue; // seated at a table
+        relocate(p, 3);
+        refresh();
+      }
+    }
+    // Chairs face the table they sit beside.
+    refresh();
+    for (const p of solids) if (!dropped.has(p) && p.key.startsWith("table") && !p.key.includes("lamp")) for (const [x, y] of tilesMap.get(p) ?? []) tableTiles.set(K(x, y), p);
+    for (const p of solids) {
+      if (dropped.has(p) || !p.key.includes("chair")) continue;
+      const tiles = tilesMap.get(p) ?? [];
+      if (tiles.length !== 1) continue;
+      const [cx, cy] = tiles[0]!;
+      for (let q = 0; q < 4; q++) {
+        const [dx, dy] = FACE_VEC[q]!;
+        if (!tableTiles.has(K(cx + dx, cy + dy))) continue;
+        if (quartersOf(p) !== q) p.rot = rotForQuarters(p, q);
+        break;
+      }
+    }
+    } // regions
+  }
+  return dropped.size ? out.filter((p) => !dropped.has(p)) : out;
+}
+
 export function planAbandonedSite(seed: number, originX: number, originY: number, opts: AbandonedOpts = {}): PlannedSite {
   const rand = rng(hashU32(seed >>> 0, originX, originY, 0xA5B30001));
   const kind = opts.kind ?? pickKind(rand);
@@ -774,7 +1041,7 @@ export function planAbandonedSite(seed: number, originX: number, originY: number
   // ADR-594: abandoned structures spawn fully formed — every planned piece is placed at full HP (damage stage 0).
   // The old ruin-scaled omission / HP / broken-stair rolls are gone; `ruin` stays on the plan only as the seeded
   // value the chunk planner and the survey map already carry (it no longer changes a single piece).
-  const pieces: PlannedPiece[] = thinFurnishings(built.pieces.map((s) => ({ ...s, x: originX + s.x, y: originY + s.y, tier, omit: false, hpFrac: 1 })), built.w, built.h, seed, originX, originY);
+  const pieces: PlannedPiece[] = arrangeFurnishings(thinFurnishings(built.pieces.map((s) => ({ ...s, x: originX + s.x, y: originY + s.y, tier, omit: false, hpFrac: 1 })), built.w, built.h, seed, originX, originY), { nudgeToWalls: true }); // ADR-630
   return {
     kind, kindKey: ABANDONED_KIND_KEYS[kind] ?? "cottage", originX, originY,
     width: built.w, height: built.h, stories: built.stories, rot, ruin, tier,
@@ -795,10 +1062,10 @@ function planRealisticSite(seed: number, originX: number, originY: number, kind:
   const ruin = opts.ruin ?? (0.18 + rand() * 0.62);
   // The material is part of the design: a steel-framed warehouse or a stone lighthouse is never built below its tier.
   const tier = Math.max(opts.tier ?? def.tier, def.tier);
-  const pieces: PlannedPiece[] = thinFurnishings(built.pieces.map((s) => {
+  const pieces: PlannedPiece[] = arrangeFurnishings(thinFurnishings(built.pieces.map((s) => {
     const free = s.role === "furniture" || s.role === "loot" || s.role === "garden" || s.role === "fence";
     return { ...s, rot: free ? quarterToSteps(s.key, s.rot) : s.rot, x: originX + s.x, y: originY + s.y, tier, omit: false, hpFrac: 1 };
-  }), built.w, built.h, seed, originX, originY);
+  }), built.w, built.h, seed, originX, originY)); // ADR-630: access guarantee + chair facing (the furnisher already wall-seats, so no nudge)
   return {
     kind, kindKey: def.key, originX, originY, width: built.w, height: built.h, stories: built.stories, rot, ruin, tier,
     garden: built.garden, pen: built.pen, pieces, roofStyle: ROOF_OF[def.roof], chimney: false,

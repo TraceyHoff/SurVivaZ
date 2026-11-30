@@ -10,7 +10,7 @@
  * DOM hook: `#station-hint[data-show][data-kind][data-device]`.
  */
 import { Transform, type Entity, type World } from "@engine/core";
-import { CraftingStation, powerReadout, STATION_NAMES, type PowerReadout } from "@engine/gameplay";
+import { CraftingStation, powerReadout, stationDisplayName, STATION_NAMES, type PowerReadout } from "@engine/gameplay";
 import { worldToScreen } from "@engine/world";
 import { setAttr, setData } from "./dom-diff.js";
 import { drawToolPlaceholder, type ArtFrame } from "./tool-hint.js";
@@ -104,10 +104,12 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
       const dev = d.device(); const size = dev === "touch" ? 44 : 34; draw(size);
       setData(el, "kind", String(shown.kind)); setData(el, "device", dev);
       const pr = shown.kind === POWER_HINT_KIND ? powerReadout(w, shown.station) : undefined; // ADR-596: readout card + action pill
-      const name = shown.kind === DOOR_HINT_KIND ? "Door" : shown.kind === CLAIM_HINT_KIND ? "Claim border" : pr ? pr.name : (STATION_NAMES[shown.kind] ?? "Station");
+      const name = shown.kind === DOOR_HINT_KIND ? "Door" : shown.kind === CLAIM_HINT_KIND ? "Claim border" : pr ? pr.name : (stationDisplayName(w, shown.station) ?? STATION_NAMES[shown.kind] ?? "Station");
       const txt = shown.kind === POWER_HINT_KIND ? powerPillText(stationPrompt(dev, d.key()), pr) : stationPrompt(dev, d.key());
       if (pill.textContent !== txt) pill.textContent = txt;
-      const ct = pr ? powerCardLines(pr).join("\n") : "";
+      // ADR-629: the card names what you're at (the specific station — "Wood Stove", not just the
+      // kind), so interacting always tells you which station it is. Power pieces keep their readout.
+      const ct = pr ? powerCardLines(pr).join("\n") : name;
       if (card.textContent !== ct) { card.textContent = ct; cardW = ct ? card.offsetWidth : 0; cardH = ct ? card.offsetHeight : 0; }
       setAttr(el, "aria-label", pr ? `${txt}. ${powerCardLines(pr).join(". ")}` : `${txt} ${name}`); setAttr(el, "title", name);
       const s = worldToScreen(tx, ty, w.getField(shown.station, Transform, "z") ?? 0, camIso(cam)); const z = cam.drawZoom;

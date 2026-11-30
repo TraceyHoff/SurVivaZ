@@ -36,6 +36,46 @@ export function weatherTargets(kind: number, intensity: number): WeatherLevels {
   return { rain: v.rain * i, snow: v.snow * i, fog: Math.max(v.fogFloor ?? 0, v.fog * i), wind: v.wind * i, storm: v.storm * i };
 }
 
+/** One Canvas2D precipitation drop (ADR-628): screen-space head position, tail offset (rain), size (snow radius / rain width scale) and alpha. */
+export interface PrecipDrop { x: number; y: number; dx: number; dy: number; size: number; alpha: number }
+const frac = (v: number): number => v - Math.floor(v);
+/** The GL streak shader's hash, in JS: rnd(index, salt) in [0, 1). */
+function precipHash(id: number, salt: number): number {
+  let x = (id * 4 + salt) >>> 0;
+  x ^= x >>> 16; x = Math.imul(x, 0x7feb352d); x ^= x >>> 15; x = Math.imul(x, 0x846ca68b); x ^= x >>> 16;
+  return (x & 0xffffff) / 16777216;
+}
+/**
+ * ADR-628: deterministic screen-space precipitation for the Canvas2D fallback, mirroring the
+ * WebGL2 WeatherPass streaks (same hash, speeds and slant) at a CPU-friendly count. Positions are
+ * a pure function of (index, time) — no per-drop state, nothing allocated between frames beyond the
+ * returned array. Rain: fast slanted streaks, (dx, dy) is the tail offset. Snow: slow dots with a
+ * sideways sway; `size` is the flake radius. Counts scale with level and screen area like the GL pass.
+ */
+export function precipDrops(mode: "rain" | "snow", level: number, w: number, h: number, time: number, wind: number, max: number): PrecipDrop[] {
+  const out: PrecipDrop[] = [];
+  if (level <= 0.01 || w <= 0 || h <= 0 || max <= 0) return out;
+  const spanX = w * 1.2, spanY = h * 1.2;
+  const area = Math.min(1.5, (w * h) / (1280 * 720));
+  const count = Math.min(max, Math.round(max * Math.min(1, level) * area));
+  for (let i = 0; i < count; i++) {
+    const r0 = precipHash(i, 0), r1 = precipHash(i, 1), r2 = precipHash(i, 2);
+    if (mode === "rain") {
+      const speed = ((1.1 + 0.6 * r2) * h * 1.1) / spanY; // spans per second (the GL streak speed)
+      const slant = wind * 0.45 + 0.08;
+      const y = frac(r1 + time * speed) * spanY - h * 0.1;
+      const x = frac(r0 + (y * slant) / spanX) * spanX - w * 0.1;
+      const len = 14 + 18 * r2, dl = Math.hypot(slant, 1);
+      out.push({ x, y, dx: -(slant / dl) * len, dy: -(1 / dl) * len, size: 0.9, alpha: 0.25 + 0.35 * r2 });
+    } else {
+      const y = frac(r1 + time * (0.045 + 0.05 * r2)) * spanY - h * 0.1;
+      const x = frac(r0) * spanX - w * 0.1 + Math.sin(time * (0.7 + r2) + r0 * 20) * (6 + 10 * r2) + wind * 14 * r2;
+      out.push({ x, y, dx: 0, dy: 0, size: 1 + 1.6 * r2, alpha: 0.35 + 0.45 * r2 });
+    }
+  }
+  return out;
+}
+
 export class WeatherState implements WeatherLevels {
   rain = 0; snow = 0; fog = 0; wind = 0; storm = 0;
   /** Seconds to reach ~63% of the way. */

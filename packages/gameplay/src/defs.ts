@@ -167,6 +167,9 @@ export interface EnvironmentTuning {
   readonly shelterTempBonus: number; readonly weather: readonly WeatherDef[];
   /** ADR-239 seasons (absent = seasons off). */
   readonly seasons?: SeasonsTuning;
+  /** ADR-627: seconds over which a rolled weather spell's intensity / wind ease from the previous
+   *  spell's values to the new spell's targets (~95% of the way). Absent = 90. */
+  readonly weatherRampSeconds?: number;
   readonly altitudeLapse: number;
   /** ADR-530: caps on the total altitude-lapse effect (°C) — cold cap at altitude, warm cap below
    *  sea level. Absent = the world defaults (30 / 15); environment.json carries the knobs. */

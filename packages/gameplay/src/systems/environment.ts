@@ -11,7 +11,7 @@
  *  - seasons (ADR-239): core Season on the environment; season weather tables + seasonal temperature live here.
  */
 import { poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
-import { addModifier, dayNoise, entityIndex, evaluate, ModOp, Season, seasonFromDays, timeOfDay, sunFractionOf, Transform, Weather, type Entity, type SeasonInfo, type TimeOfDayInfo, type World } from "@engine/core";
+import { addModifier, dayNoise, defineResource, entityIndex, evaluate, ModOp, Season, seasonFromDays, timeOfDay, sunFractionOf, Transform, Weather, type Entity, type SeasonInfo, type TimeOfDayInfo, type World } from "@engine/core";
 import { CHUNK_SIZE, ClimateRes, climateAt, EmitterIndexRes, isWaterId, ALTITUDE_LAPSE_COLD_CAP, ALTITUDE_LAPSE_WARM_CAP, altitudeLapseEffect, type BaseClimate, type ClimateContext, type ClimateModel, type ClimateSample } from "@engine/world";
 import { Buffs, ChunkSurface, Exposure, Inventory, RoomHeat, Stat, Wetness } from "../components.js";
 import { fillContainer } from "../food.js";
@@ -83,16 +83,73 @@ export function seasonalWeatherDef(env: EnvironmentTuning, si: SeasonInfo, kind:
   return weatherDef(env, kind);
 }
 
+/** ADR-627: weather "energy" ladder — the front model. A new spell is rolled with weights biased
+ *  toward kinds near the current one on this ladder, so weather usually builds and fades through
+ *  its neighbours (clear -> overcast -> rain -> storm and back down) instead of jumping. */
+export const WEATHER_LADDER: Readonly<Record<number, number>> = {
+  [WeatherKind.Clear]: 0, [WeatherKind.Heat]: 1, [WeatherKind.Windy]: 1, [WeatherKind.Overcast]: 2,
+  [WeatherKind.Fog]: 2, [WeatherKind.Rain]: 3, [WeatherKind.Snow]: 3, [WeatherKind.Storm]: 4, [WeatherKind.Blizzard]: 4,
+};
+/** Front bias for rolling `to` while `from` is current: adjacent rungs full weight, two rungs 0.45, further 0.15 (never zero — a freak jump stays possible). */
+export function weatherTransitionBias(from: number, to: number): number {
+  const d = Math.abs((WEATHER_LADDER[from] ?? 0) - (WEATHER_LADDER[to] ?? 0));
+  return d <= 1 ? 1 : d === 2 ? 0.45 : 0.15;
+}
+/** The roll weights for `table` as seen from the current kind (ADR-627 front bias applied). */
+export function biasedWeatherWeights(table: readonly WeatherDef[], from: number): number[] {
+  return table.map((d) => Math.max(0, d.weight) * weatherTransitionBias(from, d.kind));
+}
+
+/** ADR-627: the managed spell's targets. A roll sets the targets; easeWeather walks the live
+ *  Weather values toward them, so intensity and wind build and die away over weatherRampSeconds
+ *  instead of snapping at every change. Not persisted: a loaded spell snap-manages (no ease),
+ *  which is invisible beyond the first seconds after a load. */
+interface WeatherRamp { kind: number; endsAt: number; tIntensity: number; tWindSpeed: number; tWindDir: number }
+const WeatherRampRes = defineResource<WeatherRamp>("gameplay.WeatherRamp");
+function weatherRamp(world: World): WeatherRamp {
+  let r = world.getResource(WeatherRampRes);
+  if (!r) world.setResource(WeatherRampRes, (r = { kind: -1, endsAt: 0, tIntensity: 0, tWindSpeed: 0, tWindDir: 0 }));
+  return r;
+}
+/** Tests / tools: the managed spell's ease targets (ADR-627), or undefined when no spell is managed. */
+export function weatherRampTargets(world: World): { kind: number; tIntensity: number; tWindSpeed: number; tWindDir: number } | undefined {
+  const r = world.getResource(WeatherRampRes);
+  return r && r.kind >= 0 ? { kind: r.kind, tIntensity: r.tIntensity, tWindSpeed: r.tWindSpeed, tWindDir: r.tWindDir } : undefined;
+}
+/** Ease the live Weather toward the managed spell's targets (exponential approach, tau = ramp / 3,
+ *  so ~95% of the way in weatherRampSeconds). Pinned or externally-set weather is never eased. */
+function easeWeather(world: World, dt: number): void {
+  const w = world.env(Weather);
+  const r = weatherRamp(world);
+  if (w.endsAtTick === PINNED) { r.kind = -1; return; }
+  if (r.kind !== w.kind || r.endsAt !== w.endsAtTick) { // loaded / admin-set / test-set spell: manage it as-is
+    r.kind = w.kind; r.endsAt = w.endsAtTick; r.tIntensity = w.intensity; r.tWindSpeed = w.windSpeed; r.tWindDir = w.windDir; return;
+  }
+  const ramp = gameplayDefs(world).environment.weatherRampSeconds ?? 90;
+  if (!(ramp > 0) || !(dt > 0)) return;
+  const k = 1 - Math.exp(-dt / (ramp / 3));
+  if (k <= 0) return;
+  w.intensity += (r.tIntensity - w.intensity) * k;
+  w.windSpeed += (r.tWindSpeed - w.windSpeed) * k;
+  let dd = r.tWindDir - w.windDir;
+  while (dd > Math.PI) dd -= 2 * Math.PI;
+  while (dd < -Math.PI) dd += 2 * Math.PI;
+  w.windDir += dd * k;
+}
+
 /**
  * Authoritative weather state machine (world.rng, server only; clients receive Weather by replication).
  * ADR-239: rolls from the current season's table and re-rolls at once when the season changes under a kind it does not
  * allow (so winter snow never carries into summer).
+ * ADR-627: rolls are front-biased (weatherTransitionBias) and the rolled intensity / wind become
+ * targets the live values ease toward (easeWeather) — weather builds and fades gradually.
  */
 export function weatherSystem(world: World, dt: number): void {
   if (!isAuthority(world) || world.isReplaying) return;
   wellDryCheck(world); // ADR-471: wells drain on dry-day boundaries — a few integer comparisons per tick
   const w = world.env(Weather);
   const env = gameplayDefs(world).environment;
+  easeWeather(world, dt); // ADR-627: ease toward the current spell's targets (no-op for pinned / unmanaged spells)
   const time = timeOfDay(world, world.tick + 1);
   const si = worldSeason(world, env, time); // the season this step ends in (like clockSystem)
   // Task 23: snow already falling re-rolls at once once the seasonal base temperature reaches freezing.
@@ -112,15 +169,20 @@ export function weatherSystem(world: World, dt: number): void {
     return d;
   });
   // A custom all-rain table still needs a dry fallback on day zero.
-  const def = rollTable.some((d) => d.weight > 0) ? rollTable[weightedIndex(world, rollTable.map((d) => d.weight))]! : NEUTRAL;
+  const def = rollTable.some((d) => d.weight > 0) ? rollTable[weightedIndex(world, biasedWeatherWeights(rollTable, w.kind))]! : NEUTRAL;
   const from = w.kind as WeatherKind;
   w.kind = def.kind;
-  w.intensity = world.rng.range(def.intensity[0], def.intensity[1]);
-  w.windSpeed = world.rng.range(def.windSpeed[0], def.windSpeed[1]);
-  w.windDir = world.rng.range(-Math.PI, Math.PI);
+  // ADR-627: the rolled values are the spell's TARGETS; the live intensity / wind ease toward them
+  // (easeWeather), starting from whatever the previous spell left. The event carries the target
+  // intensity — flood gating, lightning and bot weather responses key off the spell, not the ramp.
+  const tIntensity = world.rng.range(def.intensity[0], def.intensity[1]);
+  const tWindSpeed = world.rng.range(def.windSpeed[0], def.windSpeed[1]);
+  const tWindDir = world.rng.range(-Math.PI, Math.PI);
   const ticks = secondsToTicks(world.rng.range(def.durationSeconds[0], def.durationSeconds[1]), dt);
   w.endsAtTick = world.tick + ticks + 1;
-  emit(world, WeatherChanged, { from, to: def.kind, intensity: w.intensity, ticks });
+  const r = weatherRamp(world);
+  r.kind = def.kind; r.endsAt = w.endsAtTick; r.tIntensity = tIntensity; r.tWindSpeed = tWindSpeed; r.tWindDir = tWindDir;
+  emit(world, WeatherChanged, { from, to: def.kind, intensity: tIntensity, ticks });
 }
 
 function weightedIndex(world: World, weights: readonly number[]): number {

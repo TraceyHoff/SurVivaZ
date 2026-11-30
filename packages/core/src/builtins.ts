@@ -23,7 +23,9 @@ export const PrevTransform = defineComponent("PrevTransform", { x: "f32", y: "f3
  * Read it with timeOfDay(world); change it with setTimeOfDay / setDayLength.
  */
 export const TimeOfDay = defineComponent("TimeOfDay", { dayLengthTicks: "u32", epochTick: "i32" }, { networked: true });
-/** Weather kind is a plain u8 id (gameplay defines kinds); the current weather lasts until endsAtTick. Wind is part of weather. */
+/** Weather kind is a plain u8 id (gameplay defines kinds); the current weather lasts until endsAtTick. Wind is part of weather.
+ *  ADR-627: intensity / wind ease toward each rolled spell's targets on the authority (small per-tick
+ *  changes during a transition only); kind and endsAtTick still change only at spell boundaries. */
 export const Weather = defineComponent("Weather", {
   kind: "u8", intensity: "f32", endsAtTick: "u32",
   /** Direction the wind blows toward (radians, tile axes), q8 on the wire. */

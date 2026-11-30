@@ -281,12 +281,41 @@
         {
           "kind": "rain",
           "weight": 20,
-          "tempOffset": -2.5
+          "tempOffset": -2.5,
+          "intensity": [
+            0.3,
+            0.85
+          ]
         },
         {
           "kind": "storm",
           "weight": 14,
-          "tempOffset": -4
+          "tempOffset": -4,
+          "durationSeconds": [
+            45,
+            120
+          ],
+          "intensity": [
+            0.8,
+            1
+          ]
+        },
+        {
+          "kind": "overcast",
+          "weight": 10
+        },
+        {
+          "kind": "windy",
+          "weight": 8
+        },
+        {
+          "kind": "fog",
+          "weight": 4,
+          "tempOffset": -1,
+          "intensity": [
+            0.2,
+            0.5
+          ]
         }
       ]
     },
@@ -302,7 +331,15 @@
         {
           "kind": "rain",
           "weight": 30,
-          "tempOffset": -2
+          "tempOffset": -2,
+          "durationSeconds": [
+            180,
+            420
+          ],
+          "intensity": [
+            0.2,
+            0.6
+          ]
         },
         {
           "kind": "fog",
@@ -316,6 +353,20 @@
         {
           "kind": "overcast",
           "weight": 28
+        },
+        {
+          "kind": "clear",
+          "weight": 18,
+          "tempOffset": 0
+        },
+        {
+          "kind": "storm",
+          "weight": 6,
+          "tempOffset": -3,
+          "windSpeed": [
+            6,
+            12
+          ]
         }
       ]
     },
@@ -350,6 +401,19 @@
             0,
             3
           ]
+        },
+        {
+          "kind": "fog",
+          "weight": 10,
+          "tempOffset": -1,
+          "intensity": [
+            0.3,
+            0.7
+          ]
+        },
+        {
+          "kind": "windy",
+          "weight": 10
         }
       ]
     },
@@ -388,8 +452,18 @@
             0.2,
             0.5
           ]
+        },
+        {
+          "kind": "storm",
+          "weight": 8,
+          "tempOffset": -3,
+          "durationSeconds": [
+            45,
+            150
+          ]
         }
       ]
     }
-  }
+  },
+  "weatherRampSeconds": 90
 }

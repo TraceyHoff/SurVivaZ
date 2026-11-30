@@ -54,14 +54,14 @@ describe("ADR-239 seasonal weather", () => {
     for (let i = 0; i < n; i++) { w.env(Weather).endsAtTick = 0; steps(w, 1); const k = w.env(Weather).kind; seen.set(k, (seen.get(k) ?? 0) + 1); }
     return seen;
   };
-  it("summer never snows (thousands of rolls), and uses clear / heat / thunderstorm / rain", () => {
+  it("summer never snows (thousands of rolls), and uses clear / heat / thunderstorm / rain / overcast / wind / mist (ADR-627 variants)", () => {
     const s = roll(0, 3000);
     for (const k of s.keys()) expect(isSnowing(k)).toBe(false);
-    expect([...s.keys()].sort()).toEqual([WeatherKind.Clear, WeatherKind.Rain, WeatherKind.Storm, WeatherKind.Heat].sort());
+    expect([...s.keys()].sort()).toEqual([WeatherKind.Clear, WeatherKind.Rain, WeatherKind.Storm, WeatherKind.Heat, WeatherKind.Overcast, WeatherKind.Windy, WeatherKind.Fog].sort());
   });
-  it("fall rolls rain / fog / wind / overcast; winter rolls snow / blizzard / overcast / clear-cold", () => {
-    expect([...roll(1, 3000).keys()].sort()).toEqual([WeatherKind.Rain, WeatherKind.Fog, WeatherKind.Windy, WeatherKind.Overcast].sort());
-    expect([...roll(2, 3000).keys()].sort()).toEqual([WeatherKind.Snow, WeatherKind.Blizzard, WeatherKind.Overcast, WeatherKind.Clear].sort());
+  it("fall rolls rain / fog / wind / overcast / clear / gales; winter rolls snow / blizzard / overcast / clear-cold / fog / wind (ADR-627 variants)", () => {
+    expect([...roll(1, 3000).keys()].sort()).toEqual([WeatherKind.Rain, WeatherKind.Fog, WeatherKind.Windy, WeatherKind.Overcast, WeatherKind.Clear, WeatherKind.Storm].sort());
+    expect([...roll(2, 3000).keys()].sort()).toEqual([WeatherKind.Snow, WeatherKind.Blizzard, WeatherKind.Overcast, WeatherKind.Clear, WeatherKind.Fog, WeatherKind.Windy].sort());
   });
   it("no summer table contains snow, and the loader rejects one", () => {
     expect(st.seasons[0].weather.some((d) => isSnowing(d.kind))).toBe(false);

@@ -205,6 +205,7 @@ function addXp(world: World, e: Entity, amount: number): void {
   if (up) emit(world, LevelUp, { entity: e, level, points: treesOf(world, e)!.reduce((s, t) => s + t.points, 0) });
 }
 function matesNear(world: World, e: Entity, r: number): Entity[] {
+  if (!world.isRegistered(Membership)) return []; // ADR-624: a world without the social install has no mates to share with (the full Creative unlock makes the share mod live in such worlds)
   const m = world.get(e, Membership); const t = world.get(e, Transform); if (!m || !t || (!m.partyId && !m.clanId)) return [];
   const out: Entity[] = [];
   for (const o of world.query([Progression, Membership, Transform], [Dead])) {

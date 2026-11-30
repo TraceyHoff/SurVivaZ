@@ -499,7 +499,7 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
       // ADR-136: personal menu = hand recipes only; a station's panel = that station's recipes only
       const st = id === "station" ? src.station?.() : undefined;
       if (id === "station" && !st) return [kit.para("Walk up to a crafting station and interact (E / X / tap) to use it.")];
-      const v = craftingView(c, st?.kind ?? 0); const out: Node[] = [];
+      const v = craftingView(c, st?.kind ?? 0, st?.entity); const out: Node[] = [];
       if (st) {
         out.push(el("p", { "data-role": "station-name" }, v.stationName));
         if (c.world.isRegistered(Container) && c.world.has(st.entity, Container)) { const sc = capacityBar(c, st.entity, "Station storage"); if (sc) out.push(sc); }

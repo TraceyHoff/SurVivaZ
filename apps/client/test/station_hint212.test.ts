@@ -36,13 +36,13 @@ describe("ADR-212 station hand symbol", () => {
     let dev: "keyboardMouse" | "gamepad" | "touch" = "keyboardMouse"; let pick: InteractPick = { station: bench, kind: 2 }; const opened: number[] = [];
     const h = mountStationHint(document.body, { world: () => w, player: () => me, camera: () => cam, hidden: () => false, device: () => dev, key: () => (dev === "gamepad" ? "X" : "E"), pick: () => pick, open: (_s, k) => opened.push(k) });
     frame(1000); const el = document.getElementById("station-hint")!;
-    expect(el.dataset).toMatchObject({ show: "true", kind: "2", device: "keyboardMouse" }); expect(el.textContent).toBe("[E]"); expect(el.getAttribute("aria-label")).toBe("[E] Workbench");
+    expect(el.dataset).toMatchObject({ show: "true", kind: "2", device: "keyboardMouse" }); expect(el.textContent).toBe("[E]Workbench"); expect(el.getAttribute("aria-label")).toBe("[E] Workbench"); // ADR-629: the name card is visible now, not just in the aria-label
     const tf = el.style.transform; expect(tf).toMatch(/translate\(\d+px,\d+px\)/);
     let muts = 0; const mo = new MutationObserver((l) => { muts += l.length; }); mo.observe(el, { attributes: true, childList: true, subtree: true, characterData: true });
     for (let t = 1016; t < 3000; t += 16) frame(t);
     expect(el.style.transform).toBe(tf); expect(el.dataset["show"]).toBe("true");
-    dev = "gamepad"; frame(3100); expect(el.textContent).toBe("[X]");
-    dev = "touch"; frame(3300); expect(el.textContent).toBe("Tap"); expect(el.dataset["device"]).toBe("touch"); el.click(); expect(opened).toEqual([2]);
+    dev = "gamepad"; frame(3100); expect(el.textContent).toBe("[X]Workbench");
+    dev = "touch"; frame(3300); expect(el.textContent).toBe("TapWorkbench"); expect(el.dataset["device"]).toBe("touch"); el.click(); expect(opened).toEqual([2]);
     pick = "other"; frame(3500); expect(el.dataset["show"]).toBe("false");
     muts += mo.takeRecords().length; mo.disconnect(); expect(muts).toBeLessThan(20);
     h.destroy(); expect(document.getElementById("station-hint")).toBeNull();

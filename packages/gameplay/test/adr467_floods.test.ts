@@ -159,7 +159,13 @@ describe("ADR-467 rivers that flood", () => {
     shore(w);
     G.spawnPlayer(w, { x: 10.5, y: 13.5 });
     setSeason(w, 3, 1); // spring
-    G.floodSystem(w); // the season change seeds the spring band
+    G.floodSystem(w); // ADR-626: the season change only ARMS the melt — no rain, no flood
+    expect(G.floodSeededCount(w)).toBe(0);
+    expect(G.floodTiles(w)).toHaveLength(0);
+    // Rain during spring (ADR-626 chance roll; repeat until a roll passes — deterministic per world seed)
+    for (let i = 0; i < 40 && G.floodSeededCount(w) === 0; i++) rain(w, G.WeatherKind.Rain, 0.9);
+    expect(G.floodSeededCount(w)).toBeGreaterThan(0);
+    G.floodSystem(w); // the armed melt seeds the spring band (seasonal tiles, dist 1 only)
     for (const [x, y] of distTiles(1)) expect(tileAt(w, x, y)).toBe(WATER_TILE);
     for (const [x, y] of distTiles(2)) expect(tileAt(w, x, y)).toBe(3); // the band is 1 tile only: no advance
     const band = G.floodTiles(w);

@@ -3,9 +3,10 @@
  * the flood recedes GRADUALLY over in-game time (Tracey: never a single-step clear). Spring melt raises
  * the lake level by 1 tile (seasonal band); summer drains it, again gradually.
  *  - Seed: on WeatherChanged to Rain (intensity >= rainIntensityMin) or Storm, seed the shore band
- *    (land adjacent to sea-level water, bed <= surface) around each living survivor; spring melt seeds
- *    the same band as a seasonal tile on the season change to Spring. Seeding is event-driven, once per
- *    weather change / season change — no new per-tick scan.
+ *    (land adjacent to sea-level water, bed <= surface) around each living survivor. ADR-626: a flood
+ *    is chanced, not certain — each qualifying event rolls rainChance once, and spring melt only ARMS
+ *    the seasonal band; the band seeds when a passing rain roll lands during spring (floods happen
+ *    only when it rains). Seeding is event-driven, once per weather change — no new per-tick scan.
  *  - Advance: floodSystem runs every TERRAIN.flowEveryTicks (8 ticks, the flow cadence) and floods seeded
  *    tiles one tile per step outward, bounded at TERRAIN.flowPerStep (64) per step and maxDistance (3)
  *    tiles from the original shoreline. Flood water is NATURAL water (WATER_TILE with the bed as its raw
@@ -41,7 +42,7 @@ import { terrainDigAt, tkey, untkey } from "./terrain_depth.js";
 import { ensureChunkSurface, TerrainRes, type Terrain } from "./world.js";
 import floodRaw from "../data/flood.json";
 
-export interface FloodTuning { drainAfterSeconds: number; drainPerStep: number; drainStepSeconds: number; maxDistance: number; rainIntensityMin: number; seasonalDrainDays: number; seedRadius: number }
+export interface FloodTuning { drainAfterSeconds: number; drainPerStep: number; drainStepSeconds: number; maxDistance: number; rainChance: number; rainIntensityMin: number; seasonalDrainDays: number; seedRadius: number }
 export const FLOOD: Readonly<FloodTuning> = floodRaw;
 /** Flood kinds: 0 = storm flood, 1 = seasonal spring band. */
 export const FLOOD_KIND_STORM = 0, FLOOD_KIND_SEASONAL = 1;
@@ -51,9 +52,9 @@ const DT = 1 / DEFAULT_TICK_HZ;
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 interface FloodSeed { dist: number; kind: number }
-interface FloodState { seeded: Map<number, FloodSeed>; lastSeason: number }
+interface FloodState { seeded: Map<number, FloodSeed>; lastSeason: number; /** ADR-626: qualifying rain events seen (the chance-roll stream salt). */ rainEvents: number; /** ADR-626: spring melt is armed — the seasonal band seeds only when a flood-rolling rain arrives. */ meltArmed: boolean }
 export const FloodRes = defineResource<FloodState>("gameplay.Flood");
-function floodState(world: World): FloodState { let f = world.getResource(FloodRes); if (!f) world.setResource(FloodRes, (f = { seeded: new Map(), lastSeason: -1 })); return f; }
+function floodState(world: World): FloodState { let f = world.getResource(FloodRes); if (!f) world.setResource(FloodRes, (f = { seeded: new Map(), lastSeason: -1, rainEvents: 0, meltArmed: false })); return f; }
 /** Deterministic per-tile hash (murmur-style finalizer) — staggers the seasonal drain so the spring band thins rather than vanishing at once. */
 function tileHash(k: number): number { let x = (k ^ 0x9e3779b9) >>> 0; x = Math.imul(x ^ (x >>> 16), 0x21f0aaad); x = Math.imul(x ^ (x >>> 15), 0x735a2d97); return (x ^ (x >>> 15)) >>> 0; }
 /** Sea-level water surface (the flat ADR-182 level). A flood spreads only from water at this surface. */
@@ -192,15 +193,18 @@ function startSeasonalDrain(world: World): void {
     world.setField(e, FloodTile, "drainTick", world.tick + 1 + (tileHash(tkey(Math.floor(tr.x), Math.floor(tr.y))) % window));
   }
 }
-/** Season-change half: spring floods the +1 shore band (seasonal), summer schedules its drain. Fall/winter: nothing. */
+/** Season-change half: spring ARMS the melt (ADR-626: the +1 band seeds only when a flood-rolling
+ *  rain arrives during spring — floods happen only when it rains), summer schedules its drain and
+ *  disarms. Fall/winter: disarm. */
 function floodSeason(world: World): void {
   const si = worldSeason(world);
   const idx = si.lengthDays > 0 ? si.index : -1; // -1 = seasons off: no seasonal flooding
   const st = floodState(world);
   if (idx === st.lastSeason) return;
   st.lastSeason = idx;
-  if (idx === SeasonId.Spring) seedAroundSurvivors(world, FLOOD_KIND_SEASONAL);
-  else if (idx === SeasonId.Summer) startSeasonalDrain(world);
+  if (idx === SeasonId.Spring) st.meltArmed = true;
+  else if (idx === SeasonId.Summer) { startSeasonalDrain(world); st.meltArmed = false; }
+  else st.meltArmed = false;
 }
 /** Flood system (every TERRAIN.flowEveryTicks, the flow cadence): season, advance, recede. Authority only.
  *  The season check runs first so a spring band seeds and floods in the same call. */
@@ -211,12 +215,25 @@ export function floodSystem(world: World): void {
   floodAdvance(world, t);
   floodDrain(world, t);
 }
-/** One gameplay strike per storm, on WeatherChanged (once per world) — the storm seed. */
+/** The rain seed, on WeatherChanged (once per world). ADR-626: floods happen only when it rains,
+ *  and only sometimes — each qualifying rain/storm event rolls FLOOD.rainChance once on a
+ *  deterministic stream (salted by the count of qualifying events, so saves and replays agree);
+ *  a miss seeds nothing. A passing roll during an armed spring melt also seeds the seasonal band. */
 export function installFlood(world: World): void {
   world.events.on(WeatherChanged, (p: { from: WeatherKind; to: WeatherKind; intensity: number; ticks: number }) => {
     if (!isAuthority(world) || world.isReplaying) return;
     if (p.to !== WeatherKind.Rain && p.to !== WeatherKind.Storm) return;
     if (p.to === WeatherKind.Rain && p.intensity < FLOOD.rainIntensityMin) return;
+    const st = floodState(world);
+    const roll = world.rngFor("flood.rain", st.rainEvents++).next();
+    if (roll >= FLOOD.rainChance) return;
+    // The armed spring melt seeds FIRST: the band takes the dist-1 shore as seasonal tiles (they stay
+    // until summer), and the storm seed then finds that shore already claimed — so the melt-triggering
+    // storm floods no further that event; later spring storms behave normally (the melt is spent).
+    if (st.meltArmed) {
+      const si = worldSeason(world);
+      if (si.lengthDays > 0 && si.index === SeasonId.Spring) { seedAroundSurvivors(world, FLOOD_KIND_SEASONAL); st.meltArmed = false; }
+    }
     seedAroundSurvivors(world, FLOOD_KIND_STORM);
   });
 }

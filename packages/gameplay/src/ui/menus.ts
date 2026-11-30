@@ -17,7 +17,7 @@ import { ReadyCmd } from "../ready.js";
 import { Appearance, GroupRole, Membership, PlayerId, SEASON_NAMES, Transform, WEARABLE_SLOTS, Weather, getAppearance, slotIndex, SLOT_PALETTE, type CommandDef, type CosmeticCatalogLike, type Entity, type World } from "@engine/core";
 import { BuildPiece, CraftingStation, Dead, Container, Exposure, Health, LootBag, ClanInvitePending, ClanStatus, CraftQueue, PartyInvitePending, PartyRank, Progression, RoomHeat, SlotDye, StallHeader, Survival, Wardrobe } from "../components.js";
 import { gameplayDefs } from "../config.js";
-import { containerDisplayName } from "../container_name.js";
+import { containerDisplayName, titleCaseKey } from "../container_name.js";
 import { carriedBags } from "../stance.js";
 import type { ItemCount } from "../defs.js";
 import { countItem, hasBrushInHotbar, listSlots, readSlots, slotItem, slotsWeight } from "../inventory.js";
@@ -185,6 +185,19 @@ export interface OwedView { item: number; name: string; count: number; crafterNa
 export interface CraftingView { station: number; stationName: string; recipes: RecipeView[]; queue: QueueJobView[]; owed: OwedView[]; maxCount: number; elsewhere: { station: number; name: string; count: number }[] }
 /** Display names per StationKind (0 hand … 5 garage, 6 dock, 7 shipyard). */
 export const STATION_NAMES: Readonly<Record<number, string>> = { 0: "By hand", 1: "Campfire / stove", 2: "Workbench", 3: "Furnace", 4: "Anvil / forge", 5: "Garage", 6: "Dock", 7: "Shipyard", 8: "Electrician's workstation" };
+/** ADR-629: the specific name of a station entity — its piece's own name ("Wood Stove", not the
+ *  kind's shared "Campfire / stove") when the station is a placed piece (or attached to one),
+ *  else the kind's generic name. Undefined when the entity is not a station at all. */
+export function stationDisplayName(w: World, e: Entity): string | undefined {
+  if (!w.isRegistered(CraftingStation) || !w.has(e, CraftingStation)) return undefined;
+  const kind = w.getField(e, CraftingStation, "kind") ?? 0;
+  const piece = w.isRegistered(BuildPiece) && w.has(e, BuildPiece) ? e : pieceOf(w, e);
+  if (piece !== undefined && w.isRegistered(BuildPiece) && w.has(piece, BuildPiece)) {
+    const key = gameplayDefs(w).pieces.get(w.getField(piece, BuildPiece, "type") ?? -1)?.key;
+    if (key) return titleCaseKey(key);
+  }
+  return STATION_NAMES[kind] ?? `Station ${kind}`;
+}
 // ---- container panel (ADR-098: up to 96 slots, paged) ------------------------------------------------
 /** Slots per page in the container panel (one page = the old 24-slot box). */
 export const CONTAINER_PAGE_SIZE = 24;
@@ -235,7 +248,7 @@ export const toggleDoorIntent = (target: Entity): MenuIntent => intent(ToggleDoo
 export const depositIntent = (target: Entity, item: number, count: number): MenuIntent => intent(DepositCmd, { target, item, count }, ["target"]);
 
 /** ADR-136: the personal menu (station 0) lists ONLY hand recipes; a station's panel lists ONLY that station's recipes. */
-export function craftingView(c: MenuCtx, station = 0): CraftingView { // station -1 = every recipe (camper station filters itself)
+export function craftingView(c: MenuCtx, station = 0, stationEntity?: Entity): CraftingView { // station -1 = every recipe (camper station filters itself)
   const w = c.world; const defs = gameplayDefs(w); const all = [...defs.recipes.values()];
   // ADR-141: a client replica never runs the postSim spatial-index system, so station range checks saw no stations
   // and every station recipe read "no_station" (greyed, "light it / move closer") while standing at the workbench.
@@ -256,7 +269,7 @@ export function craftingView(c: MenuCtx, station = 0): CraftingView { // station
     queue.push({ slot: i, recipe: q.recipeId[i]!, name: r ? itemName(w, r.output.item) : `#${q.recipeId[i]}`, count: q.count[i]!, state: st, progress, secondsLeft: running ? Math.max(0, (s1 - ctxTick(c)) / TICKS_PER_SECOND) : (r?.seconds ?? 0) });
   }
   const owed = owedOf(w, c.player).map((o) => ({ item: o.item, name: itemName(w, o.item), count: o.count, crafterName: nameOf(c, o.crafterId) }));
-  return { station, stationName: STATION_NAMES[station] ?? `Station ${station}`, recipes, queue, owed, maxCount: MAX_CRAFT_COUNT, elsewhere };
+  return { station, stationName: (stationEntity !== undefined ? stationDisplayName(w, stationEntity) : undefined) ?? STATION_NAMES[station] ?? `Station ${station}`, recipes, queue, owed, maxCount: MAX_CRAFT_COUNT, elsewhere };
 }
 export const JOB_STATE_LABEL = ["", "Queued", "Crafting", "Paused", "Done"] as const;
 /** Task 33: the player's Recently Crafted recipes as RecipeViews, in recency order (craftable first within
