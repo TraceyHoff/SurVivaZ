@@ -28,6 +28,12 @@ describe("ADR-634 tier recipe purity", () => {
       for (let tier = 0; tier <= 5; tier++) {
         for (const c of pieceCost(d, def, tier)) {
           const key = d.items.get(c.item)!.key;
+          // ADR-636 exception: window_glass IS a glass pane at every tier — glass is the
+          // piece's own material, not a leak; its frame cost follows the tier family.
+          if (def.key === "window_glass" && key === "glass") continue;
+          // ADR-636 exception: barbed_wire's classic recipe IS scrap + sticks — both are the
+          // piece's identity materials (the ADR-338 defence economy stocks them for wire).
+          if (def.key === "barbed_wire" && (key === "scrap_metal" || key === "sticks")) continue;
           expect(FAMILY[tier]!.has(key), `${def.key} @ tier ${tier} costs ${key}`).toBe(true);
         }
       }

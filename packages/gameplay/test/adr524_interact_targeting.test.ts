@@ -21,11 +21,11 @@ function place(w: World, builder: Entity, key: string, x: number, y: number, tie
   if (typeof sn === "number") throw new Error(`snap ${key} ${sn}`);
   return G.placePiece(w, builder, sn, { pay: false });
 }
-/** Foundation + N wall_doorway + hung door_wood; player stands at the hut centre (10.5, 10.5). */
+/** Foundation + N wall_doorway + hung door; player stands at the hut centre (10.5, 10.5). */
 function doorHut(w: World, p: Entity): Entity {
   place(w, p, "foundation", 10.5, 10.5);
   place(w, p, "wall_doorway", 10.5, 10);
-  return place(w, p, "door_wood", 10.5, 10);
+  return place(w, p, "door", 10.5, 10);
 }
 /** Foundation + N wall_window + shutters; player stands at the hut centre (10.5, 10.5). */
 function windowHut(w: World, p: Entity): Entity {

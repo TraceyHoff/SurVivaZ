@@ -16,7 +16,7 @@ function rig() {
   G.clanCreate(w, A); const clan = G.clanOf(w, 1); G.clanInvite(w, A, B); G.clanAccept(w, B, clan);
   const put = (key: string, x: number, y: number, rot = 0) => { const s = G.snapPlacement(w, { piece: d.pieceId(key), x, y, level: 0, rot, tier: 1, variant: 0 }); if (typeof s === "number") throw new Error(`${key} ${s}`); return G.placePiece(w, A, s, { pay: false }); };
   put("claim_totem", 0.5, 4.5); put("foundation", 1.5, 1.5);
-  const wall = put("wall_doorway", 1.5, 1.02, 0); const door = put("door_wood", 1.5, 1.02, 0);
+  const wall = put("wall_doorway", 1.5, 1.02, 0); const door = put("door", 1.5, 1.02, 0);
   return { w, A, B, wall, door };
 }
 const have = (w: World, e: Entity, items: Map<number, number>) => [...items.keys()].map((k) => G.countItem(w, e, k));
@@ -24,14 +24,14 @@ const demolish = (w: World, who: Entity, p: Entity) => { w.set(who, G.PlayerInte
 
 describe("ADR-516 attachments refund with their host", () => {
   it("own wall + door: both refund in full", () => {
-    const { w, A, wall, door } = rig(); const want = sum(cost("wall_doorway"), cost("door_wood"));
+    const { w, A, wall, door } = rig(); const want = sum(cost("wall_doorway"), cost("door"));
     expect(G.attachedPieces(w, wall)).toEqual([door]);
     expect(new Map(G.demolishRefundAll(w, A, wall).items.map((c) => [c.item, c.count]))).toEqual(want); // preview agrees
     demolish(w, A, wall); expect(w.isAlive(wall)).toBe(false); expect(w.isAlive(door)).toBe(false);
     expect(have(w, A, want)).toEqual([...want.values()]);
   });
   it("a clanmate's wall + door: both refund half", () => {
-    const { w, B, wall } = rig(); const want = sum(half("wall_doorway"), half("door_wood"));
+    const { w, B, wall } = rig(); const want = sum(half("wall_doorway"), half("door"));
     demolish(w, B, wall); expect(have(w, B, want)).toEqual([...want.values()]);
   });
   it("a wall insert on a plain wall comes back too", () => {

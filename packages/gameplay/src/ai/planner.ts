@@ -106,7 +106,7 @@ export const BASE_SLOTS: readonly BaseSlot[] = [
   { id: "cne", key: "wall_corner_outer", x: 2, y: 0, level: 0, rot: 1, legacy: [{ key: "wall", x: 1.5, y: 0 }, { key: "wall", x: 2, y: 0.5 }] },
   { id: "cse", key: "wall_corner_outer", x: 2, y: 2, level: 0, rot: 2, legacy: [{ key: "wall", x: 2, y: 1.5 }, { key: "wall", x: 1.5, y: 2 }] },
   { id: "wwin", key: "wall_window", x: 0, y: 1.5, level: 0, legacy: [{ key: "wall", x: 0, y: 1.5 }] },
-  { id: "wd", key: "wall_doorway", x: 0.5, y: 2, level: 0 }, { id: "door", key: "door_wood", x: 0.5, y: 2, level: 0 },
+  { id: "wd", key: "wall_doorway", x: 0.5, y: 2, level: 0 }, { id: "door", key: "door", x: 0.5, y: 2, level: 0 },
   ...[[0, 1], [0, 0], [1, 1], [1, 0]].map(([x, y]) => ({ id: `r${x}${y}`, key: "roof_flat", x: x! + 0.5, y: y! + 0.5, level: 1, tier: 1 })), // wall-backed tile first (L corners are vertex pieces: no roof support)
 ];
 /** Station spots outside the walls (2 candidates each; a slot failing 4 times moves to the next). */
@@ -550,7 +550,7 @@ export function makePlan(p: PlanInput): Plan {
       continue;
     }
     else if (g.k === "base") { name = "base"; if (!p.base) continue; // ADR-340: ruinBase never builds BASE_SLOTS — a ruin home skips this goal entirely
-      const missing = BASE_SLOTS.filter((s) => !p.bs?.pieces.has(s.id) && (p.fails[s.id] ?? 0) < 6 && (s.key !== "door_wood" || p.bs?.pieces.has("wd")) && (s.level === 0 || BASE_SLOTS.filter((f) => f.key === "foundation").every((f) => p.bs?.pieces.has(f.id))));
+      const missing = BASE_SLOTS.filter((s) => !p.bs?.pieces.has(s.id) && (p.fails[s.id] ?? 0) < 6 && (s.key !== "door" || p.bs?.pieces.has("wd")) && (s.level === 0 || BASE_SLOTS.filter((f) => f.key === "foundation").every((f) => p.bs?.pieces.has(f.id))));
       if (!missing.length) continue; const pd = (sl: BaseSlot): PieceDef | undefined => ix.piece.get(sl.key);
       const next = missing.find((sl) => { const d = pd(sl); return !!d && pieceUnlocked(world, self, d, d.tiered ? sl.tier ?? 0 : d.fixedTier); }) ?? missing[0]!; // ADR-221: walls go on while the roof tier is learned
       r.obtainPiece(next.key, next); }

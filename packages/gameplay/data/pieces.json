@@ -212,45 +212,17 @@
       "family": "wall"
     },
     {
-      "key": "door_wood",
+      "key": "door",
       "paintable": true,
       "placement": "opening",
       "fits": "door",
-      "tier": 1,
+      "tiered": true,
+      "costScale": 0.8,
       "hp": 200,
       "door": true,
-      "blocksPath": true,
-      "cost": [
-        {
-          "resource": "planks",
-          "amount": 8
-        },
-        {
-          "resource": "rope",
-          "amount": 1
-        }
-      ]
+      "blocksPath": true
     },
-    {
-      "key": "door_metal",
-      "paintable": true,
-      "placement": "opening",
-      "fits": "door",
-      "tier": 3,
-      "hp": 900,
-      "door": true,
-      "blocksPath": true,
-      "cost": [
-        {
-          "resource": "iron_plate",
-          "amount": 4
-        },
-        {
-          "resource": "nails",
-          "amount": 6
-        }
-      ]
-    },
+
     {
       "key": "hatch_wood",
       "paintable": true,
@@ -275,51 +247,29 @@
       "paintable": true,
       "placement": "opening",
       "fits": "window",
-      "tier": 1,
+      "tiered": true,
+      "costScale": 0.5,
       "hp": 120,
-      "door": true,
-      "cost": [
-        {
-          "resource": "planks",
-          "amount": 4
-        }
-      ]
+      "door": true
     },
     {
       "key": "window_glass",
       "paintable": true,
       "placement": "opening",
       "fits": "window",
-      "tier": 2,
-      "hp": 80,
-      "cost": [
-        {
-          "resource": "glass",
-          "amount": 2
-        },
-        {
-          "resource": "planks",
-          "amount": 1
-        }
-      ]
+      "tiered": true,
+      "costScale": 0.5,
+      "hp": 32,
+      "extraCost": [{"item": "glass", "count": 2, "fromTier": 0}]
     },
     {
       "key": "window_bars",
       "paintable": true,
       "placement": "opening",
       "fits": "window",
-      "tier": 3,
-      "hp": 600,
-      "cost": [
-        {
-          "resource": "iron_plate",
-          "amount": 2
-        },
-        {
-          "resource": "nails",
-          "amount": 2
-        }
-      ]
+      "tiered": true,
+      "costScale": 0.4,
+      "hp": 120
     },
     {
       "key": "campfire",
@@ -1635,28 +1585,13 @@
       "paintable": true,
       "placement": "free",
       "layer": 1,
-      "tier": 1,
-      "hp": 180,
+      "tiered": true,
+      "costScale": 0,
+      "extraCost": [{"item": "sticks", "count": 4, "fromTier": 0, "toTier": 0}, {"item": "scrap_metal", "count": 3, "fromTier": 1, "toTier": 1}, {"item": "sticks", "count": 2, "fromTier": 1, "toTier": 1}, {"item": "scrap_metal", "count": 4, "fromTier": 2, "toTier": 2}, {"item": "stone", "count": 2, "fromTier": 2, "toTier": 2}, {"item": "iron_plate", "count": 2, "fromTier": 3, "toTier": 3}, {"item": "scrap_metal", "count": 2, "fromTier": 3, "toTier": 3}, {"item": "steel_plate", "count": 1, "fromTier": 4, "toTier": 4}, {"item": "chain_rings", "count": 2, "fromTier": 4, "toTier": 4}, {"item": "steel_plate", "count": 2, "fromTier": 5, "toTier": 5}, {"item": "copper_wire", "count": 2, "fromTier": 5, "toTier": 5}],
+      "hp": 90,
       "ground": true,
       "solid": false,
-      "features": {
-        "contact": {
-          "dps": 3,
-          "radius": 0.8,
-          "slowMul": 0.35,
-          "slowSeconds": 2
-        }
-      },
-      "cost": [
-        {
-          "resource": "scrap_metal",
-          "amount": 3
-        },
-        {
-          "resource": "sticks",
-          "amount": 2
-        }
-      ]
+      "features": {"contact": {"dps": 3, "radius": 0.8, "slowMul": 0.35, "slowSeconds": 2}}
     },
     {
       "key": "spike_trap",
@@ -4491,30 +4426,15 @@
       "paintable": true,
       "placement": "edge",
       "layer": 3,
-      "tier": 1,
+      "tiered": true,
+      "costScale": 0.4,
       "hp": 30,
       "solid": false,
       "rotSteps": 4,
-      "features": {
-        "mount": true,
-        "planter": true
-      },
+      "features": {"mount": true, "planter": true},
       "category": "furniture",
-      "cost": [
-        {
-          "resource": "planks",
-          "amount": 2
-        },
-        {
-          "resource": "clay",
-          "amount": 1
-        }
-      ],
       "variants": 2,
-      "variantNames": [
-        "wood",
-        "clay"
-      ],
+      "variantNames": ["wood", "clay"],
       "$decor": true
     },
     {
@@ -4980,119 +4900,49 @@
       "$decor": true
     },
     {
-      "key": "fence_picket",
+      "key": "fence",
+      "paintable": true,
       "placement": "free",
       "layer": 1,
-      "tier": 1,
+      "tiered": true,
+      "costScale": 0.5,
       "hp": 120,
       "solid": true,
       "ground": true,
       "category": "outdoor",
       "blocksPath": true,
-      "rotSteps": 4,
-      "paintable": true,
-      "cost": [
-        {
-          "resource": "planks",
-          "amount": 2
-        },
-        {
-          "resource": "nails",
-          "amount": 1
-        }
-      ],
-      "variants": 3,
-      "variantNames": [
-        "white",
-        "natural",
-        "rustic"
-      ],
-      "$decor": true
+      "rotSteps": 4
     },
     {
-      "key": "fence_rail",
+      "key": "fence_corner",
       "paintable": true,
       "placement": "free",
       "layer": 1,
-      "tier": 1,
-      "hp": 100,
+      "tiered": true,
+      "costScale": 0.5,
+      "hp": 120,
       "solid": true,
       "ground": true,
       "category": "outdoor",
       "blocksPath": true,
-      "rotSteps": 4,
-      "cost": [
-        {
-          "resource": "wood",
-          "amount": 2
-        },
-        {
-          "resource": "rope",
-          "amount": 1
-        }
-      ],
-      "variants": 2,
-      "variantNames": [
-        "split",
-        "post"
-      ],
-      "$decor": true
+      "rotSteps": 4
     },
+
+
     {
-      "key": "fence_iron",
+      "key": "fence_gate",
       "paintable": true,
       "placement": "free",
       "layer": 1,
-      "tier": 3,
-      "hp": 400,
-      "solid": true,
-      "ground": true,
-      "category": "outdoor",
-      "blocksPath": true,
-      "rotSteps": 4,
-      "cost": [
-        {
-          "resource": "iron_ingot",
-          "amount": 2
-        }
-      ],
-      "variants": 2,
-      "variantNames": [
-        "plain",
-        "spiked"
-      ],
-      "$decor": true
-    },
-    {
-      "key": "garden_gate",
-      "paintable": true,
-      "placement": "free",
-      "layer": 1,
-      "tier": 1,
+      "tiered": true,
+      "costScale": 0.6,
       "hp": 150,
       "solid": true,
       "ground": true,
       "category": "outdoor",
       "door": true,
       "blocksPath": true,
-      "rotSteps": 4,
-      "cost": [
-        {
-          "resource": "planks",
-          "amount": 4
-        },
-        {
-          "resource": "nails",
-          "amount": 2
-        }
-      ],
-      "variants": 3,
-      "variantNames": [
-        "picket",
-        "iron",
-        "rustic"
-      ],
-      "$decor": true
+      "rotSteps": 4
     },
     {
       "key": "feeding_trough",

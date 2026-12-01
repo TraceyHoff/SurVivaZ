@@ -123,6 +123,9 @@ const T5: Record<string, number> = { foundation: 4, foundation_triangle: 4, floo
   stairs: 4, foundation_stilt: 4, foundation_ramp: 4, foundation_steps: 4, wall_fortified: 2, floor_skylight: 4, roof_chimney: 4, shaft_hatch: 4,
   roof_flat: 4, roof_slope: 4, roof_gable: 2, roof_corner: 4, roof_hip: 4 };
 const RFX_ONLY = ["roof_cottage", "roof_gambrel", "roof_shed"];
+// ADR-636: the nine fittings (door, fence family, window pieces, barbed wire) are powered-tier too;
+// their tier-5 art is runtime-painted (adr636 fragment), pinned in adr636_art.test.ts.
+const PAINTED_636 = ["door", "fence", "fence_corner", "fence_gate", "window_bars", "window_glass", "window_shutters", "window_planter", "barbed_wire"];
 describe("ADR-593 powered building tier art (building_t5)", () => {
   const topOf = (a: Atlas, img: { width: number; data: Uint8Array }, i: number): number => {
     const x0 = (i % a.columns) * a.frameW, y0 = Math.floor(i / a.columns) * a.frameH;
@@ -135,7 +138,7 @@ describe("ADR-593 powered building tier art (building_t5)", () => {
     return n;
   };
   it("28 bld_<piece>_t5 sprites: t4 layout (84x120, anchor .825, unique4, 4 damage stages, crack overlay) + lit / unlit / idle", () => {
-    expect([...Object.keys(T5), ...RFX_ONLY].sort()).toEqual([...JSON.parse(readFileSync("packages/gameplay/data/power.json", "utf8")).poweredTier.pieces].sort());
+    expect([...Object.keys(T5), ...RFX_ONLY, ...PAINTED_636].sort()).toEqual([...JSON.parse(readFileSync("packages/gameplay/data/power.json", "utf8")).poweredTier.pieces].sort());
     for (const [p, rows] of Object.entries(T5)) {
       const k = `bld_${p}_t5`; const s = byKey.get(k)!; expect(s, k).toBeDefined();
       expect(s.atlas, k).toMatch(/^building_t5(_floor|_roof)?$/); const a = atlas.get(s.atlas)!;

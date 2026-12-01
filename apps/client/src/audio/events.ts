@@ -39,7 +39,7 @@ export function surfaceOf(tile: number, floorMaterial?: string): string {
 /** Tier index (twig wood stone metal reinforced) -> material. */
 export const tierMaterial = (tier: number): string => (tier <= 1 ? "wood" : tier === 2 ? "stone" : "metal");
 /** ADR-314: door SFX set for a piece key: garden and clan gates use the gate set; doors, hatches, shutters and hall doors the swing set. */
-export const doorSfxClass = (pieceKey: string): "gate" | "swing" => (pieceKey === "gate_clan" || pieceKey.startsWith("garden_gate") ? "gate" : "swing");
+export const doorSfxClass = (pieceKey: string): "gate" | "swing" => (pieceKey === "gate_clan" || pieceKey === "fence_gate" ? "gate" : "swing");
 /** Bank key for a door state change (bank.json door.open.swing / door.close.swing / door.open.gate / door.close.gate). */
 export const doorSfxKey = (pieceKey: string, open: boolean): string => `door.${open ? "open" : "close"}.${doorSfxClass(pieceKey)}`;
 export const STEP_DIST = { walk: 0.95, run: 1.35, zombie: 1.1, animal: 0.8 };

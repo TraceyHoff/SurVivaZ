@@ -167,7 +167,7 @@ describe("Task 30: doors only snap into door frame walls", () => {
   it("a door aimed at the frame — or up to a tile off toward a plain wall — snaps into the frame", () => {
     const { w, door } = row();
     for (const [ax, ay] of [[22.5, 20.05], [23.1, 20.05], [21.9, 20.05]] as const) {
-      const sn = snap(w, "door_wood", ax, ay);
+      const sn = snap(w, "door", ax, ay);
       expect(typeof sn === "number" ? sn : ok(w, sn), `aim ${ax},${ay}`).toBe(0);
       expect((sn as G.Snapped).parent).toBe(door);
       const dt = w.get(door, Transform)!; // the door snaps onto the frame's own position
@@ -175,16 +175,16 @@ describe("Task 30: doors only snap into door frame walls", () => {
     }
     // end to end: the placed door hangs on the doorway
     const p = spawnLearned(w, { x: 22.5, y: 22, maxWeight: 0, clientId: 1 });
-    const placed = placeAs(w, p, "door_wood", 23.1, 20.05);
+    const placed = placeAs(w, p, "door", 23.1, 20.05);
     expect(G.structures(w).opening(door)).toBe(placed);
   });
   it("with no frame anywhere, a door fails with NoSocket — plain wall, foundation edge, open ground", () => {
     const w = makeWorld();
     for (const x of [20, 21, 22]) place(w, "foundation", x + 0.5, 20.5);
     place(w, "wall", 21.5, 20.05);
-    expect(ok(w, snap(w, "door_wood", 21.5, 20.05))).toBe(G.BuildFail.NoSocket); // onto a plain wall
-    expect(ok(w, snap(w, "door_wood", 20.5, 20.05))).toBe(G.BuildFail.NoSocket); // onto a bare foundation edge
-    expect(ok(w, snap(w, "door_wood", 25.5, 25.5))).toBe(G.BuildFail.NoSocket); // open ground
+    expect(ok(w, snap(w, "door", 21.5, 20.05))).toBe(G.BuildFail.NoSocket); // onto a plain wall
+    expect(ok(w, snap(w, "door", 20.5, 20.05))).toBe(G.BuildFail.NoSocket); // onto a bare foundation edge
+    expect(ok(w, snap(w, "door", 25.5, 25.5))).toBe(G.BuildFail.NoSocket); // open ground
     // a window shutter snaps into a window frame the same way, and not into a plain wall
     place(w, "wall_window", 22.5, 20.05);
     expect(ok(w, snap(w, "window_shutters", 22.5, 20.05))).toBe(0);

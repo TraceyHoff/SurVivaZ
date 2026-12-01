@@ -161,7 +161,7 @@ export function lCornerArmPiece(piece: string | undefined): string | undefined {
 /** Walls, doors, and gates that enclose a room (not furniture). A `@tierN` suffix is ignored. */
 export function isEnclosurePieceKey(key: string): boolean {
   const k = (key.split("@")[0] ?? key);
-  return k === "wall" || k.startsWith("wall_") || k === "door" || k.startsWith("door_") || k === "garden_gate";
+  return k === "wall" || k.startsWith("wall_") || k === "door" || k.startsWith("door_") || k === "fence_gate";
 }
 
 /**

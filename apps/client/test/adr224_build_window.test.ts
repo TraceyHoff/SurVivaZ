@@ -65,9 +65,9 @@ describe("ADR-224 build window", () => {
       for (const key of furniture) expect(document.querySelector(tile(key)), `${key} not in ${cat}`).toBeNull();
     }
     q("[data-key=bcat-structure]").click();
-    for (const key of ["foundation", "wall", "floor", "roof_flat", "stairs", "door_wood"]) expect(document.querySelector(tile(key)), key).not.toBeNull();
+    for (const key of ["foundation", "wall", "floor", "roof_flat", "stairs", "door"]) expect(document.querySelector(tile(key)), key).not.toBeNull();
     q("[data-key=bcat-outdoor]").click();
-    for (const key of ["fence_picket", "garden_gate", "path_stone", "bench_park"]) expect(document.querySelector(tile(key)), key).not.toBeNull();
+    for (const key of ["fence", "fence_gate", "path_stone", "bench_park"]) expect(document.querySelector(tile(key)), key).not.toBeNull();
     q("[data-key=bcat-decor]").click();
     for (const key of ["crate_decor", "ladder"]) expect(document.querySelector(tile(key)), key).not.toBeNull();
     menus.destroy();
@@ -117,7 +117,7 @@ describe("ADR-224 build window", () => {
     menus.destroy();
   });
   test("pieceGlyph maps keys to a preview symbol", () => {
-    expect(pieceGlyph("foundation_triangle")).toBe("▦"); expect(pieceGlyph("door_wood")).toBe("🚪"); expect(pieceGlyph("campfire")).toBe("🔥"); expect(pieceGlyph("zzz")).toBe("◼");
+    expect(pieceGlyph("foundation_triangle")).toBe("▦"); expect(pieceGlyph("door")).toBe("🚪"); expect(pieceGlyph("campfire")).toBe("🔥"); expect(pieceGlyph("zzz")).toBe("◼");
   });
   test("Cancel after a menu-started placement goes back to the menu only once Cancel is released", () => {
     const st = { pressed: new Set<string>(), down: new Set<string>() }; let back = 0;

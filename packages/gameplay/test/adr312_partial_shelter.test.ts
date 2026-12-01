@@ -24,7 +24,7 @@ function hut(o: { walls?: Side[]; roof?: boolean; door?: "closed" | "open" } = {
   for (const s of o.walls ?? []) walls[s] = place(w, "wall", ...EDGE[s]);
   let door: Entity | undefined;
   if (o.door) {
-    walls.S = place(w, "wall_doorway", ...EDGE.S); door = place(w, "door_wood", ...EDGE.S);
+    walls.S = place(w, "wall_doorway", ...EDGE.S); door = place(w, "door", ...EDGE.S);
     if (o.door === "open") { w.setField(G.resolveAttachment(w, door, G.AttachKind.Door)!, G.DoorState, "open", 1); G.structures(w).version++; }
   }
   const roof = o.roof ? place(w, "roof_flat", 10.5, 10.5, { level: 1 }) : undefined;

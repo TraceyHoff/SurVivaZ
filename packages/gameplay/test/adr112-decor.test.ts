@@ -23,7 +23,7 @@ describe("ADR-112 decor catalog", () => {
     const variants = decor.reduce((s, p) => s + p.variants, 0);
     expect(decor.length).toBeGreaterThanOrEqual(100); expect(variants).toBeGreaterThanOrEqual(200);
     for (const c of ["furniture", "lighting", "decor", "plants", "wall", "rugs", "outdoor"]) expect(decor.some((p) => p.category === c)).toBe(true);
-    for (const p of decor) { expect(p.variantNames).toHaveLength(p.variants); expect(p.cost.length + p.extraCost.length).toBeGreaterThan(0); }
+    for (const p of decor) { expect(p.variantNames).toHaveLength(p.variants); expect(G.pieceCost(d, p, 0).length).toBeGreaterThan(0); } // ADR-636: cost via pieceCost — tiered decor (window_planter) pays the tier base x costScale with no extraCost entries
   });
   it("every decor piece resolves to pack art through sprite_fallbacks", () => {
     for (const p of decor) expect(G.resolveSprite(p.key, (k) => ART.has(k))?.key, p.key).toBeDefined();

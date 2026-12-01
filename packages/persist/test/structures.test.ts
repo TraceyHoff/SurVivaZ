@@ -30,7 +30,7 @@ function buildBase(world: World): number {
   for (let ty = 0; ty < 32; ty++) for (let tx = 0; tx < 32; tx++) place({ piece: id("foundation"), x: tx + 0.5, y: ty + 0.5, level: 0, rot: 0 });
   for (let ty = 1; ty < 32; ty++) for (let tx = 0; tx < 32; tx++) place({ piece: id(tx % 8 === 3 ? "wall_doorway" : "wall"), x: tx + 0.5, y: ty, level: 0, rot: 0 });
   for (let ty = 0; ty < 32; ty++) for (let tx = 1; tx < 32; tx++) place({ piece: id("wall"), x: tx, y: ty + 0.5, level: 0, rot: 1 });
-  for (let ty = 1; ty < 32; ty += 6) place({ piece: id("door_wood"), x: 3.5, y: ty, level: 0, rot: 0 });
+  for (let ty = 1; ty < 32; ty += 6) place({ piece: id("door"), x: 3.5, y: ty, level: 0, rot: 0 });
   for (let i = 0; i < 20; i++) place({ piece: id("storage_box"), x: 1.5 + i, y: 30.5, level: 0, rot: 0 });
   return structures(world).chunkPieces.get("0,0")?.size ?? 0;
 }

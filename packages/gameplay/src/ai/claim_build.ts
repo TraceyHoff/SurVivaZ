@@ -50,7 +50,7 @@ import { pieceAt, stuckOn } from "./autonomy.js";
 import type { AgentWorldView, GameBehavior } from "../agents.js";
 import claimData from "../../data/ai_claim.json";
 
-export interface ClaimVariantExtra { key: string; x: number; y: number; level?: number; rot?: number }
+export interface ClaimVariantExtra { key: string; x: number; y: number; level?: number; rot?: number; tier?: number }
 export interface ClaimVariant { key: string; extras: ClaimVariantExtra[] }
 export interface ClaimData {
   scanRadius: number; ruinPreferDist: number; minIntact: number; maxDamagedFrac: number;
@@ -217,7 +217,7 @@ function computeRuinLayout(world: World, marker: Entity): RuinLayout | undefined
   if (score === 0) {
     // ADR-337 fallback: nothing matches the plan, so the footprint is rebuilt as a 2x2 hut.
     const missing = BASE_SLOTS.filter((s) => !live.some((l) => l.key === s.key && Math.abs(l.x - (ox + s.x)) < 0.6 && Math.abs(l.y - (oy + s.y)) < 0.6 && l.level === s.level))
-      .map((s) => ({ key: s.key, x: ox + s.x, y: oy + s.y, level: s.level, rot: s.rot ?? 0, role: s.key.startsWith("roof") ? "roof" : s.key.startsWith("wall") || s.key === "door_wood" ? "wall" : "deck", tier: s.tier ?? 0, omit: false, hpFrac: 1, slotId: `ruin:${s.id}` }) as PlannedPiece & { slotId: string });
+      .map((s) => ({ key: s.key, x: ox + s.x, y: oy + s.y, level: s.level, rot: s.rot ?? 0, role: s.key.startsWith("roof") ? "roof" : s.key.startsWith("wall") || s.key === "door" ? "wall" : "deck", tier: s.tier ?? 0, omit: false, hpFrac: 1, slotId: `ruin:${s.id}` }) as PlannedPiece & { slotId: string });
     return { rot, plan, total, matched: 0, intact: 0, score, missing, damaged, damagedStructural, presentSlots, fallback: true };
   }
   return {
@@ -507,7 +507,7 @@ export function planOwnHome(world: World, self: Entity, site?: { x: number; y: n
     if ((fails[slotId] ?? 0) >= CLAIM_FAILS) continue;
     const def = ix.piece.get(ex.key); if (!def) continue;
     if (pieceAt(world, def.id, anchor.x + ex.x, anchor.y + ex.y, 0.6) !== undefined) { doneSlots.push(slotId); continue; }
-    const nb = nextBuild(world, self, def, anchor.x + ex.x, anchor.y + ex.y, ex.level ?? 0, ex.rot ?? 0, 0, slotId, anchor, fails);
+    const nb = nextBuild(world, self, def, anchor.x + ex.x, anchor.y + ex.y, ex.level ?? 0, ex.rot ?? 0, ex.tier ?? 0, slotId, anchor, fails);
     if (nb.blocked === "slot-failed" || nb.blocked === "no-snap" || nb.blocked === "no-place") continue;
     if (nb.blocked) { locked ??= nb.blocked; continue; } // skill gate: holds the extra until skill_pick learns it
     if (nb.missing) {

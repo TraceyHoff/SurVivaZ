@@ -97,7 +97,16 @@
    "roof_chimney",
    "roof_cottage",
    "roof_gambrel",
-   "roof_shed"
+   "roof_shed",
+    "door",
+    "fence",
+    "fence_corner",
+    "fence_gate",
+    "window_bars",
+    "barbed_wire",
+    "window_shutters",
+    "window_glass",
+    "window_planter"
   ],
   "holdC": 21,
   "holdTauS": 300,

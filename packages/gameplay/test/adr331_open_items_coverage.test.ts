@@ -254,10 +254,10 @@ describe("ADR-331 mount riding on long trips", () => {
       r2.w.set(r2.p, Transform, { x: x + 0.5, y: y + 1.2 });
       return G.tryPlace(r2.w, r2.p, { piece: d.pieceId(key), x, y, level: 0, rot: 0, tier: 0, variant: 0 }).ok;
     };
-    give("foundation"); give("wall_doorway"); give("door_wood");
+    give("foundation"); give("wall_doorway"); give("door");
     expect(place("foundation", 10.5, 0.5)).toBe(true); // the doorway needs a foundation under it
     expect(place("wall_doorway", 10.5, 0)).toBe(true);
-    expect(place("door_wood", 10.5, 0)).toBe(true);
+    expect(place("door", 10.5, 0)).toBe(true);
     steps(r2.w, 2);
     expect(G.rideClearanceBlocked(r2.w, G.mountSpeciesOfAnimal("animal_horse"), 10.5, -0.5, 10.5, 0.5, 0)).toBe(true);
     expect(G.rideClearanceBlocked(r2.w, G.mountSpeciesOfAnimal("animal_donkey"), 10.5, -0.5, 10.5, 0.5, 0)).toBe(false);

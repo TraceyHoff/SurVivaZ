@@ -2,7 +2,7 @@ import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent 
 import { MountEventEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
-import { fixLegacyFloorZ, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap } from "@engine/gameplay";
+import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap } from "@engine/gameplay";
 import { applyStanceInput, stanceBlocksActions, GameplayEdgeBits } from "@engine/gameplay"; // ADR-244
 import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSignCommands, installPetCommands, installReadyCommands, markReady, PlayerReady, PetEvent, setWorldRules, worldRules, type WorldRulesOpts, installAnimalSkillCommands, installWorkerCommands, installDyeCommands, WorkerEvent, installTerrainCommands, installRampCommands, installItemRepairCommands, recordChunkDiscoveries, installPowerCommands } from "@engine/gameplay";
 import { parseChunkKey } from "@engine/world";
@@ -203,6 +203,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
     // kinds they are missing (one per kind, deterministic, idempotent — see wildCropTopUp.ts).
     topUpNodes: (w, chunk, ents) => computeWildCropTopUp(w, chunk, ents, generator.nodesInChunk(chunk.cx, chunk.cy)),
     ...(floorStampTick > 0 ? { legacyZ: { beforeTick: floorStampTick, fix: fixLegacyFloorZ } } : {}),
+    legacyPieces: { fix: makeLegacyPieceFix(defs) }, // ADR-636: retired fitting pieces convert on load
     ...(intactStampTick > 0 ? { legacyChunk: { beforeTick: intactStampTick, mark: markLegacyAbandonedChunk } } : {}),
     storedChunk: markStoredChunk, // ADR-595: saved chunks never grow a new settlement building
     social: permissions,

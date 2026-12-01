@@ -16,18 +16,26 @@ const itemKeys = new Set<string>(items.sprites.map((s: Spr) => s.key));
 const pieces = JSON.parse(readFileSync("packages/gameplay/data/pieces.json", "utf8")).pieces as { key: string; tiered?: boolean }[];
 const tiered = pieces.filter((p) => p.tiered).map((p) => p.key).sort();
 const RFX_ONLY = ["roof_cottage", "roof_gambrel", "roof_shed"];
-const LEGACY = tiered.filter((k) => !RFX_ONLY.includes(k));
+// ADR-636: the nine fittings are tiered too, but their art at every tier is runtime-painted
+// (pack/adr636 fragment, adr636_* sprites) — carved out of the legacy bld_ checks and pinned
+// against the fragment instead.
+const PAINTED_636 = ["door", "fence", "fence_corner", "fence_gate", "window_bars", "window_glass", "window_shutters", "window_planter", "barbed_wire"];
+const LEGACY = tiered.filter((k) => !RFX_ONLY.includes(k) && !PAINTED_636.includes(k));
+const frag636 = JSON.parse(readFileSync("packages/assets/pack/adr636/manifest.adr636.json", "utf8")) as { sprites: Spr[] };
+const fragPieces = new Set(frag636.sprites.map((s) => s.building?.piece));
 
 describe("ADR-631/632 powered-tier coverage", () => {
-  it("the powered allow-list is exactly the tiered piece set (31)", () => {
+  it("the powered allow-list is exactly the tiered piece set (40)", () => {
     const powered = [...JSON.parse(readFileSync("packages/gameplay/data/power.json", "utf8")).poweredTier.pieces].sort();
-    expect(tiered.length).toBe(31);
+    expect(tiered.length).toBe(40); // ADR-636: +9 fittings tiered
     expect(powered).toEqual(tiered);
   });
 
   it("every tiered piece has its own legacy sprite at tiers 1-4 and (except the rfx-only forms) at tier 5", () => {
     for (const k of LEGACY) for (const t of [1, 2, 3, 4, 5]) expect(byKey.get(`bld_${k}_t${t}`)?.building?.piece, `${k} t${t}`).toBe(`${k}@tier${t}`);
     for (const k of RFX_ONLY) for (const t of [1, 2, 3, 4, 5]) expect(byKey.has(`bld_${k}_t${t}`), `${k} t${t}`).toBe(false);
+    // ADR-636: the painted fittings resolve <key>@tier<t> from the adr636 fragment at every tier
+    for (const k of PAINTED_636) for (const t of [0, 1, 2, 3, 4, 5]) expect(fragPieces.has(`${k}@tier${t}`), `${k} t${t}`).toBe(true);
   });
 
   it("rfx sprites exist at tier 5 for every roof form + the chimney, and the rfx build icons ship", () => {

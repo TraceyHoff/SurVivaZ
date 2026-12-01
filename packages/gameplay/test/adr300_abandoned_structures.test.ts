@@ -57,7 +57,7 @@ describe("ADR-300 abandoned structures", () => {
     expect(ks.filter((k) => k === "foundation").length).toBe(9);
     expect(ks.filter((k) => k === "wall" || k === "wall_doorway" || k === "wall_window" || k === "wall_corner_outer").length).toBeGreaterThanOrEqual(8);
     expect(ks).toContain("wall_corner_outer");
-    expect(ks).toContain("door_wood");
+    expect(ks).toContain("door");
     expect(ks.some((k) => k.includes("storage") || k === "barrel_storage")).toBe(true);
     expect(ks.some((k) => k.startsWith("roof_"))).toBe(true); // ADR-311: style varies per seed
   });
@@ -70,8 +70,8 @@ describe("ADR-300 abandoned structures", () => {
     expect(r.garden).toBe(true);
     expect(r.pen).toBe(true);
     const ks = keys(w, r.placed);
-    expect(ks.some((k) => k === "fence_picket" || k === "garden_gate" || k === "garden_bed" || k === "flower_bed")).toBe(true);
-    expect(ks.some((k) => k === "fence_rail" || k === "feeding_trough" || k === "garden_gate")).toBe(true);
+    expect(ks.some((k) => k === "fence" || k === "fence_gate" || k === "garden_bed" || k === "flower_bed")).toBe(true);
+    expect(ks.some((k) => k === "fence" || k === "feeding_trough" || k === "fence_gate")).toBe(true);
   });
 
   it("stamps two- and three-story buildings with stairs, upper floors, and a roof at the top story", () => {

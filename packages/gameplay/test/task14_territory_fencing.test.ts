@@ -31,10 +31,10 @@ const ring = (w: World, gate?: { tx: number; ty: number }): { pieces: Entity[]; 
   for (let i = 0; i <= 4; i++) for (const [tx, ty] of [[i, 0], [i, 4], [0, i], [4, i]] as const) {
     if (gate && tx === gate.tx && ty === gate.ty) continue;
     if (pieces.some((p) => { const t = w.get(p, Transform)!; return t.x === tx + 0.5 && t.y === ty + 0.5; })) continue;
-    pieces.push(piece(w, "fence_picket", tx, ty));
+    pieces.push(piece(w, "fence", tx, ty));
   }
   if (gate) {
-    gateE = piece(w, "garden_gate", gate.tx, gate.ty);
+    gateE = piece(w, "fence_gate", gate.tx, gate.ty);
     door = w.create();
     w.add(door, G.PieceLink, { tx: gate.tx, ty: gate.ty, z: 0, side: 0, layer: 1, kind: 1 }).add(door, G.DoorState, { open: 0, lockTribe: 0 });
     G.indexEntity(w, door); pieces.push(gateE);

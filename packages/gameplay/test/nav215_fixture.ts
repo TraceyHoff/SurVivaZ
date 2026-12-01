@@ -28,7 +28,7 @@ export function room(w: World, put: Put, ox: number, oy: number, n = 3, opts: { 
     put("wall", ox + i + 0.5, oy + n, 0, 2); put("wall", ox, oy + i + 0.5, 0, 1); put("wall", ox + n, oy + i + 0.5, 0, 3);
   }
   let door: Entity | undefined;
-  if (opts.door) door = put("door_wood", ox + mid + 0.5, oy);
+  if (opts.door) door = put("door", ox + mid + 0.5, oy);
   if (opts.bench && n >= 3) put("workbench", ox + mid + 0.5, oy + n - 1 + 0.5);
   steps(w, 2);
   return { ...(door !== undefined && { door }), doorway: { x: ox + mid + 0.5, y: oy } };

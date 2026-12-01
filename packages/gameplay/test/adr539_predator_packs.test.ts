@@ -61,7 +61,7 @@ function hut(w: World, doorOpen = false): { pieces: Entity[]; door: Entity } {
   const pieces: Entity[] = [place(w, "foundation", 10.5, 10.5)];
   pieces.push(place(w, "wall", ...EDGE.N), place(w, "wall", ...EDGE.W), place(w, "wall", ...EDGE.E));
   pieces.push(place(w, "wall_doorway", ...EDGE.S));
-  const door = place(w, "door_wood", ...EDGE.S);
+  const door = place(w, "door", ...EDGE.S);
   pieces.push(door);
   if (doorOpen) setOpen(w, door, true);
   pieces.push(place(w, "roof_flat", 10.5, 10.5, { level: 1 }));

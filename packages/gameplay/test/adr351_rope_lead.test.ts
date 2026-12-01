@@ -139,9 +139,9 @@ describe("ADR-351 rope leading (sim)", () => {
     // test is about the rope, not about the building rules: fences need a claim, and a claim here would
     // also cover the cow and release the lead by arrival instead)
     const pid = (k: string) => d.pieceId(k);
-    const def = d.pieces.get(pid("fence_picket"))!; const t = def.tiered ? 0 : def.fixedTier;
+    const def = d.pieces.get(pid("fence"))!; const t = def.tiered ? 0 : def.fixedTier;
     for (const [x, y] of [[1.5, 0.5], [3.5, 0.5], [2.5, -0.5], [2.5, 1.5]] as const) {
-      const sn = G.snapPlacement(w, { piece: pid("fence_picket"), x, y, level: 0, rot: 0, tier: t, variant: 0 });
+      const sn = G.snapPlacement(w, { piece: pid("fence"), x, y, level: 0, rot: 0, tier: t, variant: 0 });
       expect(typeof sn).not.toBe("number");
       G.placePiece(w, p, sn as never, { pay: false });
     }

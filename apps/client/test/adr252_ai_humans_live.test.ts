@@ -104,7 +104,7 @@ describe("ADR-252 AI humans live: base, bed sleep (ADR-244), defence with block"
       }
       W.events.on(PiecePlaced as never, (ev: { builder: number; type: number }) => { let s = pieces.get(ev.builder); if (!s) pieces.set(ev.builder, (s = new Set())); s.add(d.pieces.get(ev.type)?.key ?? "?"); });
       const prev = new Map<number, string>(); let z: Entity | undefined;
-      const baseKeys = ["foundation", "wall_corner_outer", "wall_doorway", "door_wood", "roof_flat", "bed"];
+      const baseKeys = ["foundation", "wall_corner_outer", "wall_doorway", "door", "roof_flat", "bed"];
       let nightAt: number | undefined; let fightAt: number | undefined;
       for (let i = 0; i < 5200 && !zDead; i++) {
         // The finite earthworks stage precedes the existing shelter; keep the total 5200-tick bound.
@@ -150,7 +150,7 @@ describe("ADR-252 AI humans live: base, bed sleep (ADR-244), defence with block"
   });
   it("bots build the 2x2 base, the hearth and a bed", () => {
     expect(pieces.size).toBe(2);
-    for (const s of pieces.values()) for (const k of ["foundation", "wall_corner_outer", "wall_doorway", "door_wood", "roof_flat", "bed"]) expect(s.has(k), k).toBe(true);
+    for (const s of pieces.values()) for (const k of ["foundation", "wall_corner_outer", "wall_doorway", "door", "roof_flat", "bed"]) expect(s.has(k), k).toBe(true);
   });
   it("at night they lie down in their bed (Sleep stance bound to a bed) and keep still while asleep", () => {
     expect(modes.get(`night:${StanceMode.Sleep}`) ?? 0).toBeGreaterThan(500); expect(sleptInBed).toBeGreaterThan(500); expect(movedAsleep).toBe(0);

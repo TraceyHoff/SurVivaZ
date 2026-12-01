@@ -8,6 +8,7 @@ import * as G from "@engine/gameplay";
 import { GameMenus } from "../src/game-menus.js";
 import { roofMenu } from "../src/roof-menu.js";
 import { buildIconKey, iconKeysFromCss, isClanTintedIcon, roadIconKey, signIconKey, SIGN_TOOL_ICON } from "../src/gameplay-panels.js";
+import { adr636MenuIconsCss, ADR636_ICON_PIECES } from "../src/adr636-art.js";
 
 const read = (p: string): string => readFileSync(resolve(__dirname, "../../..", p), "utf8");
 const manifest = JSON.parse(read("packages/assets/pack/items/manifest.items.json")) as { sprites: { key: string; atlas?: string }[] };
@@ -16,6 +17,11 @@ const ART = new Set(manifest.sprites.filter((s) => s.atlas === "items_build" || 
 const standalone = JSON.parse(read("packages/assets/pack/building/manifest.building.json")) as { sprites: { key: string }[] };
 for (const s of standalone.sprites) if (s.key.startsWith("build_")) ART.add(s.key);
 const CSS = iconKeysFromCss([read("apps/client/src/gameplay-panels.css")]);
+// ADR-636: the fittings' build icons are runtime-painted — view.ts installs their [data-icon] rules
+// at boot (installAdr636MenuIcons), so the live stylesheet carries them; mirror that here.
+const painted636 = new Map<string, string>();
+for (const p of ADR636_ICON_PIECES) for (let t = 0; t <= 5; t++) painted636.set(`${p}@${t}`, "data:,");
+for (const k of iconKeysFromCss([adr636MenuIconsCss(painted636)])) { ART.add(k); CSS.add(k); }
 const PIECES = (JSON.parse(read("packages/gameplay/data/pieces.json")) as { pieces: { key: string; tiered?: boolean; minTier?: number }[] }).pieces;
 // ADR-398: cottage / gambrel / shed roofs are art-gated (roof_forms.json live:false, hidden from the build menu by
 // roofMenu until their rfx_ art ships). Art's build_roof_{cottage,gambrel,shed}_tN icons land with that art; then live flips and they are checked here.
@@ -49,7 +55,7 @@ describe("ADR-229 build window icons", () => {
     for (const s of ROADS.signs) expect(has(signIconKey(s.key)), s.key).toBe(true);
     expect(has(SIGN_TOOL_ICON)).toBe(true);
     expect(buildIconKey("no_such_piece", 2, true, has)).toBeUndefined(); // -> glyph fallback
-    expect(PIECES.filter((p) => isClanTintedIcon(p.key)).map((p) => p.key).sort()).toEqual(["clan_flag", "curtains", "fence_picket", "pottery", "rug_1x1", "rug_2x1", "rug_2x2", "rug_3x2", "rug_round", "rug_runner", "tapestry", "vase"]);
+    expect(PIECES.filter((p) => isClanTintedIcon(p.key)).map((p) => p.key).sort()).toEqual(["clan_flag", "curtains", "fence", "pottery", "rug_1x1", "rug_2x1", "rug_2x2", "rug_3x2", "rug_round", "rug_runner", "tapestry", "vase"]); // ADR-636: fence_picket -> fence
   });
 
   test("tiles carry the selected tier's icon, cloth tiles the clan tint, road and sign tools their icons", () => {

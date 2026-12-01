@@ -57,7 +57,7 @@ describe("ADR-212: structures after a restart / log back in", () => {
       expect(validatePlacement(b.world, b.player, sn, { ignoreCost: true, ignoreRange: true }), key).toBe(0);
     }
     place(b.world, b.player, { key: "wall_doorway", x: 1.5, y: 2, level: 0, rot: 0 });
-    expect(validatePlacement(b.world, b.player, snap(b.world, { key: "door_wood", x: 1.5, y: 2, level: 0, rot: 0 }), { ignoreCost: true, ignoreRange: true })).toBe(0);
+    expect(validatePlacement(b.world, b.player, snap(b.world, { key: "door", x: 1.5, y: 2, level: 0, rot: 0 }), { ignoreCost: true, ignoreRange: true })).toBe(0);
     b.step(); expect(structures(b.world).dirty.size).toBe(0);
   });
 });

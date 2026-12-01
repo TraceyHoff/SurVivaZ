@@ -25,7 +25,7 @@ describe("ADR-607 open-reach picks", () => {
     const me = spawnLearned(w, { x: 10.5, y: 10.5, clientId: 1 }); w.add(me, PlayerId, { id: 1 });
     place(w, me, "foundation", 10.5, 10.5);
     place(w, me, "wall_doorway", 10.5, 10);
-    const door = place(w, me, "door_wood", 10.5, 10);
+    const door = place(w, me, "door", 10.5, 10);
     move(w, me, 10.5, 13); // 3 tiles south of the door, facing it
     expect(G.interactPanel({ world: w, player: me })).toBeUndefined();
     expect(G.nearestDoor({ world: w, player: me })).toBeUndefined();

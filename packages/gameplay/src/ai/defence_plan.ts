@@ -198,9 +198,10 @@ export function planDefence(p: DefencePlanInput, data: DefenceData = DEFENCE_DAT
   const home = { x: p.base.x + 1, y: p.base.y + 1 };
   const tryPiece = (key: string, x: number, y: number, slot: string): DefenceTarget | undefined => {
     const def = ix.get(key); if (!def) return undefined;
-    if (!hasSurplus(defs, avail, pieceCost(defs, def, def.fixedTier), leaves, data)) return undefined;
+    const tier = def.key === "barbed_wire" ? 1 : def.fixedTier; // ADR-636: wire is a tiered piece now; AI lays the classic tier-1 form (scrap + sticks)
+    if (!hasSurplus(defs, avail, pieceCost(defs, def, tier), leaves, data)) return undefined;
     if (!ghostOk(world, self, def.id, x, y)) return undefined;
-    return { piece: def.id, key, x, y, level: 0, rot: 0, tier: def.fixedTier, slot, stand: standNear(home.x, home.y, x, y), threat: p.threat };
+    return { piece: def.id, key, x, y, level: 0, rot: 0, tier, slot, stand: standNear(home.x, home.y, x, y), threat: p.threat };
   };
   if (counts.wire < data.maxWire) {
     const r = claim.radius - data.wireRingInset;

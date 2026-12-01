@@ -33,6 +33,7 @@ import { LightTable } from "../src/lights.js";
 const reg = loadManifest(mergeManifests([
   { name: "pack", manifest: readManifestJson(PACK_DIR + "manifest.json") },
   { name: "building", manifest: readManifestJson(PACK_DIR + "building/manifest.building.json") },
+  { name: "adr636", manifest: readManifestJson(PACK_DIR + "adr636/manifest.adr636.json") }, // ADR-636: the tiered door's art
 ] as never).manifest).registry;
 const DEFS: GameDefs = loadDefs(DEFAULT_RAW_DEFS, { lock: DEFAULT_ID_LOCK });
 

@@ -99,7 +99,7 @@ describe("ADR-373 abandoned variety", () => {
       const ks = a.pieces.map((p) => p.key);
       expect(ks).toContain("foundation");
       expect(ks).toContain("wall_corner_outer");
-      expect(ks).toContain("door_wood");
+      expect(ks).toContain("door");
       expect(ks.some((k) => k.startsWith("roof_"))).toBe(true);
       expect(a.pieces.some((p) => p.key.startsWith("roof_") && p.level === a.stories)).toBe(true);
       // Signature furniture for the kind is in the plan.

@@ -147,7 +147,7 @@ describe("ADR-372 stair ramp", () => {
     expect(pieceAt(w, placed, "stairs", 9.5, 14.5, 0)).toBeDefined();
     expect(pieceAt(w, placed, "pillar", 9.5, 13.5, 0)).toBeDefined();
     expect(pieceAt(w, placed, "floor", 9.5, 13.5, 1)).toBeDefined();
-    expect(pieceAt(w, placed, "door_wood", 9.5, 13, 1)).toBeDefined();
+    expect(pieceAt(w, placed, "door", 9.5, 13, 1)).toBeDefined();
     const p = spawnLearned(w, { x: 9.5, y: 16.5, maxWeight: 10_000 });
     expect(walkTo(w, p, 9.5, 13.5)).toBe(true);
     settle(w, p);

@@ -53,7 +53,7 @@ describe("ADR-212 walker collision", () => {
     expect(p.y).toBeGreaterThan(2.2); expect(p.x).toBeGreaterThanOrEqual(2 + R - 1e-3);
   });
   it("closed doors block, open doors pass", () => {
-    const { w, me, put } = base(); const door = put("door_wood", 2.5, 2); steps(w, 2);
+    const { w, me, put } = base(); const door = put("door", 2.5, 2); steps(w, 2);
     const att = resolveAttachment(w, door, AttachKind.Door)!; expect(att).toBeDefined();
     expect(w.get(att, DoorState)!.open).toBe(0);
     tp(w, me, 2.5, 2.5, 0.75); walk(w, me, 0, -1, 30); expect(at(w, me).y).toBeGreaterThanOrEqual(2 + R - 1e-3);

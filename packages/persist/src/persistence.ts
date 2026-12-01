@@ -77,6 +77,9 @@ export interface WorldPersistenceOptions {
   /** ADR-514: records saved at a tick below `beforeTick` predate the floor-height stamp; `fix` re-seats one loaded entity
    *  (chunk entity or restored player) and returns whether it changed it. */
   legacyZ?: { beforeTick: number; fix: (world: World, e: Entity) => boolean };
+  /** ADR-636: `fix` converts one loaded entity's retired build-piece id to its tiered successor
+   *  (no tick gate — the conversion is idempotent and a post-merge save never matches). */
+  legacyPieces?: { fix: (world: World, e: Entity) => boolean };
   /** ADR-594: chunk records saved at a tick below `beforeTick` predate intact abandoned structures; `mark` is called once
    *  per such chunk as it is loaded from storage, so gameplay can restore the site when the chunk's load hook runs. */
   legacyChunk?: { beforeTick: number; mark: (world: World, cx: number, cy: number) => void };
@@ -131,6 +134,8 @@ export interface PersistenceStats {
   migratedChunks: number;
   /** ADR-245: Appearance rows (chunk entities + restored players) whose legacy skinTone was remapped on load. */
   skinTonesMigrated: number;
+  /** ADR-636: BuildPiece rows whose retired piece id (or barbed-wire tier) was converted on load. */
+  legacyPiecesMigrated: number;
   asyncReads: number;
   asyncLateDropped: number;
   socialSaves: number;
@@ -175,7 +180,7 @@ export class WorldPersistence {
   readonly stats: PersistenceStats = {
     dirtyChunks: 0, roundsCompleted: 0, lastRoundChunks: 0, lastRoundTicks: 0, lastRoundEncodeMs: 0, lastTickMs: 0, maxTickMs: 0,
     chunksLoadedFromStore: 0, chunksGenerated: 0, topUpNodesAdded: 0, chunksSavedOnUnload: 0, playersSaved: 0, decodeErrors: 0,
-    migratedChunks: 0, skinTonesMigrated: 0, asyncReads: 0, asyncLateDropped: 0, socialSaves: 0,
+    migratedChunks: 0, skinTonesMigrated: 0, legacyPiecesMigrated: 0, asyncReads: 0, asyncLateDropped: 0, socialSaves: 0,
   };
   private chunks: ChunkManager | undefined;
   private dirty = new Set<ChunkKey>();
@@ -319,6 +324,9 @@ export class WorldPersistence {
         // ADR-514: z of entities saved before the floor stamp (pre-ADR-511 3-level floors) -> the current floor
         const lz = this.opts.legacyZ; if (lz && rec.tick < lz.beforeTick) { let n = 0; for (const e of d.entities) if (lz.fix(this.world, e)) n++;
           if (n) { this.skinDirty.add(d.chunk.key); this.opts.log?.(`persist: ${rec.key}: ${n} legacy floor height(s) re-seated`); } }
+        // ADR-636: retired build pieces (door_wood, fence_iron, ...) become their tiered successors
+        const lp = this.opts.legacyPieces; if (lp) { let n = 0; for (const e of d.entities) if (lp.fix(this.world, e)) n++;
+          if (n) { this.stats.legacyPiecesMigrated += n; this.skinDirty.add(d.chunk.key); this.opts.log?.(`persist: ${rec.key}: ${n} legacy build piece(s) converted`); } }
         const lc = this.opts.legacyChunk; if (lc && rec.tick < lc.beforeTick) lc.mark(this.world, cx, cy); // ADR-594
         this.opts.storedChunk?.(this.world, cx, cy); // ADR-595
         this.savedVersion.set(d.chunk.key, d.chunk.version); this.stats.chunksLoadedFromStore++;

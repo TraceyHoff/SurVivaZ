@@ -25,10 +25,12 @@ const art = (key: string, variant?: string, rot = 0) => {
   return doorArt(registry, key, { type: def.id, rot, tint: 0, paint: 0 }, { pieceKey: () => key, ...(variant ? { variant } : {}) });
 };
 const DOORS: [string, string | undefined, string, number][] = [
-  ["door_wood", undefined, "door_wood_swing", 16], ["door_metal", undefined, "door_metal_swing", 16], ["hatch_wood", undefined, "hatch_wood_swing", 16],
-  ["window_shutters", undefined, "window_shutters_swing", 16], ["garden_gate", undefined, "dec_garden_gate_swing", 16],
-  ["garden_gate", "picket", "dec_garden_gate__picket_swing", 16], ["garden_gate", "iron", "dec_garden_gate__iron_swing", 16],
-  ["garden_gate", "rustic", "dec_garden_gate__rustic_swing", 16], ["gate_clan", undefined, "gate_clan_swing", 11], ["clan_hall_door", undefined, "clan_hall_door_swing", 11],
+  // ADR-636: door_wood / door_metal merged into the tiered "door" and garden_gate into "fence_gate"
+  // (the old picket / iron / rustic sub-variants retired with them); both swing through the painted
+  // adr636 swing sprites at the door class rate, with per-tier sets + a 20 fps motor set at tier 5.
+  ["door", undefined, "adr636_door_swing_base", 16], ["fence_gate", undefined, "adr636_fence_gate_swing_base", 16],
+  ["hatch_wood", undefined, "hatch_wood_swing", 16],
+  ["window_shutters", undefined, "window_shutters_swing", 16], ["gate_clan", undefined, "gate_clan_swing", 11], ["clan_hall_door", undefined, "clan_hall_door_swing", 11],
   // ADR-608: the powered gates swing by hand at 8 fps (their motor set, 20 fps, is picked by DoorView while powered)
   ["gate_powered_1", undefined, "gate_powered_1_swing", 8], ["gate_powered_2", undefined, "gate_powered_2_swing", 8],
 ];
@@ -46,7 +48,7 @@ describe("ADR-314 door art", () => {
       expect(doorStateIndex(a, 0)).toBe(a.closed); expect(doorStateIndex(a, 1)).toBe(a.open);
     }
     const gate = art("gate_clan"); expect(registry.sprite(gate.visualId).building!.stateNames[doorStateIndex(gate, 2)]).toBe("breached");
-    const wood = art("door_wood"); expect(doorStateIndex(wood, 2)).toBe(wood.open); // no breached art: stays open
+    const wood = art("door"); expect(doorStateIndex(wood, 2)).toBe(wood.open); // no breached art: stays open
   });
   it("the open state draws a different frame than closed for every rotation (the bug: toggled doors kept the closed frame)", () => {
     for (const [key, variant] of DOORS) for (const rot of [0, 1, 2, 3]) {
@@ -88,7 +90,7 @@ describe("ADR-314 swing sequence", () => {
     t.observe(1, 0, 16); expect(t.step(1, 3 / 16)).toBe(3); expect(t.step(1, 4.1 / 16)).toBe(2); expect(t.step(1, 6.1 / 16)).toBe(0);
   });
   it("DoorView: static state index while idle, swing sprite + swing state during the swing, none for unknown pieces", () => {
-    const v = new DoorView(); const a = art("door_wood"); const mk = () => a;
+    const v = new DoorView(); const a = art("door"); const mk = () => a;
     expect(v.sync(9, 0, mk, a.visualId)).toBe(a.closed); expect(v.swing(9, 1)).toBeUndefined();
     expect(v.swingSprite(9)).toBe(a.swingVis);
     expect(v.sync(9, 1, mk, a.visualId)).toBe(a.open);
@@ -100,21 +102,21 @@ describe("ADR-314 swing sequence", () => {
 });
 
 describe("ADR-314 door SFX", () => {
-  it("swing set for doors, hatches, shutters and the hall door; gate set for garden and clan gates", () => {
-    for (const k of ["door_wood", "door_metal", "hatch_wood", "window_shutters", "clan_hall_door"]) { expect(doorSfxKey(k, true)).toBe("door.open.swing"); expect(doorSfxKey(k, false)).toBe("door.close.swing"); }
-    for (const k of ["garden_gate", "gate_clan"]) { expect(doorSfxKey(k, true)).toBe("door.open.gate"); expect(doorSfxKey(k, false)).toBe("door.close.gate"); }
+  it("swing set for doors, hatches, shutters and the hall door; gate set for fence and clan gates", () => {
+    for (const k of ["door", "hatch_wood", "window_shutters", "clan_hall_door"]) { expect(doorSfxKey(k, true)).toBe("door.open.swing"); expect(doorSfxKey(k, false)).toBe("door.close.swing"); }
+    for (const k of ["fence_gate", "gate_clan"]) { expect(doorSfxKey(k, true)).toBe("door.open.gate"); expect(doorSfxKey(k, false)).toBe("door.close.gate"); }
     const bank = JSON.parse(readFileSync(resolve(root, "apps/client/src/audio/bank.json"), "utf8"));
     for (const k of ["door.open.swing", "door.close.swing", "door.open.gate", "door.close.gate"]) expect(bank[k] ?? bank.events?.[k] ?? bank.sounds?.[k], k).toBeDefined();
   });
   it("a toggled door is heard from its Door attachment (the audio snapshot used to read the piece and never changed)", () => {
     const w = makeWorld(); if (!w.isRegistered(PlayerId)) w.register(PlayerId); const me = spawnLearned(w, { x: 2.5, y: 4, maxWeight: 0, clientId: 1 }); plantClaim(w, me, -4, -4);
     const put = (key: string, x: number, y: number, rot = 0) => { const sn = G.snapPlacement(w, { piece: defs.pieceId(key), x, y, level: 0, rot, tier: 1, variant: 0 }); if (typeof sn === "number") throw new Error(`${key} ${sn}`); return G.placePiece(w, me, sn, { pay: false }); };
-    const gate = put("garden_gate", 2.5, 2.5);
+    const gate = put("fence_gate", 2.5, 2.5);
     const d = new AudioDirector(); d.settleSec = 0; const L = w.get(me, Transform)!;
     const snap = () => snapshotWorld(w, me, undefined).ents;
     expect(d.step(snap(), { now: 0, listener: L }).events.map((e) => e.key)).not.toContain("door.open.gate"); // initial sync: silent
     const att = G.resolveAttachment(w, gate, G.AttachKind.Door)!; w.setField(att, G.DoorState, "open", 1);
-    expect(snap().find((s) => s.sub === "garden_gate")!.door).toBe(1);
+    expect(snap().find((s) => s.sub === "fence_gate")!.door).toBe(1);
     expect(d.step(snap(), { now: 1, listener: L }).events.map((e) => e.key)).toContain("door.open.gate");
     w.setField(att, G.DoorState, "open", 0);
     expect(d.step(snap(), { now: 2, listener: L }).events.map((e) => e.key)).toContain("door.close.gate");
@@ -127,7 +129,7 @@ describe("ADR-314 renderer wiring (Canvas2D path)", () => {
     const { Canvas2DRenderer } = await import("@engine/render");
     const VP = defineComponent("ViewBuildPieceT314", { visualId: "u16", variant: "u8", tint: "u32", damageStage: "u8", rotation: "u8", level: "u8", layer: "u8", ghost: "u8" });
     const w = new World({ seed: 1 }); w.register(Transform); w.register(VP);
-    const a = art("door_wood"); const e = w.create(); w.add(e, Transform, { x: 2.5, y: 2, z: 0 }).add(e, VP, { visualId: a.visualId, layer: 1 });
+    const a = art("door"); const e = w.create(); w.add(e, Transform, { x: 2.5, y: 2, z: 0 }).add(e, VP, { visualId: a.visualId, layer: 1 });
     const canvas = { width: 320, height: 240, getContext: () => ({}) } as unknown as HTMLCanvasElement;
     const r = new Canvas2DRenderer(canvas, {} as unknown as CanvasRenderingContext2D) as unknown as { bindGameplay(b: unknown): void; image(k: string): unknown; gatherPieces(w: unknown, reg: unknown, t: number): { f: { x: number; y: number } }[] };
     r.image = () => ({});

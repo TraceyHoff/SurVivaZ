@@ -46,7 +46,7 @@ function hut(o: HutOpts = {}): { w: World; walls: Partial<Record<Side, Entity>>;
       walls[s] = place(w, "wall_window", ...EDGE[s]); const sh = place(w, "window_shutters", ...EDGE[s]); inserts[s] = sh;
       if (o.shutters?.[s] === "open") setOpen(w, sh, true);
     } else if (kind === "door") {
-      walls[s] = place(w, "wall_doorway", ...EDGE[s]); const dr = place(w, "door_wood", ...EDGE[s]); inserts[s] = dr;
+      walls[s] = place(w, "wall_doorway", ...EDGE[s]); const dr = place(w, "door", ...EDGE[s]); inserts[s] = dr;
       if (o.doors?.[s] === "open") setOpen(w, dr, true);
     } else if (kind === "doorway") {
       walls[s] = place(w, "wall_doorway", ...EDGE[s]); // no door hung: an open doorway

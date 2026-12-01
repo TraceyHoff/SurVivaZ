@@ -47,7 +47,7 @@ function hut(o: HutOpts = {}): { w: World; walls: Partial<Record<Side, Entity>>;
       walls[s] = place(w, "wall_window", ...EDGE[s]); const sh = place(w, "window_shutters", ...EDGE[s]); inserts[s] = sh;
       if (o.shutters?.[s] === "open") setOpen(w, sh, true);
     } else if (kind === "door") {
-      walls[s] = place(w, "wall_doorway", ...EDGE[s]); const dr = place(w, "door_wood", ...EDGE[s]); inserts[s] = dr;
+      walls[s] = place(w, "wall_doorway", ...EDGE[s]); const dr = place(w, "door", ...EDGE[s]); inserts[s] = dr;
       if (o.doors?.[s] === "open") setOpen(w, dr, true);
     } else if (kind === "doorway") {
       walls[s] = place(w, "wall_doorway", ...EDGE[s]); // no door hung: an open doorway
@@ -224,7 +224,7 @@ function twoRooms(shared: "door" | "window" | "glass", state: "closed" | "open")
   place(w, "wall", 10.5, 10); place(w, "wall", 10.5, 11); place(w, "wall", 10, 10.5);
   place(w, "wall", 11.5, 10); place(w, "wall", 11.5, 11); place(w, "wall", 12, 10.5);
   let sharedPiece: Entity;
-  if (shared === "door") { place(w, "wall_doorway", 11, 10.5); sharedPiece = place(w, "door_wood", 11, 10.5); }
+  if (shared === "door") { place(w, "wall_doorway", 11, 10.5); sharedPiece = place(w, "door", 11, 10.5); }
   else { place(w, "wall_window", 11, 10.5); sharedPiece = place(w, shared === "glass" ? "window_glass" : "window_shutters", 11, 10.5); }
   if (state === "open" && shared !== "glass") setOpen(w, sharedPiece, true);
   place(w, "roof_flat", 10.5, 10.5, { level: 1 }); place(w, "roof_flat", 11.5, 10.5, { level: 1 });

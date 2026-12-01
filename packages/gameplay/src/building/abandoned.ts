@@ -151,7 +151,7 @@ export const KIND_WEIGHTS: readonly { kind: AbandonedKindId; w: number }[] = [
 ];
 
 type Role = "deck" | "wall" | "opening" | "stair" | "furniture" | "fence" | "garden" | "loot" | "roof";
-interface Spec { key: string; x: number; y: number; level: number; rot: number; role: Role; /** ADR-372: outside stair run (vs the interior flight). */ exterior?: boolean }
+interface Spec { key: string; x: number; y: number; level: number; rot: number; role: Role; /** ADR-372: outside stair run (vs the interior flight). */ exterior?: boolean; /** ADR-636: per-piece material tier for tiered fittings (carried from realistic RSpec); absent = the site tier. */ tier?: number }
 
 /**
  * ADR-311 roof styles built from the existing roof pieces (all have tier 1-4 art):
@@ -264,7 +264,7 @@ function walls(out: Spec[], x0: number, y0: number, w: number, h: number, level:
       const isDoor = withDoor && side === doorSide && i === doorIdx;
       const isWin = windows.some((v) => v.side === side && v.i === i);
       out.push({ key: isDoor ? "wall_doorway" : isWin ? "wall_window" : "wall", x: p.x, y: p.y, level, rot: 0, role: "wall" });
-      if (isDoor) out.push({ key: "door_wood", x: p.x, y: p.y, level, rot: 0, role: "opening" });
+      if (isDoor) out.push({ key: "door", x: p.x, y: p.y, level, rot: 0, role: "opening" });
       if (isWin) out.push({ key: "window_shutters", x: p.x, y: p.y, level, rot: 0, role: "opening" });
     }
   }
@@ -276,14 +276,14 @@ function fenceRect(out: Spec[], x0: number, y0: number, w: number, h: number, ke
   for (let x = 0; x < w; x++) {
     const gn = gateSide === "n" && x === (w >> 1);
     const gs = gateSide === "s" && x === (w >> 1);
-    out.push({ key: gn ? "garden_gate" : key, x: x0 + x + 0.5, y: y0 + 0.15, level: 0, rot: 0, role: "fence" });
-    out.push({ key: gs ? "garden_gate" : key, x: x0 + x + 0.5, y: y0 + h - 0.15, level: 0, rot: 0, role: "fence" });
+    out.push({ key: gn ? "fence_gate" : key, x: x0 + x + 0.5, y: y0 + 0.15, level: 0, rot: 0, role: "fence" });
+    out.push({ key: gs ? "fence_gate" : key, x: x0 + x + 0.5, y: y0 + h - 0.15, level: 0, rot: 0, role: "fence" });
   }
   for (let y = 1; y < h - 1; y++) {
     const gw = gateSide === "w" && y === (h >> 1);
     const ge = gateSide === "e" && y === (h >> 1);
-    out.push({ key: gw ? "garden_gate" : key, x: x0 + 0.15, y: y0 + y + 0.5, level: 0, rot: 1, role: "fence" });
-    out.push({ key: ge ? "garden_gate" : key, x: x0 + w - 0.15, y: y0 + y + 0.5, level: 0, rot: 1, role: "fence" });
+    out.push({ key: gw ? "fence_gate" : key, x: x0 + 0.15, y: y0 + y + 0.5, level: 0, rot: 1, role: "fence" });
+    out.push({ key: ge ? "fence_gate" : key, x: x0 + w - 0.15, y: y0 + y + 0.5, level: 0, rot: 1, role: "fence" });
   }
 }
 
@@ -330,7 +330,7 @@ function house(x0: number, y0: number, w: number, h: number, stories: number, fu
 }
 
 function yard(out: Spec[], x0: number, y0: number, w: number, h: number, kind: "garden" | "pen"): void {
-  fenceRect(out, x0, y0, w, h, kind === "pen" ? "fence_rail" : "fence_picket", kind === "pen" ? "n" : "w");
+  fenceRect(out, x0, y0, w, h, "fence", kind === "pen" ? "n" : "w");
   if (kind === "garden") {
     // ADR-594: the fence ring takes the border cells, so the interior is (w-2) x (h-2). A garden_bed is 2x1: only plan it (and
     // the second row) where it fits — it was silently dropped in the 3-wide yards before; a 1-tile yard gets a flower_bed.
@@ -1041,7 +1041,7 @@ export function planAbandonedSite(seed: number, originX: number, originY: number
   // ADR-594: abandoned structures spawn fully formed — every planned piece is placed at full HP (damage stage 0).
   // The old ruin-scaled omission / HP / broken-stair rolls are gone; `ruin` stays on the plan only as the seeded
   // value the chunk planner and the survey map already carry (it no longer changes a single piece).
-  const pieces: PlannedPiece[] = arrangeFurnishings(thinFurnishings(built.pieces.map((s) => ({ ...s, x: originX + s.x, y: originY + s.y, tier, omit: false, hpFrac: 1 })), built.w, built.h, seed, originX, originY), { nudgeToWalls: true }); // ADR-630
+  const pieces: PlannedPiece[] = arrangeFurnishings(thinFurnishings(built.pieces.map((s) => ({ ...s, x: originX + s.x, y: originY + s.y, tier: s.tier ?? tier, omit: false, hpFrac: 1 })), built.w, built.h, seed, originX, originY), { nudgeToWalls: true }); // ADR-630
   return {
     kind, kindKey: ABANDONED_KIND_KEYS[kind] ?? "cottage", originX, originY,
     width: built.w, height: built.h, stories: built.stories, rot, ruin, tier,
@@ -1291,7 +1291,7 @@ function footprintOnDecks(world: World, def: PieceDef, slot: Slot, p: PlannedPie
     for (const q of fences) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
     for (const [tx, ty] of tiles) {
       if (tx + 0.5 < x0 || tx + 0.5 > x1 || ty + 0.5 < y0 || ty + 0.5 > y1) return false;
-      if (fences.some((q) => q.key === "garden_gate" && Math.abs(q.x - (tx + 0.5)) < 1 && Math.abs(q.y - (ty + 0.5)) < 1)) return false;
+      if (fences.some((q) => q.key === "fence_gate" && Math.abs(q.x - (tx + 0.5)) < 1 && Math.abs(q.y - (ty + 0.5)) < 1)) return false;
     }
     return true;
   }

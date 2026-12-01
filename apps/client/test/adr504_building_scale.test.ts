@@ -30,7 +30,7 @@ const inRange = (v: number, [lo, hi]: Range): boolean => v >= lo && v <= hi;
 const TARGET_OF: Record<string, string> = {
   wall: "wallTopPx", wall_window: "wallTopPx", wall_doorway: "wallTopPx", wall_arched: "wallTopPx", wall_corner_inner: "wallTopPx",
   wall_corner_outer: "wallTopPx", wall_corner_angled: "wallTopPx", wall_low: "wallLowTopPx", wall_fortified: "fortifiedTopPx", pillar: "pillarTopPx",
-  stairs: "stairsTopPx", door_wood: "doorLeafTopPx", door_metal: "doorLeafTopPx", window_shutters: "windowOpenTopPx", window_glass: "windowOpenTopPx", window_bars: "windowOpenTopPx",
+  stairs: "stairsTopPx", door: "doorLeafTopPx", window_shutters: "windowOpenTopPx", window_glass: "windowOpenTopPx", window_bars: "windowOpenTopPx",
 };
 
 describe("ADR-504: one floor metric", () => {
@@ -60,7 +60,7 @@ describe("ADR-504: measurements are fresh and cover every base piece", () => {
     const rfxOnly = new Set(["roof_cottage", "roof_gambrel", "roof_shed"]); // ADR-397 continuous roofs: no per-piece sprite
     const missing: string[] = [];
     for (const p of PIECES) {
-      if (!["wall", "floor", "foundation", "roof", "corner"].includes(p.family ?? "") && !["stairs", "door_wood", "door_metal", "window_glass", "window_shutters", "window_bars", "ladder"].includes(p.key)) continue;
+      if (!["wall", "floor", "foundation", "roof", "corner"].includes(p.family ?? "") && !["stairs", "door", "window_glass", "window_shutters", "window_bars", "ladder"].includes(p.key)) continue;
       if (rfxOnly.has(p.key)) continue;
       const m = M.pieces[p.key]; if (!m) { missing.push(p.key); continue; }
       if (p.tiered) for (let t = p.minTier ?? 0; t <= 4; t++) if (!m.tiers[`t${t}`]) missing.push(`${p.key} t${t}`);
@@ -96,7 +96,7 @@ describe("ADR-504 / ADR-511: scale against the player (80 px set landed)", () =>
   it("ADR-511: walls are ~1.5-1.7x the player and every doorway opens a bit taller than the player (was 1.05x / 0.59x)", () => {
     for (const v of tops("wall")) { expect(v / C.playerPx).toBeGreaterThan(1.5); expect(v / C.playerPx).toBeLessThan(1.75); }
     for (const m of Object.values(M.pieces.wall_doorway!.tiers)) { expect(m.openTopPx! / C.playerPx).toBeGreaterThan(1.05); expect(m.openTopPx! / C.playerPx).toBeLessThan(1.25); }
-    for (const k of ["door_wood", "door_metal"]) expect(maxTop(k) / C.playerPx).toBeGreaterThan(1.1);
+    expect(maxTop("door") / C.playerPx).toBeGreaterThan(1.1); // ADR-636: one tiered door (was door_wood + door_metal)
     expect(Object.keys(C.pendingArt)).toEqual([]);
   });
   it("pending pieces are pinned to their measured height; every other scaled piece meets its target", () => {

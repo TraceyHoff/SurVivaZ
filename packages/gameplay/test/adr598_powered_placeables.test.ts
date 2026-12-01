@@ -145,7 +145,7 @@ describe("ADR-598 sensors", () => {
 describe("ADR-598 automatic door opener", () => {
   function doorway(w: World): { frame: Entity; door: Entity; opener: Entity; open: () => number } {
     const frame = put(w, "wall_doorway", 11.02, 13.5, { rot: 3, tier: 1 });
-    const door = put(w, "door_wood", 11.02, 13.5, { rot: 3, tier: 1 });
+    const door = put(w, "door", 11.02, 13.5, { rot: 3, tier: 1 });
     const wall = put(w, "wall", 13.02, 13.5, { rot: 3, tier: 1 });
     const opener = put(w, "door_opener", 13.02, 13.5, { rot: 3, tier: 1 });
     expect(frame).not.toBe(door); expect(G.attachedPieces(w, wall)).toContain(opener);
@@ -167,7 +167,7 @@ describe("ADR-598 automatic door opener", () => {
   });
   it("an opener more than 3 tiles from a door leaves it alone", () => {
     const { w } = grid(makeWorld());
-    put(w, "wall_doorway", 11.02, 13.5, { rot: 3, tier: 1 }); const door = put(w, "door_wood", 11.02, 13.5, { rot: 3, tier: 1 });
+    put(w, "wall_doorway", 11.02, 13.5, { rot: 3, tier: 1 }); const door = put(w, "door", 11.02, 13.5, { rot: 3, tier: 1 });
     put(w, "wall", 16.02, 13.5, { rot: 3, tier: 1 }); put(w, "door_opener", 16.02, 13.5, { rot: 3, tier: 1 });
     const friend = G.spawnPlayer(w, { x: 12.5, y: 13.5 }); w.add(friend, G.Tribe, { id: 3 }); steps(w, 60);
     expect(w.getField(G.resolveAttachment(w, door, G.AttachKind.Door)!, G.DoorState, "open")).toBe(0);

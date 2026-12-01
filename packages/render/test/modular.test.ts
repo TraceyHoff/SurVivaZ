@@ -174,8 +174,8 @@ describe("ADR-304 indoor cutaway", () => {
     expect(isEnclosurePieceKey("wall_doorway@tier2")).toBe(true);
     expect(isEnclosurePieceKey("wall_window")).toBe(true);
     expect(isEnclosurePieceKey("wall_corner_outer@tier1")).toBe(true);
-    expect(isEnclosurePieceKey("door_wood")).toBe(true);
-    expect(isEnclosurePieceKey("garden_gate")).toBe(true);
+    expect(isEnclosurePieceKey("door")).toBe(true);
+    expect(isEnclosurePieceKey("fence_gate")).toBe(true);
     expect(isEnclosurePieceKey("floor")).toBe(false);
     expect(isEnclosurePieceKey("roof_flat")).toBe(false);
     expect(isEnclosurePieceKey("basic_storage_box")).toBe(false);

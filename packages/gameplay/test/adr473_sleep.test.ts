@@ -39,7 +39,7 @@ function room(w: World, east: East = "wall"): void {
   else if (east === "window-open") {
     place(w, "wall_window", 12, 10.5); const sh = place(w, "window_shutters", 12, 10.5); setOpen(w, sh, true);
   } else {
-    place(w, "wall_doorway", 12, 10.5); const dr = place(w, "door_wood", 12, 10.5); setOpen(w, dr, true);
+    place(w, "wall_doorway", 12, 10.5); const dr = place(w, "door", 12, 10.5); setOpen(w, dr, true);
   }
   place(w, "roof_flat", 10.5, 10.5, { level: 1 }); place(w, "roof_flat", 11.5, 10.5, { level: 1 });
 }

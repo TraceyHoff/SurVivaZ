@@ -200,7 +200,7 @@ export const roadIconKey = (surfaceKey: string): string => `build_road_${surface
 export const signIconKey = (signKey: string): string => `build_${signKey}`;
 export const SIGN_TOOL_ICON = "build_sign_wooden_post";
 /** ADR-229/230: icons Art ships white/neutral (rugs, curtains, tapestry, clan flag, vase, pottery, picket fence): tinted with the clan palette at draw time. */
-export const isClanTintedIcon = (pieceKey: string): boolean => /^(rug_.+|curtains|tapestry|clan_flag|vase|pottery|fence_picket)$/.test(pieceKey);
+export const isClanTintedIcon = (pieceKey: string): boolean => /^(rug_.+|curtains|tapestry|clan_flag|vase|pottery|fence)$/.test(pieceKey);
 /** 0xRRGGBB -> #rrggbb */
 const hex6 = (n: number): string => `#${(n & 0xffffff).toString(16).padStart(6, "0")}`;
 /** Real icon when Art has it, else the item's mapped fallback, else its category's generic icon. */

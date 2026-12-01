@@ -15,7 +15,7 @@ function room(w: number, h: number, door: number): P[] {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.push(piece("foundation", x + 0.5, y + 0.5, "deck"));
   for (let x = 0; x < w; x++) { out.push(piece("wall", x + 0.5, 0, "wall")); out.push(piece(x === door ? "wall_doorway" : "wall", x + 0.5, h, "wall")); }
   for (let y = 0; y < h; y++) { out.push(piece("wall", 0, y + 0.5, "wall")); out.push(piece("wall", w, y + 0.5, "wall")); }
-  out.push(piece("door_wood", door + 0.5, h, "opening"));
+  out.push(piece("door", door + 0.5, h, "opening"));
   return out;
 }
 const K = (x: number, y: number): string => `${x},${y}`;

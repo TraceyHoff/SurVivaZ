@@ -1378,7 +1378,11 @@
     "fence_powered_tall": 249,
     "fence_powered_wide": 250,
     "gate_powered_1": 251,
-    "gate_powered_2": 252
+    "gate_powered_2": 252,
+    "door": 253,
+    "fence": 254,
+    "fence_corner": 255,
+    "fence_gate": 256
   },
   "zombies": {
     "zombie_brute": 1,

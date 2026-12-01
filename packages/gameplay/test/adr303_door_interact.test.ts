@@ -11,7 +11,7 @@ describe("ADR-303 house doors and supported floors", () => {
     G.drainAbandonedStamps(w); // ADR-382: the stamp completes over ticks; drain it for the assertions below
     expect(r.skipped).toBe(false);
     const defs = G.gameplayDefs(w);
-    const door = r.placed.find((e) => defs.pieces.get(w.getField(e, G.BuildPiece, "type")!)?.key === "door_wood");
+    const door = r.placed.find((e) => defs.pieces.get(w.getField(e, G.BuildPiece, "type")!)?.key === "door");
     expect(door).toBeDefined();
     const dt = w.get(door!, Transform)!;
     const me = spawnLearned(w, { x: dt.x, y: dt.y + 0.45, clientId: 1 });

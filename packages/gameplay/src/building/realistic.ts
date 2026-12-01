@@ -16,7 +16,7 @@ import piecesJson from "../../data/pieces.json";
 
 export type RRole = "deck" | "wall" | "opening" | "stair" | "furniture" | "fence" | "garden" | "loot" | "roof";
 /** x / y: edge midpoint (walls, openings), tile centre (decks, stairs, roofs), footprint centre (furniture). rot: quarter turns. */
-export interface RSpec { key: string; x: number; y: number; level: number; rot: number; role: RRole; exterior?: boolean }
+export interface RSpec { key: string; x: number; y: number; level: number; rot: number; role: RRole; exterior?: boolean; /** ADR-636: per-piece material tier for tiered fittings (door/window/fence); absent = the site tier. */ tier?: number }
 export type RSide = "n" | "s" | "e" | "w";
 export type RoomType =
   | "living" | "kitchen" | "dining" | "bed" | "kids" | "bath" | "hall" | "office" | "shop" | "store" | "bay" | "diner"
@@ -400,7 +400,11 @@ function tileOfSlot(side: RSide, i: number, w: number, h: number): [number, numb
   return side === "n" ? [i, 0] : side === "s" ? [i, h - 1] : side === "w" ? [0, i] : [w - 1, i];
 }
 
-interface Opening { key: string; door?: string; win?: string }
+interface Opening { key: string; door?: string; doorTier?: number; win?: string }
+/** ADR-636: the tiered door — template door kinds map to a material tier (metal/glass doors are tier 3, wood/default tier 1). */
+const doorFor = (kind: string | undefined): { key: string; tier: number } => ({ key: "door", tier: kind === "door_metal" || kind === "metal" || kind === "glass" ? 3 : 1 });
+/** ADR-636: window fittings keep their material tier (bars are metal, glass is stone-tier, shutters wood). */
+const winTier = (key: string): number => key === "window_bars" ? 3 : key === "window_glass" ? 2 : 1;
 
 function roofKeyFor(kind: RoofKind, i: number, j: number, w: number, h: number): { key: string; rot: number } {
   const ew = w >= h;
@@ -493,7 +497,7 @@ export function buildRealistic(def: KindDef): RBuilt {
         continue;
       }
       const e = edges[Math.min(edges.length - 1, lk.at ?? (edges.length >> 1))]!;
-      linkSlot.set(`${a.l}:${k2(e.x, e.y)}`, { key: "wall_doorway", ...(lk.k === "arch" ? {} : { door: lk.k === "metal" ? "door_metal" : "door_wood" }) });
+      linkSlot.set(`${a.l}:${k2(e.x, e.y)}`, { key: "wall_doorway", ...(lk.k === "arch" ? {} : { door: "door", doorTier: doorFor(lk.k).tier }) });
     }
     // exterior entries (ground floor)
     const entrySlot = new Map<string, Opening>();
@@ -502,8 +506,8 @@ export function buildRealistic(def: KindDef): RBuilt {
       const along = en.side === "n" || en.side === "s" ? r.x : r.y; const span = en.side === "n" || en.side === "s" ? r.w : r.h;
       const start = along + (en.at ?? (span >> 1));
       for (let k = 0; k < (en.span ?? 1); k++) {
-        const door = en.k === "metal" ? "door_metal" : en.k === "glass" ? "door_metal" : (b.door ?? "door_wood");
-        entrySlot.set(`${r.l}:${en.side}:${start + k}`, { key: "wall_doorway", door });
+        const ds = doorFor(en.k ?? b.door);
+        entrySlot.set(`${r.l}:${en.side}:${start + k}`, { key: "wall_doorway", door: ds.key, doorTier: ds.tier });
       }
     }
     for (let l = 0; l < b.stories; l++) {
@@ -517,12 +521,12 @@ export function buildRealistic(def: KindDef): RBuilt {
         for (let i = 1; i < n - 1; i++) {
           const p = edgeOf(side, i, b.w, b.h);
           const ent = entrySlot.get(`${l}:${side}:${i}`);
-          if (ent) { push({ key: ent.key, x: p.x, y: p.y, level: l, rot: 0, role: "wall" }); push({ key: ent.door!, x: p.x, y: p.y, level: l, rot: 0, role: "opening" }); continue; }
+          if (ent) { push({ key: ent.key, x: p.x, y: p.y, level: l, rot: 0, role: "wall" }); push({ key: ent.door!, x: p.x, y: p.y, level: l, rot: 0, role: "opening", ...(ent.doorTier !== undefined ? { tier: ent.doorTier } : {}) }); continue; }
           const [tx, ty] = tileOfSlot(side, i, b.w, b.h);
           const ri = roomAt(l, tx, ty); const room = b.rooms[ri];
           if (room && wantsWindow(room, side, i, b, l)) {
             push({ key: "wall_window", x: p.x, y: p.y, level: l, rot: 0, role: "wall" });
-            push({ key: b.win ?? "window_shutters", x: p.x, y: p.y, level: l, rot: 0, role: "opening" });
+            push({ key: b.win ?? "window_shutters", x: p.x, y: p.y, level: l, rot: 0, role: "opening", tier: winTier(b.win ?? "window_shutters") });
           } else push({ key: "wall", x: p.x, y: p.y, level: l, rot: 0, role: "wall" });
         }
       }
@@ -535,7 +539,7 @@ export function buildRealistic(def: KindDef): RBuilt {
           const key = `${l}:${k2(ex, ey)}`;
           if (openEdge.has(key)) continue;
           const slot = linkSlot.get(key);
-          if (slot) { push({ key: slot.key, x: ex, y: ey, level: l, rot: 0, role: "wall" }); if (slot.door) push({ key: slot.door, x: ex, y: ey, level: l, rot: 0, role: "opening" }); }
+          if (slot) { push({ key: slot.key, x: ex, y: ey, level: l, rot: 0, role: "wall" }); if (slot.door) push({ key: slot.door, x: ex, y: ey, level: l, rot: 0, role: "opening", ...(slot.doorTier !== undefined ? { tier: slot.doorTier } : {}) }); }
           else push({ key: "wall", x: ex, y: ey, level: l, rot: 0, role: "wall" });
         }
       }
@@ -574,15 +578,17 @@ function pushItem(push: (s: RSpec) => void, it: Item): void {
 }
 
 function fenceRing(out: RSpec[], f: NonNullable<KindDef["fence"]>): void {
+  // ADR-636: one tiered fence; the template's old fence key names its material tier (iron = 3, else wood = 1)
+  const ft = f.key === "fence_iron" ? 3 : 1;
   for (let x = 0; x < f.w; x++) {
     const gn = f.gate === "n" && x === (f.w >> 1), gs = f.gate === "s" && x === (f.w >> 1);
-    out.push({ key: gn ? "garden_gate" : f.key, x: f.x + x + 0.5, y: f.y + 0.15, level: 0, rot: 0, role: "fence" });
-    out.push({ key: gs ? "garden_gate" : f.key, x: f.x + x + 0.5, y: f.y + f.h - 0.15, level: 0, rot: 0, role: "fence" });
+    out.push({ key: gn ? "fence_gate" : "fence", x: f.x + x + 0.5, y: f.y + 0.15, level: 0, rot: 0, role: "fence", tier: ft });
+    out.push({ key: gs ? "fence_gate" : "fence", x: f.x + x + 0.5, y: f.y + f.h - 0.15, level: 0, rot: 0, role: "fence", tier: ft });
   }
   for (let y = 1; y < f.h - 1; y++) {
     const gw = f.gate === "w" && y === (f.h >> 1), ge = f.gate === "e" && y === (f.h >> 1);
-    out.push({ key: gw ? "garden_gate" : f.key, x: f.x + 0.15, y: f.y + y + 0.5, level: 0, rot: 1, role: "fence" });
-    out.push({ key: ge ? "garden_gate" : f.key, x: f.x + f.w - 0.15, y: f.y + y + 0.5, level: 0, rot: 1, role: "fence" });
+    out.push({ key: gw ? "fence_gate" : "fence", x: f.x + 0.15, y: f.y + y + 0.5, level: 0, rot: 1, role: "fence", tier: ft });
+    out.push({ key: ge ? "fence_gate" : "fence", x: f.x + f.w - 0.15, y: f.y + y + 0.5, level: 0, rot: 1, role: "fence", tier: ft });
   }
 }
 
