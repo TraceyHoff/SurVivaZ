@@ -63,9 +63,9 @@ describe("ADR-504: measured heights meet the 80 px targets", () => {
   it("doorways open to ~1.13x the player from the floor; leaves and window inserts fill their openings", () => {
     for (const m of Object.values(M.pieces.wall_doorway.tiers) as { openTopPx: number; openSillPx: number }[]) { expect(within([m.openTopPx], T.doorOpenTopPx)).toBe(true); expect(m.openSillPx).toBeLessThanOrEqual(10); }
     for (const m of Object.values(M.pieces.wall_window.tiers) as { openTopPx: number; openSillPx: number }[]) { expect(within([m.openSillPx], T.windowSillPx)).toBe(true); expect(m.openTopPx).toBeGreaterThanOrEqual(58); expect(m.openTopPx).toBeLessThanOrEqual(62); }
-    for (const k of ["door_wood", "door_metal"]) expect(within(tops(k), T.doorLeafTopPx), k).toBe(true);
+    for (const k of ["door"]) expect(within(tops(k), T.doorLeafTopPx), k).toBe(true); // ADR-636: door_wood + door_metal merged into the tiered door (measured t0-t4)
     for (const k of ["window_glass", "window_shutters", "window_bars"]) expect(within(tops(k), T.windowOpenTopPx), k).toBe(true);
-    expect(Math.min(...tops("door_wood")) / C.playerPx).toBeGreaterThan(1.1);
+    expect(Math.min(...tops("door")) / C.playerPx).toBeGreaterThan(1.1);
   });
   it("stairs climb one 80 px floor: top tread at the tile's back corner (floorPx + 16 +- 3), every tier", () => {
     expect(within(tops("stairs"), T.stairsTopPx)).toBe(true);
