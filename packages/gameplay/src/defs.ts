@@ -250,8 +250,8 @@ export interface PieceDef extends BuildPieceDef, Visual {
   readonly minTier: number;
   /** ADR-211: "L" = a vertex-snapped corner wall whose two full-length arms claim the two edges of the deck corner it wraps. */
   readonly shape: "" | "L";
-  /** Extra per-piece ingredients on top of the tier cost (only from fromTier up), e.g. glass for windows. */
-  readonly extraCost: readonly (ItemCount & { readonly fromTier: number })[];
+  /** Extra per-piece ingredients on top of the tier cost, banded to [fromTier, toTier] (ADR-634: toTier -1 = no upper bound), e.g. glass for windows. */
+  readonly extraCost: readonly (ItemCount & { readonly fromTier: number; readonly toTier: number })[];
   /** Modular family for art/menus ("foundation" | "wall" | "floor" | "corner" | "roof" | ""). */
   readonly family: string;
 }
@@ -431,7 +431,7 @@ export interface RawPiece extends RawVisual {
   starter?: boolean; pickup?: boolean;
   stall?: { listings: number; clanOnly?: boolean };
   features?: PieceFeatures;
-  rotSteps?: number; small?: boolean; surface?: { height: number }; category?: string; snap?: "vertex"; shape?: "L"; maxSlope?: number; minTier?: number; extraCost?: { item: string; count: number; fromTier?: number }[]; family?: string;
+  rotSteps?: number; small?: boolean; surface?: { height: number }; category?: string; snap?: "vertex"; shape?: "L"; maxSlope?: number; minTier?: number; extraCost?: { item: string; count: number; fromTier?: number; toTier?: number }[]; family?: string;
   /** ADR-420: "deep" | "any" — the piece stands in water instead of on land (placement must be "free", ground true). */
   requiresWater?: "deep" | "any";
 }
@@ -729,7 +729,7 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
       stall: p.stall ? { listings: p.stall.listings, clanOnly: p.stall.clanOnly ?? false } : null, features: p.features ?? {},
       rotSteps: p.rotSteps ?? 0, small: p.small ?? false, surfaceHeight: p.surface?.height ?? 0, snap: p.snap ?? "", shape: p.shape ?? "", maxSlope: p.maxSlope ?? -1, minTier: p.minTier ?? 0, family: p.family ?? "", starter: p.starter ?? false, pickup: p.pickup ?? false,
       requiresWater: p.requiresWater ?? "",
-      extraCost: (p.extraCost ?? []).map((c) => ({ item: itemRef(c.item, where), count: c.count, fromTier: c.fromTier ?? 0 })),
+      extraCost: (p.extraCost ?? []).map((c) => ({ item: itemRef(c.item, where), count: c.count, fromTier: c.fromTier ?? 0, toTier: c.toTier ?? -1 })),
     });
     if (placement === Placement.Tri && (p.footprint && (p.footprint.w !== 1 || p.footprint.h !== 1))) err(`${where}: tri pieces are 1x1`);
     if (p.surface !== undefined && !(p.surface.height > 0 && p.surface.height < 1.5)) err(`${where}.surface.height must be in (0, 1.5)`);

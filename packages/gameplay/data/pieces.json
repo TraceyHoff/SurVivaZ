@@ -1265,11 +1265,30 @@
         }
       ],
       "solid": false,
-      "extraCost": [
+            "extraCost": [
         {
           "item": "hardwood",
           "count": 2,
-          "fromTier": 1
+          "fromTier": 1,
+          "toTier": 1
+        },
+        {
+          "item": "stone_brick",
+          "count": 2,
+          "fromTier": 2,
+          "toTier": 2
+        },
+        {
+          "item": "iron_plate",
+          "count": 2,
+          "fromTier": 3,
+          "toTier": 3
+        },
+        {
+          "item": "steel_plate",
+          "count": 2,
+          "fromTier": 4,
+          "toTier": 5
         }
       ]
     },
@@ -1307,11 +1326,24 @@
       "hp": 230,
       "minTier": 1,
       "family": "wall",
-      "extraCost": [
+            "extraCost": [
         {
           "item": "mortar",
           "count": 1,
-          "fromTier": 2
+          "fromTier": 2,
+          "toTier": 2
+        },
+        {
+          "item": "iron_plate",
+          "count": 1,
+          "fromTier": 3,
+          "toTier": 3
+        },
+        {
+          "item": "steel_plate",
+          "count": 1,
+          "fromTier": 4,
+          "toTier": 5
         }
       ]
     },
@@ -1325,16 +1357,30 @@
       "blocksPath": true,
       "minTier": 1,
       "family": "wall",
-      "extraCost": [
+            "extraCost": [
+        {
+          "item": "hardwood",
+          "count": 2,
+          "fromTier": 1,
+          "toTier": 1
+        },
+        {
+          "item": "mortar",
+          "count": 2,
+          "fromTier": 2,
+          "toTier": 2
+        },
         {
           "item": "nails",
           "count": 4,
-          "fromTier": 1
+          "fromTier": 3,
+          "toTier": 5
         },
         {
           "item": "steel_plate",
           "count": 1,
-          "fromTier": 4
+          "fromTier": 4,
+          "toTier": 5
         }
       ]
     },
@@ -1383,11 +1429,36 @@
         }
       ],
       "solid": false,
-      "extraCost": [
+            "extraCost": [
+        {
+          "item": "hardwood",
+          "count": 2,
+          "fromTier": 1,
+          "toTier": 1
+        },
+        {
+          "item": "stone_brick",
+          "count": 2,
+          "fromTier": 2,
+          "toTier": 2
+        },
+        {
+          "item": "iron_plate",
+          "count": 1,
+          "fromTier": 3,
+          "toTier": 3
+        },
+        {
+          "item": "steel_plate",
+          "count": 1,
+          "fromTier": 4,
+          "toTier": 4
+        },
         {
           "item": "glass",
           "count": 3,
-          "fromTier": 1
+          "fromTier": 5,
+          "toTier": 5
         }
       ]
     },
@@ -1496,16 +1567,66 @@
       "minTier": 1,
       "family": "roof",
       "solid": false,
-      "extraCost": [
+            "extraCost": [
+        {
+          "item": "hardwood",
+          "count": 4,
+          "fromTier": 1,
+          "toTier": 1
+        },
+        {
+          "item": "planks",
+          "count": 2,
+          "fromTier": 1,
+          "toTier": 1
+        },
         {
           "item": "clay_brick",
           "count": 4,
-          "fromTier": 1
+          "fromTier": 2,
+          "toTier": 2
         },
         {
           "item": "stone",
           "count": 2,
-          "fromTier": 1
+          "fromTier": 2,
+          "toTier": 2
+        },
+        {
+          "item": "iron_plate",
+          "count": 3,
+          "fromTier": 3,
+          "toTier": 3
+        },
+        {
+          "item": "nails",
+          "count": 4,
+          "fromTier": 3,
+          "toTier": 3
+        },
+        {
+          "item": "steel_plate",
+          "count": 3,
+          "fromTier": 4,
+          "toTier": 4
+        },
+        {
+          "item": "nails",
+          "count": 4,
+          "fromTier": 4,
+          "toTier": 4
+        },
+        {
+          "item": "steel_plate",
+          "count": 3,
+          "fromTier": 5,
+          "toTier": 5
+        },
+        {
+          "item": "copper_wire",
+          "count": 1,
+          "fromTier": 5,
+          "toTier": 5
         }
       ]
     },
@@ -5429,10 +5550,30 @@
       "layer": 1,
       "category": "structure",
       "paintable": true,
-      "extraCost": [
+            "extraCost": [
         {
           "item": "rope",
-          "count": 2
+          "count": 2,
+          "fromTier": 1,
+          "toTier": 1
+        },
+        {
+          "item": "stone",
+          "count": 2,
+          "fromTier": 2,
+          "toTier": 2
+        },
+        {
+          "item": "chain_rings",
+          "count": 2,
+          "fromTier": 3,
+          "toTier": 4
+        },
+        {
+          "item": "copper_wire",
+          "count": 2,
+          "fromTier": 5,
+          "toTier": 5
         }
       ],
       "features": {

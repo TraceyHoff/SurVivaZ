@@ -56,8 +56,8 @@ export function maxHp(defs: GameDefs, def: PieceDef, tier: number): number {
 /** Build cost: tier cost x costScale (tiered) or the piece's own cost. */
 export function pieceCost(defs: GameDefs, def: PieceDef, tier: number, scale = 1): ItemCount[] {
   const base = def.tiered ? (defs.tiers[tier]?.cost ?? []).map((c) => ({ item: c.item, count: c.count * def.costScale })) : def.cost.map((c) => ({ item: c.resource, count: c.amount }));
-  // modular extras (ADR-104): merged by item, appended after the tier cost (order stable for exchangeItems)
-  for (const x of def.extraCost) if (tier >= x.fromTier) { const h = base.find((c) => c.item === x.item); if (h) h.count += x.count; else base.push({ item: x.item, count: x.count }); }
+  // modular extras (ADR-104, banded by ADR-634): merged by item, appended after the tier cost (order stable for exchangeItems)
+  for (const x of def.extraCost) if (tier >= x.fromTier && (x.toTier < 0 || tier <= x.toTier)) { const h = base.find((c) => c.item === x.item); if (h) h.count += x.count; else base.push({ item: x.item, count: x.count }); }
   return base.map((c) => ({ item: c.item, count: Math.ceil(c.count * scale - 1e-9) })).filter((c) => c.count > 0);
 }
 

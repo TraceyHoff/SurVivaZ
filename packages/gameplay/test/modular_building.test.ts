@@ -86,7 +86,9 @@ describe("modular building set (ADR-104)", () => {
     const w = makeWorld(); const b = spawnLearned(w, { x: 0, y: 0 });
     const s = snap(w, "foundation_triangle", 9.5, 9.5, { tier: 0 }); expect(s).toBe(BuildFail.BadTier);
     const glass = d.itemId("glass"), clay = d.itemId("clay_brick");
-    expect(pieceCost(d, d.pieces.get(id("floor_skylight"))!, 1).find((c) => c.item === glass)?.count).toBe(3);
+    // ADR-634: the skylight's glass pane is a powered-tier extra; the wood tier pays frame material instead
+    expect(pieceCost(d, d.pieces.get(id("floor_skylight"))!, 1).some((c) => c.item === glass)).toBe(false);
+    expect(pieceCost(d, d.pieces.get(id("floor_skylight"))!, 5).find((c) => c.item === glass)?.count).toBe(4);
     expect(pieceCost(d, d.pieces.get(id("roof_chimney"))!, 2).find((c) => c.item === clay)?.count).toBe(4);
     const fort = d.pieces.get(id("wall_fortified"))!; const steel = d.itemId("steel_plate");
     expect(pieceCost(d, fort, 3).some((c) => c.item === steel)).toBe(false); expect(pieceCost(d, fort, 4).some((c) => c.item === steel)).toBe(true);
