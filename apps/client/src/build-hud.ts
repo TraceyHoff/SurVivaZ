@@ -5,6 +5,9 @@
  * ADR-316 demolish mode: the chip reads "Demolish mode" (floor ▲▼, Exit); the strip shows the selected piece's name,
  * refund and why it can't be demolished / moved, at the same fixed top-centre spot; a touch tap selects the piece under
  * the finger (no lift), the strip's "Confirm demolish" demolishes it, "Deselect" clears it.
+ * ADR-633: the strip is slimmed in place — one non-wrapping row (ellipsised title + compact action buttons, sideways
+ * scroll if it must) over one optional caption line (refund · why), ~42-62 px tall instead of the ~200 px wrapped
+ * block that covered the base on phones. Same spot, same buttons, same data-role hooks.
  */
 import { demolishModeHint, type BuildDevice, type BuildMode } from "./build-mode.js";
 import { iconUrl } from "./game-icons.js";
@@ -65,12 +68,15 @@ const bhIcon = (f: string): string => `<img src="${iconUrl(f)}" alt="" style="wi
 function renderStrip(bm: BuildMode, device: BuildDevice): string {
   const ctx = bm.context; if (!ctx) return ""; const touchDemolish = device === "touch" && bm.demolishMode;
   const whys = [...new Set(ctx.actions.filter((a) => !a.enabled && a.why).map((a) => a.why!))];
-  return `<div class="bh-ctx${ctx.actions.some((a) => a.armed) ? " warn" : ""}" role="menu" aria-label="${esc(ctx.title)}"><div class="bh-title">${esc(ctx.title)}</div>`
+  // ADR-633: one slim row (title + actions, never wraps; scrolls sideways if it must) plus one optional
+  // caption line (refund · why). The old single wrapping flex row stacked 4-5 rows tall over the base on phones.
+  const meta = (ctx.refund || whys.length) ? `<div class="bh-meta">`
     + (ctx.refund ? `<span class="bh-refund" data-role="bh-refund">${esc(ctx.refund)}</span>` : "")
-    + (whys.length ? `<span class="bh-why" data-role="bh-ctx-why">${esc(whys.join(" · "))}</span>` : "")
+    + (whys.length ? `<span class="bh-why" data-role="bh-ctx-why">${esc(whys.join(" · "))}</span>` : "") + `</div>` : "";
+  return `<div class="bh-ctx${ctx.actions.some((a) => a.armed) ? " warn" : ""}" role="menu" aria-label="${esc(ctx.title)}"><div class="bh-row"><span class="bh-title">${esc(ctx.title)}</span>`
     + ctx.actions.map((a) => `<button role="menuitem" data-bh="${a.id}" class="${a.armed ? "armed" : ""}"${a.enabled ? "" : " disabled"}>${esc(touchDemolish && a.id === "demolish" ? (ctx.target.pickup ? "Confirm pick up" : "Confirm demolish") : a.label)}${a.hint ? ` <kbd>${esc(a.hint)}</kbd>` : ""}</button>`).join("")
     + (touchDemolish ? `<button role="menuitem" data-bh="deselect">Deselect</button>` : "")
-    + `</div>`;
+    + `</div>` + meta + `</div>`;
 }
 export function renderBuildHud(bm: BuildMode, device: BuildDevice): string {
   if (!bm.active) return "";
@@ -109,8 +115,15 @@ export function mountBuildHud(root: HTMLElement, o: BuildHudOptions): { update()
 .build-hud button:disabled{opacity:.45}.build-hud button[data-snap=on]{background:#2f5a3a}.build-hud button.armed{background:#8a2020}.build-hud kbd{font-size:11px;opacity:.75;margin-left:4px}
 .build-hud .bh-title{opacity:1;font-weight:650;margin-right:6px;color:#fff}.build-hud .bh-ctx.warn{border-color:#e8c44a}.build-hud .bh-ctx.warn .bh-title{color:#ffe27a}.bh-dot.ok{color:#6d6}.bh-dot.bad{color:#e66}.bh-why{color:#f99;font-size:12px}.bh-refund{color:#cfe8b0;font-size:12px}.bh-hint,.bh-toast{background:rgba(15,18,22,.7);border-radius:8px;padding:2px 8px}
 .build-hud .bh-tools{background:transparent;border:0;padding:0}.build-hud .bh-tools button{background:rgba(42,48,56,.9)}
-.build-hud .bh-chip,.build-hud .bh-ctx{max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
-@media (max-width:640px){.build-hud{top:calc(${NARROW_TOP_PX}px + env(safe-area-inset-top))}}`;
+.build-hud .bh-chip{max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
+.build-hud .bh-ctx{max-width:calc(100vw - 16px);flex-direction:column;align-items:stretch;gap:3px;padding:5px 7px;flex-wrap:nowrap}
+.build-hud .bh-row{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.build-hud .bh-row::-webkit-scrollbar{display:none}
+.build-hud .bh-ctx .bh-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw;flex:0 1 auto;margin-right:2px}
+.build-hud .bh-ctx button{flex:0 0 auto;min-height:30px;padding:2px 9px;font-size:12.5px;white-space:nowrap}
+.build-hud .bh-meta{display:flex;gap:8px;font-size:11.5px;line-height:1.25;white-space:nowrap;overflow:hidden}
+.build-hud .bh-meta span{overflow:hidden;text-overflow:ellipsis}
+@media (max-width:640px){.build-hud{top:calc(${NARROW_TOP_PX}px + env(safe-area-inset-top))}.build-hud .bh-ctx .bh-title{max-width:24vw}.build-hud .bh-ctx button{padding:2px 7px;font-size:12px}}`;
   root.append(style);
   let last = "";
   el.addEventListener("click", (e) => {
