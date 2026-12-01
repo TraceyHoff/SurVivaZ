@@ -148,6 +148,16 @@ export function silhouetteKey(bodyKey: number, layerCount: number): number { ret
 export function occluderFade(fade: number, occT: number): number {
   const t = Math.max(0, Math.min(1, occT)); return 1 - (1 - fade) * t;
 }
+/**
+ * ADR-635: building pieces fade toward `occlusion.pieceAlpha` (0.6), not the shared prop alpha
+ * (0.35) — at 0.35 a crafting station in front of the player all but vanished. The sprite shader
+ * mixes toward the one global uOccAlpha (= style alpha), so the piece path scales its occlusion
+ * amount by this factor: mix(1, styleAlpha, occT * scale) lands exactly on pieceAlpha at full
+ * occlusion and stays proportional on the way there.
+ */
+export function pieceOccScale(styleAlpha: number, pieceAlpha: number): number {
+  return styleAlpha >= 1 ? 0 : Math.max(0, (1 - pieceAlpha) / (1 - styleAlpha));
+}
 /** Render-internal instance flag (above the u8 SpriteFlag range): draw only the outline ring of this frame. */
 export const OUTLINE_ONLY = 256;
 /** ADR-401: instance flag on rfx roof parts: un-darken the bilinear edge band (see the sprite FS). */
@@ -1636,6 +1646,7 @@ export class SpriteBatch {
           const hit = res.ay >= cx.style.occlusion.minHeightPx && front > this.occ.fk + 0.05 && this.occ.overlapsFocus(left, right, top, bottom);
           anyHit ||= hit; occT = part.last ? this.occ.occAmount(i, anyHit) : this.occ.peek(i); // ADR-211: an L fades as one piece (arms read the smoothed value, the post steps it)
         }
+        const pOccT = occT * pieceOccScale(cx.style.occlusion.alpha, cx.style.occlusion.pieceAlpha); // ADR-635: pieces fade toward pieceAlpha, not the prop alpha
         const dynamic = ghost > 0 || cutaway || occT > 0 || animated;
         const alpha = cutaway ? cx.style.cutawayAlpha : 1;
         // footprint far corner (fx, fy); sprite pivot = footprint centre on the ground (art guide / sample manifest)
@@ -1713,7 +1724,7 @@ export class SpriteBatch {
             // slice foot = screen y of the front corner of its front-most tile, relative to pivot
             const footDy = single ? 0 : (best + 2) * hh - z * zs - sy;
             const o = this.writeOne(sx, sy, key, psc, res, flags, (i * 0.618034) % 1, alpha, sliceL, sliceR, tint, footDy, 0, ghost, dmgOverlay, 0);
-            o[27] = occT; if (rclip) { o[20] = rclip.h0; o[21] = rclip.k; o[22] = rclip.apex ? 1 : 0; o[23] = rclip.c; }
+            o[27] = pOccT; if (rclip) { o[20] = rclip.h0; o[21] = rclip.k; o[22] = rclip.apex ? 1 : 0; o[23] = rclip.c; }
             if (deckMask) { o[38] = deckMask | (vfw << 4) | (vfh << 8); o[39] = deckTop!; }
             if (sway) { o[24] = sway[0]!; o[25] = sway[1]!; o[26] = sway[2]!; } // SpriteDef.sway (+ masks.sway weights in the shader)
             if (tints?.[1]) writeTint2(o, tints[1]);
@@ -1723,7 +1734,7 @@ export class SpriteBatch {
           if (crack) {
             const r = this.crackRes; const ck0 = tmp[2]!; // on top of the piece (its first instance's key + epsilon)
             const o = this.writeOne(sx, sy, ck0 + 0.002, 1, r, flags, 0, alpha, -OPEN, OPEN, 0, 0, 0, 0, 0, 0);
-            o[27] = occT; for (let q = 0; q < INSTANCE_FLOATS; q++) tmp.push(o[q]!); this.crackOverlays++;
+            o[27] = pOccT; for (let q = 0; q < INSTANCE_FLOATS; q++) tmp.push(o[q]!); this.crackOverlays++;
           }
           if (dynamic) {
             // ADR-328: remember the chunk even when the piece is off screen (below): it is empty of static

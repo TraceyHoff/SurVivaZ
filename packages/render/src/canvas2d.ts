@@ -263,7 +263,7 @@ export class Canvas2DRenderer {
    * Returns 1 when nothing occludes. Dither mode falls back to the same fade (Canvas2D has no dither pattern; the
    * player stays visible either way).
    */
-  private occAlpha(world: World, e: Entity, occ: { fl: number; fr: number; ft: number; fb: number; fk: number; dt: number } | null, inFront: boolean, rect: [number, number, number, number] | null, hgt: number, flags: number, isActor: boolean): number {
+  private occAlpha(world: World, e: Entity, occ: { fl: number; fr: number; ft: number; fb: number; fk: number; dt: number } | null, inFront: boolean, rect: [number, number, number, number] | null, hgt: number, flags: number, isActor: boolean, targetAlpha?: number): number {
     if (!occ || e === this.focus) return 1;
     const idx = entityIndex(e);
     const oc = world.isRegistered(Occluder) ? world.store(Occluder) : null;
@@ -279,7 +279,7 @@ export class Canvas2DRenderer {
     const occT = v < 0.004 ? 0 : v;
     if (occT === 0) this.occT.delete(idx); else this.occT.set(idx, occT);
     if (occT <= 0) return 1;
-    return occluderFade(os >= 0 ? oc!.data.fade[os]! : occSt.alpha, occT);
+    return occluderFade(os >= 0 ? oc!.data.fade[os]! : (targetAlpha ?? occSt.alpha), occT);
   }
   private fullRes = false;
   /** Full preset: do not cap the backbuffer at 1.5x DPR (see resize). Any other preset restores the 1.5x cap. */
@@ -706,7 +706,7 @@ export class Canvas2DRenderer {
       if (!cutaway && !r.deck && !(r.rot & ROT_NO_OCCLUDE) && occ) {
         const front = vr.x + vr.w + vr.y + vr.h - 2 + 1.95 + r.z * zf;
         const rect: [number, number, number, number] = [p.sx - f.anchorX * pscale, p.sx - f.anchorX * pscale + f.w * pscale, p.sy - f.anchorY * pscale, p.sy];
-        alpha = this.occAlpha(world, r.e, occ, front > occ.fk + 0.05, rect, f.anchorY * pscale, 0, false);
+        alpha = this.occAlpha(world, r.e, occ, front > occ.fk + 0.05, rect, f.anchorY * pscale, 0, false, DEFAULT_STYLE.occlusion.pieceAlpha); // ADR-635: pieces fade toward pieceAlpha
       }
       out.push({ e: r.e, sx: p.sx, sy: p.sy, depth: r.level * LEVEL_DEPTH + (r.deck ? DECK_DEPTH : 0) + isoD, ord: pieceOrder(r.level, r.layer, vr.x, vr.y) * 2 + (r.ghost ? 1 : 0) + r.ordFrac, img, f,
         clip: mask ? deckClipPolygon(vr.w, vr.h, mask, r.top!, hw, hh) : roofClip, seams: mask ? deckSeamPatches(vr.w, vr.h, mask, r.top!, hw, hh) : undefined, ghost: r.ghost, hearth: fire === 2 && !r.ghost && r.dmg === 0, scale: pscale, alpha });

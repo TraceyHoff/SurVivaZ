@@ -26,7 +26,7 @@ export interface StyleConfig {
    * fade to `alpha` ("fade") or get a dithered circle cut around the player ("dither"). `silhouette` draws the player
    * through remaining occluders in `silhouetteColor` (rgba).
    */
-  occlusion: { enabled: boolean; mode: "fade" | "dither"; alpha: number; radiusPx: number; minHeightPx: number; fadeSpeed: number; silhouette: boolean; silhouetteColor: [number, number, number, number] };
+  occlusion: { enabled: boolean; mode: "fade" | "dither"; alpha: number; pieceAlpha: number; radiusPx: number; minHeightPx: number; fadeSpeed: number; silhouette: boolean; silhouetteColor: [number, number, number, number] };
   /** Bloom from emissive-masked / Emissive-flagged pixels only (fire, windows, eyes); never a global threshold. */
   bloom: { strength: number; radiusPx: number; nightBoost: number };
   /** Grading LUT strip (16³ 256x16 or 32³ 1024x32, auto-detected) and time-of-day keyframes; URLs resolve relative to the tuning file. */
@@ -72,7 +72,7 @@ export const DEFAULT_STYLE: StyleConfig = {
   emissiveStrength: 1,
   daylightLightScale: 0.2,
   cutawayAlpha: 0.10,
-  occlusion: { enabled: true, mode: "fade", alpha: 0.35, radiusPx: 44, minHeightPx: 40, fadeSpeed: 8, silhouette: true, silhouetteColor: [0.85, 0.92, 1.0, 0.45] },
+  occlusion: { enabled: true, mode: "fade", alpha: 0.35, pieceAlpha: 0.6, radiusPx: 44, minHeightPx: 40, fadeSpeed: 8, silhouette: true, silhouetteColor: [0.85, 0.92, 1.0, 0.45] },
   bloom: { strength: 0.35, radiusPx: 6, nightBoost: 1 },
   gradingLut: { url: null, strength: 1, keyframes: null },
   shadowTint: [0, 0, 0],

@@ -81,10 +81,10 @@ describe("ADR-417 Canvas2D indoor cutaway (gatherPieces)", () => {
     r.setFocusEntity(player);
     const f1 = r.gatherPieces(w, reg, 0);
     expect(r.indoor).toBe(false);
-    // frame 1 has no cut yet (cover lag) so the roof is NOT hidden — but it still fades to the style alpha
+    // frame 1 has no cut yet (cover lag) so the roof is NOT hidden — but it still fades to the piece alpha (ADR-635)
     // through the piece-occlusion path, exactly as WebGL2 fades it before the first cutaway region exists
-    expect(alphaOf(f1, byEntity, "roof1,1")).toBeCloseTo(DEFAULT_STYLE.occlusion.alpha, 5);
-    expect(alphaOf(f1, byEntity, "roofL0")).toBeCloseTo(DEFAULT_STYLE.occlusion.alpha, 5);
+    expect(alphaOf(f1, byEntity, "roof1,1")).toBeCloseTo(DEFAULT_STYLE.occlusion.pieceAlpha, 5);
+    expect(alphaOf(f1, byEntity, "roofL0")).toBeCloseTo(DEFAULT_STYLE.occlusion.pieceAlpha, 5);
     const f2 = r.gatherPieces(w, reg, 1);
     expect(r.indoor).toBe(true);
     expect(alphaOf(f2, byEntity, "roof1,1")).toBeUndefined(); // hidden outright (WebGL pieceHiddenByStory)
@@ -95,16 +95,16 @@ describe("ADR-417 Canvas2D indoor cutaway (gatherPieces)", () => {
     expect(alphaOf(f2, byEntity, "floor1,1")).toBe(1);
   });
 
-  it("front walls at q=0 fade toward the style alpha (piece occlusion); walls behind the player stay opaque", () => {
+  it("front walls at q=0 fade toward the piece alpha (piece occlusion, ADR-635); walls behind the player stay opaque", () => {
     const { w, byEntity, player } = roomWorld();
     const r = makeRenderer();
     r.bindGameplay({ buildPiece: VP });
     r.setFocusEntity(player);
     r.gatherPieces(w, reg, 0);
     const f2 = r.gatherPieces(w, reg, 1);
-    expect(alphaOf(f2, byEntity, "wallS2")).toBeCloseTo(DEFAULT_STYLE.occlusion.alpha, 5); // south wall, in front of the player
-    expect(alphaOf(f2, byEntity, "wallS0")).toBeCloseTo(DEFAULT_STYLE.occlusion.alpha, 5);
-    expect(alphaOf(f2, byEntity, "wallE1")).toBeCloseTo(DEFAULT_STYLE.occlusion.alpha, 5);
+    expect(alphaOf(f2, byEntity, "wallS2")).toBeCloseTo(DEFAULT_STYLE.occlusion.pieceAlpha, 5); // south wall, in front of the player
+    expect(alphaOf(f2, byEntity, "wallS0")).toBeCloseTo(DEFAULT_STYLE.occlusion.pieceAlpha, 5);
+    expect(alphaOf(f2, byEntity, "wallE1")).toBeCloseTo(DEFAULT_STYLE.occlusion.pieceAlpha, 5);
     expect(alphaOf(f2, byEntity, "wallN0")).toBe(1); // north wall, behind the player
     expect(alphaOf(f2, byEntity, "wallW1")).toBe(1);
   });
