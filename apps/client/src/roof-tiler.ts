@@ -207,7 +207,7 @@ export function roofWallMaterial(net: World, x: number, y: number, wallLevel: nu
 export function rfxStandIn(key: string, rot: number, tier: number, art: (spriteKey: string) => string | undefined, cfg: RfxConfig = RFX): { pieceKey: string; variant: string; row: number } | undefined {
   const g = cfg.groups[key]; if (g === undefined || g === "legacy" || g === RFX_ANY_GROUP) return undefined; // the chimney (ADR-511 any-group) keeps its legacy art
   const p = rfxPickLevel([{ x: 0, y: 0, key, rot: rot & 3, tier }], 0, cfg).get(rfxCell(0, 0)); if (!p) return undefined;
-  for (let t = tier; t <= 4; t++) for (const k of rfxSpriteKeys(p.stem, t, undefined, cfg)) { // below the form's lowest tier: its nearest tier's art
+  for (let t = tier; t <= 5; t++) for (const k of rfxSpriteKeys(p.stem, t, undefined, cfg)) { // below the form's lowest tier: its nearest tier's art (5 = powered, ADR-632)
     const piece = art(k); const at = piece?.indexOf("@") ?? -1;
     if (piece && at > 0) return { pieceKey: piece.slice(0, at), variant: piece.slice(at + 1), row: p.row };
   }

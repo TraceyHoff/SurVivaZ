@@ -104,7 +104,7 @@ export function snapPlacement(world: World, req: PlaceRequest): Snapped | BuildF
   if (!def) return BuildFail.UnknownPiece;
   const tier = def.tiered ? req.tier : def.fixedTier;
   if (def.tiered && !(tier >= def.minTier && tier < defs.tiers.length)) return BuildFail.BadTier;
-  if (def.tiered && tier === poweredTierIndex(defs.tiers) && !poweredTierAllowed(def.key)) return BuildFail.BadTier; // ADR-590: powered tier = walls / floors / foundations / pillars only
+  if (def.tiered && tier === poweredTierIndex(defs.tiers) && !poweredTierAllowed(def.key)) return BuildFail.BadTier; // ADR-590/631: the powered tier covers every tiered piece (power.json's list)
   const variant = req.variant < def.variants ? req.variant : 0;
   const idx = structures(world); const z = def.requiresWater ? WATER_SURFACE_HEIGHT : req.level; const lh = defs.building.levelHeight;
   let slot: Slot; let parent: Entity | 0 = 0; let px: number | undefined, py: number | undefined;

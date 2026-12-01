@@ -115,8 +115,14 @@ describe("ADR-590 mounted electric lights", () => {
 });
 
 // brief section 5 (ADR-593): powered building tier = building_t4 layout rules, own art. 15 pieces, painted rows as t4.
+// ADR-631/632: + the rest of the tiered structural set and the legacy roofs (28 with legacy sprites). The three
+// rfx-only roof forms (cottage / gambrel / shed) have no legacy sprite at any tier; their powered art is the
+// tier-5 rfx material set, pinned in adr631_powered_tier_coverage.test.ts.
 const T5: Record<string, number> = { foundation: 4, foundation_triangle: 4, floor: 4, floor_triangle: 4, floor_hatch_frame: 4, floor_stairwell: 2,
-  wall: 2, wall_low: 2, wall_window: 2, wall_doorway: 2, wall_arched: 2, wall_corner_inner: 4, wall_corner_outer: 4, wall_corner_angled: 4, pillar: 4 };
+  wall: 2, wall_low: 2, wall_window: 2, wall_doorway: 2, wall_arched: 2, wall_corner_inner: 4, wall_corner_outer: 4, wall_corner_angled: 4, pillar: 4,
+  stairs: 4, foundation_stilt: 4, foundation_ramp: 4, foundation_steps: 4, wall_fortified: 2, floor_skylight: 4, roof_chimney: 4, shaft_hatch: 4,
+  roof_flat: 4, roof_slope: 4, roof_gable: 2, roof_corner: 4, roof_hip: 4 };
+const RFX_ONLY = ["roof_cottage", "roof_gambrel", "roof_shed"];
 describe("ADR-593 powered building tier art (building_t5)", () => {
   const topOf = (a: Atlas, img: { width: number; data: Uint8Array }, i: number): number => {
     const x0 = (i % a.columns) * a.frameW, y0 = Math.floor(i / a.columns) * a.frameH;
@@ -128,11 +134,11 @@ describe("ADR-593 powered building tier art (building_t5)", () => {
     for (let y = 0; y < a.frameH; y++) for (let x = 0; x < a.frameW; x++) if (img.data[((y0 + y) * img.width + x0 + x) * 4 + 3]! > 0) n++;
     return n;
   };
-  it("15 bld_<piece>_t5 sprites: t4 layout (84x120, anchor .825, unique4, 4 damage stages, crack overlay) + lit / unlit / idle", () => {
-    expect(Object.keys(T5).sort()).toEqual([...JSON.parse(readFileSync("packages/gameplay/data/power.json", "utf8")).poweredTier.pieces].sort());
+  it("28 bld_<piece>_t5 sprites: t4 layout (84x120, anchor .825, unique4, 4 damage stages, crack overlay) + lit / unlit / idle", () => {
+    expect([...Object.keys(T5), ...RFX_ONLY].sort()).toEqual([...JSON.parse(readFileSync("packages/gameplay/data/power.json", "utf8")).poweredTier.pieces].sort());
     for (const [p, rows] of Object.entries(T5)) {
       const k = `bld_${p}_t5`; const s = byKey.get(k)!; expect(s, k).toBeDefined();
-      expect(s.atlas, k).toMatch(/^building_t5(_floor)?$/); const a = atlas.get(s.atlas)!;
+      expect(s.atlas, k).toMatch(/^building_t5(_floor|_roof)?$/); const a = atlas.get(s.atlas)!;
       expect([a.frameW, a.frameH, a.residency], k).toEqual([84, 120, "stream"]); expect(s.anchor, k).toEqual({ x: 0.5, y: 0.825 });
       expect(s.rotationArt, k).toBe("unique4"); expect(s.building!.piece, k).toBe(`${p}@tier5`); expect(s.building!.crackOverlay, k).toBe("bld_crack");
       expect(s.building!.layer, k).toBe(byKey.get(`bld_${p}_t4`)!.building!.layer);
@@ -149,18 +155,24 @@ describe("ADR-593 powered building tier art (building_t5)", () => {
     }
   });
   it("pages: indexed PNG + KTX2 + emissive mask inside 2048 px (building_t5 = a 2016x2040 tier page); tops match t4 (80 px floor); glow only while powered", () => {
-    for (const ak of ["building_t5", "building_t5_floor"]) {
+    for (const ak of ["building_t5", "building_t5_floor", "building_t5_roof"]) {
       const a = atlas.get(ak)!; expect(a.masks?.emissive).toBe(`atlases/${ak}_emissive.png`);
       for (const f of [a.image, a.ktx2!, a.masks!.emissive!, a.masksKtx2!.emissive!]) expect(statSync(root + f).size, f).toBeGreaterThan(0);
       const im = png(a.image); expect([im.width, im.height]).toEqual([a.columns * 84, a.rows * 120]); expect(Math.max(im.width, im.height)).toBeLessThanOrEqual(2048);
     }
     expect([atlas.get("building_t5")!.columns, atlas.get("building_t5")!.rows]).toEqual([24, 17]);
-    const t4 = atlas.get("building_t4")!; const i4 = png(t4.image);
+    const t4imgs = new Map<string, ReturnType<typeof png>>();   // ADR-631: stairs' t4 art lives on its own page
+    const t4img = (ak: string) => { let im = t4imgs.get(ak); if (!im) { im = png(atlas.get(ak)!.image); t4imgs.set(ak, im); } return im; };
     for (const [p, rows] of Object.entries(T5)) {
       const s = byKey.get(`bld_${p}_t5`)!; const a = atlas.get(s.atlas)!; const col = png(a.image); const em = png(a.masks!.emissive!);
-      const s4 = byKey.get(`bld_${p}_t4`)!;
+      const s4 = byKey.get(`bld_${p}_t4`)!; const a4 = atlas.get(s4.atlas)!; const i4 = t4img(s4.atlas);
       for (let r = 0; r < rows; r++) {
-        expect(Math.abs(topOf(a, col, s.building!.frames[r]![0]!) - topOf(t4, i4, s4.building!.frames[r]![0]!)), `${p} rot ${r}`).toBeLessThanOrEqual(1);
+        // ADR-632: the legacy roofs' lit ridge / crease cap sits ~1 px proud of the field, so roofs get 2 px.
+        // roof_gable gets 3: the t<=4 legacy sprites come from buildings2, whose gable apex sits 2-3 px below
+        // the shared rfx heightfield; the t5 legacy sprite is painted from that field (the geometry the rfx
+        // tiler uses at every tier - its renders are pixel-identical across tiers), so it matches the field.
+        const tol = p === "roof_gable" ? 3 : p.startsWith("roof_") && p !== "roof_chimney" ? 2 : 1;
+        expect(Math.abs(topOf(a, col, s.building!.frames[r]![0]!) - topOf(a4, i4, s4.building!.frames[r]![0]!)), `${p} rot ${r}`).toBeLessThanOrEqual(tol);
         for (const i of s.animations.idle!.rotations![r]!) expect(glowOf(a, em, i), `${p} idle ${i}`).toBeGreaterThan(0);
         for (const i of s.building!.states!.unlit![r]!) expect(glowOf(a, em, i), `${p} unlit ${i}`).toBe(0);
       }
@@ -173,14 +185,14 @@ describe("ADR-590 / ADR-593 electricity icons", () => {
   const ik = new Map(items.sprites.map((s) => [s.key, s]));
   const css = readFileSync("apps/client/src/gameplay-panels.css", "utf8");
   const ELEC = Object.keys(P);
-  it("build_<key> for the 26 pieces and build_<piece>_t5 for the 15 tier pieces, each its own cell; kits point at build_<key>", () => {
-    const keys = [...ELEC.map((k) => `build_${k}`), ...Object.keys(T5).map((p) => `build_${p}_t5`)]; expect(keys.length).toBe(41);
+  it("build_<key> for the 26 pieces and build_<piece>_t5 for the 28 tier pieces, each its own cell; kits point at build_<key>", () => {
+    const keys = [...ELEC.map((k) => `build_${k}`), ...Object.keys(T5).map((p) => `build_${p}_t5`)]; expect(keys.length).toBe(54);
     const cells = new Set<number>();
     for (const k of keys) {
       const s = ik.get(k)!; expect(s?.atlas, k).toBe("items_build_elec"); expect(s.category, k).toBe("ui"); cells.add(s.animations.idle.frames[0]!);
       expect(css.includes(`[data-icon="${k}"]`), k).toBe(true);
     }
-    expect(cells.size).toBe(41);
+    expect(cells.size).toBe(54);
     const kits = (JSON.parse(readFileSync("packages/gameplay/data/items.json", "utf8")).items as { key: string }[]).filter((i) => i.key.startsWith("kit_"));
     expect(kits.length).toBe(25);
     for (const it of kits) {   // the kit's inventory icon is its build_<key> cell (brief section 6: same object, no second painting)

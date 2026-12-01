@@ -254,57 +254,6 @@
    "ktx2": "atlases/items_temp.ktx2"
   },
   {
-   "key": "items_build_rfx",
-   "image": "atlases/items_build_rfx.png",
-   "frameW": 32,
-   "frameH": 32,
-   "columns": 8,
-   "rows": 4,
-   "residency": "stream",
-   "pages": [
-    {
-     "scale": 2,
-     "image": "atlases/items_build_rfx@2x.png",
-     "ktx2": "atlases/items_build_rfx@2x.ktx2"
-    }
-   ],
-   "ktx2": "atlases/items_build_rfx.ktx2"
-  },
-  {
-   "key": "items_build_elec",
-   "image": "atlases/items_build_elec.png",
-   "frameW": 32,
-   "frameH": 32,
-   "columns": 16,
-   "rows": 3,
-   "residency": "stream",
-   "pages": [
-    {
-     "scale": 2,
-     "image": "atlases/items_build_elec@2x.png",
-     "ktx2": "atlases/items_build_elec@2x.ktx2"
-    }
-   ],
-   "ktx2": "atlases/items_build_elec.ktx2"
-  },
-  {
-   "key": "items_elec",
-   "image": "atlases/items_elec.png",
-   "frameW": 32,
-   "frameH": 32,
-   "columns": 11,
-   "rows": 1,
-   "residency": "resident",
-   "pages": [
-    {
-     "scale": 2,
-     "image": "atlases/items_elec@2x.png",
-     "ktx2": "atlases/items_elec@2x.ktx2"
-    }
-   ],
-   "ktx2": "atlases/items_elec.ktx2"
-  },
-  {
    "key": "items_old",
    "image": "atlases/items_old.png",
    "frameW": 32,
@@ -354,6 +303,57 @@
     }
    ],
    "ktx2": "atlases/items_plc.ktx2"
+  },
+  {
+   "key": "items_build_elec",
+   "image": "atlases/items_build_elec.png",
+   "frameW": 32,
+   "frameH": 32,
+   "columns": 16,
+   "rows": 4,
+   "residency": "stream",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/items_build_elec@2x.png",
+     "ktx2": "atlases/items_build_elec@2x.ktx2"
+    }
+   ],
+   "ktx2": "atlases/items_build_elec.ktx2"
+  },
+  {
+   "key": "items_elec",
+   "image": "atlases/items_elec.png",
+   "frameW": 32,
+   "frameH": 32,
+   "columns": 11,
+   "rows": 1,
+   "residency": "resident",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/items_elec@2x.png",
+     "ktx2": "atlases/items_elec@2x.ktx2"
+    }
+   ],
+   "ktx2": "atlases/items_elec.ktx2"
+  },
+  {
+   "key": "items_build_rfx",
+   "image": "atlases/items_build_rfx.png",
+   "frameW": 32,
+   "frameH": 32,
+   "columns": 8,
+   "rows": 5,
+   "residency": "stream",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/items_build_rfx@2x.png",
+     "ktx2": "atlases/items_build_rfx@2x.ktx2"
+    }
+   ],
+   "ktx2": "atlases/items_build_rfx.ktx2"
   }
  ],
  "sprites": [
@@ -17799,9 +17799,9 @@
    }
   },
   {
-   "key": "build_rfx_hip_t0",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "wet_wood",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17816,9 +17816,9 @@
    }
   },
   {
-   "key": "build_rfx_hip_t1",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "dung",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17833,9 +17833,9 @@
    }
   },
   {
-   "key": "build_rfx_hip_t2",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "dung_fertilizer",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17850,9 +17850,9 @@
    }
   },
   {
-   "key": "build_rfx_hip_t3",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "harness",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17867,9 +17867,9 @@
    }
   },
   {
-   "key": "build_rfx_hip_t4",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "fishing_rod",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17884,9 +17884,9 @@
    }
   },
   {
-   "key": "build_rfx_gab_t1",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "cured_venison",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17901,9 +17901,9 @@
    }
   },
   {
-   "key": "build_rfx_gab_t2",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "cured_poultry",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17918,9 +17918,9 @@
    }
   },
   {
-   "key": "build_rfx_gab_t3",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "cured_prime_cut",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17935,9 +17935,9 @@
    }
   },
   {
-   "key": "build_rfx_gab_t4",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "smoked_fish",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17952,9 +17952,9 @@
    }
   },
   {
-   "key": "build_rfx_flt_t0",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "well_water_flask",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17969,9 +17969,9 @@
    }
   },
   {
-   "key": "build_rfx_flt_t1",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "well_canteen",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -17986,9 +17986,9 @@
    }
   },
   {
-   "key": "build_rfx_flt_t2",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "well_water_bottle",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18003,9 +18003,9 @@
    }
   },
   {
-   "key": "build_rfx_flt_t3",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "well_waterskin",
+   "category": "item",
+   "atlas": "items_old",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18020,9 +18020,230 @@
    }
   },
   {
-   "key": "build_rfx_flt_t4",
+   "key": "build_drying_rack",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_tanning_rack",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      1
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_tripwire_alarm",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      2
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_bedroll",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      3
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_rain_barrel",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      4
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_compost_bin",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      5
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_smokehouse",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      6
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_chicken_coop",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      7
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_cold_frame",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      8
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_cistern",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      9
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_charcoal_kiln",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      10
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_brick_kiln",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      11
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_sand_filter",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      12
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_mini_fridge",
+   "category": "ui",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18037,9 +18258,26 @@
    }
   },
   {
-   "key": "build_roof_cottage_t1",
+   "key": "unit_mini_fridge",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      13
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_upright_freezer",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18054,9 +18292,26 @@
    }
   },
   {
-   "key": "build_roof_cottage_t2",
+   "key": "unit_upright_freezer",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      14
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_food_dehydrator",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18071,9 +18326,26 @@
    }
   },
   {
-   "key": "build_roof_cottage_t3",
+   "key": "unit_food_dehydrator",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      15
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_water_purifier",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18088,9 +18360,26 @@
    }
   },
   {
-   "key": "build_roof_cottage_t4",
+   "key": "unit_water_purifier",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      16
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_electric_grain_mill",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18105,9 +18394,26 @@
    }
   },
   {
-   "key": "build_roof_gambrel_t1",
+   "key": "unit_electric_grain_mill",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      17
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_sprinkler",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18122,9 +18428,26 @@
    }
   },
   {
-   "key": "build_roof_gambrel_t2",
+   "key": "unit_sprinkler",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      18
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_air_conditioner",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18139,9 +18462,26 @@
    }
   },
   {
-   "key": "build_roof_gambrel_t3",
+   "key": "unit_air_conditioner",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      19
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_bed_heated",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18156,9 +18496,26 @@
    }
   },
   {
-   "key": "build_roof_gambrel_t4",
+   "key": "unit_bed_heated",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      20
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_electric_fence",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18173,9 +18530,162 @@
    }
   },
   {
-   "key": "build_roof_shed_t0",
+   "key": "build_gate_powered_1",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      41
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_gate_powered_1",
+   "category": "item",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      41
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_gate_powered_2",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      42
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_gate_powered_2",
+   "category": "item",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      42
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_fence_powered_tall",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      43
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_fence_powered_tall",
+   "category": "item",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      43
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_fence_powered_wide",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      44
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_fence_powered_wide",
+   "category": "item",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      44
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "unit_electric_fence",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      21
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_security_camera",
+   "category": "ui",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18190,9 +18700,26 @@
    }
   },
   {
-   "key": "build_roof_shed_t1",
+   "key": "unit_security_camera",
+   "category": "item",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      22
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_door_opener",
    "category": "ui",
-   "atlas": "items_build_rfx",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18207,9 +18734,9 @@
    }
   },
   {
-   "key": "build_roof_shed_t2",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "unit_door_opener",
+   "category": "item",
+   "atlas": "items_build_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18217,16 +18744,16 @@
    "animations": {
     "idle": {
      "frames": [
-      24
+      23
      ],
      "fps": 1
     }
    }
   },
   {
-   "key": "build_roof_shed_t3",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "dried_fish",
+   "category": "item",
+   "atlas": "items_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18234,16 +18761,16 @@
    "animations": {
     "idle": {
      "frames": [
-      25
+      0
      ],
      "fps": 1
     }
    }
   },
   {
-   "key": "build_roof_shed_t4",
-   "category": "ui",
-   "atlas": "items_build_rfx",
+   "key": "dried_fruit",
+   "category": "item",
+   "atlas": "items_plc",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -18251,7 +18778,7 @@
    "animations": {
     "idle": {
      "frames": [
-      26
+      1
      ],
      "fps": 1
     }
@@ -19380,6 +19907,227 @@
    }
   },
   {
+   "key": "build_stairs_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      41
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_foundation_stilt_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      42
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_foundation_ramp_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      43
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_foundation_steps_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      44
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_wall_fortified_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      45
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_floor_skylight_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      46
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_chimney_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      47
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_shaft_hatch_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      48
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_flat_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      49
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_slope_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      50
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_gable_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      51
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_corner_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      52
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_hip_t5",
+   "category": "ui",
+   "atlas": "items_build_elec",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      53
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
    "key": "circuit_board",
    "category": "item",
    "atlas": "items_elec",
@@ -19567,9 +20315,9 @@
    }
   },
   {
-   "key": "wet_wood",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_hip_t0",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19584,9 +20332,9 @@
    }
   },
   {
-   "key": "dung",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_hip_t1",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19601,9 +20349,9 @@
    }
   },
   {
-   "key": "dung_fertilizer",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_hip_t2",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19618,9 +20366,9 @@
    }
   },
   {
-   "key": "harness",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_hip_t3",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19635,9 +20383,9 @@
    }
   },
   {
-   "key": "fishing_rod",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_hip_t4",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19652,9 +20400,9 @@
    }
   },
   {
-   "key": "cured_venison",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_hip_t5",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19669,9 +20417,9 @@
    }
   },
   {
-   "key": "cured_poultry",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_gab_t1",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19686,9 +20434,9 @@
    }
   },
   {
-   "key": "cured_prime_cut",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_gab_t2",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19703,9 +20451,9 @@
    }
   },
   {
-   "key": "smoked_fish",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_gab_t3",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19720,9 +20468,9 @@
    }
   },
   {
-   "key": "well_water_flask",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_gab_t4",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19737,9 +20485,9 @@
    }
   },
   {
-   "key": "well_canteen",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_gab_t5",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19754,9 +20502,9 @@
    }
   },
   {
-   "key": "well_water_bottle",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_flt_t0",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19771,9 +20519,9 @@
    }
   },
   {
-   "key": "well_waterskin",
-   "category": "item",
-   "atlas": "items_old",
+   "key": "build_rfx_flt_t1",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -19788,230 +20536,9 @@
    }
   },
   {
-   "key": "build_drying_rack",
+   "key": "build_rfx_flt_t2",
    "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      0
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_tanning_rack",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      1
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_tripwire_alarm",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      2
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_bedroll",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      3
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_rain_barrel",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      4
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_compost_bin",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      5
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_smokehouse",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      6
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_chicken_coop",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      7
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_cold_frame",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      8
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_cistern",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      9
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_charcoal_kiln",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      10
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_brick_kiln",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      11
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_sand_filter",
-   "category": "ui",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      12
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_mini_fridge",
-   "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20026,26 +20553,9 @@
    }
   },
   {
-   "key": "unit_mini_fridge",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      13
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_upright_freezer",
+   "key": "build_rfx_flt_t3",
    "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20060,26 +20570,9 @@
    }
   },
   {
-   "key": "unit_upright_freezer",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      14
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_food_dehydrator",
+   "key": "build_rfx_flt_t4",
    "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20094,26 +20587,9 @@
    }
   },
   {
-   "key": "unit_food_dehydrator",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      15
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_water_purifier",
+   "key": "build_rfx_flt_t5",
    "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20128,26 +20604,9 @@
    }
   },
   {
-   "key": "unit_water_purifier",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      16
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_electric_grain_mill",
+   "key": "build_roof_cottage_t1",
    "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20162,26 +20621,9 @@
    }
   },
   {
-   "key": "unit_electric_grain_mill",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      17
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_sprinkler",
+   "key": "build_roof_cottage_t2",
    "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20196,26 +20638,9 @@
    }
   },
   {
-   "key": "unit_sprinkler",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      18
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_air_conditioner",
+   "key": "build_roof_cottage_t3",
    "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20230,26 +20655,9 @@
    }
   },
   {
-   "key": "unit_air_conditioner",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      19
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_bed_heated",
+   "key": "build_roof_cottage_t4",
    "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20264,26 +20672,9 @@
    }
   },
   {
-   "key": "unit_bed_heated",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      20
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_electric_fence",
+   "key": "build_roof_cottage_t5",
    "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20298,162 +20689,9 @@
    }
   },
   {
-   "key": "build_gate_powered_1",
+   "key": "build_roof_gambrel_t1",
    "category": "ui",
-   "atlas": "items_build_elec",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      41
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "unit_gate_powered_1",
-   "category": "item",
-   "atlas": "items_build_elec",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      41
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_gate_powered_2",
-   "category": "ui",
-   "atlas": "items_build_elec",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      42
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "unit_gate_powered_2",
-   "category": "item",
-   "atlas": "items_build_elec",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      42
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_fence_powered_tall",
-   "category": "ui",
-   "atlas": "items_build_elec",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      43
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "unit_fence_powered_tall",
-   "category": "item",
-   "atlas": "items_build_elec",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      43
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_fence_powered_wide",
-   "category": "ui",
-   "atlas": "items_build_elec",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      44
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "unit_fence_powered_wide",
-   "category": "item",
-   "atlas": "items_build_elec",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      44
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "unit_electric_fence",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      21
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_security_camera",
-   "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20468,26 +20706,9 @@
    }
   },
   {
-   "key": "unit_security_camera",
-   "category": "item",
-   "atlas": "items_build_plc",
-   "anchor": {
-    "x": 0.5,
-    "y": 0.5
-   },
-   "animations": {
-    "idle": {
-     "frames": [
-      22
-     ],
-     "fps": 1
-    }
-   }
-  },
-  {
-   "key": "build_door_opener",
+   "key": "build_roof_gambrel_t2",
    "category": "ui",
-   "atlas": "items_build_plc",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20502,9 +20723,9 @@
    }
   },
   {
-   "key": "unit_door_opener",
-   "category": "item",
-   "atlas": "items_build_plc",
+   "key": "build_roof_gambrel_t3",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20512,16 +20733,16 @@
    "animations": {
     "idle": {
      "frames": [
-      23
+      24
      ],
      "fps": 1
     }
    }
   },
   {
-   "key": "dried_fish",
-   "category": "item",
-   "atlas": "items_plc",
+   "key": "build_roof_gambrel_t4",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20529,16 +20750,16 @@
    "animations": {
     "idle": {
      "frames": [
-      0
+      25
      ],
      "fps": 1
     }
    }
   },
   {
-   "key": "dried_fruit",
-   "category": "item",
-   "atlas": "items_plc",
+   "key": "build_roof_gambrel_t5",
+   "category": "ui",
+   "atlas": "items_build_rfx",
    "anchor": {
     "x": 0.5,
     "y": 0.5
@@ -20546,7 +20767,109 @@
    "animations": {
     "idle": {
      "frames": [
-      1
+      26
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_shed_t0",
+   "category": "ui",
+   "atlas": "items_build_rfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      27
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_shed_t1",
+   "category": "ui",
+   "atlas": "items_build_rfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      28
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_shed_t2",
+   "category": "ui",
+   "atlas": "items_build_rfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      29
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_shed_t3",
+   "category": "ui",
+   "atlas": "items_build_rfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      30
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_shed_t4",
+   "category": "ui",
+   "atlas": "items_build_rfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      31
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_roof_shed_t5",
+   "category": "ui",
+   "atlas": "items_build_rfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      32
      ],
      "fps": 1
     }

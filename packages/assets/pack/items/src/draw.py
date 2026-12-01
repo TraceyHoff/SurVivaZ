@@ -38,7 +38,13 @@ class C:
         layer = Image.fromarray(np.concatenate([rgb, a], -1).astype(np.uint8), 'RGBA'); s.img.alpha_composite(layer)
     def poly(s, pts, col, **k): s._paint(s._mask(lambda d: d.polygon(s.P(pts), fill=255)), col, **k)
     def ell(s, cx, cy, rx, ry, col, **k): s._paint(s._mask(lambda d: d.ellipse([(cx-rx)*s.S, (cy-ry)*s.S, (cx+rx)*s.S, (cy+ry)*s.S], fill=255)), col, **k)
-    def rect(s, x0, y0, x1, y1, col, r=0, **k): s._paint(s._mask(lambda d: d.rounded_rectangle([x0*s.S, y0*s.S, x1*s.S, y1*s.S], radius=r*s.S, fill=255)), col, **k)
+    def rect(s, x0, y0, x1, y1, col, r=0, **k):
+        # PIL >= 10 inverts rounded_rectangle's inner fill strips (and raises) when 2r+2 exceeds the box's thin
+        # dimension; older PIL drew them empty. Clamp the radius to the largest valid value - a no-op for every
+        # rect that already rendered, so shipped icons keep their pixels.
+        rp = r * s.S
+        if rp: rp = max(0.0, min(rp, (abs(x1 - x0) * s.S - 2) / 2, (abs(y1 - y0) * s.S - 2) / 2))
+        s._paint(s._mask(lambda d: d.rounded_rectangle([x0*s.S, y0*s.S, x1*s.S, y1*s.S], radius=rp, fill=255)), col, **k)
     def stroke(s, pts, w, col, **k):
         def f(d):
             p = s.P(pts); d.line(p, fill=255, width=int(w*s.S), joint='curve')

@@ -209,7 +209,8 @@ def shaft_hatch(tier, pose="closed"):
                     "wood": ("wood_dark", "planks"),
                     "stone": ("stone", "ashlar"),
                     "metal": ("metal_teal", "flat"),
-                    "reinforced": ("slate", "plates")}[tier]
+                    "reinforced": ("slate", "plates"),
+                    "powered": ("gunmetal", "flat")}[tier]
     for a, b, c, d in [(-.5, .5, -.5, -.38), (-.5, .5, .38, .5),
                         (-.5, -.38, -.38, .38), (.38, .5, -.38, .38)]:
         box(a, b, c, d, 0, 4, rim, texture)
@@ -250,6 +251,16 @@ def shaft_hatch(tier, pose="closed"):
                 box(x, x + .035, y, y + .035, 5.2, 6, "metal_teal")
         for x in (-.24, .17):
             box(x, x + .07, -.41, -.25, 4.8, 6, "iron")
+    elif tier == "powered":
+        # ADR-631: graphite composite lid with a steel deck inset, bolt heads and hinge straps (the lit rim
+        # ring is painted by elec/tier5.py's dressing, on the rim so it stays put when the lid swings open).
+        box(-.35, .35, -.35, .35, 1.8, 5.0, "graphite")
+        box(-.27, .27, -.27, .27, 5.0, 5.4, "steel", "diamond")
+        for x in (-.29, .26):
+            for y in (-.28, .25):
+                box(x, x + .035, y, y + .035, 5.4, 6.0, "steel")
+        for x in (-.24, .17):
+            box(x, x + .07, -.41, -.25, 5.0, 6.2, "steel")
     else:
         # Armoured lid with a genuine raised X brace, rivets and hazard kerb.
         box(-.35, .35, -.35, .35, 1.8, 5.2, "iron", "plates")
@@ -270,9 +281,9 @@ def shaft_hatch(tier, pose="closed"):
         box(-.09, .09, .22, .30, 4.4, 5.4, "thatch")   # twine pull loop
         box(-.05, .05, .24, .28, 5.4, 6.2, "leather")
     else:
-        z = 6.5 if tier == "reinforced" else 6
+        z = 6.5 if tier == "reinforced" else 5.4 if tier == "powered" else 6
         box(-.10, .10, .18, .29, z, z + .25, "ink")
-        box(-.075, .075, .205, .24, z + .25, z + 1, "metal_teal" if tier == "metal" else "iron")
+        box(-.075, .075, .205, .24, z + .25, z + 1, "steel" if tier == "powered" else "metal_teal" if tier == "metal" else "iron")
     if pose == "open":
         bx = _swing_lid(bx, tier)
     return bx, []
@@ -296,7 +307,7 @@ def _swing_lid(bx, tier):
     out.append(B(-.38, .38, .30, .38, 0, 3.2, "dirt", top=flat(), left=flat(), right=flat()))
     out.append(B(.30, .38, -.30, .30, 0, 3.2, "dirt", top=flat(), left=flat(), right=flat()))
     rail = {"twig": "bark", "wood": "wood_dark", "stone": "wood_dark",
-            "metal": "metal_teal", "reinforced": "iron"}[tier]
+            "metal": "metal_teal", "reinforced": "iron", "powered": "steel"}[tier]
     for x in (-.14, .10):
         out.append(B(x, x + .04, -.30, -.25, 1, 6.5, rail, top=flat(), left=flat(), right=flat()))
     return out
@@ -338,6 +349,14 @@ def shaft_hatch_bottom(tier):
             for y in (-.29, .35):
                 box(x, x + .04, y, y + .04, 3.2, 4.2, "metal_teal")
         post, rope_top = "metal_teal", "iron"
+    elif tier == "powered":
+        # ADR-631: graphite deck platform with a gunmetal diamond inset and steel bolt heads.
+        box(-.40, .40, -.32, .40, 1, 3.2, "graphite")
+        box(-.34, .34, -.26, .34, 3.2, 3.8, "gunmetal", "diamond")
+        for x in (-.37, .33):
+            for y in (-.29, .35):
+                box(x, x + .04, y, y + .04, 3.2, 4.2, "steel")
+        post, rope_top = "steel", "steel"
     else:
         box(-.42, .42, -.32, .42, 1, 3.6, "iron", "plates")
         for x in (-.40, .36):

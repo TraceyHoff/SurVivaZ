@@ -306,8 +306,15 @@ MAT = {
  ("flt", 2): dict(style="flags", rp="stone", trim="cobble", wall="cobble", wstyle="stones", moss="grass"),
  ("flt", 3): dict(style="dplate", rp="iron", trim="metal_teal", wall="iron", wstyle="panels", moss="copper"),
  ("flt", 4): dict(style="fplate", rp="slate", trim="iron", wall="iron", wstyle="plates", moss="copper"),
+ # ADR-632: the powered tier (5) - gunmetal plate / standing seam over steel trim, graphite panel gable ends
+ ("hip", 5): dict(style="plate", rp="gunmetal", trim="steel", wall="iron", wstyle="plates", N=2, M=2, moss="copper"),
+ ("gab", 5): dict(style="plate", rp="gunmetal", trim="steel", wall="graphite", wstyle="panels", N=2, M=3, moss="copper"),
+ ("cot", 5): dict(style="seam", rp="gunmetal", trim="steel", wall="graphite", wstyle="panels", N=2, M=5, moss="copper"),
+ ("gam", 5): dict(style="plate", rp="gunmetal", trim="steel", wall="graphite", wstyle="panels", N=2, M=2, moss="copper"),
+ ("shd", 5): dict(style="plate", rp="gunmetal", trim="steel", wall="iron", wstyle="plates", N=2, M=2, moss="copper"),
+ ("flt", 5): dict(style="dplate", rp="gunmetal", trim="steel", wall="iron", wstyle="plates", moss="copper"),
 }
-TIERS_OF = {"hip": [0, 1, 2, 3, 4], "gab": [1, 2, 3, 4], "flt": [0, 1, 2, 3, 4], "cot": [1, 2, 3, 4], "gam": [1, 2, 3, 4], "shd": [0, 1, 2, 3, 4]}
+TIERS_OF = {"hip": [0, 1, 2, 3, 4, 5], "gab": [1, 2, 3, 4, 5], "flt": [0, 1, 2, 3, 4, 5], "cot": [1, 2, 3, 4, 5], "gam": [1, 2, 3, 4, 5], "shd": [0, 1, 2, 3, 4, 5]}
 
 MATERIAL_SETS = {}       # extra material skins: name -> {form: [tiers]}
 MATS_EXTRA = {}          # (form, tier, name) -> material dict
@@ -531,7 +538,7 @@ def render_wall(form, which, row, tier, seed=0, mat=""):
     img[..., 3] = m * 255; img[~m] = 0
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGBA")
 
-CHIMNEY = {1: ("brick", "box"), 2: ("cobble", "box"), 3: ("iron", "pipe"), 4: ("slate", "box")}
+CHIMNEY = {1: ("brick", "box"), 2: ("cobble", "box"), 3: ("iron", "pipe"), 4: ("slate", "box"), 5: ("steel", "pipe")}
 CHIMNEY_TOP = 24
 CHIMNEY_EXTRA = {(1, "shk"): ("stone", "field")}   # log-cabin fieldstone stack
 def render_chimney(tier, seed=0, mat=""):
