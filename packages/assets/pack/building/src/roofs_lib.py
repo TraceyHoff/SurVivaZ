@@ -8,6 +8,15 @@ from PIL import Image
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../../../../assets/tools'))
 from palette import ramp, hex2rgb, RAMPS
 
+# ADR-632: electricity-tier ramps (same hex as elec/lib.py). roofs_lib looks up palette.RAMPS
+# directly, so register them here rather than importing the electricity painter.
+for _k, _v in {
+    "steel":      ["#f0f4f7", "#bcc6ce", "#8794a2", "#5b6576"],
+    "gunmetal":   ["#9aa4b4", "#6b7486", "#4b5264", "#333848"],
+    "graphite":   ["#7d8596", "#565e6e", "#3e4454", "#2a2e3c"],
+}.items():
+    RAMPS.setdefault(_k, _v)
+
 CW, CH, PX, PY = 96, 80, 48, 44          # cell, pivot (diamond centre at the piece base). Eaves pass: was 72x68 (36,44)
 OV = 0.04                                  # legacy eave lip (tiles), only bounds() (kept for reference)
 # eaves pass: the roof surface runs past the tile diamond on every outer edge. 1 tile of outward shift = 32 px of

@@ -107,7 +107,7 @@ def main(mat=""):
     prefix = f"rfx_{mat}_" if mat else "rfx_t"
     forms_tiers = R.MATERIAL_SETS[mat] if mat else None
     new_atlases, new_sprites = [], []
-    for tier in range(5):
+    for tier in range(6):
         for half, forms in (PAGES.items() if not mat else [("", [f for fs_ in PAGES.values() for f in fs_])]):   # a skin: one page per tier
             fs = [f for f in forms if (forms_tiers or R.TIERS_OF).get(f) and tier in (forms_tiers or R.TIERS_OF)[f]]
             if not fs: continue
