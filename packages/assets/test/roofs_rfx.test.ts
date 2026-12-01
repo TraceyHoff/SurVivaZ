@@ -12,7 +12,7 @@ const lock = JSON.parse(readFileSync(root + "ids.lock.json", "utf8"));
 type Spr = { key: string; atlas: string; anchor: { x: number; y: number }; rotationArt?: string; attach?: Record<string, { x: number; y: number }>;
   building?: { piece: string; footprint: { w: number; h: number }; layer: number; frames: number[][]; crackOverlay?: string } };
 const byKey = new Map<string, Spr>(man.sprites.map((s: Spr) => [s.key, s]));
-const TIERS: Record<string, number[]> = { hip: [0, 1, 2, 3, 4], gab: [1, 2, 3, 4], flt: [0, 1, 2, 3, 4], cot: [1, 2, 3, 4], gam: [1, 2, 3, 4], shd: [0, 1, 2, 3, 4] };
+const TIERS: Record<string, number[]> = { hip: [0, 1, 2, 3, 4, 5], gab: [1, 2, 3, 4, 5], flt: [0, 1, 2, 3, 4, 5], cot: [1, 2, 3, 4, 5], gam: [1, 2, 3, 4, 5], shd: [0, 1, 2, 3, 4, 5] };   // tier 5 = powered (ADR-632)
 const HIP = ["lo_e", "lo_o", "lo_i", "lo_r", "lo_h", "lo_p", "up_e", "up_o", "up_i", "up_r", "up_h", "up_p", "up_f", "lo_ec", "up_ec", "lo_e_v1", "lo_e_v2", "up_e_v1", "up_e_v2", "up_f_v1", "up_f_v2"];
 const GAB = ["lo_e", "lo_r", "up_e", "up_r", "up_f", "lo_ec", "up_ec", "lo_e_v1", "lo_e_v2", "up_e_v1", "up_e_v2", "up_f_v1", "up_f_v2", "lo_vel", "lo_ver", "lo_vr", "up_vel", "up_ver", "up_vr", "up_vf"];
 const PARTS: Record<string, string[]> = {
@@ -40,7 +40,7 @@ describe("rfx seamless roofs", () => {
       expect(lock.sprites[key]).toBeTypeOf("number");
       n++;
     }
-    for (const t of [1, 2, 3, 4]) expect(byKey.get(`rfx_chimney_t${t}`)?.attach?.smoke).toBeDefined();
+    for (const t of [1, 2, 3, 4, 5]) expect(byKey.get(`rfx_chimney_t${t}`)?.attach?.smoke).toBeDefined();
     expect(n).toBe(man.sprites.filter((s: Spr) => /^rfx_(?!chimney)/.test(s.key) && !/_shk_t\d$/.test(s.key)).length);
     for (const a of man.atlases.filter((a: { key: string }) => a.key.startsWith("rfx_t"))) {
       expect(a.frameW).toBe(96); expect(a.frameH).toBe(80); expect(a.residency).toBe("stream");

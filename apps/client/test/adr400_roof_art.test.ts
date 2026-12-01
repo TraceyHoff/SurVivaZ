@@ -63,7 +63,7 @@ describe("ADR-400 every rfx key the engine requests resolves", () => {
 describe("ADR-400 rfx pages stream and evict with buildings", () => {
   it("bld pool: building tier pages and every rfx page; not other sheets, never a blob page", () => {
     const rfx = BLD.atlases.map((a) => a.key).filter((k) => k.startsWith("rfx_"));
-    expect(rfx.length).toBe(12); // + rfx_shk_t0 / rfx_shk_t1 (Art 5793d0e9)
+    expect(rfx.length).toBe(14); // + rfx_shk_t0 / rfx_shk_t1 (Art 5793d0e9), + rfx_t5_a / rfx_t5_b powered tier (ADR-632)
     expect(rfx).toEqual(expect.arrayContaining(["rfx_shk_t0", "rfx_shk_t1"]));
     for (const k of rfx) expect(isStreamedBuildingAtlas(k, `/art/pack/building/atlases/${k}.png`), k).toBe(true);
     expect(isStreamedBuildingAtlas("building_t2", "/x.png")).toBe(true);

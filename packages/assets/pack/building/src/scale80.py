@@ -131,6 +131,18 @@ def stairs(tier):
             for k in range(n): y0, y1 = _span(k); bx.append(B(sx, sx + 0.08, y0, y1, 0, _tread_z(k) + 2, "iron", top=flat(), left=tx("plates"), right=tx("plates"), edge=False))
         bx += [B(0.35, 0.45, 0.40, 0.5, 0, 20, "slate", top=flat(), left=tx("ashlar"), right=tx("ashlar")), B(0.34, 0.46, 0.39, 0.51, 20, 23, "brick", top=flat())]
         return bx, []
+    if tier == "powered":   # ADR-631: deck-plate treads on graphite stringers, brushed-steel back posts and newel;
+        # the LED nosing strips are painted by elec/tier5.py's dressing (lit ramps live there, not in the toolkit palette)
+        _posts(bx, "steel", 0.05, top - 5, left=tx("flat"), right=tx("flat"))
+        for k in range(n):
+            y0, y1 = _span(k); z = _tread_z(k)
+            bx.append(B(-0.36, 0.36, y0, y1 + 0.01, z - 2, z, "gunmetal", top=tx("diamond"), left=tx("flat"), right=tx("flat")))
+            bx.append(B(-0.36, 0.36, y1 - 0.012, y1 + 0.01, z - 4, z - 2, "graphite", faces="lr"))   # nosing angle
+        for sx in (-0.42, 0.36):
+            for k in range(n): y0, y1 = _span(k); bx.append(B(sx, sx + 0.06, y0, y1, max(0, _tread_z(k) - 9), _tread_z(k) + 1, "graphite", left=tx("flat"), right=tx("flat"), edge=False))
+            bx.append(B(sx, sx + 0.06, 0.38, 0.5, 0, 6, "gunmetal", top=flat()))   # foot plate
+        bx += [B(0.37, 0.43, 0.41, 0.47, 0, 26, "steel", left=tx("flat"), right=tx("flat")), B(0.36, 0.44, 0.40, 0.48, 26, 28, "gunmetal", top=flat())]
+        return bx, []
     raise KeyError(tier)
 
 

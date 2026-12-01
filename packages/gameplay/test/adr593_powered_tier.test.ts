@@ -1,7 +1,8 @@
 /**
- * ADR-593 powered building tier: tier 5 "powered" for walls / floors / foundations / pillars only; a powered piece
- * is an always-in-use consumer that lights and heats its spot while the grid powers it; upgrades into the tier gain
- * the grid state; the AI never upgrades into it; the build menu offers it only on its pieces.
+ * ADR-593 powered building tier: tier 5 "powered"; a powered piece is an always-in-use consumer that lights and
+ * heats its spot while the grid powers it; upgrades into the tier gain the grid state; the AI never upgrades into
+ * it; the build menu offers it only on its pieces. ADR-631: the tier now covers EVERY tiered piece (it was
+ * walls / floors / foundations / pillars only, which left the rest stuck in lower-tier art).
  */
 import { describe, expect, it } from "vitest";
 import { type Entity, type World } from "@engine/core";
@@ -25,10 +26,12 @@ describe("ADR-593 powered building tier", () => {
     expect(PT).toBe(5); expect(d.tiers[PT]!.key).toBe("powered"); expect(d.tiers[PT]!.hpMul).toBeGreaterThanOrEqual(d.tiers[4]!.hpMul);
     expect(G.UNLOCK_NODE.has("tier:powered")).toBe(true);
   });
-  it("only walls / floors / foundations / pillars take it", () => {
+  it("every tiered piece takes it (ADR-631); a non-tiered piece still cannot", () => {
     const w = makeWorld(); steps(w, 1);
-    const other = [...d.pieces.values()].find((p) => p.tiered && !G.poweredTierAllowed(p.key))!;
-    expect(G.snapPlacement(w, { piece: other.id, x: 5, y: 5, level: 0, rot: 0, tier: PT, variant: 0 })).toBe(G.BuildFail.BadTier);
+    for (const p of d.pieces.values()) if (p.tiered) expect(G.poweredTierAllowed(p.key), p.key).toBe(true);
+    const other = [...d.pieces.values()].find((p) => !p.tiered)!;   // a non-tiered piece ignores the requested tier:
+    const e = put(w, other.key, 5.5, 5.5, PT);                     // it places at its fixed tier and gains no grid state
+    expect(w.getField(e, G.BuildPiece, "tier")).not.toBe(PT); expect(w.has(e, G.Power)).toBe(false);
     for (const k of G.POWER.poweredTier.pieces) expect(d.pieces.get(d.pieceId(k))?.tiered, k).toBe(true);
   });
   it("a powered foundation lights and warms its spot only while the grid powers it", () => {
@@ -52,6 +55,7 @@ describe("ADR-593 powered building tier", () => {
     const v = G.buildView({ world: w, player: p } as G.MenuCtx);
     const tiersOf = (k: string) => v.find((x) => x.key === k)!.tiers.map((t) => t.tier);
     expect(tiersOf("foundation")).toContain(PT);
-    const other = v.find((x) => x.tiers.length > 1 && !G.poweredTierAllowed(x.key))!; expect(tiersOf(other.key)).not.toContain(PT);
+    for (const x of v) if (G.poweredTierAllowed(x.key)) expect(x.tiers.map((t) => t.tier), x.key).toContain(PT);   // ADR-631: every tiered piece
+    const other = v.find((x) => !G.poweredTierAllowed(x.key)); if (other) expect(other.tiers.map((t) => t.tier)).not.toContain(PT);
   });
 });

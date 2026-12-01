@@ -1250,8 +1250,13 @@ export class IsoView {
     if (pieceDef?.features.shaftHatch) {
       const t = net.get(e, Transform)!;
       const open = this.openHatchTiles.has(`${Math.floor(t.x)},${Math.floor(t.y)}`);
-      const vis = buildPieceVisual(this.registry, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage, state: open ? "open" : "closed" }, { tier: p0.tier, pieceKey: (typ) => this.pk(defs.pieces.get(typ)?.key), ...pieceVariantOpts(pieceDef.variantNames, p0.variant) });
+      // ADR-632: a powered-tier hatch carries Power like any tier-5 piece: show the lit / unlit form of the pose
+      const powered = net.isRegistered(GPower) && net.has(e, GPower);
+      const active = powered && net.getField(e, GPower, "active") === 1;
+      const state = open ? (powered && !active ? "open_unlit" : "open") : (powered && !active ? "unlit" : "closed");
+      const vis = buildPieceVisual(this.registry, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage, state }, { tier: p0.tier, pieceKey: (typ) => this.pk(defs.pieces.get(typ)?.key), ...pieceVariantOpts(pieceDef.variantNames, p0.variant) });
       this.pieceStates.set(ve, vis.stateIndex);
+      if (powered) this.pieceLit.set(ve, active ? 1 : 0);
       return;
     }
     if (pieceDef?.door) { // ADR-314: DoorState lives on the Door attachment (replicated); draw open / closed / breached and swing on change

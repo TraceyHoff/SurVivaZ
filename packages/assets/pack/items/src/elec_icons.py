@@ -27,7 +27,10 @@ ELEC = ['generator_fuel', 'generator_solar', 'battery_small', 'battery_medium', 
         'ceiling_light', 'flood_light', 'electric_heater', 'hydroponic_table']
 KITS = [i['key'][4:] for i in json.load(open(os.path.join(ROOT, 'packages/gameplay/data/items.json')))['items'] if i['key'].startswith('kit_')]
 T5 = ['foundation', 'foundation_triangle', 'floor', 'floor_triangle', 'floor_hatch_frame', 'floor_stairwell', 'wall', 'wall_low', 'wall_window',
-      'wall_doorway', 'wall_arched', 'wall_corner_inner', 'wall_corner_outer', 'wall_corner_angled', 'pillar']
+      'wall_doorway', 'wall_arched', 'wall_corner_inner', 'wall_corner_outer', 'wall_corner_angled', 'pillar',
+      # ADR-631/632: the rest of the tiered structural set + the legacy roofs join the powered tier
+      'stairs', 'foundation_stilt', 'foundation_ramp', 'foundation_steps', 'wall_fortified', 'floor_skylight',
+      'roof_chimney', 'shaft_hatch', 'roof_flat', 'roof_slope', 'roof_gable', 'roof_corner', 'roof_hip']
 
 
 # ---------------------------------------------------------------- ADR-224 cel pass (same maths as adr224.py)
@@ -89,6 +92,8 @@ def t5_frame(piece):
     import zlib
     from elec import lib, tier5
     seed = zlib.crc32(f'{piece}5'.encode()) % 1000; layer = tier5.PIECES[piece][0]
+    if piece in tier5.ROOF_KIND:   # ADR-632: height-field roofs render through their own path (1x cell)
+        return tier5.roof_render(piece, 0, 'on', 0.0, 0, seed=seed)['col'][0]
     out = lib.render_frame(tier5.geom(piece, 'on', 0.0, 0), 0, 'BT', (1, 1), seed, shadow=False, geom=lambda: tier5.geom(piece, 'on', 0.0, 0))
     return out['col'][1]
 
