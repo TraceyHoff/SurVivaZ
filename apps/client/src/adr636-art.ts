@@ -17,7 +17,7 @@ import { type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 export const ADR636_ATLAS_KEYS = [
-  "adr636_door_a", "adr636_door_b", "adr636_door_swing_t0", "adr636_door_swing_t1", "adr636_door_swing_t2", "adr636_door_swing_t3", "adr636_door_swing_t4", "adr636_door_swing_t5", "adr636_door_swing_powered",
+  "adr636_door_a", "adr636_door_b", "adr636_door_c", "adr636_door_swing_t0", "adr636_door_swing_t1", "adr636_door_swing_t2", "adr636_door_swing_t3", "adr636_door_swing_t4", "adr636_door_swing_t5", "adr636_door_swing_powered",
   "adr636_fence_gate_a", "adr636_fence_gate_b",
   "adr636_fence_gate_swing_t0", "adr636_fence_gate_swing_t1", "adr636_fence_gate_swing_t2", "adr636_fence_gate_swing_t3", "adr636_fence_gate_swing_t4", "adr636_fence_gate_swing_t5", "adr636_fence_gate_swing_powered",
   "adr636_fence", "adr636_fence_corner_a", "adr636_fence_corner_b",
@@ -58,7 +58,7 @@ function crack(px: Px, x: number, y: number, len: number, c: RGBA): void {
 // ---- the door leaf (shared by the door, its swings, and the fence gate at fence scale) ----
 
 /** A tier-material panel filling (x0, top)-(x0+w, bottom): the leaf / gate / shutter body. */
-function paintPanel(px: Px, x0: number, top: number, w: number, bottom: number, tier: number, stage: number, k: number, lamp: boolean): void {
+function paintPanel(px: Px, x0: number, top: number, w: number, bottom: number, tier: number, stage: number, k: number, lamp: boolean, flip = false): void {
   const m = MAT[tier]!;
   const h = bottom - top;
   if (tier === 0) { // lashed sticks: uneven vertical sticks + two rope lashings
@@ -76,8 +76,9 @@ function paintPanel(px: Px, x0: number, top: number, w: number, bottom: number, 
     for (let i = 1; i < n; i++) px.line(x0 + Math.round((w * i) / n), top + 1, x0 + Math.round((w * i) / n), bottom - 1, shade(m.dark, k));
     px.line(x0 + 2, bottom - 4, x0 + w - 2, top + Math.round(h * 0.4), shade(m.dark, k));
     px.line(x0 + 2, top + Math.round(h * 0.55), x0 + w - 2, bottom - 3, shade(m.dark, k));
-    px.rect(x0, top + 4, Math.min(10, w - 2), 3, shade(MAT[3]!.dark, k));
-    px.rect(x0, bottom - 7, Math.min(10, w - 2), 3, shade(MAT[3]!.dark, k));
+    const strapX = flip ? x0 + w - Math.min(10, w - 2) : x0;
+    px.rect(strapX, top + 4, Math.min(10, w - 2), 3, shade(MAT[3]!.dark, k));
+    px.rect(strapX, bottom - 7, Math.min(10, w - 2), 3, shade(MAT[3]!.dark, k));
   } else if (tier === 2) { // coursed stone slabs + iron bands
     px.rect(x0, top, w, h, shade(m.main, k));
     px.line(x0, top + Math.round(h * 0.5), x0 + w, top + Math.round(h * 0.5), shade(m.dark, k));
@@ -99,11 +100,11 @@ function paintPanel(px: Px, x0: number, top: number, w: number, bottom: number, 
     px.rect(x0, top, 3, h, shade(m.trim, k)); px.rect(x0 + w - 3, top, 3, h, shade(m.trim, k));
     px.rect(x0 + 6, top + 8, Math.max(4, w - 12), 7, shade([126, 168, 188], k)); // glass slit
     px.rect(x0 + 4, top + Math.round(h * 0.62), Math.max(4, w - 8), 2, lamp ? LED : shade(LED_DIM, k));
-    px.rect(x0 - 1, top + 2, 7, 10, shade(m.dark, k)); // motor box on the hinge edge
-    px.set(x0 + 2, top + 5, lamp ? LED : shade(LED_DIM, k));
+    px.rect(flip ? x0 + w - 6 : x0 - 1, top + 2, 7, 10, shade(m.dark, k)); // motor box on the hinge edge
+    px.set(flip ? x0 + w - 4 : x0 + 2, top + 5, lamp ? LED : shade(LED_DIM, k));
   }
   // handle / ring on the free edge
-  const hx = x0 + w - 6;
+  const hx = flip ? x0 + 5 : x0 + w - 6;
   if (tier === 2) { px.ellipse(hx, top + Math.round(h * 0.52), 2, 3, shade(MAT[3]!.dark, k), null); }
   else if (tier >= 3) px.rect(hx - 1, top + Math.round(h * 0.5), 4, 2, shade(m.trim, k));
   else px.rect(hx - 1, top + Math.round(h * 0.5), 3, 3, shade(m.trim, k));
@@ -111,14 +112,44 @@ function paintPanel(px: Px, x0: number, top: number, w: number, bottom: number, 
   if (stage >= 3) px.rect(x0 + Math.round(w * 0.55), bottom - 5, Math.round(w * 0.4), 3, shade([38, 28, 20], k)); // kicked-in foot
 }
 
-/** Door cell in a 128 openings cell: leaf of width 66 centred, 65 tall (the shipped doors' measured height, ADR-504 doorLeafTopPx), hinged left. */
-function paintDoorCell(px: Px, ox: number, oy: number, tier: number, factor: number, stage: number, lamp: boolean): void {
+/** ADR-637: door poses in the SHIPPED openings slot, measured from the retired door_wood /
+ *  door_metal art (openings atlas): the leaf is a narrow iso panel (x −10..+11 rel the anchor,
+ *  top −66, bottom +3) with a darker side edge for thickness. ADR-636 first painted a 66 px
+ *  straight-on slab, which pasted across the whole doorway and both jambs on the user's phone.
+ *  Open and swing poses are the shipped per-rotation leaf bounds (alpha>200, shadow excluded). */
+interface DoorPose { x0: number; x1: number; top: number; bottom: number; edge: 0 | 1 }
+const DOOR_CLOSED: DoorPose = { x0: -10, x1: 11, top: -66, bottom: 3, edge: 0 };
+const DOOR_OPEN: readonly DoorPose[] = [
+  { x0: -26, x1: -6, top: -65, bottom: 4, edge: 0 },
+  { x0: -12, x1: 8, top: -74, bottom: -5, edge: 1 },
+  { x0: 6, x1: 26, top: -67, bottom: 2, edge: 1 },
+  { x0: -8, x1: 13, top: -58, bottom: 4, edge: 0 },
+];
+const DOOR_SWING: readonly (readonly DoorPose[])[] = [
+  [{ x0: -10, x1: 8, top: -66, bottom: 4, edge: 0 }, { x0: -11, x1: 1, top: -65, bottom: 6, edge: 0 }, { x0: -16, x1: -5, top: -65, bottom: 6, edge: 0 }, { x0: -23, x1: -5, top: -65, bottom: 5, edge: 0 }],
+  [{ x0: -12, x1: 10, top: -66, bottom: 2, edge: 1 }, { x0: -15, x1: 9, top: -66, bottom: -1, edge: 1 }, { x0: -16, x1: 8, top: -69, bottom: -4, edge: 1 }, { x0: -14, x1: 8, top: -72, bottom: -4, edge: 1 }],
+  [{ x0: -8, x1: 10, top: -66, bottom: 4, edge: 1 }, { x0: -1, x1: 11, top: -65, bottom: 6, edge: 1 }, { x0: 5, x1: 16, top: -65, bottom: 6, edge: 1 }, { x0: 5, x1: 23, top: -65, bottom: 5, edge: 1 }],
+  [{ x0: -12, x1: 10, top: -66, bottom: 2, edge: 0 }, { x0: -9, x1: 15, top: -65, bottom: 1, edge: 0 }, { x0: -8, x1: 16, top: -63, bottom: 0, edge: 0 }, { x0: -8, x1: 14, top: -60, bottom: 2, edge: 0 }],
+];
+function paintDoorPose(px: Px, ox: number, oy: number, tier: number, pose: DoorPose, stage: number, lamp: boolean): void {
   const k = dmg(stage);
+  const m = MAT[tier]!;
   const cx = ox + 64, gy = oy + ADR636_OPEN_GROUND;
   px.ellipse(cx, gy + 3, 36, 4, SHADOW, null);
-  if (factor < 1) px.rect(cx - 33, gy - 65, 66, 65, DARK_OPEN, null); // the dark opening behind the swung leaf
-  const w = Math.max(6, Math.round(66 * factor));
-  paintPanel(px, cx - 33, gy - 65, w, gy, tier, stage, k, lamp);
+  const x0 = cx + pose.x0, w = pose.x1 - pose.x0, top = gy + pose.top, bottom = gy + pose.bottom;
+  paintPanel(px, x0, top, w, bottom, tier, stage, k, lamp, pose.edge === 1);
+  // the leaf's side edge (its thickness) on the jamb side, with a 1 px catch-light at its outer rim
+  const ex = pose.edge === 0 ? x0 : x0 + w - 4;
+  px.rect(ex, top, 4, bottom - top, shade(m.dark, k));
+  const lx = pose.edge === 0 ? ex + 3 : ex;
+  px.line(lx, top, lx, bottom - 1, shade(m.light, k));
+}
+/** Door cell: state 0 = closed, 1 = open, at one of the four real rotations (ADR-637). */
+function paintDoorCell(px: Px, ox: number, oy: number, tier: number, rot: number, state: number, stage: number, lamp: boolean): void {
+  paintDoorPose(px, ox, oy, tier, state === 1 ? DOOR_OPEN[rot]! : { ...DOOR_CLOSED, edge: (rot & 1) as 0 | 1 }, stage, lamp);
+}
+function paintDoorSwingCell(px: Px, ox: number, oy: number, tier: number, rot: number, step: number, stage: number, lamp: boolean): void {
+  paintDoorPose(px, ox, oy, tier, DOOR_SWING[rot]![step]!, stage, lamp);
 }
 export const adr636DoorCell = paintDoorCell;
 
@@ -237,33 +268,34 @@ export const adr636CornerCell = paintCornerCell;
 
 // ---- window fittings (128 openings cells) ----------------------------------------------
 
-const WIN = { x0: -30, x1: 30, top: -63, bottom: -6 }; // opening rect relative to (cx, gy); -63 keeps the frame outline inside the ADR-504 windowOpenTopPx cap (64)
+/** ADR-637: window fittings live in the shipped inserts' slots, measured from the retired
+ *  openings art — bars x −9..+9 / top −62 / bottom −18, glass x −19..+9 / top −64 / bottom −7
+ *  (rel the anchor). ADR-636's invented 60 px WIN rect spilled over the window frame. The
+ *  shipped bars carry no dark backing (the wall piece's opening shows through). */
 function paintBarsCell(px: Px, ox: number, oy: number, tier: number, stage: number): void {
   const k = dmg(stage);
   const m = MAT[tier]!;
   const cx = ox + 64, gy = oy + ADR636_OPEN_GROUND;
-  const x0 = cx + WIN.x0, x1 = cx + WIN.x1, top = gy + WIN.top, bottom = gy + WIN.bottom;
-  px.rect(x0, top, x1 - x0, bottom - top, DARK_OPEN, null);
+  const x0 = cx - 9, x1 = cx + 9, top = gy - 62, bottom = gy - 18;
   if (tier === 0) {
-    for (let i = 0; i < 4; i++) { const sx = x0 + 6 + i * 15; px.rect(sx, top + (i % 2) * 3, 4, bottom - top - (i % 2) * 3, shade(i % 2 ? m.main : m.light, k)); }
-    px.rect(x0, top + 16, x1 - x0, 3, shade(m.trim, k)); px.rect(x0, top + 38, x1 - x0, 3, shade(m.trim, k));
+    for (let i = 0; i < 3; i++) { const sx = x0 + 1 + i * 6; px.rect(sx, top + (i % 2) * 3, 3, bottom - top - (i % 2) * 3, shade(i % 2 ? m.main : m.light, k)); }
+    px.rect(x0, top + 13, x1 - x0, 3, shade(m.trim, k)); px.rect(x0, top + 30, x1 - x0, 3, shade(m.trim, k));
   } else if (tier === 1) {
-    for (let i = 0; i < 4; i++) { const sx = x0 + 5 + i * 16; px.rect(sx, top, 6, bottom - top, shade(i % 2 ? m.main : m.light, k)); }
-    px.rect(x0, top + 4, x1 - x0, 4, shade(m.dark, k)); px.rect(x0, bottom - 8, x1 - x0, 4, shade(m.dark, k));
+    for (let i = 0; i < 3; i++) { const sx = x0 + 1 + i * 6; px.rect(sx, top, 4, bottom - top, shade(i % 2 ? m.main : m.light, k)); }
+    px.rect(x0, top + 3, x1 - x0, 3, shade(m.dark, k)); px.rect(x0, bottom - 6, x1 - x0, 3, shade(m.dark, k));
   } else if (tier === 2) {
-    for (const f of [0.22, 0.5, 0.78]) { const sx = x0 + Math.round((x1 - x0) * f); px.rect(sx - 4, top, 8, bottom - top, shade(m.main, k)); px.line(sx, top + 18, sx, top + 20, shade(m.dark, k)); }
-    px.rect(x0, bottom - 6, x1 - x0, 6, shade(m.light, k)); // stone sill
+    for (const f of [0.3, 0.7]) { const sx = x0 + Math.round((x1 - x0) * f); px.rect(sx - 3, top, 6, bottom - top, shade(m.main, k)); }
+    px.rect(x0, bottom - 5, x1 - x0, 5, shade(m.light, k)); // stone sill
   } else {
-    const n = tier === 3 ? 5 : 6;
-    px.rect(x0, top, x1 - x0, 4, shade(m.dark, k)); px.rect(x0, bottom - 4, x1 - x0, 4, shade(m.dark, k));
-    for (let i = 0; i < n; i++) {
-      const sx = x0 + 4 + Math.round(((x1 - x0 - 8) * i) / (n - 1));
-      if (stage >= 3 && i === n - 2) continue;
+    px.rect(x0, top, x1 - x0, 3, shade(m.dark, k)); px.rect(x0, bottom - 3, x1 - x0, 3, shade(m.dark, k));
+    for (let i = 0; i < 4; i++) {
+      const sx = x0 + 2 + Math.round(((x1 - x0 - 4) * i) / 3);
+      if (stage >= 3 && i === 2) continue;
       px.rect(sx - 1, top + 2, tier >= 4 ? 3 : 2, bottom - top - 4, shade(m.light, k));
     }
-    if (tier === 5) { px.rect(cx - 5, bottom - 12, 10, 3, shade(m.dark, k)); px.set(cx, bottom - 11, LED); } // powered lock
+    if (tier === 5) { px.rect(cx - 4, bottom - 10, 8, 3, shade(m.dark, k)); px.set(cx, bottom - 9, LED); } // powered lock
   }
-  if (stage >= 1) crack(px, x0 + 10, top + 6, 22, shade([40, 30, 22], k));
+  if (stage >= 1) crack(px, x0 + 4, top + 6, 18, shade([40, 30, 22], k));
 }
 export const adr636BarsCell = paintBarsCell;
 
@@ -271,34 +303,38 @@ function paintGlassCell(px: Px, ox: number, oy: number, tier: number, stage: num
   const k = dmg(stage);
   const m = MAT[tier]!;
   const cx = ox + 64, gy = oy + ADR636_OPEN_GROUND;
-  const x0 = cx + WIN.x0, x1 = cx + WIN.x1, top = gy + WIN.top, bottom = gy + WIN.bottom;
+  const x0 = cx - 19, x1 = cx + 9, top = gy - 64, bottom = gy - 7; // ADR-637: the shipped glass slot
   const pane: RGBA = tier === 0 ? [196, 164, 110, 190] : tier === 5 ? [138, 186, 214, 170] : [168, 205, 225, 160];
   for (let y = top + 4; y < bottom - 4; y++) for (let x = x0 + 4; x < x1 - 4; x++) px.set(x, y, shade(pane, k));
-  px.line(x0 + 10, bottom - 10, x0 + 26, top + 8, [235, 248, 255, 110]); // shine
-  px.line(x0 + 18, bottom - 8, x0 + 30, top + 12, [235, 248, 255, 70]);
+  px.line(x0 + 6, bottom - 10, x0 + 20, top + 8, [235, 248, 255, 110]); // shine
+  px.line(x0 + 12, bottom - 8, x0 + 24, top + 12, [235, 248, 255, 70]);
   // frame + centre mullion in the tier material
   px.rect(x0, top, x1 - x0, 4, shade(m.main, k)); px.rect(x0, bottom - 4, x1 - x0, 4, shade(m.main, k));
   px.rect(x0, top, 4, bottom - top, shade(m.main, k)); px.rect(x1 - 4, top, 4, bottom - top, shade(m.main, k));
-  px.rect(cx - 1, top + 4, 3, bottom - top - 8, shade(m.dark, k));
+  px.rect(cx - 6, top + 4, 3, bottom - top - 8, shade(m.dark, k));
   px.line(x0 + 4, top + Math.round((bottom - top) / 2), x1 - 4, top + Math.round((bottom - top) / 2), shade(m.dark, k));
   if (tier === 0) { px.rect(x0, top + 16, x1 - x0, 3, shade(m.trim, k)); px.rect(x0, top + 38, x1 - x0, 3, shade(m.trim, k)); }
-  if (tier === 5) px.set(cx, bottom - 8, LED);
-  if (stage >= 2) { crack(px, x0 + 14, top + 10, 20, [240, 248, 252, 200]); crack(px, x1 - 18, top + 22, 16, [240, 248, 252, 180]); }
-  if (stage >= 3) { for (let y = top + 30; y < bottom - 10; y++) for (let x = x0 + 22; x < x0 + 34; x++) px.set(x, y, DARK_OPEN); } // a smashed pane section
+  if (tier === 5) px.set(cx - 5, bottom - 8, LED);
+  if (stage >= 2) { crack(px, x0 + 8, top + 10, 20, [240, 248, 252, 200]); crack(px, x1 - 12, top + 22, 16, [240, 248, 252, 180]); }
+  if (stage >= 3) { const sx0 = x0 + Math.round((x1 - x0) * 0.55), sx1 = x0 + Math.round((x1 - x0) * 0.9); for (let y = top + 30; y < bottom - 10; y++) for (let x = sx0; x < sx1; x++) px.set(x, y, DARK_OPEN); } // a smashed pane section
 }
 export const adr636GlassCell = paintGlassCell;
 
-function paintShuttersCell(px: Px, ox: number, oy: number, tier: number, open: boolean, stage: number): void {
+/** ADR-637: shutters in the shipped slot (same 21 px opening insert as the door). Closed: two
+ *  panels side by side. Open: both panels folded to one side — left on axis A, right on axis B,
+ *  matching the shipped open poses (x −20..+5 / −5..+20, bottom −12). No dark backing. */
+function paintShuttersCell(px: Px, ox: number, oy: number, tier: number, open: boolean, rot: number, stage: number): void {
   const k = dmg(stage);
   const cx = ox + 64, gy = oy + ADR636_OPEN_GROUND;
-  const x0 = cx + WIN.x0, x1 = cx + WIN.x1, top = gy + WIN.top, bottom = gy + WIN.bottom;
-  px.rect(x0, top, x1 - x0, bottom - top, DARK_OPEN, null);
+  const top = gy - 63, bottom = gy + 3; // top -63: the ADR-504 windowOpenTopPx cap is 64 (the door slot's -66 is the door's own contract)
+  px.ellipse(cx, gy + 3, 30, 4, SHADOW, null);
   if (!open) {
-    paintPanel(px, x0 + 1, top + 2, Math.round((x1 - x0) / 2) - 1, bottom - 2, tier, stage, k, false);
-    paintPanel(px, cx + 1, top + 2, Math.round((x1 - x0) / 2) - 1, bottom - 2, tier, stage, k, false);
-  } else { // folded flat against the wall beside the opening
-    paintPanel(px, x0 - 9, top + 2, 8, bottom - 2, tier, stage, k, false);
-    paintPanel(px, x1 + 1, top + 2, 8, bottom - 2, tier, stage, k, false);
+    paintPanel(px, cx - 10, top, 10, bottom, tier, stage, k, false);
+    paintPanel(px, cx + 1, top, 10, bottom, tier, stage, k, false);
+  } else {
+    const x0 = rot === 0 ? cx - 20 : cx - 5;
+    paintPanel(px, x0, top, 12, gy - 12, tier, stage, k, false);
+    paintPanel(px, x0 + 12, top, 12, gy - 12, tier, stage, k, false);
   }
 }
 export const adr636ShuttersCell = paintShuttersCell;
@@ -419,19 +455,18 @@ const paintAtlas = (key: string, cellW: number, cellH: number, rows: number, cel
 /** Paint all 23 atlases (pure: no DOM, unit-testable). Layout matches pack/adr636. */
 export function paintAdr636Atlases(): PaintedAtlas[] {
   const out: PaintedAtlas[] = [];
-  // door: two atlases (tiers 0-2 / 3-5), rows = localTier*4 + state*2 + rot&1
-  for (const [key, off] of [["adr636_door_a", 0], ["adr636_door_b", 3]] as const)
-    out.push(paintAtlas(key, 128, 128, 12, (px, ox, oy, frame) => {
+  // door: three atlases (tiers 0-1 / 2-3 / 4-5), rows = localTier*8 + state*4 + rot (ADR-637: four real rotations)
+  for (const [key, off] of [["adr636_door_a", 0], ["adr636_door_b", 2], ["adr636_door_c", 4]] as const)
+    out.push(paintAtlas(key, 128, 128, 16, (px, ox, oy, frame) => {
       const stage = frame % 4, row = Math.floor(frame / 4);
-      const tier = Math.floor(row / 4) + off, state = Math.floor((row % 4) / 2);
-      paintDoorCell(px, ox, oy, tier, state === 1 ? OPEN_FACTOR : 1, stage, tier === 5);
+      const tier = Math.floor(row / 8) + off, state = Math.floor((row % 8) / 4), rot = row % 4;
+      paintDoorCell(px, ox, oy, tier, rot, state, stage, tier === 5);
     }));
   const swing = (key: string, cellW: number, tier: number, motor: boolean, gate: boolean): void => {
-    out.push(paintAtlas(key, cellW, 128, 8, (px, ox, oy, frame) => {
+    out.push(paintAtlas(key, cellW, 128, gate ? 8 : 16, (px, ox, oy, frame) => {
       const stage = frame % 4, row = Math.floor(frame / 4);
-      const step = Math.floor(row / 2), rot = row & 1;
-      if (gate) paintGateCell(px, ox, oy, tier, SWING_FACTOR[step]!, rot, stage, motor);
-      else paintDoorCell(px, ox, oy, tier, SWING_FACTOR[step]!, stage, motor);
+      if (gate) { const step = Math.floor(row / 2), rot = row & 1; paintGateCell(px, ox, oy, tier, SWING_FACTOR[step]!, rot, stage, motor); }
+      else { const step = Math.floor(row / 4), rot = row % 4; paintDoorSwingCell(px, ox, oy, tier, rot, step, stage, motor); }
     }));
   };
   for (let t = 0; t <= 5; t++) swing(`adr636_door_swing_t${t}`, 128, t, false, false);
@@ -473,8 +508,8 @@ export function paintAdr636Atlases(): PaintedAtlas[] {
   for (const [key, off] of [["adr636_shutters_a", 0], ["adr636_shutters_b", 3]] as const)
     out.push(paintAtlas(key, 128, 128, 12, (px, ox, oy, frame) => {
       const stage = frame % 4, row = Math.floor(frame / 4);
-      const tier = Math.floor(row / 4) + off, state = Math.floor((row % 4) / 2);
-      paintShuttersCell(px, ox, oy, tier, state === 1, stage);
+      const tier = Math.floor(row / 4) + off, state = Math.floor((row % 4) / 2), rot = row & 1;
+      paintShuttersCell(px, ox, oy, tier, state === 1, rot, stage);
     }));
   // wire: tiers 0-4 rows t*2+rot&1, tier5 unlit rows 10-11, spark rows 12-15 (spark*2 + rot&1)
   out.push(paintAtlas("adr636_wire", 64, 128, 16, (px, ox, oy, frame) => {
@@ -515,13 +550,13 @@ export type Adr636IconPiece = (typeof ADR636_ICON_PIECES)[number];
 /** Paint one piece/tier menu icon: its intact front cell (rot 0, stage 0). Pure — no DOM. */
 export function paintAdr636MenuIconPixels(piece: Adr636IconPiece, tier: number): { width: number; height: number; pixels: Uint8ClampedArray } {
   switch (piece) {
-    case "door": { const px = new Px(128, 128); paintDoorCell(px, 0, 0, tier, 1, 0, tier === 5); return { width: 128, height: 128, pixels: px.data }; }
+    case "door": { const px = new Px(128, 128); paintDoorCell(px, 0, 0, tier, 0, 0, 0, tier === 5); return { width: 128, height: 128, pixels: px.data }; }
     case "fence": { const px = new Px(64, 128); paintFenceCell(px, 0, 0, tier, 0, 0, tier === 5); return { width: 64, height: 128, pixels: px.data }; }
     case "fence_corner": { const px = new Px(64, 128); paintCornerCell(px, 0, 0, tier, 0, 0, tier === 5); return { width: 64, height: 128, pixels: px.data }; }
     case "fence_gate": { const px = new Px(64, 128); paintGateCell(px, 0, 0, tier, 1, 0, 0, tier === 5); return { width: 64, height: 128, pixels: px.data }; }
     case "window_bars": { const px = new Px(128, 128); paintBarsCell(px, 0, 0, tier, 0); return { width: 128, height: 128, pixels: px.data }; }
     case "window_glass": { const px = new Px(128, 128); paintGlassCell(px, 0, 0, tier, 0); return { width: 128, height: 128, pixels: px.data }; }
-    case "window_shutters": { const px = new Px(128, 128); paintShuttersCell(px, 0, 0, tier, false, 0); return { width: 128, height: 128, pixels: px.data }; }
+    case "window_shutters": { const px = new Px(128, 128); paintShuttersCell(px, 0, 0, tier, false, 0, 0); return { width: 128, height: 128, pixels: px.data }; }
     case "barbed_wire": { const px = new Px(64, 128); paintWireCell(px, 0, 0, tier, 0, 0, -1); return { width: 64, height: 128, pixels: px.data }; }
     case "window_planter": { const px = new Px(72, 120); paintPlanterCell(px, 0, 0, tier, 0); return { width: 72, height: 120, pixels: px.data }; }
   }

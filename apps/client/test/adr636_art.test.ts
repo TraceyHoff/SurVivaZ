@@ -132,3 +132,72 @@ describe("ADR-636 painted atlases", () => {
     expect(document.getElementById("adr636-menu-icons")!.textContent).toContain('[data-icon="build_barbed_wire_t5"]');
   });
 });
+
+describe("ADR-637: openings inserts sit in the shipped slots (the 66 px slab regression)", () => {
+  /** Opaque (alpha>200, so the ground shadow never counts) bbox of a sprite frame, cell coords. */
+  const bbox = (spriteKey: string, state: string, rot: number): [number, number, number, number] => {
+    const s = frag.sprites.find((x) => x.key === spriteKey)!;
+    const fa = fragAtlas(s.atlas);
+    const a = byKey.get(s.atlas)!;
+    const frame = (state === "" ? s.building!.frames : s.building!.states![state]!)[rot]![0]!;
+    const cx = (frame % fa.columns) * fa.frameW, cy = Math.floor(frame / fa.columns) * fa.frameH;
+    let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for (let y = 0; y < fa.frameH; y++) for (let x = 0; x < fa.frameW; x++) {
+      if (a.pixels[((cy + y) * a.width + (cx + x)) * 4 + 3]! > 200) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    return [x0, y0, x1 + 1, y1 + 1];
+  };
+
+  // Bounds are the shipped art's measured boxes, ±1 px: Px.rect draws a 1 px outline outside its fill.
+  const near = (v: number, want: number, label: string): void => { expect(Math.abs(v - want), label).toBeLessThanOrEqual(1); };
+
+  it("the closed door leaf is the shipped narrow panel (x 54..75, top 30, bottom 99) at every tier and rotation", () => {
+    for (let t = 0; t <= 5; t++) for (let r = 0; r < 4; r++) {
+      const [x0, y0, x1, y1] = bbox(`adr636_door_t${t}`, "closed", r);
+      near(y0, 30, `t${t} r${r} top`); // ADR636_OPEN_GROUND - 66: the ADR-504 leaf height, unchanged
+      near(y1, 99, `t${t} r${r} bottom`);
+      expect(x0, `t${t} r${r} left`).toBeGreaterThanOrEqual(52); // tier 5's motor box overhangs the hinge side
+      expect(x0, `t${t} r${r} left`).toBeLessThanOrEqual(54);
+      expect(x1, `t${t} r${r} right`).toBeGreaterThanOrEqual(75);
+      expect(x1, `t${t} r${r} right`).toBeLessThanOrEqual(77);
+      expect(x1 - x0, `t${t} r${r} width: a narrow iso panel, never the 66 px slab`).toBeLessThanOrEqual(25);
+    }
+  });
+
+  it("open doors swing to the shipped per-rotation poses, all four distinct", () => {
+    const want: [number, number][] = [[38, 58], [52, 72], [70, 90], [56, 77]]; // shipped open leaf x-bounds per rotation
+    const seen = new Set<string>();
+    for (let r = 0; r < 4; r++) {
+      const [x0, , x1] = bbox("adr636_door_t3", "open", r);
+      near(x0, want[r]![0], `open rot ${r} left`); near(x1, want[r]![1], `open rot ${r} right`);
+      seen.add(`${x0}:${x1}`);
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it("swing steps travel from the slot toward the open pose (rot 0 sweeps left, rot 2 right)", () => {
+    const s1 = bbox("adr636_door_swing_t3", "swing1", 0), s4 = bbox("adr636_door_swing_t3", "swing4", 0);
+    near(s1[0], 54, "swing1 left"); near(s4[0], 41, "swing4 left"); near(s4[2], 59, "swing4 right"); // shipped swing1 x 54..72, swing4 x 41..59
+    const s4r2 = bbox("adr636_door_swing_t3", "swing4", 2);
+    near(s4r2[0], 69, "swing4 rot2 left"); near(s4r2[2], 87, "swing4 rot2 right");
+  });
+
+  it("glass, bars and shutters match the shipped insert boxes", () => {
+    for (let t = 0; t <= 5; t++) {
+      const g = bbox(`adr636_glass_t${t}`, "", 0);
+      near(g[0], 45, `glass t${t} left`); near(g[2], 73, `glass t${t} right`);
+      near(g[1], 32, `glass t${t} top`); near(g[3], 89, `glass t${t} bottom`);
+      const b = bbox(`adr636_bars_t${t}`, "", 0);
+      expect(b[0], `bars t${t} left`).toBeGreaterThanOrEqual(54);
+      expect(b[2], `bars t${t} right`).toBeLessThanOrEqual(74);
+      near(b[1], 34, `bars t${t} top`); near(b[3], 78, `bars t${t} bottom`);
+      const sh = bbox(`adr636_shutters_t${t}`, "closed", 0);
+      near(sh[0], t === 5 ? 52 : 54, `shutters t${t} left`); // tier 5's panel motor box overhangs the hinge side, as on the door
+      near(sh[1], 33, `shutters t${t} top`); // gy - 63: shutters answer to the ADR-504 window cap (64), not the door's slot top
+      near(sh[2], 75, `shutters t${t} right`); near(sh[3], 99, `shutters t${t} bottom`);
+    }
+    const openL = bbox("adr636_shutters_t3", "open", 0), openR = bbox("adr636_shutters_t3", "open", 1);
+    near(openL[0], 44, "shutters open left"); near(openL[2], 68, "shutters open left right"); // folded left: x -20..+4 rel the anchor
+    near(openR[0], 59, "shutters open right"); near(openR[2], 83, "shutters open right right"); // folded right: x -5..+19
+  });
+});
