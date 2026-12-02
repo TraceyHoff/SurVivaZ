@@ -830,7 +830,16 @@ if (creatorShot) {
       if (await buildWorld(choice) === "failed") return; // the failure is already surfaced (error overlay / menu reload)
       built = true;
     }
-    boot.hide();
+    // ADR-644: the build screen stays UP until the character is confirmed. ensureCharacter first
+    // awaits the wear-shard load (the creator cannot open without the customization catalog), and
+    // hiding the screen before that wait — the first ADR-642 order — put the player in a live but
+    // frozen, UI-less world for its whole duration: no menu bar (startMenus runs after the
+    // creator), no creator in sight, and no movement (gameplay.ready is only sent at entry). The
+    // creator renders above the boot screen (z 60 over z 20), so it opens over the build screen
+    // once it is ready, and the screen comes down when entry is next. Non-built flows keep the
+    // old order (their menu dismisses at the choice, as before ADR-642).
+    if (!built) boot.hide();
+    else boot.progress(1, "Preparing your character…");
     activeChar = await ensureCharacter(kind);
     if (!activeChar) { backToMenu(""); return; }
     lookEdited = !before || JSON.stringify(before) !== JSON.stringify(activeChar);
@@ -846,6 +855,7 @@ if (creatorShot) {
     // ADR-642: a character created after the build sends their name + look now (a returning character
     // already sent both during the build's connect — both calls are no-ops then).
     if (built) { session.setName(activeChar.name); sendStoredLook(); }
+    if (built) boot.hide(); // ADR-644: the character is confirmed — the build screen's job is done
     startMenus();
     if (built && isWorldReady(session)) {
       // ADR-643: the view usually finished rendering during character creation — but if it hasn't
