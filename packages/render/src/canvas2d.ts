@@ -744,6 +744,9 @@ export class Canvas2DRenderer {
   }
 
   completeFrames = 0;
+  /** ADR-643: Canvas2D draws tiles directly every frame (no terrain mesh queue, no atlas settle
+   *  hold), so nothing is ever pending here — a completed frame is a finished frame. */
+  viewRenderPending(): { terrain: number; settling: boolean } { return { terrain: 0, settling: false }; }
   render(world: World, alpha: number): void {
     const g = this.ctx, cam = this.camera, s = cam.scale; const stats = (this.stats = newStats());
     const nowMs = performance.now(); if (this.clockAt >= 0) this.clock += Math.min(0.1, (nowMs - this.clockAt) / 1000) * (this.timeScale > 0 ? Math.min(1, this.timeScale) : 1); this.clockAt = nowMs; const time = this.clock; const wr = readWeather(world), wt = weatherTargets(wr.kind, wr.intensity); // ADR-115: same curve + weather dimming as WebGL2 (no smoothing state: cheap)

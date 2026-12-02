@@ -8,7 +8,7 @@ import { mountLedgeWarning } from "./ledge-warning.js";
 import { mountNameTags } from "./name-tags.js";
 import { mountPetStatus } from "./pet-status.js";
 import { isWorldReady, waitForWorldReady } from "./ready.js";
-import { drainFirstView as drainFirstViewPages } from "./first-view-drain.js";
+import { drainUntilRendered } from "./first-view-drain.js";
 import { mountSnapOverlay } from "./snap-overlay.js";
 import { lastPlayedKey } from "./delete-progress.js";
 import { CHAT_TAG, chatLine, chatSender } from "./chat-line.js";
@@ -679,15 +679,35 @@ const defaultUrl = serverParam ?? `${location.protocol === "https:" ? "wss" : "w
  * the overlay no longer lifts on a timer while pages are still landing — it lifts once pending
  * == 0, or at the cap if the drain is pathological. The cap sits inside the 30 s absolute
  * READY_TIMEOUT_MS; the user accepted a 20–30 s loading screen for a finished world. */
+/** ADR-643: the renderer's own account of what the view still owes (terrain builds deferred by the
+ * ADR-577 budget, an atlas settle in flight) plus its complete-frame serial. */
+const viewRenderState = (): { terrainPending: number; settling: boolean; completeFrames: number } => {
+  const r = iso?.renderer as unknown as { viewRenderPending?: () => { terrain: number; settling: boolean }; completeFrames: number } | undefined;
+  const p = r?.viewRenderPending?.() ?? { terrain: 0, settling: false };
+  return { terrainPending: p.terrain, settling: p.settling, completeFrames: r?.completeFrames ?? 0 };
+};
+/** ADR-643: instant probe — is the view already fully rendered? (Zero-timeout page-in probe plus
+ *  the render state; a complete frame follows within a frame or two of all three clearing.) */
+const viewRenderedNow = async (): Promise<boolean> => {
+  const view = iso; if (!view) return true;
+  const st = viewRenderState();
+  if (st.terrainPending > 0 || st.settling) return false;
+  const probe = await view.renderer.atlas.warmupDrain?.(0);
+  return probe === undefined || probe.drained;
+};
 const drainFirstView = async (): Promise<void> => {
-  if (!iso) return;
-  const spriteIds: number[] = [];
-  for (const ve of iso.view.query([Sprite])) { const id = iso.view.getField(ve, Sprite, "spriteId"); if (id !== undefined) spriteIds.push(id); }
-  const r = await drainFirstViewPages(iso.renderer.atlas, spriteIds);
+  const view = iso; if (!view) return;
+  // ADR-643: entry waits for a fully RENDERED view, not just paged-in textures — the collector
+  // re-reads the view's sprites every pass (a new character's look, sent after the creator, lands
+  // in the view a few snapshots later and must be paged in too), and the wait ends only when a
+  // complete frame has been presented with terrain builds done and the atlas settled.
+  const collect = (): number[] => { const ids: number[] = []; for (const ve of view.view.query([Sprite])) { const id = view.view.getField(ve, Sprite, "spriteId"); if (id !== undefined) ids.push(id); } return ids; };
+  const r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState);
   if (!r.drain) return;
   loadCost.record("warmup-drain", r.drain.ms);
   if (r.warmup) loadCost.note(`world-entry warm-up: ${r.warmup.resident}/${r.warmup.requested + r.warmup.alreadyResident} first-view pages resident in ${r.warmup.ms}ms${r.warmup.timedOut ? ` (timed out, ${r.warmup.stillPending} pending)` : ""}`);
   loadCost.note(r.drain.drained ? `first-view pages drained in ${r.drain.ms}ms` : `${r.drain.pending} first-view page(s) still pending after ${r.drain.ms}ms`);
+  loadCost.note(r.rendered ? `first view fully rendered in ${r.ms}ms` : `first view NOT fully rendered after ${r.ms}ms (terrain/state still settling)`);
 };
 const signalReady = async (): Promise<void> => {
   const t0 = performance.now();
@@ -804,7 +824,9 @@ if (creatorShot) {
     // the build; their name + look are sent then (session.setName + sendStoredLook below).
     if (before) activeChar = before;
     let built = false;
+    let buildSpawn: number | undefined;
     if (choice.kind === "singleplayer" || choice.kind === "host") {
+      buildSpawn = choice.spawnIndex;
       if (await buildWorld(choice) === "failed") return; // the failure is already surfaced (error overlay / menu reload)
       built = true;
     }
@@ -825,7 +847,18 @@ if (creatorShot) {
     // already sent both during the build's connect — both calls are no-ops then).
     if (built) { session.setName(activeChar.name); sendStoredLook(); }
     startMenus();
-    if (built && isWorldReady(session)) await signalReady(); // ADR-642: world built + rendered — entry is just the ready signal, no second screen
+    if (built && isWorldReady(session)) {
+      // ADR-643: the view usually finished rendering during character creation — but if it hasn't
+      // (atlas still settling, terrain builds pending, the new look's pages still landing), the
+      // build screen comes back for that wait: the player is only loaded in on a finished view.
+      const reshown = !(await viewRenderedNow());
+      if (reshown && boot) {
+        boot.showBuild({ ...(menuWorldSeed !== undefined ? { seed: menuWorldSeed } : {}), ...(buildSpawn !== undefined ? { spawnIndex: buildSpawn } : {}) });
+        boot.setBuildPhase("creating", "done"); boot.setBuildPhase("loading", "done"); boot.setBuildPhase("rendering", "active");
+      }
+      await signalReady(); // ADR-642: entry is the ready signal, sent once the view is fully rendered (ADR-643)
+      if (reshown && boot) { await boot.finish("World ready"); boot.hide(); }
+    }
     else if (built) await enterWorld(async () => {}); // the build's ready wait timed out: the standard screen finishes the job
     else await enterWorld(async () => {
       if (choice.kind === "singleplayer") await startSingleplayer(choice.seed, choice.spawnIndex);

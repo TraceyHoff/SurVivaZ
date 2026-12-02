@@ -130,6 +130,12 @@ export class IsoRenderer implements Renderer {
   heldFrames = 0;
   /** Presentation serial: unchanged on held, lost-context or incomplete frames. */
   completeFrames = 0;
+  /** ADR-643: what the current view still owes before it counts as rendered — terrain chunk builds
+   *  the latest sync deferred (ADR-577 budget) and whether the atlas is mid-settle (a retier is
+   *  rebuilding residency; the renderer holds its last frame and completeFrames stops meanwhile). */
+  viewRenderPending(): { terrain: number; settling: boolean } {
+    return { terrain: this.tilemap ? this.terrain.syncDeferred : 0, settling: this.atlas.settling };
+  }
   private prepareQuarter = false;
   private applyQuality(): void {
     // @2x pages were dead code before: setPageScale was never called, so Ultra / Full rendered

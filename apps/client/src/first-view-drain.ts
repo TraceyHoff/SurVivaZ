@@ -50,6 +50,55 @@ export interface FirstViewDrainResult {
  * longer than the cap. A failure in either phase never blocks ready: the drain still runs and the
  * result reports drained: false, so the caller lifts the overlay at the cap.
  */
+/** ADR-643: the renderer's own account of what the first view still owes (structural, fakeable). */
+export interface RenderStateLike {
+  /** Terrain chunk builds the latest sync left pending (ADR-577 budget); 0 when built / not applicable. */
+  terrainPending: number;
+  /** The atlas is mid-settle (a retier rebuilding residency): the renderer holds its last frame meanwhile. */
+  settling: boolean;
+  /** Frames the renderer counts as complete (WebGL2: only counted while the atlas is not settling). */
+  completeFrames: number;
+}
+
+export interface RenderedDrainResult extends FirstViewDrainResult {
+  /** True when the first view actually finished rendering (see drainUntilRendered), not just page-ins. */
+  rendered: boolean;
+}
+
+/**
+ * ADR-643: wait until the first view is fully RENDERED, not merely paged in. ADR-544's drain only
+ * ever watched the atlas page-in queue — but at entry the renderer can still owe terrain chunk
+ * builds (ADR-577's 4 ms/frame budget defers them), an atlas settle (a retier holds the last frame
+ * while residency rebuilds, and complete frames stop counting), and page-ins for sprites that only
+ * entered the view a moment ago (a new character's look is sent after the creator and lands in the
+ * view a few snapshots later, racing a one-shot drain). So: re-collect the view's sprites and
+ * re-drain in slices, and finish only when a COMPLETE FRAME has been presented after every one of
+ * those reads clear at once. Bounded by the same shared cap; on expiry rendered is false and the
+ * caller enters anyway (a pathological device is never locked out), exactly as ADR-544 bounded it.
+ */
+export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: () => Iterable<number>, renderState: () => RenderStateLike, opts: { capMs?: number; pollMs?: number; sliceMs?: number } = {}): Promise<RenderedDrainResult> {
+  const capMs = Math.max(0, opts.capMs ?? FIRST_VIEW_DRAIN_CAP_MS);
+  const pollMs = Math.max(0, opts.pollMs ?? 100);
+  const sliceMs = Math.max(50, opts.sliceMs ?? 4000);
+  const t0 = Date.now();
+  let last: FirstViewDrainResult = { warmup: undefined, drain: undefined, ms: 0, drained: false, capMs };
+  let armedAt: number | undefined; // completeFrames count when every condition first held together
+  for (;;) {
+    const remaining = capMs - (Date.now() - t0);
+    if (remaining <= 0) break;
+    last = await drainFirstView(atlas, spriteIds(), { capMs: Math.min(remaining, sliceMs) });
+    const st = renderState();
+    const clear = last.drained && st.terrainPending === 0 && !st.settling;
+    if (clear) {
+      if (armedAt === undefined) armedAt = st.completeFrames;
+      else if (st.completeFrames > armedAt) return { ...last, ms: Date.now() - t0, rendered: true };
+    } else armedAt = undefined;
+    if (Date.now() - t0 >= capMs) break;
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+  return { ...last, ms: Date.now() - t0, rendered: false };
+}
+
 export async function drainFirstView(atlas: FirstViewAtlasLike, spriteIds: Iterable<number>, opts: { capMs?: number } = {}): Promise<FirstViewDrainResult> {
   const capMs = Math.max(0, opts.capMs ?? FIRST_VIEW_DRAIN_CAP_MS);
   const t0 = Date.now();
