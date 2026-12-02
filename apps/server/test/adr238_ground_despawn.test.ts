@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PlayerId, Transform, World, type Entity } from "@engine/core";
-import { addItem, applyDamage, bagExpiryTick, DeathBagDropped, defaultDefs, DESPAWN, despawnFadeAlpha, dropItem, LootBag, LootSource, transferItem } from "@engine/gameplay";
+import { addItem, applyDamage, bagExpiryTick, DeathBagDropped, defaultDefs, DESPAWN, despawnFadeAlpha, dropItem, LootBag, LootSource, ReadyCmd, transferItem } from "@engine/gameplay";
 import { LoopbackNetwork, NetClient } from "@engine/net";
 import { AccountAssigned, ClaimAccount, MemoryWorldStore, tokenToWords, wordsToToken, type WorldStore } from "@engine/persist";
 import { SqliteWorldStore } from "@engine/persist/node";
-import { createGameServer, applyMoveInput, installDemoWorld, DEMO_COMMANDS, DEMO_EVENTS } from "../src/main.js";
+import { createGameServer, applyMoveInput, installDemoWorld, gameplayNet, DEMO_COMMANDS, DEMO_EVENTS } from "../src/main.js";
 import { SPAWN } from "../src/game.js";
 
 /** ADR-238: server-authoritative ground-loot despawn, replicated to clients and persisted across restarts. */
@@ -28,6 +28,7 @@ async function setup(store: WorldStore, beforeJoin?: (w: World) => void) {
     c.onEvent(AccountAssigned, (p) => { account = wordsToToken(p); });
     const p = c.connect(); await new Promise((r) => setTimeout(r, 0)); net.advance(100); await p; clients.push({ c, world });
     c.sendCommand(ClaimAccount, token ? tokenToWords(token) : { t0: 0, t1: 0, t2: 0, t3: 0 }); tick(3);
+    c.sendCommand(gameplayNet(ReadyCmd), {} as never); tick(3); // ADR-642: loaded in (a still-loading player takes no damage — the kill below needs the ready signal first)
     const e = gs.players.get(c.clientId!)!.entity; return { c, world, e, pid: gs.world.getField(e, PlayerId, "id")!, account: () => account };
   };
   return { gs, tick, join: joinP };

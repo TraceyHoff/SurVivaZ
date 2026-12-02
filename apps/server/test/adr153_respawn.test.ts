@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { PlayerId, Transform, World, type Entity } from "@engine/core";
-import { addItem, applyDamage, countItem, Dead, deathBagsOf, defaultDefs, Health, isBedKey, LootBag, placePiece, PVP, RespawnCmd, snapPlacement, Survival } from "@engine/gameplay";
+import { addItem, applyDamage, countItem, Dead, deathBagsOf, defaultDefs, Health, isBedKey, LootBag, placePiece, PVP, ReadyCmd, RespawnCmd, snapPlacement, Survival } from "@engine/gameplay";
 import { LoopbackNetwork, NetClient } from "@engine/net";
 import { ClaimAccount, MemoryWorldStore } from "@engine/persist";
 import { createGameServer, applyMoveInput, installDemoWorld, gameplayNet, onGameplayRejected, DEMO_COMMANDS, DEMO_EVENTS } from "../src/main.js";
@@ -16,6 +16,7 @@ async function setup() {
     const c = new NetClient({ world, transport: net.createClient(), commands: DEMO_COMMANDS, events: DEMO_EVENTS, sampleInput: () => ({ buttons: 0, aimX: 0, aimY: 0 }), applyInput: (w, e, cmd) => applyMoveInput(w, e, cmd) });
     const p = c.connect(); await new Promise((r) => setTimeout(r, 0)); net.advance(100); await p; clients.push(c);
     c.sendCommand(ClaimAccount, { t0: 0, t1: 0, t2: 0, t3: 0 }); tick(3);
+    c.sendCommand(gameplayNet(ReadyCmd), {} as never); tick(3); // ADR-642: loaded in, as a real client reports before playing — a still-loading player takes no damage, so these tests' kills need the ready signal first
     const e = gs.players.get(c.clientId!)!.entity; return { c, e, pid: gs.world.getField(e, PlayerId, "id")! };
   };
   return { gs, tick, connect };

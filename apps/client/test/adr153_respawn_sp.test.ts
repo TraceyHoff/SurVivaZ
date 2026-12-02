@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { MemoryWorldStore } from "@engine/persist";
-import { applyDamage, Dead, deathBagsOf, Health, PVP, RespawnCmd, addItem, defaultDefs } from "@engine/gameplay";
+import { applyDamage, Dead, deathBagsOf, Health, PVP, ReadyCmd, RespawnCmd, addItem, defaultDefs } from "@engine/gameplay";
 import { PlayerId } from "@engine/core";
 import { gameplayNet } from "@engine/server/protocol";
 import { createLocalServer } from "../src/local.js";
@@ -19,6 +19,7 @@ describe("ADR-153 singleplayer (in-process server) die -> respawn", () => {
     step(20); const sw = local.game.world; const p = session.player!; const pid = world.getField(p, PlayerId, "id")!;
     const se = [...sw.query([PlayerId])].find((e) => sw.getField(e, PlayerId, "id") === pid)!;
     addItem(sw, se, defaultDefs().itemId("planks"), 3, pid);
+    session.client!.sendCommand(gameplayNet(ReadyCmd), {} as never); step(4); // ADR-642: loaded in (a still-loading player takes no damage — the kill below needs the ready signal first)
     applyDamage(sw, se, 1e6, se); step(4);
     expect(world.has(p, Dead)).toBe(true); expect(deathBagsOf(world, pid)).toHaveLength(1);
     step(Math.ceil(PVP.respawnSeconds * 20) + 2);
