@@ -200,4 +200,47 @@ describe("ADR-637: openings inserts sit in the shipped slots (the 66 px slab reg
     near(openL[0], 44, "shutters open left"); near(openL[2], 68, "shutters open left right"); // folded left: x -20..+4 rel the anchor
     near(openR[0], 59, "shutters open right"); near(openR[2], 83, "shutters open right right"); // folded right: x -5..+19
   });
+
+  /** Topmost opaque y in one column of a sprite frame (cell coords), -1 when the column is empty. */
+  const colTop = (spriteKey: string, state: string, rot: number, x: number): number => {
+    const s = frag.sprites.find((v) => v.key === spriteKey)!;
+    const fa = fragAtlas(s.atlas);
+    const a = byKey.get(s.atlas)!;
+    const frame = (state === "" ? s.building!.frames : s.building!.states![state]!)[rot]![0]!;
+    const cx = (frame % fa.columns) * fa.frameW, cy = Math.floor(frame / fa.columns) * fa.frameH;
+    for (let y = 0; y < fa.frameH; y++) if (a.pixels[((cy + y) * a.width + (cx + x)) * 4 + 3]! > 200) return y;
+    return -1;
+  };
+  /** Whether a sprite frame contains an exact opaque colour. */
+  const hasColor = (spriteKey: string, state: string, rot: number, rgb: [number, number, number]): boolean => {
+    const s = frag.sprites.find((v) => v.key === spriteKey)!;
+    const fa = fragAtlas(s.atlas);
+    const a = byKey.get(s.atlas)!;
+    const frame = (state === "" ? s.building!.frames : s.building!.states![state]!)[rot]![0]!;
+    const cx = (frame % fa.columns) * fa.frameW, cy = Math.floor(frame / fa.columns) * fa.frameH;
+    for (let y = 0; y < fa.frameH; y++) for (let x = 0; x < fa.frameW; x++) {
+      const i = ((cy + y) * a.width + (cx + x)) * 4;
+      if (a.pixels[i + 3]! > 200 && a.pixels[i] === rgb[0] && a.pixels[i + 1] === rgb[1] && a.pixels[i + 2] === rgb[2]) return true;
+    }
+    return false;
+  };
+
+  it("ADR-638: the closed door's top edge takes the doorway slant (drops ~8 px across the face)", () => {
+    // shipped door_metal r0: face top y 30 at the hinge side -> 37 at the free side; r1 mirrors
+    near(colTop("adr636_door_t3", "closed", 0, 57), 30, "rot0 hinge-side top");
+    near(colTop("adr636_door_t3", "closed", 0, 73), 37, "rot0 free-side top");
+    near(colTop("adr636_door_t3", "closed", 1, 70), 30, "rot1 hinge-side top");
+    near(colTop("adr636_door_t3", "closed", 1, 54), 37, "rot1 free-side top");
+    // the shutters slant the same way in their window slot
+    expect(colTop("adr636_shutters_t3", "closed", 0, 64) - colTop("adr636_shutters_t3", "closed", 0, 56), "shutters slant").toBeGreaterThanOrEqual(3);
+  });
+
+  it("ADR-638: each door tier wears its own tier's colours", () => {
+    expect(hasColor("adr636_door_t3", "closed", 0, [124, 188, 188]), "metal door: door_metal's teal straps").toBe(true);
+    expect(hasColor("adr636_door_t3", "closed", 0, [180, 194, 204]), "metal door: pale blue-grey face").toBe(true);
+    expect(hasColor("adr636_door_t1", "closed", 0, [162, 99, 58]), "wood door: wall-t1 brown").toBe(true);
+    expect(hasColor("adr636_door_t1", "closed", 0, [108, 188, 216]), "wood door: the shipped peephole glass").toBe(true);
+    expect(hasColor("adr636_door_t4", "closed", 0, [63, 70, 102]), "reinforced door: wall-t4 indigo").toBe(true);
+    expect(hasColor("adr636_door_t2", "closed", 0, [138, 132, 148]), "stone door: wall-t2 grey").toBe(true);
+  });
 });

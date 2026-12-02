@@ -55,6 +55,32 @@ function crack(px: Px, x: number, y: number, len: number, c: RGBA): void {
   px.line(x + 3, y + Math.round(len * 0.4), x + 1, y + len, c);
 }
 
+/** ADR-638: the shipped openings inserts are parallelograms — their top and bottom edges drop
+ *  1 px per 2 px across the leaf, following the opening's iso slope (measured from the retired
+ *  art: the closed door's face top runs y 30 -> 37, the shutters 30 -> 37, the bars 34 -> 41).
+ *  ADR-637 matched only the bounding boxes and painted flat rectangles, so the corners still
+ *  broke the slant the user saw on their phone. colSpan inscribes the parallelogram in the
+ *  pose box: the high side keeps the box top, the low side keeps the box bottom, and the leaf
+ *  height (box height - shear) matches the shipped ~62 px. Returns [top, bottom) for column x. */
+const DOOR_OUTLINE: RGBA = [42, 27, 46]; // #2a1b2e: the shipped art's outline plum
+function colSpan(x: number, x0: number, w: number, top: number, bottom: number, high: 0 | 1): [number, number] {
+  const sMax = Math.floor((w - 1) / 2);
+  const d = high === 0 ? x - x0 : x0 + w - 1 - x;
+  const s = Math.floor(Math.max(0, d) / 2);
+  return [top + s, bottom - (sMax - s)];
+}
+/** Per-tier door palettes sampled from the shipped tier walls and the retired doors (ADR-638):
+ *  wall-brown wood, wall-grey stone, door_metal's own pale blue-grey + teal, wall-t4 indigo. */
+const DOOR_MAT: readonly { main: RGBA; light: RGBA; dark: RGBA; trim: RGBA }[] = [
+  MAT[0]!, // twig (the stick language in paintDoorLeaf uses these tones)
+  { main: [162, 99, 58], light: [208, 140, 82], dark: [97, 64, 46], trim: [67, 44, 36] },     // wood: wall t1 browns
+  { main: [138, 132, 148], light: [184, 178, 176], dark: [87, 80, 100], trim: [56, 58, 66] }, // stone: wall t2 greys + iron
+  { main: [126, 142, 160], light: [180, 194, 204], dark: [86, 99, 122], trim: [83, 143, 152] }, // metal: door_metal itself
+  { main: [126, 142, 160], light: [180, 194, 204], dark: [90, 100, 136], trim: [63, 70, 102] }, // reinforced: wall t4 indigo
+  { main: [72, 78, 90], light: [104, 112, 126], dark: [34, 38, 46], trim: [150, 156, 166] },   // powered: graphite lifted a step so the leaf reads against a dark doorway
+];
+const STRAP: RGBA = [124, 188, 188], STRAP_L: RGBA = [180, 228, 224]; // door_metal's teal straps
+
 // ---- the door leaf (shared by the door, its swings, and the fence gate at fence scale) ----
 
 /** A tier-material panel filling (x0, top)-(x0+w, bottom): the leaf / gate / shutter body. */
@@ -131,18 +157,114 @@ const DOOR_SWING: readonly (readonly DoorPose[])[] = [
   [{ x0: -8, x1: 10, top: -66, bottom: 4, edge: 1 }, { x0: -1, x1: 11, top: -65, bottom: 6, edge: 1 }, { x0: 5, x1: 16, top: -65, bottom: 6, edge: 1 }, { x0: 5, x1: 23, top: -65, bottom: 5, edge: 1 }],
   [{ x0: -12, x1: 10, top: -66, bottom: 2, edge: 0 }, { x0: -9, x1: 15, top: -65, bottom: 1, edge: 0 }, { x0: -8, x1: 16, top: -63, bottom: 0, edge: 0 }, { x0: -8, x1: 14, top: -60, bottom: 2, edge: 0 }],
 ];
+/** ADR-638: the door leaf as the shipped art draws it — a parallelogram panel (colSpan) with a
+ *  3 px side sliver on the hinge side stepping away from the face corner, a lit cap, and the
+ *  tier's own detail language at the shipped detail level: wood gets plank seams, braces, the
+ *  round glass peephole and a brass knob; stone gets coursed seams + iron bands; metal gets
+ *  door_metal's three teal straps + bolts; reinforced gets indigo framing + a cross brace;
+ *  powered keeps its graphite frame, glass slit and LED strip, with the motor box on the sliver. */
+function paintDoorLeaf(px: Px, x0: number, top: number, w: number, bottom: number, tier: number, stage: number, k: number, lamp: boolean, edge: 0 | 1): void {
+  const dm = DOOR_MAT[tier]!;
+  const col = (x: number, ct: number, cb: number, c: RGBA): void => { if (cb > ct) px.rect(x, ct, 1, cb - ct, c, null); };
+  const faceX0 = edge === 0 ? x0 + 3 : x0;
+  const faceW = w - 3;
+  const sMax = Math.floor((faceW - 1) / 2);
+  const faceHighBot = bottom - sMax;
+  // side sliver: the leaf's thickness, its top stepping down away from the face corner
+  const sliverCols: [number, number][] = edge === 0
+    ? [[x0, 3], [x0 + 1, 2], [x0 + 2, 1]]
+    : [[x0 + faceW, 1], [x0 + faceW + 1, 2], [x0 + faceW + 2, 3]];
+  for (const [x, d] of sliverCols) {
+    const ct = top + Math.ceil(d / 2), cb = faceHighBot - Math.floor(d / 2);
+    col(x, ct, cb, shade(dm.main, k * 0.52));
+    px.set(x, ct, DOOR_OUTLINE); px.set(x, cb - 1, DOOR_OUTLINE);
+    if (tier === 5) { col(x, ct + 2, Math.min(cb - 2, ct + 12), shade(dm.dark, k)); if (d === 2) px.set(x, ct + 5, lamp ? LED : shade(LED_DIM, k)); } // motor box on the hinge edge
+  }
+  const span = (x: number): [number, number] => colSpan(x, faceX0, faceW, top, bottom, edge);
+  // face base: lit cap, body, shaded foot, plum outline along the slanted edges
+  for (let x = faceX0; x < faceX0 + faceW; x++) {
+    const [ct, cb] = span(x);
+    if (tier === 0) { // lashed sticks, each stick stepping with the slant
+      const si = Math.floor((x - faceX0) / 5), tip = (si * 7) % 4, h = cb - ct;
+      col(x, ct + tip, cb, shade(si % 2 ? dm.main : dm.light, k));
+      col(x, ct + Math.round(h * 0.28), ct + Math.round(h * 0.34), shade(dm.trim, k)); // lashings
+      col(x, ct + Math.round(h * 0.66), ct + Math.round(h * 0.72), shade(dm.trim, k));
+    } else {
+      // the shipped faces are lit from above: a light upper body over the main tone
+      const lightFrac = tier === 3 || tier === 4 ? 0.45 : tier === 2 ? 0.18 : 0.32;
+      col(x, ct, cb, shade(dm.main, k));
+      col(x, ct, ct + Math.round((cb - ct) * lightFrac), shade(dm.light, k));
+      col(x, cb - 4, cb, shade(dm.main, k * 0.85));
+      if (tier === 2) { // stone slabs vary block to block, with a little deterministic grit
+        const si = Math.floor((x - faceX0) / Math.max(3, Math.round(faceW / 3)));
+        if (si % 2) col(x, ct + 3, cb - 4, shade(dm.main, k * 0.93));
+        const h = cb - ct;
+        px.set(x, ct + ((x * 37 + 11) % h), shade(dm.dark, k));
+        px.set(x, ct + ((x * 53 + 29) % h), shade(dm.light, k));
+      }
+    }
+    px.set(x, ct, DOOR_OUTLINE); px.set(x, cb - 1, DOOR_OUTLINE);
+  }
+  const band = (v0: number, v1: number, c: RGBA): void => {
+    for (let x = faceX0; x < faceX0 + faceW; x++) { const [ct, cb] = span(x); const h = cb - ct; col(x, ct + Math.round(v0 * h), ct + Math.round(v1 * h), c); }
+  };
+  const vline = (x: number, c: RGBA, v0 = 0.05, v1 = 0.95): void => {
+    const [ct, cb] = span(x); const h = cb - ct; col(x, ct + Math.round(v0 * h), ct + Math.round(v1 * h), c);
+  };
+  const freeX = edge === 0 ? faceX0 + faceW - 3 : faceX0 + 2;
+  if (tier === 1) {
+    vline(faceX0 + Math.round(faceW / 3), shade(dm.dark, k)); vline(faceX0 + Math.round((2 * faceW) / 3), shade(dm.dark, k)); // plank seams
+    band(0.3, 0.36, shade(dm.dark, k)); band(0.64, 0.7, shade(dm.dark, k)); // braces
+    const cxp = faceX0 + Math.floor(faceW / 2), [pct, pcb] = span(cxp), cy = pct + Math.round((pcb - pct) * 0.24);
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= 4) px.set(cxp + dx, cy + dy, dx < 0 && dy < 0 ? [232, 251, 255] : shade([108, 188, 216], k)); // the shipped door's round glass peephole
+      else if (d2 <= 9) px.set(cxp + dx, cy + dy, shade(dm.trim, k));
+    }
+  } else if (tier === 2) {
+    band(0.47, 0.51, shade(dm.dark, k)); // stone course seam
+    vline(faceX0 + Math.round(faceW * 0.5), shade(dm.dark, k), 0.04, 0.47);
+    vline(faceX0 + Math.round(faceW * 0.28), shade(dm.dark, k), 0.51, 0.96); vline(faceX0 + Math.round(faceW * 0.74), shade(dm.dark, k), 0.51, 0.96);
+    band(0.03, 0.09, shade(dm.trim, k)); band(0.89, 0.95, shade(dm.trim, k)); // iron bands
+  } else if (tier === 3) {
+    for (const [v0, v1] of [[0.14, 0.22], [0.45, 0.53], [0.76, 0.84]] as const) {
+      band(v0, v1, shade(STRAP, k)); band(v0, v0 + 0.025, shade(STRAP_L, k)); band(v1 - 0.025, v1, shade(dm.trim, k));
+      for (const rx of [faceX0 + 2, faceX0 + Math.floor(faceW / 2), faceX0 + faceW - 3]) {
+        const [rct, rcb] = span(rx); px.set(rx, rct + Math.round(((v0 + v1) / 2) * (rcb - rct)), DOOR_OUTLINE); // strap bolts
+      }
+    }
+    vline(edge === 0 ? faceX0 + faceW - 5 : faceX0 + 4, shade(dm.dark, k), 0.06, 0.94); // seam by the free edge
+  } else if (tier === 4) {
+    vline(faceX0, shade(dm.trim, k), 0, 1); vline(faceX0 + faceW - 1, shade(dm.trim, k), 0, 1);
+    band(0.05, 0.11, shade(dm.trim, k)); band(0.87, 0.93, shade(dm.trim, k));
+    for (let x = faceX0 + 1; x < faceX0 + faceW - 1; x++) {
+      const [ct, cb] = span(x); const h = cb - ct, v = (x - faceX0) / (faceW - 1);
+      px.set(x, ct + Math.round((0.12 + 0.76 * v) * h), shade(dm.dark, k));
+      px.set(x, ct + Math.round((0.88 - 0.76 * v) * h), shade(dm.dark, k)); // cross brace
+    }
+    for (const [rx, v] of [[faceX0 + 2, 0.08], [faceX0 + faceW - 3, 0.08], [faceX0 + 2, 0.9], [faceX0 + faceW - 3, 0.9]] as const) {
+      const [rct, rcb] = span(rx); px.set(rx, rct + Math.round(v * (rcb - rct)), shade([232, 240, 244], k)); // bright rivets
+    }
+  } else if (tier === 5) {
+    vline(faceX0, shade(dm.trim, k), 0, 1); vline(faceX0 + 1, shade(dm.trim, k), 0, 1);
+    vline(faceX0 + faceW - 1, shade(dm.trim, k), 0, 1); vline(faceX0 + faceW - 2, shade(dm.trim, k), 0, 1);
+    band(0.13, 0.23, shade([126, 168, 188], k)); // glass slit
+    band(0.6, 0.635, lamp ? LED : shade(LED_DIM, k)); // LED strip
+  }
+  // handle / knob on the free edge
+  const [hct, hcb] = span(freeX), hh = hcb - hct, hy = hct + Math.round(hh * 0.52);
+  if (tier === 1) { px.rect(freeX, hy, 2, 2, shade([216, 176, 74], k), null); px.set(freeX, hy, DOOR_OUTLINE); } // brass knob
+  else if (tier === 2) { const hy2 = hct + Math.round(hh * 0.62); px.rect(freeX, hy2, 2, 5, shade(dm.trim, k), null); px.set(freeX, hy2 - 1, shade(dm.dark, k)); } // iron pull handle, below the course seam
+  else if (tier >= 3) { px.rect(freeX - 1, hy, 4, 2, shade(dm.trim, k), null); if (tier === 4) px.set(freeX + 2, hy, shade([232, 240, 244], k)); }
+  else px.rect(freeX - 1, hy, 3, 3, shade(dm.trim, k), null);
+  if (stage >= 1) { const [cct] = span(faceX0 + Math.round(faceW * 0.3)); crack(px, faceX0 + Math.round(faceW * 0.3), cct + 4, Math.round(hh * 0.4), shade([40, 30, 22], k)); }
+  if (stage >= 3) band(0.93, 1, shade([38, 28, 20], k)); // kicked-in foot
+}
 function paintDoorPose(px: Px, ox: number, oy: number, tier: number, pose: DoorPose, stage: number, lamp: boolean): void {
   const k = dmg(stage);
-  const m = MAT[tier]!;
   const cx = ox + 64, gy = oy + ADR636_OPEN_GROUND;
   px.ellipse(cx, gy + 3, 36, 4, SHADOW, null);
-  const x0 = cx + pose.x0, w = pose.x1 - pose.x0, top = gy + pose.top, bottom = gy + pose.bottom;
-  paintPanel(px, x0, top, w, bottom, tier, stage, k, lamp, pose.edge === 1);
-  // the leaf's side edge (its thickness) on the jamb side, with a 1 px catch-light at its outer rim
-  const ex = pose.edge === 0 ? x0 : x0 + w - 4;
-  px.rect(ex, top, 4, bottom - top, shade(m.dark, k));
-  const lx = pose.edge === 0 ? ex + 3 : ex;
-  px.line(lx, top, lx, bottom - 1, shade(m.light, k));
+  paintDoorLeaf(px, cx + pose.x0, gy + pose.top, pose.x1 - pose.x0, gy + pose.bottom, tier, stage, k, lamp, pose.edge);
 }
 /** Door cell: state 0 = closed, 1 = open, at one of the four real rotations (ADR-637). */
 function paintDoorCell(px: Px, ox: number, oy: number, tier: number, rot: number, state: number, stage: number, lamp: boolean): void {
@@ -276,24 +398,29 @@ function paintBarsCell(px: Px, ox: number, oy: number, tier: number, stage: numb
   const k = dmg(stage);
   const m = MAT[tier]!;
   const cx = ox + 64, gy = oy + ADR636_OPEN_GROUND;
-  const x0 = cx - 9, x1 = cx + 9, top = gy - 62, bottom = gy - 18;
+  const x0 = cx - 9, x1 = cx + 9, top = gy - 62, bottom = gy - 18, w = x1 - x0;
+  const col = (x: number, ct: number, cb: number, c: RGBA): void => { if (cb > ct) px.rect(x, ct, 1, cb - ct, c, null); };
+  const span = (x: number): [number, number] => colSpan(x, x0, w, top, bottom, 0); // ADR-638: rails follow the slant
+  const rail = (c: RGBA, atBottom = false): void => {
+    for (let x = x0; x < x1; x++) { const [ct, cb] = span(x); if (atBottom) col(x, cb - 3, cb, c); else col(x, ct, ct + 3, c); }
+  };
   if (tier === 0) {
-    for (let i = 0; i < 3; i++) { const sx = x0 + 1 + i * 6; px.rect(sx, top + (i % 2) * 3, 3, bottom - top - (i % 2) * 3, shade(i % 2 ? m.main : m.light, k)); }
-    px.rect(x0, top + 13, x1 - x0, 3, shade(m.trim, k)); px.rect(x0, top + 30, x1 - x0, 3, shade(m.trim, k));
+    for (let i = 0; i < 3; i++) { const sx = x0 + 1 + i * 6; for (let x = sx; x < sx + 3; x++) { const [ct, cb] = span(x); col(x, ct + (i % 2) * 3, cb, shade(i % 2 ? m.main : m.light, k)); } }
+    for (let x = x0; x < x1; x++) { const [ct] = span(x); col(x, ct + 13, ct + 16, shade(m.trim, k)); col(x, ct + 30, ct + 33, shade(m.trim, k)); } // lashings step with the slant
   } else if (tier === 1) {
-    for (let i = 0; i < 3; i++) { const sx = x0 + 1 + i * 6; px.rect(sx, top, 4, bottom - top, shade(i % 2 ? m.main : m.light, k)); }
-    px.rect(x0, top + 3, x1 - x0, 3, shade(m.dark, k)); px.rect(x0, bottom - 6, x1 - x0, 3, shade(m.dark, k));
+    for (let i = 0; i < 3; i++) { const sx = x0 + 1 + i * 6; for (let x = sx; x < sx + 4; x++) { const [ct, cb] = span(x); col(x, ct, cb, shade(i % 2 ? m.main : m.light, k)); } }
+    for (let x = x0; x < x1; x++) { const [ct, cb] = span(x); col(x, ct + 3, ct + 6, shade(m.dark, k)); col(x, cb - 6, cb - 3, shade(m.dark, k)); }
   } else if (tier === 2) {
-    for (const f of [0.3, 0.7]) { const sx = x0 + Math.round((x1 - x0) * f); px.rect(sx - 3, top, 6, bottom - top, shade(m.main, k)); }
-    px.rect(x0, bottom - 5, x1 - x0, 5, shade(m.light, k)); // stone sill
+    for (const f of [0.3, 0.7]) { const sx = x0 + Math.round(w * f); for (let x = sx - 3; x < sx + 3; x++) { const [ct, cb] = span(x); col(x, ct, cb, shade(m.main, k)); } }
+    for (let x = x0; x < x1; x++) { const [, cb] = span(x); col(x, cb - 5, cb, shade(m.light, k)); } // stone sill follows the slant
   } else {
-    px.rect(x0, top, x1 - x0, 3, shade(m.dark, k)); px.rect(x0, bottom - 3, x1 - x0, 3, shade(m.dark, k));
+    rail(shade(m.dark, k)); rail(shade(m.dark, k), true);
     for (let i = 0; i < 4; i++) {
-      const sx = x0 + 2 + Math.round(((x1 - x0 - 4) * i) / 3);
+      const sx = x0 + 2 + Math.round(((w - 4) * i) / 3);
       if (stage >= 3 && i === 2) continue;
-      px.rect(sx - 1, top + 2, tier >= 4 ? 3 : 2, bottom - top - 4, shade(m.light, k));
+      for (let x = sx - 1; x < sx - 1 + (tier >= 4 ? 3 : 2); x++) { const [ct, cb] = span(x); col(x, ct + 2, cb - 2, shade(m.light, k)); }
     }
-    if (tier === 5) { px.rect(cx - 4, bottom - 10, 8, 3, shade(m.dark, k)); px.set(cx, bottom - 9, LED); } // powered lock
+    if (tier === 5) { const [, cb] = span(cx); px.rect(cx - 4, cb - 10, 8, 3, shade(m.dark, k), null); px.set(cx, cb - 9, LED); } // powered lock
   }
   if (stage >= 1) crack(px, x0 + 4, top + 6, 18, shade([40, 30, 22], k));
 }
@@ -303,38 +430,69 @@ function paintGlassCell(px: Px, ox: number, oy: number, tier: number, stage: num
   const k = dmg(stage);
   const m = MAT[tier]!;
   const cx = ox + 64, gy = oy + ADR636_OPEN_GROUND;
-  const x0 = cx - 19, x1 = cx + 9, top = gy - 64, bottom = gy - 7; // ADR-637: the shipped glass slot
+  const x0 = cx - 19, x1 = cx + 9, top = gy - 64, bottom = gy - 7, w = x1 - x0; // ADR-637: the shipped glass slot
   const pane: RGBA = tier === 0 ? [196, 164, 110, 190] : tier === 5 ? [138, 186, 214, 170] : [168, 205, 225, 160];
-  for (let y = top + 4; y < bottom - 4; y++) for (let x = x0 + 4; x < x1 - 4; x++) px.set(x, y, shade(pane, k));
+  const col = (x: number, ct: number, cb: number, c: RGBA): void => { if (cb > ct) px.rect(x, ct, 1, cb - ct, c, null); };
+  const span = (x: number): [number, number] => colSpan(x, x0, w, top, bottom, 0); // ADR-638: the pane + frame slant together
+  const smashX0 = x0 + Math.round(w * 0.55), smashX1 = x0 + Math.round(w * 0.9);
+  for (let x = x0; x < x1; x++) {
+    const [ct, cb] = span(x);
+    if (x >= x0 + 3 && x < x1 - 3) {
+      const smashed = stage >= 3 && x >= smashX0 && x < smashX1;
+      col(x, ct + 3, cb - 3, smashed ? DARK_OPEN : shade(pane, k)); // a smashed pane section at stage 3
+    }
+    if (x < x0 + 3 || x >= x1 - 3) col(x, ct, cb, shade(m.main, k)); // side frame
+    col(x, ct, ct + 3, shade(m.main, k)); col(x, cb - 3, cb, shade(m.main, k)); // top / bottom frame, slanted
+    px.set(x, ct, DOOR_OUTLINE); px.set(x, cb - 1, DOOR_OUTLINE);
+    if (tier === 0) { col(x, ct + 16, ct + 19, shade(m.trim, k)); col(x, ct + 38, ct + 41, shade(m.trim, k)); } // twig lashings
+  }
+  { const [mct, mcb] = span(cx - 6); for (let x = cx - 6; x < cx - 3; x++) col(x, mct + 3, mcb - 3, shade(m.dark, k)); } // centre mullion
+  for (let x = x0 + 3; x < x1 - 3; x++) { const [ct, cb] = span(x); px.set(x, ct + Math.round((cb - ct) / 2), shade(m.dark, k)); } // mid rail follows the slant
   px.line(x0 + 6, bottom - 10, x0 + 20, top + 8, [235, 248, 255, 110]); // shine
   px.line(x0 + 12, bottom - 8, x0 + 24, top + 12, [235, 248, 255, 70]);
-  // frame + centre mullion in the tier material
-  px.rect(x0, top, x1 - x0, 4, shade(m.main, k)); px.rect(x0, bottom - 4, x1 - x0, 4, shade(m.main, k));
-  px.rect(x0, top, 4, bottom - top, shade(m.main, k)); px.rect(x1 - 4, top, 4, bottom - top, shade(m.main, k));
-  px.rect(cx - 6, top + 4, 3, bottom - top - 8, shade(m.dark, k));
-  px.line(x0 + 4, top + Math.round((bottom - top) / 2), x1 - 4, top + Math.round((bottom - top) / 2), shade(m.dark, k));
-  if (tier === 0) { px.rect(x0, top + 16, x1 - x0, 3, shade(m.trim, k)); px.rect(x0, top + 38, x1 - x0, 3, shade(m.trim, k)); }
-  if (tier === 5) px.set(cx - 5, bottom - 8, LED);
+  if (tier === 5) { const [, cb] = span(cx - 5); px.set(cx - 5, cb - 8, LED); }
   if (stage >= 2) { crack(px, x0 + 8, top + 10, 20, [240, 248, 252, 200]); crack(px, x1 - 12, top + 22, 16, [240, 248, 252, 180]); }
-  if (stage >= 3) { const sx0 = x0 + Math.round((x1 - x0) * 0.55), sx1 = x0 + Math.round((x1 - x0) * 0.9); for (let y = top + 30; y < bottom - 10; y++) for (let x = sx0; x < sx1; x++) px.set(x, y, DARK_OPEN); } // a smashed pane section
 }
 export const adr636GlassCell = paintGlassCell;
 
+/** ADR-638: one shutter panel as a slanted slatted surface (colSpan), in the tier material. */
+function paintShutterPanel(px: Px, x0: number, top: number, w: number, bottom: number, tier: number, stage: number, k: number, high: 0 | 1): void {
+  const m = MAT[tier]!;
+  const col = (x: number, ct: number, cb: number, c: RGBA): void => { if (cb > ct) px.rect(x, ct, 1, cb - ct, c, null); };
+  for (let x = x0; x < x0 + w; x++) {
+    const [ct, cb] = colSpan(x, x0, w, top, bottom, high);
+    col(x, ct, cb, shade(m.main, k));
+    col(x, ct, ct + 2, shade(m.light, k));
+    for (let y = ct + 4; y < cb - 2; y += 4) px.set(x, y, shade(m.dark, k)); // slats step with the slant
+    if (x === x0 || x === x0 + w - 1) col(x, ct, cb, shade(m.dark, k)); // frame edge
+    px.set(x, ct, DOOR_OUTLINE); px.set(x, cb - 1, DOOR_OUTLINE);
+    if (tier === 5 && x === x0 + Math.floor(w / 2)) px.set(x, cb - 6, LED);
+  }
+  if (stage >= 1) { const [ct] = colSpan(x0 + Math.round(w * 0.3), x0, w, top, bottom, high); crack(px, x0 + Math.round(w * 0.3), ct + 5, 16, shade([40, 30, 22], k)); }
+}
+
 /** ADR-637: shutters in the shipped slot (same 21 px opening insert as the door). Closed: two
  *  panels side by side. Open: both panels folded to one side — left on axis A, right on axis B,
- *  matching the shipped open poses (x −20..+5 / −5..+20, bottom −12). No dark backing. */
+ *  matching the shipped open poses (x −20..+5 / −5..+20, bottom −12). No dark backing.
+ *  ADR-638: the panels take the opening's slant like the shipped shutters (top 30 -> 37). */
 function paintShuttersCell(px: Px, ox: number, oy: number, tier: number, open: boolean, rot: number, stage: number): void {
   const k = dmg(stage);
   const cx = ox + 64, gy = oy + ADR636_OPEN_GROUND;
   const top = gy - 63, bottom = gy + 3; // top -63: the ADR-504 windowOpenTopPx cap is 64 (the door slot's -66 is the door's own contract)
+  const high = (rot & 1) as 0 | 1;
   px.ellipse(cx, gy + 3, 30, 4, SHADOW, null);
   if (!open) {
-    paintPanel(px, cx - 10, top, 10, bottom, tier, stage, k, false);
-    paintPanel(px, cx + 1, top, 10, bottom, tier, stage, k, false);
+    paintShutterPanel(px, cx - 10, top, 21, bottom, tier, stage, k, high);
+    const [sct, scb] = colSpan(cx, cx - 10, 21, top, bottom, high); // centre seam between the two panels
+    px.rect(cx, sct, 1, scb - sct, shade(MAT[tier]!.dark, k), null);
+    if (tier === 5) { // motor box on the hinge side, as on the door
+      const mx = high === 0 ? cx - 12 : cx + 10, [mct] = colSpan(high === 0 ? cx - 10 : cx + 10, cx - 10, 21, top, bottom, high);
+      px.rect(mx, mct + 2, 3, 10, shade(MAT[5]!.dark, k), null);
+    }
   } else {
     const x0 = rot === 0 ? cx - 20 : cx - 5;
-    paintPanel(px, x0, top, 12, gy - 12, tier, stage, k, false);
-    paintPanel(px, x0 + 12, top, 12, gy - 12, tier, stage, k, false);
+    paintShutterPanel(px, x0, top, 12, gy - 12, tier, stage, k, high);
+    paintShutterPanel(px, x0 + 12, top, 12, gy - 12, tier, stage, k, high);
   }
 }
 export const adr636ShuttersCell = paintShuttersCell;
@@ -531,7 +689,7 @@ export function paintAdr636Atlases(): PaintedAtlas[] {
 }
 
 /** ADR-550 content-hash input: the rasterizer + this module's painters' source. */
-const ADR636_SPEC = `${Px.toString()}|${paintPanel.toString()}|${paintDoorCell.toString()}|${paintGateCell.toString()}|${paintFenceCell.toString()}|${paintCornerCell.toString()}|${paintBarsCell.toString()}|${paintGlassCell.toString()}|${paintShuttersCell.toString()}|${paintWireCell.toString()}|${paintPlanterCell.toString()}|${paintStairsCell.toString()}|${paintAdr636Atlases.toString()}`;
+const ADR636_SPEC = `${Px.toString()}|${paintPanel.toString()}|${paintDoorCell.toString()}|${paintDoorLeaf.toString()}|${paintDoorPose.toString()}|${colSpan.toString()}|${paintShutterPanel.toString()}|${paintGateCell.toString()}|${paintFenceCell.toString()}|${paintCornerCell.toString()}|${paintBarsCell.toString()}|${paintGlassCell.toString()}|${paintShuttersCell.toString()}|${paintWireCell.toString()}|${paintPlanterCell.toString()}|${paintStairsCell.toString()}|${paintAdr636Atlases.toString()}`;
 export const adr636Specs = (): Map<string, string> => new Map(ADR636_ATLAS_KEYS.map((k) => [k, ADR636_SPEC]));
 
 /** Atlas sources for the generated atlases (the adr608 delegate pattern). */
