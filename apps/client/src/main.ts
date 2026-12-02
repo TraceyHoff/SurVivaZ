@@ -7,13 +7,13 @@ import { mountGuardOverlay } from "./guard-overlay.js";
 import { mountLedgeWarning } from "./ledge-warning.js";
 import { mountNameTags } from "./name-tags.js";
 import { mountPetStatus } from "./pet-status.js";
-import { waitForWorldReady } from "./ready.js";
+import { isWorldReady, waitForWorldReady } from "./ready.js";
 import { drainFirstView as drainFirstViewPages } from "./first-view-drain.js";
 import { mountSnapOverlay } from "./snap-overlay.js";
 import { lastPlayedKey } from "./delete-progress.js";
 import { CHAT_TAG, chatLine, chatSender } from "./chat-line.js";
 import { intentPayload } from "./send-intent.js";
-import { LoadCostBreakdown, LoadProgress, serverLocationNote } from "./load-progress.js";
+import { LoadCostBreakdown, LoadProgress, WORLD_BUILD_STAGES, serverLocationNote } from "./load-progress.js";
 import { attachZoom, type ZoomControl } from "./camera-zoom.js";
 import { attachCameraRotate, screenDirToWorld, type CameraRotateControl } from "./camera-rotate.js";
 let camZoom: ZoomControl | undefined; let padZoomT = 0; // ADR-177
@@ -695,6 +695,44 @@ const signalReady = async (): Promise<void> => {
   loadCost.record("world-ready", performance.now() - t0);
   if (ok) { await drainFirstView(); sendIntent(readyIntent()); }
 };
+/** ADR-642: poll until the server has spawned the local player (the build screen's creating completion). */
+const waitForPlayerSpawn = async (timeoutMs = 15000): Promise<boolean> => {
+  const t0 = Date.now();
+  while (session.player === undefined && session.status === "connected" && Date.now() - t0 < timeoutMs) await new Promise((r) => setTimeout(r, 100));
+  return session.player !== undefined;
+};
+/**
+ * ADR-642: build the world on its own screen, right after the generation screen and BEFORE character
+ * creation: creating (server start + player spawn) → loading (the 5x5 chunk block generating and
+ * streaming in — the real readyFraction; this is where a new world spends its time, a save just reads
+ * storage) → rendering (the ADR-544 first-view drain). Returns "failed" only when the start itself
+ * failed (the error is already surfaced — the caller stops); a ready-wait timeout still returns
+ * "built", and entry then falls back to the standard loading screen, exactly as tolerant as before.
+ * The gameplay.ready signal is NOT sent here: the Task 14 freeze (extended to damage by ADR-642) holds
+ * the player safe at spawn through character creation, and entry sends the signal.
+ */
+const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number; spawnIndex?: number }): Promise<"built" | "failed"> => {
+  if (!boot) return "failed";
+  const bp = new LoadProgress(WORLD_BUILD_STAGES);
+  boot.showBuild({ ...(choice.seed !== undefined ? { seed: choice.seed } : {}), ...(choice.spawnIndex !== undefined ? { spawnIndex: choice.spawnIndex } : {}) });
+  boot.setBuildPhase("creating", "active");
+  boot.progress(bp.begin("creating"), bp.label);
+  try {
+    if (choice.kind === "singleplayer") await startSingleplayer(choice.seed, choice.spawnIndex);
+    else await startHost(choice.seed, choice.spawnIndex);
+  } catch { return "failed"; }
+  if (session.status !== "connected") return "failed"; // startHost's failure path already returns to the menu
+  await waitForPlayerSpawn();
+  boot.progress(bp.update("creating", 1), bp.label); boot.setBuildPhase("creating", "done"); boot.setBuildPhase("loading", "active");
+  const t0 = performance.now();
+  await waitForWorldReady(session, { onProgress: (f) => boot.progress(bp.update("loading", f), bp.label) });
+  loadCost.record("world-ready", performance.now() - t0);
+  boot.progress(bp.update("loading", 1), bp.label); boot.setBuildPhase("loading", "done"); boot.setBuildPhase("rendering", "active");
+  await drainFirstView();
+  boot.progress(bp.update("rendering", 1), bp.label); boot.setBuildPhase("rendering", "done");
+  await boot.finish("World ready");
+  return "built";
+};
 /** Task 14: the second loading screen — same style as the first — over a world start, until it is loaded. */
 const enterWorld = async (start: () => Promise<unknown>): Promise<void> => {
   if (!boot) { await start(); await signalReady(); return; }
@@ -751,9 +789,19 @@ if (creatorShot) {
       setQuality: (p) => iso?.renderer.setQualityPreset(p),
       qualityInfo: () => (iso && "quality" in iso.renderer ? (iso.renderer as { quality: { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } }).quality : undefined) });
     if (choice.kind === "singleplayer" || choice.kind === "host") menuWorldSeed = choice.seed ?? menuWorldSeed;
-    boot.hide();
     const kind: CharacterSaveKind = choice.kind === "singleplayer" ? "singleplayer" : choice.kind === "host" ? "hosted" : "remote";
-    const before = loadCharacter(kind, SLOT); tutorialNewGame = !before; activeChar = await ensureCharacter(kind);
+    const before = loadCharacter(kind, SLOT); tutorialNewGame = !before;
+    // ADR-642: a returning character is known before the build, so the build's connect carries their
+    // name and look exactly as the old creator-first order did. A brand-new character is created after
+    // the build; their name + look are sent then (session.setName + sendStoredLook below).
+    if (before) activeChar = before;
+    let built = false;
+    if (choice.kind === "singleplayer" || choice.kind === "host") {
+      if (await buildWorld(choice) === "failed") return; // the failure is already surfaced (error overlay / menu reload)
+      built = true;
+    }
+    boot.hide();
+    activeChar = await ensureCharacter(kind);
     if (!activeChar) { backToMenu(""); return; }
     lookEdited = !before || JSON.stringify(before) !== JSON.stringify(activeChar);
     // ADR-553: the boot rebuild pages in no body sheet eagerly (no appearance exists yet), so
@@ -765,8 +813,13 @@ if (creatorShot) {
       const bt = BODY_TYPES[activeChar.appearance.bodyType];
       if (bt) await iso.renderer.atlas.setLocalBodyType(bt);
     }
+    // ADR-642: a character created after the build sends their name + look now (a returning character
+    // already sent both during the build's connect — both calls are no-ops then).
+    if (built) { session.setName(activeChar.name); sendStoredLook(); }
     startMenus();
-    await enterWorld(async () => {
+    if (built && isWorldReady(session)) await signalReady(); // ADR-642: world built + rendered — entry is just the ready signal, no second screen
+    else if (built) await enterWorld(async () => {}); // the build's ready wait timed out: the standard screen finishes the job
+    else await enterWorld(async () => {
       if (choice.kind === "singleplayer") await startSingleplayer(choice.seed, choice.spawnIndex);
       else if (choice.kind === "host") await startHost(choice.seed, choice.spawnIndex);
       else if (choice.kind === "join") await startJoin(choice.code);

@@ -24,6 +24,7 @@ import { mountOfRider, MOUNT_TUNING } from "../mount_defs.js";
 import { dropZombieLoot } from "../population.js";
 import { damageMulFor } from "../skills/tree.js";
 import { isCreativePlayer } from "../creative.js";
+import { pendingReady } from "../ready.js";
 import { Progression } from "../components.js";
 import { armorReduce, igniteTarget, landThrown, resolveAttack, spendRound, throwExplosive } from "./arms.js";
 
@@ -80,6 +81,11 @@ export function applyDamage(world: World, target: Entity, amount: number, source
   // event (so no wound-infection or bleeding rolls), no hit react, no wake-up. Their mount is a
   // creature, not a player: it still takes its share below when the hit lands on it directly.
   if (isCreativePlayer(world, target)) return;
+  // ADR-642: a joined player still loading in (Task 14's PlayerReady not yet flipped) takes no damage of
+  // any cause — the vitals/disease/spoilage freeze extends to hits. The build-first entry flow can hold a
+  // player in that state through character creation (minutes, not the old loading-screen seconds), and a
+  // survivor who cannot see or act must not be killable. No Damaged event, no wake-up, no lastHit.
+  if (pendingReady(world, target)) return;
   if ((cause === DamageCause.Combat || cause === DamageCause.Explosion) && world.isRegistered(Riding) && world.has(target, Riding)) {
     // ADR-319: the mount takes its share of a hit on its rider (each side then reduced by its own armor + saddle)
     const m = mountOfRider(world, target);

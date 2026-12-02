@@ -30,6 +30,8 @@ const BR: Branding = (typeof __BRANDING__ !== "undefined" && __BRANDING__) || { 
 /** {app.title}: Art's branding.json title (placeholder until the game is named). */
 export const APP_TITLE = BR.title;
 export type MenuChoice = { kind: "singleplayer"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number } | { kind: "multiplayer"; url: string } | { kind: "host"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number } | { kind: "join"; code: string };
+/** ADR-589/623: the twelve spawn points by compass name (index = spawnIndex). ADR-642: exported for the build screen's spawn line. */
+export const SPAWN_POINT_NAMES = ["east", "south", "west", "north", "far north", "far north-east", "far east", "far south-east", "far south", "far south-west", "far west", "far north-west"] as const;
 /** hostCap: desktop P2P host player cap incl. the host (mobile hosts are fixed at 6, see p2p.ts). */
 export interface Settings { bots: number; showHud: boolean; fullscreen: boolean; hostCap: number; /** ADR-121: new-world rules */ hordes: boolean; hordeGraceDays: number; /** Task 22: AI humans in multiplayer (new worlds) */ aiHumans?: boolean; /** ADR-535: ambient zombies in new worlds (default on; off also stops hordes) */ zombies?: boolean; /** ADR-580: Creative mode in new worlds (default OFF; free craft/build, no vitals drain or damage for human players) */ creative?: boolean; /** ADR-126: tool symbol near resource nodes */ toolHints: boolean; /** ADR-173: name tags over other players */ nameTags?: boolean; /** ADR-306: hidden-ledge drop arrows (on by default; off for a harder run) */ ledgeWarnings?: boolean; /** ADR-239/243: HUD temperature units (default F; C only with tempUnitChosen) */ tempUnit?: "C" | "F"; /** ADR-243: the player picked tempUnit themselves */ tempUnitChosen?: boolean }
 /** ADR-121: the world rules a NEW local / hosted world is created with (an existing save keeps its own). */
@@ -77,6 +79,7 @@ text-shadow:0 3px 0 #74432C,0 6px 0 #432C24,0 10px 18px rgba(0,0,0,.5);-webkit-t
 font:600 12px system-ui,sans-serif;color:#E6C47E;opacity:.85;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .boot[data-boot=menu] .version{display:block}
 .boot .lbl{font-size:13px;color:#E6C47E;min-height:1em}.boot .tip{font-size:13px;color:${TIP_COLOR};min-height:2em;max-width:420px;text-align:center}
+.boot .bbox{display:flex;flex-direction:column;align-items:center;gap:6px}.boot .btitle{font-size:19px;font-weight:700;color:#FFE28A;text-align:center}.boot .bsub{font-size:12.5px;color:#E6C47E;text-align:center;opacity:.9}.boot .bphases{display:flex;flex-direction:column;gap:5px;margin-top:2px}.boot .bphase{display:flex;gap:8px;align-items:baseline;font-size:13.5px;color:#F6EAD2}.boot .bphase .bmark{width:1em;text-align:center;font-weight:700;color:#8FD07A}.boot .bphase[data-state=waiting]{opacity:.45}.boot .bphase[data-state=waiting] .bmark{color:inherit}.boot .bphase[data-state=active] .bmark{color:#F4A74A}
 .boot .panel{display:flex;flex-direction:column;gap:12px;background:#F6EAD2;border:4px solid #74432C;border-radius:18px;padding:18px 22px;
 box-shadow:0 4px 0 #432C24,0 10px 24px rgba(0,0,0,.45);min-width:min(320px,86vw);max-width:92vw;color:#3B2433;box-sizing:border-box;
 max-height:calc(100vh - 24px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 24px - var(--kb-inset,0px));overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;flex-shrink:0}
@@ -240,6 +243,49 @@ export class BootUI {
    * mode and kept up until the world is fully loaded (see ready.ts). Reuses this instance after hide(): the
    * bar resets, the pending hide-removal is cancelled, and the root is re-mounted if it was already removed.
    */
+  private buildBox = document.createElement("div");
+  private buildRows = new Map<string, HTMLElement>();
+  /**
+   * ADR-642: the world build screen — its own design on the shared loading chrome (bar, zombie walker,
+   * rotating tips): a "Creating your world" title, the seed + chosen spawn line, and three phase rows
+   * (Creating / Loading / Rendering) that tick off as the real work completes. Shown after the world
+   * generation screen, before character creation, while main.ts builds the world (see buildWorld).
+   */
+  showBuild(info: { seed?: number; spawnIndex?: number } = {}): void {
+    this.cleanup?.(); this.cleanup = undefined;
+    if (this.keyHandler) { removeEventListener("keydown", this.keyHandler); removeEventListener("keyup", this.keyHandler); this.keyHandler = undefined; }
+    this.hideGen++; // cancel a pending hide() removal so it cannot take this screen down later
+    this.root.classList.remove("hide");
+    this.root.dataset["boot"] = "loading";
+    this.bar.reset();
+    this.buildBox.className = "bbox"; this.buildBox.replaceChildren();
+    const title = document.createElement("div"); title.className = "btitle"; title.dataset["role"] = "build-title"; title.textContent = "Creating your world";
+    this.buildBox.append(title);
+    const sub: string[] = [];
+    if (info.seed !== undefined) sub.push(`Seed ${info.seed}`);
+    if (info.spawnIndex !== undefined) sub.push(`Spawn point: ${SPAWN_POINT_NAMES[info.spawnIndex] ?? "east"}`);
+    if (sub.length) { const s = document.createElement("div"); s.className = "bsub"; s.dataset["role"] = "build-sub"; s.textContent = sub.join(" · "); this.buildBox.append(s); }
+    const phases = document.createElement("div"); phases.className = "bphases";
+    this.buildRows.clear();
+    for (const [id, name] of [["creating", "Creating world"], ["loading", "Loading world"], ["rendering", "Rendering the world"]] as const) {
+      const row = document.createElement("div"); row.className = "bphase"; row.dataset["phase"] = id; row.dataset["state"] = "waiting";
+      const mark = document.createElement("span"); mark.className = "bmark"; mark.textContent = "·";
+      const label = document.createElement("span"); label.textContent = name;
+      row.append(mark, label); phases.append(row); this.buildRows.set(id, row);
+    }
+    this.buildBox.append(phases);
+    this.lbl.textContent = "Creating world";
+    this.body.replaceChildren(this.lane, this.buildBox, this.lbl, this.tip);
+    this.tipsOn(true);
+    if (!this.root.isConnected) mountUi(this.root);
+    this.kick();
+  }
+  /** ADR-642: set one build phase row's state (waiting / active / done). Unknown ids are ignored. */
+  setBuildPhase(id: string, state: "waiting" | "active" | "done"): void {
+    const row = this.buildRows.get(id); if (!row) return;
+    row.dataset["state"] = state;
+    const mark = row.querySelector(".bmark"); if (mark) mark.textContent = state === "done" ? "✓" : state === "active" ? "▸" : "·";
+  }
   showLoading(label = "Loading world…"): void {
     this.cleanup?.(); this.cleanup = undefined;
     if (this.keyHandler) { removeEventListener("keydown", this.keyHandler); removeEventListener("keyup", this.keyHandler); this.keyHandler = undefined; }
@@ -328,7 +374,7 @@ export class BootUI {
         // SPAWN_QUADRANTS order (NE, SE, SW, NW) and never flips a point's signs, and on the
         // north-up survey those land at the screen's right / bottom / left / top. ADR-623 appends
         // the eight outer points in compass order (N, NE, E, SE, S, SW, W, NW), named "far …".
-        const SPAWN_NAMES = ["east", "south", "west", "north", "far north", "far north-east", "far east", "far south-east", "far south", "far south-west", "far west", "far north-west"] as const;
+        const SPAWN_NAMES = SPAWN_POINT_NAMES;
         const spawnName = (i: number): string => SPAWN_NAMES[i] ?? "east";
         const surveyNote = (stride: number): string => {
           const extent = PREVIEW.width * stride;

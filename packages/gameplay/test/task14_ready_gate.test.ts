@@ -63,6 +63,20 @@ describe("loading gate (Task 14)", () => {
     expect(w.getField(p, G.Health, "hp")!).toBeLessThan(hp0);
   });
 
+  it("ADR-642: a pending player takes no damage of any cause; damage lands once ready", () => {
+    const { w, p } = setup();
+    w.add(p, G.PlayerReady, { ready: 0 });
+    const z = G.spawnZombie(w, "zombie_walker", 1, 0);
+    const hp0 = w.getField(p, G.Health, "hp")!;
+    G.applyDamage(w, p, 25, z); // combat hit from a zombie at the spawn point
+    G.applyDamage(w, p, 25, 0, G.DamageCause.Fall); // sourceless environmental hit
+    expect(w.getField(p, G.Health, "hp")).toBe(hp0);
+    expect(G.lastAttacker(w, p)).toBeUndefined();
+    G.markReady(w, p);
+    G.applyDamage(w, p, 25, z);
+    expect(w.getField(p, G.Health, "hp")!).toBeLessThan(hp0);
+  });
+
   it("a pending owner's pet does not go hungry until the owner is ready", () => {
     const { w, p, id } = setup();
     w.add(p, G.PlayerReady, { ready: 0 });

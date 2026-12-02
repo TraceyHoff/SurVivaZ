@@ -86,6 +86,12 @@ export class ClientSession {
     this.pingTimer = setInterval(() => { if (client.connected) client.sendCommand(Ping, { t: Math.round(now()) >>> 0 }); }, 1000);
     return world;
   }
+  /** ADR-642: (re)send the player's display name. The build-first flow connects before character creation
+   * runs, so a brand-new character's name only exists afterwards; SetName is idempotent server-side. */
+  setName(name: string): void {
+    const c = this.client; if (!c?.connected || !name) return;
+    try { c.sendCommand(SetName, nameToWords(name)); } catch { /* a dead link surfaces through the session status */ }
+  }
   /** Asks the server to delete this account's progress there (character, inventory, look, memberships). */
   deleteMyProgress(): boolean {
     const c = this.client; if (!c?.connected) return false;

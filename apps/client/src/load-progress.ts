@@ -13,6 +13,18 @@ export const BOOT_STAGES: readonly Stage[] = [
   { id: "ready", weight: 0.05, label: "Getting ready" },
 ];
 
+/**
+ * ADR-642: the world build screen's stages. A new world is built after the generation screen — server start
+ * and player spawn (creating), the 5x5 chunk block generating and streaming in (loading — where a new world
+ * spends its time; a save just reads storage), then the first-view render drain (rendering). Weights follow
+ * where the wall-clock goes on a new world, so the one bar moves honestly across all three phases.
+ */
+export const WORLD_BUILD_STAGES: readonly Stage[] = [
+  { id: "creating", weight: 0.15, label: "Creating world" },
+  { id: "loading", weight: 0.55, label: "Loading world" },
+  { id: "rendering", weight: 0.3, label: "Rendering the world" },
+];
+
 export class LoadProgress {
   private readonly frac = new Map<string, number>();
   private readonly total: number;
