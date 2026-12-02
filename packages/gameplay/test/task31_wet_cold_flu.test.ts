@@ -195,7 +195,7 @@ describe("Task 31: character sheet timers", () => {
     w.setField(p, G.Exposure, "wetness", 0);
     w.setField(p, G.Diseases, "careTicks", 2400);
     s = sheetFor(w, p);
-    expect(s.diseases[0]!.key).toBe("common_cold"); expect(s.diseases[0]!.icon).toBe("ic_snowflake.png");
+    expect(s.diseases[0]!.key).toBe("common_cold"); expect(s.diseases[0]!.icon).toBe("st_cold") // ADR-640: dedicated cold status art;
     expect(s.careSecondsLeft).toBeGreaterThanOrEqual(119); expect(s.careSecondsLeft).toBeLessThanOrEqual(121);
     expect(s.careMissing).toEqual([]);
     // wet while sick: "dry" is missing, and the flu icon is the thermometer

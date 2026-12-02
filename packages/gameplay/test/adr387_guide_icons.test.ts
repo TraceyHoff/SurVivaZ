@@ -118,7 +118,7 @@ describe("ADR-387 guide fact-row icons", () => {
     const bleeding = rows.filter((r) => r.fact.startsWith("diseases.bleeding."));
     expect(bleeding).toHaveLength(1); // cure only, no duration line
     expect(bleeding.map((r) => r.label)).toEqual(["Bleeding — cure"]);
-    for (const r of bleeding) expect(r.icon).toEqual({ kind: "condition", icon: "ic_health.png" });
+    for (const r of bleeding) expect(r.icon).toEqual({ kind: "condition", icon: "st_bleeding" }); // ADR-640: dedicated bleeding status art
   });
 
   it("treats rows show their pet, horse rows their mount, item-format rows their item", () => {
@@ -151,7 +151,7 @@ describe("ADR-387 guide fact-row icons", () => {
       expect(resolves(r.icon), `${r.section}:${r.fact} -> ${JSON.stringify(r.icon)}`).toBe(true);
       if (r.icon.kind === "file") expect(KNOWN_FILES.has(r.icon.file), r.icon.file).toBe(true);
       if (r.icon.kind === "condition") {
-        expect(["broken_leg", "infected", "ic_snowflake.png", "ic_temp.png", "ic_health.png"]).toContain(r.icon.icon);
+        expect(["broken_leg", "infected", "st_bleeding", "st_poisoned", "st_exhausted", "st_hot", "st_cold", "ic_temp.png", "ic_health.png"]).toContain(r.icon.icon); // ADR-640: the st_* status family
       }
     }
   });

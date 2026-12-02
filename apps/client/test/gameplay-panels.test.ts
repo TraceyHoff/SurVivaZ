@@ -165,10 +165,25 @@ describe("gameplay panels (ADR-095 shell)", () => {
     expect(txt("sheet-thirst")).toBe("Water: 100/100");
     expect(txt("sheet-stamina")).toBe("Energy: 100/100");
     expect(txt("sheet-xp")).toMatch(/Level 1 · 0\/\d+ XP/);
+    // ADR-639: the vitals render as modern bars — gradient fill at the stat's fraction, the number inside the bar
+    const fill = (role: string) => q(`[data-role=${role}] .sheet-fill`) as HTMLElement;
+    expect(fill("sheet-health").style.width).toBe("100%"); // jsdom normalises the set "100.0%" on read-back
+    expect(fill("sheet-health").style.background).toContain("linear-gradient");
+    expect(q("[data-role=sheet-health] .sheet-num").textContent).toBe("100/100");
+    expect(q("[data-role=sheet-health] .sheet-bar").getAttribute("role")).toBe("progressbar");
+    expect(q("[data-role=sheet-body-temp] .sheet-marker")).not.toBeNull();
+    expect(q("[data-role=sheet-body-temp] .sheet-num").textContent).toMatch(/-?\d+(\.\d)?°[CF]/);
     expect(txt("sheet-diseases")).toBe("Diseases: Healthy");
     expect(txt("sheet-insulation")).toBe("Insulation: Base 0.0°F + clothing 0.0°F"); // ADR-282: °F default (a 7 °C difference = 12.6 °F)
     expect(txt("sheet-worn")).toContain("Nothing — craft clothing");
     expect(txt("sheet-shelter")).toMatch(/Outside: .* · summer/);
+    // ADR-640: a wound shows on its own Wounds row with its dedicated status icon; the diseases row reads None
+    expect(document.querySelector("[data-role=sheet-wounds]")).toBeNull();
+    expect(G.contractDisease(w, me, "bleeding")).toBe(true);
+    menus.refresh();
+    expect(txt("sheet-wounds")).toContain("Bleeding");
+    expect(q("[data-role=sheet-wounds] img").dataset["uiIcon"]).toBe("st_bleeding");
+    expect(txt("sheet-diseases")).toBe("Diseases: None");
     // wearing a fur coat adds its insulation to the sheet, with a per-item row
     G.addItem(w, me, id("fur_coat"), 1);
     const slot = G.listSlots(w, me).find((s) => s.item === id("fur_coat"))!.slot;

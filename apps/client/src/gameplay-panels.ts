@@ -31,7 +31,7 @@ import { hasDisease, iconForItem, ROADS, clanTintIndex,
   treeShortName, treeIndex, readSlots, SPRITE_FALLBACKS, characterSheetView, dyeView, dyeIntent, wetnessStage,
   recentBuildsView, recentCraftsView,
 } from "@engine/gameplay";
-import { formatBodyTemp, formatTemp, formatTempDelta, loadTempUnit } from "./hud-temp.js";
+import { formatBodyTemp, formatTemp, formatTempDelta, GAUGE_GRADIENT, gaugeFrac, loadTempUnit } from "./hud-temp.js";
 import { colorChoices, requestCharacterEdit } from "./character-creator.js";
 import { GroupRole, Membership, PlayerId, SLOT_PALETTE, swatchColor, Transform, type Entity, type WearableSlot } from "@engine/core";
 import { fillBar, fillLabel } from "./fill-bar.js";
@@ -121,6 +121,48 @@ let wardrobeSlot = 0;
 const fmtDur = (s: number): string => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`);
 /** Task 31: care conditions the sheet reports as still unmet, in plain words. */
 const CARE_NEED_LABEL: Record<string, string> = { dry: "drying off", fed: "food", hydrated: "water", warm: "warmth" };
+/** ADR-640: the sheet's wound conditions — injuries, shown on their own row apart from the sicknesses. */
+const WOUND_KEYS = new Set(["bleeding", "wound_infection", "broken_leg"]);
+/** ADR-639: the character sheet's modern stat bars — rounded gradient fills with the number inside the bar, a
+ * low-stat pulse, the body-temperature gradient strip and disease chips. One injected stylesheet (the fill-bar.ts
+ * pattern); the per-stat colours match the HUD bars in hud.ts. Each bar element's textContent stays
+ * "Label: value" (label line first, then the in-bar number) — the sheet's long-standing text contract. */
+const SHEET_CSS = `.sheet-stat{margin:0 0 2px}.sheet-stat-head{display:flex;align-items:center;gap:5px;font-weight:700;font-size:12px;color:#4A2F3D;margin:3px 0 2px}
+.sheet-bar{position:relative;height:22px;border-radius:11px;background:#3B2433;box-shadow:inset 0 2px 5px rgba(0,0,0,.5),0 1px 0 rgba(255,250,240,.4);overflow:hidden}
+.sheet-fill{position:absolute;left:0;top:0;bottom:0;border-radius:11px;box-shadow:inset 0 2px 0 rgba(255,255,255,.5),inset 0 -4px 0 rgba(0,0,0,.16);transition:width .25s ease}
+.sheet-num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12.5px;color:#FFFAF0;text-shadow:0 1px 3px rgba(30,10,20,.9),0 0 3px rgba(30,10,20,.6);letter-spacing:.03em;pointer-events:none}
+.sheet-bar[data-low="1"] .sheet-fill{animation:sheetpulse 1.1s ease-in-out infinite}
+@keyframes sheetpulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.45)}}
+.sheet-marker{position:absolute;top:2px;bottom:2px;width:4px;margin-left:-2px;border-radius:2px;background:#FFFAF0;box-shadow:0 0 0 1.5px #3B2433;transition:left .3s ease}
+.sheet-chip{display:inline-flex;align-items:center;gap:3px;padding:2px 9px;border-radius:10px;color:#FFFAF0;font-weight:700;font-size:11px;text-shadow:0 1px 1px rgba(0,0,0,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);margin:0 3px 2px 0;vertical-align:middle}
+.sheet-healthy{color:#3E7D2E;font-weight:700}`;
+let sheetCssDone = false;
+const ensureSheetCss = (): void => { if (sheetCssDone) return; sheetCssDone = true; const st = document.createElement("style"); st.id = "sheet-css"; st.textContent = SHEET_CSS; document.head.append(st); };
+/** Lighten (f > 1) or darken (f < 1) a #RRGGBB colour, for a bar gradient's stops. */
+const shadeHex = (hex: string, f: number): string => { const n = parseInt(hex.slice(1), 16); const c = (v: number): number => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+/** One modern stat bar: an icon + label line, then a rounded gradient bar with the value inside it. */
+const statBar = (label: string, icon: string, color: string, frac: number, inside: string, role: string): HTMLElement => {
+  ensureSheetCss();
+  const f = clamp01(frac);
+  const wrap = el("div", { class: "sheet-stat", "data-role": role });
+  const head = el("div", { class: "sheet-stat-head" }); head.append(iconImg(icon, 15, label), el("span", {}, `${label}: `));
+  const bar = el("div", { class: "sheet-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(f * 100)) });
+  if (f <= 0.25) bar.dataset["low"] = "1";
+  const fill = el("div", { class: "sheet-fill" }); fill.style.width = `${(f * 100).toFixed(1)}%`;
+  fill.style.background = `linear-gradient(180deg,${shadeHex(color, 1.3)},${color} 55%,${shadeHex(color, 0.78)})`;
+  bar.append(fill, el("span", { class: "sheet-num" }, inside)); wrap.append(head, bar); return wrap;
+};
+/** ADR-639: body temperature as a cold→hot gradient strip (the HUD gauge's gradient) with a marker at the
+ * player's temperature and the value inside. */
+const tempStrip = (bodyTempC: number, text: string): HTMLElement => {
+  ensureSheetCss();
+  const wrap = el("div", { class: "sheet-stat", "data-role": "sheet-body-temp" });
+  const head = el("div", { class: "sheet-stat-head" }); head.append(iconImg("ic_temp.png", 15, "temp"), el("span", {}, "Body temperature: "));
+  const bar = el("div", { class: "sheet-bar" }); bar.style.background = GAUGE_GRADIENT;
+  const marker = el("i", { class: "sheet-marker" }); marker.style.left = `${(gaugeFrac(bodyTempC) * 100).toFixed(1)}%`;
+  bar.append(marker, el("span", { class: "sheet-num" }, text)); wrap.append(head, bar); return wrap;
+};
 /** Camper station: active tab + selected cook recipe survive re-renders. */
 const camperSel = { tab: "craft" as "craft" | "cook", cook: 0 };
 const dismissedClan = new Set<number>();
@@ -714,18 +756,26 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
         const unit = loadTempUnit();
         const row = (label: string, text: string, role: string): HTMLElement => { const p = kit.para(`${label}: ${text}`); p.dataset["role"] = role; return p; };
         out.push(heading(`Character sheet — ${sheet.name || "Survivor"}`));
-        out.push(row("Body temperature", formatBodyTemp(sheet.bodyTempC, unit), "sheet-body-temp"));
-        out.push(row("Health", `${Math.round(sheet.health)}/${Math.round(sheet.maxHealth)}`, "sheet-health"));
-        out.push(row("Food", `${Math.round(sheet.hunger)}/100`, "sheet-hunger"));
-        out.push(row("Water", `${Math.round(sheet.thirst)}/100`, "sheet-thirst"));
-        out.push(row("Energy", `${Math.round(sheet.stamina)}/${Math.round(sheet.maxStamina)}`, "sheet-stamina"));
-        out.push(row("Experience", `Level ${sheet.level} · ${sheet.xp}/${sheet.xpNext} XP`, "sheet-xp"));
-        const disRow = row("Diseases", sheet.diseases.length ? sheet.diseases.map((d) => d.name).join(", ") : "Healthy", "sheet-diseases");
-        if (sheet.diseases.length) { // Task 31: one custom sprite per disease, in front of its name
-          disRow.textContent = "Diseases: ";
-          for (const d of sheet.diseases) { disRow.append(conditionIconImg(d.icon, 14, d.name)); disRow.append(` ${d.name} `); }
-        }
-        out.push(disRow);
+        // ADR-639: the vitals are modern bars now — gradient fills, numbers inside, HUD colours, a pulse at ≤25%.
+        out.push(tempStrip(sheet.bodyTempC, formatBodyTemp(sheet.bodyTempC, unit)));
+        out.push(statBar("Health", "ic_health.png", "#E8475F", sheet.maxHealth > 0 ? sheet.health / sheet.maxHealth : 0, `${Math.round(sheet.health)}/${Math.round(sheet.maxHealth)}`, "sheet-health"));
+        out.push(statBar("Food", "ic_hunger.png", "#F4A74A", sheet.hunger / 100, `${Math.round(sheet.hunger)}/100`, "sheet-hunger"));
+        out.push(statBar("Water", "ic_thirst.png", "#5CC6DC", sheet.thirst / 100, `${Math.round(sheet.thirst)}/100`, "sheet-thirst"));
+        out.push(statBar("Energy", "ic_stamina.png", "#FFD45A", sheet.maxStamina > 0 ? sheet.stamina / sheet.maxStamina : 0, `${Math.round(sheet.stamina)}/${Math.round(sheet.maxStamina)}`, "sheet-stamina"));
+        out.push(statBar("Experience", "ic_star.png", "#9B6BE0", sheet.xpNext > 0 ? sheet.xp / sheet.xpNext : 1, `Level ${sheet.level} · ${sheet.xp}/${sheet.xpNext} XP`, "sheet-xp"));
+        // ADR-640: wounds (bleeding, wound infection, broken leg) get their own row above the diseases, so an
+        // injury never hides inside the sickness list; both rows are chips carrying the conditions' own
+        // dedicated status icons (ADR-639 chips, ADR-640 icon wiring).
+        const chipRow = (label: string, list: typeof sheet.diseases, role: string, empty: string): HTMLElement => {
+          const r = kit.para(""); r.dataset["role"] = role; r.append(el("span", {}, `${label}: `));
+          if (list.length) for (const d of list) { const chip = el("span", { class: "sheet-chip" }); chip.style.background = d.color; chip.append(conditionIconImg(d.icon, 13, d.name), document.createTextNode(d.name)); r.append(chip); }
+          else r.append(el("span", { class: "sheet-healthy" }, empty));
+          return r;
+        };
+        const wounds = sheet.diseases.filter((d) => WOUND_KEYS.has(d.key));
+        const sickness = sheet.diseases.filter((d) => !WOUND_KEYS.has(d.key));
+        if (wounds.length) out.push(chipRow("Wounds", wounds, "sheet-wounds", ""));
+        out.push(chipRow("Diseases", sickness, "sheet-diseases", wounds.length ? "None" : "Healthy"));
         // Task 31: wet clothing insulates less — the sheet shows the effective total while wet
         out.push(row("Insulation", sheet.wetness > 0.05
           ? `Base ${formatTempDelta(sheet.insulationBase, unit)} + clothing ${formatTempDelta(sheet.insulationClothing, unit)} (${formatTempDelta(sheet.insulationWet, unit)} while wet)`

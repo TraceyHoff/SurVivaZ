@@ -94,11 +94,16 @@ export function diseaseMoveMul(world: World, e: Entity): number {
   let m = 1; for (const d of activeDiseases(world, e)) m *= d.moveMul; return m;
 }
 
-/** Legacy disease icons remain; injuries and wound-infection stages use dedicated UI-atlas status art. */
+/** ADR-640: every condition with dedicated UI-atlas status art uses it (the st_* family + the injury icons);
+ * influenza keeps the thermometer file icon (fever) and dysentery the generic one — no dedicated art exists. */
 export function diseaseIcon(key: string): string {
   if (key === "broken_leg") return "broken_leg";
   if (key === "wound_infection") return "infected";
-  if (key === "common_cold") return "ic_snowflake.png";
+  if (key === "bleeding") return "st_bleeding";
+  if (key === "food_poisoning") return "st_poisoned";
+  if (key === "exhaustion") return "st_exhausted";
+  if (key === "heatstroke") return "st_hot";
+  if (key === "common_cold") return "st_cold";
   if (key === "influenza") return "ic_temp.png";
   return "ic_health.png";
 }

@@ -18,6 +18,14 @@ describe("ADR-274 dedicated Art & Assets medical art", () => {
     expect(ui.frames.broken_leg.frame).toEqual({ x: 696, y: 62, w: 32, h: 32 });
     expect(ICON_DATA["broken_leg"]).toBeUndefined(); expect(ICON_DATA["broken_leg.png"]).toBeUndefined();
   });
+  it("ADR-640: wounds and sicknesses use their dedicated st_* status art", () => {
+    expect(diseaseIcon("bleeding")).toBe("st_bleeding");
+    expect(diseaseIcon("food_poisoning")).toBe("st_poisoned");
+    expect(diseaseIcon("exhaustion")).toBe("st_exhausted");
+    expect(diseaseIcon("heatstroke")).toBe("st_hot");
+    expect(diseaseIcon("common_cold")).toBe("st_cold");
+    for (const k of ["st_bleeding", "st_poisoned", "st_exhausted", "st_hot", "st_cold"]) expect(ui.frames[k]?.frame, k).toBeTruthy();
+  });
   it("has generated CSS for the splint and no crafting category fallback", () => {
     const icons = iconKeysFromCss([css]); expect(icons.has("leg_splint")).toBe(true);
     const d = defaultDefs(); expect(iconForItem(d.items.get(d.itemId("leg_splint"))!, key => icons.has(key))).toBe("leg_splint");

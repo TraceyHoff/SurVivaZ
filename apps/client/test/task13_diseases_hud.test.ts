@@ -23,8 +23,8 @@ describe("Task 13: HUD disease chips", () => {
     expect(chips.map((c) => c.dataset["disease"])).toEqual(["common_cold"]);
     expect(chips[0]!.textContent).toContain("Cold");
     expect(chips[0]!.title).toBe("Common Cold");
-    // Task 31: each chip carries its custom sprite (snowflake for a cold)
-    expect(chips[0]!.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+    // Task 31 + ADR-640: each chip carries its custom sprite — the cold uses the dedicated st_cold atlas icon
+    expect(chips[0]!.querySelector("img")?.dataset["uiIcon"]).toBe("st_cold");
     expect(G.cureDisease(w, p, "common_cold")).toBe(true);
     h.destroy(); h = mountHud(() => w, () => p, {});
     expect(document.querySelectorAll("#hud .dchip").length).toBe(0);
