@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import WebSocket from "ws";
 import { FixedLoop, NetId, Transform, World, DEFAULT_TICK_HZ } from "@engine/core";
-import { Listings, OpenStallCmd, StallHeader } from "@engine/gameplay";
+import { Listings, OpenStallCmd, ReadyCmd, StallHeader } from "@engine/gameplay";
 import { NetClient, WebSocketClientTransport, type WebSocketCtor } from "@engine/net";
 import { AccountAssigned, ClaimAccount, SetName, nameToWords, tokenToWords, wordsToToken } from "@engine/persist";
 import { Act, DevBotHello, applyDemoInput, VEHICLE_CLIENT_OPTIONS, gameplayNet, installDemoWorld, DEMO_COMMANDS, DEMO_EVENTS, Ping, Pong } from "./protocol.js";
@@ -41,6 +41,7 @@ export async function startBot(o: BotOptions): Promise<Bot> {
   client.sendCommand(DevBotHello, { v: 1 });
   client.sendCommand(ClaimAccount, o.token ? tokenToWords(o.token) : { t0: 0, t1: 0, t2: 0, t3: 0 });
   client.sendCommand(SetName, nameToWords(`bot-${o.index}`));
+  client.sendCommand(gameplayNet(ReadyCmd), {} as never); // ADR-642 audit: a headless bot has no loading screen — it declares loaded-in at once, like a real client after its load; without it the server rightly ignores all bot input (still-loading players neither move nor act)
   const loop = new FixedLoop({ tickHz: DEFAULT_TICK_HZ, step: (dt) => world.step(dt) });
   let last = performance.now(), nextChange = 0, nextPing = 0, nextShop = 3000 + rnd() * 4000;
   const dirs = [Act.MoveUp, Act.MoveDown, Act.MoveLeft, Act.MoveRight, Act.MoveUp | Act.MoveRight, Act.MoveDown | Act.MoveLeft, 0];

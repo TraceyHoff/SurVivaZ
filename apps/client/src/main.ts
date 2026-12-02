@@ -714,7 +714,8 @@ const waitForPlayerSpawn = async (timeoutMs = 15000): Promise<boolean> => {
 const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number; spawnIndex?: number }): Promise<"built" | "failed"> => {
   if (!boot) return "failed";
   const bp = new LoadProgress(WORLD_BUILD_STAGES);
-  boot.showBuild({ ...(choice.seed !== undefined ? { seed: choice.seed } : {}), ...(choice.spawnIndex !== undefined ? { spawnIndex: choice.spawnIndex } : {}) });
+  const seed = choice.seed ?? menuWorldSeed; // a save's seed rides menuWorldSeed (the menu's saved-seed lookup)
+  boot.showBuild({ ...(seed !== undefined ? { seed } : {}), ...(choice.spawnIndex !== undefined ? { spawnIndex: choice.spawnIndex } : {}) });
   boot.setBuildPhase("creating", "active");
   boot.progress(bp.begin("creating"), bp.label);
   try {
@@ -727,6 +728,13 @@ const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number
   const t0 = performance.now();
   await waitForWorldReady(session, { onProgress: (f) => boot.progress(bp.update("loading", f), bp.label) });
   loadCost.record("world-ready", performance.now() - t0);
+  // ADR-642 audit: the connection died during the build (worker crash, transport error) — stop here
+  // rather than opening character creation over a dead world. A plain ready-timeout with a live
+  // connection still proceeds (the entry fallback finishes the wait on the standard screen).
+  // (Re-read into a fresh binding: TS narrowed session.status to "connected" at the check above,
+  // but the awaits in between can change it.)
+  const statusAfterWait: string = session.status;
+  if (statusAfterWait === "error" || statusAfterWait === "disconnected") return "failed";
   boot.progress(bp.update("loading", 1), bp.label); boot.setBuildPhase("loading", "done"); boot.setBuildPhase("rendering", "active");
   await drainFirstView();
   boot.progress(bp.update("rendering", 1), bp.label); boot.setBuildPhase("rendering", "done");

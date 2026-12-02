@@ -4,7 +4,7 @@ vi.setConfig({ testTimeout: 30_000 });
 import { NetId, Transform, World, type Entity } from "@engine/core";
 import {
   Driver, Hitch, Vehicle, VehicleEnterCmd, VehicleExitCmd, VehicleHitchCmd, VehicleUnhitchCmd, VehicleStationCmd, VehicleSeats,
-  hitchVehicles, netIdEntity, setVehicleBlocker, spawnVehicle, vehicleViewChunks, VEHICLE_VIEW_BONUS,
+  hitchVehicles, netIdEntity, ReadyCmd, setVehicleBlocker, spawnVehicle, vehicleViewChunks, VEHICLE_VIEW_BONUS,
 } from "@engine/gameplay";
 import { LoopbackNetwork, NetClient, type LinkConditions } from "@engine/net";
 import { ClaimAccount, MemoryWorldStore } from "@engine/persist";
@@ -32,6 +32,7 @@ async function setup() {
     });
     const p = c.connect(); await new Promise((r) => setTimeout(r, 0)); for (let t = 0; t < 40; t++) { net.advance(50); await Promise.resolve(); } await p; clients.push(c);
     c.sendCommand(ClaimAccount, { t0: 0, t1: 0, t2: 0, t3: 0 }); tick(3);
+    c.sendCommand(gameplayNet(ReadyCmd), {} as never); tick(3); // ADR-642 audit: loaded in, as a real client reports before playing — a still-loading player's input (incl. driving) is ignored, so these tests' drivers need the ready signal first
     const e = gs.players.get(c.clientId!)!.entity;
     const rej: GameplayRejection[] = []; onGameplayRejected(c, (r) => rej.push(r));
     const anomalies: string[] = []; gs.net.onAnomaly((s, k) => { if (s.clientId === c.clientId) anomalies.push(k); });

@@ -4,7 +4,7 @@ import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
 import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap } from "@engine/gameplay";
 import { applyStanceInput, stanceBlocksActions, GameplayEdgeBits } from "@engine/gameplay"; // ADR-244
-import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSignCommands, installPetCommands, installReadyCommands, markReady, PlayerReady, PetEvent, setWorldRules, worldRules, type WorldRulesOpts, installAnimalSkillCommands, installWorkerCommands, installDyeCommands, WorkerEvent, installTerrainCommands, installRampCommands, installItemRepairCommands, recordChunkDiscoveries, installPowerCommands } from "@engine/gameplay";
+import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSignCommands, installPetCommands, installReadyCommands, markReady, pendingReady, PlayerReady, PetEvent, setWorldRules, worldRules, type WorldRulesOpts, installAnimalSkillCommands, installWorkerCommands, installDyeCommands, WorkerEvent, installTerrainCommands, installRampCommands, installItemRepairCommands, recordChunkDiscoveries, installPowerCommands } from "@engine/gameplay";
 import { parseChunkKey } from "@engine/world";
 /** Authoritative game server: world + gameplay + streaming chunks + persistence + NetServer sessions. */
 import { ChannelRegistry, CommandRejected, DEFAULT_TICK_HZ, FixedLoop, installCommandHandlers, cosmeticsHashes, type CosmeticCatalogLike, Membership, Owner, PlayerId, Season, SEASON_COUNT, TimeOfDay, Transform, World, type Entity, type PermissionsRes } from "@engine/core";
@@ -247,6 +247,12 @@ export function createGameServer(o: GameServerOptions): GameServer {
     hashesIfSent: cosmeticsHashes(o.catalog), // ADR-245: a client with a different skin palette / wearables is rejected ("cosmetics")
     forwardCoreRejections: false, // forwarded below with the net command def + a reason code (protocol.ts)
     applyInput: (w, e, cmd, clientId) => {
+      // ADR-642 audit: a joined player who is still loading in (Task 14 PlayerReady not yet flipped)
+      // neither moves nor acts — no stance, movement, edge commands, gather or attack. The vitals /
+      // disease / damage freezes already treat them as not-in-the-game; input must agree, or a client
+      // that keeps sending input through the build screen + character creation (or a hostile client
+      // that simply never sends gameplay.ready) walks around invulnerable and can hit others.
+      if (pendingReady(w, e)) return;
       if (cmd && players.get(clientId)?.entity === e) { // ADR-244 stance (before movement: a move input wakes a sleeper first)
         const b = cmd.edges ?? 0;
         applyStanceInput(w, e, { guard: !!(cmd.buttons & Act.Guard), crouch: !!(cmd.buttons & Act.Crouch), carry: !!(b & GameplayEdgeBits.Carry), rest: !!(b & GameplayEdgeBits.Rest), interact: !!(cmd.buttons & Act.Gather),

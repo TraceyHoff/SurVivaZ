@@ -1,6 +1,7 @@
 import { MOUNT_COMMANDS, MOUNT_ENTITY_FIELDS, MOUNT_REJECT_REASONS } from "@engine/gameplay";
 import { ITEM_REPAIR_COMMANDS, ITEM_REPAIR_REJECT_REASONS } from "@engine/gameplay"; // ADR-474
 import { POWER_COMMANDS, POWER_REJECT_REASONS } from "@engine/gameplay"; // ADR-590
+import { pendingReady } from "@engine/gameplay"; // ADR-642 audit (loading-input gate, prediction parity)
 import { ROPE_COMMANDS, ROPE_ENTITY_FIELDS, ROPE_REJECT_REASONS } from "@engine/gameplay";
 import { INVENTORY_OP_COMMANDS, INVENTORY_OP_RATES, INVENTORY_OP_REJECT_REASONS, GatherCmd, FishCmd, ToggleFireCmd, UpgradeCmd, RepairCmd, ReclaimCmd, MoveCmd, DemolishCmd, ToggleDoorCmd, LockDoorCmd, OpenContainerCmd, CloseContainerCmd, DepositCmd, WithdrawCmd, PET_COMMANDS, PET_ENTITY_FIELDS, PET_REJECT_REASONS, ROAD_COMMANDS, SIGN_COMMANDS, SIGN_ENTITY_FIELDS, MAP_MARKER_COMMANDS, MAP_MARKER_ENTITY_FIELDS, MAP_MARKER_REJECT_REASONS, DISEASE_COMMANDS, READY_COMMANDS, ANIMAL_SKILL_COMMANDS, ANIMAL_SKILL_ENTITY_FIELDS, ANIMAL_SKILL_REJECT_REASONS, WORKER_COMMANDS, WORKER_ENTITY_FIELDS, WORKER_REJECT_REASONS, DYE_COMMANDS, DYE_REJECT_REASONS, TERRAIN_COMMANDS, RAMP_COMMANDS } from "@engine/gameplay";
 /**
@@ -165,6 +166,7 @@ export function applyMoveInput(world: World, e: Entity, cmd: InputCmd | null, dt
  * the pulling mount through the same DrawnDrive hook the tests and bots use — motor drivers ignore it there.
  */
 export function applyDemoInput(world: World, e: Entity, cmd: InputCmd | null, dt = 1 / DEFAULT_TICK_HZ): void {
+  if (pendingReady(world, e)) return; // ADR-642 audit: still loading in — no movement or driving (the server's applyInput gate is authoritative; this keeps local prediction in agreement)
   if (!world.has(e, Driver)) { applyMoveInput(world, e, cmd, dt); return; }
   applyMovementInput(world, e, cmd?.buttons ?? 0, dt, cmd ? { x: cmd.moveX, y: cmd.moveY } : undefined); // ADR-289: riding clears the on-foot run-up, never auto-boosts
   const d = driveFromBits(cmd?.buttons ?? 0); setDriveInput(world, e, d.x, d.y, d.boost);

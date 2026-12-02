@@ -2,9 +2,9 @@ import { describe, it, expect } from "vitest";
 import { World, InputState } from "@engine/core";
 import { LoopbackNetwork, NetClient } from "@engine/net";
 import { InputSystem, KeyboardMouseDevice, GamepadDevice, DEFAULT_ACTIONS, DEFAULT_CONTEXTS, DEFAULT_PROFILES, EDGE_ACTIONS } from "@engine/input";
-import { GAMEPLAY_EDGES, GameplayEdgeBits, SIM_EDGE_ACTIONS, edgeCommands, EquipCmd, ReloadCmd, Equipment, WeaponState, addItem, itemIdSafe, listSlots, moveSlot, HOTBAR_OFFSET } from "@engine/gameplay";
+import { GAMEPLAY_EDGES, GameplayEdgeBits, SIM_EDGE_ACTIONS, edgeCommands, EquipCmd, ReadyCmd, ReloadCmd, Equipment, WeaponState, addItem, itemIdSafe, listSlots, moveSlot, HOTBAR_OFFSET } from "@engine/gameplay";
 import { createGameServer } from "@engine/server";
-import { applyMoveInput, installDemoWorld, DEMO_COMMANDS, DEMO_EVENTS } from "@engine/server/protocol";
+import { applyMoveInput, gameplayNet, installDemoWorld, DEMO_COMMANDS, DEMO_EVENTS } from "@engine/server/protocol";
 import { CLIENT_FRAME_MAPPING, gateEdges, SIM_EDGE_MASK } from "../src/frame-mapping.js";
 
 const edgeSet = new Set<string>(EDGE_ACTIONS);
@@ -41,6 +41,7 @@ describe("ADR-180: every edge action in the profiles reaches the sim", () => {
     const tick = (n = 1): void => { for (let i = 0; i < n; i++) { net.advance(50); gs.step(1 / 20); c.world.step(1 / 20); c.pollEvents(Infinity); } };
     const tap = (down: () => void, up: () => void): void => { down(); tick(2); up(); tick(6); };
     const p = c.connect(); await new Promise((r) => setTimeout(r, 0)); net.advance(100); await p; tick(4);
+    c.sendCommand(gameplayNet(ReadyCmd), {} as never); tick(3); // ADR-642 audit: loaded in, as a real client reports before playing — a still-loading player's input (incl. hotbar/reload edges) is ignored on the server
     const e = gs.players.get(c.clientId)!.entity; const gun = itemIdSafe(gs.world, "semi_auto_pistol")!;
     addItem(gs.world, e, gun, 1); addItem(gs.world, e, itemIdSafe(gs.world, "pistol_round")!, 24);
     const slots = listSlots(gs.world, e); const gunPack = slots.find((s) => s.item === gun)!.slot; const otherPack = slots.find((s) => s.slot < 4 && s.item !== gun)!.slot;

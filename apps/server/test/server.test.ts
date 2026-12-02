@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ENV_NET_ID, Membership, NetId, PlayerId, Transform, World, type Entity } from "@engine/core";
-import { Health } from "@engine/gameplay";
+import { Health, ReadyCmd } from "@engine/gameplay";
 import { LoopbackNetwork, NetClient } from "@engine/net";
 import { AccountAssigned, ClaimAccount, MemoryWorldStore, SetName, nameToWords, tokenToWords, wordsToToken } from "@engine/persist";
 import { SqliteWorldStore } from "@engine/persist/node";
-import { createGameServer, parseServerArgs, Act, applyMoveInput, installDemoWorld, DEMO_COMMANDS, DEMO_EVENTS } from "../src/main.js";
+import { createGameServer, parseServerArgs, Act, applyMoveInput, gameplayNet, installDemoWorld, DEMO_COMMANDS, DEMO_EVENTS } from "../src/main.js";
 import { SPAWN } from "../src/game.js";
 
 const dirs: string[] = [];
@@ -29,6 +29,7 @@ async function setup(store?: ConstructorParameters<typeof Object>[0]) {
     clients.push(tc);
     client.sendCommand(ClaimAccount, token ? tokenToWords(token) : { t0: 0, t1: 0, t2: 0, t3: 0 });
     client.sendCommand(SetName, nameToWords(name));
+    client.sendCommand(gameplayNet(ReadyCmd), {} as never); // ADR-642 audit: loaded in, as a real client reports before playing — a still-loading player's input is ignored, so movement tests need the ready signal first
     tick(3);
     return tc;
   };
