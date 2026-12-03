@@ -278,10 +278,12 @@ layout(location=8) in vec4 aI; // rotation (radians, screen, around the pivot; h
 layout(location=9) in vec4 aJ; // ADR-107 swim fallback: hidden sprite px above the pivot (lower body clip), bob amp px; ADR-197 deck: closed-side mask | fw<<4 | fh<<8, top px
 ${GLSL_COMMON}
 uniform highp sampler2D uFrames;
+uniform highp sampler2D uPalInfo; // ADR-647: per-entry palette routing (page origin texels, slot, class; class -1 = none)
 uniform float uZPerPx, uHH, uHW, uTime, uWind, uOutline;
 uniform int uShadowPass, uShadowMode;
 uniform vec2 uShadowDir; uniform float uBlobAspect; uniform vec2 uWindVec; // screen-x wind direction, strength 0..1
 out vec4 vFx; out vec3 vUvRaw; flat out int vLayer; out float vAlpha; flat out int vFlags; flat out vec4 vRect; out vec3 vTint; flat out vec3 vMisc; out vec2 vLocal; out vec2 vScr; flat out float vOcc; flat out ivec2 vFB; flat out vec4 vTint2; flat out float vSwayPx; flat out vec4 vLT; out vec2 vDeck; flat out ivec2 vDeckM; flat out float vSeed; out vec2 vRoofClip; flat out vec3 vRoofLine; flat out float vWinGlass; // ADR-522: rider seen through a window (aJ.w > 0, not Flat)
+flat out vec4 vPalInfo; // ADR-647: palette routing for this sprite's frame entry
 uniform vec2 uViewPx; // drawing-buffer size (device px): sprite pivots snap to whole device pixels (no shimmer / half-texel blur)
 vec2 snapPivot(vec2 p) {
   if (uViewPx.x <= 0.0) return p;
@@ -293,6 +295,7 @@ void main() {
   ivec2 tc = ivec2((entry % 1024) * 2, entry / 1024);
   vec4 uvr = texelFetch(uFrames, tc, 0);
   vec4 dim = texelFetch(uFrames, tc + ivec2(1, 0), 0); // w, h, layer, hasEmissive
+  vPalInfo = texelFetch(uPalInfo, ivec2(entry % 1024, entry / 1024), 0); // ADR-647
   vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
   float s = aA.w;
   vFx = (flags & ${ROOF_CLIP}) != 0 ? vec4(0.0) : aF; vFlags = flags; vRect = uvr; vTint = aD.rgb; int fw = int(dim.w + 0.5); vFB = ivec2(fw & 15, fw >> 4); vMisc = vec3(aE.y, aE.z, float(fw & 1)); vAlpha = aB.w;
@@ -351,9 +354,33 @@ void main() {
 export const PAINT_MASK_ONLY = 9;
 const FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
-in vec4 vFx; in vec3 vUvRaw; flat in int vLayer; in float vAlpha; flat in int vFlags; flat in vec4 vRect; in vec3 vTint; flat in vec3 vMisc; in vec2 vLocal; in vec2 vScr; flat in float vOcc; flat in ivec2 vFB; flat in vec4 vTint2; flat in float vSwayPx; flat in vec4 vLT; in vec2 vDeck; flat in ivec2 vDeckM; flat in float vSeed; in vec2 vRoofClip; flat in vec3 vRoofLine; flat in float vWinGlass;
+in vec4 vFx; in vec3 vUvRaw; flat in int vLayer; in float vAlpha; flat in int vFlags; flat in vec4 vRect; in vec3 vTint; flat in vec3 vMisc; in vec2 vLocal; in vec2 vScr; flat in float vOcc; flat in ivec2 vFB; flat in vec4 vTint2; flat in float vSwayPx; flat in vec4 vLT; in vec2 vDeck; flat in ivec2 vDeckM; flat in float vSeed; in vec2 vRoofClip; flat in vec3 vRoofLine; flat in float vWinGlass; flat in vec4 vPalInfo;
 uniform vec3 uSeason; // ADR-239: fall, winter, snow cap
 uniform highp sampler2DArray uAtlas, uPoolTex, uEmis, uSheenM, uSwayM, uTintM; uniform highp sampler2D uTints;
+// ADR-647: palette pools (wear = 8-bit index, body = 16-bit): index + palette + MID per class
+uniform highp usampler2DArray uPalIndexW, uPalIndexB; uniform highp sampler2DArray uPalPaletteW, uPalPaletteB, uPalMidW, uPalMidB;
+float palLodBase = 0.0; // set once in main() from the uniform-flow footprint (no derivatives inside palFetch's conditional callers)
+vec4 palTexel(ivec2 tc, int slot, bool body) {
+  ivec2 sz = body ? textureSize(uPalIndexB, 0).xy : textureSize(uPalIndexW, 0).xy;
+  ivec2 c = clamp(tc, ivec2(0), sz - 1);
+  uvec4 raw = body ? texelFetch(uPalIndexB, ivec3(c, slot), 0) : texelFetch(uPalIndexW, ivec3(c, slot), 0);
+  uint idx = body ? raw.r + raw.g * 256u : raw.r;
+  return body ? texelFetch(uPalPaletteB, ivec3(int(idx & 255u), int(idx >> 8u), slot), 0) : texelFetch(uPalPaletteW, ivec3(int(idx & 255u), 0, slot), 0);
+}
+vec4 palFetch(vec3 uv, float bias) {
+  bool body = vPalInfo.w > 0.5; int slot = int(vPalInfo.z + 0.5);
+  float S = float(textureSize(uAtlas, 0).x);
+  vec2 lp = uv.xy * S - vPalInfo.xy; // page-local texel coords (the page sits at its slot's origin)
+  float lod = palLodBase + bias;
+  if (lod <= 0.0) return palTexel(ivec2(floor(lp)), slot, body);
+  vec2 msz = vec2(body ? textureSize(uPalMidB, 0).xy : textureSize(uPalMidW, 0).xy);
+  vec4 mid = body ? texture(uPalMidB, vec3(lp / (2.0 * msz), float(slot))) : texture(uPalMidW, vec3(lp / (2.0 * msz), float(slot)));
+  if (lod >= 1.0) return mid;
+  vec2 p = lp - 0.5; ivec2 t0 = ivec2(floor(p)); vec2 f = fract(p);
+  vec4 bil = mix(mix(palTexel(t0, slot, body), palTexel(t0 + ivec2(1, 0), slot, body), f.x),
+                 mix(palTexel(t0 + ivec2(0, 1), slot, body), palTexel(t0 + ivec2(1, 1), slot, body), f.x), f.y);
+  return mix(bil, mid, lod);
+}
 #define vUv vec3(vUvRaw.xy, float(vLayer)) // flat int array layer (no interpolated layer index)
 uniform int uShadowPass, uShadowMode;
 uniform float uShadowAlpha, uOutline, uTexel, uTime, uEmisStrength, uAlphaMul, uNightGate, uFaceBias, uFaceContrast, uFaceUnlit;
@@ -367,9 +394,9 @@ uniform int uPoolFirst;
 // ADR-510: side arrays (emissive / sheen / sway / tint mask) store only their layer windows: (split, off0, off1)
 uniform ivec3 uWinE, uWinS, uWinW, uWinT;
 vec3 sideUv(vec3 uv, ivec3 w) { int l = int(uv.z + 0.5); return vec3(uv.xy, float(l < w.x ? l - w.y : l - w.z)); }
-vec4 atlasAt(vec3 uv) { int l = int(uv.z + 0.5); return l >= uPoolFirst ? texture(uPoolTex, vec3(uv.xy, float(l - uPoolFirst))) : texture(uAtlas, uv); }
+vec4 atlasAt(vec3 uv) { if (vPalInfo.w >= 0.0) return palFetch(uv, 0.0); int l = int(uv.z + 0.5); return l >= uPoolFirst ? texture(uPoolTex, vec3(uv.xy, float(l - uPoolFirst))) : texture(uAtlas, uv); }
 // face/eyes layers: negative LOD bias so 1-3 px pupils/lashes are not averaged away in the minified mips
-vec4 atlasAtBias(vec3 uv, float b) { int l = int(uv.z + 0.5); return l >= uPoolFirst ? texture(uPoolTex, vec3(uv.xy, float(l - uPoolFirst)), b) : texture(uAtlas, uv, b); }
+vec4 atlasAtBias(vec3 uv, float b) { if (vPalInfo.w >= 0.0) return palFetch(uv, b); int l = int(uv.z + 0.5); return l >= uPoolFirst ? texture(uPoolTex, vec3(uv.xy, float(l - uPoolFirst)), b) : texture(uAtlas, uv, b); }
 // ADR-145 sharp bilinear: inside a texel sample its centre, blend only across a ~1 device px seam (crisp at any
 // non-integer magnification, no shimmer); minified (>= 1 texel per px) it is left to the mips.
 vec3 crispUv(vec3 uv, vec2 w) {
@@ -418,6 +445,7 @@ float ringAt(vec2 uv) { return ringW(uv, uOutline); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
   vec2 cw = fwidth(vUvRaw.xy); // uniform control flow: crispUv's footprint (ADR-145)
+  palLodBase = log2(max(max(cw.x, cw.y) * float(textureSize(uAtlas, 0).x), 1e-4)); // ADR-647: palette fetch LOD, from the same uniform-flow footprint
   mat2 deckJu = mat2(dFdx(vUvRaw.xy), dFdy(vUvRaw.xy)), deckJd = mat2(dFdx(vDeck), dFdy(vDeck)); // ADR-210 seam remap Jacobians
   if ((vFlags & ${ROOF_CLIP}) != 0 && vRoofClip.x > (vRoofLine.y > 0.5 ? min(vRoofLine.x * vRoofClip.y, vRoofLine.x * vRoofLine.z - 0.5 * abs(vRoofClip.y - vRoofLine.z)) : vRoofLine.x * vRoofClip.y)) discard; // ADR-404 (after the derivatives)
   if (vDeckM.x != 0) { // ADR-197: a side face/rim is drawn only toward an open side (no deck neighbour there)
@@ -843,6 +871,31 @@ export class SpriteBatch {
   }
 
   /** screen-x wind direction (-1..1), strength 0..1; set by the renderer each frame. */
+  /** ADR-647: 1x1x1 dummy arrays bound for palette classes with no textures (flag off / pool absent):
+   *  the palette uniforms are active in the shader, so they must hold valid textures of the right kind. */
+  private palDummyInt: WebGLTexture | null = null;
+  private palDummyRgba: WebGLTexture | null = null;
+  private palInfoDummyTex: WebGLTexture | null = null;
+  /** ADR-647: 1x1 routing dummy (class -1 = no palette) for draws before the first atlas upload. */
+  private palInfoDummy(): WebGLTexture {
+    if (this.palInfoDummyTex) return this.palInfoDummyTex;
+    const gl = this.gl; const t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array([0, 0, 0, -1]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    this.palInfoDummyTex = t;
+    return t;
+  }
+  private palDummy(kind: "int" | "rgba"): WebGLTexture {
+    const got = kind === "int" ? this.palDummyInt : this.palDummyRgba;
+    if (got) return got;
+    const gl = this.gl; const t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, kind === "int" ? gl.RG8UI : gl.RGBA8, 1, 1, 1);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    if (kind === "int") this.palDummyInt = t; else this.palDummyRgba = t;
+    return t;
+  }
   windVec = new Float32Array([1, 0]);
   /** Shadow colour (style.shadowTint or the grading keyframe's). */
   shadowColor = new Float32Array(3);
@@ -1861,6 +1914,18 @@ export class SpriteBatch {
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas.tintMaskTex); gl.uniform1i(u.uTintM!, 5);
     gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, atlas.tintTex); gl.uniform1i(u.uTints!, 6);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas.poolTex); if (u.uPoolTex) gl.uniform1i(u.uPoolTex, 7); if (u.uPoolFirst) gl.uniform1i(u.uPoolFirst, atlas.poolFirst);
+    // ADR-647: palette routing table (vertex) + the two classes' texture trios (fragment, units 9-14).
+    // Skipped whole when the program has no palette uniforms (a stripped/mock program never samples them).
+    if (u.uPalInfo) {
+      gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, atlas.palFrameTex ?? this.palInfoDummy()); gl.uniform1i(u.uPalInfo, 8);
+      const palW = atlas.palTex.get("wear"), palB = atlas.palTex.get("body");
+      gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D_ARRAY, palW?.indexTex ?? this.palDummy("int")); if (u.uPalIndexW) gl.uniform1i(u.uPalIndexW, 9);
+      gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D_ARRAY, palW?.paletteTex ?? this.palDummy("rgba")); if (u.uPalPaletteW) gl.uniform1i(u.uPalPaletteW, 10);
+      gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D_ARRAY, palW?.midTex ?? this.palDummy("rgba")); if (u.uPalMidW) gl.uniform1i(u.uPalMidW, 11);
+      gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D_ARRAY, palB?.indexTex ?? this.palDummy("int")); if (u.uPalIndexB) gl.uniform1i(u.uPalIndexB, 12);
+      gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY, palB?.paletteTex ?? this.palDummy("rgba")); if (u.uPalPaletteB) gl.uniform1i(u.uPalPaletteB, 13);
+      gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY, palB?.midTex ?? this.palDummy("rgba")); if (u.uPalMidB) gl.uniform1i(u.uPalMidB, 14);
+    }
     const sw = atlas.sideWindows; // ADR-510
     if (u.uWinE) gl.uniform3i(u.uWinE, sw.emis.split, sw.emis.off0, sw.emis.off1); if (u.uWinS) gl.uniform3i(u.uWinS, sw.sheen.split, sw.sheen.off0, sw.sheen.off1);
     if (u.uWinW) gl.uniform3i(u.uWinW, sw.sway.split, sw.sway.off0, sw.sway.off1); if (u.uWinT) gl.uniform3i(u.uWinT, sw.tint.split, sw.tint.off0, sw.tint.off1);

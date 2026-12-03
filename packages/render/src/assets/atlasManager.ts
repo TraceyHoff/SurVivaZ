@@ -36,6 +36,7 @@ import type { RectTable } from "./texturePacker.js";
 import { trimGridAtlas, type TrimFrame } from "./trimAtlas.js";
 import { PageLRU, PRIO_NEAR, VramAccountant, rgbaBytes, type VramStats } from "../gl/vram.js";
 import { blockBytes, GL_FORMAT, ktx2Target, loadKtx2, loadKtx2Rgba, type Ktx2Target } from "./ktx2.js";
+import { downscaleRgbaBox, encodePalette, resolvePalette } from "./palette.js";
 import { assetFetch, assetSlotStats, assetSourceStats, decodeSlotStats, isLazyDollPageKey, resetAssetSlotPeak, resetDecodeSlotPeak, withAssetSlot, withDecodeSlot } from "./asset-fetch.js";
 import { WARMUP_MAX_PAGES, WARMUP_POLL_MS, WARMUP_PRIO, WARMUP_WINDOW_MS, isWarmupCandidate, sortWarmupKeys, warmupPageBudget, type WarmupResult } from "./warmup.js";
 import type { CompressedTextureSupport } from "../gl/capabilities.js";
@@ -102,6 +103,8 @@ export interface SpriteRT {
 export interface AtlasRT { key: string; id: number; source: AtlasSource; img: ImageLike | null; emis: ImageLike | null; scale: number;
   masks: Partial<Record<MaskName, ImageLike>>; maskUrls: Partial<Record<MaskName, string>>; base: number; count: number; fw: number; fh: number; cols: number; layer: number; px: number; py: number;
   /** streamed wearable page: not loaded at rebuild (see header); w1/h1 = 1x page size */ lazy?: { w1: number; h1: number; state: 0 | 1 | 2; pool: number; prio?: number };
+  /** ADR-647: palette texture layer (the pool LRU slot) while this page is resident in a palette pool. */
+  palSlot?: number;
   /** budget tier: cold art is downscaled before hot art (see fitBudget) */ cold?: boolean;
   /** ADR-512: trim-repacked grid atlas: per frame, its rect in the packed page and its offset inside the grid cell (1x px) */ trim?: TrimFrame[];
   /** ADR-558: images were decoded ONCE at fitBudget's final scale (decode-at-scale); the fit resize pass skips this atlas. */ preScaled?: boolean;
@@ -117,9 +120,24 @@ export const LOSSLESS_CHAR_MIN_MB = 448;
  */
 export function losslessCharPools(budgetMB: number): boolean { return budgetMB >= LOSSLESS_CHAR_MIN_MB; }
 export const CHAR_POOL_CLS: ReadonlySet<PoolClass> = new Set<PoolClass>(["body", "wear"]);
+/**
+ * ADR-647: palette storage for the character pools (engine slice 1, rescoped). Measured over the
+ * whole customization pack at 1x and @2x (2026-12-03): wear pages use at most 68 unique RGBA
+ * colours, body pages at most 625 — so wear encodes at 1 byte/texel, body at 2, and every page in
+ * both pools fits the encoding (nothing in the set exceeds 65536 colours). Palette pages are
+ * BIT-EXACT (ADR-510 rejected lossy compression of this art): below the lossless budget they
+ * replace the lossy KTX2 tail for these pools; above it they replace RGBA8 at ~half the bytes.
+ * Stays off until the palette upload path and the sprite-shader routing land (same batch).
+ * Stage D (2026-12-03): both landed and gated, so the flag is ON — character pools now
+ * page in as palette pages (bit-exact), replacing the lossy KTX2 tail below the lossless
+ * budget and RGBA8 at ~half the bytes above it.
+ */
+export const PALETTE_POOLS_ENABLED = true;
+export const PALETTE_POOL_BPI: Partial<Record<PoolClass, 1 | 2>> = { wear: 1, body: 2 };
 interface Pool { k: number; sw: number; sh: number; /** slot pitch (16-aligned: KTX2 4x4 blocks stay aligned down to mip 2) */ pw: number; ph: number; cols: number; perLayer: number; first: number; layers: number; lru: PageLRU<string>; slotBytes: number; tint: boolean; emis: boolean; cls: PoolClass;
-  /** wear pool: its own colour array (poolTex), KTX2-compressed (`fmt` = GL internal format) or RGBA8 (fmt null), `levels` mips only */
-  own?: { fmt: number | null; target: Ktx2Target | null; levels: number } }
+  /** wear pool: its own colour array (poolTex), KTX2-compressed (`fmt` = GL internal format) or RGBA8 (fmt null), `levels` mips only.
+   *  ADR-647: `palette` set = the pool stores palette pages instead (index + palette + MID textures); `palLayerBytes` is its per-layer VRAM. */
+  own?: { fmt: number | null; target: Ktx2Target | null; levels: number; palette?: 1 | 2; palLayerBytes?: number } }
 export type PoolClass = "wear" | "veh" | "bld" | "body" | "stream";
 /** Max mip levels of the compressed tail array: slot pitch is 16-aligned, so offsets stay 4x4-block aligned down to level 2. */
 const OWN_MAX_LEVELS = 3;
@@ -523,6 +541,31 @@ async function fitToPage(img: ImageLike, w: number, h: number): Promise<ImageLik
 export const imageLoadStats = { fetchMs: 0, decodeMs: 0, loads: 0 };
 export function resetImageLoadStats(): void { imageLoadStats.fetchMs = 0; imageLoadStats.decodeMs = 0; imageLoadStats.loads = 0; }
 
+/** ADR-647 stage B: read a decoded page's RGBA pixels for palette encoding (OffscreenCanvas path).
+ *  Returns null where no canvas exists — e.g. a Node harness without an injected extractor — so the
+ *  palette page-in fails gracefully (body-only fallback) instead of guessing pixels. Embedders/tests
+ *  may inject their own extractor via the AtlasManager `palettePixels` option. */
+export async function imageToRgbaPixels(im: ImageLike, w: number, h: number): Promise<Uint8Array | null> {
+  if (typeof OffscreenCanvas === "undefined") return null;
+  const c = new OffscreenCanvas(w, h); const g = c.getContext("2d"); if (!g) return null;
+  g.drawImage(im as CanvasImageSource, 0, 0, w, h);
+  return new Uint8Array(g.getImageData(0, 0, w, h).data);
+}
+
+/** ADR-647 stage D: can this environment feed palette encoding at all? Palette page-in needs pixel
+ *  readback; where that does not exist (a Node harness, a canvas-less embedder) the character
+ *  pools must plan their previous storage instead of palette — a per-page failure would leave
+ *  characters body-only forever. Probed once per manager: a 1x1 fill + readback round-trip. */
+export function probePalettePixels(): boolean {
+  try {
+    if (typeof OffscreenCanvas === "undefined") return false;
+    const g = new OffscreenCanvas(1, 1).getContext("2d"); if (!g) return false;
+    g.fillStyle = "#010203"; g.fillRect(0, 0, 1, 1);
+    const d = g.getImageData(0, 0, 1, 1).data;
+    return d[0] === 1 && d[1] === 2 && d[2] === 3;
+  } catch { return false; }
+}
+
 export async function defaultImageLoader(url: string): Promise<ImageLike> {
   // ADR-559: the asset slot covers the fetch + blob() ONLY; it is released before the decode,
   // which runs under the separate decode cap (withDecodeSlot, ASSET_DECODE_CONCURRENCY) shared
@@ -620,6 +663,32 @@ export class AtlasManager {
   tex: WebGLTexture | null = null;
   /** Wearable pool colour array (compressed when KTX2 is usable); sampled for layers >= poolFirst (shader uPoolFirst). */
   poolTex: WebGLTexture | null = null; poolFirst = 1 << 20;
+  /**
+   * ADR-647 stage B: per palette pool, the three textures pageInPalette uploads into, keyed by pool
+   * class — index (one index per texel, one layer per pool slot), palette (one palette per slot),
+   * MID (the half-size RGBA copy with its own mip chain). Allocated in upload() when the pool plans
+   * palette storage; stage C binds them in the sprite shader. A page's slot index (its LRU slot
+   * within the pool) is its layer in all three textures.
+   */
+  palTex = new Map<string, { indexTex: WebGLTexture; paletteTex: WebGLTexture; midTex: WebGLTexture; bpi: 1 | 2; slots: number; pw: number; ph: number }>();
+  /** ADR-647 stage C: per-frame-entry palette routing (RGBA32F, 1 texel per frame-table entry:
+   *  page origin in layer texels, palette slot, class 0 wear / 1 body; class -1 = not palette).
+   *  Written by writeFrames alongside the frame table; dirty rows upload in beginFrame. */
+  palFrameTex: WebGLTexture | null = null;
+  private palTable: Float32Array = new Float32Array(0);
+  private palRowDirty: Uint8Array = new Uint8Array(0);
+  private palDirty0 = -1; private palDirty1 = -1;
+  /** ADR-647: palette page-in outcomes (diag / tests). */
+  readonly paletteStats = { pages: 0, failed: 0 };
+  /** ADR-647 stage B: pixel extractor for palette encoding (default imageToRgbaPixels above). */
+  private palettePixels: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null> = imageToRgbaPixels;
+  /** ADR-647 stage D: an embedder-supplied extractor counts as capable; otherwise probePalettePixels decides (cached). */
+  private paletteExtractorInjected = false;
+  private paletteCapableCache: boolean | null = null;
+  private paletteCapable(): boolean {
+    if (this.paletteCapableCache === null) this.paletteCapableCache = this.paletteExtractorInjected || probePalettePixels();
+    return this.paletteCapableCache;
+  }
   private compressedCaps: CompressedTextureSupport | null = null;
   /** GPU compressed-texture support (IsoRenderer passes capabilities.compressed); KTX2 is used only with a transcoder installed. */
   setCompressed(c: CompressedTextureSupport | null): void { this.compressedCaps = c; }
@@ -633,11 +702,43 @@ export class AtlasManager {
   /** Magnify atlas/pool arrays with NEAREST instead of LINEAR (set before setRegistry; the character preview draws at an
    *  integer device scale and must stay as crisp as Canvas2D's imageSmoothingEnabled = false). */
   magNearest = false;
+  /** ADR-647: palette storage for the character pools (see PALETTE_POOLS_ENABLED; instance field so gates can exercise the plan). */
+  palettePools = PALETTE_POOLS_ENABLED;
   setCharFootprint(r: number): void { if (r > 0 && Number.isFinite(r)) this.charFootprint = r; }
   wearScale(): number { const r = this.charFootprint; return r > 0.5 ? 1 : r > 0.25 ? 0.5 : 0.25; }
   private wearPool(): Pool | undefined { return this.pools.find((p) => p.cls === "wear"); }
   /** Colour bytes of one layer of the own wear array (vs rgbaBytes(S,S,true) in the shared array). */
-  private ownLayerBytes(o: NonNullable<Pool["own"]>): number { let b = 0, s = this.layerSize; for (let l = 0; l < o.levels; l++, s = Math.max(1, s >> 1)) b += o.fmt !== null ? blockBytes(s, s) : s * s * 4; return b; }
+  private ownLayerBytes(o: NonNullable<Pool["own"]>): number { if (o.palette) return o.palLayerBytes ?? 0; let b = 0, s = this.layerSize; for (let l = 0; l < o.levels; l++, s = Math.max(1, s >> 1)) b += o.fmt !== null ? blockBytes(s, s) : s * s * 4; return b; }
+  /** ADR-647: per-layer VRAM of a palette pool (index array + per-slot palettes + the MID chain), and its per-slot bytes. */
+  private paletteLayerBytes(p: Pool, bpi: 1 | 2): number { const S = this.layerSize; return S * S * bpi + p.perLayer * 256 * (bpi === 1 ? 1 : 256) * 4 + Math.floor((S >> 1) * (S >> 1) * 4 * (4 / 3)); }
+  private paletteSlotBytes(p: Pool, bpi: 1 | 2): number { return p.pw * p.ph * bpi + 256 * (bpi === 1 ? 1 : 256) * 4 + Math.floor(p.pw * p.ph * (4 / 3)); }
+  /** ADR-647 stage B: allocate a palette pool's three textures (one layer per pool slot). Index and
+   *  palette are NEAREST / level-0 only — an index must never be filtered or mipped. MID is the
+   *  half-size RGBA copy with a full mip chain (its levels are uploaded explicitly by
+   *  pageInPalette, never generated — deterministic on every GPU, like the RGBA path's own mips). */
+  private allocPaletteTextures(p: Pool, bpi: 1 | 2): void {
+    const gl = this.gl; const slots = p.perLayer * p.layers; const palH = bpi === 1 ? 1 : 256;
+    const mw = Math.max(1, p.pw >> 1), mh = Math.max(1, p.ph >> 1);
+    const levels = Math.max(1, Math.floor(Math.log2(Math.max(mw, mh))) + 1);
+    const tex = (internalFormat: number, w: number, h: number, n: number, lv: number, minFilter: number, magFilter: number): WebGLTexture => {
+      const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, lv, internalFormat, w, h, n);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, minFilter);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, magFilter);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const err = gl.getError(); if (err !== gl.NO_ERROR) { this.uploadErrors.push(`palette texStorage3D ${p.cls}: 0x${err.toString(16)}`); if (err === gl.OUT_OF_MEMORY) this.oomFlag = true; }
+      return t;
+    };
+    const indexTex = tex(bpi === 1 ? gl.R8UI : gl.RG8UI, p.pw, p.ph, slots, 1, gl.NEAREST, gl.NEAREST);
+    const paletteTex = tex(gl.RGBA8, 256, palH, slots, 1, gl.NEAREST, gl.NEAREST);
+    const midTex = tex(gl.RGBA8, mw, mh, slots, levels, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR);
+    this.palTex.set(p.cls, { indexTex, paletteTex, midTex, bpi, slots, pw: p.pw, ph: p.ph });
+  }
+  private deletePaletteTextures(): void {
+    for (const t of this.palTex.values()) { this.gl.deleteTexture(t.indexTex); this.gl.deleteTexture(t.paletteTex); this.gl.deleteTexture(t.midTex); }
+    this.palTex.clear();
+  }
   private ownSaving(): number { return this.pools.reduce((t, p) => t + (p.own ? p.layers * (rgbaBytes(this.layerSize, this.layerSize, true) - this.ownLayerBytes(p.own)) : 0), 0); }
   /**
    * Streamed pools (vehicles, then wearables) are the tail layers: give them their own colour array, KTX2-compressed
@@ -677,9 +778,20 @@ export class AtlasManager {
     for (const p of this.pools) delete p.own;
     // ADR-220: with the VRAM for it, character pools (body/wear) are not part of the compressed tail (lossless paper-doll art)
     const lossless = losslessCharPools(this.textureBudgetMB);
-    const tail = this.tailPools().filter((p) => !lossless || !CHAR_POOL_CLS.has(p.cls));
+    // ADR-647: character pools plan palette storage instead of the tail / shared array — only where
+    // pixel readback exists (stage D capability gate); elsewhere they keep the previous storage.
+    const charPalette = this.palettePools && this.paletteCapable() ? this.tailPools().filter((p) => CHAR_POOL_CLS.has(p.cls) && PALETTE_POOL_BPI[p.cls] !== undefined) : [];
+    const tail = this.tailPools().filter((p) => !charPalette.includes(p) && (!lossless || !CHAR_POOL_CLS.has(p.cls)));
+    // every pool with own storage (palette block first, then the shared-texture tail) must tile the layer space to the end
+    const seq = [...charPalette, ...tail];
+    if (!seq.length) return;
+    let at = seq[0]!.first; for (const p of seq) { if (p.first !== at) return; at += p.layers; } if (at !== this.layers) return;
+    for (const p of charPalette) {
+      const bpi = PALETTE_POOL_BPI[p.cls]!;
+      p.own = { fmt: null, target: null, levels: 1, palette: bpi, palLayerBytes: this.paletteLayerBytes(p, bpi) };
+      p.slotBytes = p.slotBytes - rgbaBytes(p.sw, p.sh, true) + this.paletteSlotBytes(p, bpi);
+    }
     if (!tail.length) return;
-    let at = tail[0]!.first; for (const p of tail) { if (p.first !== at) return; at += p.layers; } if (at !== this.layers) return;
     const t = this.ktx2Target; const pow2 = (k: number) => k <= 2 && Number.isInteger(Math.log2(k));
     const comp = t !== null && tail.every((p) => pow2(p.k)) && this.atlases.every((a) => !a.lazy || !tail.includes(this.poolOfA(a)!) || !!a.source.ktx2);
     const levels = this.ownLevelsFor(tail);
@@ -924,7 +1036,7 @@ export class AtlasManager {
   }
   /** True when an atlas drawn near the camera is stored downscaled (cold tier): a re-tier would make it crisp again. */
   get needsRetier(): boolean {
-    const own = this.tailPools().find((p) => p.own)?.own; if (own && own.levels < this.ownLevelsFor(this.tailPools())) return true; // zoomed out past the sampled mip range (more levels needed; fewer is never worth a rebuild)
+    const own = this.tailPools().find((p) => p.own && !p.own.palette)?.own; if (own && own.levels < this.ownLevelsFor(this.tailPools())) return true; // zoomed out past the sampled mip range (more levels needed; fewer is never worth a rebuild)
     const wp = this.wearPool(); if (wp && wp.k <= 1 && wp.k < this.wearScale() && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(this.wearScale())) return true; // zoomed in: wear needs a crisper scale (a smaller one never triggers a rebuild)
     if (this.coldDownscale >= 1 && this.downscale >= 1) return false;
     return this.atlases.some((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1);
@@ -965,10 +1077,11 @@ export class AtlasManager {
   }
   private retierWant = 0; private retierBusy = false;
 
-  constructor(private gl: WebGL2RenderingContext, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number } = {}) {
+  constructor(private gl: WebGL2RenderingContext, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number; palettePixels?: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null> } = {}) {
     const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     this.layerSize = Math.min(opts.layerSize ?? 2048, max || 2048);
     this.textureBudgetMB = opts.textureBudgetMB ?? 768;
+    if (opts.palettePixels) { this.palettePixels = opts.palettePixels; this.paletteExtractorInjected = true; }
     // ADR-154: the per-page-in glGetError is a full CPU<->GPU-process round trip (pipeline drain) on every stream upload -
     // a hitch source on desktop/console ANGLE. Keep it only on small (mobile) budgets where lazily-committed OOM must free
     // the exact slot; big budgets rely on the renderer watchdog's once-a-second getError.
@@ -1965,9 +2078,14 @@ export class AtlasManager {
       if (w !== im.width || h !== im.height) { this.uploadErrors.push(`side image ${a.key} ${im.width}x${im.height} clipped`); return; }
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, x, y, sideIndex(win, a.layer), w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource); };
     this.streamPets = all.some((a) => !!a.lazy && PET_SHEET_RE.test(a.key)); this.planOwn();
-    const owned = this.pools.filter((p) => p.own); const own = owned[0];
+    // ADR-647 stage B: (re)allocate each palette pool's three textures with the rebuild; the old
+    // set is deleted first so a rebuild never holds old + new at once (peak, like poolTex below).
+    this.deletePaletteTextures();
+    for (const p of this.pools) if (p.own?.palette) this.allocPaletteTextures(p, p.own.palette);
+    const owned = this.pools.filter((p) => p.own && !p.own.palette); const own = owned[0]; // ADR-647: palette pools bind their own textures, never poolTex
     const ownLayers = owned.reduce((t, p) => t + p.layers, 0);
-    const colourLayers = Math.max(1, this.layers - ownLayers);
+    const palLayers = this.pools.reduce((t, p) => t + (p.own?.palette ? p.layers : 0), 0); // ADR-647: palette layers live in the palette textures, not the main array
+    const colourLayers = Math.max(1, this.layers - ownLayers - palLayers);
     // ADR-510: each side array stores only the layers whose atlases / pools carry it (sheen / sway: resident atlases with
     // the mask; emissive: resident emissive atlases + emissive pools; tint mask: tinted atlases + tinted pools). Every
     // lookup is gated by the frame's flag bit, so the layers left out were never sampled.
@@ -1997,7 +2115,7 @@ export class AtlasManager {
       setLevelRange(gl, gl.TEXTURE_2D_ARRAY, o.levels, this.magNearest);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.poolTex = t; this.poolFirst = own.first;
-    } else { for (const p of this.pools) delete p.own; this.poolTex = dummyArray(gl); this.poolFirst = 1 << 20; }
+    } else { for (const p of this.pools) if (!p.own?.palette) delete p.own; this.poolTex = dummyArray(gl); this.poolFirst = 1 << 20; }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
     for (const a of list) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, a.px, a.py, a.layer, a.img!.width, a.img!.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, a.img as TexImageSource);
     mip();
@@ -2031,6 +2149,9 @@ export class AtlasManager {
     // frame table
     const n = Math.max(1, this.totalFrames); const rows = Math.ceil(n / TABLE_W);
     const data = new Float32Array(TABLE_W * 2 * rows * 4); this.table = data; this.tableDirty0 = this.tableDirty1 = -1; this.tableRowDirty = new Uint8Array(rows);
+    // ADR-647: palette routing table (same entry numbering; class -1 everywhere until a palette page pages in)
+    this.palTable = new Float32Array(TABLE_W * rows * 4); this.palRowDirty = new Uint8Array(rows); this.palDirty0 = this.palDirty1 = -1;
+    for (let e = 0; e < n; e++) this.palTable[e * 4 + 3] = -1;
     void all;
     for (const a of list) this.writeFrames(a, data, tintRows);
     if (this.frameTex) gl.deleteTexture(this.frameTex);
@@ -2038,13 +2159,18 @@ export class AtlasManager {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TABLE_W * 2, rows, 0, gl.RGBA, gl.FLOAT, data);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     this.frameTex = ft;
+    if (this.palFrameTex) gl.deleteTexture(this.palFrameTex);
+    const pt = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, pt);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TABLE_W, rows, 0, gl.RGBA, gl.FLOAT, this.palTable);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    this.palFrameTex = pt;
     return { alloc: allocMs, copies: Math.max(0, now() - upT0 - allocMs - mipsMs), mips: mipsMs };
   }
 
   /** Frame-table rows of one atlas at its packed position (or zeroed when `clear`: a streamed page that is not resident). */
   private writeFrames(a: AtlasRT, data: Float32Array, tintRows: Map<number, number>, clear = false): void {
     const S = this.layerSize;
-    if (clear) { data.fill(0, a.base * 8, (a.base + a.count) * 8); this.markTable(a); return; }
+    if (clear) { data.fill(0, a.base * 8, (a.base + a.count) * 8); this.markTable(a); delete a.palSlot; this.writePalFrames(a, true); return; }
     for (let f = 0; f < a.count; f++) {
       const r = rectOf(a, f);
       const x = r ? r.x : (f % a.cols) * a.fw, y = r ? r.y : Math.floor(f / a.cols) * a.fh;
@@ -2055,6 +2181,23 @@ export class AtlasManager {
       data[o + 4] = w; data[o + 5] = h; data[o + 6] = a.layer; data[o + 7] = bits + (tintRows.get(a.base + f) ?? 0) * 16;
     }
     if (a.lazy) this.markTable(a);
+    this.writePalFrames(a, false);
+  }
+  /** ADR-647 stage C: the palette routing table rides alongside the frame table (see palFrameTex). */
+  private writePalFrames(a: AtlasRT, clear: boolean): void {
+    if (!this.palTable?.length) return; // prototype fakes (Object.create) never ran the field initializers
+    const on = !clear && a.palSlot !== undefined;
+    const cls = on ? (this.poolOfA(a)?.cls === "body" ? 1 : 0) : -1;
+    for (let f = 0; f < a.count; f++) {
+      const o = (a.base + f) * 4;
+      this.palTable[o] = on ? a.px : 0; this.palTable[o + 1] = on ? a.py : 0;
+      this.palTable[o + 2] = on ? a.palSlot! : 0; this.palTable[o + 3] = cls;
+    }
+    if (a.lazy) {
+      const r0 = Math.floor(a.base / TABLE_W), r1 = Math.floor((a.base + Math.max(1, a.count) - 1) / TABLE_W);
+      this.palDirty0 = this.palDirty0 < 0 ? r0 : Math.min(this.palDirty0, r0); this.palDirty1 = Math.max(this.palDirty1, r1);
+      for (let r = r0; r <= r1 && r < this.palRowDirty.length; r++) this.palRowDirty[r] = 1;
+    }
   }
   private markTable(a: AtlasRT): void {
     const r0 = Math.floor(a.base / TABLE_W), r1 = Math.floor((a.base + Math.max(1, a.count) - 1) / TABLE_W);
@@ -2075,6 +2218,17 @@ export class AtlasManager {
     while (this.uploadWaiters?.length && this.uploadsThisFrame < this.pageUploadsPerFrame()) { this.uploadsThisFrame++; this.uploadWaiters.shift()!(); }
     if ((this.frame & 15) === 0) this.unloadIdleStream();
     if (this.queue.length) this.pump();
+    // ADR-647: palette routing rows upload with the frame rows (a palette page-in dirties both)
+    if (this.palDirty0 >= 0 && this.palFrameTex) {
+      const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.palFrameTex);
+      const d = this.palRowDirty, hi = Math.min(this.palDirty1, d.length - 1);
+      for (let r = this.palDirty0; r <= hi; r++) {
+        if (!d[r]) continue; let e = r; while (e + 1 <= hi && d[e + 1]) e++;
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r, TABLE_W, e - r + 1, gl.RGBA, gl.FLOAT, this.palTable.subarray(r * TABLE_W * 4, (e + 1) * TABLE_W * 4));
+        d.fill(0, r, e + 1); r = e;
+      }
+      this.palDirty0 = this.palDirty1 = -1;
+    }
     if (this.tableDirty0 < 0 || !this.frameTex) return;
     const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.frameTex);
     // ADR-154: upload only the contiguous runs of patched rows. The old min..max span re-sent most of the table (MBs of
@@ -2437,6 +2591,7 @@ export class AtlasManager {
    */
   private async pageInOwn(a: AtlasRT, g: number, p: Pool): Promise<void> {
     const src = a.source; const o = p.own!; const gl = this.gl;
+    if (o.palette) return this.pageInPalette(a, g, p); // ADR-647 stage B: palette pools never touch poolTex
     const os = this.ownSource(a, p.k); const p2 = p.k >= 2 ? src.pages?.find((q) => q.scale === 2) : undefined;
     const ak = o.fmt !== null ? os.scale : p.k >= 2 && !p2 ? 1 : p.k; // stored scale (1x-only sheet in a 2x pool: 1)
     const W = Math.max(1, Math.round(a.lazy!.w1 * ak)), H = Math.max(1, Math.round(a.lazy!.h1 * ak));
@@ -2511,8 +2666,107 @@ export class AtlasManager {
     this.writeFrames(a, this.table, this.tintRowMap);
     a.lazy!.state = 2; this.vram.pageIn(p.slotBytes);
   }
+  /**
+   * ADR-647 stage B — page-in for a palette pool (body/wear when the palette flag is on).
+   * Decode is PNG only: a KTX2 twin is lossy by construction and must never feed a bit-exact palette
+   * page. The decoded page is palette-encoded (encodePalette refuses > 65536 colours, so a page that
+   * outgrows its pool's index width fails here and keeps the body-only fallback), then uploaded as
+   * three sub-rects at the slot's layer: index, palette, and the MID mip chain (explicit levels,
+   * box-downscaled on the CPU — never generateMipmap, so minification is identical on every GPU).
+   * Tint mask / emissive side uploads are the same as pageInOwn's; eviction reuses the pool LRU, and
+   * an evicted page's stale palette layer is never sampled again because writeFrames clears its rows.
+   * The sprite shader still samples the RGBA arrays until stage C lands (flag ships off), so this
+   * path is exercised by its own gate, not by live rendering.
+   */
+  private async pageInPalette(a: AtlasRT, g: number, p: Pool): Promise<void> {
+    const src = a.source; const o = p.own!; const gl = this.gl; const bpi = o.palette!;
+    const pal = this.palTex.get(p.cls);
+    const p2 = p.k >= 2 ? src.pages?.find((q) => q.scale === 2) : undefined;
+    const ak = p.k >= 2 && !p2 ? 1 : p.k; // 1x-only sheet in a 2x pool: 1
+    const W = Math.max(1, Math.round(a.lazy!.w1 * ak)), H = Math.max(1, Math.round(a.lazy!.h1 * ak));
+    const tintUrls = src.masks?.tintmask === undefined ? [] : Array.isArray(src.masks.tintmask) ? src.masks.tintmask : [src.masks.tintmask];
+    const bmp = (im: ImageLike | ImageData, w: number, h: number, q: "high" | "pixelated") => createImageBitmap(im as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: q, premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions);
+    const colourP = (async (): Promise<Uint8Array | null> => {
+      try {
+        const im = await this.loader(p2?.url ?? src.url); let cur: ImageLike = im;
+        if (cur.width !== W || cur.height !== H) cur = await bmp(cur, W, H, "high");
+        const px = await this.palettePixels(cur, W, H);
+        if (cur !== im && typeof (cur as ImageBitmap).close === "function") (cur as ImageBitmap).close();
+        if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
+        return px;
+      } catch { return null; }
+    })();
+    const sideW = Math.max(1, W >> this.sideShift), sideH = Math.max(1, H >> this.sideShift);
+    const tintP = (async (): Promise<ImageLike[] | null> => {
+      if (!p.tint) return null;
+      let base: ImageLike | null = null;
+      const k2 = ak >= 2 ? (p2 as { masksKtx2?: Partial<Record<MaskName, string>> } | undefined)?.masksKtx2?.tintmask ?? src.masksKtx2?.tintmask : src.masksKtx2?.tintmask; if (k2) { const r = await loadKtx2Rgba(k2); if (r) { base = await bmp(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), sideW, sideH, "pixelated"); this.ktx2Stats.masks++; } }
+      if (!base) for (const u of tintUrls) { try { base = await this.loader(u); break; } catch { /* next */ } }
+      if (!base) return null;
+      const out: ImageLike[] = []; let w = sideW, h = sideH, cur = base; const n = Math.floor(Math.log2(Math.max(1, this.layerSize >> this.sideShift))) + 1;
+      for (let l = 0; l < n; l++) { if (cur.width !== w || cur.height !== h) cur = await bmp(cur, w, h, "pixelated"); out.push(cur); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
+      return out;
+    })();
+    const emisP = (async (): Promise<ImageLike[] | null> => {
+      if (!p.emis || !src.emissiveUrl) return null; let cur: ImageLike; try { cur = await this.loader(src.emissiveUrl); } catch { return null; }
+      const out: ImageLike[] = []; let w = sideW, h = sideH; const n = Math.floor(Math.log2(Math.max(1, this.layerSize >> this.sideShift))) + 1;
+      for (let l = 0; l < n; l++) { if (cur.width !== w || cur.height !== h) cur = await bmp(cur, w, h, "high"); out.push(cur); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
+      return out;
+    })();
+    const [pixels, tc, ec] = await Promise.all([colourP, tintP, emisP]);
+    await this.uploadTurn(a.lazy!.prio ?? Infinity);
+    if (g !== this.gen) return;
+    const page = pixels ? encodePalette(pixels, W, H) : null;
+    // No pixels (no canvas / failed decode), too many colours, a page wider than its pool's index,
+    // or textures never allocated (no upload yet): fail like the KTX2 path — body-only fallback.
+    if (!page || page.bytesPerIndex !== bpi || !pal) { this.paletteStats.failed++; a.lazy!.state = 0; return; }
+    if ((a.lazy!.prio ?? Infinity) > PRIO_NEAR && !this.vram.canPageIn(p.slotBytes)) { this.pageBudgetRefusals++; a.lazy!.state = 0; return; }
+    if (this.contextLost) { a.lazy!.state = 0; this.ctxStats.uploadsSkipped++; return; }
+    const slot = p.lru.allocate(a.key, this.frame, a.lazy!.prio ?? Infinity);
+    if (!slot) { a.lazy!.state = 0; return; }
+    if (slot.evicted !== undefined) {
+      const ev = this.atlases.find((x) => x.key === slot.evicted);
+      if (ev?.lazy) { ev.lazy.state = 0; ev.layer = -1; this.writeFrames(ev, this.table, this.tintRowMap, true); }
+      this.vram.evict(p.slotBytes);
+    }
+    const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
+    const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    if (this.syncChecks) gl.getError();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, pal.indexTex);
+    if (bpi === 1) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot.slot, W, H, 1, gl.RED_INTEGER, gl.UNSIGNED_BYTE, page.index);
+    else gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot.slot, W, H, 1, gl.RG_INTEGER, gl.UNSIGNED_BYTE, page.index);
+    const palH = bpi === 1 ? 1 : 256;
+    const full = new Uint8Array(256 * palH * 4); full.set(page.palette);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, pal.paletteTex);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot.slot, 256, palH, 1, gl.RGBA, gl.UNSIGNED_BYTE, full);
+    const rgba = resolvePalette(page);
+    let mid = downscaleRgbaBox(rgba, W, H, 2);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, pal.midTex);
+    for (let l = 0; ; l++) {
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, slot.slot, mid.w, mid.h, 1, gl.RGBA, gl.UNSIGNED_BYTE, mid.data);
+      if (mid.w === 1 && mid.h === 1) break;
+      mid = downscaleRgbaBox(mid.data, mid.w, mid.h, 2);
+    }
+    if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    for (const im of [...(tc ?? []), ...(ec ?? [])]) if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
+    if (this.droppedByLoss(a, p)) { if (this.syncChecks) gl.getError(); return; }
+    const err = this.syncChecks ? gl.getError() : gl.NO_ERROR;
+    if (err !== gl.NO_ERROR) {
+      p.lru.remove(a.key); a.lazy!.state = 0; a.layer = -1; this.pageFaults++;
+      const msg = `palette page-in ${a.key}: ${err === gl.OUT_OF_MEMORY ? "OUT_OF_MEMORY" : "0x" + err.toString(16)}`;
+      if (this.uploadErrors.length < 32) this.uploadErrors.push(msg); this.onFault?.("page", msg); return;
+    }
+    a.layer = layer; a.px = px; a.py = py; a.scale = ak;
+    a.palSlot = slot.slot; // ADR-647 stage C: writeFrames publishes the routing entry from this
+    a.masks = tc ? { tintmask: { width: W, height: H } as ImageLike } : {};
+    a.emis = ec ? ({ width: W, height: H } as ImageLike) : null;
+    this.writeFrames(a, this.table, this.tintRowMap);
+    a.lazy!.state = 2; this.vram.pageIn(p.slotBytes); this.paletteStats.pages++;
+  }
   /** Wear pool storage for ?diag. */
-  get wearPoolInfo(): string { const p = this.wearPool(); if (!p) return "none"; const o = p.own; const v = this.pools.find((q) => q.cls === "veh"); return `${v ? `veh x${v.k} ${v.lru.capacity} slots ${(v.slotBytes / 1048576).toFixed(1)}MB/slot; ` : ""}wear x${p.k} ${p.lru.capacity} slots ${(p.slotBytes / 1048576).toFixed(1)}MB/slot, ${o ? (o.fmt !== null ? `KTX2->${o.target}` : "RGBA8") + ` ${o.levels} lvl` : "shared RGBA8"}; ktx2 target ${this.ktx2Target ?? "none"}; ktx2 pages ${this.ktx2Stats.colour}, masks ${this.ktx2Stats.masks}, png fallback ${this.ktx2Stats.pngFallback}, failed ${this.ktx2Stats.failed}; footprint ${this.charFootprint.toFixed(2)} px/texel`; }
+  get wearPoolInfo(): string { const p = this.wearPool(); if (!p) return "none"; const o = p.own; const v = this.pools.find((q) => q.cls === "veh"); return `${v ? `veh x${v.k} ${v.lru.capacity} slots ${(v.slotBytes / 1048576).toFixed(1)}MB/slot; ` : ""}wear x${p.k} ${p.lru.capacity} slots ${(p.slotBytes / 1048576).toFixed(1)}MB/slot, ${o ? (o.palette ? `palette x${o.palette}` : o.fmt !== null ? `KTX2->${o.target}` : "RGBA8") + ` ${o.levels} lvl` : "shared RGBA8"}; ktx2 target ${this.ktx2Target ?? "none"}; ktx2 pages ${this.ktx2Stats.colour}, masks ${this.ktx2Stats.masks}, png fallback ${this.ktx2Stats.pngFallback}, failed ${this.ktx2Stats.failed}; palette pages ${this.paletteStats.pages}, failed ${this.paletteStats.failed}; footprint ${this.charFootprint.toFixed(2)} px/texel`; }
 
   /**
    * VRAM consumers (MB, diag / spMobile): every allocated array split into resident atlases (colour share by packed
