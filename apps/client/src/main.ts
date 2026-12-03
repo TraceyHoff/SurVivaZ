@@ -538,7 +538,13 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     stampPlayed("singleplayer");
     const devSandbox = params.get("dev") === "sandbox"; // ADR-140: QA sandbox, own throwaway save slot
     const dbName = devSandbox ? "engine-sandbox" : `engine-local-${params.get("player") ?? "1"}`;
-    await isoReady; const catalog = iso?.registry.cosmetics?.size ? iso.registry.cosmetics : undefined;
+    // ADR-646: the wear shards MUST be merged before the catalog is read here. ADR-555 defers them
+    // out of the boot manifest, and ADR-642's build-first flow starts the server before character
+    // creation (the old ensureWearShards caller) — so the server started with NO catalog: no
+    // customization handlers, no placeholder looks, and every creator look silently dropped,
+    // leaving the renderer's dressed default on every character. The build/loading screen is up
+    // for this wait (startSingleplayer runs inside buildWorld / enterWorld).
+    await isoReady; await iso?.ensureWearShards(); const catalog = iso?.registry.cosmetics?.size ? iso.registry.cosmetics : undefined;
     const log = (m: string): void => console.info(`[local] ${m}`);
     // ADR-105: run the server sim + bots in a Web Worker (keeps the main thread for render/input, big win on phones);
     // ?worker=0, no Worker support, or a worker that fails/stalls on startup falls back to the in-tab server.
@@ -603,8 +609,11 @@ async function startHost(chosenSeed?: number, spawnIndex?: number): Promise<void
   let host: import("./host.js").P2PHost;
   try {
     stampPlayed("hosted");
+    // ADR-646: same catalog handoff as startSingleplayer — merge the deferred wear shards before
+    // reading the catalog, or the hosted server starts without customization and drops every look.
+    await isoReady; await iso?.ensureWearShards();
     host = await startP2PHost({ ...(chosenSeed !== undefined ? { seed: chosenSeed } : {}), ...(spawnIndex !== undefined ? { spawnIndex } : {}), worldRules: newWorldRules(), signaling: await p2pSignaling(), store: await openBrowserStore(`engine-p2p-host-${params.get("player") ?? "1"}`), cap: cap.cap, capDetail: cap.detail,
-      ...(await isoReady, iso?.registry.cosmetics?.size ? { catalog: iso.registry.cosmetics } : {}), log: (m) => console.info(`[host] ${m}`) });
+      ...(iso?.registry.cosmetics?.size ? { catalog: iso.registry.cosmetics } : {}), log: (m) => console.info(`[host] ${m}`) });
   } catch (e) { backToMenu(`Couldn't host: ${e instanceof Error ? e.message : String(e)}`, "multiplayer"); return; }
   pumpLocal = host.local.pump;
   const { formatRoomCode } = await import("./p2p.js");

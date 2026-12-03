@@ -162,7 +162,15 @@ const hex = (c: number | undefined, f: string): string => c === undefined ? f : 
 export function drawPreview(g: CanvasRenderingContext2D, cat: CosmeticCatalogLike, v: AppearanceValue, dir: number): void {
   const W = g.canvas.width, H = g.canvas.height; g.clearRect(0, 0, W, H);
   const skin = hex(swatchColor(cat.skinTones[v.skinTone]), "#E0B08A"); const col = (s: WearableSlot, f: string): string => { const i = slotIndex(s); if (!v.parts[i]) return ""; const pc = isHairish(s) ? cat.hairColors : cat.clothingColors; return hex(pc[v.primary[i] ?? 0]?.color, f); };
-  const top = col("top", "#5A7AB0") || skin, bottom = col("bottom", "#4A4A5A") || skin, shoes = col("shoes", "#3B2433") || skin, hair = col("hair", "#5A3A22"), beard = col("face", "#5A3A22");
+  const top = col("top", "#5A7AB0") || skin, bottom = col("bottom", "#4A4A5A") || skin, shoes = col("shoes", "#3B2433") || skin, hair = col("hair", "#5A3A22");
+  // ADR-646: the face colour belongs to the facial HAIR only. The old painter drew it as a solid
+  // block over the whole lower face for ANY face pick — a clean-shaven Smile face got a coloured
+  // slab across its cheeks, mouth and chin. Now: no facial hair on the chosen face, no colour on
+  // the face; a moustache gets a strip over the upper lip; a beard-family face gets a jaw band
+  // below the mouth line.
+  const faceW = v.parts[slotIndex("face")] ? cat.wearable(v.parts[slotIndex("face")]!) : undefined;
+  const beardKind = !faceW ? "" : /moustache/.test(faceW.key) ? "moustache" : /beard|stubble|goatee|chops|bushy/.test(faceW.key) ? "beard" : "";
+  const beard = beardKind ? col("face", "#5A3A22") : "";
   const side = dir === 0 || dir === 2, back = dir === 3, flip = dir === 2 ? -1 : 1, cx = W / 2, s = H / 200, fem = v.bodyType === 1;
   g.save(); g.translate(cx, 0); g.scale(flip, 1);
   const r = (x: number, y: number, w: number, h: number, c: string): void => { g.fillStyle = c; g.fillRect(x * s, y * s, w * s, h * s); };
@@ -172,7 +180,7 @@ export function drawPreview(g: CanvasRenderingContext2D, cat: CosmeticCatalogLik
   r(-bw / 2, 90, bw, 64, top); if (!side) { r(-bw / 2 - 10, 94, 10, 50, top); r(bw / 2, 94, 10, 50, top); r(-bw / 2 - 10, 142, 10, 8, skin); r(bw / 2, 142, 10, 8, skin); } else r(-5, 96, 12, 48, top);
   r(-18, 46, 36, 44, skin);
   if (hair) { r(-20, 38, 40, 14, hair); if (back) r(-20, 46, 40, fem ? 40 : 26, hair); else if (side) r(-20, 46, 14, fem ? 34 : 18, hair); else if (fem) { r(-22, 46, 8, 36, hair); r(14, 46, 8, 36, hair); } }
-  if (!back) { const ex = side ? [8] : [-9, 9]; const eye = v.parts[slotIndex("eyes")] ? hex(cat.clothingColors[v.primary[slotIndex("eyes")] ?? 0]?.color, "#3B2433") : "#3B2433"; for (const x of ex) r(x - 2, 62, 5, 5, eye); if (beard) r(side ? 0 : -14, 76, side ? 18 : 28, 14, beard); }
+  if (!back) { const ex = side ? [8] : [-9, 9]; const eye = v.parts[slotIndex("eyes")] ? hex(cat.clothingColors[v.primary[slotIndex("eyes")] ?? 0]?.color, "#3B2433") : "#3B2433"; for (const x of ex) r(x - 2, 62, 5, 5, eye); if (beard) { if (beardKind === "moustache") r(side ? 2 : -8, 72, side ? 12 : 16, 4, beard); else r(side ? 0 : -13, 81, side ? 16 : 26, 9, beard); } }
   g.restore();
 }
 
