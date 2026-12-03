@@ -7,7 +7,7 @@
  *    BuildingGrid isCovered/exposure + edge-wall enclosure, wetness, felt temperature, buff modifiers;
  *    Task 24: inside an enclosed room the fire heat is smoothed into RoomHeat (slow rise/fall), not instant.
  *  - chunk surface wetness (every 20 ticks): rises with rain, dries with wind and sun.
- * WeatherKind values are stable (renderer contract): 0 Clear, 1 Rain, 2 Storm, 3 Snow, 4 Fog, 5 Overcast, 6 Heat, 7 Blizzard, 8 Windy.
+ * WeatherKind values are stable (renderer contract): 0 Clear, 1 Rain, 2 Storm, 3 Snow, 4 Fog, 5 Overcast, 6 Heat, 7 Blizzard, 8 Windy, 9 ColdSnap.
  *  - seasons (ADR-239): core Season on the environment; season weather tables + seasonal temperature live here.
  */
 import { poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
@@ -88,7 +88,7 @@ export function seasonalWeatherDef(env: EnvironmentTuning, si: SeasonInfo, kind:
  *  its neighbours (clear -> overcast -> rain -> storm and back down) instead of jumping. */
 export const WEATHER_LADDER: Readonly<Record<number, number>> = {
   [WeatherKind.Clear]: 0, [WeatherKind.Heat]: 1, [WeatherKind.Windy]: 1, [WeatherKind.Overcast]: 2,
-  [WeatherKind.Fog]: 2, [WeatherKind.Rain]: 3, [WeatherKind.Snow]: 3, [WeatherKind.Storm]: 4, [WeatherKind.Blizzard]: 4,
+  [WeatherKind.Fog]: 2, [WeatherKind.Rain]: 3, [WeatherKind.Snow]: 3, [WeatherKind.Storm]: 4, [WeatherKind.Blizzard]: 4, [WeatherKind.ColdSnap]: 3,
 };
 /** Front bias for rolling `to` while `from` is current: adjacent rungs full weight, two rungs 0.45, further 0.15 (never zero — a freak jump stays possible). */
 export function weatherTransitionBias(from: number, to: number): number {

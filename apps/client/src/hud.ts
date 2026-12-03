@@ -15,7 +15,7 @@ import { conditionIconImg, iconImg, iconUrl } from "./game-icons.js";
 import { seasonAtDays } from "@engine/core";
 import { formatBodyTemp, formatTemp, gaugeFrac, TEMP_UNIT_EVENT, GAUGE_GRADIENT, hudAirTemp, hudShelteredTemp, loadTempUnit, SEASON_LABEL, tempBand, type TempUnit } from "./hud-temp.js";
 
-export const WEATHER_LABEL = ["Clear", "Rain", "Storm", "Snow", "Fog", "Overcast", "Heat", "Blizzard", "Windy"];
+export const WEATHER_LABEL = ["Clear", "Rain", "Storm", "Snow", "Fog", "Overcast", "Heat", "Blizzard", "Windy", "Cold snap"];
 const STATS = [
   { key: "hp", color: "#E8475F", icon: "ic_health.png" }, { key: "hunger", color: "#F4A74A", icon: "ic_hunger.png" },
   { key: "thirst", color: "#5CC6DC", icon: "ic_thirst.png" }, { key: "stamina", color: "#FFD45A", icon: "ic_stamina.png" },

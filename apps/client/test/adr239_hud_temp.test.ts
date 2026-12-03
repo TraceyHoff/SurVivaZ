@@ -74,7 +74,7 @@ describe("ADR-239 HUD temperature gauge", () => {
     expect(outside.temp).toBeCloseTo(air, 9);
   });
   test("weather labels cover the seasonal kinds; client day count tracks the server tick", () => {
-    expect(WEATHER_LABEL.slice(5)).toEqual(["Overcast", "Heat", "Blizzard", "Windy"]);
+    expect(WEATHER_LABEL.slice(5)).toEqual(["Overcast", "Heat", "Blizzard", "Windy", "Cold snap"]);
     const w = world(); const td = w.env(TimeOfDay); td.dayLengthTicks = 100; td.epochTick = 0;
     expect(serverDays(w, { serverTickEstimate: 250 })).toBeCloseTo(2.5, 9);
     sampleDayClock(w, { serverTickEstimate: 250 }, 0, 0);

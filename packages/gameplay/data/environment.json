@@ -172,6 +172,26 @@
       ]
     },
     {
+      "kind": "coldsnap",
+      "weight": 0,
+      "durationSeconds": [
+        90,
+        240
+      ],
+      "intensity": [
+        0.8,
+        1
+      ],
+      "tempOffset": -15,
+      "wetnessPerSec": 0,
+      "thirstMul": 1,
+      "staminaRegenMul": 0.85,
+      "windSpeed": [
+        0,
+        3
+      ]
+    },
+    {
       "kind": "windy",
       "weight": 0,
       "durationSeconds": [
@@ -250,7 +270,7 @@
     ]
   },
   "seasons": {
-    "$comment": "ADR-239. Summer -> Fall -> Winter -> Spring, lengthDays in-game days each (15 since ADR-261; 0 = seasons off). The last blendDays of a season blend visuals, temperature and the weather table into the next. Temperature = blended (meanTemp + dayNightAmplitude * day curve + dailyVariation * per-day noise), clamped to tempRange, + weather tempOffset * intensity + bandScale * (biome band temp - baseTemp) - altitude lapse. Task 23: tempRange is the season's range in deg C (summer 70-88F, fall 36-69F, winter 0-35F, spring 43-68F); rain/storm may cool below it, heat waves clamp into heatWaveRange (summer 89-100F). Season weather entries reference environment.weather kinds (effects come from there) and may override durationSeconds / intensity / windSpeed / tempOffset. Snow kinds are rejected in summer and spring (heat waves too in spring), and snow/blizzard never roll while the seasonal base temperature is at or above freezing (0C / 32F). The year runs Summer -> Fall -> Winter -> Spring -> Summer (Spring = season 3; spring 43-68F, rain/overcast/clear/windy/light fog; crops and wild plants resume growth at the start of spring).",
+    "$comment": "ADR-239. Summer -> Fall -> Winter -> Spring, lengthDays in-game days each (15 since ADR-261; 0 = seasons off). The last blendDays of a season blend visuals, temperature and the weather table into the next. Temperature = blended (meanTemp + dayNightAmplitude * day curve + dailyVariation * per-day noise), clamped to tempRange, + weather tempOffset * intensity + bandScale * (biome band temp - baseTemp) - altitude lapse. Task 23: tempRange is the season's range in deg C (summer 70-88F, fall 36-69F, winter 0-35F, spring 43-68F); rain/storm may cool below it, heat waves clamp into heatWaveRange (summer 89-100F). Season weather entries reference environment.weather kinds (effects come from there) and may override durationSeconds / intensity / windSpeed / tempOffset. Snow kinds are rejected in summer and spring (heat waves too in spring), and snow/blizzard never roll while the seasonal base temperature is at or above freezing (0C / 32F). Cold snaps (ADR-645) are fall/winter only (rejected in summer and spring) and are NOT temperature-gated — the snap itself makes the cold (tempOffset -15 x intensity 0.8-1, 90-240 s, calm air). The year runs Summer -> Fall -> Winter -> Spring -> Summer (Spring = season 3; spring 43-68F, rain/overcast/clear/windy/light fog; crops and wild plants resume growth at the start of spring).",
     "lengthDays": 15,
     "blendDays": 0.75,
     "startSeason": "summer",
@@ -367,6 +387,10 @@
             6,
             12
           ]
+        },
+        {
+          "kind": "coldsnap",
+          "weight": 8
         }
       ]
     },
@@ -413,6 +437,10 @@
         },
         {
           "kind": "windy",
+          "weight": 10
+        },
+        {
+          "kind": "coldsnap",
           "weight": 10
         }
       ]

@@ -70,7 +70,7 @@ export const POWER_WHY = {
   none: 0, off: 1, night: 2, lowSun: 3, underground: 4, calm: 5, lightWind: 6, tooWindy: 7, frozen: 8, noFlow: 9,
   noFuel: 10, idle: 11, shallow: 12, sunny: 13, strongWind: 14, flowing: 15, running: 16, weather: 32,
 } as const;
-const WEATHER_WHY: Record<number, string> = { 1: "Rain", 2: "Storm", 3: "Snow", 4: "Fog", 5: "Cloudy", 6: "Heat haze", 7: "Blizzard", 8: "Windy" };
+const WEATHER_WHY: Record<number, string> = { 1: "Rain", 2: "Storm", 3: "Snow", 4: "Fog", 5: "Cloudy", 6: "Heat haze", 7: "Blizzard", 8: "Windy", 9: "Cold snap" };
 const WHY_TEXT: Record<number, string> = {
   1: "Off", 2: "Night", 3: "Low sun", 4: "No sky above", 5: "Calm", 6: "Light wind", 7: "Too windy", 8: "Frozen",
   9: "No flowing water", 10: "No fuel", 11: "Idle", 12: "Slow stream", 13: "Sunny", 14: "Strong wind", 15: "Flowing", 16: "Running",

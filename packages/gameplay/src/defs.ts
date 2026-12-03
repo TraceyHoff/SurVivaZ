@@ -12,7 +12,8 @@ import { loadBuildPieces, type BuildPieceDef, type BuildPieceRegistry, type RawB
 
 /** Weather kind ids (u8 in core Weather.kind). Owned by gameplay; append-only. */
 export const enum WeatherKind { Clear = 0, Rain = 1, Storm = 2, Snow = 3, Fog = 4,
-  /** ADR-239 seasonal kinds */ Overcast = 5, Heat = 6, Blizzard = 7, Windy = 8 }
+  /** ADR-239 seasonal kinds */ Overcast = 5, Heat = 6, Blizzard = 7, Windy = 8,
+  /** ADR-645: a short, much-colder spell (fall/winter only). */ ColdSnap = 9 }
 /** Kinds that drop snow (render snow particles + snow cover; never in summer). */
 export const isSnowing = (kind: number): boolean => kind === WeatherKind.Snow || kind === WeatherKind.Blizzard;
 
@@ -36,7 +37,7 @@ const CATEGORY: Record<string, ItemCategory> = { resource: ItemCategory.Resource
 const WEAR: Record<string, WearSlot> = { head: WearSlot.Head, torso: WearSlot.Torso, legs: WearSlot.Legs, feet: WearSlot.Feet, hands: WearSlot.Hands, back: WearSlot.Back, offhand: WearSlot.OffHand, accessory: WearSlot.Accessory };
 const TOOL: Record<string, ToolKind> = { none: ToolKind.None, axe: ToolKind.Axe, pickaxe: ToolKind.Pickaxe, shovel: ToolKind.Shovel, knife: ToolKind.Knife, brush: ToolKind.Brush, fishing: ToolKind.Fishing };
 const STATION: Record<string, StationKind> = { none: StationKind.None, campfire: StationKind.Campfire, workbench: StationKind.Workbench, furnace: StationKind.Furnace, anvil: StationKind.Anvil, garage: StationKind.Garage, dock: StationKind.Dock, shipyard: StationKind.Shipyard, electrician: StationKind.Electrician };
-const WEATHER: Record<string, WeatherKind> = { clear: WeatherKind.Clear, rain: WeatherKind.Rain, storm: WeatherKind.Storm, snow: WeatherKind.Snow, fog: WeatherKind.Fog, overcast: WeatherKind.Overcast, heat: WeatherKind.Heat, blizzard: WeatherKind.Blizzard, windy: WeatherKind.Windy };
+const WEATHER: Record<string, WeatherKind> = { clear: WeatherKind.Clear, rain: WeatherKind.Rain, storm: WeatherKind.Storm, snow: WeatherKind.Snow, fog: WeatherKind.Fog, overcast: WeatherKind.Overcast, heat: WeatherKind.Heat, blizzard: WeatherKind.Blizzard, windy: WeatherKind.Windy, coldsnap: WeatherKind.ColdSnap };
 export const WEATHER_KEYS: readonly string[] = Object.keys(WEATHER);
 const PLACEMENT: Record<string, Placement> = { cell: Placement.Cell, edge: Placement.Edge, opening: Placement.Opening, free: Placement.Free, tri: Placement.Tri };
 const OPENING: Record<string, SocketKind> = { door: SocketKind.Door, window: SocketKind.Window, hatch: SocketKind.Hatch };
@@ -683,6 +684,7 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
       if (!table.some((t) => t.weight > 0)) err(`${w}.weather: at least one entry needs weight > 0`);
       if ((key === "summer" || key === "spring") && table.some((t) => t.weight > 0 && isSnowing(t.kind))) err(`${w}.weather: snow is not allowed in ${key}`);
       if (key === "spring" && table.some((t) => t.weight > 0 && t.kind === WeatherKind.Heat)) err(`${w}.weather: heat waves are not allowed in spring`);
+      if ((key === "summer" || key === "spring") && table.some((t) => t.weight > 0 && t.kind === WeatherKind.ColdSnap)) err(`${w}.weather: cold snaps are not allowed in ${key}`);
       return { key, meanTemp: r.meanTemp, dayNightAmplitude: r.dayNightAmplitude, dailyVariation: r.dailyVariation, tempRange: range, ...(heatWaveRange ? { heatWaveRange } : {}), weather: table };
     });
     seasons = { lengthDays: rs.lengthDays, blendDays: rs.blendDays, startSeason: Math.max(0, start), bandScale: rs.bandScale ?? 0.35, seasons: defs as unknown as [SeasonDef, SeasonDef, SeasonDef, SeasonDef] };
