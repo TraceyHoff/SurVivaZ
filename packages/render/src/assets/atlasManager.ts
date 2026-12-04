@@ -36,7 +36,7 @@ import type { RectTable } from "./texturePacker.js";
 import { trimGridAtlas, type TrimFrame } from "./trimAtlas.js";
 import { PageLRU, PRIO_NEAR, VramAccountant, rgbaBytes, type VramStats } from "../gl/vram.js";
 import { blockBytes, GL_FORMAT, ktx2Target, loadKtx2, loadKtx2Rgba, type Ktx2Target } from "./ktx2.js";
-import { downscaleRgbaBox, encodePalette, resolvePalette } from "./palette.js";
+import { downscaleRgbaBox, encodePalette } from "./palette.js";
 import { assetFetch, assetSlotStats, assetSourceStats, decodeSlotStats, isLazyDollPageKey, resetAssetSlotPeak, resetDecodeSlotPeak, withAssetSlot, withDecodeSlot } from "./asset-fetch.js";
 import { WARMUP_MAX_PAGES, WARMUP_POLL_MS, WARMUP_PRIO, WARMUP_WINDOW_MS, isWarmupCandidate, sortWarmupKeys, warmupPageBudget, type WarmupResult } from "./warmup.js";
 import type { CompressedTextureSupport } from "../gl/capabilities.js";
@@ -552,6 +552,50 @@ export async function imageToRgbaPixels(im: ImageLike, w: number, h: number): Pr
   return new Uint8Array(g.getImageData(0, 0, w, h).data);
 }
 
+/** ADR-649: everything pageInPalette uploads for one palette page, produced by a PaletteEncoder:
+ *  the index bytes, the palette, and the MID mip chain (level 0 = the half-size box downscale of the
+ *  source, halving to 1x1 — the same levels pageInPalette used to build inline). */
+export interface PalettePageData {
+  bytesPerIndex: 1 | 2;
+  palette: Uint8Array;
+  index: Uint8Array;
+  mid: { data: Uint8Array; w: number; h: number }[];
+}
+/** ADR-649: produce a palette page's upload data from a decoded page image at its fitted size.
+ *  The encoder TAKES OWNERSHIP of `im` (it closes the bitmap, or transfers it to a worker which
+ *  does). Returns null on any failure — pageInPalette then fails the page exactly like a failed
+ *  decode does today (body-only fallback, re-requested later). */
+export type PaletteEncoder = (im: ImageLike, w: number, h: number) => Promise<PalettePageData | null>;
+
+/** ADR-649: readback pixels -> upload data (palette encode + MID chain), shared by the inline
+ *  encoder and the client's palette worker so both produce byte-identical pages. The MID chain
+ *  box-downscales the READBACK pixels; ADR-647 built it from resolvePalette(page) instead — the
+ *  encoder is bit-exact, so resolving the page reproduces the readback byte for byte and the extra
+ *  full-page pass was pure cost (the adr649 gate pins the identity). */
+export function paletteDataFromPixels(px: Uint8Array, w: number, h: number): PalettePageData | null {
+  const page = encodePalette(px, w, h);
+  if (!page) return null;
+  const mid: PalettePageData["mid"] = [];
+  let m = downscaleRgbaBox(px, w, h, 2);
+  for (;;) { mid.push(m); if (m.w === 1 && m.h === 1) break; m = downscaleRgbaBox(m.data, m.w, m.h, 2); }
+  return { bytesPerIndex: page.bytesPerIndex, palette: page.palette, index: page.index, mid };
+}
+
+/** ADR-649: the inline (main-thread) palette encoder — ADR-647 stage B's original pipeline:
+ *  resize to the fitted size, read the pixels back, then paletteDataFromPixels. */
+export async function encodePalettePageInline(palettePixels: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null>, im: ImageLike, w: number, h: number): Promise<PalettePageData | null> {
+  let cur: ImageLike = im;
+  try {
+    if (cur.width !== w || cur.height !== h) cur = await createImageBitmap(cur as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: "high", premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions) as ImageLike;
+    const px = await palettePixels(cur, w, h);
+    if (!px) return null;
+    return paletteDataFromPixels(px, w, h);
+  } catch { return null; } finally {
+    if (cur !== im && typeof (cur as ImageBitmap).close === "function") (cur as ImageBitmap).close();
+    if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
+  }
+}
+
 /** ADR-647 stage D: can this environment feed palette encoding at all? Palette page-in needs pixel
  *  readback; where that does not exist (a Node harness, a canvas-less embedder) the character
  *  pools must plan their previous storage instead of palette — a per-page failure would leave
@@ -682,11 +726,15 @@ export class AtlasManager {
   readonly paletteStats = { pages: 0, failed: 0 };
   /** ADR-647 stage B: pixel extractor for palette encoding (default imageToRgbaPixels above). */
   private palettePixels: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null> = imageToRgbaPixels;
+  /** ADR-649: palette page encoder (default: the inline pipeline over palettePixels; the client
+   *  injects a worker-pool encoder so the readback + encode + MID chain run off the main thread). */
+  private paletteEncoder: PaletteEncoder = (im, w, h) => encodePalettePageInline(this.palettePixels, im, w, h);
+  private paletteEncoderInjected = false;
   /** ADR-647 stage D: an embedder-supplied extractor counts as capable; otherwise probePalettePixels decides (cached). */
   private paletteExtractorInjected = false;
   private paletteCapableCache: boolean | null = null;
   private paletteCapable(): boolean {
-    if (this.paletteCapableCache === null) this.paletteCapableCache = this.paletteExtractorInjected || probePalettePixels();
+    if (this.paletteCapableCache === null) this.paletteCapableCache = this.paletteExtractorInjected || this.paletteEncoderInjected || probePalettePixels();
     return this.paletteCapableCache;
   }
   private compressedCaps: CompressedTextureSupport | null = null;
@@ -1077,11 +1125,12 @@ export class AtlasManager {
   }
   private retierWant = 0; private retierBusy = false;
 
-  constructor(private gl: WebGL2RenderingContext, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number; palettePixels?: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null> } = {}) {
+  constructor(private gl: WebGL2RenderingContext, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number; palettePixels?: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null>; paletteEncoder?: PaletteEncoder } = {}) {
     const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     this.layerSize = Math.min(opts.layerSize ?? 2048, max || 2048);
     this.textureBudgetMB = opts.textureBudgetMB ?? 768;
     if (opts.palettePixels) { this.palettePixels = opts.palettePixels; this.paletteExtractorInjected = true; }
+    if (opts.paletteEncoder) { this.paletteEncoder = opts.paletteEncoder; this.paletteEncoderInjected = true; }
     // ADR-154: the per-page-in glGetError is a full CPU<->GPU-process round trip (pipeline drain) on every stream upload -
     // a hitch source on desktop/console ANGLE. Keep it only on small (mobile) budgets where lazily-committed OOM must free
     // the exact slot; big budgets rely on the renderer watchdog's once-a-second getError.
@@ -2686,14 +2735,10 @@ export class AtlasManager {
     const W = Math.max(1, Math.round(a.lazy!.w1 * ak)), H = Math.max(1, Math.round(a.lazy!.h1 * ak));
     const tintUrls = src.masks?.tintmask === undefined ? [] : Array.isArray(src.masks.tintmask) ? src.masks.tintmask : [src.masks.tintmask];
     const bmp = (im: ImageLike | ImageData, w: number, h: number, q: "high" | "pixelated") => createImageBitmap(im as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: q, premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions);
-    const colourP = (async (): Promise<Uint8Array | null> => {
+    const colourP = (async (): Promise<PalettePageData | null> => {
       try {
-        const im = await this.loader(p2?.url ?? src.url); let cur: ImageLike = im;
-        if (cur.width !== W || cur.height !== H) cur = await bmp(cur, W, H, "high");
-        const px = await this.palettePixels(cur, W, H);
-        if (cur !== im && typeof (cur as ImageBitmap).close === "function") (cur as ImageBitmap).close();
-        if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
-        return px;
+        const im = await this.loader(p2?.url ?? src.url);
+        return await this.paletteEncoder(im, W, H); // ADR-649: the encoder owns (and closes) the bitmap
       } catch { return null; }
     })();
     const sideW = Math.max(1, W >> this.sideShift), sideH = Math.max(1, H >> this.sideShift);
@@ -2713,10 +2758,9 @@ export class AtlasManager {
       for (let l = 0; l < n; l++) { if (cur.width !== w || cur.height !== h) cur = await bmp(cur, w, h, "high"); out.push(cur); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
       return out;
     })();
-    const [pixels, tc, ec] = await Promise.all([colourP, tintP, emisP]);
+    const [page, tc, ec] = await Promise.all([colourP, tintP, emisP]);
     await this.uploadTurn(a.lazy!.prio ?? Infinity);
     if (g !== this.gen) return;
-    const page = pixels ? encodePalette(pixels, W, H) : null;
     // No pixels (no canvas / failed decode), too many colours, a page wider than its pool's index,
     // or textures never allocated (no upload yet): fail like the KTX2 path — body-only fallback.
     if (!page || page.bytesPerIndex !== bpi || !pal) { this.paletteStats.failed++; a.lazy!.state = 0; return; }
@@ -2740,14 +2784,8 @@ export class AtlasManager {
     const full = new Uint8Array(256 * palH * 4); full.set(page.palette);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, pal.paletteTex);
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot.slot, 256, palH, 1, gl.RGBA, gl.UNSIGNED_BYTE, full);
-    const rgba = resolvePalette(page);
-    let mid = downscaleRgbaBox(rgba, W, H, 2);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, pal.midTex);
-    for (let l = 0; ; l++) {
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, slot.slot, mid.w, mid.h, 1, gl.RGBA, gl.UNSIGNED_BYTE, mid.data);
-      if (mid.w === 1 && mid.h === 1) break;
-      mid = downscaleRgbaBox(mid.data, mid.w, mid.h, 2);
-    }
+    page.mid.forEach((m, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, slot.slot, m.w, m.h, 1, gl.RGBA, gl.UNSIGNED_BYTE, m.data));
     if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     for (const im of [...(tc ?? []), ...(ec ?? [])]) if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();

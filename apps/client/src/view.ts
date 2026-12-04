@@ -95,6 +95,7 @@ import { adr608AtlasSources, installAdr608MenuIcons, ADR608_ATLAS_KEYS } from ".
 import { adr636AtlasSources, installAdr636MenuIcons, ADR636_ATLAS_KEYS } from "./adr636-art.js"; // ADR-636: tier-variant fittings
 import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale painted-PNG hashes after boot
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
+import { createPaletteEncoder } from "./palette-parallel.js"; // ADR-649: palette page-ins encode in a worker pool
 import { installGuideArt } from "./task364-art.js";
 import { installGuideMenuIcon } from "./guide-art.js";
 import { footprintAtlasSources, trackAtlasSources, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
@@ -532,7 +533,7 @@ export class IsoView {
     let renderer: IsoRenderer;
     if (kind === "canvas2d") renderer = make2d();
     else if (kind === "debug") throw new Error("no WebGL2 and no Canvas2D");
-    else try { renderer = new IsoRenderer(canvas, { preserveDrawingBuffer: q0.has("shot"),
+    else try { renderer = new IsoRenderer(canvas, { preserveDrawingBuffer: q0.has("shot"), paletteEncoder: createPaletteEncoder(),
       // ?safe=1 implies ?gl=lowend (mediump, no float targets, low texture memory)
       // after a context loss gl-recovery.ts steps the level down (sessionStorage) so a reload starts lower and never loops
       ...(levelFlags(effectiveLevel(location.search)) ? { gl: levelFlags(effectiveLevel(location.search))! } : q0.get("safe") === "1" && !q0.get("gl") ? { gl: ["lowend" as const] } : {}),

@@ -29,7 +29,7 @@ import { DEFAULT_EMITTER_KINDS, type EmitterVisual } from "./lighting.js";
 import { loadRenderTuning } from "./style.js";
 import type { SurfaceProvider } from "./tilemap.js";
 import type { LutBinding } from "./composite.js";
-import { AtlasManager } from "./assets/atlasManager.js";
+import { AtlasManager, type PaletteEncoder } from "./assets/atlasManager.js";
 import { BuildingTierStreamer } from "./assets/buildingTiers.js";
 import { basisTranscoder, setKtx2Transcoder } from "./assets/ktx2.js";
 import { TilemapRenderer } from "./tilemap.js";
@@ -64,6 +64,9 @@ export interface IsoRendererOptions {
   tilemap?: TileMap;
   /** Shared ref-counted asset cache (core). A private one is created if omitted. */
   assets?: AssetManager;
+  /** ADR-649: palette page encoder for the atlas manager (the client injects a worker-pool
+   *  encoder; omitted = the manager's inline main-thread encoder). */
+  paletteEncoder?: PaletteEncoder;
   /** Texture-array layer size for atlases (2048 default, 4096 on desktop). */
   atlasLayerSize?: number;
   /** Sim tick rate, for AnimState timing (default 20). */
@@ -331,7 +334,7 @@ export class IsoRenderer implements Renderer {
     this.tickHz = opts.tickHz ?? 20;
     this.pieceAnchor = opts.pieceAnchor ?? "center";
     this.style = mergeStyle(DEFAULT_STYLE, opts.style ?? {});
-    this.atlas = new AtlasManager(gl, opts.assets ?? new AssetManager(), { layerSize: caps.atlasLayerSize, textureBudgetMB: caps.textureBudgetMB });
+    this.atlas = new AtlasManager(gl, opts.assets ?? new AssetManager(), { layerSize: caps.atlasLayerSize, textureBudgetMB: caps.textureBudgetMB, ...(opts.paletteEncoder ? { paletteEncoder: opts.paletteEncoder } : {}) });
     // Preset's page scale before the first setRegistry, so a persisted Full / Ultra preset does
     // not first build at 1x and only switch after the user re-picks it in Settings. setPageScale
     // with no registry yet just records the scale; the first rebuild then uses it.
