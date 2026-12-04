@@ -96,6 +96,7 @@ import { adr636AtlasSources, installAdr636MenuIcons, ADR636_ATLAS_KEYS } from ".
 import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale painted-PNG hashes after boot
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
 import { createPaletteEncoder } from "./palette-parallel.js"; // ADR-649: palette page-ins encode in a worker pool
+import { LightPassageIndex, isLightRelevant } from "./light-passage.js"; // ADR-650: light-travel provider fed from the piece pass
 import { installGuideArt } from "./task364-art.js";
 import { installGuideMenuIcon } from "./guide-art.js";
 import { footprintAtlasSources, trackAtlasSources, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
@@ -529,11 +530,12 @@ export class IsoView {
     // WebGL2 -> Canvas2D sprites -> (main.ts) debug. Probe a FRESH canvas: a lost/blocked context on #game must not decide.
     const probe = (k: "webgl2" | "2d"): unknown => document.createElement("canvas").getContext(k, k === "webgl2" ? { powerPreference: "default" } : undefined);
     const kind = chooseRenderer(probe, { forceCanvas: q0.get("renderer") === "canvas" });
-    const make2d = (): IsoRenderer => { console.warn("[view] WebGL2 unavailable: Canvas2D sprite renderer"); return new Canvas2DRenderer(canvas) as unknown as IsoRenderer; };
+    const lightIndex = new LightPassageIndex(); // ADR-650: one provider instance shared by whichever renderer is built
+    const make2d = (): IsoRenderer => { console.warn("[view] WebGL2 unavailable: Canvas2D sprite renderer"); const r2 = new Canvas2DRenderer(canvas); r2.occlusion = lightIndex; return r2 as unknown as IsoRenderer; };
     let renderer: IsoRenderer;
     if (kind === "canvas2d") renderer = make2d();
     else if (kind === "debug") throw new Error("no WebGL2 and no Canvas2D");
-    else try { renderer = new IsoRenderer(canvas, { preserveDrawingBuffer: q0.has("shot"), paletteEncoder: createPaletteEncoder(),
+    else try { renderer = new IsoRenderer(canvas, { preserveDrawingBuffer: q0.has("shot"), paletteEncoder: createPaletteEncoder(), lightOcclusion: lightIndex,
       // ?safe=1 implies ?gl=lowend (mediump, no float targets, low texture memory)
       // after a context loss gl-recovery.ts steps the level down (sessionStorage) so a reload starts lower and never loops
       ...(levelFlags(effectiveLevel(location.search)) ? { gl: levelFlags(effectiveLevel(location.search))! } : q0.get("safe") === "1" && !q0.get("gl") ? { gl: ["lowend" as const] } : {}),
@@ -736,7 +738,7 @@ export class IsoView {
     renderer.camera.zoom = DESKTOP_ZOOM; // main.ts attachZoom then sizes it per viewport (ADR-100)
     phase("lighting", t0);
     onStage("ready", 0);
-    const view = new IsoView(renderer, registry, ov, lights); view.base = base; view.warmupResult = warmupResult ?? undefined; view.bootPhases = phases; view.paintedAtlasBytes = paintedAtlasBytes; view.registryNote = registryNote;
+    const view = new IsoView(renderer, registry, ov, lights); view.lightIndex = lightIndex; view.base = base; view.warmupResult = warmupResult ?? undefined; view.bootPhases = phases; view.paintedAtlasBytes = paintedAtlasBytes; view.registryNote = registryNote;
     // ADR-555: the boot manifest excluded the wear shards — the view owns the lazy load from here.
     view.deferredWearShards = deferredWearShards; view.wearIO = wearIO; view.wearArtPackBase = packBase; view.wearDisabled = noCosmetics;
     return view;
@@ -750,6 +752,8 @@ export class IsoView {
   /** ADR-433: deck tiles (foundation / floor / roof) placed in the net world, rebuilt every render frame
    *  from the GPiece pass below — the inside signal for boundary-piece grounding. Reused, never reallocated. */
   private deckKeys = new Set<number>();
+  /** ADR-650: light-travel tile index (fed per frame in the piece pass below); create() swaps in the instance the renderers were built with. */
+  lightIndex: LightPassageIndex = new LightPassageIndex();
   /** ADR-196: world z the ghost is drawn at (terrain-lifted), for the snap overlay. */
   ghostZ: number | undefined;
   private presentedPivot: { x: number; y: number; z: number } | undefined;
@@ -912,6 +916,7 @@ export class IsoView {
     // this one lift covers WebGL2, Canvas2D/Xbox and the ghost; no second, Canvas2D-only fix exists.
     const groundBoundaryPiece = (x: number, y: number, z: number): number => pieceBoundaryGroundZ(tiles, x, y, z, lhv, this.deckKeys);
     const hatchTiles = new Set<string>();
+    this.lightIndex.begin(); // ADR-650: the light-travel index rebuilds with this same pass
     if (defs && net.isRegistered(GPiece)) {
       for (const pe of net.query([GPiece, Transform])) {
         const pd = defs.pieces.get(net.getField(pe, GPiece, "type")!);
@@ -921,10 +926,19 @@ export class IsoView {
         const pt = net.get(pe, Transform)!;
         const dk = deckKeyFor(pd?.family, pt.x, pt.y, pt.z, lhv);
         if (dk !== undefined) this.deckKeys.add(dk);
+        // ADR-650: feed the light index (door state from the piece's Door attachment,
+        // replicated like the door art reads it; shaft-hatch state from the open-hatch tiles)
+        if (pd && isLightRelevant(pd)) {
+          let doorOpen: boolean | undefined, hatchOpen: boolean | undefined;
+          if (pd.door) { const att = resolveAttachment(net, pe, AttachKind.Door); doorOpen = att !== undefined ? (net.getField(att, DoorState, "open") ?? 0) !== 0 : false; }
+          if (pd.features.shaftHatch) hatchOpen = this.openHatchTiles.has(`${Math.floor(pt.x)},${Math.floor(pt.y)}`);
+          this.lightIndex.addPiece(pd, pt.x, pt.y, pt.z, net.getField(pe, GPiece, "rot") ?? 0, lhv, doorOpen, hatchOpen);
+        }
         if (!pd?.features.shaftHatch) continue;
         hatchTiles.add(`${Math.floor(pt.x)},${Math.floor(pt.y)}`);
       }
     }
+    this.lightIndex.end();
     this.openHatchTiles.clear();
     if (net.isRegistered(InShaft)) {
       for (const te of net.query([InShaft, Transform])) {

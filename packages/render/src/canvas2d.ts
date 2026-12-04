@@ -18,7 +18,7 @@ import { Transform, PrevTransform, entityIndex, getAppearance, type World, type 
 import { GrazedTiles } from "./grazedTiles.js";
 import { fireAnimTime, hearthParticles, pieceFireFrame, isFireAnim, type HearthParticle } from "./fire-anim.js";
 import { previewLayers2D, tintPixels, type PreviewLayer2D } from "./character/preview2d.js";
-import { worldToScreen, toView, fromView, viewRect, DEFAULT_ISO, CHUNK_SIZE, floorToTerrainZ, terrainZToFloor, renderTileHeight, isWaterId, waterShoreTint, type TileMap, type Chunk } from "@engine/world";
+import { worldToScreen, toView, fromView, viewRect, DEFAULT_ISO, CHUNK_SIZE, floorToTerrainZ, terrainZToFloor, renderTileHeight, isWaterId, waterShoreTint, VIEW_COS, VIEW_SIN, type TileMap, type Chunk } from "@engine/world";
 import { C2D_GT_Z_CLAMP, c2dClampHeight, c2dCliffShade, c2dGroundGeometry, c2dGtPads, c2dNeighbourLow, c2dTileHeight, drawC2DGroundCell, fillC2DPoly, offsetC2DPoly, type C2DGroundGeom, type C2DSide } from "./canvasGroundHeight.js";
 import { allWaterfallArtKeys, planWaterfallArt, WATERFALL_ANIM } from "./waterfallTiles.js";
 import type { AssetRegistry } from "@engine/assets";
@@ -26,6 +26,7 @@ import { IsoCamera } from "./camera.js";
 import { Sprite, LightSource, Occluder, SpriteAlpha, TintNeutral } from "./components.js";
 import { frameAnim } from "./frame-select.js";
 import { Canvas2DLightmap, lightRadiusPx, type C2DLight } from "./canvasLight.js";
+import { floodSpill, LightVisibilityCache, LIGHT_MAX_RADIUS, type LightOcclusionProvider } from "./lightOcclusion.js";
 import { DEFAULT_STYLE } from "./style.js";
 import { SpriteFlag, TileId } from "./ids.js";
 import { GroundArt, groundHash, groundLayers, GroundLayerKind, type GroundLayer } from "./groundArt.js";
@@ -155,6 +156,9 @@ export class Canvas2DRenderer {
   private images = new Map<string, HTMLImageElement | ImageBitmap | null>();
   private focus = -1; private w = 0; private h = 0;
   private readonly lightmap = new Canvas2DLightmap();
+  /** ADR-650: occlusion provider (client-supplied); null = every light renders as before. */
+  occlusion: LightOcclusionProvider | null = null;
+  private occCache: LightVisibilityCache | null = null;
   /** ADR-214: renderer-clock rate (hit-stop); the clock accumulates scaled frame time instead of reading wall time. */
   timeScale = 1; private clock = 0; private clockAt = -1;
   /** Image loader (tests inject one). */
@@ -909,7 +913,35 @@ export class Canvas2DRenderer {
       const lights: C2DLight[] = [];
       if (this.settings.lights && world.isRegistered(LightSource)) for (const e of world.query([Transform, LightSource])) {
         const L = world.get(e, LightSource)!; if (!(L.intensity > 0) || !(L.radius > 0)) continue; const t = world.get(e, Transform)!; const p = worldToScreen(t.x, t.y, t.z, iso);
-        lights.push({ sx: p.sx, sy: p.sy, r: lightRadiusPx(L.radius, tw), color: [L.r, L.g, L.b], intensity: L.intensity, flicker: L.flicker });
+        const light: C2DLight = { sx: p.sx, sy: p.sy, r: lightRadiusPx(L.radius, tw), color: [L.r, L.g, L.b], intensity: L.intensity, flicker: L.flicker };
+        if (this.occlusion && L.radius <= LIGHT_MAX_RADIUS) {
+          // ADR-650: occlude by the light's visibility flood, banded to the focus floor
+          // (the cutaway's player level) exactly like the WebGL LightPass
+          const tx = Math.floor(t.x), ty = Math.floor(t.y);
+          const level = terrainZToFloor(t.z, this.groundZAt(tx, ty));
+          const cache = (this.occCache ??= new LightVisibilityCache(this.occlusion));
+          const flood = cache.floodFor(entityIndex(e), tx, ty, level, L.radius);
+          const focus = this.cutPlayerLevel;
+          let columnOpen = 1;
+          for (let l = Math.min(level, focus); l < Math.max(level, focus); l++) columnOpen *= this.occlusion.verticalPassageAt(tx, ty, l);
+          if (level === focus || columnOpen > 0.02) {
+            const vq = (iso.view ?? 0) & 3, vc = VIEW_COS[vq]!, vs = VIEW_SIN[vq]!, hw = tw / 2, hh = iso.tileH / 2;
+            light.occ = { flood, fracX: t.x - tx, fracY: t.y - ty, a: (vc - vs) * hw, b: (vc + vs) * hh, c: (-vs - vc) * hw, d: (-vs + vc) * hh };
+            lights.push(light);
+          }
+          if (level !== focus) {
+            const spill = floodSpill(flood, focus);
+            if (spill) {
+              const remR = L.radius - spill.dist;
+              if (remR > 0.75) {
+                const sp = worldToScreen(spill.x + 0.5, spill.y + 0.5, floorToTerrainZ(focus, this.groundZAt(spill.x, spill.y)), iso);
+                lights.push({ sx: sp.sx, sy: sp.sy, r: lightRadiusPx(remR, tw), color: light.color, intensity: L.intensity * spill.vis, flicker: L.flicker * 0.5 });
+              }
+            }
+          }
+          continue;
+        }
+        lights.push(light);
       }
       stats.lights = lights.length;
       this.lightmap.apply(g, this.w, this.h, { s, ox: this.w / 2 - cam.x * s, oy: this.h / 2 - cam.y * s }, a, C2D_DAYLIGHT_LIGHT_SCALE + (1 - C2D_DAYLIGHT_LIGHT_SCALE) * day.glow, time, lights);

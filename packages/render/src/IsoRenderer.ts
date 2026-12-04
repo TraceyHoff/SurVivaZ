@@ -17,7 +17,7 @@ import { reportRenderError } from "./report.js";
 import { buildSceneTarget, type SceneDepth } from "./gl/sceneTarget.js";
 import { formatSceneDiag, type SceneDiag } from "./sceneDiag.js";
 import { AssetManager, entityIndex, Transform, type World } from "@engine/core";
-import { DEFAULT_ISO, screenToWorld, tileToChunk, toView, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig, type TileMap } from "@engine/world";
+import { DEFAULT_ISO, screenToWorld, terrainZToFloor, tileToChunk, toView, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig, type TileMap } from "@engine/world";
 import { IsoCamera, type Rect } from "./camera.js";
 import { BloomPass } from "./bloom.js";
 import { lightningStrikeAnim } from "./frame-select.js";
@@ -36,6 +36,7 @@ import { TilemapRenderer } from "./tilemap.js";
 import { waterfallArtResident } from "./waterfallTiles.js";
 import { SpriteBatch, type GameplayBindings } from "./sprites.js";
 import { LightPass } from "./lighting.js";
+import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass } from "./composite.js";
 import { WeatherPass, WeatherState, weatherTargets } from "./weather.js";
 import { computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
@@ -67,6 +68,9 @@ export interface IsoRendererOptions {
   /** ADR-649: palette page encoder for the atlas manager (the client injects a worker-pool
    *  encoder; omitted = the manager's inline main-thread encoder). */
   paletteEncoder?: PaletteEncoder;
+  /** ADR-650: light-travel occlusion provider for the light pass (the client builds one
+   *  from its building replica; omitted = lights render unoccluded, as before). */
+  lightOcclusion?: LightOcclusionProvider;
   /** Texture-array layer size for atlases (2048 default, 4096 on desktop). */
   atlasLayerSize?: number;
   /** Sim tick rate, for AnimState timing (default 20). */
@@ -350,6 +354,7 @@ export class IsoRenderer implements Renderer {
     this.terrain = new TilemapRenderer(gl, this.iso, this.zFactor);
     this.sprites = new SpriteBatch(gl, this.iso, this.zFactor);
     this.lights = new LightPass(gl, this.iso);
+    this.lights.occlusion = opts.lightOcclusion ?? null; // ADR-650
     this.composite = new CompositePass(gl);
     this.weather = new WeatherPass(gl);
     this.bloom = new BloomPass(gl);
@@ -629,7 +634,17 @@ export class IsoRenderer implements Renderer {
     this.sprites.upload();
     pt.split("upload", performance.now());
     pass("prep");
-    this.lights.prepare(world, alpha, rect, this.settings.lights, this.transformSource, { emitter: this.bindings.emitter, lit: this.bindings.lit, kinds: this.emitterKinds });
+    // ADR-650: band the lightmap to the focus entity's floor (lights on other floors spill
+    // through openings or stay dark); terrain height is read raw — light floors and piece
+    // levels share the unclamped convention (a canyon house's floor 0 sits at its terrain).
+    let lightFocusLevel = 0;
+    if (this.lights.occlusion) {
+      this.lights.groundZAt = this.tilemap ? (x: number, y: number) => tileHeight(this.tilemap!, x, y) : undefined;
+      const fe = this.sprites.focusEntity; const trs = world.store(Transform);
+      const ts = fe >= 0 && world.isAlive(fe) ? trs.slot(entityIndex(fe)) : -1;
+      if (ts >= 0) lightFocusLevel = terrainZToFloor(trs.data.z[ts]!, this.tilemap ? tileHeight(this.tilemap, Math.floor(trs.data.x[ts]!), Math.floor(trs.data.y[ts]!)) : 0);
+    }
+    this.lights.prepare(world, alpha, rect, this.settings.lights, this.transformSource, { emitter: this.bindings.emitter, lit: this.bindings.lit, kinds: this.emitterKinds }, lightFocusLevel);
     pt.split("lightsPrep", performance.now());
 
     // --- 1. scene pass ---------------------------------------------------------------------

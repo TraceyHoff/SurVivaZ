@@ -24,6 +24,7 @@ export * from "./sprites.js";
 export * from "./buildPieces.js";
 export * from "./ghost.js";
 export * from "./lighting.js";
+export * from "./lightOcclusion.js";
 export * from "./weather.js";
 export * from "./composite.js";
 export * from "./timeOfDay.js";
