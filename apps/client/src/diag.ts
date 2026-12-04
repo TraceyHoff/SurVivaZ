@@ -65,12 +65,15 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
     // ADR-611: WebGPU probe answer — high in the overlay so a screenshot always carries it.
     L.push(gpuProbe.line());
     if (r) {
-      const c = r.capabilities, a = r.atlas.stats, v = r.vram as unknown as Record<string, unknown>, f = r.stats as unknown as Record<string, number>;
-      L.push(`gl ${c.renderer}`, `prec frag ${c.precision.fragment} vert ${c.precision.vertex} lowEnd=${c.lowEnd} mobile=${c.mobile} flags=${c.flags.join(",") || "-"}`);
+      const c = r.capabilities, a = r.atlas.stats as unknown as Record<string, number> | undefined, v = r.vram as unknown as Record<string, unknown>, f = r.stats as unknown as Record<string, number>;
+      // ADR-652: the Canvas2D surface has no precision/limits/atlas-stats — print what exists
+      // instead of throwing inside the refresh (the throw froze the overlay on Xbox ?diag=1).
+      const prec = (c as { precision?: { fragment: string; vertex: string } }).precision, lim = (c as { limits?: { maxTextureSize: number; maxArrayLayers: number; maxTextureUnits: number } }).limits;
+      L.push(`gl ${c.renderer}`, `prec frag ${prec?.fragment ?? "n/a"} vert ${prec?.vertex ?? "n/a"} lowEnd=${c.lowEnd} mobile=${c.mobile} flags=${c.flags.join(",") || "-"}`);
       // ADR-611: the backend this session actually runs on + the GPU-compressed families it accepts.
       L.push(backendLine(r.gl, (c as { compressed?: { etc2: boolean; astc: boolean; s3tc: boolean; bptc: boolean } }).compressed));
-      L.push(`limits tex ${c.limits.maxTextureSize} layers ${c.limits.maxArrayLayers} units ${c.limits.maxTextureUnits}`);
-      L.push(`atlas ${a.atlases} atl, ${a.layers} layers${a.layers > c.limits.maxArrayLayers ? " (OVER MAX!)" : ""} @${a.layerSize}px x${a.downscale} ${a.gpuMB}MB / budget ${c.textureBudgetMB}MB, ${a.sprites} sprites`);
+      if (lim) L.push(`limits tex ${lim.maxTextureSize} layers ${lim.maxArrayLayers} units ${lim.maxTextureUnits}`);
+      if (a) L.push(`atlas ${a.atlases} atl, ${a.layers} layers${lim && (a.layers ?? 0) > lim.maxArrayLayers ? " (OVER MAX!)" : ""} @${a.layerSize}px x${a.downscale} ${a.gpuMB}MB / budget ${c.textureBudgetMB}MB, ${a.sprites} sprites`);
       const vs = Object.entries(v ?? {}).filter(([, x]) => typeof x !== "object").map(([n, x]) => `${n}=${typeof x === "number" && x > 1e5 ? `${Math.round(x / 1048576)}M` : x}`);
       if (vs.length) L.push(`vram ${vs.join(" ")}`);
       L.push(`frame draws ${f.drawCalls ?? "?"} sprites ${f.sprites ?? "?"} cpu ${(f.cpuMs ?? 0).toFixed(1)}ms`);
@@ -103,7 +106,10 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
   }, 500);
   return { afterRender(): void {
     if (!want) return; want = false; const r = src.renderer(); if (!r) return;
-    const gl = r.gl; glErr = gl.getError();
+    // ADR-652: Canvas2D sessions have no GL (r.gl is undefined there) — the error/pixel
+    // readback is WebGL-only; reading it unguarded threw a frame error every tick on Xbox.
+    const gl = r.gl as WebGL2RenderingContext | undefined; if (!gl) return;
+    glErr = gl.getError();
     const px = new Uint8Array(4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     pixel = hex(px[0]!, px[1]!, px[2]!);
   } };

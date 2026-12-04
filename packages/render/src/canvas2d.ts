@@ -164,8 +164,18 @@ export class Canvas2DRenderer {
   /** Image loader (tests inject one). */
   loadImage: (url: string) => Promise<HTMLImageElement | ImageBitmap> = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   readonly atlas = {
-    setRegistry: async (r: AssetRegistry, s: Map<string, AtlasSource>): Promise<void> => { this.registry = r; this.sources = s; },
+    // ADR-652: the client reads atlas.sources through the IsoRenderer cast (ensureWearShards
+    // merges into it), so the stub exposes the live map; setRegistry fills it in place to keep
+    // this reference current (the class's only sources assignment lives here).
+    sources: this.sources,
+    setRegistry: async (r: AssetRegistry, s: Map<string, AtlasSource>): Promise<void> => { this.registry = r; this.sources.clear(); for (const [k, v] of s) this.sources.set(k, v); },
     setPieceVariants: (_p: unknown): void => {}, setHands: (_a: string, _h: unknown): void => {},
+    // ADR-652: main.ts awaits this after character creation (ADR-553) on every backend. The
+    // WebGL manager pages the local body sheets in; Canvas2D holds no pooled body pages — its
+    // atlas images load on first use — so the call is a no-op here. It must EXIST: when it was
+    // missing, the await threw, the start flow's catch swallowed it, and entry stalled forever
+    // on the "Preparing your character…" screen (the Xbox report, 2026-12-04).
+    setLocalBodyType: async (_bodyType: unknown): Promise<void> => {},
   };
 
   constructor(readonly canvas: HTMLCanvasElement, ctx?: CanvasRenderingContext2D | null) {
