@@ -39,6 +39,12 @@ import { clampGlassRectToRoofline } from "./vehicles/seats.js";
 export const INSTANCE_FLOATS = 40;
 /** ADR-381: per-part static-cache signature fields (see gatherPieces) — every input to a static part's instances. */
 export const PIECE_SIG_N = 35;
+/** ADR-648: per-piece fast-path signature fields (see tryFastPiece in gatherPieces) — the cheap inputs that,
+ *  together with the deck-set epoch, imply a single-part piece's full PIECE_SIG_N signature is unchanged:
+ *  entity index, visual id, variant, rotation, level, layer, tint pair, state, scale, transform, the season
+ *  pick, the stream-resolved draw sprite, view quarter, atlas layout version, night-emissive membership and
+ *  gate, piece anchor, deck-set epoch, roof-fx state, the occlusion/cutaway style values, damage and ghost. */
+export const PIECE_FAST_SIG_N = 28;
 /** ADR-576: per-sprite static-node cache signature fields (see emitStaticNode in prepare) — every input to a
  *  static resource node's instance row: entity index, sprite id/frame/flags/tint/scale, transform, the season
  *  amounts + dominant art that feed seasonPick, view quarter, atlas layout version, shadow alpha/length and
@@ -690,6 +696,21 @@ export class SpriteBatch {
    *  index) guards slot reuse after swap-remove. */
   private pieceCache = new Map<number, { sig: Float64Array; tmp: Float32Array; len: number; hash: number; crack: boolean }>();
   private pieceSig = new Float64Array(PIECE_SIG_N);
+  /** ADR-648: per-piece fast-path signatures, keyed by dense piece slot (the lite signature carries the entity
+   *  index, guarding slot reuse). A piece whose lite signature still matches and whose per-frame gates stay
+   *  clear is served straight from its ADR-381 part entry, skipping the resolve/deck/roof/crack verification
+   *  body — the ADR-576 discipline applied to pieces: every input the body reads is either in the lite
+   *  signature, in the deck-set epoch, re-probed cheaply (roof plane), or re-run as a gate (story, cutaway,
+   *  occlusion), so the served rows are exactly what the full path would have produced. */
+  private pieceFast = new Map<number, Float64Array>();
+  private pieceFastSig = new Float64Array(PIECE_FAST_SIG_N);
+  private pieceFastReg: unknown = null;
+  /** ADR-648: deck-set epoch of the last DeckNeighbors rebuild, and the current frame's epoch. */
+  private deckEpoch = -1; private pieceEpoch = 0;
+  /** ?diag: pieces served by the ADR-648 fast path, cumulative. */
+  pieceFastHits = 0;
+  /** ADR-648: bench/test switch — false takes the pre-648 path for every piece. */
+  pieceFastEnabled = true;
   /** ADR-576: resolved instance rows for static resource-node sprites, keyed by dense sprite slot (the
    *  signature carries the entity index, guarding slot reuse after swap-remove — the ADR-381 pieceCache
    *  pattern applied to the dynamic sprite loop). A node's row is a pure function of its signature while
@@ -1587,6 +1608,10 @@ export class SpriteBatch {
   }
   private gatherPieces(cx: PrepareContext, bp: ReturnType<World["store"]>, hasFocus: boolean, fwx: number, fwy: number, playerLevel: number, cut: Set<number> | null): void {
     const { world, atlas, rect } = cx; const tr = world.store(Transform);
+    // ADR-648: lazy init (headless Object.create stubs skip the class-field initializers); a registry swap
+    // invalidates every fast-path signature (the resolve memo is keyed on the registry the same way).
+    this.pieceFast ??= new Map(); this.pieceFastSig ??= new Float64Array(PIECE_FAST_SIG_N); this.pieceFastHits ??= 0; this.deckEpoch ??= -1; this.pieceEpoch ??= 0; this.pieceFastEnabled ??= true;
+    if (this.pieceFastReg !== atlas.registry) { this.pieceFast.clear(); this.pieceFastReg = atlas.registry; }
     const pieceLit = cx.bindings.pieceLit, pieceScale = cx.bindings.pieceScale; const roofFx = cx.bindings.pieceRoofFx, roofPlane = cx.bindings.pieceRoofPlane; // ADR-397, ADR-404
     const d = bp.data as Record<string, ArrayLike<number>>;
     const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, zs = this.iso.zStep, zf = this.zFactor;
@@ -1601,21 +1626,141 @@ export class SpriteBatch {
     // on heavy churn it is dropped wholesale and rebuilt (one frame of full recompute, then cached again).
     const chunkAgg = this.chunkAgg; chunkAgg.clear();
     for (const s of this.chunkSlots.values()) s.length = 0;
-    if (this.pieceCache.size > bp.size * 2 + 64) this.pieceCache.clear();
+    if (this.pieceCache.size > bp.size * 2 + 64) { this.pieceCache.clear(); this.pieceFast.clear(); }
     const aggFor = (ck: string): { xor: number; floats: number; statics: number; dynamics: number } => {
       let a = chunkAgg.get(ck); if (!a) chunkAgg.set(ck, (a = { xor: 0, floats: 0, statics: 0, dynamics: 0 })); return a;
     };
     this.dynamicChunkKeys.clear(); let lastCx = NaN, lastCy = NaN, lastVis = true; this.culledChunks = 0;
-    // ADR-197: deck neighbour map (every non-ghost deck, not chunk-culled: a visible piece's neighbour may be off screen)
-    const decks = this.decks; decks.clear();
+    // ADR-648: deck-set epoch — a sequence hash of every input the DeckNeighbors structure is built from
+    // (each deck-eligible piece's visual, rotation, level and tile, plus the piece count and the atlas layout
+    // version the deck tops and footprints derive from). While it is unchanged, last frame's structure is
+    // still exact, so the rebuild below is skipped; the piece fast path keys on the same epoch, since a static
+    // piece's deck lift and side mask are pure functions of this set. A false change (dense reorder after a
+    // swap-remove) only costs a rebuild, never a stale structure.
+    let epoch = 2166136261 >>> 0;
+    const mixE = (v: number): void => { epoch = Math.imul(epoch ^ (v | 0), 16777619) >>> 0; };
+    mixE(atlas.layoutVersion); mixE(bp.size);
     for (let k = 0; k < bp.size; k++) {
       if (d.ghost![k]! || !flatLayer(d.layer![k]!, false)) continue; const vis0 = d.visualId![k]!; if (atlas.isRoof(vis0)) continue;
-      const top0 = this.deckTop(atlas, vis0); if (top0 === undefined) continue;
-      const ts0 = tr.slot(entityIndex(bp.dense[k]!)); if (ts0 < 0) continue; const inf = this.cachedPieceInfo(atlas, vis0); const r0 = d.rotation![k]! & 3;
-      const w0 = inf ? (r0 & 1 ? inf.fh : inf.fw) : 1, h0 = inf ? (r0 & 1 ? inf.fw : inf.fh) : 1;
-      decks.add(Math.floor(tr.data.x[ts0]!), Math.floor(tr.data.y[ts0]!), w0, h0, d.level![k]!, top0);
+      if (this.deckTop(atlas, vis0) === undefined) continue;
+      const ts0 = tr.slot(entityIndex(bp.dense[k]!)); if (ts0 < 0) continue;
+      mixE(vis0); mixE(d.rotation![k]!); mixE(d.level![k]!); mixE(Math.floor(tr.data.x[ts0]!)); mixE(Math.floor(tr.data.y[ts0]!));
+    }
+    this.pieceEpoch = epoch;
+    // ADR-197: deck neighbour map (every non-ghost deck, not chunk-culled: a visible piece's neighbour may be off screen)
+    const decks = this.decks;
+    if (epoch !== this.deckEpoch) {
+      this.deckEpoch = epoch;
+      decks.clear();
+      for (let k = 0; k < bp.size; k++) {
+        if (d.ghost![k]! || !flatLayer(d.layer![k]!, false)) continue; const vis0 = d.visualId![k]!; if (atlas.isRoof(vis0)) continue;
+        const top0 = this.deckTop(atlas, vis0); if (top0 === undefined) continue;
+        const ts0 = tr.slot(entityIndex(bp.dense[k]!)); if (ts0 < 0) continue; const inf = this.cachedPieceInfo(atlas, vis0); const r0 = d.rotation![k]! & 3;
+        const w0 = inf ? (r0 & 1 ? inf.fh : inf.fw) : 1, h0 = inf ? (r0 & 1 ? inf.fw : inf.fh) : 1;
+        decks.add(Math.floor(tr.data.x[ts0]!), Math.floor(tr.data.y[ts0]!), w0, h0, d.level![k]!, top0);
+      }
     }
     const tmp = this.pieceTmp; const nightSet = cx.bindings.nightEmissive?.sprites; this.nightGate = cx.bindings.nightEmissive?.gate ?? 1;
+    // ADR-648: record the lite signature of a single-part piece whose part-0 entry the full path just served
+    // (hit) or stored, so later frames can try the fast path. Any frame where part 0 is written by a
+    // multi-part piece (L arms, rfx overlays) deletes the record instead — its entry no longer belongs to
+    // the lite signature (see the call sites in the part loop).
+    const writePieceFast = (k: number, i: number, e: number, vis: number, variant: number, rotRaw: number, level: number, layer: number, tint: number, tint2: number, pst: number, psc: number, x: number, y: number, z: number, spkSid: number, spkFlags: number, drawVis: number): void => {
+      let f = this.pieceFast.get(k); if (!f) { f = new Float64Array(PIECE_FAST_SIG_N); this.pieceFast.set(k, f); }
+      const fx = roofFx ? roofFx(e) : undefined;
+      f[0] = i; f[1] = vis; f[2] = variant; f[3] = rotRaw; f[4] = level; f[5] = layer;
+      f[6] = tint; f[7] = tint2; f[8] = pst; f[9] = psc; f[10] = x; f[11] = y; f[12] = z;
+      f[13] = spkSid; f[14] = spkFlags; f[15] = drawVis; f[16] = vq; f[17] = atlas.layoutVersion;
+      f[18] = nightSet?.has(vis) ? 1 : 0; f[19] = this.nightGate; f[20] = cx.pieceAnchor === "front" ? 1 : 0;
+      f[21] = this.pieceEpoch; f[22] = fx ? (atlas.pageReady(fx.vis, PRIO_NEAR) ? 2 : 1) : 0;
+      f[23] = cx.style.occlusion.alpha; f[24] = cx.style.occlusion.pieceAlpha; f[25] = cx.style.cutawayAlpha;
+      f[26] = 0; f[27] = 0; // damage / ghost: the fast path only ever records undamaged, non-ghost pieces
+    };
+    // ADR-648: serve a single-part static piece straight from its ADR-381 entry. Returns true when the piece
+    // is fully handled (served, or correctly skipped exactly as the full path would skip it); false hands the
+    // piece to the full path below. Eligibility mirrors the inputs the full body can act on: ghosts, damaged
+    // pieces (crack chain), lit pieces (fire/unlit art), swinging doors, L corners and rfx-active roofs are
+    // never eligible. Everything else the body reads is either compared in the lite signature (the piece's own
+    // fields and bindings, the season pick, the stream-resolved draw sprite — pieceDrawSprite and resolvePiece
+    // are pure functions of lite fields + layout version), covered by the deck-set epoch (deck lift / mask),
+    // re-probed (the roof plane over an upright), or re-run as a per-frame gate in the full path's order
+    // (cover insert, story hide, cutaway, occlusion).
+    const tryFastPiece = (k: number, e: number, i: number, ts: number): boolean => {
+      if (d.ghost![k]! > 0 || d.damageStage![k]! > 0) return false;
+      if (pieceLit && pieceLit(e) !== undefined) return false;
+      if (cx.bindings.pieceSwingSprite && cx.bindings.pieceSwingSprite(e) !== undefined) return false;
+      const vis0 = d.visualId![k]!;
+      if (atlas.lArmOf(vis0) >= 0) return false;
+      const fx = roofFx ? roofFx(e) : undefined;
+      const fxState = fx ? (atlas.pageReady(fx.vis, PRIO_NEAR) ? 2 : 1) : 0;
+      if (fxState === 2) return false;
+      const spk = this.seasonPick(atlas, vis0);
+      const drawVis = pieceDrawSprite(atlas, spk.sid);
+      if (drawVis < 0) return true; // the full path continues here too: no cover insert, no rows
+      const entry = this.pieceCache.get(k * PIECE_PARTS_MAX); if (!entry) return false;
+      const fast = this.pieceFast.get(k); if (!fast) return false;
+      const tints = cx.bindings.pieceTints?.(e);
+      const tint = tints ? tints[0]! : (d.tint![k]! >>> 0);
+      const pst = cx.bindings.pieceState?.(e) ?? (d.state ? d.state[k]! - 1 : -1);
+      const psc = pieceScale ? pieceScale(e) ?? 1 : 1;
+      const s = this.pieceFastSig;
+      s[0] = i; s[1] = vis0; s[2] = d.variant![k]!; s[3] = d.rotation![k]!; s[4] = d.level![k]!; s[5] = d.layer![k]!;
+      s[6] = tint; s[7] = tints?.[1] ?? 0; s[8] = pst; s[9] = psc;
+      s[10] = tr.data.x[ts]!; s[11] = tr.data.y[ts]!; s[12] = tr.data.z[ts]!;
+      s[13] = spk.sid; s[14] = spk.flags; s[15] = drawVis;
+      s[16] = vq; s[17] = atlas.layoutVersion; s[18] = nightSet?.has(vis0) ? 1 : 0; s[19] = this.nightGate;
+      s[20] = cx.pieceAnchor === "front" ? 1 : 0; s[21] = this.pieceEpoch; s[22] = fxState;
+      s[23] = cx.style.occlusion.alpha; s[24] = cx.style.occlusion.pieceAlpha; s[25] = cx.style.cutawayAlpha;
+      s[26] = 0; s[27] = 0;
+      for (let q = 0; q < PIECE_FAST_SIG_N; q++) if (s[q] !== fast[q]) return false;
+      if (drawVis !== spk.sid) { if (atlas.streamClass(vis0) === "bld") this.tierFallbacks++; else this.streamFallbacks++; }
+      // ---- per-frame gates, in the full path's order ----
+      const level = d.level![k]!, layer = d.layer![k]!, rotRaw = d.rotation![k]!, rot = rotRaw & 3;
+      if (entry.sig[18]! >= 0) atlas.markUsedAt(entry.sig[18]!); // the full path's markUsedAt(res.atlas)
+      const info = this.cachedPieceInfo(atlas, vis0);
+      const fw = info ? (rot & 1 ? info.fh : info.fw) : 1, fh = info ? (rot & 1 ? info.fw : info.fh) : 1;
+      const ax = Math.floor(s[10]!), ay = Math.floor(s[11]!);
+      let vax: number, vay: number, vfw: number, vfh: number;
+      if (vq === 1) { vax = -ay - fh; vay = ax; vfw = fh; vfh = fw; }
+      else if (vq === 2) { vax = -ax - fw; vay = -ay - fh; vfw = fw; vfh = fh; }
+      else if (vq === 3) { vax = ay; vay = -ax - fw; vfw = fh; vfh = fw; }
+      else { vax = ax; vay = ay; vfw = fw; vfh = fh; }
+      const roof = atlas.isRoof(vis0);
+      const z = floorToTerrainZ(level, s[12]!);
+      const inCut = !!cut && footprintHits(cut, ax, ay, fw, fh);
+      // The cover insert is the point of no return: the full path inserts exactly once, before its
+      // hidden/cutaway/occlusion outcomes are known, so every return-false gate must run BEFORE it —
+      // a piece handed to the full path after inserting would be inserted twice, and the cover
+      // fingerprint the cutaway cache keys on would churn (ADR-381's phases test pins this).
+      if (pieceHiddenByStory(inCut, level, playerLevel)) { this.coverNext.add(ax, ay, fw, fh, level, layer === PIECE_LAYER_DECK, roof); return true; }
+      const flat = flatLayer(layer, roof);
+      if (pieceShouldCutaway(inCut, level, playerLevel, roof, atlas.isEnclosure(vis0), (rot + vq) & 3, vax + vay + vfw + vfh, focusFront)) return false;
+      if (!flat && !(rotRaw & ROT_NO_OCCLUDE) && this.occ.occOn) {
+        const bottom = (vax + vay + vfw + vfh) * hh - z * zs;
+        const pivotY = cx.pieceAnchor === "front" ? bottom : (vax + vay + (vfw + vfh) / 2) * hh - z * zs;
+        const top = pivotY - entry.sig[20]!; // res.ay, from the stored full signature
+        const left = (vax - (vay + vfh)) * hw, right = (vax + vfw - vay) * hw;
+        const front = vax + vfw + vay + vfh - 2 + 1.95 + z * zf;
+        const hit = entry.sig[20]! >= cx.style.occlusion.minHeightPx && front > this.occ.fk + 0.05 && this.occ.overlapsFocus(left, right, top, bottom);
+        // a hit steps the fade integrator and a live fade is dynamic state: both belong to the full path.
+        // (occAmount(i, false) at a zero peek is the identity, so skipping it here changes nothing.)
+        if (hit || this.occ.peek(i) > 0) return false;
+      }
+      // ADR-404 roof plane: one cheap binding probe for uprights. Any plane overhead — or one the stored
+      // entry was clipped by that is gone now — hands the piece to the full path, which recomputes the clip.
+      if (roofPlane && !roof && !flat) {
+        const pvx = (rotRaw & ROT_EXACT_PIVOT) !== 0 ? s[10]! : ax + fw / 2, pvy = (rotRaw & ROT_EXACT_PIVOT) !== 0 ? s[11]! : ay + fh / 2;
+        if (roofPlane(pvx, pvy, level) !== undefined || entry.sig[32]! >= 0) return false;
+      }
+      this.coverNext.add(ax, ay, fw, fh, level, layer === PIECE_LAYER_DECK, roof);
+      const ck = this.chunkKeyOf(Math.floor(ax / CHUNK_SIZE), Math.floor(ay / CHUNK_SIZE));
+      const agg = aggFor(ck); agg.xor ^= entry.hash; agg.floats += entry.len; agg.statics++;
+      let slots = this.chunkSlots.get(ck); if (!slots) this.chunkSlots.set(ck, (slots = []));
+      slots.push(k * PIECE_PARTS_MAX);
+      if (entry.crack) this.crackOverlays++;
+      this.pieceFastHits++;
+      return true;
+    };
     for (let k = 0; k < bp.size; k++) {
       const e = bp.dense[k]!; const i = entityIndex(e); const ts = tr.slot(i); if (ts < 0) continue;
       { // chunk-grid cull: pieces in chunks well off screen keep their cached static buffer and skip resolve/write entirely
@@ -1623,6 +1768,8 @@ export class SpriteBatch {
         if (gcx !== lastCx || gcy !== lastCy) { lastCx = gcx; lastCy = gcy; lastVis = this.chunkOnScreen(gcx, gcy, rect, hw, hh); }
         if (!lastVis) continue;
       }
+      // ADR-648: fast path for verified-static single-part pieces (skips the parts construction + part body)
+      if (this.pieceFastEnabled && tryFastPiece(k, e, i, ts)) continue;
       // ADR-211: an L corner draws its two arm walls (same tier straight wall at the arm edge pivots) then its post art
       const parts = this.pieceParts; parts.length = 0;
       { const v0 = d.visualId![k]!, r0 = d.rotation![k]!, arm = atlas.lArmOf(v0);
@@ -1756,6 +1903,9 @@ export class SpriteBatch {
             let slots = this.chunkSlots.get(ck); if (!slots) this.chunkSlots.set(ck, (slots = []));
             slots.push(cacheKey);
             if (entry!.crack) this.crackOverlays++;
+            // ADR-648: a single-part piece served from its entry earns a fast-path record; a multi-part
+            // piece's part-0 entry belongs to another part set, so any record is dropped instead.
+            if (pi === 0) { if (parts.length === 1) writePieceFast(k, i, e, d.visualId![k]!, d.variant![k]!, rotRaw, level, layer, tint, tints?.[1] ?? 0, pst, psc, tr.data.x[ts]!, tr.data.y[ts]!, tr.data.z[ts]!, spk.sid, spk.flags, drawVis); else this.pieceFast.delete(k); }
           }
         }
         if (!cacheHit) {
@@ -1790,6 +1940,7 @@ export class SpriteBatch {
             o[27] = pOccT; for (let q = 0; q < INSTANCE_FLOATS; q++) tmp.push(o[q]!); this.crackOverlays++;
           }
           if (dynamic) {
+            if (pi === 0) this.pieceFast.delete(k); // ADR-648: dynamic frames own no fast-path record
             // ADR-328: remember the chunk even when the piece is off screen (below): it is empty of static
             // pieces only while this piece is dynamic, and deleting it would reset its fade-in clock.
             const dck = this.chunkKeyOf(Math.floor(ax / CHUNK_SIZE), Math.floor(ay / CHUNK_SIZE));
@@ -1812,6 +1963,8 @@ export class SpriteBatch {
             const agg = aggFor(ck); agg.xor ^= h; agg.floats += tmp.length; agg.statics++;
             let slots = this.chunkSlots.get(ck); if (!slots) this.chunkSlots.set(ck, (slots = []));
             slots.push(cacheKey);
+            // ADR-648: same record/drop rule as the cache-hit branch.
+            if (pi === 0) { if (parts.length === 1) writePieceFast(k, i, e, d.visualId![k]!, d.variant![k]!, rotRaw, level, layer, tint, tints?.[1] ?? 0, pst, psc, tr.data.x[ts]!, tr.data.y[ts]!, tr.data.z[ts]!, spk.sid, spk.flags, drawVis); else this.pieceFast.delete(k); }
           }
         }
       }
