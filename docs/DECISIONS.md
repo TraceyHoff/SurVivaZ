@@ -16904,3 +16904,9 @@ Results (headless Chrome, SwiftShader): `?renderer=webgpu` boots draw the full w
 Known gap: weather particles have no per-pixel GL comparison yet (visual only).
 
 Consequences: WebGPU is a complete opt-in renderer. WebGL2 stays default. Next (part 3): boot timings vs the 42 s phone baseline and the phone checklist, then a default-flip proposal.
+
+### ADR-657 addendum (part 3): boot timings and the default-flip proposal (SurVivaZ)
+
+Boot to entered (headless Chrome, SwiftShader, sandbox seed 424242, `tools/boot.mjs`, 2 runs each, d86bddca): WebGPU 16.67 s / 16.33 s (mean 16.5 s); WebGL2 16.54 s / 16.54 s (mean 16.5 s). WebGPU runs: 131/131 frames submitted, 0 failed, 0 validation, 0 OOM. No boot regression headless. Phone baseline (Galaxy A16, WebGL2): 42 s; the WebGPU phone time is the first item of share/webgpu/phone/CHECKLIST_ADR657.md.
+
+Default-flip proposal: WebGL2 stays the default. Flip to WebGPU-when-available only after (a) the phone checklist passes on the A16 with boot ≤ 42 s and 0 failed frames, (b) the same on PC Chrome and Xbox Edge, and (c) a per-pixel weather comparison closes the one open parity gap. The flip itself is a one-line change in the renderer selection, with `?renderer=webgl2` and the automatic WebGL2 fallback kept.
