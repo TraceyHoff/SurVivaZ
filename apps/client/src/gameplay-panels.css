@@ -1561,3 +1561,8 @@ html[data-slot-dragging] .gm-modal .gm-panel [data-role=inv-layout] button[data-
 .gm-modal [data-role=power-row]{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:4px 0}
 .gm-modal [data-role=power-row] [data-role=power-status]{flex:1 1 180px;min-width:0;margin:0;overflow-wrap:anywhere;font-size:13px;line-height:1.3}
 .gm-modal [data-role=power-row] button{flex:0 0 auto}
+/* ADR-658: the tier-1 / tier-3 door use the original hand-drawn door art, so their build-menu tiles show the
+   original build_door_wood / build_door_metal icons (items_build cells 55 / 56) instead of a code-painted one. */
+[data-icon="build_door_t1"],[data-icon="build_door_t3"]{--cz-icon:image-set(url("../../../packages/assets/pack/items/atlases/items_build.png") 1x, url("../../../packages/assets/pack/items/atlases/items_build@2x.png") 2x);--cz-isize:1600% 1900%}
+[data-icon="build_door_t1"]{--cz-ipos:46.67% 16.67%}
+[data-icon="build_door_t3"]{--cz-ipos:53.33% 16.67%}

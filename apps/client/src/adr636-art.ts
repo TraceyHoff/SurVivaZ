@@ -17,12 +17,21 @@ import { type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 export const ADR636_ATLAS_KEYS = [
-  "adr636_door_a", "adr636_door_b", "adr636_door_c", "adr636_door_swing_t0", "adr636_door_swing_t1", "adr636_door_swing_t2", "adr636_door_swing_t3", "adr636_door_swing_t4", "adr636_door_swing_t5", "adr636_door_swing_powered",
+  "adr636_door_a", "adr636_door_c", "adr636_door_swing_t0", "adr636_door_swing_t2", "adr636_door_swing_t4", "adr636_door_swing_t5", "adr636_door_swing_powered",
   "adr636_fence_gate_a", "adr636_fence_gate_b",
   "adr636_fence_gate_swing_t0", "adr636_fence_gate_swing_t1", "adr636_fence_gate_swing_t2", "adr636_fence_gate_swing_t3", "adr636_fence_gate_swing_t4", "adr636_fence_gate_swing_t5", "adr636_fence_gate_swing_powered",
   "adr636_fence", "adr636_fence_corner_a", "adr636_fence_corner_b",
   "adr636_bars", "adr636_glass", "adr636_shutters_a", "adr636_shutters_b", "adr636_wire", "adr636_planter", "adr636_stairs",
 ] as const;
+
+/** ADR-658: door tiers with original hand-drawn art (pack `openings` door_wood / door_metal and the
+ *  building pack's `door_swing_openings` swings) — the code-drawn door is not painted for these. */
+export const ORIGINAL_DOOR_TIERS: ReadonlyMap<number, { door: string; swing: string }> = new Map([
+  [1, { door: "door_wood", swing: "door_wood_swing" }],
+  [3, { door: "door_metal", swing: "door_metal_swing" }],
+]);
+/** ADR-658: door tiers still painted in code until Art & Assets delivers their own door art. */
+export const ADR636_PAINTED_DOOR_TIERS = [0, 2, 4, 5] as const;
 
 export const ADR636_OPEN_GROUND = 96;   // openings cells (128 tall, anchor 0.75)
 export const ADR636_FENCE_GROUND = 110; // fence cells (128 tall, anchor 0.859375)
@@ -613,11 +622,13 @@ const paintAtlas = (key: string, cellW: number, cellH: number, rows: number, cel
 /** Paint all 23 atlases (pure: no DOM, unit-testable). Layout matches pack/adr636. */
 export function paintAdr636Atlases(): PaintedAtlas[] {
   const out: PaintedAtlas[] = [];
-  // door: three atlases (tiers 0-1 / 2-3 / 4-5), rows = localTier*8 + state*4 + rot (ADR-637: four real rotations)
-  for (const [key, off] of [["adr636_door_a", 0], ["adr636_door_b", 2], ["adr636_door_c", 4]] as const)
+  // door: two atlases for the tiers WITHOUT original art (ADR-658: tiers 1 and 3 draw the original
+  // hand-drawn door_wood / door_metal art) — a = tiers 0 / 2, c = tiers 4 / 5; rows = localTier*8 +
+  // state*4 + rot (ADR-637: four real rotations)
+  for (const [key, tiers] of [["adr636_door_a", [0, 2]], ["adr636_door_c", [4, 5]]] as const)
     out.push(paintAtlas(key, 128, 128, 16, (px, ox, oy, frame) => {
       const stage = frame % 4, row = Math.floor(frame / 4);
-      const tier = Math.floor(row / 8) + off, state = Math.floor((row % 8) / 4), rot = row % 4;
+      const tier = tiers[Math.floor(row / 8)]!, state = Math.floor((row % 8) / 4), rot = row % 4;
       paintDoorCell(px, ox, oy, tier, rot, state, stage, tier === 5);
     }));
   const swing = (key: string, cellW: number, tier: number, motor: boolean, gate: boolean): void => {
@@ -627,7 +638,7 @@ export function paintAdr636Atlases(): PaintedAtlas[] {
       else { const step = Math.floor(row / 4), rot = row % 4; paintDoorSwingCell(px, ox, oy, tier, rot, step, stage, motor); }
     }));
   };
-  for (let t = 0; t <= 5; t++) swing(`adr636_door_swing_t${t}`, 128, t, false, false);
+  for (const t of ADR636_PAINTED_DOOR_TIERS) swing(`adr636_door_swing_t${t}`, 128, t, false, false);
   swing("adr636_door_swing_powered", 128, 5, true, false);
   // fence: rows = tier*2 + rot&1 (tiers 0-4), tier5 unlit rows 10-11, lit rows 12-13
   out.push(paintAtlas("adr636_fence", 64, 128, 14, (px, ox, oy, frame) => {
@@ -739,6 +750,7 @@ function iconDataUrl(piece: Adr636IconPiece, tier: number, doc?: Document): stri
 export function adr636MenuIconsCss(urls: ReadonlyMap<string, string>): string {
   const rules: string[] = [];
   for (const piece of ADR636_ICON_PIECES) for (let t = 0; t <= 5; t++) {
+    if (piece === "door" && ORIGINAL_DOOR_TIERS.has(t)) continue; // ADR-658: the shipped build_door_wood / _metal icon (gameplay-panels.css)
     const url = urls.get(`${piece}@${t}`);
     if (url) rules.push(`[data-icon="build_${piece}_t${t}"]{--cz-icon:url("${url}");--cz-ipos:center;--cz-isize:contain}`);
   }
@@ -751,6 +763,7 @@ export function installAdr636MenuIcons(doc?: Document, urls?: ReadonlyMap<string
   if (!d) return false;
   const resolved = new Map<string, string>();
   for (const piece of ADR636_ICON_PIECES) for (let t = 0; t <= 5; t++) {
+    if (piece === "door" && ORIGINAL_DOOR_TIERS.has(t)) continue; // ADR-658: original icon, nothing to paint
     const u = urls?.get(`${piece}@${t}`) ?? iconDataUrl(piece, t, d);
     if (u) resolved.set(`${piece}@${t}`, u);
   }

@@ -52,7 +52,7 @@ describe("ADR-651 deferred classification (real boot registry)", () => {
     for (const k of ["cz_block_hair_0", "cz_crouch_top_1", "cz_wr_top_0", "adr636_door_swing_t0", "adr636_door_swing_t1", "adr636_fence_gate_swing_t1", "adr636_door_a", "furniture", "zombie_dog", "gt_ground"]) expect(isDeferredSheet(k), k).toBe(false);
   });
 
-  it("the deferred set is the measured census: 98 ride + 6 zombie + 10 swing sheets, disjoint from every other pool set", async () => {
+  it("the deferred set is the measured census: 98 ride + 6 zombie + 9 swing sheets (ADR-658: the tier-3 door swing is the original door_metal art now), disjoint from every other pool set", async () => {
     const reg = await bootRegistry(); const sources = sourcesFromManifest(reg, "http://x/art/pack/manifest.json");
     const p = atlasPoolSets(reg, sources, { ...ALL_ON, deferLate: true });
     const ride = [...p.deferredKeys].filter((k) => k.startsWith("cz_ride_"));
@@ -60,8 +60,8 @@ describe("ADR-651 deferred classification (real boot registry)", () => {
     const swing = [...p.deferredKeys].filter((k) => k.startsWith("adr636_"));
     // 98 ride sheets defer; the 99th (cz_ride_body_0) is a body page and stays on the ADR-553
     // body path, which already pages it on demand.
-    expect(ride.length).toBe(98); expect(zomb.length).toBe(6); expect(swing.length).toBe(10);
-    expect(p.deferredKeys.size).toBe(114);
+    expect(ride.length).toBe(98); expect(zomb.length).toBe(6); expect(swing.length).toBe(9);
+    expect(p.deferredKeys.size).toBe(113); // ADR-658: 114 -> 113
     expect(p.bodyPages.has("cz_ride_body_0")).toBe(true);
     expect(p.deferredKeys.has("cz_ride_body_0")).toBe(false);
     for (const other of [p.lazyKeys, p.legacy, p.retired, p.vehKeys, p.bldKeys, p.streamKeys, p.bodyKeys, p.bodyPages])
@@ -81,7 +81,7 @@ describe("ADR-651 deferred classification (real boot registry)", () => {
   it("deferred atlases keep their KTX2 twins readable (ktx2UnreadAtlases excludes them)", async () => {
     const reg = await bootRegistry(); const sources = sourcesFromManifest(reg, "http://x/art/pack/manifest.json");
     const unread = ktx2UnreadAtlases(reg, sources);
-    for (const k of ["cz_ride_hair_0", "zombies", "adr636_door_swing_t3"]) expect(unread.has(k), k).toBe(false);
+    for (const k of ["cz_ride_hair_0", "zombies", "adr636_door_swing_t4"]) expect(unread.has(k), k).toBe(false);
   });
 });
 

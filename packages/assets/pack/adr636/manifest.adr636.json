@@ -1,17 +1,8 @@
 {
-  "$comment": "ADR-636: tier variants for the door, fence family, window bars / shutters / glass / planter and barbed wire. Layout only \u2014 every atlas is painted at runtime by apps/client/src/adr636-art.ts (no binary ships). Openings use the 128px openings geometry (anchor 0.5/0.75); fences use the ADR-608 64x128 ground-110 cells; atlases are split so no painted texture exceeds 2048px. Damage stages are the 4 columns; bld_crack overlays on top.",
+  "$comment": "ADR-636: tier variants for the door, fence family, window bars / shutters / glass / planter and barbed wire. Layout only \u2014 every atlas is painted at runtime by apps/client/src/adr636-art.ts (no binary ships). Openings use the 128px openings geometry (anchor 0.5/0.75); fences use the ADR-608 64x128 ground-110 cells; atlases are split so no painted texture exceeds 2048px. Damage stages are the 4 columns; bld_crack overlays on top. ADR-658: door tiers 1 (wood) and 3 (metal) use the original hand-drawn door_wood / door_metal art (pack openings + building door_swing_openings atlases, damage baked per column, no crack overlay); the painted door atlases now hold only tiers without original art: adr636_door_a = tiers 0 / 2, adr636_door_c = tiers 4 / 5.",
   "atlases": [
     {
       "key": "adr636_door_a",
-      "image": "../nature/atlases/nature_icons.png",
-      "ktx2": "../nature/atlases/nature_icons.ktx2",
-      "frameW": 128,
-      "frameH": 128,
-      "columns": 4,
-      "rows": 16
-    },
-    {
-      "key": "adr636_door_b",
       "image": "../nature/atlases/nature_icons.png",
       "ktx2": "../nature/atlases/nature_icons.ktx2",
       "frameW": 128,
@@ -38,25 +29,7 @@
       "rows": 16
     },
     {
-      "key": "adr636_door_swing_t1",
-      "image": "../nature/atlases/nature_icons.png",
-      "ktx2": "../nature/atlases/nature_icons.ktx2",
-      "frameW": 128,
-      "frameH": 128,
-      "columns": 4,
-      "rows": 16
-    },
-    {
       "key": "adr636_door_swing_t2",
-      "image": "../nature/atlases/nature_icons.png",
-      "ktx2": "../nature/atlases/nature_icons.ktx2",
-      "frameW": 128,
-      "frameH": 128,
-      "columns": 4,
-      "rows": 16
-    },
-    {
-      "key": "adr636_door_swing_t3",
       "image": "../nature/atlases/nature_icons.png",
       "ktx2": "../nature/atlases/nature_icons.ktx2",
       "frameW": 128,
@@ -380,13 +353,125 @@
     {
       "key": "adr636_door_t1",
       "category": "building",
-      "atlas": "adr636_door_a",
+      "atlas": "openings",
       "anchor": {
         "x": 0.5,
         "y": 0.75
       },
       "building": {
         "piece": "door@tier1",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            0,
+            1,
+            2,
+            3
+          ],
+          [
+            4,
+            5,
+            6,
+            7
+          ],
+          [
+            8,
+            9,
+            10,
+            11
+          ],
+          [
+            12,
+            13,
+            14,
+            15
+          ]
+        ],
+        "states": {
+          "closed": [
+            [
+              0,
+              1,
+              2,
+              3
+            ],
+            [
+              4,
+              5,
+              6,
+              7
+            ],
+            [
+              8,
+              9,
+              10,
+              11
+            ],
+            [
+              12,
+              13,
+              14,
+              15
+            ]
+          ],
+          "open": [
+            [
+              16,
+              17,
+              18,
+              19
+            ],
+            [
+              20,
+              21,
+              22,
+              23
+            ],
+            [
+              24,
+              25,
+              26,
+              27
+            ],
+            [
+              28,
+              29,
+              30,
+              31
+            ]
+          ]
+        }
+      },
+      "rotationArt": "unique4",
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "open": {
+          "frames": [
+            16
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "adr636_door_t2",
+      "category": "building",
+      "atlas": "adr636_door_a",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "building": {
+        "piece": "door@tier2",
         "footprint": {
           "w": 1,
           "h": 1
@@ -491,122 +576,9 @@
       }
     },
     {
-      "key": "adr636_door_t2",
-      "category": "building",
-      "atlas": "adr636_door_b",
-      "anchor": {
-        "x": 0.5,
-        "y": 0.75
-      },
-      "building": {
-        "piece": "door@tier2",
-        "footprint": {
-          "w": 1,
-          "h": 1
-        },
-        "layer": 1,
-        "frames": [
-          [
-            0,
-            1,
-            2,
-            3
-          ],
-          [
-            4,
-            5,
-            6,
-            7
-          ],
-          [
-            8,
-            9,
-            10,
-            11
-          ],
-          [
-            12,
-            13,
-            14,
-            15
-          ]
-        ],
-        "states": {
-          "closed": [
-            [
-              0,
-              1,
-              2,
-              3
-            ],
-            [
-              4,
-              5,
-              6,
-              7
-            ],
-            [
-              8,
-              9,
-              10,
-              11
-            ],
-            [
-              12,
-              13,
-              14,
-              15
-            ]
-          ],
-          "open": [
-            [
-              16,
-              17,
-              18,
-              19
-            ],
-            [
-              20,
-              21,
-              22,
-              23
-            ],
-            [
-              24,
-              25,
-              26,
-              27
-            ],
-            [
-              28,
-              29,
-              30,
-              31
-            ]
-          ]
-        },
-        "crackOverlay": "bld_crack"
-      },
-      "rotationArt": "unique4",
-      "animations": {
-        "idle": {
-          "frames": [
-            0
-          ],
-          "fps": 1
-        },
-        "open": {
-          "frames": [
-            16
-          ],
-          "fps": 1
-        }
-      }
-    },
-    {
       "key": "adr636_door_t3",
       "category": "building",
-      "atlas": "adr636_door_b",
+      "atlas": "openings",
       "anchor": {
         "x": 0.5,
         "y": 0.75
@@ -697,8 +669,7 @@
               63
             ]
           ]
-        },
-        "crackOverlay": "bld_crack"
+        }
       },
       "rotationArt": "unique4",
       "animations": {
@@ -945,7 +916,7 @@
     {
       "key": "adr636_door_base",
       "category": "building",
-      "atlas": "adr636_door_a",
+      "atlas": "openings",
       "anchor": {
         "x": 0.5,
         "y": 0.75
@@ -959,97 +930,96 @@
         "layer": 1,
         "frames": [
           [
-            32,
-            33,
-            34,
-            35
+            0,
+            1,
+            2,
+            3
           ],
           [
-            36,
-            37,
-            38,
-            39
+            4,
+            5,
+            6,
+            7
           ],
           [
-            40,
-            41,
-            42,
-            43
+            8,
+            9,
+            10,
+            11
           ],
           [
-            44,
-            45,
-            46,
-            47
+            12,
+            13,
+            14,
+            15
           ]
         ],
         "states": {
           "closed": [
             [
-              32,
-              33,
-              34,
-              35
+              0,
+              1,
+              2,
+              3
             ],
             [
-              36,
-              37,
-              38,
-              39
+              4,
+              5,
+              6,
+              7
             ],
             [
-              40,
-              41,
-              42,
-              43
+              8,
+              9,
+              10,
+              11
             ],
             [
-              44,
-              45,
-              46,
-              47
+              12,
+              13,
+              14,
+              15
             ]
           ],
           "open": [
             [
-              48,
-              49,
-              50,
-              51
+              16,
+              17,
+              18,
+              19
             ],
             [
-              52,
-              53,
-              54,
-              55
+              20,
+              21,
+              22,
+              23
             ],
             [
-              56,
-              57,
-              58,
-              59
+              24,
+              25,
+              26,
+              27
             ],
             [
-              60,
-              61,
-              62,
-              63
+              28,
+              29,
+              30,
+              31
             ]
           ]
-        },
-        "crackOverlay": "bld_crack"
+        }
       },
       "rotationArt": "unique4",
       "animations": {
         "idle": {
           "frames": [
-            32
+            0
           ],
           "fps": 1
         },
         "open": {
           "frames": [
-            48
+            16
           ],
           "fps": 1
         }
@@ -1252,7 +1222,7 @@
     {
       "key": "adr636_door_swing_t1",
       "category": "building",
-      "atlas": "adr636_door_swing_t1",
+      "atlas": "door_swing_openings",
       "anchor": {
         "x": 0.5,
         "y": 0.75
@@ -1640,7 +1610,7 @@
     {
       "key": "adr636_door_swing_t3",
       "category": "building",
-      "atlas": "adr636_door_swing_t3",
+      "atlas": "door_swing_openings",
       "anchor": {
         "x": 0.5,
         "y": 0.75
@@ -1654,133 +1624,133 @@
         "layer": 1,
         "frames": [
           [
-            0,
-            1,
-            2,
-            3
+            64,
+            65,
+            66,
+            67
           ],
           [
-            4,
-            5,
-            6,
-            7
+            68,
+            69,
+            70,
+            71
           ],
           [
-            8,
-            9,
-            10,
-            11
+            72,
+            73,
+            74,
+            75
           ],
           [
-            12,
-            13,
-            14,
-            15
+            76,
+            77,
+            78,
+            79
           ]
         ],
         "states": {
           "swing1": [
             [
-              0,
-              1,
-              2,
-              3
+              64,
+              65,
+              66,
+              67
             ],
             [
-              4,
-              5,
-              6,
-              7
+              68,
+              69,
+              70,
+              71
             ],
             [
-              8,
-              9,
-              10,
-              11
+              72,
+              73,
+              74,
+              75
             ],
             [
-              12,
-              13,
-              14,
-              15
+              76,
+              77,
+              78,
+              79
             ]
           ],
           "swing2": [
             [
-              16,
-              17,
-              18,
-              19
+              80,
+              81,
+              82,
+              83
             ],
             [
-              20,
-              21,
-              22,
-              23
+              84,
+              85,
+              86,
+              87
             ],
             [
-              24,
-              25,
-              26,
-              27
+              88,
+              89,
+              90,
+              91
             ],
             [
-              28,
-              29,
-              30,
-              31
+              92,
+              93,
+              94,
+              95
             ]
           ],
           "swing3": [
             [
-              32,
-              33,
-              34,
-              35
+              96,
+              97,
+              98,
+              99
             ],
             [
-              36,
-              37,
-              38,
-              39
+              100,
+              101,
+              102,
+              103
             ],
             [
-              40,
-              41,
-              42,
-              43
+              104,
+              105,
+              106,
+              107
             ],
             [
-              44,
-              45,
-              46,
-              47
+              108,
+              109,
+              110,
+              111
             ]
           ],
           "swing4": [
             [
-              48,
-              49,
-              50,
-              51
+              112,
+              113,
+              114,
+              115
             ],
             [
-              52,
-              53,
-              54,
-              55
+              116,
+              117,
+              118,
+              119
             ],
             [
-              56,
-              57,
-              58,
-              59
+              120,
+              121,
+              122,
+              123
             ],
             [
-              60,
-              61,
-              62,
-              63
+              124,
+              125,
+              126,
+              127
             ]
           ]
         }
@@ -1789,43 +1759,43 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            64
           ],
           "fps": 1
         },
         "swing": {
           "frames": [
-            0,
-            16,
-            32,
-            48
+            64,
+            80,
+            96,
+            112
           ],
           "fps": 16,
           "loop": false,
           "rotations": [
             [
-              0,
-              16,
-              32,
-              48
+              64,
+              80,
+              96,
+              112
             ],
             [
-              4,
-              20,
-              36,
-              52
+              68,
+              84,
+              100,
+              116
             ],
             [
-              8,
-              24,
-              40,
-              56
+              72,
+              88,
+              104,
+              120
             ],
             [
-              12,
-              28,
-              44,
-              60
+              76,
+              92,
+              108,
+              124
             ]
           ]
         }
@@ -7708,7 +7678,7 @@
     {
       "key": "adr636_door_swing_base",
       "category": "building",
-      "atlas": "adr636_door_swing_t1",
+      "atlas": "door_swing_openings",
       "anchor": {
         "x": 0.5,
         "y": 0.75

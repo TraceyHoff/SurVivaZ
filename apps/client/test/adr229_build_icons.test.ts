@@ -22,6 +22,9 @@ const CSS = iconKeysFromCss([read("apps/client/src/gameplay-panels.css")]);
 const painted636 = new Map<string, string>();
 for (const p of ADR636_ICON_PIECES) for (let t = 0; t <= 5; t++) painted636.set(`${p}@${t}`, "data:,");
 for (const k of iconKeysFromCss([adr636MenuIconsCss(painted636)])) { ART.add(k); CSS.add(k); }
+// ADR-658: the tier-1 / tier-3 door alias the original build_door_wood / build_door_metal tiles (hand-written CSS).
+if (ART.has("build_door_wood")) ART.add("build_door_t1");
+if (ART.has("build_door_metal")) ART.add("build_door_t3");
 const PIECES = (JSON.parse(read("packages/gameplay/data/pieces.json")) as { pieces: { key: string; tiered?: boolean; minTier?: number }[] }).pieces;
 // ADR-398: cottage / gambrel / shed roofs are art-gated (roof_forms.json live:false, hidden from the build menu by
 // roofMenu until their rfx_ art ships). Art's build_roof_{cottage,gambrel,shed}_tN icons land with that art; then live flips and they are checked here.

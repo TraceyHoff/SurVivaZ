@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadManifest, buildPieceVisual } from "@engine/assets";
 import {
-  ADR636_ATLAS_KEYS, ADR636_FENCE_GROUND, ADR636_OPEN_GROUND, adr636MenuIconsCss,
+  ADR636_ATLAS_KEYS, ADR636_FENCE_GROUND, ADR636_OPEN_GROUND, ADR636_PAINTED_DOOR_TIERS, adr636MenuIconsCss,
   installAdr636MenuIcons, paintAdr636Atlases, paintAdr636MenuIconPixels, type PaintedAtlas,
 } from "../src/adr636-art.js";
 
@@ -52,8 +52,12 @@ describe("ADR-636 painted atlases", () => {
   });
 
   it("every tier's art is distinct for every fitting family", () => {
+    // ADR-658: tiers 1 / 3 of the door draw the original hand-drawn art (adr658_original_doors.test.ts);
+    // the painted door tiers that remain are still distinct from each other
+    const doorSigs = new Set(ADR636_PAINTED_DOOR_TIERS.map((t) => sprSig(`adr636_door_t${t}`)));
+    expect(doorSigs.size, "door: painted tiers distinct").toBe(ADR636_PAINTED_DOOR_TIERS.length);
     const families: [string, string][] = [
-      ["adr636_door_t", "door"], ["adr636_fence_t", "fence"], ["adr636_fence_corner_t", "corner"],
+      ["adr636_fence_t", "fence"], ["adr636_fence_corner_t", "corner"],
       ["adr636_fence_gate_t", "gate"], ["adr636_bars_t", "bars"], ["adr636_glass_t", "glass"],
       ["adr636_shutters_t", "shutters"], ["adr636_wire_t", "wire"], ["adr636_planter_t", "planter"],
     ];
@@ -105,7 +109,12 @@ describe("ADR-636 painted atlases", () => {
 
   it("the registry resolves every tier variant and buildPieceVisual picks the tier's own art", () => {
     // the fragment alone lacks the building pack's bld_crack overlay sprite; drop the reference for the standalone load
-    const standalone = { ...frag, version: 1, sprites: frag.sprites.map((s) => ({ ...s, building: s.building ? { ...s.building, crackOverlay: undefined } : s.building })) };
+    // ADR-658: the original door tiers reference the pack's openings / building door_swing_openings atlases
+    const packAtlases = [
+      ...(JSON.parse(readFileSync("packages/assets/pack/manifest.json", "utf8")) as { atlases: { key: string }[] }).atlases.filter((a) => a.key === "openings"),
+      ...(JSON.parse(readFileSync("packages/assets/pack/building/manifest.building.json", "utf8")) as { atlases: { key: string }[] }).atlases.filter((a) => a.key === "door_swing_openings"),
+    ];
+    const standalone = { ...frag, version: 1, atlases: [...frag.atlases, ...packAtlases], sprites: frag.sprites.map((s) => ({ ...s, building: s.building ? { ...s.building, crackOverlay: undefined } : s.building })) };
     const { registry: reg } = loadManifest(standalone as never, {});
     for (const piece of ["door", "fence", "fence_corner", "fence_gate", "window_bars", "window_glass", "window_shutters", "barbed_wire", "window_planter"]) {
       expect(reg.spriteForPiece(piece), `${piece} base`).toBeDefined();
@@ -125,8 +134,9 @@ describe("ADR-636 painted atlases", () => {
       for (let i = 3; i < icon.pixels.length; i += 4) if (icon.pixels[i]! > 0) opaque++;
       expect(opaque, piece).toBeGreaterThan(200);
     }
-    const css = adr636MenuIconsCss(new Map([["door@3", "data:x"], ["fence@0", "data:y"]]));
-    expect(css).toContain('[data-icon="build_door_t3"]');
+    const css = adr636MenuIconsCss(new Map([["door@2", "data:x"], ["door@3", "data:w"], ["fence@0", "data:y"]]));
+    expect(css).toContain('[data-icon="build_door_t2"]');
+    expect(css, "ADR-658: tier 3 keeps the original build_door_metal icon").not.toContain('[data-icon="build_door_t3"]');
     expect(css).toContain('[data-icon="build_fence_t0"]');
     expect(installAdr636MenuIcons(undefined, new Map([["barbed_wire@5", "data:z"]]))).toBe(true);
     expect(document.getElementById("adr636-menu-icons")!.textContent).toContain('[data-icon="build_barbed_wire_t5"]');
@@ -152,7 +162,7 @@ describe("ADR-637: openings inserts sit in the shipped slots (the 66 px slab reg
   const near = (v: number, want: number, label: string): void => { expect(Math.abs(v - want), label).toBeLessThanOrEqual(1); };
 
   it("the closed door leaf is the shipped narrow panel (x 54..75, top 30, bottom 99) at every tier and rotation", () => {
-    for (let t = 0; t <= 5; t++) for (let r = 0; r < 4; r++) {
+    for (const t of ADR636_PAINTED_DOOR_TIERS) for (let r = 0; r < 4; r++) {
       const [x0, y0, x1, y1] = bbox(`adr636_door_t${t}`, "closed", r);
       near(y0, 30, `t${t} r${r} top`); // ADR636_OPEN_GROUND - 66: the ADR-504 leaf height, unchanged
       near(y1, 99, `t${t} r${r} bottom`);
@@ -168,7 +178,7 @@ describe("ADR-637: openings inserts sit in the shipped slots (the 66 px slab reg
     const want: [number, number][] = [[38, 58], [52, 72], [70, 90], [56, 77]]; // shipped open leaf x-bounds per rotation
     const seen = new Set<string>();
     for (let r = 0; r < 4; r++) {
-      const [x0, , x1] = bbox("adr636_door_t3", "open", r);
+      const [x0, , x1] = bbox("adr636_door_t2", "open", r);
       near(x0, want[r]![0], `open rot ${r} left`); near(x1, want[r]![1], `open rot ${r} right`);
       seen.add(`${x0}:${x1}`);
     }
@@ -176,9 +186,9 @@ describe("ADR-637: openings inserts sit in the shipped slots (the 66 px slab reg
   });
 
   it("swing steps travel from the slot toward the open pose (rot 0 sweeps left, rot 2 right)", () => {
-    const s1 = bbox("adr636_door_swing_t3", "swing1", 0), s4 = bbox("adr636_door_swing_t3", "swing4", 0);
+    const s1 = bbox("adr636_door_swing_t2", "swing1", 0), s4 = bbox("adr636_door_swing_t2", "swing4", 0);
     near(s1[0], 54, "swing1 left"); near(s4[0], 41, "swing4 left"); near(s4[2], 59, "swing4 right"); // shipped swing1 x 54..72, swing4 x 41..59
-    const s4r2 = bbox("adr636_door_swing_t3", "swing4", 2);
+    const s4r2 = bbox("adr636_door_swing_t2", "swing4", 2);
     near(s4r2[0], 69, "swing4 rot2 left"); near(s4r2[2], 87, "swing4 rot2 right");
   });
 
@@ -227,19 +237,16 @@ describe("ADR-637: openings inserts sit in the shipped slots (the 66 px slab reg
 
   it("ADR-638: the closed door's top edge takes the doorway slant (drops ~8 px across the face)", () => {
     // shipped door_metal r0: face top y 30 at the hinge side -> 37 at the free side; r1 mirrors
-    near(colTop("adr636_door_t3", "closed", 0, 57), 30, "rot0 hinge-side top");
-    near(colTop("adr636_door_t3", "closed", 0, 73), 37, "rot0 free-side top");
-    near(colTop("adr636_door_t3", "closed", 1, 70), 30, "rot1 hinge-side top");
-    near(colTop("adr636_door_t3", "closed", 1, 54), 37, "rot1 free-side top");
+    near(colTop("adr636_door_t2", "closed", 0, 57), 30, "rot0 hinge-side top");
+    near(colTop("adr636_door_t2", "closed", 0, 73), 37, "rot0 free-side top");
+    near(colTop("adr636_door_t2", "closed", 1, 70), 30, "rot1 hinge-side top");
+    near(colTop("adr636_door_t2", "closed", 1, 54), 37, "rot1 free-side top");
     // the shutters slant the same way in their window slot
     expect(colTop("adr636_shutters_t3", "closed", 0, 64) - colTop("adr636_shutters_t3", "closed", 0, 56), "shutters slant").toBeGreaterThanOrEqual(3);
   });
 
   it("ADR-638: each door tier wears its own tier's colours", () => {
-    expect(hasColor("adr636_door_t3", "closed", 0, [124, 188, 188]), "metal door: door_metal's teal straps").toBe(true);
-    expect(hasColor("adr636_door_t3", "closed", 0, [180, 194, 204]), "metal door: pale blue-grey face").toBe(true);
-    expect(hasColor("adr636_door_t1", "closed", 0, [162, 99, 58]), "wood door: wall-t1 brown").toBe(true);
-    expect(hasColor("adr636_door_t1", "closed", 0, [108, 188, 216]), "wood door: the shipped peephole glass").toBe(true);
+    // ADR-658: wood (t1) and metal (t3) are the original hand-drawn doors now — no painted palette to pin
     expect(hasColor("adr636_door_t4", "closed", 0, [63, 70, 102]), "reinforced door: wall-t4 indigo").toBe(true);
     expect(hasColor("adr636_door_t2", "closed", 0, [138, 132, 148]), "stone door: wall-t2 grey").toBe(true);
   });
