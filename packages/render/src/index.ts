@@ -66,3 +66,7 @@ export * from "./webgpu/acquire.js";
 export * from "./webgpu/atlasStorage.js";
 export * from "./webgpu/WebGpuRenderer.js";
 export type { AtlasGl } from "./assets/atlasGl.js";
+// ADR-655: sprite pass on WebGPU (WGSL port + submission) and the dev-only ?parity=sprites harness
+export * from "./webgpu/spriteWgsl.js";
+export * from "./webgpu/spritePass.js";
+export * from "./webgpu/spriteParity.js";

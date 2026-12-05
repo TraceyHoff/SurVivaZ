@@ -579,6 +579,8 @@ void main() {
   oEmissive = vec4(ghost > 0 ? 1.0 : e * uEmisStrength, (vFlags & 32) != 0 ? max(e, 0.6) : e, 0.0, alpha);
   if ((vFlags & 512) != 0) oEmissive.r = max(oEmissive.r, uFaceUnlit);
 }`;
+/** ADR-655: the GL sprite program sources (the WGSL port in webgpu/spriteWgsl.ts mirrors them line for line). */
+export const SPRITE_GLSL = { vs: VS, fs: FS } as const;
 
 /** Secondary tint (RGBA8 packed) into instance floats 28..30 (0 = reuse primary). */
 /** ADR-519: Sprite.tint as Art's paint (out = base * mix(1, tint / neutral, strength * mask.r)) via the layer-tint path. */
@@ -589,7 +591,25 @@ export function writePaint(o: Float32Array, tint: number, neutral: number, stren
 }
 export function writeTint2(o: Float32Array, t: number): void { if (t === 0) { o[28] = o[29] = o[30] = 0; return; } o[28] = ((t >>> 24) & 255) / 255 || 1e-3; o[29] = ((t >>> 16) & 255) / 255; o[30] = ((t >>> 8) & 255) / 255; }
 
-interface StaticChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; checksum: number; cx: number; cy: number; maxZ: number; seen: number; born: number }
+/** ADR-655: `data` keeps the chunk's sorted instance rows CPU-side (the same Float32Array handed to bufferData) so a
+ *  second submission backend (WebGPU) draws exactly the rows the GL buffer holds. */
+interface StaticChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; checksum: number; cx: number; cy: number; maxZ: number; seen: number; born: number; data?: Float32Array }
+/** ADR-655: uniform values of the sprite program (see SpriteBatch.spriteUniforms). */
+export interface SpriteUniforms {
+  view: [number, number, number, number]; depth: [number, number]; viewPx: [number, number]; season: [number, number, number];
+  zPerPx: number; hh: number; hw: number; time: number; wind: number; windVec: [number, number]; shadowColor: [number, number, number];
+  frostColor: [number, number, number]; flushTint: [number, number, number]; wetDarken: number; wetSheen: number;
+  shadowPass: number; shadowMode: number; blobAspect: number; shadowDir: [number, number]; shadowAlpha: number;
+  outline: number; outlineColor: [number, number, number, number]; charOutline: number; charOutlineColor: [number, number, number, number];
+  occMode: number; occAlpha: number; occRadius: number; focusScr: [number, number]; silhouette: number; silColor: [number, number, number, number];
+  alphaMul: number; texel: number; emisStrength: number; nightGate: number; faceBias: number; faceContrast: number; faceUnlit: number;
+  poolFirst: number; winE: [number, number, number]; winS: [number, number, number]; winW: [number, number, number]; winT: [number, number, number];
+}
+/** ADR-655: one instanced stream (rows of INSTANCE_FLOATS). */
+export interface InstanceStream { data: Float32Array; count: number }
+export interface SpriteDrawList { main: InstanceStream; interior: InstanceStream; late: InstanceStream; silhouette: Float32Array | null }
+/** ADR-655: one static chunk draw of the frame (CPU-decided: painter order, cull, fade-in alpha). */
+export interface StaticDraw { key: string; vao: WebGLVertexArrayObject; data: Float32Array | undefined; count: number; alphaMul: number; checksum: number }
 
 export interface PrepareContext {
   world: World; alpha: number; rect: Rect; atlas: AtlasManager; depthMin: number; depthRange: number;
@@ -679,7 +699,7 @@ export class SpriteBatch {
   /** Pieces drawn with streaming fallback art this frame (tier page not resident yet) / crack overlays drawn. */
   tierFallbacks = 0; crackOverlays = 0;
   private statics = new Map<string, StaticChunk>();
-  private staticOrder: { sc: StaticChunk; x0: number; y0: number }[] = [];
+  private staticOrder: { sc: StaticChunk; ck: string; x0: number; y0: number }[] = [];
   private staticScratch = new Map<string, number[]>();
   /** ADR-328: chunk keys with a piece drawn dynamically this frame (swinging door, faded occluder), cleared per
    * gather — a chunk emptied only because its pieces went dynamic must not be deleted (see the rebuild loop). */
@@ -2012,7 +2032,7 @@ export class SpriteBatch {
       order.forEach((j, o) => { for (let q = 0; q < INSTANCE_FLOATS; q++) buf[o * INSTANCE_FLOATS + q] = list[j * INSTANCE_FLOATS + q]!; });
       for (let j = 0; j < cnt; j++) maxZ = Math.max(maxZ, -(buf[j * INSTANCE_FLOATS + 1]! - 0));
       gl.bindBuffer(gl.ARRAY_BUFFER, sc.vbo); gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
-      sc.count = cnt; sc.checksum = sum; sc.maxZ = maxZ; this.staticRebuilds++;
+      sc.data = buf; sc.count = cnt; sc.checksum = sum; sc.maxZ = maxZ; this.staticRebuilds++;
       sc.seen = this.frameNo;
       this.staticInstances += sc.count;
     }
@@ -2031,6 +2051,36 @@ export class SpriteBatch {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     if (bytes > this.gpuBytes) { this.gpuBytes = this.capacity * INSTANCE_FLOATS * 4; gl.bufferData(gl.ARRAY_BUFFER, this.gpuBytes, gl.DYNAMIC_DRAW); }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.inst, 0, this.visible * INSTANCE_FLOATS);
+  }
+
+  /** ADR-655 (CPU half of setup): every uniform value the sprite program reads for `pass`, as plain numbers, so a second
+   *  submission backend binds exactly what the GL path binds. Pinned against the GL setup() call stream by
+   *  adr655_sprite_split.test.ts. `viewPx` = the drawing-buffer size (GL: gl.drawingBufferWidth/Height). */
+  spriteUniforms(pass: "shadow" | "sprite", view: Float32Array, depth: Float32Array, atlas: AtlasManager, time: number, wind: number,
+    shadowDir: readonly [number, number], shadowAlpha: number, style: StyleConfig, viewPx: readonly [number, number]): SpriteUniforms {
+    const oc = style.occlusion, sw = atlas.sideWindows, co = this.characterOpts;
+    const win = (w: { split: number; off0: number; off1: number }): [number, number, number] => [w.split, w.off0, w.off1];
+    return {
+      view: [view[0]!, view[1]!, view[2]!, view[3]!], depth: [depth[0]!, depth[1]!], viewPx: [viewPx[0], viewPx[1]],
+      season: [this.season.fall, this.season.winter, this.seasonSnowCap], zPerPx: this.zFactor / this.iso.zStep, hh: this.iso.tileH / 2, hw: this.iso.tileW / 2,
+      time, wind, windVec: [this.windVec[0]!, this.windVec[1]!], shadowColor: [this.shadowColor[0]!, this.shadowColor[1]!, this.shadowColor[2]!],
+      frostColor: [...style.fx.frostColor] as [number, number, number], flushTint: [...style.fx.flushTint] as [number, number, number], wetDarken: style.fx.wetDarken, wetSheen: style.fx.wetSheen,
+      shadowPass: pass === "shadow" ? 1 : 0, shadowMode: style.shadowMode === "blob" ? 0 : 1, blobAspect: style.blobShadow.aspect,
+      shadowDir: [shadowDir[0], shadowDir[1]], shadowAlpha, outline: style.outline.enabled ? style.outline.widthPx : 0,
+      outlineColor: [...style.outline.color] as [number, number, number, number], charOutline: co.outlineWidthPx, charOutlineColor: [...co.outlineColor] as [number, number, number, number],
+      occMode: oc.mode === "dither" ? 1 : 0, occAlpha: oc.alpha, occRadius: oc.radiusPx, focusScr: [this.focusScr[0], this.focusScr[1]], silhouette: 0,
+      silColor: [...oc.silhouetteColor] as [number, number, number, number], alphaMul: 1, texel: 1 / atlas.layerSize, emisStrength: style.emissiveStrength, nightGate: this.nightGate,
+      faceBias: co.faceMipBias, faceContrast: co.faceContrast, faceUnlit: co.faceUnlit, poolFirst: atlas.poolFirst,
+      winE: win(sw.emis), winS: win(sw.sheen), winW: win(sw.sway), winT: win(sw.tint),
+    };
+  }
+
+  /** ADR-655: the per-frame instance streams prepare() produced, in submission order (statics via staticDraws). */
+  drawList(): SpriteDrawList {
+    return {
+      main: { data: this.inst, count: this.visible }, interior: { data: this.intBuf, count: this.intCount },
+      late: { data: this.lateBuf, count: this.lateCount }, silhouette: this.silOn ? this.silInst : null,
+    };
   }
 
   private setupFrame = -1; private setupTex: WebGLTexture | null = null;
@@ -2098,27 +2148,39 @@ export class SpriteBatch {
     if (!atlas.tex || this.statics.size === 0) { this.staticChunksDrawn = 0; return; }
     const gl = this.gl; const { u } = this.prog;
     this.setup("sprite", u, view, depth, atlas, time, 0, SpriteBatch.ZERO2, 0, style);
-    const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE; let drawn = 0;
-    const order = this.staticOrder; order.length = 0; const vq = this.iso.view ?? 0;
-    for (const [ck, sc] of this.statics) {
-      if (activeKeys && !activeKeys.has(ck)) continue;
-      const vr = viewRect(sc.cx * S, sc.cy * S, S, S, vq); order.push({ sc, x0: vr.x, y0: vr.y });
-    }
-    // ADR-599: far chunks first (view-space painter order: u + v, then u). Map insertion order is arbitrary and every static
-    // instance writes depth, so a nearer chunk drawn first made its half-transparent edge texels block the farther chunk's
-    // wall behind them: a 1-3 px see-through slit on every wall joint that straddles a chunk seam.
-    order.sort((a, b) => (a.x0 + a.y0) - (b.x0 + b.y0) || a.x0 - b.x0);
-    for (const { sc, x0, y0 } of order) {
-      const sxMin = (x0 - (y0 + S)) * hw - 128, sxMax = (x0 + S - y0) * hw + 128;
-      const syMin = (x0 + y0) * hh - 1024, syMax = (x0 + y0 + 2 * S) * hh + 64;
-      if (sxMax < rect.x0 || sxMin > rect.x1 || syMax < rect.y0 || syMin > rect.y1) continue;
-      gl.uniform1f(u.uAlphaMul!, this.chunkFadeIn > 0 ? Math.min(1, (now - sc.born) / this.chunkFadeIn) : 1);
-      gl.bindVertexArray(sc.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sc.count);
+    let drawn = 0;
+    for (const d of this.staticDraws(now, rect, activeKeys)) {
+      gl.uniform1f(u.uAlphaMul!, d.alphaMul);
+      gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, d.count);
       stats.drawCalls++; drawn++;
     }
     gl.bindVertexArray(null);
     gl.uniform1f(u.uAlphaMul!, 1);
     this.staticChunksDrawn = drawn;
+  }
+
+  private staticDrawsOut: StaticDraw[] = [];
+  /** ADR-655 (CPU half of drawStatic): the static chunks to draw this frame in painter order, culled to `rect`, with their
+   *  fade-in alpha. Both submission backends consume this list; the GL one is drawStatic above. */
+  staticDraws(now: number, rect: Rect, activeKeys: ReadonlySet<string> | undefined): readonly StaticDraw[] {
+    const out = (this.staticDrawsOut ??= []); out.length = 0;
+    const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
+    const order = this.staticOrder; order.length = 0; const vq = this.iso.view ?? 0;
+    for (const [ck, sc] of this.statics) {
+      if (activeKeys && !activeKeys.has(ck)) continue;
+      const vr = viewRect(sc.cx * S, sc.cy * S, S, S, vq); order.push({ sc, ck, x0: vr.x, y0: vr.y });
+    }
+    // ADR-599: far chunks first (view-space painter order: u + v, then u). Map insertion order is arbitrary and every static
+    // instance writes depth, so a nearer chunk drawn first made its half-transparent edge texels block the farther chunk's
+    // wall behind them: a 1-3 px see-through slit on every wall joint that straddles a chunk seam.
+    order.sort((a, b) => (a.x0 + a.y0) - (b.x0 + b.y0) || a.x0 - b.x0);
+    for (const { sc, ck, x0, y0 } of order) {
+      const sxMin = (x0 - (y0 + S)) * hw - 128, sxMax = (x0 + S - y0) * hw + 128;
+      const syMin = (x0 + y0) * hh - 1024, syMax = (x0 + y0 + 2 * S) * hh + 64;
+      if (sxMax < rect.x0 || sxMin > rect.x1 || syMax < rect.y0 || syMin > rect.y1) continue;
+      out.push({ key: ck, vao: sc.vao, data: sc.data, count: sc.count, checksum: sc.checksum, alphaMul: this.chunkFadeIn > 0 ? Math.min(1, (now - sc.born) / this.chunkFadeIn) : 1 });
+    }
+    return out;
   }
 
   draw(pass: "shadow" | "sprite", view: Float32Array, depth: Float32Array, atlas: AtlasManager, time: number, wind: number,

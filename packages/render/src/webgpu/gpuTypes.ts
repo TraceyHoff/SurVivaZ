@@ -44,7 +44,7 @@ export interface GpuSamplerDescriptorLike {
   lodMinClamp?: number; lodMaxClamp?: number;
 }
 export interface GpuSamplerLike { readonly label?: string }
-export interface GpuBufferLike { readonly size: number; destroy(): void }
+export interface GpuBufferLike { readonly size: number; destroy(): void; mapAsync?(mode: number): Promise<void>; getMappedRange?(): ArrayBuffer; unmap?(): void }
 export interface GpuImageCopyTextureLike { texture: GpuTextureLike; mipLevel?: number; origin?: GpuOrigin3dLike; premultipliedAlpha?: boolean; colorSpace?: string }
 export interface GpuImageDataLayoutLike { offset?: number; bytesPerRow?: number; rowsPerImage?: number }
 export interface GpuQueueLike {
@@ -56,16 +56,20 @@ export interface GpuQueueLike {
 }
 export interface GpuColorLike { r: number; g: number; b: number; a: number }
 export interface GpuRenderPassColorAttachmentLike { view: GpuTextureViewLike; clearValue?: GpuColorLike; loadOp: "load" | "clear"; storeOp: "store" | "discard" }
-export interface GpuRenderPassDescriptorLike { label?: string; colorAttachments: readonly GpuRenderPassColorAttachmentLike[] }
+export interface GpuRenderPassDepthAttachmentLike { view: GpuTextureViewLike; depthClearValue?: number; depthLoadOp?: "load" | "clear"; depthStoreOp?: "store" | "discard" }
+export interface GpuRenderPassDescriptorLike { label?: string; colorAttachments: readonly GpuRenderPassColorAttachmentLike[]; depthStencilAttachment?: GpuRenderPassDepthAttachmentLike }
 export interface GpuRenderPassEncoderLike {
   setPipeline(p: unknown): void;
-  setBindGroup(index: number, group: unknown): void;
+  setBindGroup(index: number, group: unknown, dynamicOffsets?: readonly number[]): void;
   setVertexBuffer?(slot: number, buffer: GpuBufferLike, offset?: number, size?: number): void;
   setViewport?(x: number, y: number, w: number, h: number, minDepth: number, maxDepth: number): void;
   draw(vertexCount: number, instanceCount?: number, firstVertex?: number, firstInstance?: number): void;
   end(): void;
 }
-export interface GpuCommandEncoderLike { beginRenderPass(d: GpuRenderPassDescriptorLike): GpuRenderPassEncoderLike; finish(): unknown }
+export interface GpuCommandEncoderLike {
+  beginRenderPass(d: GpuRenderPassDescriptorLike): GpuRenderPassEncoderLike; finish(): unknown;
+  copyTextureToBuffer?(src: { texture: GpuTextureLike; mipLevel?: number; origin?: GpuOrigin3dLike }, dst: { buffer: GpuBufferLike; bytesPerRow: number; rowsPerImage?: number }, size: GpuExtent3dLike): void;
+}
 export interface GpuShaderModuleLike { readonly label?: string; getCompilationInfo?(): Promise<{ messages: readonly { type: string; message: string; lineNum?: number }[] }> }
 export interface GpuRenderPipelineLike { getBindGroupLayout(index: number): unknown }
 export interface GpuErrorLike { readonly message: string }
@@ -81,6 +85,8 @@ export interface GpuDeviceLike {
   createBuffer(d: { label?: string; size: number; usage: number; mappedAtCreation?: boolean }): GpuBufferLike;
   createShaderModule(d: { label?: string; code: string }): GpuShaderModuleLike;
   createRenderPipeline(d: unknown): GpuRenderPipelineLike;
+  createBindGroupLayout?(d: { label?: string; entries: readonly unknown[] }): unknown;
+  createPipelineLayout?(d: { label?: string; bindGroupLayouts: readonly unknown[] }): unknown;
   createBindGroup(d: { label?: string; layout: unknown; entries: readonly { binding: number; resource: unknown }[] }): unknown;
   createCommandEncoder(d?: { label?: string }): GpuCommandEncoderLike;
   pushErrorScope(filter: "validation" | "out-of-memory" | "internal"): void;

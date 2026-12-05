@@ -35,6 +35,8 @@ import { basisTranscoder, setKtx2Transcoder } from "./assets/ktx2.js";
 import { TilemapRenderer } from "./tilemap.js";
 import { waterfallArtResident } from "./waterfallTiles.js";
 import { SpriteBatch, type GameplayBindings } from "./sprites.js";
+import type { AtlasGl } from "./assets/atlasGl.js";
+import type { SpriteFrameArgs } from "./webgpu/spritePass.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass } from "./composite.js";
@@ -89,6 +91,8 @@ export interface IsoRendererOptions {
   onError?: (e: RenderError) => void;
   /** `?diag=1` diagnostics (frame-1/60 readbacks, per-pass errors, diagReport()). Default: parsed from location.search. */
   diag?: boolean;
+  /** ADR-655 (dev parity harness only): wrap the atlas storage seam (e.g. a GL + WebGPU tee). Omitted = the GL context itself. */
+  atlasGl?: (gl: WebGL2RenderingContext) => AtlasGl;
 }
 
 export interface RenderSettings { lights: boolean; shadows: boolean; weather: boolean; fog: boolean }
@@ -140,6 +144,9 @@ export class IsoRenderer implements Renderer {
   /** ADR-643: what the current view still owes before it counts as rendered — terrain chunk builds
    *  the latest sync deferred (ADR-577 budget) and whether the atlas is mid-settle (a retier is
    *  rebuilding residency; the renderer holds its last frame and completeFrames stops meanwhile). */
+  /** ADR-655 (dev parity harness only): called right after the frame's sprite draws with the prepared batch and the exact
+   *  arguments the GL sprite calls received. Undefined (the default) = nothing happens. */
+  onSpriteFrame: ((sprites: SpriteBatch, f: SpriteFrameArgs) => void) | undefined;
   viewRenderPending(): { terrain: number; settling: boolean } {
     return { terrain: this.tilemap ? this.terrain.syncDeferred : 0, settling: this.atlas.settling };
   }
@@ -338,7 +345,7 @@ export class IsoRenderer implements Renderer {
     this.tickHz = opts.tickHz ?? 20;
     this.pieceAnchor = opts.pieceAnchor ?? "center";
     this.style = mergeStyle(DEFAULT_STYLE, opts.style ?? {});
-    this.atlas = new AtlasManager(gl, opts.assets ?? new AssetManager(), { layerSize: caps.atlasLayerSize, textureBudgetMB: caps.textureBudgetMB, ...(opts.paletteEncoder ? { paletteEncoder: opts.paletteEncoder } : {}) });
+    this.atlas = new AtlasManager(opts.atlasGl ? opts.atlasGl(gl) : gl, opts.assets ?? new AssetManager(), { layerSize: caps.atlasLayerSize, textureBudgetMB: caps.textureBudgetMB, ...(opts.paletteEncoder ? { paletteEncoder: opts.paletteEncoder } : {}) });
     // Preset's page scale before the first setRegistry, so a persisted Full / Ultra preset does
     // not first build at 1x and only switch after the user re-picks it in Settings. setPageScale
     // with no registry yet just records the scale; the first rebuild then uses it.
@@ -690,16 +697,20 @@ export class IsoRenderer implements Renderer {
     }
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.sprites.drawStatic(this.viewU, this.depthU, this.atlas, this.time, this.time, rect, this.activeKeys, style, stats);
+    let shadowArgs: SpriteFrameArgs["shadow"] = null;
     if (this.settings.shadows && style.shadowMode !== "none") {
       gl.depthMask(false); gl.depthFunc(gl.LEQUAL);
       const base = style.shadowMode === "blob" ? style.blobShadow.alpha * (0.45 + 0.55 * day.daylight) : day.shadowAlpha;
       const sa = base * (1 - 0.6 * Math.max(ws.fog, ws.rain));
       this.sprites.draw("shadow", this.viewU, this.depthU, this.atlas, this.time, ws.wind, day.shadowDir, sa, style, stats);
       gl.depthMask(true); gl.depthFunc(gl.LESS);
+      shadowArgs = { wind: ws.wind, dir: day.shadowDir, alpha: sa };
     }
     this.sprites.draw("sprite", this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, day.shadowDir, 1, style, stats);
     this.sprites.drawSilhouette(this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, style, stats);
     this.sprites.drawLate(this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, style, stats);
+    if (this.onSpriteFrame) this.onSpriteFrame(this.sprites, { view: this.viewU, depth: this.depthU, atlas: this.atlas, time: this.time, rect, activeKeys: this.activeKeys, style,
+      shadow: shadowArgs, spriteWind: ws.wind + 0.15, spriteDir: day.shadowDir, viewPx: [gl.drawingBufferWidth, gl.drawingBufferHeight] });
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     pass("scene");
     pt.split("scene", performance.now());

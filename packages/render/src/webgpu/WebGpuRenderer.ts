@@ -100,6 +100,8 @@ export function webGpuCapabilities(glCaps: RenderCapabilities, gpu: Pick<WebGpuA
 export class WebGpuRenderer {
   /** Backend tag (client: diag backend line, error log). */
   readonly kind = "webgpu" as const;
+  /** ADR-655: same hook as IsoRenderer.onSpriteFrame (the WebGPU renderer has no GL sprite batch yet: never called). */
+  onSpriteFrame: ((sprites: import("../sprites.js").SpriteBatch, f: import("./spritePass.js").SpriteFrameArgs) => void) | undefined = undefined;
   /** No WebGL context on this backend: every client GL readback path is already guarded on `gl` (ADR-652). */
   readonly gl = undefined;
   readonly camera: IsoCamera;

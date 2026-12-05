@@ -6,6 +6,7 @@
 import { mountUi } from "./ui-root.js";
 import { backendLine, navigatorGpu, startGpuProbe } from "./gpu-probe.js";
 import { webGpuSelectLine } from "./webgpu-select.js";
+import { parityLine } from "./webgpu-parity.js";
 import type { IsoRenderer } from "@engine/render";
 
 export interface DiagSources { renderer(): IsoRenderer | undefined; entities(): number; tick(): number; snapshot(): { received: boolean; latestTick: number; snapshots: number } | undefined; player(): unknown;
@@ -73,7 +74,7 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
       L.push(`gl ${c.renderer}`, `prec frag ${prec?.fragment ?? "n/a"} vert ${prec?.vertex ?? "n/a"} lowEnd=${c.lowEnd} mobile=${c.mobile} flags=${c.flags.join(",") || "-"}`);
       // ADR-611: the backend this session actually runs on + the GPU-compressed families it accepts.
       L.push(backendLine(r.gl, (c as { compressed?: { etc2: boolean; astc: boolean; s3tc: boolean; bptc: boolean } }).compressed, (r as { kind?: string }).kind));
-      { const ws = webGpuSelectLine(); if (ws) L.push(ws); } // ADR-653: forced ?renderer=webgpu — active, or why it fell back
+      { const ws = webGpuSelectLine(); if (ws) L.push(ws); const pl = parityLine(); if (pl) L.push(pl); } // ADR-653: forced ?renderer=webgpu — active, or why it fell back
       if (lim) L.push(`limits tex ${lim.maxTextureSize} layers ${lim.maxArrayLayers} units ${lim.maxTextureUnits}`);
       if (a) L.push(`atlas ${a.atlases} atl, ${a.layers} layers${lim && (a.layers ?? 0) > lim.maxArrayLayers ? " (OVER MAX!)" : ""} @${a.layerSize}px x${a.downscale} ${a.gpuMB}MB / budget ${c.textureBudgetMB}MB, ${a.sprites} sprites`);
       const vs = Object.entries(v ?? {}).filter(([, x]) => typeof x !== "object").map(([n, x]) => `${n}=${typeof x === "number" && x > 1e5 ? `${Math.round(x / 1048576)}M` : x}`);

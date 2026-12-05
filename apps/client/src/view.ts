@@ -29,6 +29,7 @@ import { countFraction, partitionPhase } from "./load-progress.js";
 import { isWarmupCandidate, warmupPageBudget, type WarmupResult } from "@engine/render";
 import { WebGpuRenderer, detectCapabilities, parseGlFlags, type GpuEntryLike, type RenderError } from "@engine/render";
 import { tryWebGpu, wantsWebGpu } from "./webgpu-select.js";
+import { setupSpriteParity, wantsSpriteParity } from "./webgpu-parity.js";
 import { navigatorGpu } from "./gpu-probe.js";
 import { GrazedTiles } from "@engine/render";
 import { VehicleView, type RiderPlacement, type VehicleSnapshot, type VehicleRenderDef } from "@engine/render";
@@ -548,15 +549,18 @@ export class IsoView {
       reload: () => location.reload(),
     })).renderer;
     const gpuR = kind === "webgl2" && wantsWebGpu(location.search) ? await makeWebGpu() : null;
+    // ADR-655: ?parity=sprites (QA only) — the WebGL2 session's atlas also feeds a WebGPU storage; sprites are compared per frame
+    const parity = !gpuR && kind === "webgl2" && wantsSpriteParity(location.search) ? await setupSpriteParity(navigatorGpu() as GpuEntryLike | undefined) : null;
     if (gpuR) renderer = gpuR;
     else if (kind === "canvas2d") renderer = make2d();
     else if (kind === "debug") throw new Error("no WebGL2 and no Canvas2D");
-    else try { renderer = new IsoRenderer(canvas, { preserveDrawingBuffer: q0.has("shot"), paletteEncoder: createPaletteEncoder(), lightOcclusion: lightIndex,
+    else try { renderer = new IsoRenderer(canvas, { preserveDrawingBuffer: q0.has("shot"), paletteEncoder: createPaletteEncoder(), lightOcclusion: lightIndex, ...(parity ? { atlasGl: parity.atlasGl } : {}),
       // ?safe=1 implies ?gl=lowend (mediump, no float targets, low texture memory)
       // after a context loss gl-recovery.ts steps the level down (sessionStorage) so a reload starts lower and never loops
       ...(levelFlags(effectiveLevel(location.search)) ? { gl: levelFlags(effectiveLevel(location.search))! } : q0.get("safe") === "1" && !q0.get("gl") ? { gl: ["lowend" as const] } : {}),
       onError: onRenderError });
     } catch (e) { console.warn("[view] IsoRenderer failed", e); renderer = make2d(); }
+    if (parity && renderer instanceof IsoRenderer) parity.attach(renderer);
     { const c = renderer.capabilities; console.info(`[view] gl ${c.renderer} mobile=${c.mobile} lowEnd=${c.lowEnd} flags=${c.flags.join(",")} fallbacks=${c.fallbacks.join("; ")}`); (globalThis as { __renderCaps?: unknown }).__renderCaps = c; }
     phase("renderer", t0); t0 = performance.now();
     onStage("manifest", 0);
