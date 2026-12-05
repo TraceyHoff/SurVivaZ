@@ -40,6 +40,7 @@ import { downscaleRgbaBox, encodePalette } from "./palette.js";
 import { assetFetch, assetSlotStats, assetSourceStats, decodeSlotStats, isLazyDollPageKey, resetAssetSlotPeak, resetDecodeSlotPeak, withAssetSlot, withDecodeSlot } from "./asset-fetch.js";
 import { WARMUP_MAX_PAGES, WARMUP_POLL_MS, WARMUP_PRIO, WARMUP_WINDOW_MS, isWarmupCandidate, sortWarmupKeys, warmupPageBudget, type WarmupResult } from "./warmup.js";
 import type { CompressedTextureSupport } from "../gl/capabilities.js";
+import type { AtlasGl } from "./atlasGl.js";
 import { isEnclosurePieceKey, lCornerArmPiece, streamingFallbackKeys } from "../building/modular.js";
 
 export const NO_HEAD_OFFSET: Readonly<{ x: number; y: number }> = Object.freeze({ x: 0, y: 0 });
@@ -338,7 +339,7 @@ export const sideIndex = (w: SideWindow, l: number): number => (l < w.split ? l 
 export type SideArray = "emis" | "sheen" | "sway" | "tint";
 
 /** 1x1 transparent array (stands in for unused emissive / mask arrays). */
-function dummyArray(gl: WebGL2RenderingContext): WebGLTexture {
+function dummyArray(gl: AtlasGl): WebGLTexture {
   const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 1);
   gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
@@ -348,7 +349,7 @@ function dummyArray(gl: WebGL2RenderingContext): WebGLTexture {
 
 /** Texture completeness: BASE/MAX_LEVEL = the levels actually allocated; a single level uses LINEAR (no mip filter).
  *  `magNearest`: magnify with NEAREST (pixel-art doll at an integer scale, e.g. the character preview). */
-export function setLevelRange(gl: WebGL2RenderingContext, target: number, levels: number, magNearest = false): void {
+export function setLevelRange(gl: AtlasGl, target: number, levels: number, magNearest = false): void {
   gl.texParameteri(target, gl.TEXTURE_BASE_LEVEL, 0);
   gl.texParameteri(target, gl.TEXTURE_MAX_LEVEL, Math.max(0, levels - 1));
   gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
@@ -1142,7 +1143,7 @@ export class AtlasManager {
   }
   private retierWant = 0; private retierBusy = false;
 
-  constructor(private gl: WebGL2RenderingContext, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number; palettePixels?: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null>; paletteEncoder?: PaletteEncoder } = {}) {
+  constructor(private gl: AtlasGl, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number; palettePixels?: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null>; paletteEncoder?: PaletteEncoder } = {}) {
     const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     this.layerSize = Math.min(opts.layerSize ?? 2048, max || 2048);
     this.textureBudgetMB = opts.textureBudgetMB ?? 768;

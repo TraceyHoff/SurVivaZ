@@ -58,8 +58,9 @@ export function navigatorGpu(): GpuLike | undefined {
 }
 
 /** Backend + compressed-format line for the renderer a session actually ended up on. Pure; unit-tested. */
-export function backendLine(gl: unknown, compressed: { etc2: boolean; astc: boolean; s3tc: boolean; bptc: boolean } | undefined): string {
-  const backend = gl ? "webgl2" : "canvas2d";
+export function backendLine(gl: unknown, compressed: { etc2: boolean; astc: boolean; s3tc: boolean; bptc: boolean } | undefined, kind?: string): string {
+  // ADR-653: the WebGPU renderer has no gl either — its kind tag names the backend
+  const backend = kind === "webgpu" ? "webgpu" : gl ? "webgl2" : "canvas2d";
   if (!compressed) return `backend ${backend} compressed n/a`;
   const on = (b: boolean): string => (b ? "y" : "n");
   return `backend ${backend} compressed etc2=${on(compressed.etc2)} astc=${on(compressed.astc)} s3tc=${on(compressed.s3tc)} bptc=${on(compressed.bptc)}`;

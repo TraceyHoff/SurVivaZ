@@ -122,7 +122,7 @@ const boot = useMenu ? new BootUI(import.meta.env.BASE_URL) : undefined;
 installGlobalErrorCapture(window);
 // ADR-201: errors @engine/render used to swallow (retier, page-in, ktx2, Canvas2D image loads) land in the log; only user-visible ones get the overlay
 setRenderErrorSink((r) => { if (r.visible) showRenderError(`Renderer: ${r.where}`, r.error instanceof Error ? r.error.stack ?? r.error.message : String(r.error)); else logRecoverable(r.where, r.error); });
-errorLog().ctx = { renderer: () => (iso ? (iso.renderer.gl ? "webgl2" : "canvas2d") : ctx ? "debug" : "booting"), gpu: () => (iso ? glInfo(iso.renderer.gl).split(" | ")[0] ?? "" : "n/a") };
+errorLog().ctx = { renderer: () => (iso ? ((iso.renderer as { kind?: string }).kind === "webgpu" ? "webgpu" : iso.renderer.gl ? "webgl2" : "canvas2d") : ctx ? "debug" : "booting"), gpu: () => (iso ? glInfo(iso.renderer.gl).split(" | ")[0] ?? "" : "n/a") };
 const loadProgress = new LoadProgress();
 /** ADR-370: client cost breakdown (boot / world-ready / warm-up timings) for ?diag=1 + window.__survivazLoadCost. */
 const loadCost = new LoadCostBreakdown();

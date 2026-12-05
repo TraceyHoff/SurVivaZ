@@ -27,6 +27,9 @@ import { loadManifest, buildPieceVisual, quarterTurn, type AssetRegistry } from 
 import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, type AtlasSource, type VfxSpawn } from "@engine/render";
 import { countFraction, partitionPhase } from "./load-progress.js";
 import { isWarmupCandidate, warmupPageBudget, type WarmupResult } from "@engine/render";
+import { WebGpuRenderer, detectCapabilities, parseGlFlags, type GpuEntryLike, type RenderError } from "@engine/render";
+import { tryWebGpu, wantsWebGpu } from "./webgpu-select.js";
+import { navigatorGpu } from "./gpu-probe.js";
 import { GrazedTiles } from "@engine/render";
 import { VehicleView, type RiderPlacement, type VehicleSnapshot, type VehicleRenderDef } from "@engine/render";
 import { Vehicle as GVehicle, VehicleSeats, VehicleState, Hitch, vehicleDefOf, localPlayerVehicle } from "@engine/gameplay";
@@ -533,13 +536,26 @@ export class IsoView {
     const lightIndex = new LightPassageIndex(); // ADR-650: one provider instance shared by whichever renderer is built
     const make2d = (): IsoRenderer => { console.warn("[view] WebGL2 unavailable: Canvas2D sprite renderer"); const r2 = new Canvas2DRenderer(canvas); r2.occlusion = lightIndex; return r2 as unknown as IsoRenderer; };
     let renderer: IsoRenderer;
-    if (kind === "canvas2d") renderer = make2d();
+    const glFlags = levelFlags(effectiveLevel(location.search)) ?? (q0.get("safe") === "1" && !q0.get("gl") ? ["lowend" as const] : undefined);
+    const onRenderError = (e: RenderError): void => { if (e.kind !== "context-restored" && e.kind !== "context-lost") /* ADR-199: gl-recovery already reports the loss (one overlay, not two) */ showRenderError(`Renderer: ${e.kind}`, `${e.message}${e.detail ? `\n${e.detail.slice(0, 300)}` : ""}\nTry ?gl=lowend or ?safe=1 — please report this text.`); };
+    // ADR-653: makeWebGpu() — only under ?renderer=webgpu, and only when WebGL2 exists (its probe sets the budgets);
+    // any failure falls through to the WebGL2 IsoRenderer below.
+    const makeWebGpu = async (): Promise<IsoRenderer | null> => (await tryWebGpu<IsoRenderer>({
+      gpu: navigatorGpu() as GpuEntryLike | undefined, canvas, probeCanvas: () => document.createElement("canvas"),
+      glCaps: () => { const g = document.createElement("canvas").getContext("webgl2", { antialias: false, depth: false, stencil: false, powerPreference: "default" }); if (!g) return null; const c = detectCapabilities(g, { flags: glFlags ?? parseGlFlags(location.search) }); g.getExtension("WEBGL_lose_context")?.loseContext(); return c; },
+      build: (gpu, caps) => new WebGpuRenderer(canvas, gpu, caps, { paletteEncoder: createPaletteEncoder(), lightOcclusion: lightIndex, onError: onRenderError,
+        onDeviceLost: () => { showRenderError("WebGPU device lost", "Reloading on WebGL2 for this tab."); setTimeout(() => location.reload(), 1500); } }) as unknown as IsoRenderer,
+      reload: () => location.reload(),
+    })).renderer;
+    const gpuR = kind === "webgl2" && wantsWebGpu(location.search) ? await makeWebGpu() : null;
+    if (gpuR) renderer = gpuR;
+    else if (kind === "canvas2d") renderer = make2d();
     else if (kind === "debug") throw new Error("no WebGL2 and no Canvas2D");
     else try { renderer = new IsoRenderer(canvas, { preserveDrawingBuffer: q0.has("shot"), paletteEncoder: createPaletteEncoder(), lightOcclusion: lightIndex,
       // ?safe=1 implies ?gl=lowend (mediump, no float targets, low texture memory)
       // after a context loss gl-recovery.ts steps the level down (sessionStorage) so a reload starts lower and never loops
       ...(levelFlags(effectiveLevel(location.search)) ? { gl: levelFlags(effectiveLevel(location.search))! } : q0.get("safe") === "1" && !q0.get("gl") ? { gl: ["lowend" as const] } : {}),
-      onError: (e) => { if (e.kind !== "context-restored" && e.kind !== "context-lost") /* ADR-199: gl-recovery already reports the loss (one overlay, not two) */ showRenderError(`Renderer: ${e.kind}`, `${e.message}${e.detail ? `\n${e.detail.slice(0, 300)}` : ""}\nTry ?gl=lowend or ?safe=1 — please report this text.`); } });
+      onError: onRenderError });
     } catch (e) { console.warn("[view] IsoRenderer failed", e); renderer = make2d(); }
     { const c = renderer.capabilities; console.info(`[view] gl ${c.renderer} mobile=${c.mobile} lowEnd=${c.lowEnd} flags=${c.flags.join(",")} fallbacks=${c.fallbacks.join("; ")}`); (globalThis as { __renderCaps?: unknown }).__renderCaps = c; }
     phase("renderer", t0); t0 = performance.now();

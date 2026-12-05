@@ -60,3 +60,9 @@ export * from "./report.js";
 export * from "./season.js";
 export * from "./groundArt.js";
 export * from "./weatherFx.js";
+// ADR-653/654 (engine slice 3): WebGPU backend — selected only by ?renderer=webgpu (WebGL2 stays the default)
+export * from "./webgpu/gpuTypes.js";
+export * from "./webgpu/acquire.js";
+export * from "./webgpu/atlasStorage.js";
+export * from "./webgpu/WebGpuRenderer.js";
+export type { AtlasGl } from "./assets/atlasGl.js";
