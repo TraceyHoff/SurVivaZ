@@ -101,6 +101,8 @@ export class WebGpuRenderer {
   /** Backend tag (client: diag backend line, error log). */
   readonly kind = "webgpu" as const;
   /** ADR-655: same hook as IsoRenderer.onSpriteFrame (the WebGPU renderer has no GL sprite batch yet: never called). */
+  /** ADR-656: same hook as IsoRenderer.onLightFrame (never called here yet). */
+  onLightFrame: ((lights: import("../lighting.js").LightPass, a: import("./lightPass.js").LightPassArgs) => void) | undefined = undefined;
   onSpriteFrame: ((sprites: import("../sprites.js").SpriteBatch, f: import("./spritePass.js").SpriteFrameArgs) => void) | undefined = undefined;
   /** No WebGL context on this backend: every client GL readback path is already guarded on `gl` (ADR-652). */
   readonly gl = undefined;

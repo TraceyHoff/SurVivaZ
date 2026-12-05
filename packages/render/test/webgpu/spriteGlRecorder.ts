@@ -18,7 +18,7 @@ const enc = (v: unknown): unknown => {
 
 export function recordingGl(o: { raw?: boolean } = {}): { gl: WebGL2RenderingContext; calls: Call[] } {
   const calls: Call[] = []; let id = 0;
-  const consts: Record<string, number> = { ARRAY_BUFFER: 34962, DYNAMIC_DRAW: 35048, STATIC_DRAW: 35044, TRIANGLE_STRIP: 5, DEPTH_TEST: 2929, GREATER: 516, LESS: 513, FLOAT: 5126,
+  const consts: Record<string, number> = { LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, FRAMEBUFFER_COMPLETE: 36053, BLEND: 3042, ONE: 1, COLOR_BUFFER_BIT: 16384, R8: 33321, RED: 6403, UNSIGNED_BYTE: 5121, LINEAR: 9729, CLAMP_TO_EDGE: 33071, TEXTURE_WRAP_S: 10242, TEXTURE_WRAP_T: 10243, UNPACK_ALIGNMENT: 3317, FRAMEBUFFER: 36160, ARRAY_BUFFER: 34962, DYNAMIC_DRAW: 35048, STATIC_DRAW: 35044, TRIANGLE_STRIP: 5, DEPTH_TEST: 2929, GREATER: 516, LESS: 513, FLOAT: 5126,
     TEXTURE0: 33984, TEXTURE1: 33985, TEXTURE2: 33986, TEXTURE3: 33987, TEXTURE4: 33988, TEXTURE5: 33989, TEXTURE6: 33990, TEXTURE7: 33991, TEXTURE8: 33992, TEXTURE9: 33993, TEXTURE10: 33994, TEXTURE11: 33995, TEXTURE12: 33996, TEXTURE13: 33997, TEXTURE14: 33998,
     TEXTURE_2D: 3553, TEXTURE_2D_ARRAY: 35866, RGBA32F: 34836, RGBA: 6408, RG8UI: 33336, RGBA8: 32856, TEXTURE_MIN_FILTER: 10241, TEXTURE_MAG_FILTER: 10240, NEAREST: 9728 };
   const gl = new Proxy({ drawingBufferWidth: 412, drawingBufferHeight: 916 } as Record<string, unknown>, {
@@ -27,9 +27,12 @@ export function recordingGl(o: { raw?: boolean } = {}): { gl: WebGL2RenderingCon
       if (k in consts) return consts[k];
       if (k === "then") return undefined;
       return (...args: unknown[]) => {
-        calls.push([k, ...args.map((a) => (o.raw && (a instanceof Float32Array || Array.isArray(a)) ? Array.from(a as ArrayLike<number>) : enc(a)))]);
+        calls.push([k, ...args.map((a) => (o.raw && (a instanceof Float32Array || a instanceof Uint8Array || Array.isArray(a)) ? Array.from(a as ArrayLike<number>) : enc(a)))]);
         if (k.startsWith("create")) return { __n: `${k.slice(6)}#${++id}` };
         if (k === "isEnabled") return true;
+        if (k === "checkFramebufferStatus") return 36053;
+        if (k === "getShaderParameter") return true; // ADR-656: programs built through createProgram() link
+        if (k === "getProgramParameter") return args[1] === 35714 ? true : 0; // LINK_STATUS ok, 0 active uniforms
         return undefined;
       };
     },

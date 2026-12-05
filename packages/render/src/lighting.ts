@@ -24,8 +24,11 @@ import type { Rect } from "./camera.js";
 import type { TransformSource } from "./transformSource.js";
 
 const FLOATS = 12;
+/** ADR-656: one frame of the light pass as the CPU prepared it (WebGL2 draw() and the WebGPU light pass submit the same). */
+export interface LightFrame { data: Float32Array; count: number; w: number; h: number; viewQ: number; tilePx: number; occluded: number }
+export const LIGHT_FLOATS = FLOATS;
 /** ADR-650: occlusion grid texture geometry — one fixed 33x33 slot per occluded light. */
-const GRID_SIZE = LIGHT_MAX_RADIUS * 2 + 1, MAX_OCCLUDED = 64;
+export const GRID_SIZE = LIGHT_MAX_RADIUS * 2 + 1, MAX_OCCLUDED = 64;
 /** ADR-216 light profile (shared by the WebGL shader and the Canvas2D gradient): full strength to FALLOFF_INNER of
  *  the radius, then a smoothstep fade that reaches 0 exactly at the radius (no visible rim), plus a hot core. */
 export const FALLOFF_INNER = 0.35, CORE_SHARPNESS = 14, CORE_GAIN = 0.45;
@@ -79,6 +82,9 @@ void main() {
   }
   o = vec4(vColor * (att + core) * ${(0.5 * LIGHT_GAIN).toFixed(3)} * vis, 1.0);
 }`;
+
+/** ADR-656: the GLSL the WGSL port (webgpu/lightWgsl.ts) transliterates. */
+export const LIGHT_GLSL = { vs: VS, fs: FS };
 
 export class LightPass {
   private prog: Program;
@@ -207,6 +213,18 @@ export class LightPass {
   }
   private sx = 0; private sy = 0; private wx = 0; private wy = 0; private wz = 0;
 
+  /** ADR-656: this frame's occlusion grids (each flood's own-level grid centred in its 33x33 slot), or null when no light is occluded. */
+  gridRows(): Uint8Array | null {
+    if (this.occFloods.length === 0) return null;
+    const stage = this.gridStage;
+    for (let s = 0; s < this.occFloods.length; s++) writeCentredGrid(this.occFloods[s]!, stage, s * GRID_SIZE * GRID_SIZE);
+    return stage.subarray(0, this.occFloods.length * GRID_SIZE * GRID_SIZE);
+  }
+  /** ADR-656: the CPU half of the light pass (what draw() submits): instance rows, lightmap size, view quadrant, tile px. */
+  lightFrame(): LightFrame {
+    return { data: this.data.subarray(0, this.count * FLOATS), count: this.count, w: this.w, h: this.h, viewQ: this.viewQ, tilePx: (this.iso.tileW / 2) * Math.SQRT2, occluded: this.occFloods.length };
+  }
+
   draw(view: Float32Array, ambient: readonly [number, number, number], strength: number, time: number, stats: FrameStats): void {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
@@ -231,10 +249,9 @@ export class LightPass {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, GRID_SIZE, GRID_SIZE * MAX_OCCLUDED, 0, gl.RED, gl.UNSIGNED_BYTE, null);
       } else gl.bindTexture(gl.TEXTURE_2D, this.gridTex);
-      const stage = this.gridStage;
-      for (let s = 0; s < this.occFloods.length; s++) writeCentredGrid(this.occFloods[s]!, stage, s * GRID_SIZE * GRID_SIZE);
+      const grid = this.gridRows()!;
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); // 33-byte rows are not 4-aligned
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GRID_SIZE, this.occFloods.length * GRID_SIZE, gl.RED, gl.UNSIGNED_BYTE, stage.subarray(0, this.occFloods.length * GRID_SIZE * GRID_SIZE));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GRID_SIZE, this.occFloods.length * GRID_SIZE, gl.RED, gl.UNSIGNED_BYTE, grid);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       gl.uniform1i(u.uGrid!, 0);
     }

@@ -29,7 +29,7 @@ import { countFraction, partitionPhase } from "./load-progress.js";
 import { isWarmupCandidate, warmupPageBudget, type WarmupResult } from "@engine/render";
 import { WebGpuRenderer, detectCapabilities, parseGlFlags, type GpuEntryLike, type RenderError } from "@engine/render";
 import { tryWebGpu, wantsWebGpu } from "./webgpu-select.js";
-import { setupSpriteParity, wantsSpriteParity } from "./webgpu-parity.js";
+import { setupSpriteParity, wantsParity } from "./webgpu-parity.js";
 import { navigatorGpu } from "./gpu-probe.js";
 import { GrazedTiles } from "@engine/render";
 import { VehicleView, type RiderPlacement, type VehicleSnapshot, type VehicleRenderDef } from "@engine/render";
@@ -549,8 +549,8 @@ export class IsoView {
       reload: () => location.reload(),
     })).renderer;
     const gpuR = kind === "webgl2" && wantsWebGpu(location.search) ? await makeWebGpu() : null;
-    // ADR-655: ?parity=sprites (QA only) — the WebGL2 session's atlas also feeds a WebGPU storage; sprites are compared per frame
-    const parity = !gpuR && kind === "webgl2" && wantsSpriteParity(location.search) ? await setupSpriteParity(navigatorGpu() as GpuEntryLike | undefined) : null;
+    // ADR-655/656: ?parity=sprites|lights (QA only) — the WebGL2 session's atlas also feeds a WebGPU storage; sprites are compared per frame
+    const parity = !gpuR && kind === "webgl2" && wantsParity(location.search) ? await setupSpriteParity(navigatorGpu() as GpuEntryLike | undefined) : null;
     if (gpuR) renderer = gpuR;
     else if (kind === "canvas2d") renderer = make2d();
     else if (kind === "debug") throw new Error("no WebGL2 and no Canvas2D");

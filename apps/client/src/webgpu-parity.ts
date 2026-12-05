@@ -6,28 +6,36 @@
  * through the GL sprite program and through the WGSL port into offscreen targets, read back and compared per byte.
  * Two modes alternate: "palette" (ADR-647 palette-routed rows only — the bit-exact gate) and "all" (every row).
  * Results: window.__parity, and one ?diag=1 line ("parity sprites: …").
+ *
+ * ADR-656: `?parity=lights` (or `sprites,lights`) — after the GL light pass, the lightmap it drew is compared with the
+ * same prepared light frame drawn by WebGpuLightPass (GL row order). Line: "parity lights: …".
  */
-import { SpriteParity, TeeAtlasGl, WebGpuAtlasStorage, WEBGPU_RAISED_LIMITS, WEBGPU_WANTED_FEATURES, type AtlasGl, type GpuDeviceLike, type GpuEntryLike, type IsoRenderer, type SpriteParityResult } from "@engine/render";
+import { LightParity, SpriteParity, TeeAtlasGl, type LightParityResult, WebGpuAtlasStorage, WEBGPU_RAISED_LIMITS, WEBGPU_WANTED_FEATURES, type AtlasGl, type GpuDeviceLike, type GpuEntryLike, type IsoRenderer, type SpriteParityResult } from "@engine/render";
 
 /** palette/all x GL row order (same rasterization orientation as ANGLE's FBO: the shader comparison) or native WebGPU rows. */
 export type ParityKey = "palette" | "all" | "palette-native" | "all-native";
 const KEYS: readonly ParityKey[] = ["palette", "all", "palette-native", "all-native"];
 
-export function wantsSpriteParity(search: string): boolean { return new URLSearchParams(search).get("parity") === "sprites"; }
+const passes = (search: string): string[] => (new URLSearchParams(search).get("parity") ?? "").split(",").map((x) => x.trim());
+export function wantsSpriteParity(search: string): boolean { return passes(search).includes("sprites"); }
+export function wantsLightParity(search: string): boolean { return passes(search).includes("lights"); }
+export function wantsParity(search: string): boolean { return wantsSpriteParity(search) || wantsLightParity(search); }
 
-export const parityStatus: { requested: boolean; reason: string; noMips: boolean; runs: SpriteParityResult[]; last: Partial<Record<ParityKey, SpriteParityResult>> } = { requested: false, reason: "", noMips: false, runs: [], last: {} };
+export const parityStatus: { requested: boolean; sprites: boolean; lights: boolean; reason: string; noMips: boolean; runs: SpriteParityResult[]; last: Partial<Record<ParityKey, SpriteParityResult>>; lightRuns: LightParityResult[]; lastLights?: LightParityResult } = { requested: false, sprites: false, lights: false, reason: "", noMips: false, runs: [], last: {}, lightRuns: [] };
 
 const fmt = (r: SpriteParityResult | undefined): string => !r ? "pending" :
   `${r.color.diff}/${r.color.covered} px differ (max d${r.color.maxDelta}), emissive ${r.emissive.diff}/${r.emissive.covered} (max d${r.emissive.maxDelta}); ${r.instances} rows, ${r.glDraws}/${r.gpuDraws} draws`;
 export function parityLine(): string {
   if (!parityStatus.requested) return "";
-  if (parityStatus.reason) return `parity sprites: unavailable (${parityStatus.reason})`;
-  return `parity sprites${parityStatus.noMips ? " (mips off)" : ""}: palette ${fmt(parityStatus.last.palette)} | all ${fmt(parityStatus.last.all)} | native rows: palette ${parityStatus.last["palette-native"]?.color.diff ?? "-"} px, all ${parityStatus.last["all-native"]?.color.diff ?? "-"} px`;
+  if (parityStatus.reason) return `parity: unavailable (${parityStatus.reason})`;
+  const L = parityStatus.lastLights; const ll = !parityStatus.lights ? "" : `parity lights: ${!L ? "pending" : `${L.color.diff}/${L.w * L.h} px differ (max d${L.color.maxDelta}); ${L.lights} lights (${L.occluded} occluded)`}`;
+  if (!parityStatus.sprites) return ll;
+  return (ll ? ll + "\n" : "") + `parity sprites${parityStatus.noMips ? " (mips off)" : ""}: palette ${fmt(parityStatus.last.palette)} | all ${fmt(parityStatus.last.all)} | native rows: palette ${parityStatus.last["palette-native"]?.color.diff ?? "-"} px, all ${parityStatus.last["all-native"]?.color.diff ?? "-"} px`;
 }
 
 /** Acquire a GPUDevice (no canvas) and return the tee factory for IsoRenderer's `atlasGl` option + an attach() for the hook. */
-export async function setupSpriteParity(gpu: GpuEntryLike | undefined): Promise<{ atlasGl: (gl: WebGL2RenderingContext) => AtlasGl; attach: (r: IsoRenderer) => void } | null> {
-  parityStatus.requested = true;
+export async function setupSpriteParity(gpu: GpuEntryLike | undefined, search = location.search): Promise<{ atlasGl: (gl: WebGL2RenderingContext) => AtlasGl; attach: (r: IsoRenderer) => void } | null> {
+  parityStatus.requested = true; parityStatus.sprites = wantsSpriteParity(search); parityStatus.lights = wantsLightParity(search);
   try {
     const adapter = gpu ? await gpu.requestAdapter({ powerPreference: "high-performance" }) : null;
     if (!adapter) { parityStatus.reason = "no WebGPU adapter"; return null; }
@@ -41,6 +49,20 @@ export async function setupSpriteParity(gpu: GpuEntryLike | undefined): Promise<
       atlasGl: (gl) => (tee = new TeeAtlasGl(gl, storage, { noMips: parityStatus.noMips = new URLSearchParams(location.search).get("parityMips") === "off" })).asAtlasGl(),
       attach: (r) => {
         if (!tee || !r.gl) { parityStatus.reason = "renderer is not WebGL2"; return; }
+        if (parityStatus.lights) {
+          const LP = new LightParity(r.gl, device); let ln = 0; let lbusy = false; const keepL = new URLSearchParams(search).get("parityShots") === "1";
+          r.onLightFrame = (lights, a) => {
+            ln++; if (lbusy || ln < 90 || ln % 45 !== 22 || parityStatus.reason) return; // offset from the sprite runs
+            lbusy = true;
+            LP.run(lights, a, keepL).then((res) => {
+              res.frame = ln; parityStatus.lastLights = res; { const { images: _i, ...lean } = res; void _i; parityStatus.lightRuns.push(lean); } if (parityStatus.lightRuns.length > 40) parityStatus.lightRuns.shift();
+              (globalThis as { __parity?: unknown }).__parity = parityStatus;
+              if (keepL) (globalThis as { __parityImages?: unknown }).__parityImages = { ...((globalThis as { __parityImages?: Record<string, unknown> }).__parityImages ?? {}), lights: res };
+              console.info(`[parity] lights frame ${ln}: ${res.color.diff}/${res.w * res.h} px differ (max d${res.color.maxDelta}); ${res.lights} lights, ${res.occluded} occluded (${res.ms} ms)`);
+            }, (e: unknown) => { parityStatus.reason = `light run failed: ${String(e).slice(0, 160)}`; console.warn("[parity]", e); }).finally(() => { lbusy = false; });
+          };
+        }
+        if (!parityStatus.sprites) return;
         const P = new SpriteParity(r.gl, device, tee); let n = 0; let busy = false; let k = 0;
         const q = new URLSearchParams(location.search); const keep = q.get("parityShots") === "1";
         r.onSpriteFrame = (b, f) => {

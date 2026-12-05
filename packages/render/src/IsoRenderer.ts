@@ -37,6 +37,7 @@ import { waterfallArtResident } from "./waterfallTiles.js";
 import { SpriteBatch, type GameplayBindings } from "./sprites.js";
 import type { AtlasGl } from "./assets/atlasGl.js";
 import type { SpriteFrameArgs } from "./webgpu/spritePass.js";
+import type { LightPassArgs } from "./webgpu/lightPass.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass } from "./composite.js";
@@ -141,12 +142,14 @@ export class IsoRenderer implements Renderer {
   heldFrames = 0;
   /** Presentation serial: unchanged on held, lost-context or incomplete frames. */
   completeFrames = 0;
-  /** ADR-643: what the current view still owes before it counts as rendered — terrain chunk builds
-   *  the latest sync deferred (ADR-577 budget) and whether the atlas is mid-settle (a retier is
-   *  rebuilding residency; the renderer holds its last frame and completeFrames stops meanwhile). */
+  /** ADR-656: called right after the GL light pass (parity harness only). */
+  onLightFrame: ((lights: LightPass, a: LightPassArgs) => void) | undefined = undefined;
   /** ADR-655 (dev parity harness only): called right after the frame's sprite draws with the prepared batch and the exact
    *  arguments the GL sprite calls received. Undefined (the default) = nothing happens. */
   onSpriteFrame: ((sprites: SpriteBatch, f: SpriteFrameArgs) => void) | undefined;
+  /** ADR-643: what the current view still owes before it counts as rendered — terrain chunk builds
+   *  the latest sync deferred (ADR-577 budget) and whether the atlas is mid-settle (a retier is
+   *  rebuilding residency; the renderer holds its last frame and completeFrames stops meanwhile). */
   viewRenderPending(): { terrain: number; settling: boolean } {
     return { terrain: this.tilemap ? this.terrain.syncDeferred : 0, settling: this.atlas.settling };
   }
@@ -718,7 +721,9 @@ export class IsoRenderer implements Renderer {
 
     // --- 2. light pass ---------------------------------------------------------------------
     const amb = this.ambScratch; amb[0] = day.ambient[0]; amb[1] = day.ambient[1]; amb[2] = day.ambient[2]; // weather already applied (dimForWeather)
-    this.lights.draw(this.viewU, amb, style.daylightLightScale + (1 - style.daylightLightScale) * day.glow, this.time, stats); // fires/lamps swell as it darkens
+    const lightStrength = style.daylightLightScale + (1 - style.daylightLightScale) * day.glow;
+    this.lights.draw(this.viewU, amb, lightStrength, this.time, stats); // fires/lamps swell as it darkens
+    if (this.onLightFrame) this.onLightFrame(this.lights, { view: this.viewU, ambient: [amb[0]!, amb[1]!, amb[2]!], strength: lightStrength, time: this.time }); // ADR-656 parity hook (QA only)
 
     pass("light");
     pt.split("light", performance.now());

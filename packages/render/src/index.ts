@@ -70,3 +70,7 @@ export type { AtlasGl } from "./assets/atlasGl.js";
 export * from "./webgpu/spriteWgsl.js";
 export * from "./webgpu/spritePass.js";
 export * from "./webgpu/spriteParity.js";
+// ADR-656: light pass on WebGPU + its parity harness
+export * from "./webgpu/lightWgsl.js";
+export * from "./webgpu/lightPass.js";
+export * from "./webgpu/lightParity.js";
