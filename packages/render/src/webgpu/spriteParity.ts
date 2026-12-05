@@ -16,7 +16,7 @@ import { INSTANCE_FLOATS } from "../sprites.js";
 import type { FrameStats } from "../gl/util.js";
 import { WebGpuAtlasStorage, type StorageTexture } from "./atlasStorage.js";
 import { WebGpuSpritePass, type SpriteFrameArgs } from "./spritePass.js";
-import { BUF_USAGE, TEX_USAGE, type GpuBufferLike, type GpuDeviceLike, type GpuTextureLike } from "./gpuTypes.js";
+import { BUF_USAGE, TEX_USAGE, type GpuBufferLike, type GpuCommandEncoderLike, type GpuRenderPassEncoderLike, type GpuDeviceLike, type GpuTextureLike } from "./gpuTypes.js";
 
 /** AtlasGl that drives the real GL context and a WebGPU storage in lockstep (GL answers every query). */
 export class TeeAtlasGl {
@@ -77,15 +77,12 @@ type BatchInternals = {
   gpuBytes: number; capacity: number; makeVao(vbo: WebGLBuffer): WebGLVertexArrayObject;
 };
 
-export class SpriteParity {
-  private pass: WebGpuSpritePass;
-  private fbo: WebGLFramebuffer | null = null; private glTex: WebGLTexture[] = []; private rb: WebGLRenderbuffer | null = null;
-  private gpuTex: GpuTextureLike[] = []; private size = [0, 0];
-  constructor(private gl: WebGL2RenderingContext, private device: GpuDeviceLike, private tee: TeeAtlasGl) {
-    this.pass = new WebGpuSpritePass(device, tee.resolver(), { color: "rgba8unorm", emissive: "rgba8unorm", depth: "depth24plus" });
-  }
-
-  private targets(w: number, h: number): void {
+/** GL FBO (2 x RGBA8 + DEPTH_COMPONENT24) and the matching WebGPU textures (rgba8unorm x 2 + depth24plus) a parity run draws into. */
+export class ParityTargets {
+  fbo: WebGLFramebuffer | null = null; private glTex: WebGLTexture[] = []; private rb: WebGLRenderbuffer | null = null;
+  gpuTex: GpuTextureLike[] = []; private size = [0, 0];
+  constructor(private gl: WebGL2RenderingContext, private device: GpuDeviceLike) {}
+  ensure(w: number, h: number): void {
     if (this.size[0] === w && this.size[1] === h && this.fbo) return;
     const gl = this.gl; this.size = [w, h];
     if (this.fbo) { gl.deleteFramebuffer(this.fbo); for (const t of this.glTex) gl.deleteTexture(t); gl.deleteRenderbuffer(this.rb); for (const t of this.gpuTex) t.destroy(); }
@@ -97,6 +94,40 @@ export class SpriteParity {
     this.gpuTex = [this.device.createTexture({ label: "parity color", size: { width: w, height: h }, format: "rgba8unorm", usage: u }),
       this.device.createTexture({ label: "parity emissive", size: { width: w, height: h }, format: "rgba8unorm", usage: u }),
       this.device.createTexture({ label: "parity depth", size: { width: w, height: h }, format: "depth24plus", usage: TEX_USAGE.RENDER_ATTACHMENT })];
+  }
+  /** Bind the GL FBO with both draw buffers, viewport, cleared to 0 / depth 1. */
+  bindGl(w: number, h: number): void {
+    const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  }
+  /** Read colour attachment k, rows flipped top-down. */
+  readGl(k: number, w: number, h: number): Uint8Array {
+    const gl = this.gl; const px = new Uint8Array(w * h * 4); gl.readBuffer(gl.COLOR_ATTACHMENT0 + k); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const out = new Uint8Array(px.length); for (let y = 0; y < h; y++) out.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); return out;
+  }
+  /** Begin a WebGPU render pass on the two colour targets + depth, cleared like bindGl. */
+  beginGpu(enc: GpuCommandEncoderLike, label: string): GpuRenderPassEncoderLike {
+    const [c0, c1, dz] = this.gpuTex as [GpuTextureLike, GpuTextureLike, GpuTextureLike];
+    return enc.beginRenderPass({ label, colorAttachments: [
+      { view: c0.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 0 } },
+      { view: c1.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
+      depthStencilAttachment: { view: dz.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" } });
+  }
+  /** Copy both colour targets into readback buffers (before submit); resolve() maps them into top-down rows. */
+  readGpu(enc: GpuCommandEncoderLike, w: number, h: number, glRows: boolean): () => Promise<[Uint8Array, Uint8Array]> {
+    const d = this.device; const bpr = Math.ceil((w * 4) / 256) * 256;
+    const bufs: GpuBufferLike[] = this.gpuTex.slice(0, 2).map((t) => { const buf = d.createBuffer({ label: "parity readback", size: bpr * h, usage: BUF_USAGE.MAP_READ | BUF_USAGE.COPY_DST }); enc.copyTextureToBuffer!({ texture: t }, { buffer: buf, bytesPerRow: bpr, rowsPerImage: h }, { width: w, height: h }); return buf; });
+    const rows = async (buf: GpuBufferLike): Promise<Uint8Array> => { await buf.mapAsync!(1); const src = new Uint8Array(buf.getMappedRange!()); const out = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) out.set(src.subarray(y * bpr, y * bpr + w * 4), (glRows ? h - 1 - y : y) * w * 4); buf.unmap!(); buf.destroy(); return out; };
+    return async () => [await rows(bufs[0]!), await rows(bufs[1]!)];
+  }
+}
+
+export class SpriteParity {
+  private pass: WebGpuSpritePass; private t: ParityTargets;
+  constructor(private gl: WebGL2RenderingContext, private device: GpuDeviceLike, private tee: TeeAtlasGl) {
+    this.pass = new WebGpuSpritePass(device, tee.resolver(), { color: "rgba8unorm", emissive: "rgba8unorm", depth: "depth24plus" });
+    this.t = new ParityTargets(gl, device);
   }
 
   /** Narrow the batch to palette-routed rows (temporary GL buffers; the game's own buffers are never written). Returns a restore fn. */
@@ -130,11 +161,10 @@ export class SpriteParity {
     const palTable = (f.atlas as unknown as { palTable?: Float32Array }).palTable;
     const restore = mode === "palette" ? this.narrow(b, palTable) : () => {};
     try {
-      this.targets(w, h);
+      this.t.ensure(w, h);
       // ---- GL: IsoRenderer's sprite sequence into the parity FBO
       const stats: FrameStats = { drawCalls: 0, sprites: 0, lights: 0, tiles: 0, chunks: 0, particles: 0, staticChunks: 0, staticInstances: 0, cpuMs: 0 };
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); gl.viewport(0, 0, w, h);
-      gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      this.t.bindGl(w, h);
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       if (mode === "palette") b.upload();
       b.drawStatic(f.view, f.depth, f.atlas, f.time, f.time, f.rect, f.activeKeys, f.style, stats);
@@ -142,25 +172,17 @@ export class SpriteParity {
       b.draw("sprite", f.view, f.depth, f.atlas, f.time, f.spriteWind, f.spriteDir, 1, f.style, stats);
       b.drawSilhouette(f.view, f.depth, f.atlas, f.time, f.spriteWind, f.style, stats);
       b.drawLate(f.view, f.depth, f.atlas, f.time, f.spriteWind, f.style, stats);
-      const read = (k: number): Uint8Array => { const px = new Uint8Array(w * h * 4); gl.readBuffer(gl.COLOR_ATTACHMENT0 + k); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); const out = new Uint8Array(px.length); for (let y = 0; y < h; y++) out.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); return out; };
-      const glC = read(0), glE = read(1);
-      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      const glC = this.t.readGl(0, w, h), glE = this.t.readGl(1, w, h);
       // ---- WebGPU: the same batch through WebGpuSpritePass
       const d = this.device; const enc = d.createCommandEncoder({ label: "sprite parity" });
-      const [c0, c1, dz] = this.gpuTex as [GpuTextureLike, GpuTextureLike, GpuTextureLike];
-      const rp = enc.beginRenderPass({ label: "sprite parity", colorAttachments: [
-        { view: c0.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 0 } },
-        { view: c1.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
-        depthStencilAttachment: { view: dz.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" } });
+      const rp = this.t.beginGpu(enc, "sprite parity");
       this.pass.encode(rp, b, glRows ? { ...f, glRows: true } : f); rp.end();
-      const bpr = Math.ceil((w * 4) / 256) * 256;
-      const bufs: GpuBufferLike[] = [c0, c1].map((t) => { const buf = d.createBuffer({ label: "parity readback", size: bpr * h, usage: BUF_USAGE.MAP_READ | BUF_USAGE.COPY_DST }); enc.copyTextureToBuffer!({ texture: t }, { buffer: buf, bytesPerRow: bpr, rowsPerImage: h }, { width: w, height: h }); return buf; });
+      const resolve = this.t.readGpu(enc, w, h, glRows);
       d.queue.submit([enc.finish()]);
       const gpuDraws = this.pass.stats.draws; const inst = this.pass.stats.instances;
       restore();
       gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo); gl.viewport(prevVp[0]!, prevVp[1]!, prevVp[2]!, prevVp[3]!);
-      const rows = async (buf: GpuBufferLike): Promise<Uint8Array> => { await buf.mapAsync!(1); const src = new Uint8Array(buf.getMappedRange!()); const out = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) out.set(src.subarray(y * bpr, y * bpr + w * 4), (glRows ? h - 1 - y : y) * w * 4); buf.unmap!(); buf.destroy(); return out; };
-      const [gpC, gpE] = [await rows(bufs[0]!), await rows(bufs[1]!)];
+      const [gpC, gpE] = await resolve();
       const r: SpriteParityResult = { frame: 0, mode, glRows, w, h, instances: inst, glDraws: stats.drawCalls, gpuDraws, color: diffTargets(glC, gpC, w, h), emissive: diffTargets(glE, gpE, w, h), ms: Math.round(performance.now() - t0) };
       if (keepImages) r.images = { gl: glC, gpu: gpC, glE, gpuE: gpE };
       return r;

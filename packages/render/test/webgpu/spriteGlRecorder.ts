@@ -9,8 +9,9 @@ import { DEFAULT_STYLE } from "../../src/style.js";
 import type { FrameStats } from "../../src/gl/util.js";
 
 export type Call = [string, ...unknown[]];
-const enc = (v: unknown): unknown => {
+export const enc = (v: unknown): unknown => {
   if (v instanceof Float32Array || v instanceof Uint8Array || v instanceof Int32Array) { let h = 2166136261; const u = new Uint8Array(v.buffer, v.byteOffset, v.byteLength); for (const b of u) h = Math.imul(h ^ b, 16777619) >>> 0; return `${v.constructor.name}[${v.length}]#${h.toString(16)}`; }
+  if (v instanceof Uint16Array || v instanceof Uint32Array || v instanceof ArrayBuffer) { const u = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength); let h = 2166136261; for (const b of u) h = Math.imul(h ^ b, 16777619) >>> 0; return `${v.constructor.name}[${v instanceof ArrayBuffer ? v.byteLength : v.length}]#${h.toString(16)}`; } // ADR-656: mesh buffers
   if (Array.isArray(v)) return v.map(enc);
   if (v && typeof v === "object") return (v as { __n?: string }).__n ?? "obj";
   return v;
@@ -18,7 +19,7 @@ const enc = (v: unknown): unknown => {
 
 export function recordingGl(o: { raw?: boolean } = {}): { gl: WebGL2RenderingContext; calls: Call[] } {
   const calls: Call[] = []; let id = 0;
-  const consts: Record<string, number> = { LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, FRAMEBUFFER_COMPLETE: 36053, BLEND: 3042, ONE: 1, COLOR_BUFFER_BIT: 16384, R8: 33321, RED: 6403, UNSIGNED_BYTE: 5121, LINEAR: 9729, CLAMP_TO_EDGE: 33071, TEXTURE_WRAP_S: 10242, TEXTURE_WRAP_T: 10243, UNPACK_ALIGNMENT: 3317, FRAMEBUFFER: 36160, ARRAY_BUFFER: 34962, DYNAMIC_DRAW: 35048, STATIC_DRAW: 35044, TRIANGLE_STRIP: 5, DEPTH_TEST: 2929, GREATER: 516, LESS: 513, FLOAT: 5126,
+  const consts: Record<string, number> = { LINK_STATUS: 35714, ACTIVE_UNIFORMS: 35718, FRAMEBUFFER_COMPLETE: 36053, BLEND: 3042, ONE: 1, COLOR_BUFFER_BIT: 16384, R8: 33321, RED: 6403, UNSIGNED_BYTE: 5121, LINEAR: 9729, CLAMP_TO_EDGE: 33071, TEXTURE_WRAP_S: 10242, TEXTURE_WRAP_T: 10243, UNPACK_ALIGNMENT: 3317, FRAMEBUFFER: 36160, TRIANGLES: 4, UNSIGNED_SHORT: 5123, UNSIGNED_INT: 5125, ELEMENT_ARRAY_BUFFER: 34963, ARRAY_BUFFER: 34962, DYNAMIC_DRAW: 35048, STATIC_DRAW: 35044, TRIANGLE_STRIP: 5, DEPTH_TEST: 2929, GREATER: 516, LESS: 513, FLOAT: 5126,
     TEXTURE0: 33984, TEXTURE1: 33985, TEXTURE2: 33986, TEXTURE3: 33987, TEXTURE4: 33988, TEXTURE5: 33989, TEXTURE6: 33990, TEXTURE7: 33991, TEXTURE8: 33992, TEXTURE9: 33993, TEXTURE10: 33994, TEXTURE11: 33995, TEXTURE12: 33996, TEXTURE13: 33997, TEXTURE14: 33998,
     TEXTURE_2D: 3553, TEXTURE_2D_ARRAY: 35866, RGBA32F: 34836, RGBA: 6408, RG8UI: 33336, RGBA8: 32856, TEXTURE_MIN_FILTER: 10241, TEXTURE_MAG_FILTER: 10240, NEAREST: 9728 };
   const gl = new Proxy({ drawingBufferWidth: 412, drawingBufferHeight: 916 } as Record<string, unknown>, {

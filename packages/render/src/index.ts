@@ -73,4 +73,8 @@ export * from "./webgpu/spriteParity.js";
 // ADR-656: light pass on WebGPU + its parity harness
 export * from "./webgpu/lightWgsl.js";
 export * from "./webgpu/lightPass.js";
+export * from "./webgpu/seasonWgsl.js";
+export * from "./webgpu/terrainMeshWgsl.js";
+export * from "./webgpu/terrainMeshPass.js";
+export * from "./webgpu/terrainParity.js";
 export * from "./webgpu/lightParity.js";

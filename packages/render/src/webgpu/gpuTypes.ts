@@ -64,6 +64,9 @@ export interface GpuRenderPassEncoderLike {
   setVertexBuffer?(slot: number, buffer: GpuBufferLike, offset?: number, size?: number): void;
   setViewport?(x: number, y: number, w: number, h: number, minDepth: number, maxDepth: number): void;
   draw(vertexCount: number, instanceCount?: number, firstVertex?: number, firstInstance?: number): void;
+  /** ADR-656: indexed terrain meshes. */
+  setIndexBuffer?(buffer: GpuBufferLike, format: "uint16" | "uint32", offset?: number, size?: number): void;
+  drawIndexed?(indexCount: number, instanceCount?: number, firstIndex?: number, baseVertex?: number, firstInstance?: number): void;
   end(): void;
 }
 export interface GpuCommandEncoderLike {

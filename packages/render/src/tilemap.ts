@@ -171,11 +171,18 @@ void main() {
   oEmissive = vec4(0.0);
 }`;
 export const TILEMAP_FS = FS;
+/** ADR-656: the GLSL the WGSL port (webgpu/terrainMeshWgsl.ts) transliterates. */
+export const TILEMAP_GLSL = { vs: VS, fs: FS };
 
 export interface SurfaceState { wet: number; snow: number }
 export type SurfaceProvider = (chunkKey: string) => SurfaceState | undefined;
 
-interface ChunkMesh { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer; count: number; stamp: number; minZ: number; maxZ: number; cx: number; cy: number }
+interface ChunkMesh { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; ibo: WebGLBuffer; count: number; stamp: number; minZ: number; maxZ: number; cx: number; cy: number; data?: ArrayBuffer; index?: Uint16Array | Uint32Array }
+/** ADR-656: one visible terrain-mesh chunk draw as the CPU decided it (cull, per-chunk surface): vertex bytes (16-byte
+ *  stride: float3 pos + unorm8x4 colour/flags) and the index list GL holds, so a WebGPU pass can submit the same. */
+export interface TerrainMeshDraw { key: string; vao: WebGLVertexArrayObject; count: number; index32: boolean; data: ArrayBuffer | undefined; index: Uint16Array | Uint32Array | undefined; wet: number; snow: number }
+/** ADR-656: every value uniform TilemapRenderer.draw() binds (per-chunk uWet / uSnow come with each TerrainMeshDraw). */
+export interface TerrainMeshUniforms { view: Float32Array; depth: Float32Array; iso: [number, number, number]; zFactor: number; time: number; waterfallArt: number; rot: [number, number]; puddles: number; wetDarken: number; season: [number, number, number]; ice: number; skyRefl: [number, number, number] }
 
 export class TilemapRenderer {
   private prog: Program;
@@ -335,9 +342,10 @@ export class TilemapRenderer {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 16, 12);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, n > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), gl.STATIC_DRAW);
+    const index = n > 65535 ? new Uint32Array(idx) : new Uint16Array(idx);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    return { vao, vbo, ibo, count: idx.length, stamp: this.stamp(map, c), minZ, maxZ, cx: c.cx, cy: c.cy };
+    return { vao, vbo, ibo, count: idx.length, stamp: this.stamp(map, c), minZ, maxZ, cx: c.cx, cy: c.cy, data: buf, index };
   }
 
   /** Rebuild stale meshes; returns world-space bounds for the depth range.
@@ -400,18 +408,17 @@ export class TilemapRenderer {
   perChunk: SurfaceProvider | undefined;
   surfaceStyle = { puddles: 1, wetDarken: 0.72, skyRefl: [0.55, 0.62, 0.72] as readonly number[] };
 
-  draw(view: Float32Array, depth: Float32Array, rect: Rect, time: number, stats: FrameStats, activeKeys?: ReadonlySet<string>): void {
-    const gl = this.gl; const { u } = this.prog;
-    gl.useProgram(this.prog.prog);
-    gl.uniform4fv(u.uView!, view); gl.uniform2fv(u.uDepth!, depth);
-    gl.uniform3f(u.uIso!, this.iso.tileW / 2, this.iso.tileH / 2, this.iso.zStep);
-    gl.uniform1f(u.uZFactor!, this.zFactor); gl.uniform1f(u.uTime!, time); gl.uniform1f(u.uWaterfallArt ?? null, this.waterfallArt ? 1 : 0);
-    const vq = (this.iso.view ?? 0) & 3; gl.uniform2f(u.uRot ?? null, VIEW_COS[vq]!, VIEW_SIN[vq]!);
-    gl.uniform1f(u.uPuddles!, this.surfaceStyle.puddles); gl.uniform1f(u.uWetDarken!, this.surfaceStyle.wetDarken);
-    gl.uniform3f(u.uSeason ?? null, this.season[0], this.season[1], this.season[2]); gl.uniform1f(u.uIce ?? null, this.season[3]);
-    const sr = this.surfaceStyle.skyRefl; gl.uniform3f(u.uSkyRefl!, sr[0]!, sr[1]!, sr[2]!);
-    let lastW = -1, lastS = -1;
-    const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
+  /** ADR-656: the uniforms draw() binds, as values. */
+  meshUniforms(view: Float32Array, depth: Float32Array, time: number): TerrainMeshUniforms {
+    const vq = (this.iso.view ?? 0) & 3; const sr = this.surfaceStyle.skyRefl;
+    return { view, depth, iso: [this.iso.tileW / 2, this.iso.tileH / 2, this.iso.zStep], zFactor: this.zFactor, time, waterfallArt: this.waterfallArt ? 1 : 0,
+      rot: [VIEW_COS[vq]!, VIEW_SIN[vq]!], puddles: this.surfaceStyle.puddles, wetDarken: this.surfaceStyle.wetDarken,
+      season: [this.season[0], this.season[1], this.season[2]], ice: this.season[3], skyRefl: [sr[0]!, sr[1]!, sr[2]!] };
+  }
+  /** ADR-656: the chunk draws of this frame in draw() order (empty meshes, inactive keys and off-screen chunks culled). */
+  meshDraws(rect: Rect, activeKeys?: ReadonlySet<string>): TerrainMeshDraw[] {
+    const out: TerrainMeshDraw[] = [];
+    const vq = (this.iso.view ?? 0) & 3; const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
     for (const [c, m] of this.meshes) {
       if (m.count === 0) continue;
       if (activeKeys && !activeKeys.has(c.key)) continue;
@@ -421,9 +428,26 @@ export class TilemapRenderer {
       const syMin = (x0 + y0) * hh - m.maxZ * this.iso.zStep, syMax = (x0 + y0 + 2 * S) * hh - Math.min(0, m.minZ - 1) * this.iso.zStep;
       if (sxMax < rect.x0 || sxMin > rect.x1 || syMax < rect.y0 || syMin > rect.y1) continue;
       const sf = this.perChunk?.(c.key) ?? this.surface;
-      if (sf.wet !== lastW) { gl.uniform1f(u.uWet!, (lastW = sf.wet)); } if (sf.snow !== lastS) { gl.uniform1f(u.uSnow!, (lastS = sf.snow)); }
-      gl.bindVertexArray(m.vao);
-      gl.drawElements(gl.TRIANGLES, m.count, m.count / 6 * 4 > 65535 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+      out.push({ key: c.key, vao: m.vao, count: m.count, index32: m.count / 6 * 4 > 65535, data: m.data, index: m.index, wet: sf.wet, snow: sf.snow });
+    }
+    return out;
+  }
+
+  draw(view: Float32Array, depth: Float32Array, rect: Rect, time: number, stats: FrameStats, activeKeys?: ReadonlySet<string>): void {
+    const gl = this.gl; const { u } = this.prog; const U = this.meshUniforms(view, depth, time);
+    gl.useProgram(this.prog.prog);
+    gl.uniform4fv(u.uView!, view); gl.uniform2fv(u.uDepth!, depth);
+    gl.uniform3f(u.uIso!, U.iso[0], U.iso[1], U.iso[2]);
+    gl.uniform1f(u.uZFactor!, U.zFactor); gl.uniform1f(u.uTime!, time); gl.uniform1f(u.uWaterfallArt ?? null, U.waterfallArt);
+    gl.uniform2f(u.uRot ?? null, U.rot[0], U.rot[1]);
+    gl.uniform1f(u.uPuddles!, U.puddles); gl.uniform1f(u.uWetDarken!, U.wetDarken);
+    gl.uniform3f(u.uSeason ?? null, U.season[0], U.season[1], U.season[2]); gl.uniform1f(u.uIce ?? null, U.ice);
+    gl.uniform3f(u.uSkyRefl!, U.skyRefl[0], U.skyRefl[1], U.skyRefl[2]);
+    let lastW = -1, lastS = -1; const S = CHUNK_SIZE;
+    for (const d of this.meshDraws(rect, activeKeys)) {
+      if (d.wet !== lastW) { gl.uniform1f(u.uWet!, (lastW = d.wet)); } if (d.snow !== lastS) { gl.uniform1f(u.uSnow!, (lastS = d.snow)); }
+      gl.bindVertexArray(d.vao);
+      gl.drawElements(gl.TRIANGLES, d.count, d.index32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
       stats.drawCalls++; stats.chunks++; stats.tiles += S * S;
     }
     gl.bindVertexArray(null);

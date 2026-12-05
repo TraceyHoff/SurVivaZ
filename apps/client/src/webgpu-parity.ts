@@ -9,8 +9,11 @@
  *
  * ADR-656: `?parity=lights` (or `sprites,lights`) — after the GL light pass, the lightmap it drew is compared with the
  * same prepared light frame drawn by WebGpuLightPass (GL row order). Line: "parity lights: …".
+ *
+ * ADR-656: `?parity=terrain` — right after the GL terrain-mesh draw, the same TilemapRenderer frame is drawn by GL and by
+ * WebGpuTerrainMeshPass into offscreen targets (scene pass state, GL row order) and compared. Line: "parity terrain: …".
  */
-import { LightParity, SpriteParity, TeeAtlasGl, type LightParityResult, WebGpuAtlasStorage, WEBGPU_RAISED_LIMITS, WEBGPU_WANTED_FEATURES, type AtlasGl, type GpuDeviceLike, type GpuEntryLike, type IsoRenderer, type SpriteParityResult } from "@engine/render";
+import { LightParity, SpriteParity, TerrainParity, type TerrainParityResult, TeeAtlasGl, type LightParityResult, WebGpuAtlasStorage, WEBGPU_RAISED_LIMITS, WEBGPU_WANTED_FEATURES, type AtlasGl, type GpuDeviceLike, type GpuEntryLike, type IsoRenderer, type SpriteParityResult } from "@engine/render";
 
 /** palette/all x GL row order (same rasterization orientation as ANGLE's FBO: the shader comparison) or native WebGPU rows. */
 export type ParityKey = "palette" | "all" | "palette-native" | "all-native";
@@ -19,9 +22,10 @@ const KEYS: readonly ParityKey[] = ["palette", "all", "palette-native", "all-nat
 const passes = (search: string): string[] => (new URLSearchParams(search).get("parity") ?? "").split(",").map((x) => x.trim());
 export function wantsSpriteParity(search: string): boolean { return passes(search).includes("sprites"); }
 export function wantsLightParity(search: string): boolean { return passes(search).includes("lights"); }
-export function wantsParity(search: string): boolean { return wantsSpriteParity(search) || wantsLightParity(search); }
+export function wantsTerrainParity(search: string): boolean { return passes(search).includes("terrain"); }
+export function wantsParity(search: string): boolean { return wantsSpriteParity(search) || wantsLightParity(search) || wantsTerrainParity(search); }
 
-export const parityStatus: { requested: boolean; sprites: boolean; lights: boolean; reason: string; noMips: boolean; runs: SpriteParityResult[]; last: Partial<Record<ParityKey, SpriteParityResult>>; lightRuns: LightParityResult[]; lastLights?: LightParityResult } = { requested: false, sprites: false, lights: false, reason: "", noMips: false, runs: [], last: {}, lightRuns: [] };
+export const parityStatus: { requested: boolean; sprites: boolean; lights: boolean; reason: string; noMips: boolean; runs: SpriteParityResult[]; last: Partial<Record<ParityKey, SpriteParityResult>>; lightRuns: LightParityResult[]; lastLights?: LightParityResult; terrain: boolean; terrainRuns: TerrainParityResult[]; lastTerrain?: TerrainParityResult } = { requested: false, sprites: false, lights: false, reason: "", noMips: false, runs: [], last: {}, lightRuns: [], terrain: false, terrainRuns: [] };
 
 const fmt = (r: SpriteParityResult | undefined): string => !r ? "pending" :
   `${r.color.diff}/${r.color.covered} px differ (max d${r.color.maxDelta}), emissive ${r.emissive.diff}/${r.emissive.covered} (max d${r.emissive.maxDelta}); ${r.instances} rows, ${r.glDraws}/${r.gpuDraws} draws`;
@@ -29,13 +33,15 @@ export function parityLine(): string {
   if (!parityStatus.requested) return "";
   if (parityStatus.reason) return `parity: unavailable (${parityStatus.reason})`;
   const L = parityStatus.lastLights; const ll = !parityStatus.lights ? "" : `parity lights: ${!L ? "pending" : `${L.color.diff}/${L.w * L.h} px differ (max d${L.color.maxDelta}); ${L.lights} lights (${L.occluded} occluded)`}`;
-  if (!parityStatus.sprites) return ll;
-  return (ll ? ll + "\n" : "") + `parity sprites${parityStatus.noMips ? " (mips off)" : ""}: palette ${fmt(parityStatus.last.palette)} | all ${fmt(parityStatus.last.all)} | native rows: palette ${parityStatus.last["palette-native"]?.color.diff ?? "-"} px, all ${parityStatus.last["all-native"]?.color.diff ?? "-"} px`;
+  const T = parityStatus.lastTerrain; const tl = !parityStatus.terrain ? "" : `parity terrain: ${!T ? "pending" : `${T.color.diff}/${T.color.covered} px differ (max d${T.color.maxDelta}), emissive ${T.emissive.diff}; ${T.chunks} chunks, ${T.glDraws}/${T.gpuDraws} draws${T.offset ? ", offset" : ""}`}`;
+  const head = [tl, ll].filter(Boolean).join("\n");
+  if (!parityStatus.sprites) return head;
+  return (head ? head + "\n" : "") + `parity sprites${parityStatus.noMips ? " (mips off)" : ""}: palette ${fmt(parityStatus.last.palette)} | all ${fmt(parityStatus.last.all)} | native rows: palette ${parityStatus.last["palette-native"]?.color.diff ?? "-"} px, all ${parityStatus.last["all-native"]?.color.diff ?? "-"} px`;
 }
 
 /** Acquire a GPUDevice (no canvas) and return the tee factory for IsoRenderer's `atlasGl` option + an attach() for the hook. */
 export async function setupSpriteParity(gpu: GpuEntryLike | undefined, search = location.search): Promise<{ atlasGl: (gl: WebGL2RenderingContext) => AtlasGl; attach: (r: IsoRenderer) => void } | null> {
-  parityStatus.requested = true; parityStatus.sprites = wantsSpriteParity(search); parityStatus.lights = wantsLightParity(search);
+  parityStatus.requested = true; parityStatus.sprites = wantsSpriteParity(search); parityStatus.lights = wantsLightParity(search); parityStatus.terrain = wantsTerrainParity(search);
   try {
     const adapter = gpu ? await gpu.requestAdapter({ powerPreference: "high-performance" }) : null;
     if (!adapter) { parityStatus.reason = "no WebGPU adapter"; return null; }
@@ -60,6 +66,19 @@ export async function setupSpriteParity(gpu: GpuEntryLike | undefined, search = 
               if (keepL) (globalThis as { __parityImages?: unknown }).__parityImages = { ...((globalThis as { __parityImages?: Record<string, unknown> }).__parityImages ?? {}), lights: res };
               console.info(`[parity] lights frame ${ln}: ${res.color.diff}/${res.w * res.h} px differ (max d${res.color.maxDelta}); ${res.lights} lights, ${res.occluded} occluded (${res.ms} ms)`);
             }, (e: unknown) => { parityStatus.reason = `light run failed: ${String(e).slice(0, 160)}`; console.warn("[parity]", e); }).finally(() => { lbusy = false; });
+          };
+        }
+        if (parityStatus.terrain) {
+          const TP = new TerrainParity(r.gl, device); let tn = 0; let tbusy = false; const keepT = new URLSearchParams(search).get("parityShots") === "1";
+          r.onTerrainFrame = (terrain, a) => {
+            tn++; if (tbusy || tn < 90 || tn % 45 !== 11 || parityStatus.reason) return; // offset from the sprite / light runs
+            tbusy = true;
+            TP.run(terrain, a, keepT).then((res) => {
+              res.frame = tn; parityStatus.lastTerrain = res; { const { images: _i, ...lean } = res; void _i; parityStatus.terrainRuns.push(lean); } if (parityStatus.terrainRuns.length > 40) parityStatus.terrainRuns.shift();
+              (globalThis as { __parity?: unknown }).__parity = parityStatus;
+              if (keepT) (globalThis as { __parityImages?: unknown }).__parityImages = { ...((globalThis as { __parityImages?: Record<string, unknown> }).__parityImages ?? {}), terrain: res };
+              console.info(`[parity] terrain frame ${tn}: ${res.color.diff}/${res.color.covered} px differ (max d${res.color.maxDelta}); ${res.chunks} chunks (${res.ms} ms)`);
+            }, (e: unknown) => { parityStatus.reason = `terrain run failed: ${String(e).slice(0, 160)}`; console.warn("[parity]", e); }).finally(() => { tbusy = false; });
           };
         }
         if (!parityStatus.sprites) return;

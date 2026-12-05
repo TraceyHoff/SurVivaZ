@@ -16815,3 +16815,25 @@ Results (headless Chrome, SwiftShader, night, 24 light sources around the player
 Consequences:
 - The light pass exists on WebGPU but WebGpuRenderer does not draw it in-game yet; it will draw it together with the terrain and composite.
 - The fract(sin(x)) flicker noise is the one source of rare 1-LSB differences between shader compilers. The GLSL is unchanged, so nothing changes on WebGL2.
+
+### ADR-656 addendum (part 2): the vertex-colour terrain mesh on WebGPU (SurVivaZ)
+Accepted 2026-12-04. Second part of stage 4 (t415u): TilemapRenderer's vertex-colour mesh (the cliff faces, the under-layer below tile art, and the whole ground when tile art is not resident). WebGL2 stays the default; the GLSL and every GL call are unchanged.
+
+Decision, same three steps:
+(1) Split. ChunkMesh keeps the bytes it uploads (`data`, the 16-byte-stride vertex buffer, and `index`, the Uint16/Uint32 list). TilemapRenderer gains `meshUniforms(view, depth, time)` (every uniform value draw() binds) and `meshDraws(rect, activeKeys)` (the visible chunks in draw order after the same cull, with each chunk's wet/snow). draw() now binds from those views. A golden of the whole GL call stream of sync (three chunk builds, with water, stepped waterfalls, cliffs and a hole) plus one draw, recorded from the pre-split code, pins this (adr656_terrain_mesh.test.ts). The recording GL now hashes Uint16/Uint32/ArrayBuffer arguments, so the uploaded vertex and index bytes are part of the golden. The test also asserts that the uploads are exactly `data`/`index` and that the bound uniforms are exactly `meshUniforms()`.
+(2) WGSL. terrainMeshWgsl.ts is a line-for-line port of the mesh VS/FS. seasonWgsl.ts ports SEASON_GROUND_GLSL (seasonGround / seasonSnow / seasonIce), which the textured-tile pass will reuse. A test checks every constant of both GLSL sources is present in the WGSL. WebGpuTerrainMeshPass mirrors the scene pass state:
+- depth LESS with writes, blend off, no culling, both MRT targets written (emissive 0);
+- vertex layout float32x3 + unorm8x4, stride 16, triangle lists, uint16 or uint32 indices as GL;
+- GL polygonOffset(2, 8) when textured tiles draw → depthBias 8, depthBiasSlopeScale 2 (a second pipeline);
+- one 112-byte uniform block per chunk draw (globals + that chunk's wet/snow) at 256-byte dynamic offsets;
+- per-chunk GPU buffers cached by chunk key, re-uploaded only when the chunk's mesh bytes change, evicted after 600 frames unseen.
+(3) Parity. `?parity=terrain` (QA only; combinable, e.g. `?parity=sprites,lights,terrain`). IsoRenderer gets an `onTerrainFrame` hook right after the GL mesh draw. The harness redraws the same frame with GL into an offscreen FBO under the scene state, and with WebGpuTerrainMeshPass in GL row order, then compares both colour targets per byte. The offscreen targets are shared with the sprite harness (`ParityTargets`).
+
+Results (headless Chrome, SwiftShader, 247×548 backbuffer, 5 chunks, offset on):
+- Default season: 303–312 of 135,356 px differ (0.23%) over 6 frames; emissive 0 differences. 93% of the pixels off by more than 3/255 equal an adjacent GL pixel: they sit on a hash-cell boundary (`floor(vWorld * 8)` speckle, `floor(vWorld * 10)` sparkle) or a shared triangle edge, where a 1-ulp interpolation difference moves the boundary by one pixel. The rest are Δ≤11 speckle steps.
+- Season, ice, wet and snow pinned on (fall 0.6, winter 0.4, snowcap 0.3, ice 0.7, wet 0.8, snow 0.5, per-chunk wet varied): about 705 px (0.52%) over 4 frames. 432 of them are Δ1 (sin-hash noise in the ice/snow masks); the rest are boundary shifts and mask threshold steps.
+Shots: /workspace/share/webgpu/shots/t1_terrain.png and t2_terrain.png (GL | WebGPU | diff).
+
+Consequences:
+- The mesh exists on WebGPU but WebGpuRenderer does not draw it in-game yet. The textured tiles (TileTerrain) and the composite are the next part.
+- The differences are rasterization/interpolation ties on procedural boundaries, not shader semantics: the WGSL computes the same functions, and no image region differs.

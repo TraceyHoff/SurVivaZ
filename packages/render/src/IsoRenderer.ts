@@ -38,6 +38,7 @@ import { SpriteBatch, type GameplayBindings } from "./sprites.js";
 import type { AtlasGl } from "./assets/atlasGl.js";
 import type { SpriteFrameArgs } from "./webgpu/spritePass.js";
 import type { LightPassArgs } from "./webgpu/lightPass.js";
+import type { TerrainFrameArgs } from "./webgpu/terrainParity.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass } from "./composite.js";
@@ -144,6 +145,8 @@ export class IsoRenderer implements Renderer {
   completeFrames = 0;
   /** ADR-656: called right after the GL light pass (parity harness only). */
   onLightFrame: ((lights: LightPass, a: LightPassArgs) => void) | undefined = undefined;
+  /** ADR-656: QA parity hook — called right after the GL terrain-mesh draw, scene pass state live (?parity=terrain only). */
+  onTerrainFrame: ((terrain: TilemapRenderer, a: TerrainFrameArgs) => void) | undefined = undefined;
   /** ADR-655 (dev parity harness only): called right after the frame's sprite draws with the prepared batch and the exact
    *  arguments the GL sprite calls received. Undefined (the default) = nothing happens. */
   onSpriteFrame: ((sprites: SpriteBatch, f: SpriteFrameArgs) => void) | undefined;
@@ -690,6 +693,7 @@ export class IsoRenderer implements Renderer {
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 8);
       }
       this.terrain.draw(this.viewU, this.depthU, rect, this.time, stats, this.activeKeys);
+      if (this.onTerrainFrame) this.onTerrainFrame(this.terrain, { view: this.viewU, depth: this.depthU, rect, time: this.time, activeKeys: this.activeKeys, offset: textured, viewPx: [this.w, this.h] }); // ADR-656 parity hook (QA only)
       if (textured) gl.disable(gl.POLYGON_OFFSET_FILL);
       if (first) { gl.depthFunc(gl.LEQUAL); this.tiles.drawOverlays(this.atlas, stats); gl.depthFunc(gl.LESS); }
       else if (textured) {
