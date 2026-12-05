@@ -9,9 +9,10 @@ import { backendLine } from "../src/gpu-probe.js";
 import type { RenderCapabilities } from "@engine/render";
 
 const caps = { textureBudgetMB: 256 } as unknown as RenderCapabilities;
-const okCtx = { configure: () => {}, unconfigure: () => {}, getCurrentTexture: () => ({}) };
+const okCtx = { configure: () => {}, unconfigure: () => {}, getCurrentTexture: () => ({ createView: () => ({}) }) };
 const canvas = (ctx: unknown = okCtx) => ({ getContext: () => ctx });
-const device = { features: { has: () => false }, limits: {}, queue: {}, lost: new Promise(() => {}), destroy: () => {} };
+// a real device answers the acquisition probe present (ADR-653 addendum): encoder + clear pass + submit + onSubmittedWorkDone
+const device = { features: { has: () => false }, limits: {}, queue: { submit: () => {}, onSubmittedWorkDone: async () => {} }, createCommandEncoder: () => ({ beginRenderPass: () => ({ end: () => {} }), finish: () => ({}) }), lost: new Promise(() => {}), destroy: () => {} };
 const gpu = (adapter: "ok" | "null") => ({ requestAdapter: async () => (adapter === "null" ? null : { features: { has: () => false }, limits: {}, requestDevice: async () => device }) , getPreferredCanvasFormat: () => "rgba8unorm" });
 
 describe("ADR-653 ?renderer=webgpu selection", () => {
