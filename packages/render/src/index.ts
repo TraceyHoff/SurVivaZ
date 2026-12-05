@@ -76,5 +76,7 @@ export * from "./webgpu/lightPass.js";
 export * from "./webgpu/seasonWgsl.js";
 export * from "./webgpu/terrainMeshWgsl.js";
 export * from "./webgpu/terrainMeshPass.js";
+export * from "./webgpu/terrainTilesWgsl.js";
+export * from "./webgpu/terrainTilesPass.js";
 export * from "./webgpu/terrainParity.js";
 export * from "./webgpu/lightParity.js";

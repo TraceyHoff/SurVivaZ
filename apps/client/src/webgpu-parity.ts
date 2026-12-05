@@ -10,8 +10,9 @@
  * ADR-656: `?parity=lights` (or `sprites,lights`) — after the GL light pass, the lightmap it drew is compared with the
  * same prepared light frame drawn by WebGpuLightPass (GL row order). Line: "parity lights: …".
  *
- * ADR-656: `?parity=terrain` — right after the GL terrain-mesh draw, the same TilemapRenderer frame is drawn by GL and by
- * WebGpuTerrainMeshPass into offscreen targets (scene pass state, GL row order) and compared. Line: "parity terrain: …".
+ * ADR-656: `?parity=terrain` — after the GL ground sequence, the same frame (textured tiles, vertex-colour mesh, impact
+ * overlays, in IsoRenderer's order and state) is drawn by GL and by the WebGPU tile + mesh passes into offscreen
+ * targets (GL row order) and compared. Line: "parity terrain: …".
  */
 import { LightParity, SpriteParity, TerrainParity, type TerrainParityResult, TeeAtlasGl, type LightParityResult, WebGpuAtlasStorage, WEBGPU_RAISED_LIMITS, WEBGPU_WANTED_FEATURES, type AtlasGl, type GpuDeviceLike, type GpuEntryLike, type IsoRenderer, type SpriteParityResult } from "@engine/render";
 
@@ -33,7 +34,7 @@ export function parityLine(): string {
   if (!parityStatus.requested) return "";
   if (parityStatus.reason) return `parity: unavailable (${parityStatus.reason})`;
   const L = parityStatus.lastLights; const ll = !parityStatus.lights ? "" : `parity lights: ${!L ? "pending" : `${L.color.diff}/${L.w * L.h} px differ (max d${L.color.maxDelta}); ${L.lights} lights (${L.occluded} occluded)`}`;
-  const T = parityStatus.lastTerrain; const tl = !parityStatus.terrain ? "" : `parity terrain: ${!T ? "pending" : `${T.color.diff}/${T.color.covered} px differ (max d${T.color.maxDelta}), emissive ${T.emissive.diff}; ${T.chunks} chunks, ${T.glDraws}/${T.gpuDraws} draws${T.offset ? ", offset" : ""}`}`;
+  const T = parityStatus.lastTerrain; const tl = !parityStatus.terrain ? "" : `parity terrain: ${!T ? "pending" : `${T.color.diff}/${T.color.covered} px differ (max d${T.color.maxDelta}), emissive ${T.emissive.diff}; ${T.tileChunks} tile + ${T.meshChunks} mesh chunks, ${T.overlays} overlay, ${T.glDraws}/${T.gpuDraws} draws${T.textured ? (T.first ? ", tiles first" : ", mesh first") : ", mesh only"}`}`;
   const head = [tl, ll].filter(Boolean).join("\n");
   if (!parityStatus.sprites) return head;
   return (head ? head + "\n" : "") + `parity sprites${parityStatus.noMips ? " (mips off)" : ""}: palette ${fmt(parityStatus.last.palette)} | all ${fmt(parityStatus.last.all)} | native rows: palette ${parityStatus.last["palette-native"]?.color.diff ?? "-"} px, all ${parityStatus.last["all-native"]?.color.diff ?? "-"} px`;
@@ -69,7 +70,7 @@ export async function setupSpriteParity(gpu: GpuEntryLike | undefined, search = 
           };
         }
         if (parityStatus.terrain) {
-          const TP = new TerrainParity(r.gl, device); let tn = 0; let tbusy = false; const keepT = new URLSearchParams(search).get("parityShots") === "1";
+          const TP = new TerrainParity(r.gl, device, tee.resolver()); let tn = 0; let tbusy = false; const keepT = new URLSearchParams(search).get("parityShots") === "1";
           r.onTerrainFrame = (terrain, a) => {
             tn++; if (tbusy || tn < 90 || tn % 45 !== 11 || parityStatus.reason) return; // offset from the sprite / light runs
             tbusy = true;
@@ -77,7 +78,7 @@ export async function setupSpriteParity(gpu: GpuEntryLike | undefined, search = 
               res.frame = tn; parityStatus.lastTerrain = res; { const { images: _i, ...lean } = res; void _i; parityStatus.terrainRuns.push(lean); } if (parityStatus.terrainRuns.length > 40) parityStatus.terrainRuns.shift();
               (globalThis as { __parity?: unknown }).__parity = parityStatus;
               if (keepT) (globalThis as { __parityImages?: unknown }).__parityImages = { ...((globalThis as { __parityImages?: Record<string, unknown> }).__parityImages ?? {}), terrain: res };
-              console.info(`[parity] terrain frame ${tn}: ${res.color.diff}/${res.color.covered} px differ (max d${res.color.maxDelta}); ${res.chunks} chunks (${res.ms} ms)`);
+              console.info(`[parity] terrain frame ${tn}: ${res.color.diff}/${res.color.covered} px differ (max d${res.color.maxDelta}); ${res.tileChunks} tile + ${res.meshChunks} mesh chunks, ${res.glDraws}/${res.gpuDraws} draws (${res.ms} ms)`);
             }, (e: unknown) => { parityStatus.reason = `terrain run failed: ${String(e).slice(0, 160)}`; console.warn("[parity]", e); }).finally(() => { tbusy = false; });
           };
         }

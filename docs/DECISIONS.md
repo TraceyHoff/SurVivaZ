@@ -16837,3 +16837,35 @@ Shots: /workspace/share/webgpu/shots/t1_terrain.png and t2_terrain.png (GL | Web
 Consequences:
 - The mesh exists on WebGPU but WebGpuRenderer does not draw it in-game yet. The textured tiles (TileTerrain) and the composite are the next part.
 - The differences are rasterization/interpolation ties on procedural boundaries, not shader semantics: the WGSL computes the same functions, and no image region differs.
+
+### ADR-656 addendum (part 3): the textured terrain tiles on WebGPU, and whole-ground parity (SurVivaZ)
+Accepted 2026-12-05. Third part of stage 4 (t415u): TileTerrain, the textured ground (legacy tile_* and gt_ art, waterfall sheets, blended impact overlays). WebGL2 stays the default; the GLSL and every GL call are unchanged.
+
+Decision:
+(1) Split. TileChunk keeps the instance rows it uploads (`rows`: opaque rows, then overlay rows). draw()'s per-chunk walk (cull, rebuild stale chunks, surface lookup) moves into `visit()`. draw() hands it a callback that issues the same GL calls in the same order. `tileDraws()` runs the same walk with a collecting callback; after draw() every visible chunk is fresh, so it builds nothing and makes no GL calls. `tileUniforms()` returns every uniform value draw() binds. A golden of the GL call streams pins this (adr656_terrain_tiles.test.ts). It covers legacy and gt art, inline and deferred (ADR-507) overlays, a build frame and a cached frame, and was recorded from the pre-split code.
+(2) WGSL. terrainTilesWgsl.ts is a line-for-line port of the tile VS/FS. It includes:
+- the ADR-418 30-vertex table, generated from the same data as the GLSL table;
+- DROP_EDGE_WGSL (terrainDropRelief);
+- SEASON_GROUND_WGSL;
+- crispUv.
+The changes are mechanical:
+- GLSL mod() becomes a floor-based gmod (WGSL % truncates);
+- texelFetch becomes textureLoad;
+- texture becomes textureSample in uniform control flow;
+- gl_FragDepth becomes frag_depth, written on every path.
+All flat varyings are per-instance constants, so the provoking-vertex difference (GL last, WebGPU first) cannot matter.
+WebGpuTerrainTilesPass mirrors the GL state:
+- opaque tiles: LEQUAL with depth write, blend off;
+- overlays: LEQUAL with depth write, SRC_ALPHA / ONE_MINUS_SRC_ALPHA | ONE / ONE_MINUS_SRC_ALPHA, drawn either inline after their chunk or from `encodeOverlays()` after the mesh;
+- the atlas array is sampled with the GL sampler state (samplerFor), and the frame table is read with textureLoad.
+(3) Parity. `?parity=terrain` now replays IsoRenderer's whole ground sequence on both backends: tiles-first (ADR-507) or mesh-first order, the polygon offset on the mesh, then the overlays.
+Results (headless Chrome, SwiftShader, 247×548, 8 tile and 5 mesh chunks):
+- Tiles-first: about 5,350 of 135,356 px differ. 5,341 are Δ1 and spread across the textured ground; 4 are above Δ3, at triangle or hash boundaries.
+- With `parityMips=off`: 82–178 px. The Δ1 spread is therefore the mip-chain generation difference already known from ADR-655 (GL generateMipmap vs the WebGPU box blit), not the shader.
+- Mesh-first order: the same profile (5,535 of 5,544 are Δ1).
+- Season, ice, wet and snow pinned on: 3,545 px. 3,281 are Δ1. Of the 226 above Δ3, 139 are one-pixel boundary shifts; the rest are steps in the snow and puddle mask thresholds, where steep smoothsteps amplify a 1-ulp difference in vWorld.
+Shots: /workspace/share/webgpu/shots/t3_terrain.png to t6_terrain.png (GL | WebGPU | diff).
+
+Consequences:
+- Every ground layer exists on WebGPU. WebGpuRenderer will draw them on screen together with the light pass and the composite (ADR-657).
+- The remaining differences are the known mip-generation LSBs and procedural-boundary ties. Neither is a shader-semantics difference.

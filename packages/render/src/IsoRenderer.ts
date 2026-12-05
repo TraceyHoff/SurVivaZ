@@ -145,7 +145,7 @@ export class IsoRenderer implements Renderer {
   completeFrames = 0;
   /** ADR-656: called right after the GL light pass (parity harness only). */
   onLightFrame: ((lights: LightPass, a: LightPassArgs) => void) | undefined = undefined;
-  /** ADR-656: QA parity hook — called right after the GL terrain-mesh draw, scene pass state live (?parity=terrain only). */
+  /** ADR-656: QA parity hook — called after the whole GL ground sequence (tiles, mesh, overlays), scene pass state live (?parity=terrain only). */
   onTerrainFrame: ((terrain: TilemapRenderer, a: TerrainFrameArgs) => void) | undefined = undefined;
   /** ADR-655 (dev parity harness only): called right after the frame's sprite draws with the prepared batch and the exact
    *  arguments the GL sprite calls received. Undefined (the default) = nothing happens. */
@@ -693,7 +693,6 @@ export class IsoRenderer implements Renderer {
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 8);
       }
       this.terrain.draw(this.viewU, this.depthU, rect, this.time, stats, this.activeKeys);
-      if (this.onTerrainFrame) this.onTerrainFrame(this.terrain, { view: this.viewU, depth: this.depthU, rect, time: this.time, activeKeys: this.activeKeys, offset: textured, viewPx: [this.w, this.h] }); // ADR-656 parity hook (QA only)
       if (textured) gl.disable(gl.POLYGON_OFFSET_FILL);
       if (first) { gl.depthFunc(gl.LEQUAL); this.tiles.drawOverlays(this.atlas, stats); gl.depthFunc(gl.LESS); }
       else if (textured) {
@@ -701,6 +700,8 @@ export class IsoRenderer implements Renderer {
         this.tiles.draw(this.tilemap, this.atlas, this.viewU, this.depthU, rect, this.time, stats, this.terrain.surface, this.terrain.perChunk, this.terrain.surfaceStyle, this.activeKeys);
         gl.depthFunc(gl.LESS);
       }
+      if (this.onTerrainFrame) this.onTerrainFrame(this.terrain, { view: this.viewU, depth: this.depthU, rect, time: this.time, activeKeys: this.activeKeys, viewPx: [this.w, this.h], // ADR-656 parity hook (QA only)
+        textured, first, tiles: this.tiles, map: this.tilemap, atlas: this.atlas, surface: this.terrain.surface, perChunk: this.terrain.perChunk, sstyle: this.terrain.surfaceStyle });
     }
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.sprites.drawStatic(this.viewU, this.depthU, this.atlas, this.time, this.time, rect, this.activeKeys, style, stats);

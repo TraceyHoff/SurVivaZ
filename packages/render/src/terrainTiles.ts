@@ -170,7 +170,17 @@ void main() {
 
 export { VS as TERRAIN_TILES_VS, FS as TERRAIN_TILES_FS };
 
-interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number }
+interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number; rows?: Float32Array }
+/** ADR-656: one visible textured-tile chunk as draw() submits it: the instance rows GL holds (16 floats each: `count`
+ *  opaque rows, then `overlayCount` blended impact-overlay rows), the chunk's surface uniforms, and whether the
+ *  overlays were drawn inline (blended right after the chunk) or queued for drawOverlays() (ADR-507). */
+export interface TileDraw { key: string; rows: Float32Array | undefined; count: number; overlayCount: number; wet: number; snow: number; artSnow: number; overlays: "none" | "inline" | "deferred" }
+/** ADR-656: every value uniform TileTerrain.draw() binds (per-chunk uWet / uSnow / uArtSnow come with each TileDraw). */
+export interface TileUniforms { view: Float32Array; depth: Float32Array; iso: [number, number, number]; zFactor: number; time: number; season: [number, number, number]; ice: number; puddles: number; wetDarken: number; skyRefl: [number, number, number]; rot: [number, number] }
+/** ADR-656: the per-instance float count of a TileDraw row. */
+export const TERRAIN_TILE_FLOATS = 16;
+/** ADR-656: the GLSL the WGSL port (webgpu/terrainTilesWgsl.ts) transliterates. */
+export const TERRAIN_TILES_GLSL = { vs: VS, fs: FS };
 
 /** ADR-253: view cell (X, Y) of quarter q -> its world tile (inverse of viewRect on a unit cell). */
 export function viewCellToTile(X: number, Y: number, q: number): { x: number; y: number } {
@@ -373,7 +383,8 @@ export class TileTerrain {
     if (overlays.n) data.append(overlays);
     const vao = old?.vao ?? gl.createVertexArray()!; const vbo = old?.vbo ?? gl.createBuffer()!;
     const stride = FLOATS * 4;
-    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, data.a.slice(0, data.n), gl.STATIC_DRAW);
+    const rows = data.a.slice(0, data.n); // ADR-656: kept on the chunk (the WebGPU pass uploads the same rows)
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, rows, gl.STATIC_DRAW);
     for (let a = 0; a < 4; a++) { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, stride, a * 16); gl.vertexAttribDivisor(a, 1); }
     let overlayVao = old?.overlayVao;
     if (overlayCount) {
@@ -382,7 +393,7 @@ export class TileTerrain {
       for (let a = 0; a < 4; a++) { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, stride, opaque * stride + a * 16); gl.vertexAttribDivisor(a, 1); }
     } else if (overlayVao) { gl.deleteVertexArray(overlayVao); overlayVao = undefined; }
     gl.bindVertexArray(null);
-    return { vao, vbo, count: opaque, stamp: this.stamp(map, c), cx: c.cx, cy: c.cy, minZ, maxZ, atlasVersion: atlas.version, art, ...(overlayVao ? { overlayVao, overlayCount } : {}) };
+    return { vao, vbo, count: opaque, stamp: this.stamp(map, c), cx: c.cx, cy: c.cy, minZ, maxZ, atlasVersion: atlas.version, art, rows, ...(overlayVao ? { overlayVao, overlayCount } : {}) };
   }
 
   private fresh(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): t is TileChunk {
@@ -419,21 +430,19 @@ export class TileTerrain {
     gl.disable(gl.BLEND); gl.bindVertexArray(null); Q.length = 0;
   }
 
-  draw(map: TileMap, atlas: AtlasManager, view: Float32Array, depth: Float32Array, rect: Rect, time: number, stats: FrameStats,
-    surface: SurfaceState, perChunk: SurfaceProvider | undefined, sstyle: { puddles: number; wetDarken: number; skyRefl: readonly number[] }, activeKeys?: ReadonlySet<string>): void {
-    if (!atlas.tex || !atlas.frameTex) return;
-    const gl = this.gl; const { u } = this.prog; const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
-    gl.useProgram(this.prog.prog);
-    gl.uniform4fv(u.uView ?? null, view); gl.uniform2fv(u.uDepth ?? null, depth);
-    gl.uniform3f(u.uIso ?? null, hw, hh, this.iso.zStep); gl.uniform1f(u.uZFactor ?? null, this.zFactor); gl.uniform1f(u.uTime ?? null, time);
-    gl.uniform3f(u.uSeason ?? null, this.season[0], this.season[1], this.season[2]); gl.uniform1f(u.uIce ?? null, this.season[3]);
-    gl.uniform1f(u.uPuddles ?? null, sstyle.puddles); gl.uniform1f(u.uWetDarken ?? null, sstyle.wetDarken);
-    gl.uniform3f(u.uSkyRefl ?? null, sstyle.skyRefl[0]!, sstyle.skyRefl[1]!, sstyle.skyRefl[2]!);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas.tex); gl.uniform1i(u.uAtlas ?? null, 0);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlas.frameTex); gl.uniform1i(u.uFrames ?? null, 1);
-    const art = this.groundMode(atlas); this.artMode = art; this.builds = 0;
-    this.overlayQueue.length = 0; this.overlayArt = art;
-    const q = (this.iso.view ?? 0) & 3; const cur = this.views[q]!; gl.uniform2f(u.uRot ?? null, VIEW_COS[q]!, VIEW_SIN[q]!);
+  /** ADR-656: the uniforms draw() binds, as values. */
+  tileUniforms(view: Float32Array, depth: Float32Array, time: number, sstyle: { puddles: number; wetDarken: number; skyRefl: readonly number[] }): TileUniforms {
+    const q = (this.iso.view ?? 0) & 3;
+    return { view, depth, iso: [this.iso.tileW / 2, this.iso.tileH / 2, this.iso.zStep], zFactor: this.zFactor, time, season: [this.season[0], this.season[1], this.season[2]], ice: this.season[3],
+      puddles: sstyle.puddles, wetDarken: sstyle.wetDarken, skyRefl: [sstyle.skyRefl[0]!, sstyle.skyRefl[1]!, sstyle.skyRefl[2]!], rot: [VIEW_COS[q]!, VIEW_SIN[q]!] };
+  }
+
+  /** ADR-656: draw()'s per-chunk walk — cull, (re)build stale chunks, and hand each drawable chunk to `each` in draw
+   *  order. Returns the chunk to prewarm in an adjacent view (draw() only). */
+  private visit(map: TileMap, atlas: AtlasManager, rect: Rect, art: number, surface: SurfaceState, perChunk: SurfaceProvider | undefined, activeKeys: ReadonlySet<string> | undefined,
+    each: (t: TileChunk, d: TileDraw) => void): Chunk | undefined {
+    const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
+    const q = (this.iso.view ?? 0) & 3; const cur = this.views[q]!;
     let warm: Chunk | undefined; // ADR-253: one adjacent-view chunk prewarmed per frame (rotation then swaps without a build hitch)
     for (const c of map.loadedChunks()) {
       if (activeKeys && !activeKeys.has(c.key)) continue;
@@ -446,21 +455,50 @@ export class TileTerrain {
       if (!warm && this.prewarm && (!this.fresh(map, c, atlas, this.views[(q + 1) & 3]!.get(c), art) || !this.fresh(map, c, atlas, this.views[(q + 3) & 3]!.get(c), art))) warm = c;
       if (!t.count && !t.overlayCount) continue;
       const sf = perChunk?.(c.key) ?? surface;
-      gl.uniform1f(u.uWet ?? null, sf.wet); gl.uniform1f(u.uSnow ?? null, sf.snow);
-      gl.uniform1f(u.uArtSnow ?? null, gtSnow(art, sf.snow, this.season[2]));
-      if (t.count) { gl.bindVertexArray(t.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, TERRAIN_TILE_VERTEX_COUNT, t.count); stats.drawCalls++; }
-      if (t.overlayCount && t.overlayVao) {
-        // Impact overlays (pool / lip) only: one extra instanced draw on chunks that have a fall, blended
-        // over the dest/source water that was already drawn. Blend stays off for every other ground tile.
-        // ADR-507: with deferOverlays the draw is queued for drawOverlays(), after the vertex-colour mesh.
-        if (this.deferOverlays) this.overlayQueue.push(t, sf.wet, sf.snow);
-        else {
-          gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-          gl.bindVertexArray(t.overlayVao); gl.drawArraysInstanced(gl.TRIANGLES, 0, TERRAIN_TILE_VERTEX_COUNT, t.overlayCount); stats.drawCalls++;
-          gl.disable(gl.BLEND);
-        }
-      }
+      const ov = t.overlayCount && t.overlayVao ? (this.deferOverlays ? "deferred" : "inline") : "none";
+      each(t, { key: c.key, rows: t.rows, count: t.count, overlayCount: ov === "none" ? 0 : t.overlayCount!, wet: sf.wet, snow: sf.snow, artSnow: gtSnow(art, sf.snow, this.season[2]), overlays: ov });
     }
+    return warm;
+  }
+
+  /** ADR-656: the chunk draws of the frame draw() just submitted (same cull, same order, same surface values). Call
+   *  after draw() in the same frame: every visible chunk is then fresh, so this builds nothing. */
+  tileDraws(map: TileMap, atlas: AtlasManager, rect: Rect, surface: SurfaceState, perChunk: SurfaceProvider | undefined, activeKeys?: ReadonlySet<string>): TileDraw[] {
+    const out: TileDraw[] = []; if (!atlas.tex || !atlas.frameTex) return out;
+    const prewarm = this.prewarm; this.prewarm = false;
+    try { this.visit(map, atlas, rect, this.artMode, surface, perChunk, activeKeys, (_t, d) => out.push(d)); } finally { this.prewarm = prewarm; }
+    return out;
+  }
+
+  draw(map: TileMap, atlas: AtlasManager, view: Float32Array, depth: Float32Array, rect: Rect, time: number, stats: FrameStats,
+    surface: SurfaceState, perChunk: SurfaceProvider | undefined, sstyle: { puddles: number; wetDarken: number; skyRefl: readonly number[] }, activeKeys?: ReadonlySet<string>): void {
+    if (!atlas.tex || !atlas.frameTex) return;
+    const gl = this.gl; const { u } = this.prog; const U = this.tileUniforms(view, depth, time, sstyle);
+    gl.useProgram(this.prog.prog);
+    gl.uniform4fv(u.uView ?? null, view); gl.uniform2fv(u.uDepth ?? null, depth);
+    gl.uniform3f(u.uIso ?? null, U.iso[0], U.iso[1], U.iso[2]); gl.uniform1f(u.uZFactor ?? null, U.zFactor); gl.uniform1f(u.uTime ?? null, time);
+    gl.uniform3f(u.uSeason ?? null, U.season[0], U.season[1], U.season[2]); gl.uniform1f(u.uIce ?? null, U.ice);
+    gl.uniform1f(u.uPuddles ?? null, U.puddles); gl.uniform1f(u.uWetDarken ?? null, U.wetDarken);
+    gl.uniform3f(u.uSkyRefl ?? null, U.skyRefl[0], U.skyRefl[1], U.skyRefl[2]);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas.tex); gl.uniform1i(u.uAtlas ?? null, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlas.frameTex); gl.uniform1i(u.uFrames ?? null, 1);
+    const art = this.groundMode(atlas); this.artMode = art; this.builds = 0;
+    this.overlayQueue.length = 0; this.overlayArt = art;
+    const q = (this.iso.view ?? 0) & 3; gl.uniform2f(u.uRot ?? null, U.rot[0], U.rot[1]);
+    const warm = this.visit(map, atlas, rect, art, surface, perChunk, activeKeys, (t, d) => {
+      gl.uniform1f(u.uWet ?? null, d.wet); gl.uniform1f(u.uSnow ?? null, d.snow);
+      gl.uniform1f(u.uArtSnow ?? null, d.artSnow);
+      if (t.count) { gl.bindVertexArray(t.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, TERRAIN_TILE_VERTEX_COUNT, t.count); stats.drawCalls++; }
+      // Impact overlays (pool / lip) only: one extra instanced draw on chunks that have a fall, blended
+      // over the dest/source water that was already drawn. Blend stays off for every other ground tile.
+      // ADR-507: with deferOverlays the draw is queued for drawOverlays(), after the vertex-colour mesh.
+      if (d.overlays === "deferred") this.overlayQueue.push(t, d.wet, d.snow);
+      else if (d.overlays === "inline") {
+        gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.bindVertexArray(t.overlayVao!); gl.drawArraysInstanced(gl.TRIANGLES, 0, TERRAIN_TILE_VERTEX_COUNT, d.overlayCount); stats.drawCalls++;
+        gl.disable(gl.BLEND);
+      }
+    });
     if (warm && this.builds === 0) for (const k of [(q + 1) & 3, (q + 3) & 3]) {
       const m = this.views[k]!, t = m.get(warm); if (!this.fresh(map, warm, atlas, t, art)) { m.set(warm, this.build(map, warm, atlas, t, art, k)); break; }
     }

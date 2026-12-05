@@ -33,3 +33,27 @@ export function preparedTerrain(gl: WebGL2RenderingContext): { t: TilemapRendere
   const map = terrainMap(); t.sync(map);
   return { t, map };
 }
+
+// ---- ADR-656 part 3: TileTerrain (textured tiles) on the recording GL ----
+import { TileTerrain } from "../../src/terrainTiles.js";
+import type { AtlasManager } from "../../src/assets/atlasManager.js";
+
+/** A stub atlas: every sprite key resolves (id = small hash), entries vary per id so instance rows differ; named GL textures. */
+export function tileAtlas(): AtlasManager {
+  const idOf = (k: string): number => { let h = 7; for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) % 509; return h + 1; };
+  return { registry: { ids: { sprites: { tryId: idOf, id: idOf } } }, animEntries: (id: number) => ({ first: id * 3, count: 1 + (id % 4), fps: (id % 3) * 4, ax: 34, ay: 18, h: 52 }),
+    version: 3, tex: { __n: "AtlasTex" }, frameTex: { __n: "FrameTex" }, releaseSprite: () => {}, retainSprite: () => {}, pageInfo: () => ({ state: "resident" }), streamNear: () => {} } as unknown as AtlasManager;
+}
+export const TILE_STYLE = { puddles: 1, wetDarken: 0.7, skyRefl: [0.5, 0.6, 0.7] } as const;
+
+/** TileTerrain on `gl` over terrainMap(); art 0 = legacy tile_* path, 1 = gt path (stub ground ids; waterfall sheets + impact overlays). */
+export function preparedTiles(gl: WebGL2RenderingContext, art: 0 | 1): { t: TileTerrain; map: TileMap; atlas: AtlasManager } {
+  const t = new TileTerrain(gl, { ...DEFAULT_ISO }, isoZDepthFactor(DEFAULT_ISO));
+  (t as unknown as { prog: { u: unknown } }).prog.u = new Proxy({}, { get: (_x, k: string) => ({ __n: `u:${k}` }) });
+  const ground = { id: (k: string): number => 1 + (k.length % 9), pageSprites: () => [] };
+  Object.assign(t, { ground: () => (art ? ground : null), groundMode: () => art });
+  t.season = [0.3, 0.2, 0.1, 0.4]; t.prewarm = false;
+  const map = terrainMap(); return { t, map, atlas: tileAtlas() };
+}
+export const TILE_SURFACE = { wet: 0.25, snow: 0.1 };
+export const TILE_PER_CHUNK = (key: string): { wet: number; snow: number } | undefined => (key === "1,0" ? { wet: 0.8, snow: 0 } : undefined);
