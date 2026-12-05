@@ -1960,6 +1960,45 @@
    "masksKtx2": {
     "emissive": "atlases/building_t5_roof_emissive.ktx2"
    }
+  },
+  {
+   "key": "door_tiers",
+   "image": "atlases/door_tiers.png",
+   "frameW": 128,
+   "frameH": 128,
+   "columns": 16,
+   "rows": 10,
+   "masks": {
+    "emissive": "atlases/door_tiers_emissive.png"
+   },
+   "ktx2": "atlases/door_tiers.ktx2",
+   "masksKtx2": {
+    "emissive": "atlases/door_tiers_emissive.ktx2"
+   }
+  },
+  {
+   "key": "door_swing_tiers_a",
+   "image": "atlases/door_swing_tiers_a.png",
+   "frameW": 128,
+   "frameH": 128,
+   "columns": 16,
+   "rows": 8,
+   "ktx2": "atlases/door_swing_tiers_a.ktx2"
+  },
+  {
+   "key": "door_swing_tiers_b",
+   "image": "atlases/door_swing_tiers_b.png",
+   "frameW": 128,
+   "frameH": 128,
+   "columns": 16,
+   "rows": 12,
+   "masks": {
+    "emissive": "atlases/door_swing_tiers_b_emissive.png"
+   },
+   "ktx2": "atlases/door_swing_tiers_b.ktx2",
+   "masksKtx2": {
+    "emissive": "atlases/door_swing_tiers_b_emissive.ktx2"
+   }
   }
  ],
  "sprites": [

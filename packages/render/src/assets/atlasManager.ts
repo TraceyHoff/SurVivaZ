@@ -448,7 +448,9 @@ export const COLD_ATLAS_RE = /(^brand_|lod\d*|_far|distant|rare|_huge|_big|^fx_|
  *  tier 0-1; higher tiers are player-built or deep ruins). Combat (cz_block) and crouch
  *  (cz_crouch) poses deliberately stay resident: a fight or a crouch can start in the first
  *  minute. Measured on the real boot registry: 115 atlases, ~102 MP of the ~211 MP eager set. */
-export const DEFERRED_SHEET_RE = /^cz_ride_|^zombies(_|$)|^adr636_(door|fence_gate)_swing_(t[2-5]|powered)$/;
+//  ADR-663: the door's swings are Art's sheets now — door_swing_tiers_b (reinforced + powered hand / motor)
+//  defers; door_swing_tiers_a carries twig (spawn ruins) beside stone, so it stays eager like the old t0 / t1 swings.
+export const DEFERRED_SHEET_RE = /^cz_ride_|^zombies(_|$)|^adr636_fence_gate_swing_(t[2-5]|powered)$|^door_swing_tiers_b$/;
 export function isDeferredSheet(key: string): boolean { return DEFERRED_SHEET_RE.test(key); }
 /** Default tier: HOT_ATLAS_RE wins; atlases holding body sprites are hot; COLD_ATLAS_RE or mostly-wearable atlases are cold. */
 export function defaultAtlasTier(key: string, opts: { bodies?: boolean; wearShare?: number } = {}): AtlasTier {

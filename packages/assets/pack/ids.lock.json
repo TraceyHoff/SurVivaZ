@@ -6751,7 +6751,11 @@
     "adr636_wire_t5": 6749,
     "adr636_stairs_t0": 6750,
     "adr636_door_swing_base": 6751,
-    "adr636_fence_gate_swing_base": 6752
+    "adr636_fence_gate_swing_base": 6752,
+    "build_door_t0": 6753,
+    "build_door_t2": 6754,
+    "build_door_t4": 6755,
+    "build_door_t5": 6756
   },
   "sounds": {
     "amb_rain": 1,

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { DoorView, type DoorArt } from "../src/door-view.js";
 
 const art = (): DoorArt => ({
-  visualId: 7, closed: 0, open: 1, breached: 1,
+  visualId: 7, closed: 0, open: 1, breached: 1, closedUnlit: -1, openUnlit: -1,
   swingVis: 10, swing: [0, 1, 2, 3], fps: 8,
   swingVisPowered: 20, swingPowered: [4, 5, 6, 7], fpsPowered: 20,
 });
@@ -38,7 +38,7 @@ describe("ADR-608 DoorView powered swing selection", () => {
   });
 
   it("a door without a powered set behaves exactly as before", () => {
-    const plain = (): DoorArt => ({ visualId: 3, closed: 0, open: 1, breached: 1, swingVis: 9, swing: [0, 1, 2, 3], fps: 16, swingPowered: [], fpsPowered: 20 });
+    const plain = (): DoorArt => ({ visualId: 3, closed: 0, open: 1, breached: 1, closedUnlit: -1, openUnlit: -1, swingVis: 9, swing: [0, 1, 2, 3], fps: 16, swingPowered: [], fpsPowered: 20 });
     const v = new DoorView();
     v.sync(4, 0, plain, 3, true); // powered flag is meaningless without the art
     v.sync(4, 1, plain, 3, true);

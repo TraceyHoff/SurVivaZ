@@ -276,7 +276,7 @@
    "frameW": 32,
    "frameH": 32,
    "columns": 8,
-   "rows": 3,
+   "rows": 4,
    "residency": "stream",
    "pages": [
     {
@@ -18745,6 +18745,74 @@
     "idle": {
      "frames": [
       23
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_door_t0",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      24
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_door_t2",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      25
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_door_t4",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      26
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "build_door_t5",
+   "category": "ui",
+   "atlas": "items_build_plc",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      27
      ],
      "fps": 1
     }

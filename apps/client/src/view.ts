@@ -1303,8 +1303,11 @@ export class IsoView {
       const att = resolveAttachment(net, e, AttachKind.Door); const open = att !== undefined ? net.getField(att, DoorState, "open") ?? 0 : 0;
       const vid = this.view.get(ve, VPiece)?.visualId ?? 0;
       const opts = { tier: p0.tier, pieceKey: (typ: number) => this.pk(defs.pieces.get(typ)?.key), ...pieceVariantOpts(pieceDef.variantNames, p0.variant) };
-      const gatePowered = pieceDef.features.poweredGate !== undefined && net.isRegistered(GPower) && net.has(e, GPower) && net.getField(e, GPower, "active") === 1; // ADR-608: motor swing while the gate has power
-      const st = this.doors.sync(ve, open, () => doorArt(this.registry, pieceDef.key, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage }, opts), vid, gatePowered);
+      // ADR-608: motor swing while a powered gate has power. ADR-663: a powered-tier door (it carries Power like every
+      // tier-5 piece) also motor-swings while powered, and shows its dark unlit / open_unlit poses while it is not.
+      const hasPower = net.isRegistered(GPower) && net.has(e, GPower); const active = hasPower && net.getField(e, GPower, "active") === 1;
+      const motor = active && (pieceDef.features.poweredGate !== undefined || p0.tier === 5);
+      const st = this.doors.sync(ve, open, () => doorArt(this.registry, pieceDef.key, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage }, opts), vid, motor, hasPower && !active);
       if (st >= 0) this.pieceStates.set(ve, st); else this.pieceStates.delete(ve);
       return;
     }
