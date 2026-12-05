@@ -8,6 +8,7 @@ import { mountLedgeWarning } from "./ledge-warning.js";
 import { mountNameTags } from "./name-tags.js";
 import { mountPetStatus } from "./pet-status.js";
 import { isWorldReady, waitForWorldReady } from "./ready.js";
+import { saveTierSeed, type TierSeedAtlas } from "./tier-seed.js";
 import { drainUntilRendered } from "./first-view-drain.js";
 import { mountSnapOverlay } from "./snap-overlay.js";
 import { lastPlayedKey } from "./delete-progress.js";
@@ -701,6 +702,9 @@ const settleForEntry = async (): Promise<boolean> => {
   const r = iso?.renderer as unknown as { settleForEntry?: (ids?: Iterable<number>) => Promise<boolean> } | undefined;
   return (await r?.settleForEntry?.()) ?? false;
 };
+/** ADR-662: store the entry view's drawn atlas set (a few seconds in, once the first frames have drawn it) so the
+ *  next boot's atlas plan starts from it (tier-seed.ts). */
+const rememberTierPlan = (): void => { setTimeout(() => { const n = saveTierSeed(iso?.renderer.atlas as unknown as TierSeedAtlas | undefined); if (n) loadCost.note(`tier plan remembered: ${n} atlases`); }, 5000); };
 /** ADR-643: instant probe — is the view already fully rendered? (Zero-timeout page-in probe plus
  *  the render state; a complete frame follows within a frame or two of all three clearing.) */
 const viewRenderedNow = async (): Promise<boolean> => {
@@ -721,7 +725,7 @@ const drainFirstView = async (settle: "await" | "background" = "await"): Promise
   // complete frame has been presented with terrain builds done and the atlas settled.
   const collect = (): number[] => { const ids: number[] = []; for (const ve of view.view.query([Sprite])) { const id = view.view.getField(ve, Sprite, "spriteId"); if (id !== undefined) ids.push(id); } return ids; };
   const r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState, settle === "await" ? { settle: settleForEntry } : {});
-  if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen`);
+  if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (capped: finishing in game)" : ""}`);
   if (settle === "background" && viewRenderState().retierDue) { const s0 = performance.now(); void settleForEntry().then((ran) => { if (ran) loadCost.note(`entry re-tier ran during character creation (${Math.round(performance.now() - s0)}ms)`); }, (e: unknown) => console.warn("entry re-tier failed", e)); }
   if (!r.drain) return;
   loadCost.record("warmup-drain", r.drain.ms);
@@ -733,7 +737,7 @@ const signalReady = async (): Promise<void> => {
   const t0 = performance.now();
   const ok = await waitForWorldReady(session);
   loadCost.record("world-ready", performance.now() - t0);
-  if (ok) { await drainFirstView(); sendIntent(readyIntent()); }
+  if (ok) { await drainFirstView(); sendIntent(readyIntent()); rememberTierPlan(); }
 };
 /** ADR-642: poll until the server has spawned the local player (the build screen's creating completion). */
 const waitForPlayerSpawn = async (timeoutMs = 15000): Promise<boolean> => {
@@ -791,7 +795,7 @@ const enterWorld = async (start: () => Promise<unknown>): Promise<void> => {
     const t0 = performance.now();
     const ok = await waitForWorldReady(session, { onProgress: (f) => boot.progress(f, f >= 1 ? "Ready" : "Loading world…") });
     loadCost.record("world-ready", performance.now() - t0);
-    if (ok) { await drainFirstView(); sendIntent(readyIntent()); }
+    if (ok) { await drainFirstView(); sendIntent(readyIntent()); rememberTierPlan(); }
   }
   boot.hide();
 };
@@ -892,6 +896,7 @@ if (creatorShot) {
       // the world sits on screen, frozen, whenever anything new walked into view meanwhile.
       if (!reshown) sendIntent(readyIntent());
       else await signalReady(); // ADR-642: entry is the ready signal, sent once the view is fully rendered (ADR-643)
+      rememberTierPlan();
       if (reshown && boot) { await boot.finish("World ready"); boot.hide(); }
     }
     else if (built) await enterWorld(async () => {}); // the build's ready wait timed out: the standard screen finishes the job

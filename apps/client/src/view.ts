@@ -1,4 +1,5 @@
 import { effectiveLevel, levelFlags } from "./gl-recovery.js";
+import { applyTierSeed, type TierSeedAtlas } from "./tier-seed.js";
 import { pieceFireState } from "./fire-state.js";
 import { WaterDepth, waterDepthAt } from "@engine/world";
 /** ADR-181 wading look (tint-free stand-in until wade art exists): sink the body and show wet drips/splash. */
@@ -695,6 +696,7 @@ export class IsoView {
     // parent (up to ~1 ms of rounding per group); main.ts renders them via the parent marker.
     for (const e of partitionPhase("painted", phases[phases.length - 1]!.ms, paintedGroups)) phases.push(e);
     setResizeSlicing(false);
+    applyTierSeed(renderer.atlas as unknown as TierSeedAtlas); // ADR-662: plan the boot from the last entry's drawn set
     try { await renderer.atlas.setRegistry(registry, sources); } finally { setResizeSlicing(true); stopWatch(); }
     const rt = renderer.atlas?.rebuildTimings;
     let registryNote: string | undefined;

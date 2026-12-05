@@ -53,6 +53,14 @@ describe("ADR-660 entry settle", () => {
     expect(r.rendered).toBe(true);
     expect(r.ms).toBeGreaterThanOrEqual(290);
   });
+  test("ADR-662: entry stops waiting for a long re-tier at the settle cap (it finishes in game)", async () => {
+    const h = harness(); let finished = false;
+    const settle = async (): Promise<boolean> => { await new Promise((r) => setTimeout(r, 600)); finished = true; return true; };
+    const r = await drainUntilRendered(h.atlas, () => [1], h.renderState, { capMs: 5000, pollMs: 10, settle, settleCapMs: 100 });
+    h.stop();
+    expect(r.rendered).toBe(true); expect(r.settleCapped).toBe(true);
+    expect(r.ms).toBeLessThan(500); expect(finished).toBe(false);
+  });
   test("a settle that throws never blocks entry", async () => {
     const h = harness();
     const r = await drainUntilRendered(h.atlas, () => [1], h.renderState, { capMs: 5000, pollMs: 10, settle: async () => { throw new Error("boom"); } });

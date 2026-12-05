@@ -1256,8 +1256,29 @@ export class AtlasManager {
   async setRegistry(registry: AssetRegistry, sources: Map<string, AtlasSource> | Record<string, AtlasSource>): Promise<void> {
     this.baseSources = new Map(sources instanceof Map ? sources : Object.entries(sources));
     for (const k of registry.atlases.keys()) if (!this.baseSources.has(k)) throw new Error(`no image source for atlas "${k}"`);
+    // ADR-662: the boot plan starts from the last session's entry set (seedTierPlan) instead of "nothing drawn"
+    const seed = this.tierSeed; this.tierSeed = undefined;
+    if (seed) for (const k of seed) if (registry.atlases.has(k)) this.recentlyUsed.add(k);
     await this.rebuild(registry, this.baseSources);
+    if (seed) {
+      // the seeded atlases were planned exactly as the in-game re-tier would plan them for this set: record them as
+      // re-tiered at the scale they got, so drawing them does not re-run the same plan (a futile full rebuild); a
+      // later demotion below that scale, or a drawn atlas outside the seed, still re-tiers as before
+      let n = 0;
+      for (const a of this.atlases) if (!a.lazy && seed.has(a.key)) { this.retiered.add(a.key); this.retierScale.set(a.key, this.scaleOf(a)); n++; }
+      this.tierSeedStats = { requested: seed.size, applied: n };
+    }
   }
+  /** ADR-662: the boot rebuild (setRegistry) plans with nothing drawn yet, so every resident atlas is hot — on the phone
+   *  271 atlases at x0.25 — and the first in-game re-tier re-plans the ~120 actually drawn at x0.5: a second FULL rebuild
+   *  (35-45 s at A16 class) before or after entry. Seeding the boot plan with the set the last session's entry drew
+   *  makes the boot plan the in-game plan, so a returning player's entry usually needs no re-tier at all. Applies to
+   *  the next setRegistry only; ignored once a registry is set. Keys unknown to the registry are skipped. */
+  seedTierPlan(keys: Iterable<string>): void { if (!this.registry) this.tierSeed = new Set(keys); }
+  /** ADR-662: the drawn (non-lazy) atlas keys — the set to seed the next session's boot plan with. */
+  tierSnapshot(): string[] { return this.atlases.filter((a) => !a.lazy && this.recentlyUsed.has(a.key)).map((a) => a.key); }
+  private tierSeed: Set<string> | undefined;
+  tierSeedStats: { requested: number; applied: number } | undefined;
 
   /** Register a theme: per-atlas overrides with identical layout (e.g. a player skin set or a whole visual theme). */
   registerTheme(name: string, overrides: Record<string, AtlasSource>): void { this.themes.set(name, overrides); }
