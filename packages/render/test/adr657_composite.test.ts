@@ -67,3 +67,43 @@ describe("ADR-657 WebGPU composite pass (fake device)", () => {
     expect(COMPOSITE_SAFE_WGSL).toContain("min(mix(scene * light, scene, emis), vec3f(a))"); expect(COMPOSITE_GLSL.safe).toContain("min(mix(scene * light, scene, emis), vec3(a))");
   });
 });
+
+import { preparedBloom, preparedWeather, POST_TEX, stats0, WEATHER_CASES } from "./webgpu/postGlRecorder.js";
+import { weatherDraws, WEATHER_GLSL } from "../src/weather.js";
+import { BLOOM_GLSL, bloomStep } from "../src/bloom.js";
+import { BLOOM_BLUR_WGSL, BLOOM_EXTRACT_WGSL, WEATHER_WGSL } from "../src/webgpu/postWgsl.js";
+import { WebGpuBloomPass, WebGpuWeatherPass } from "../src/webgpu/postPass.js";
+
+const post = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/adr657_gl_post_calls.json", import.meta.url)), "utf8")) as Record<string, unknown>;
+describe("ADR-657 post passes: GL submission unchanged, WebGPU twins", () => {
+  it("BloomPass.draw stream equals the pre-split golden (bloomStep shared)", () => {
+    const { gl, calls } = recordingGl(); const b = preparedBloom(gl); b.resize(412, 914); const n = calls.length; const s = stats0();
+    b.draw(POST_TEX.scene, POST_TEX.emis, 12, s); expect(j(calls.slice(n))).toEqual(post.bloom); expect(j(s)).toEqual(post.bloomStats);
+    expect(bloomStep(12)).toBe(1.5); expect(bloomStep(1)).toBe(0.5); expect(b.size).toEqual([206, 457]);
+  });
+  it("WeatherPass.draw streams equal the pre-split golden; weatherDraws() is exactly what it submits", () => {
+    WEATHER_CASES.forEach((c, i) => {
+      const { gl, calls } = recordingGl(); const w = preparedWeather(gl); const n = calls.length; const s = stats0();
+      w.draw(c.w, c.h, 123.5, -45.25, 2, c.levels, 17.25, [0.4, 0.5, 0.6], s, c.density);
+      expect(j(calls.slice(n)), `case ${i}`).toEqual(post[`weather${i}`]); expect(j(s)).toEqual(post[`weatherStats${i}`]);
+      const d = weatherDraws(c.w, c.h, c.levels, [0.4, 0.5, 0.6], c.density);
+      const counts = calls.slice(n).filter((x) => x[0] === "drawArraysInstanced").map((x) => x[4]); expect(d.map((x) => x.count)).toEqual(counts);
+    });
+  });
+  it("WGSL keeps the GLSL constants (bloom weights, weather hash / motion)", () => {
+    for (const k of ["0.227, 0.194, 0.122, 0.054, 0.016"]) { expect(BLOOM_BLUR_WGSL).toContain(k); expect(BLOOM_GLSL.blur).toContain(k); }
+    expect(BLOOM_EXTRACT_WGSL).toContain(".g, 0.0, 1.0)"); expect(BLOOM_GLSL.extract).toContain(".g, 0.0, 1.0)");
+    for (const k of ["0x7feb352du", "0x846ca68bu", "16777216.0", "(1.1 + 0.6 * r2) * uRes.y * 1.1", "uWind * 0.45 + 0.08", "7919u", "104729u", "(0.08 + 0.07 * r2) * uRes.y", "r0 * 40.0) * 18.0 * uScale", "smoothstep(0.65, 0.85, d)", "1.0 - smoothstep(0.3, 1.0, d)", "uRes * 0.1", "(14.0 + 18.0 * r2) * uScale"]) {
+      expect(WEATHER_WGSL, k).toContain(k); expect(WEATHER_GLSL.vs + WEATHER_GLSL.fs, k).toContain(k);
+    }
+  });
+  it("WebGpuBloomPass: 3 cleared passes (extract, H, V) at half size; WebGpuWeatherPass: one loaded pass, one instanced draw per weatherDraws row", () => {
+    const { device, log } = fakeDevice(); const b = new WebGpuBloomPass(device); b.resize(412, 914); expect(b.size).toEqual([206, 457]);
+    const v = (n: string) => ({ label: n }); b.encode(device.createCommandEncoder(), v("scene"), v("emis"), 12);
+    expect(log.passes).toHaveLength(3); expect(log.passes.every((p) => p.draws === 1 && p.colorAttachments[0]!.loadOp === "clear")).toBe(true); expect(b.output).toBeTruthy();
+    const W = new WebGpuWeatherPass(device); const draws = weatherDraws(412, 914, WEATHER_CASES[0].levels, [0.4, 0.5, 0.6], 0.4);
+    W.encode(device.createCommandEncoder(), v("canvas"), { w: 412, h: 914, camX: 0, camY: 0, scale: 2, time: 1, wind: 0.4 }, draws);
+    expect(log.passes).toHaveLength(4); expect(log.passes[3]!.colorAttachments[0]!.loadOp).toBe("load"); expect(log.passes[3]!.draws).toBe(draws.length); expect(W.stats.particles).toBe(draws.reduce((a, d) => a + d.count, 0));
+    W.encode(device.createCommandEncoder(), v("canvas"), { w: 412, h: 914, camX: 0, camY: 0, scale: 2, time: 1, wind: 0 }, []); expect(log.passes).toHaveLength(4);
+  });
+});

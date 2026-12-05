@@ -39,7 +39,7 @@ export function parityLine(): string {
   if (parityStatus.reason) return `parity: unavailable (${parityStatus.reason})`;
   const L = parityStatus.lastLights; const ll = !parityStatus.lights ? "" : `parity lights: ${!L ? "pending" : `${L.color.diff}/${L.w * L.h} px differ (max d${L.color.maxDelta}); ${L.lights} lights (${L.occluded} occluded)`}`;
   const T = parityStatus.lastTerrain; const tl = !parityStatus.terrain ? "" : `parity terrain: ${!T ? "pending" : `${T.color.diff}/${T.color.covered} px differ (max d${T.color.maxDelta}), emissive ${T.emissive.diff}; ${T.tileChunks} tile + ${T.meshChunks} mesh chunks, ${T.overlays} overlay, ${T.glDraws}/${T.gpuDraws} draws${T.textured ? (T.first ? ", tiles first" : ", mesh first") : ", mesh only"}`}`;
-  const C = parityStatus.lastComposite; const cl = !parityStatus.composite ? "" : `parity composite: ${!C ? "pending" : `${C.color.diff}/${C.w * C.h} px differ (max d${C.color.maxDelta})${C.safe ? ", safe" : ""}; ${C.inputs.length} inputs`}`;
+  const C = parityStatus.lastComposite; const cl = !parityStatus.composite ? "" : `parity composite: ${!C ? "pending" : `${C.color.diff}/${C.w * C.h} px differ (max d${C.color.maxDelta})${C.safe ? ", safe" : ""}; ${C.inputs.length} inputs${C.bloom ? `; bloom ${C.bloom.diff}/${C.bloom.w * C.bloom.h} px (max d${C.bloom.maxDelta})` : ""}`}`;
   const head = [tl, ll, cl].filter(Boolean).join("\n");
   if (!parityStatus.sprites) return head;
   return (head ? head + "\n" : "") + `parity sprites${parityStatus.noMips ? " (mips off)" : ""}: palette ${fmt(parityStatus.last.palette)} | all ${fmt(parityStatus.last.all)} | native rows: palette ${parityStatus.last["palette-native"]?.color.diff ?? "-"} px, all ${parityStatus.last["all-native"]?.color.diff ?? "-"} px`;
@@ -96,7 +96,7 @@ export async function setupSpriteParity(gpu: GpuEntryLike | undefined, search = 
               res.frame = cn; parityStatus.lastComposite = res; { const { images: _i, ...lean } = res; void _i; parityStatus.compositeRuns.push(lean); } if (parityStatus.compositeRuns.length > 40) parityStatus.compositeRuns.shift();
               (globalThis as { __parity?: unknown }).__parity = parityStatus;
               if (keepC) (globalThis as { __parityImages?: unknown }).__parityImages = { ...((globalThis as { __parityImages?: Record<string, unknown> }).__parityImages ?? {}), composite: res };
-              console.info(`[parity] composite frame ${cn}: ${res.color.diff}/${res.w * res.h} px differ (max d${res.color.maxDelta}); inputs ${res.inputs.join(", ")} (${res.ms} ms)`);
+              console.info(`[parity] composite frame ${cn}: ${res.color.diff}/${res.w * res.h} px differ (max d${res.color.maxDelta}); inputs ${res.inputs.join(", ")}${res.bloom ? `; bloom ${res.bloom.diff}/${res.bloom.w * res.bloom.h} px (max d${res.bloom.maxDelta}, ${res.bloom.lit} lit)` : ""} (${res.ms} ms)`);
             }, (e: unknown) => { parityStatus.reason = `composite run failed: ${String(e).slice(0, 160)}`; console.warn("[parity]", e); }).finally(() => { cbusy = false; });
           };
         }

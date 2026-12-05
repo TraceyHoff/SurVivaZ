@@ -16888,3 +16888,19 @@ Results (headless Chrome, SwiftShader), all bit-exact:
 Shots: /workspace/share/webgpu/shots/c1_composite.png and c2_composite.png (GL | WebGPU | diff).
 
 Consequences: every GL pass from the scene targets to the screen now has a bit-exact or LSB-bounded WebGPU twin. Next (ADR-657 part 2): WebGpuRenderer draws the world on screen with these passes; the entry gate waits on it.
+
+### ADR-657 addendum (part 2): WebGpuRenderer draws the world on screen; the entry gate counts only submitted WebGPU frames (SurVivaZ)
+
+Context: part 1 gave every GL pass a WebGPU twin, but `?renderer=webgpu` still only cleared the canvas. The client contract is `IsoRenderer`; a wrapper would have duplicated ~all of its CPU logic.
+
+Decision (part 2):
+(1) `IsoRenderer` gains an optional `FrameSink` (`sceneBegin / terrain / sprites / lights / bloom / composite / weather / end`). Each stage hands the sink the same CPU half the GL submit consumes (TerrainFrameArgs, sprite batches, light list, compositeUniforms, weatherDraws). Internally the renderer uses `this.glc`; constructor options `glContext`, `capabilities` and `frameSink` inject the backend. With no sink (WebGL2, the default) the GL call stream is unchanged — every golden still passes.
+(2) `WebGpuRenderer extends IsoRenderer`. It passes a proxy null GL (`webgpu/nullGl.ts`: token objects, success statuses, plausible getParameter values) so the CPU side runs without a second GPU context, and `this.gl` is undefined to the client. Atlas pages, LUT strips and shimmer noise upload to `WebGpuAtlasStorage` (one residency, shared with the GL path).
+(3) `WebGpuFrame` (`webgpu/frame.ts`) owns the scene/emissive/depth/lightmap targets and the sprite, tile, mesh, light, bloom, composite and weather passes, encodes one command buffer per frame and presents to the canvas context.
+(4) Bloom and weather WGSL (`webgpu/postWgsl.ts`, `postPass.ts`): `BloomPass` and `WeatherPass` were split the same way (`bloomStep`, `weatherDraws`), their GL streams pinned to goldens (fixtures/adr657_gl_post_calls.json), and fake-device tests cover the passes.
+(5) Entry gate: `completeFrames` increments only for a frame that drew the world (tilemap present) and whose WebGPU submit succeeded; a failed submit counts as failed, so the client never enters on a black WebGPU screen.
+
+Results (headless Chrome, SwiftShader): `?renderer=webgpu` boots draw the full world: 145/145 frames submitted, 0 failed, passes [scene ground sprites lights composite], 0 validation errors. Quality high with forced rain/snow/storm/fog + LUT + shimmer: 129/129, passes incl. bloom and weather, 0 validation errors (shots f1.png). Bloom parity (WebGPU bloom replayed from the GL scene/emissive, synthetic emissive so 52k px are lit): bloom 0 of 76,035 px, composite 0 of 305,333 px, 3 runs. All earlier parity re-run after the IsoRenderer change, unchanged (sprites palette 0, lights 0, composite 0, terrain within the ADR-656 mip/boundary class).
+Known gap: weather particles have no per-pixel GL comparison yet (visual only).
+
+Consequences: WebGPU is a complete opt-in renderer. WebGL2 stays default. Next (part 3): boot timings vs the 42 s phone baseline and the phone checklist, then a default-flip proposal.

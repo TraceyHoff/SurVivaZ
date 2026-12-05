@@ -170,26 +170,41 @@ export class WeatherPass {
     gl.useProgram(this.prog.prog);
     gl.bindVertexArray(this.vao);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    // density: quality-tier particle budget (governor); count is relative to CSS area so a lower res scale keeps the look
-    const areaScale = Math.min(2, (w * h) / (1600 * 900)) * density;
     gl.uniform2f(u.uRes!, w, h); gl.uniform2f(u.uCam!, camX, camY);
     gl.uniform1f(u.uTime!, time); gl.uniform1f(u.uWind!, levels.wind); gl.uniform1f(u.uScale!, Math.max(1, scale));
-    // precipitation is lit by ambient, never fully black
-    const lum = (c: number): number => 0.35 + 0.65 * Math.min(1, c);
-    const draws: [number, number, number][] = [
-      [0, Math.round(this.maxRain * levels.rain * areaScale), levels.rain],
-      [1, Math.round(this.maxSplash * levels.rain * areaScale), levels.rain],
-      [2, Math.round(this.maxSnow * levels.snow * areaScale), levels.snow],
-    ];
-    for (const [mode, count, level] of draws) {
-      if (count <= 0) continue;
-      gl.uniform1i(u.uMode!, mode); gl.uniform1f(u.uLevel!, level);
-      if (mode === 2) gl.uniform3f(u.uTint!, lum(ambient[0]) * 1.0, lum(ambient[1]) * 1.0, lum(ambient[2]) * 1.05);
-      else gl.uniform3f(u.uTint!, lum(ambient[0]) * 0.75, lum(ambient[1]) * 0.85, lum(ambient[2]) * 1.0);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-      stats.drawCalls++; stats.particles += count;
+    for (const d of weatherDraws(w, h, levels, ambient, density, this)) {
+      gl.uniform1i(u.uMode!, d.mode); gl.uniform1f(u.uLevel!, d.level);
+      gl.uniform3f(u.uTint!, d.tint[0], d.tint[1], d.tint[2]);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, d.count);
+      stats.drawCalls++; stats.particles += d.count;
     }
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
   }
 }
+
+/** ADR-657: one precipitation draw (the CPU half WeatherPass.draw() and the WebGPU weather pass both consume). */
+export interface WeatherDraw { mode: 0 | 1 | 2; count: number; level: number; tint: readonly [number, number, number] }
+/** The instanced draws for this frame (empty below the visibility threshold), in GL submission order. */
+export function weatherDraws(w: number, h: number, levels: WeatherLevels, ambient: readonly [number, number, number], density = 1,
+  max: { maxRain: number; maxSnow: number; maxSplash: number } = { maxRain: 6000, maxSnow: 3500, maxSplash: 500 }): WeatherDraw[] {
+  if (levels.rain < 0.01 && levels.snow < 0.01) return [];
+  // density: quality-tier particle budget (governor); count is relative to CSS area so a lower res scale keeps the look
+  const areaScale = Math.min(2, (w * h) / (1600 * 900)) * density;
+  // precipitation is lit by ambient, never fully black
+  const lum = (c: number): number => 0.35 + 0.65 * Math.min(1, c);
+  const out: WeatherDraw[] = [];
+  const rows: [0 | 1 | 2, number, number][] = [
+    [0, Math.round(max.maxRain * levels.rain * areaScale), levels.rain],
+    [1, Math.round(max.maxSplash * levels.rain * areaScale), levels.rain],
+    [2, Math.round(max.maxSnow * levels.snow * areaScale), levels.snow],
+  ];
+  for (const [mode, count, level] of rows) {
+    if (count <= 0) continue;
+    const tint: [number, number, number] = mode === 2 ? [lum(ambient[0]) * 1.0, lum(ambient[1]) * 1.0, lum(ambient[2]) * 1.05] : [lum(ambient[0]) * 0.75, lum(ambient[1]) * 0.85, lum(ambient[2]) * 1.0];
+    out.push({ mode, count, level, tint });
+  }
+  return out;
+}
+/** ADR-657: the GLSL the WGSL port transliterates. */
+export const WEATHER_GLSL = { vs: VS, fs: FS };

@@ -48,7 +48,7 @@ export class BloomPass {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo[0]!); gl.useProgram(this.extract.prog);
     tex(0, scene, this.extract.u.uScene); tex(1, emissive, this.extract.u.uEmissive);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    const step = Math.max(0.5, radiusPx / 8);
+    const step = bloomStep(radiusPx);
     gl.useProgram(this.blur.prog);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo[1]!); tex(0, this.tex[0]!, this.blur.u.uSrc); gl.uniform2f(this.blur.u.uStep ?? null, step / this.w, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo[0]!); tex(0, this.tex[1]!, this.blur.u.uSrc); gl.uniform2f(this.blur.u.uStep ?? null, 0, step / this.h); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -56,3 +56,8 @@ export class BloomPass {
     stats.drawCalls += 3;
   }
 }
+
+/** ADR-657: blur tap spacing in half-res texels (shared with the WebGPU bloom). */
+export function bloomStep(radiusPx: number): number { return Math.max(0.5, radiusPx / 8); }
+/** ADR-657: the GLSL the WGSL port transliterates. */
+export const BLOOM_GLSL = { extract: EXTRACT, blur: BLUR };

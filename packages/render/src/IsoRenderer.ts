@@ -42,7 +42,8 @@ import type { TerrainFrameArgs } from "./webgpu/terrainParity.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass } from "./composite.js";
-import { WeatherPass, WeatherState, weatherTargets } from "./weather.js";
+import { WeatherPass, WeatherState, weatherDraws, weatherTargets, type WeatherDraw } from "./weather.js";
+import type { WeatherFrame } from "./webgpu/postPass.js";
 import { computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
 import { isoZDepthFactor } from "./depth.js";
 import { assertFramebuffer, createTexture, newStats, PhaseTimer, RenderGLError, setFragmentMediump, type FrameStats } from "./gl/util.js";
@@ -95,6 +96,26 @@ export interface IsoRendererOptions {
   diag?: boolean;
   /** ADR-655 (dev parity harness only): wrap the atlas storage seam (e.g. a GL + WebGPU tee). Omitted = the GL context itself. */
   atlasGl?: (gl: WebGL2RenderingContext) => AtlasGl;
+  /** ADR-657 (WebGpuRenderer only): draw with this context instead of acquiring WebGL2 from the canvas. */
+  glContext?: WebGL2RenderingContext;
+  /** ADR-657 (WebGpuRenderer only): capabilities decided elsewhere (the GL probe + the WebGPU device). */
+  capabilities?: RenderCapabilities;
+  /** ADR-657 (WebGpuRenderer only): the backend that encodes the frame from its CPU halves. */
+  frameSink?: FrameSink;
+}
+
+/** ADR-657: a second backend fed by IsoRenderer.render() — the GL submit's CPU halves, in frame order. */
+export interface FrameSink {
+  /** Scene targets cleared to `clear` (colour) / 0 (emissive) / 1 (depth). */
+  sceneBegin(clear: ArrayLike<number>, w: number, h: number): void;
+  terrain(terrain: TilemapRenderer, a: TerrainFrameArgs): void;
+  sprites(sprites: SpriteBatch, f: SpriteFrameArgs): void;
+  lights(lights: LightPass, a: LightPassArgs): void;
+  bloom(radiusPx: number): void;
+  composite(f: CompositeFrameArgs): void;
+  weather(f: WeatherFrame, draws: readonly WeatherDraw[]): void;
+  /** Submit; false = nothing reached the screen (the frame must not count as complete). */
+  end(): boolean;
 }
 
 export interface RenderSettings { lights: boolean; shadows: boolean; weather: boolean; fog: boolean }
@@ -109,7 +130,12 @@ export class SettleHold { private since = -1; hold(settling: boolean, now: numbe
  *  so an adaptive-quality step never changes wear scale / mip range and never triggers an atlas re-tier. */
 export function atlasFootprint(zoom: number, deviceDpr: number): number { return zoom * deviceDpr; }
 export class IsoRenderer implements Renderer {
+  /** The WebGL2 context (undefined on WebGpuRenderer: its frame runs over a null GL, see webgpu/nullGl.ts). */
   readonly gl: WebGL2RenderingContext;
+  /** ADR-657: the context every internal pass draws with (the real one, or the null GL under a frame sink). */
+  protected readonly glc: WebGL2RenderingContext;
+  /** ADR-657: receives the frame's CPU halves for another backend (WebGpuRenderer); null = WebGL2 draws the frame. */
+  protected readonly sink: FrameSink | null;
   readonly camera: IsoCamera;
   readonly iso: IsoConfig;
   readonly zFactor: number;
@@ -208,11 +234,11 @@ export class IsoRenderer implements Renderer {
   private readonly seasonU: [number, number, number, number] = [0, 0, 0, 0];
   /** Grading keyframes (time-of-day sun/ambient/fog/shadow tint + optional LUT per keyframe). */
   gradingKeyframes: GradingKeyframe[] = [];
-  private luts = new Map<string, LutBinding>();
+  protected luts = new Map<string, LutBinding>();
   private styleLut: LutBinding | null = null;
-  private shimmerTex: WebGLTexture | null = null;
+  protected shimmerTex: WebGLTexture | null = null;
   /** ADR-657: shimmer noise size (parity readback). */
-  private shimmerSize: readonly [number, number] = [0, 0];
+  protected shimmerSize: readonly [number, number] = [0, 0];
   private bloom: BloomPass;
   private tiles: TileTerrain;
   /** Use the textured tile atlas for terrain when the registry has tile sprites (else vertex colours only). */
@@ -330,12 +356,13 @@ export class IsoRenderer implements Renderer {
     // power preference — some ANGLE/D3D11 adapters (Xbox Edge) refuse "high-performance" after a GPU reset
     this.transparent = opts.transparent ?? false;
     const ctxOpts = { antialias: false, alpha: this.transparent, premultipliedAlpha: true, depth: false, stencil: false, preserveDrawingBuffer: opts.preserveDrawingBuffer ?? false };
-    const gl = canvas.getContext("webgl2", { ...ctxOpts, powerPreference: "high-performance" }) ?? canvas.getContext("webgl2", { ...ctxOpts, powerPreference: "default" });
+    const gl = opts.glContext ?? canvas.getContext("webgl2", { ...ctxOpts, powerPreference: "high-performance" }) ?? canvas.getContext("webgl2", { ...ctxOpts, powerPreference: "default" });
+    this.sink = opts.frameSink ?? null;
     if (!gl) throw new RenderGLError({ kind: "webgl2", message: "WebGL2 is not available in this browser/GPU" });
-    this.gl = gl;
+    this.glc = gl; this.gl = gl;
     if (opts.onError) this.onError = opts.onError;
     const flags = opts.gl ?? parseGlFlags(typeof location !== "undefined" ? location.search : undefined);
-    const caps = (this.capabilities = detectCapabilities(gl, { flags, ...(opts.atlasLayerSize !== undefined ? { layerSize: opts.atlasLayerSize } : {}) }));
+    const caps = (this.capabilities = opts.capabilities ?? detectCapabilities(gl, { flags, ...(opts.atlasLayerSize !== undefined ? { layerSize: opts.atlasLayerSize } : {}) }));
     setFragmentMediump(gl, !caps.precision.fragmentHighp);
     this.diagState = caps.diag = newDiag(opts.diag ?? parseDiagFlag(typeof location !== "undefined" ? location.search : undefined), caps.safe);
     console.info(`[render] ${caps.renderer} | frag ${caps.precision.fragment} | atlas ${caps.atlasLayerSize}px budget ${caps.textureBudgetMB}MB | dpr<=${caps.maxDpr}` + (caps.fallbacks.length ? `\n  fallbacks: ${caps.fallbacks.join("; ")}` : ""));
@@ -347,8 +374,7 @@ export class IsoRenderer implements Renderer {
       this.quality.onStable = (lvl) => rememberLevel(sig, lvl);
       console.info(`[render] device ${dv.klass}: auto ${QUALITY_TIERS[st.level]!.name}${st.remembered ? " (remembered)" : ""} (ceiling ${QUALITY_TIERS[dv.ceiling]!.name}; ${dv.reasons.join("; ")})`);
     }
-    canvas.addEventListener("webglcontextlost", this.onLost, false);
-    canvas.addEventListener("webglcontextrestored", this.onRestored, false);
+    if (!this.sink) { canvas.addEventListener("webglcontextlost", this.onLost, false); canvas.addEventListener("webglcontextrestored", this.onRestored, false); }
     this.iso = { ...(opts.iso ?? DEFAULT_ISO) }; // own copy: the ADR-253 view rotation lives on it (camera + passes share it)
     this.zFactor = isoZDepthFactor(this.iso);
     this.camera = new IsoCamera(this.iso);
@@ -432,7 +458,7 @@ export class IsoRenderer implements Renderer {
 
   /** Tileable RG offset noise for heat shimmer (e.g. survival_fx/textures/heat_shimmer_rg_128.png). */
   setShimmerNoise(img: TexImageSource): void {
-    const gl = this.gl; if (!this.shimmerTex) this.shimmerTex = gl.createTexture();
+    const gl = this.glc; if (!this.shimmerTex) this.shimmerTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.shimmerTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
     const dim = img as { width?: number; height?: number }; this.shimmerSize = [dim.width ?? 0, dim.height ?? 0];
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -442,7 +468,7 @@ export class IsoRenderer implements Renderer {
   addLut(key: string, img: TexImageSource & { width: number; height: number }): LutBinding {
     const size = lutSizeFromImage(img.width, img.height);
     if (!size) throw new Error(`LUT ${key}: ${img.width}x${img.height} is not an N²xN strip`);
-    const gl = this.gl; const tex = gl.createTexture()!;
+    const gl = this.glc; const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -480,7 +506,7 @@ export class IsoRenderer implements Renderer {
   private lightDs = 0;
   resize(cssW: number, cssH: number, dprIn: number): void {
     // lost context / hidden canvas: every GL call is a no-op and clientWidth may be 0 -> never size targets to 0x0
-    if (this.contextLost || this.gl.isContextLost() || !(cssW > 0) || !(cssH > 0)) return;
+    if (this.contextLost || this.glc.isContextLost() || !(cssW > 0) || !(cssH > 0)) return;
     this.lastCss = [cssW, cssH, dprIn]; this.lights.downscale = this.quality.tier.lightDownscale;
     // Full preset: native DPR, soft DPR / pixel-budget caps bypassed (opt-in only; Auto keeps them). Hard
     // MAX_TEXTURE/RENDERBUFFER/VIEWPORT clamp inside clampDrawingBuffer still applies (an oversized scene FBO is
@@ -493,7 +519,7 @@ export class IsoRenderer implements Renderer {
     this.lightDs = this.lights.downscale;
     if (w === this.w && h === this.h) { this.lights.resize(w, h); return; }
     this.w = w; this.h = h;
-    const gl = this.gl;
+    const gl = this.glc;
     if (this.sceneTex) gl.deleteTexture(this.sceneTex); if (this.emisTex) gl.deleteTexture(this.emisTex);
     if (this.depthRb) gl.deleteRenderbuffer(this.depthRb); if (this.sceneFbo) gl.deleteFramebuffer(this.sceneFbo);
     this.sceneTex = createTexture(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
@@ -523,7 +549,7 @@ export class IsoRenderer implements Renderer {
 
   /** checkFramebufferStatus on lightmap + bloom chain; createColorTarget already fell back to RGBA8, an incomplete one is rebuilt RGBA8 once. */
   private checkTargets(): void {
-    const gl = this.gl; const d = this.diagState.fbo;
+    const gl = this.glc; const d = this.diagState.fbo;
     const st = (f: WebGLFramebuffer | null): string => { if (!f) return "none"; gl.bindFramebuffer(gl.FRAMEBUFFER, f); const r = fboStatusName(gl.checkFramebufferStatus(gl.FRAMEBUFFER)); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return r; };
     d.lightmap = st(this.lights.fbo); this.bloom.fbos.forEach((f, i) => { d[`bloom${i}`] = st(f); });
     const bad = Object.entries(d).filter(([, v]) => v !== "COMPLETE" && v !== "none");
@@ -535,7 +561,7 @@ export class IsoRenderer implements Renderer {
 
   /** Read-only: draws the world at interpolation factor alpha in [0,1). */
   render(world: World, alpha: number): void {
-    if (this.contextLost || this.gl.isContextLost()) return;
+    if (this.contextLost || this.glc.isContextLost()) return;
     const t0 = performance.now();
     // atlas rebuild in flight (re-tier): hold the last presented frame until resident pages are back (bounded) instead of
     // drawing frames with the player's body / clothes / streamed art missing
@@ -548,7 +574,7 @@ export class IsoRenderer implements Renderer {
     const pt = this.phaseTimer; pt.start(t0); // ADR-381: per-phase CPU for ?diag=1 (see gl/util.ts PhaseTimer)
     this.frameCount++; this.totalFrames++; const probe = this.frameCount === 1 || this.frameCount === 60; const diag = this.diagState;
     const pass = (name: string): void => { if (probe) { const e = gl.getError(); if (diag.enabled || e !== gl.NO_ERROR) diag.passErrors[name] = glErrorName(e); } };
-    const gl = this.gl; const style = this.style;
+    const gl = this.glc; const style = this.style;
     // re-layout after an atlas rebuild / fallback: keep the caller's CSS size + DPR (a hard-coded 1 here dropped phones to a DPR-1 backbuffer = blurry)
     if (this.w === 0) this.resize(this.lastCss[0] || this.canvas.clientWidth || 800, this.lastCss[1] || this.canvas.clientHeight || 600, this.lastCss[2]);
     this.vfx.update(this.time); this.statusDt = dt;
@@ -676,6 +702,7 @@ export class IsoRenderer implements Renderer {
     // depth-only attachment (DEPTH_COMPONENT24/16): clear DEPTH, not DEPTH_STENCIL. Clearing DEPTH_STENCIL with no stencil
     // left depth uncleared on some ANGLE/Mali drivers -> every terrain/sprite fragment failed LESS (only the sky clear showed)
     gl.clearBufferfv(gl.DEPTH, 0, [1]);
+    this.sink?.sceneBegin(this.clearScratch, this.w, this.h);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
     gl.disable(gl.BLEND);
     if (this.tilemap) {
@@ -706,8 +733,9 @@ export class IsoRenderer implements Renderer {
         this.tiles.draw(this.tilemap, this.atlas, this.viewU, this.depthU, rect, this.time, stats, this.terrain.surface, this.terrain.perChunk, this.terrain.surfaceStyle, this.activeKeys);
         gl.depthFunc(gl.LESS);
       }
-      if (this.onTerrainFrame) this.onTerrainFrame(this.terrain, { view: this.viewU, depth: this.depthU, rect, time: this.time, activeKeys: this.activeKeys, viewPx: [this.w, this.h], // ADR-656 parity hook (QA only)
-        textured, first, tiles: this.tiles, map: this.tilemap, atlas: this.atlas, surface: this.terrain.surface, perChunk: this.terrain.perChunk, sstyle: this.terrain.surfaceStyle });
+      if (this.onTerrainFrame || this.sink) { const ta: TerrainFrameArgs = { view: this.viewU, depth: this.depthU, rect, time: this.time, activeKeys: this.activeKeys, viewPx: [this.w, this.h], // ADR-656 parity hook (QA only) / ADR-657 sink
+        textured, first, tiles: this.tiles, map: this.tilemap, atlas: this.atlas, surface: this.terrain.surface, perChunk: this.terrain.perChunk, sstyle: this.terrain.surfaceStyle };
+        this.onTerrainFrame?.(this.terrain, ta); this.sink?.terrain(this.terrain, ta); }
     }
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.sprites.drawStatic(this.viewU, this.depthU, this.atlas, this.time, this.time, rect, this.activeKeys, style, stats);
@@ -723,8 +751,9 @@ export class IsoRenderer implements Renderer {
     this.sprites.draw("sprite", this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, day.shadowDir, 1, style, stats);
     this.sprites.drawSilhouette(this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, style, stats);
     this.sprites.drawLate(this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, style, stats);
-    if (this.onSpriteFrame) this.onSpriteFrame(this.sprites, { view: this.viewU, depth: this.depthU, atlas: this.atlas, time: this.time, rect, activeKeys: this.activeKeys, style,
-      shadow: shadowArgs, spriteWind: ws.wind + 0.15, spriteDir: day.shadowDir, viewPx: [gl.drawingBufferWidth, gl.drawingBufferHeight] });
+    if (this.onSpriteFrame || this.sink) { const sa: SpriteFrameArgs = { view: this.viewU, depth: this.depthU, atlas: this.atlas, time: this.time, rect, activeKeys: this.activeKeys, style,
+      shadow: shadowArgs, spriteWind: ws.wind + 0.15, spriteDir: day.shadowDir, viewPx: [gl.drawingBufferWidth, gl.drawingBufferHeight] };
+      this.onSpriteFrame?.(this.sprites, sa); this.sink?.sprites(this.sprites, sa); }
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     pass("scene");
     pt.split("scene", performance.now());
@@ -734,13 +763,14 @@ export class IsoRenderer implements Renderer {
     const amb = this.ambScratch; amb[0] = day.ambient[0]; amb[1] = day.ambient[1]; amb[2] = day.ambient[2]; // weather already applied (dimForWeather)
     const lightStrength = style.daylightLightScale + (1 - style.daylightLightScale) * day.glow;
     this.lights.draw(this.viewU, amb, lightStrength, this.time, stats); // fires/lamps swell as it darkens
-    if (this.onLightFrame) this.onLightFrame(this.lights, { view: this.viewU, ambient: [amb[0]!, amb[1]!, amb[2]!], strength: lightStrength, time: this.time }); // ADR-656 parity hook (QA only)
+    if (this.onLightFrame || this.sink) { const la: LightPassArgs = { view: this.viewU, ambient: [amb[0]!, amb[1]!, amb[2]!], strength: lightStrength, time: this.time }; // ADR-656 parity hook (QA only) / ADR-657 sink
+      this.onLightFrame?.(this.lights, la); this.sink?.lights(this.lights, la); }
 
     pass("light");
     pt.split("light", performance.now());
     // --- 3. composite ----------------------------------------------------------------------
     const bloomOn = style.bloom.strength > 0 && !diag.safe && this.quality.tier.bloom;
-    if (bloomOn) this.bloom.draw(this.sceneTex!, this.emisTex!, style.bloom.radiusPx, stats);
+    if (bloomOn) { this.bloom.draw(this.sceneTex!, this.emisTex!, style.bloom.radiusPx, stats); this.sink?.bloom(style.bloom.radiusPx); }
     if (bloomOn) pt.split("bloom", performance.now()); else pt.zero("bloom"); // off: no time attributed (last stays at the split)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.w, this.h);
@@ -760,23 +790,28 @@ export class IsoRenderer implements Renderer {
     };
     if (!cp) this.composite.drawSafe(this.sceneTex!, this.emisTex!, this.lights.tex!, this.transparent);
     else this.composite.draw(this.sceneTex!, this.emisTex!, this.lights.tex!, cp);
-    if (this.onCompositeFrame) this.onCompositeFrame({ params: cp, scene: this.sceneTex!, emissive: this.emisTex!, light: this.lights.tex!, w: this.w, h: this.h, // ADR-657 parity hook (QA only)
-      lightSize: this.lights.size, bloomSize: this.bloom.size, shimmerSize: this.shimmerSize, transparent: this.transparent });
+    if (this.onCompositeFrame || this.sink) { const cf: CompositeFrameArgs = { params: cp, scene: this.sceneTex!, emissive: this.emisTex!, light: this.lights.tex!, w: this.w, h: this.h, // ADR-657 parity hook (QA only) / sink
+      lightSize: this.lights.size, bloomSize: this.bloom.size, shimmerSize: this.shimmerSize, transparent: this.transparent, bloomRadiusPx: style.bloom.radiusPx };
+      this.onCompositeFrame?.(cf); this.sink?.composite(cf); }
     stats.drawCalls++;
     pass("composite");
     pt.split("composite", performance.now());
-    if (probe) this.probe(stats, clearBg);
+    if (this.sink) { /* ADR-657: no GL pixels to read back (null GL); the WebGPU frame reports its own submit */ }
+    else if (probe) this.probe(stats, clearBg);
     else if (this._sync) this.watch(stats);
 
     // --- 4. weather particles --------------------------------------------------------------
     if (this.settings.weather) this.weather.draw(this.w, this.h, this.camera.x * this.camera.scale, this.camera.y * this.camera.scale, this.camera.dpr, ws, this.time, amb, stats, this.quality.tier.weather);
+    if (this.settings.weather && this.sink) this.sink.weather({ w: this.w, h: this.h, camX: this.camera.x * this.camera.scale, camY: this.camera.y * this.camera.scale, scale: this.camera.dpr, time: this.time, wind: ws.wind },
+      weatherDraws(this.w, this.h, ws, amb, this.quality.tier.weather, this.weather));
+    const submitted = this.sink ? this.sink.end() : true;
     if (this.settings.weather) pt.split("weather", performance.now()); else pt.zero("weather");
 
     stats.staticChunks = this.sprites.staticChunksDrawn; stats.staticInstances = this.sprites.staticInstances;
     stats.cpuMs = performance.now() - t0;
     this.atlas.noteFrameTime(stats.cpuMs); // ADR-545: page-in runs boosted while frames leave headroom (<= PAGE_IN_FRAME_BUDGET_MS), base 2 while busy
     stats.phases = pt.ms; // ADR-381: shared record — the diag overlay reads the last frame's splits
-    if (this.tilemap && this.w > 0 && this.h > 0 && !this.atlas.settling && !gl.isContextLost()) { this.prepareQuarter = false; this.completeFrames++; }
+    if (this.tilemap && this.w > 0 && this.h > 0 && !this.atlas.settling && !gl.isContextLost() && submitted) { this.prepareQuarter = false; this.completeFrames++; }
   }
 
 
@@ -784,13 +819,13 @@ export class IsoRenderer implements Renderer {
   private watch(stats: FrameStats): void {
     // ADR-148: async readback (PBO + fence) queued on the due frame and collected a few frames later without a CPU/GPU
     // stall (the old synchronous readPixels drained the pipeline once a second: a periodic hitch)
-    const rb = this.watchRb ??= new AsyncReadback(this.gl);
+    const rb = this.watchRb ??= new AsyncReadback(this.glc);
     if (rb.pending) {
       const px = rb.poll(); if (!px) return; const at = this.watchAt; this.watchAt = undefined; if (!at) return;
       const n = SAMPLE_POINTS.length; const scene = px.slice(0, n), output = px.slice(n, 2 * n);
       // ADR-159: getError is a synchronous GPU-process round trip; skip it when sync checks are off (budgets >=384 MB)
-      const err = this.atlas.syncChecks ? this.gl.getError() : this.gl.NO_ERROR;
-      if (err === this.gl.OUT_OF_MEMORY) this.fault("frame", "GL_OUT_OF_MEMORY during the frame");
+      const err = this.atlas.syncChecks ? this.glc.getError() : this.glc.NO_ERROR;
+      if (err === this.glc.OUT_OF_MEMORY) this.fault("frame", "GL_OUT_OF_MEMORY during the frame");
       if (this.watchdog.sample(at.frame, scene, output, at.instances)) this.fault("watchdog", `flat frame ${this.watchdog.consecutive}x in a row (${at.instances} instances)`);
       return;
     }
@@ -802,7 +837,7 @@ export class IsoRenderer implements Renderer {
 
   /** Frame-1/60 readback: a few pixels of the scene FBO, lightmap and final output; empty scene with draws -> onError + one safe retry. */
   private probe(stats: FrameStats, bg: readonly number[]): void {
-    const gl = this.gl; const d = this.diagState;
+    const gl = this.glc; const d = this.diagState;
     const read = (fbo: WebGLFramebuffer | null, w: number, h: number): Rgba[] => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); if (fbo) gl.readBuffer(gl.COLOR_ATTACHMENT0);
       const px = new Uint8Array(4);
@@ -851,6 +886,6 @@ export class IsoRenderer implements Renderer {
   dispose(): void {
     this.canvas.removeEventListener("webglcontextlost", this.onLost); this.canvas.removeEventListener("webglcontextrestored", this.onRestored);
     this.atlas.dispose();
-    const ext = this.gl.getExtension("WEBGL_lose_context"); ext?.loseContext();
+    const ext = this.glc.getExtension("WEBGL_lose_context"); ext?.loseContext();
   }
 }

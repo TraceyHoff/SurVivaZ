@@ -55,12 +55,14 @@ export function fakeDevice(o: { features?: string[]; limits?: Record<string, num
     createShaderModule: (d: { code: string }) => { log.shaders.push(d.code); return {}; },
     createRenderPipeline: () => { log.pipelines++; return { getBindGroupLayout: () => ({}) }; },
     createBindGroup: () => ({}),
+    createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}),
     createCommandEncoder: () => ({
       beginRenderPass: (d: { colorAttachments: readonly { loadOp: string; clearValue?: { r: number; g: number; b: number; a: number } }[] }) => {
         const p = { colorAttachments: d.colorAttachments.map((c) => ({ loadOp: c.loadOp, ...(c.clearValue ? { clearValue: c.clearValue } : {}) })), draws: 0 }; log.passes.push(p);
-        return { setPipeline: () => {}, setBindGroup: () => {}, draw: () => { p.draws++; }, end: () => {} };
+        return { setPipeline: () => {}, setBindGroup: () => {}, draw: () => { p.draws++; }, drawIndexed: () => { p.draws++; }, setVertexBuffer: () => {}, setIndexBuffer: () => {}, setViewport: () => {}, end: () => {} };
       },
       finish: () => ({}),
+      copyTextureToBuffer: () => {},
     }),
     pushErrorScope: (f: string) => { stack.push(f); log.scopes.push(f); },
     popErrorScope: async () => { const kind = stack.pop(); const i = fails.findIndex((f) => f.kind === kind); if (i < 0) return null; const f = fails.splice(i, 1)[0]!; return { message: f.message }; },

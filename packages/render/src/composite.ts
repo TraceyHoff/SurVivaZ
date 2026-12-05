@@ -119,6 +119,8 @@ export interface CompositeParams {
 export interface CompositeFrameArgs {
   params: CompositeParams | null; scene: WebGLTexture; emissive: WebGLTexture; light: WebGLTexture; w: number; h: number;
   lightSize: readonly [number, number]; bloomSize: readonly [number, number]; shimmerSize: readonly [number, number]; transparent: boolean;
+  /** Bloom blur radius the GL bloom ran with this frame (parity: the WebGPU bloom is replayed from the same scene). */
+  bloomRadiusPx: number;
 }
 
 export class CompositePass {

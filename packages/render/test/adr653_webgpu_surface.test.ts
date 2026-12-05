@@ -14,6 +14,7 @@ import { WebGpuRenderer, webGpuCapabilities } from "../src/webgpu/WebGpuRenderer
 import { WEBGPU_LOST_KEY, type WebGpuAcquired } from "../src/webgpu/acquire.js";
 import { fakeCanvasContext, fakeDevice } from "./webgpu/fakeDevice.js";
 import { phoneCaps } from "./webgpu/glCaps.js";
+import { terrainMap } from "./webgpu/terrainGlRecorder.js";
 
 function publicMembers(file: string, cls: string): { name: string; isStatic: boolean }[] {
   const src = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true); const out: { name: string; isStatic: boolean }[] = [];
@@ -56,13 +57,26 @@ describe("ADR-653 WebGpuRenderer surface", () => {
     const c = webGpuCapabilities(gl, { features: [], limits: { maxTextureDimension2D: 4096, maxTextureArrayLayers: 256 }, line: "webgpu x" });
     expect(c.atlasLayerSize).toBeLessThanOrEqual(4096); expect(c.limits.maxArrayLayers).toBe(256);
   });
-  it("render(): one clear pass to the swap-chain texture per frame; completeFrames advances; viewRenderPending shape", () => {
-    const { r, log } = makeRenderer(); const w = new World(); WebGpuRenderer.registerComponents(w);
+  it("ADR-657 render(): the frame is encoded on the device (scene, lights, composite into the swap chain), one submit per frame", () => {
+    const { r, log, context } = makeRenderer(); const w = new World(); WebGpuRenderer.registerComponents(w);
     r.resize(400, 300, 1); r.render(w, 0); r.render(w, 0.5);
-    expect(log.passes).toHaveLength(2); expect(log.passes[0]!.colorAttachments[0]!.loadOp).toBe("clear"); expect(log.submits).toBe(2);
-    expect(r.completeFrames).toBe(2); expect(r.frameCount).toBe(2);
+    expect(log.submits).toBe(2); expect(r.frameCount).toBe(2);
+    expect(log.passes).toHaveLength(6); // per frame: scene (2 colour targets + depth), lightmap, composite
+    expect(log.passes[0]!.colorAttachments).toHaveLength(2); expect(log.passes[2]!.draws).toBe(1);
+    expect(log.passes.every((p) => p.colorAttachments[0]!.loadOp === "clear")).toBe(true);
+    expect(context.current).toBeDefined(); expect(r.gpuFrame.stats.submitted).toBe(2); expect(r.gpuFrame.stats.passes).toEqual(["scene", "sprites", "lights", "composite"]);
+    expect(r.completeFrames).toBe(0); // no tilemap: IsoRenderer never counts a frame without a world (same as WebGL2)
     expect(r.viewRenderPending()).toEqual({ terrain: 0, settling: false });
-    r.backdrop = [0.1, 0.2, 0.3]; r.render(w, 0); expect(log.passes[2]!.colorAttachments[0]!.clearValue).toEqual({ r: 0.1, g: 0.2, b: 0.3, a: 1 });
+    r.backdrop = [0.1, 0.2, 0.3]; r.render(w, 0); expect(log.passes[6]!.colorAttachments[0]!.clearValue).toEqual({ r: Math.fround(0.1), g: Math.fround(0.2), b: Math.fround(0.3), a: 1 }); // the GL clear value (Float32)
+  });
+  it("ADR-657 entry gate: completeFrames advances only for frames submitted to the canvas", () => {
+    const { r, log, context } = makeRenderer(); const w = new World(); WebGpuRenderer.registerComponents(w);
+    r.tilemap = terrainMap(); r.resize(400, 300, 1); r.render(w, 0); r.render(w, 0);
+    expect(log.submits).toBe(2); expect(r.completeFrames).toBe(2);
+    expect(r.gpuFrame.stats.passes.slice(0, 2)).toEqual(["scene", "ground"]);
+    const real = context.getCurrentTexture; (context as { getCurrentTexture: () => unknown }).getCurrentTexture = () => { throw new Error("swap chain gone"); };
+    r.render(w, 0); expect(log.submits).toBe(2); expect(r.completeFrames).toBe(2); expect(r.gpuFrame.stats.failed).toBe(1); expect(r.gpuFrame.line()).toContain("swap chain gone");
+    (context as { getCurrentTexture: unknown }).getCurrentTexture = real; r.render(w, 0); expect(r.completeFrames).toBe(3);
   });
   it("resize uses the GL drawing-buffer budget and sizes the canvas", () => {
     const { r, canvas } = makeRenderer(); r.resize(400, 300, 1);
