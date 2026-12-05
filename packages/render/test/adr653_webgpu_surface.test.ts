@@ -66,7 +66,7 @@ describe("ADR-653 WebGpuRenderer surface", () => {
     expect(log.passes.every((p) => p.colorAttachments[0]!.loadOp === "clear")).toBe(true);
     expect(context.current).toBeDefined(); expect(r.gpuFrame.stats.submitted).toBe(2); expect(r.gpuFrame.stats.passes).toEqual(["scene", "sprites", "lights", "composite"]);
     expect(r.completeFrames).toBe(0); // no tilemap: IsoRenderer never counts a frame without a world (same as WebGL2)
-    expect(r.viewRenderPending()).toEqual({ terrain: 0, settling: false });
+    expect(r.viewRenderPending()).toMatchObject({ terrain: 0, settling: false });
     r.backdrop = [0.1, 0.2, 0.3]; r.render(w, 0); expect(log.passes[6]!.colorAttachments[0]!.clearValue).toEqual({ r: Math.fround(0.1), g: Math.fround(0.2), b: Math.fround(0.3), a: 1 }); // the GL clear value (Float32)
   });
   it("ADR-657 entry gate: completeFrames advances only for frames submitted to the canvas", () => {

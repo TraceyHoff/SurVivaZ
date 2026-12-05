@@ -468,6 +468,10 @@ export const RESIZE_SLICE_MS = 6;
 /** ADR-190: re-tier hysteresis - consecutive positive checks (IsoRenderer checks every 30 frames) and minimum spacing. */
 export const RETIER_CONFIRM = 3;
 export const RETIER_MIN_GAP_FRAMES = 1800;
+/** ADR-660: the ADR-574/605 fast path (a drawn creature / character sheet below x1) still skips RETIER_CONFIRM, but
+ *  waits at least this many frames after the previous re-tier, so species walking into view one after another
+ *  coalesce into one rebuild instead of one full rebuild (and one held frame) each. ~10 s at the phone's frame rate. */
+export const RETIER_FAST_GAP_FRAMES = 300;
 const RESIZE_CACHE_PER_SOURCE = 2;
 const resizeCache = new WeakMap<object, Map<string, Promise<ImageLike>>>();
 let resizeChain: Promise<unknown> = Promise.resolve(); let sliceStart = -1; let pendingJobs = 0;
@@ -1105,22 +1109,36 @@ export class AtlasManager {
     const own = this.tailPools().find((p) => p.own && !p.own.palette)?.own; if (own && own.levels < this.ownLevelsFor(this.tailPools())) return true; // zoomed out past the sampled mip range (more levels needed; fewer is never worth a rebuild)
     const wp = this.wearPool(); if (wp && wp.k <= 1 && wp.k < this.wearScale() && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(this.wearScale())) return true; // zoomed in: wear needs a crisper scale (a smaller one never triggers a rebuild)
     if (this.coldDownscale >= 1 && this.downscale >= 1) return false;
-    return this.atlases.some((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1);
+    return this.atlases.some((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1 && this.liftable(a));
+  }
+  /** ADR-660: fit signature of the last re-tier whose rebuild lifted NONE of the atlases it was run for. */
+  private futileFit: string | undefined;
+  private fitSig(): string { return `${this.textureBudgetMB}|${this.downscale}|${this.coldDownscale}`; }
+  /** ADR-660: can a re-tier raise this drawn atlas's scale? A cold atlas becomes hot (recentlyUsed is hot at the next
+   *  rebuild), so it rises whenever the hot scale beats the cold one. A hot atlas already sits at the hot scale (or is
+   *  pinned x1): only a different plan can lift it — and once a re-tier under this exact fit (budget, hot and cold
+   *  scale) lifted nothing, re-running the same plan for the next hot sheet is a full rebuild that changes no texel.
+   *  That was the measured loop: at a 160 MB budget every critter species walking into view re-ran the losing plan
+   *  (layoutVersion 3 -> 10 in 100 s standing still, each rebuild holding the frame). A new budget or a plan that
+   *  moved either scale reopens the door. */
+  private liftable(a: { key: string; cold?: boolean }): boolean {
+    if (a.cold) return this.coldDownscale < this.downscale || this.futileFit !== this.fitSig();
+    return this.futileFit !== this.fitSig();
   }
   /** ADR-574: the re-tier need is driven by a CREATURE sheet (animals / pets / critters) that is actually
    *  drawn (recentlyUsed), resident, still below full res and still allowed to ask (retierOpen). Such a sheet
    *  is on screen in front of the player, so its rebuild skips the ADR-190 hysteresis below. */
   private get creatureRetierDue(): boolean {
-    return this.atlases.some((a) => !a.lazy && CREATURE_PIN_RE.test(a.key) && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1);
+    return this.atlases.some((a) => !a.lazy && CREATURE_PIN_RE.test(a.key) && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1 && this.liftable(a));
   }
   /** ADR-605: a drawn character / zombie sheet below full res is due the same first-check re-tier as a creature
    *  sheet — the player is on screen every frame, so it must not wait out the hysteresis either. Cold sheets are
    *  excluded: the guarantee (and this fast path) covers the resident set only, as in planFit's charPin. */
   private get charRetierDue(): boolean {
-    return this.atlases.some((a) => !a.lazy && !a.cold && CHAR_PIN_RE.test(a.key) && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1);
+    return this.atlases.some((a) => !a.lazy && !a.cold && CHAR_PIN_RE.test(a.key) && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1 && this.liftable(a));
   }
   /** Rebuild so recently drawn atlases move to the hot (full-res) tier; at most once per `minGap` frames. */
-  async retier(frame: number, minGap = RETIER_MIN_GAP_FRAMES): Promise<boolean> {
+  async retier(frame: number, minGap = RETIER_MIN_GAP_FRAMES, force = false): Promise<boolean> {
     // ADR-190 hysteresis: the need must hold on RETIER_CONFIRM consecutive checks (a passing zoom / a sprite drawn
     // for a moment never rebuilds), never while a rebuild is still in flight, and at most once per minGap frames.
     // ADR-574: a drawn creature sheet below full res re-tiers on the FIRST check — no RETIER_CONFIRM, no
@@ -1130,18 +1148,53 @@ export class AtlasManager {
     // records its scale and closes the door, so the fast path cannot thrash rebuilds.
     if (!this.registry || this.retierBusy) return false;
     if (!this.needsRetier) { this.retierWant = 0; return false; }
-    if (!this.creatureRetierDue && !this.charRetierDue && (++this.retierWant < RETIER_CONFIRM || frame - this.retierAt < minGap)) return false; // ADR-605: char sheets take the fast path too
+    // ADR-660: the fast path skips RETIER_CONFIRM but not a short spacing (RETIER_FAST_GAP_FRAMES); `force` (the
+    // pre-entry settle, settleForEntry) skips both — the loading screen is up, nothing is on screen to hold.
+    const fast = this.creatureRetierDue || this.charRetierDue; // ADR-605: char sheets take the fast path too
+    if (!force && (fast ? frame - this.retierAt < Math.min(minGap, RETIER_FAST_GAP_FRAMES) : (++this.retierWant < RETIER_CONFIRM || frame - this.retierAt < minGap))) return false;
     this.retierWant = 0; this.retierAt = frame; this.retierBusy = true;
+    let done!: () => void; this.retierInflight = new Promise<void>((r) => { done = r; });
+    // ADR-660: what this re-tier is FOR (drawn, below x1, liftable) and their scales before it — read after the
+    // rebuild to tell a productive re-tier from a futile one (see liftable)
+    const wanted = this.atlases.filter((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1).map((a) => [a.key, this.scaleOf(a)] as const);
+    const sig0 = this.fitSig();
     try { for (const k of this.recentlyUsed) this.retiered.add(k);
     await this.rebuild(this.registry, new Map(this.atlases.map((a) => [a.key, a.source] as [string, AtlasSource])));
     // record POST-rebuild scales (rebuild replaced this.atlases and refit the tiers):
     // a later demotion below the scale the re-tier left the atlas at re-opens the
     // re-tier; an atlas the rebuild could not lift keeps its scale and never re-asks
     for (const k of this.recentlyUsed) { const a = this.atlases.find((x) => x.key === k); if (a) this.retierScale.set(k, this.scaleOf(a)); }
-    } finally { this.retierBusy = false; }
+    const lifted = wanted.some(([k, was]) => { const a = this.atlases.find((x) => x.key === k); return !!a && this.scaleOf(a) > was; });
+    this.retierStats.runs++;
+    if (wanted.length && !lifted && this.fitSig() === sig0) { this.futileFit = sig0; this.retierStats.futile++; } else this.futileFit = undefined;
+    } finally { this.retierBusy = false; this.retierInflight = undefined; done(); }
     return true;
   }
-  private retierWant = 0; private retierBusy = false;
+  private retierWant = 0; private retierBusy = false; private retierInflight: Promise<void> | undefined;
+  /** ADR-660: a re-tier rebuild is in flight (planning, fetch/decode at the new scales, or the swap). */
+  get retierRunning(): boolean { return this.retierBusy; }
+  /** ADR-660: re-tier rebuilds run / of which lifted nothing (diag + tests). */
+  readonly retierStats = { runs: 0, futile: 0, entry: 0 };
+  /**
+   * ADR-660: settle the resident tiering for the view the player is about to enter, while the loading screen is
+   * still up. The boot rebuild plans before any world exists (recentlyUsed empty: every resident atlas hot, the
+   * phone's hot tier at x0.25); the first in-game re-tier then re-planned the drawn set (x0.5) — a full rebuild, a
+   * held frame and a whole-screen resolution change right after entry, measured on every phone entry. The sprites
+   * the first frames drew under the overlay are already marked used; `spriteIds` (the view's sprites) are marked
+   * too, so a sheet the first frames culled still counts. Runs the re-tier now (no hysteresis) when one is due.
+   * Resolves true when a rebuild ran (the caller re-drains: residency changed). `frame` is the caller's re-tier
+   * clock (IsoRenderer's totalFrames — the same clock its periodic retier() calls pass).
+   */
+  async settleForEntry(spriteIds: Iterable<number> = [], frame = this.frame): Promise<boolean> {
+    for (const id of spriteIds) this.markUsed(id);
+    // a re-tier already running (the in-game check, or a settle started earlier — the build screen kicks one off
+    // while the player is in the character creator): wait for it rather than enter mid-rebuild
+    if (this.retierBusy && this.retierInflight) { await this.retierInflight; return true; }
+    if (!this.registry || this.retierBusy || !this.needsRetier) return false;
+    const r = await this.retier(frame, 0, true);
+    if (r) this.retierStats.entry++;
+    return r;
+  }
 
   constructor(private gl: AtlasGl, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number; palettePixels?: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null>; paletteEncoder?: PaletteEncoder } = {}) {
     const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;

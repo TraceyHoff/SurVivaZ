@@ -690,28 +690,38 @@ const defaultUrl = serverParam ?? `${location.protocol === "https:" ? "wss" : "w
  * READY_TIMEOUT_MS; the user accepted a 20–30 s loading screen for a finished world. */
 /** ADR-643: the renderer's own account of what the view still owes (terrain builds deferred by the
  * ADR-577 budget, an atlas settle in flight) plus its complete-frame serial. */
-const viewRenderState = (): { terrainPending: number; settling: boolean; completeFrames: number } => {
-  const r = iso?.renderer as unknown as { viewRenderPending?: () => { terrain: number; settling: boolean }; completeFrames: number } | undefined;
+const viewRenderState = (): { terrainPending: number; settling: boolean; completeFrames: number; retierDue: boolean } => {
+  const r = iso?.renderer as unknown as { viewRenderPending?: () => { terrain: number; settling: boolean; retierDue?: boolean }; completeFrames: number } | undefined;
   const p = r?.viewRenderPending?.() ?? { terrain: 0, settling: false };
-  return { terrainPending: p.terrain, settling: p.settling, completeFrames: r?.completeFrames ?? 0 };
+  return { terrainPending: p.terrain, settling: p.settling, completeFrames: r?.completeFrames ?? 0, retierDue: p.retierDue === true };
+};
+/** ADR-660: the pre-entry re-tier (IsoRenderer.settleForEntry; Canvas2D has none — resolves false). */
+const settleForEntry = async (): Promise<boolean> => {
+  const r = iso?.renderer as unknown as { settleForEntry?: (ids?: Iterable<number>) => Promise<boolean> } | undefined;
+  return (await r?.settleForEntry?.()) ?? false;
 };
 /** ADR-643: instant probe — is the view already fully rendered? (Zero-timeout page-in probe plus
  *  the render state; a complete frame follows within a frame or two of all three clearing.) */
 const viewRenderedNow = async (): Promise<boolean> => {
   const view = iso; if (!view) return true;
   const st = viewRenderState();
-  if (st.terrainPending > 0 || st.settling) return false;
+  if (st.terrainPending > 0 || st.settling || st.retierDue) return false; // ADR-660: a due re-tier is settled behind the build screen
   const probe = await view.renderer.atlas.warmupDrain?.(0);
   return probe === undefined || probe.drained;
 };
-const drainFirstView = async (): Promise<void> => {
+/** ADR-660: `settle` — "await": a due atlas re-tier runs (or finishes) behind the screen before the drain reports
+ *  rendered (entry); "background": the drain ignores it and the re-tier starts once the drain is done, so it runs
+ *  while the player is in the character creator (the build screen) — entry then waits only for what is left. */
+const drainFirstView = async (settle: "await" | "background" = "await"): Promise<void> => {
   const view = iso; if (!view) return;
   // ADR-643: entry waits for a fully RENDERED view, not just paged-in textures — the collector
   // re-reads the view's sprites every pass (a new character's look, sent after the creator, lands
   // in the view a few snapshots later and must be paged in too), and the wait ends only when a
   // complete frame has been presented with terrain builds done and the atlas settled.
   const collect = (): number[] => { const ids: number[] = []; for (const ve of view.view.query([Sprite])) { const id = view.view.getField(ve, Sprite, "spriteId"); if (id !== undefined) ids.push(id); } return ids; };
-  const r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState);
+  const r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState, settle === "await" ? { settle: settleForEntry } : {});
+  if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen`);
+  if (settle === "background" && viewRenderState().retierDue) { const s0 = performance.now(); void settleForEntry().then((ran) => { if (ran) loadCost.note(`entry re-tier ran during character creation (${Math.round(performance.now() - s0)}ms)`); }, (e: unknown) => console.warn("entry re-tier failed", e)); }
   if (!r.drain) return;
   loadCost.record("warmup-drain", r.drain.ms);
   if (r.warmup) loadCost.note(`world-entry warm-up: ${r.warmup.resident}/${r.warmup.requested + r.warmup.alreadyResident} first-view pages resident in ${r.warmup.ms}ms${r.warmup.timedOut ? ` (timed out, ${r.warmup.stillPending} pending)` : ""}`);
@@ -765,7 +775,7 @@ const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number
   const statusAfterWait: string = session.status;
   if (statusAfterWait === "error" || statusAfterWait === "disconnected") return "failed";
   boot.progress(bp.update("loading", 1), bp.label); boot.setBuildPhase("loading", "done"); boot.setBuildPhase("rendering", "active");
-  await drainFirstView();
+  await drainFirstView("background"); // ADR-660: the due re-tier runs during character creation; entry awaits what is left
   boot.progress(bp.update("rendering", 1), bp.label); boot.setBuildPhase("rendering", "done");
   await boot.finish("World ready");
   return "built";
@@ -875,7 +885,12 @@ if (creatorShot) {
         boot.showBuild({ ...(menuWorldSeed !== undefined ? { seed: menuWorldSeed } : {}), ...(buildSpawn !== undefined ? { spawnIndex: buildSpawn } : {}) });
         boot.setBuildPhase("creating", "done"); boot.setBuildPhase("loading", "done"); boot.setBuildPhase("rendering", "active");
       }
-      await signalReady(); // ADR-642: entry is the ready signal, sent once the view is fully rendered (ADR-643)
+      // ADR-660: the probe above just proved the view rendered (pages resident, terrain built, no settle or re-tier
+      // due) and the build screen is already down — the player is looking at the finished world, so they may move
+      // NOW. signalReady's wait + drain would hold the loading-input gate (ADR-642) for up to its 25 s cap while
+      // the world sits on screen, frozen, whenever anything new walked into view meanwhile.
+      if (!reshown) sendIntent(readyIntent());
+      else await signalReady(); // ADR-642: entry is the ready signal, sent once the view is fully rendered (ADR-643)
       if (reshown && boot) { await boot.finish("World ready"); boot.hide(); }
     }
     else if (built) await enterWorld(async () => {}); // the build's ready wait timed out: the standard screen finishes the job

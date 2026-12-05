@@ -58,11 +58,18 @@ export interface RenderStateLike {
   settling: boolean;
   /** Frames the renderer counts as complete (WebGL2: only counted while the atlas is not settling). */
   completeFrames: number;
+  /** ADR-660: the drawn view still owes an atlas re-tier (a sheet below x1 the next rebuild would lift). */
+  retierDue?: boolean;
 }
+
+/** ADR-660: how many pre-entry re-tiers one drain may run (the second covers sheets the first rebuild's frames drew). */
+export const ENTRY_SETTLE_MAX = 2;
 
 export interface RenderedDrainResult extends FirstViewDrainResult {
   /** True when the first view actually finished rendering (see drainUntilRendered), not just page-ins. */
   rendered: boolean;
+  /** ADR-660: pre-entry re-tiers the drain ran (0 when none was due). */
+  settles?: number;
 }
 
 /**
@@ -76,27 +83,38 @@ export interface RenderedDrainResult extends FirstViewDrainResult {
  * those reads clear at once. Bounded by the same shared cap; on expiry rendered is false and the
  * caller enters anyway (a pathological device is never locked out), exactly as ADR-544 bounded it.
  */
-export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: () => Iterable<number>, renderState: () => RenderStateLike, opts: { capMs?: number; pollMs?: number; sliceMs?: number } = {}): Promise<RenderedDrainResult> {
+/** ADR-660: `opts.settle` runs the pending re-tier behind the loading screen (IsoRenderer.settleForEntry) once
+ *  the view has drained but still reports retierDue — the rebuild that used to land right AFTER entry (a held
+ *  frame and a whole-screen resolution change) — then the drain starts over on the settled residency.
+ *  `settles` in the result counts the rebuilds it ran. */
+export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: () => Iterable<number>, renderState: () => RenderStateLike, opts: { capMs?: number; pollMs?: number; sliceMs?: number; settle?: () => Promise<boolean> } = {}): Promise<RenderedDrainResult> {
   const capMs = Math.max(0, opts.capMs ?? FIRST_VIEW_DRAIN_CAP_MS);
   const pollMs = Math.max(0, opts.pollMs ?? 100);
   const sliceMs = Math.max(50, opts.sliceMs ?? 4000);
-  const t0 = Date.now();
+  let t0 = Date.now(); const start = t0;
   let last: FirstViewDrainResult = { warmup: undefined, drain: undefined, ms: 0, drained: false, capMs };
   let armedAt: number | undefined; // completeFrames count when every condition first held together
+  let settles = 0;
   for (;;) {
     const remaining = capMs - (Date.now() - t0);
     if (remaining <= 0) break;
     last = await drainFirstView(atlas, spriteIds(), { capMs: Math.min(remaining, sliceMs) });
     const st = renderState();
     const clear = last.drained && st.terrainPending === 0 && !st.settling;
+    if (clear && st.retierDue && opts.settle && settles < ENTRY_SETTLE_MAX) {
+      settles++; armedAt = undefined;
+      // the settle is bounded work (one rebuild), not a pathological drain: its time does not count against the cap
+      const s0 = Date.now();
+      try { const ran = await opts.settle(); t0 += Date.now() - s0; if (ran) continue; } catch (e) { t0 += Date.now() - s0; console.warn("entry re-tier failed", e); }
+    }
     if (clear) {
       if (armedAt === undefined) armedAt = st.completeFrames;
-      else if (st.completeFrames > armedAt) return { ...last, ms: Date.now() - t0, rendered: true };
+      else if (st.completeFrames > armedAt) return { ...last, ms: Date.now() - start, rendered: true, settles };
     } else armedAt = undefined;
     if (Date.now() - t0 >= capMs) break;
     await new Promise((r) => setTimeout(r, pollMs));
   }
-  return { ...last, ms: Date.now() - t0, rendered: false };
+  return { ...last, ms: Date.now() - start, rendered: false, settles };
 }
 
 export async function drainFirstView(atlas: FirstViewAtlasLike, spriteIds: Iterable<number>, opts: { capMs?: number } = {}): Promise<FirstViewDrainResult> {

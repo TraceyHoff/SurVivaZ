@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AtlasManager, RETIER_CONFIRM, RETIER_MIN_GAP_FRAMES } from "../src/assets/atlasManager.js";
+import { AtlasManager, RETIER_CONFIRM, RETIER_FAST_GAP_FRAMES, RETIER_MIN_GAP_FRAMES } from "../src/assets/atlasManager.js";
 
 /**
  * ADR-574: drawn-creature fast re-tier. The ADR-190 hysteresis (RETIER_CONFIRM = 3 consecutive checks,
@@ -27,17 +27,17 @@ function drawnBelow1x(key: string): { a: any; rebuilds: () => number } {
 }
 
 describe("ADR-574: drawn creatures re-tier on the first check", () => {
-  it("(a) a drawn pet below 1.0 rebuilds on the first retier() call — no confirms, no min-gap", async () => {
+  it("(a) a drawn pet below 1.0 rebuilds on the first retier() call — no confirms, no 1800-frame gap (ADR-660: only the short fast gap)", async () => {
     const { a, rebuilds } = drawnBelow1x("pets_dog_lab");
     a.retierAt = 0; // a re-tier fired at frame 0: the 1800-frame gap has barely started
     expect(a.needsRetier).toBe(true);
-    expect(await a.retier(30)).toBe(true);
+    expect(await a.retier(RETIER_FAST_GAP_FRAMES)).toBe(true);
     expect(rebuilds()).toBe(1);
   });
   it("(a) the pig's critter sheet gets the same fast path", async () => {
     const { a, rebuilds } = drawnBelow1x("nature_critters_c_40x32");
     a.retierAt = 0;
-    expect(await a.retier(30)).toBe(true);
+    expect(await a.retier(RETIER_FAST_GAP_FRAMES)).toBe(true);
     expect(rebuilds()).toBe(1);
   });
   it("(b) an ordinary (non-creature, non-character) atlas still needs RETIER_CONFIRM consecutive checks", async () => {

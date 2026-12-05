@@ -182,8 +182,17 @@ export class IsoRenderer implements Renderer {
   /** ADR-643: what the current view still owes before it counts as rendered — terrain chunk builds
    *  the latest sync deferred (ADR-577 budget) and whether the atlas is mid-settle (a retier is
    *  rebuilding residency; the renderer holds its last frame and completeFrames stops meanwhile). */
-  viewRenderPending(): { terrain: number; settling: boolean } {
-    return { terrain: this.tilemap ? this.terrain.syncDeferred : 0, settling: this.atlas.settling };
+  viewRenderPending(): { terrain: number; settling: boolean; retierDue?: boolean } {
+    // ADR-660: retierDue — the drawn view still owes a re-tier (a sheet below x1 the next rebuild would lift); the
+    // entry drain settles it behind the loading screen (settleForEntry) instead of after entry.
+    return { terrain: this.tilemap ? this.terrain.syncDeferred : 0, settling: this.atlas.settling, retierDue: this.atlas.retierRunning || this.atlas.needsRetier };
+  }
+  /** ADR-660: run the pending re-tier for the view about to be entered (AtlasManager.settleForEntry) on the same
+   *  re-tier clock as the periodic check; true when a rebuild ran. */
+  async settleForEntry(spriteIds: Iterable<number> = []): Promise<boolean> {
+    const r = await this.atlas.settleForEntry(spriteIds, this.totalFrames);
+    if (r) { this.w = 0; console.info(`[render] entry re-tier: ${this.atlas.tiers.hot.length} hot x${this.atlas.tiers.hotScale}`); }
+    return r;
   }
   private prepareQuarter = false;
   private applyQuality(): void {
