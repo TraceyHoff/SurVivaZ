@@ -16,6 +16,7 @@ import { SEASON_SPRITE_GLSL, SEASON_FOLIAGE, SEASON_SNOWCAP, SEASON_GROUND, SEAS
 import { AnimState as CoreAnimState, entityIndex, lerpAngle, PrevTransform, Transform, type ComponentDef, type World } from "@engine/core";
 import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, fromView, viewRect, chunkKey, floorToTerrainZ, terrainZToFloor, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig } from "@engine/world";
 import { createProgram, GLSL_COMMON, type FrameStats, type Program } from "./gl/util.js";
+import { SUN_LOW_MIN_CASTER } from "./sun.js";
 import { Sprite, Shadow, Occluder, SpriteFlag, LightSource, TintSecondary, SpriteAlpha, TintNeutral } from "./components.js";
 import { newResolved, STREAM_MARGIN_PX, STREAM_MARGIN_ANIMAL_PX, STREAM_KEEP_FACTOR, type AtlasManager, type ResolvedFrame, type HandAnchor } from "./assets/atlasManager.js";
 import { offHandAnchor, offHandBehind } from "./character/offhand.js";
@@ -286,7 +287,7 @@ ${GLSL_COMMON}
 uniform highp sampler2D uFrames;
 uniform highp sampler2D uPalInfo; // ADR-647: per-entry palette routing (page origin texels, slot, class; class -1 = none)
 uniform float uZPerPx, uHH, uHW, uTime, uWind, uOutline;
-uniform int uShadowPass, uShadowMode;
+uniform int uShadowPass, uShadowMode, uShadowQ;
 uniform vec2 uShadowDir; uniform float uBlobAspect; uniform vec2 uWindVec; // screen-x wind direction, strength 0..1
 out vec4 vFx; out vec3 vUvRaw; flat out int vLayer; out float vAlpha; flat out int vFlags; flat out vec4 vRect; out vec3 vTint; flat out vec3 vMisc; out vec2 vLocal; out vec2 vScr; flat out float vOcc; flat out ivec2 vFB; flat out vec4 vTint2; flat out float vSwayPx; flat out vec4 vLT; out vec2 vDeck; flat out ivec2 vDeckM; flat out float vSeed; out vec2 vRoofClip; flat out vec3 vRoofLine; flat out float vWinGlass; // ADR-522: rider seen through a window (aJ.w > 0, not Flat)
 flat out vec4 vPalInfo; // ADR-647: palette routing for this sprite's frame entry
@@ -309,7 +310,7 @@ void main() {
   vLocal = c * 2.0 - 1.0; vOcc = aG.w; vScr = aA.xy; vDeck = vec2(0.0); vDeckM = ivec2(0); vRoofClip = vec2(-1.0, 0.0); vRoofLine = vec3(0.0);
   vWinGlass = (flags & 8) == 0 && aJ.w > 0.0 ? 1.0 : 0.0; // ADR-522: window top clip (same condition as yTop below)
   if (uShadowPass == 1) {
-    if (aE.x <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    if (aE.x <= 0.0 || (uShadowMode == 1 && uShadowQ == 1 && aE.x < ${SUN_LOW_MIN_CASTER.toFixed(2)})) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } // ADR-664: low/medium sun: small props cast none
     vAlpha = aE.x;
     vec2 iso; float key = aA.z + 0.004;
     if (uShadowMode == 0) { // blob
@@ -321,6 +322,7 @@ void main() {
       float px = (x - aC.x) * s * flip, hp = (aC.y - y) * s;
       iso = aA.xy + vec2(px, 0.0) + uShadowDir * hp;
       vUvRaw = vec3(mix(uvr.xy, uvr.zw, vec2(x / dim.x, y / dim.y)), dim.z); vLayer = int(dim.z + 0.5);
+      key += 1.25 * max(0.0, iso.y - aA.y) / uHH; // ADR-664: the part toward the camera lies on nearer ground rows (else the terrain depth hides it)
     }
     gl_Position = vec4(isoToClip(iso), keyToNdc(key), 1.0);
     return;
@@ -388,7 +390,8 @@ vec4 palFetch(vec3 uv, float bias) {
   return mix(bil, mid, lod);
 }
 #define vUv vec3(vUvRaw.xy, float(vLayer)) // flat int array layer (no interpolated layer index)
-uniform int uShadowPass, uShadowMode;
+uniform int uShadowPass, uShadowMode, uShadowQ;
+uniform float uShadowSoft; // ADR-664: sun-shadow edge softness (atlas texels; 0 = legacy hard edge) and quality (2 = 5-tap)
 uniform float uShadowAlpha, uOutline, uTexel, uTime, uEmisStrength, uAlphaMul, uNightGate, uFaceBias, uFaceContrast, uFaceUnlit;
 uniform vec4 uOutlineColor, uCharOutlineColor; uniform float uCharOutline; uniform vec3 uShadowColor, uFrostColor, uFlushTint; uniform float uWetDarken, uWetSheen;
 uniform int uOccMode, uSilhouette; uniform float uOccAlpha, uOccRadius; uniform vec2 uFocusScr; uniform vec4 uSilColor;
@@ -419,6 +422,9 @@ vec2 rectClamp(vec2 uv, int l, vec2 fw) {
 }
 vec3 inUv(vec3 uv, vec2 fw) { return vec3(rectClamp(uv.xy, int(uv.z + 0.5), fw), uv.z); }
 float alphaAt(vec2 uv) { return atlasAt(vec3(rectClamp(uv, int(vUv.z + 0.5), vec2(0.0)), vUv.z)).a * inRect(uv); }
+// ADR-664: one cheap tap for a shadow silhouette — palette pages read their half-res mid texture (1 fetch instead of
+// 4 index + 4 palette fetches), RGBA pages one mip down. A soft shadow never needs the full-res texel.
+float shadowAt(vec2 uv) { vec3 c = vec3(rectClamp(uv, int(vUv.z + 0.5), vec2(0.0)), vUv.z); return (vPalInfo.w >= 0.0 ? palFetch(c, 8.0) : atlasAtBias(c, 1.0)).a * inRect(uv); }
 ${SEASON_SPRITE_GLSL}
 // status tint row (AtlasManager tint table: per sprite SpriteDef.tints, row 0 = render_tuning globals)
 vec3 statusTint(vec3 c, int idx, float amount) {
@@ -450,6 +456,13 @@ float ringW(vec2 uv, float w) {
 float ringAt(vec2 uv) { return ringW(uv, uOutline); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
+  if (uShadowPass == 1 && uShadowMode == 1 && uShadowSoft > 0.0) { // ADR-664: soft sun silhouette, first and alone — skips the colour prologue (derivatives, palette LOD, roof/deck clips; all inactive in the shadow pass). Smooth alpha threshold (+ a 5-tap blur on high, not inside the solid core), lighter toward the far tip
+    float a0 = shadowAt(vUv.xy);
+    if (uShadowQ >= 2 && a0 < 0.999) { float r = uShadowSoft * uTexel; a0 = (2.0 * a0 + shadowAt(vUv.xy + vec2(r, 0.0)) + shadowAt(vUv.xy - vec2(r, 0.0)) + shadowAt(vUv.xy + vec2(0.0, r)) + shadowAt(vUv.xy - vec2(0.0, r))) / 6.0; }
+    float a = smoothstep(0.08, 0.6, a0) * (0.55 + 0.45 * clamp(vLocal.y * 0.5 + 0.5, 0.0, 1.0));
+    if (a <= 0.01) discard;
+    oColor = vec4(uShadowColor, a * uShadowAlpha * vAlpha); oEmissive = vec4(0.0); return;
+  }
   vec2 cw = fwidth(vUvRaw.xy); // uniform control flow: crispUv's footprint (ADR-145)
   palLodBase = log2(max(max(cw.x, cw.y) * float(textureSize(uAtlas, 0).x), 1e-4)); // ADR-647: palette fetch LOD, from the same uniform-flow footprint
   mat2 deckJu = mat2(dFdx(vUvRaw.xy), dFdy(vUvRaw.xy)), deckJd = mat2(dFdx(vDeck), dFdy(vDeck)); // ADR-210 seam remap Jacobians
@@ -462,7 +475,7 @@ void main() {
   if (uShadowPass == 1) {
     float a;
     if (uShadowMode == 0) { float d = length(vLocal); a = 1.0 - smoothstep(0.35, 1.0, d); }
-    else a = step(0.3, alphaAt(vUv.xy));
+    else a = step(0.3, alphaAt(vUv.xy)); // legacy hard projected edge (uShadowSoft 0)
     if (a <= 0.01) discard;
     oColor = vec4(uShadowColor, a * uShadowAlpha * vAlpha);
     oEmissive = vec4(0.0);
@@ -600,6 +613,7 @@ export interface SpriteUniforms {
   zPerPx: number; hh: number; hw: number; time: number; wind: number; windVec: [number, number]; shadowColor: [number, number, number];
   frostColor: [number, number, number]; flushTint: [number, number, number]; wetDarken: number; wetSheen: number;
   shadowPass: number; shadowMode: number; blobAspect: number; shadowDir: [number, number]; shadowAlpha: number;
+  /** ADR-664: sun-shadow softness (texels; 0 = legacy) and quality (1 single tap, 2 five taps). */ shadowSoft: number; shadowQ: number;
   outline: number; outlineColor: [number, number, number, number]; charOutline: number; charOutlineColor: [number, number, number, number];
   occMode: number; occAlpha: number; occRadius: number; focusScr: [number, number]; silhouette: number; silColor: [number, number, number, number];
   alphaMul: number; texel: number; emisStrength: number; nightGate: number; faceBias: number; faceContrast: number; faceUnlit: number;
@@ -2065,7 +2079,7 @@ export class SpriteBatch {
       season: [this.season.fall, this.season.winter, this.seasonSnowCap], zPerPx: this.zFactor / this.iso.zStep, hh: this.iso.tileH / 2, hw: this.iso.tileW / 2,
       time, wind, windVec: [this.windVec[0]!, this.windVec[1]!], shadowColor: [this.shadowColor[0]!, this.shadowColor[1]!, this.shadowColor[2]!],
       frostColor: [...style.fx.frostColor] as [number, number, number], flushTint: [...style.fx.flushTint] as [number, number, number], wetDarken: style.fx.wetDarken, wetSheen: style.fx.wetSheen,
-      shadowPass: pass === "shadow" ? 1 : 0, shadowMode: style.shadowMode === "blob" ? 0 : 1, blobAspect: style.blobShadow.aspect,
+      shadowPass: pass === "shadow" ? 1 : 0, shadowMode: this.shadowModeFor(style), blobAspect: style.blobShadow.aspect, shadowSoft: this.sun ? this.sun.soft : 0, shadowQ: this.sun ? this.sun.q : 0,
       shadowDir: [shadowDir[0], shadowDir[1]], shadowAlpha, outline: style.outline.enabled ? style.outline.widthPx : 0,
       outlineColor: [...style.outline.color] as [number, number, number, number], charOutline: co.outlineWidthPx, charOutlineColor: [...co.outlineColor] as [number, number, number, number],
       occMode: oc.mode === "dither" ? 1 : 0, occAlpha: oc.alpha, occRadius: oc.radiusPx, focusScr: [this.focusScr[0], this.focusScr[1]], silhouette: 0,
@@ -2083,6 +2097,20 @@ export class SpriteBatch {
     };
   }
 
+  /** ADR-664: sun shadows this frame (IsoRenderer sets it; null = the style's own mode, e.g. blob). `soft` texels, `q` 1|2,
+   *  `interiorAlpha` = the blob alpha interior (roofed cutaway) rows keep: no sun reaches under a roof. */
+  sun: { soft: number; q: number; interiorAlpha: number } | null = null;
+  /** Shadow mode uniform: 0 blob, 1 projected (sun shadows force projected). */
+  shadowModeFor(style: StyleConfig): number { return this.sun || style.shadowMode !== "blob" ? 1 : 0; }
+  /** The values last bound to uShadowMode / uShadowSoft / uShadowQ (GL zero-initialises uniforms at link), so the legacy
+   *  blob path issues exactly the pre-ADR-664 call stream (adr655 golden) and sun mode adds only the calls that change. */
+  private glShadow?: { mode: number; soft: number; q: number };
+  private shadowModeUniforms(u: Program["u"], style: StyleConfig, force = false): void {
+    const gl = this.gl, c = (this.glShadow ??= { mode: -1, soft: 0, q: 0 }); const mode = this.shadowModeFor(style), soft = this.sun ? this.sun.soft : 0, q = this.sun ? this.sun.q : 0;
+    if (force || mode !== c.mode) { gl.uniform1i(u.uShadowMode!, mode); c.mode = mode; }
+    if (soft !== c.soft) { gl.uniform1f(u.uShadowSoft ?? null, soft); c.soft = soft; }
+    if (q !== c.q) { gl.uniform1i(u.uShadowQ ?? null, q); c.q = q; }
+  }
   private setupFrame = -1; private setupTex: WebGLTexture | null = null;
   private static readonly ZERO2: readonly [number, number] = [0, 0];
   private setup(pass: "shadow" | "sprite", u: Program["u"], view: Float32Array, depth: Float32Array, atlas: AtlasManager, time: number, wind: number,
@@ -2094,6 +2122,7 @@ export class SpriteBatch {
     if (this.setupFrame === this.frameNo && this.setupTex === atlas.tex) {
       gl.uniform1f(u.uWind!, wind); gl.uniform1i(u.uShadowPass!, pass === "shadow" ? 1 : 0);
       gl.uniform2f(u.uShadowDir!, shadowDir[0], shadowDir[1]); gl.uniform1f(u.uShadowAlpha!, shadowAlpha);
+      if (pass === "shadow") this.shadowModeUniforms(u, style); // ADR-664: the sun mode can differ from the frame's first setup
       gl.uniform1i(u.uSilhouette!, 0); gl.uniform1f(u.uAlphaMul!, 1); gl.uniform1f(u.uOutline!, style.outline.enabled ? style.outline.widthPx : 0);
       return;
     }
@@ -2106,7 +2135,7 @@ export class SpriteBatch {
     gl.uniform3fv(u.uFrostColor!, style.fx.frostColor); gl.uniform3fv(u.uFlushTint!, style.fx.flushTint);
     gl.uniform1f(u.uWetDarken!, style.fx.wetDarken); gl.uniform1f(u.uWetSheen!, style.fx.wetSheen);
     gl.uniform1i(u.uShadowPass!, pass === "shadow" ? 1 : 0);
-    gl.uniform1i(u.uShadowMode!, style.shadowMode === "blob" ? 0 : 1);
+    this.shadowModeUniforms(u, style, true);
     gl.uniform1f(u.uBlobAspect!, style.blobShadow.aspect);
     gl.uniform2f(u.uShadowDir!, shadowDir[0], shadowDir[1]); gl.uniform1f(u.uShadowAlpha!, shadowAlpha);
     gl.uniform1f(u.uOutline!, style.outline.enabled ? style.outline.widthPx : 0);
@@ -2186,10 +2215,11 @@ export class SpriteBatch {
   draw(pass: "shadow" | "sprite", view: Float32Array, depth: Float32Array, atlas: AtlasManager, time: number, wind: number,
     shadowDir: readonly [number, number], shadowAlpha: number, style: StyleConfig, stats: FrameStats): void {
     if ((this.visible === 0 && this.intCount === 0) || !atlas.tex) return;
-    if (pass === "shadow" && (shadowAlpha <= 0 || style.shadowMode === "none")) return;
+    const intSun = pass === "shadow" && !!this.sun; // ADR-664: roofed interior rows keep the blob contact shadow
+    if (pass === "shadow" && ((shadowAlpha <= 0 && !(intSun && this.sun!.interiorAlpha > 0 && this.intCount > 0)) || style.shadowMode === "none")) return;
     const gl = this.gl; const { u } = this.prog;
     this.setup(pass, u, view, depth, atlas, time, wind, shadowDir, shadowAlpha, style);
-    if (this.visible > 0) {
+    if (this.visible > 0 && (pass === "sprite" || shadowAlpha > 0)) {
       gl.bindVertexArray(this.vao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.visible);
       stats.drawCalls++;
@@ -2197,8 +2227,9 @@ export class SpriteBatch {
     if (this.intCount > 0 && this.intVao) {
       // interior pass in painter's order (floor, occupants, cutaway walls): no depth test so the floor is never clipped
       const dt = gl.isEnabled(gl.DEPTH_TEST); if (pass === "sprite") gl.disable(gl.DEPTH_TEST);
-      gl.bindVertexArray(this.intVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.intCount);
-      if (dt) gl.enable(gl.DEPTH_TEST); stats.drawCalls++;
+      if (intSun) { gl.uniform1i(u.uShadowMode!, 0); (this.glShadow ??= { mode: -1, soft: 0, q: 0 }).mode = 0; gl.uniform1f(u.uShadowAlpha!, this.sun!.interiorAlpha); }
+      if (!intSun || this.sun!.interiorAlpha > 0) { gl.bindVertexArray(this.intVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.intCount); stats.drawCalls++; }
+      if (dt) gl.enable(gl.DEPTH_TEST);
     }
     gl.bindVertexArray(null);
     if (pass === "sprite") stats.sprites = this.visible + this.intCount + this.staticInstances;

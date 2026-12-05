@@ -17,6 +17,7 @@ import { reportRenderError } from "./report.js";
 import { buildSceneTarget, type SceneDepth } from "./gl/sceneTarget.js";
 import { formatSceneDiag, type SceneDiag } from "./sceneDiag.js";
 import { AssetManager, entityIndex, Transform, type World } from "@engine/core";
+import { computeSun, newSunState, type SunState } from "./sun.js";
 import { DEFAULT_ISO, screenToWorld, terrainZToFloor, tileToChunk, toView, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig, type TileMap } from "@engine/world";
 import { IsoCamera, type Rect } from "./camera.js";
 import { BloomPass } from "./bloom.js";
@@ -156,6 +157,12 @@ export class IsoRenderer implements Renderer {
   /** IsoRendererOptions.transparent (fixed at construction: it is a context attribute). */
   readonly transparent: boolean;
   readonly settings: RenderSettings = { lights: true, shadows: true, weather: true, fog: true };
+  /** ADR-664: sun-cast silhouette shadows (the quality tier picks the edge quality); false = the pre-ADR-664 blob (`?sun=off`). */
+  sunShadows = true;
+  /** ADR-664 QA knobs (A/B measurement only; undefined = the shipped values): shadow length cap (m per m) and edge quality. */
+  sunMaxLen: number | undefined = undefined; sunQ: number | undefined = undefined; /** ADR-664 `?sun=on`: keep sun shadows even when the governor would fall back to blob */ sunForce = false;
+  /** ADR-664: this frame's sun (diag / tests). */
+  readonly sun: SunState = newSunState();
   /** Adaptive quality: Settings preset (Auto/Low/Medium/High/Ultra, persisted; ADR-116 probe-based Auto start) + frame-time governor (Auto). */
   readonly quality = new QualityController(parsePreset(typeof location !== "undefined" ? new URLSearchParams(location.search).get("quality") : null) ?? loadPreset());
   /** Change the Settings preset (persisted to localStorage); re-lays out the backbuffer at the new resolution scale. */
@@ -752,11 +759,17 @@ export class IsoRenderer implements Renderer {
     if (this.settings.shadows && style.shadowMode !== "none") {
       gl.depthMask(false); gl.depthFunc(gl.LEQUAL);
       const base = style.shadowMode === "blob" ? style.blobShadow.alpha * (0.45 + 0.55 * day.daylight) : day.shadowAlpha;
-      const sa = base * (1 - 0.6 * Math.max(ws.fog, ws.rain));
-      this.sprites.draw("shadow", this.viewU, this.depthU, this.atlas, this.time, ws.wind, day.shadowDir, sa, style, stats);
+      let sa = base * (1 - 0.6 * Math.max(ws.fog, ws.rain)); let dir: readonly [number, number] = day.shadowDir;
+      // ADR-664: the sun (or a faint moon) casts each sprite's own silhouette, true-north / season / camera-rotation correct
+      const q = this.sunShadows ? (this.sunQ ?? (this.quality.sunFallback && !this.sunForce ? 0 : this.quality.tier.sunShadows)) : 0; // ADR-664: blob when Auto misses budget at low
+      if (q > 0 && style.shadowMode === "blob") {
+        const sun = computeSun(day.hours, sv, this.iso, { overcast: Math.max(ws.rain, ws.fog, ws.snow * 0.7), storm: ws.storm, underground: this.underground, moon: day.moon.light, maxLen: this.sunMaxLen ?? this.quality.tier.sunMaxLen }, this.sun);
+        this.sprites.sun = { soft: sun.soft, q, interiorAlpha: sa }; sa = sun.alpha; dir = sun.dir;
+      } else this.sprites.sun = null;
+      this.sprites.draw("shadow", this.viewU, this.depthU, this.atlas, this.time, ws.wind, dir, sa, style, stats);
       gl.depthMask(true); gl.depthFunc(gl.LESS);
-      shadowArgs = { wind: ws.wind, dir: day.shadowDir, alpha: sa };
-    }
+      shadowArgs = { wind: ws.wind, dir, alpha: sa };
+    } else this.sprites.sun = null;
     this.sprites.draw("sprite", this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, day.shadowDir, 1, style, stats);
     this.sprites.drawSilhouette(this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, style, stats);
     this.sprites.drawLate(this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, style, stats);

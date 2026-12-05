@@ -20,8 +20,8 @@
 import { CompositeParity, type CompositeParityResult, LightParity, SpriteParity, TerrainParity, type TerrainParityResult, TeeAtlasGl, type LightParityResult, WebGpuAtlasStorage, WEBGPU_RAISED_LIMITS, WEBGPU_WANTED_FEATURES, type AtlasGl, type GpuDeviceLike, type GpuEntryLike, type IsoRenderer, type SpriteParityResult } from "@engine/render";
 
 /** palette/all x GL row order (same rasterization orientation as ANGLE's FBO: the shader comparison) or native WebGPU rows. */
-export type ParityKey = "palette" | "all" | "palette-native" | "all-native";
-const KEYS: readonly ParityKey[] = ["palette", "all", "palette-native", "all-native"];
+export type ParityKey = "palette" | "all" | "palette-native" | "all-native" | "sun" | "sun-native"; // ADR-664: the sun-shadow pass alone
+const KEYS: readonly ParityKey[] = ["palette", "all", "palette-native", "all-native", "sun", "sun-native"];
 
 const passes = (search: string): string[] => (new URLSearchParams(search).get("parity") ?? "").split(",").map((x) => x.trim());
 export function wantsSpriteParity(search: string): boolean { return passes(search).includes("sprites"); }
@@ -106,7 +106,7 @@ export async function setupSpriteParity(gpu: GpuEntryLike | undefined, search = 
         r.onSpriteFrame = (b, f) => {
           if (b.drawList().main.count === 0) { n = 0; return; } // loading / empty world: start counting once sprites are drawn
           n++; if (busy || n < 90 || n % 45 !== 0 || parityStatus.reason) return; // after the world settles, every 45 frames
-          const key = KEYS[k++ % KEYS.length]!; const mode = key.startsWith("palette") ? "palette" : "all"; busy = true;
+          const key = KEYS[k++ % KEYS.length]!; const mode = key.startsWith("palette") ? "palette" : key.startsWith("sun") ? "sun" : "all"; busy = true;
           P.run(b, f, mode, keep, !key.endsWith("native")).then((res) => {
             res.frame = n; parityStatus.last[key] = res; { const { images: _i, ...lean } = res; void _i; parityStatus.runs.push(lean); } if (parityStatus.runs.length > 40) parityStatus.runs.shift();
             (globalThis as { __parity?: unknown }).__parity = parityStatus;

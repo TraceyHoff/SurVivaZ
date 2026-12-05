@@ -16,6 +16,7 @@
  *    state of each texture mirrored into its own GPUSampler (WebGpuAtlasStorage records texParameteri);
  *  - derivative uniformity: GLSL allows implicit-derivative sampling in non-uniform flow; WGSL needs the diagnostic off.
  */
+import { SUN_LOW_MIN_CASTER } from "../sun.js";
 import { SEASON_FOLIAGE, SEASON_SNOWCAP, SEASON_GROUND, SEASON_ROOFSNOW } from "../season.js";
 import { DECK_EDGE_EPS, DECK_SEAM_BAND, DECK_SEAM_SHIFT } from "../building/deckFaces.js";
 import { FLAT_TIE_BREAK, GLASS_QUAD, PAINT_MASK_ONLY, RFX_EDGE, ROOF_CLIP } from "../sprites.js";
@@ -23,7 +24,7 @@ import { FLAT_TIE_BREAK, GLASS_QUAD, PAINT_MASK_ONLY, RFX_EDGE, ROOF_CLIP } from
 const f = (n: number): string => { const s = String(n); return /[.e]/.test(s) ? s : s + ".0"; };
 
 /** Byte size of one SpriteUniformBlock (21 x 16 B), and the per-draw slot stride (256 B aligned dynamic offsets). */
-export const SPRITE_UBO_BYTES = 21 * 16;
+export const SPRITE_UBO_BYTES = 22 * 16; // ADR-664: + sun (softness, quality)
 export const SPRITE_UBO_STRIDE = 512;
 
 export const SPRITE_WGSL = /* wgsl */ `
@@ -47,6 +48,7 @@ struct U {
   i0: vec4i,              // uShadowPass, uShadowMode, uOccMode, uSilhouette
   i1: vec4i,              // uPoolFirst
   winE: vec4i, winS: vec4i, winW: vec4i, winT: vec4i,
+  sun: vec4f,             // ADR-664: uShadowSoft, uShadowQ (as float), 0, 0
 };
 @group(1) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var uFrames: texture_2d<f32>;
@@ -120,13 +122,13 @@ fn snapPivot(p: vec2f) -> vec2f {
   let vWinGlass = select(0.0, 1.0, (flags & 8) == 0 && aJ.w > 0.0); // ADR-522: window top clip (same condition as yTop below)
   var vUvRaw: vec3f; var vLayer: i32;
   if (uShadowPass == 1) {
-    if (aE.x <= 0.0) {
+    if (aE.x <= 0.0 || (uShadowMode == 1 && u.sun.y > 0.5 && u.sun.y < 1.5 && aE.x < ${SUN_LOW_MIN_CASTER.toFixed(2)})) { // ADR-664: low/medium sun: small props cast none
       o.pos = vec4f(2.0, 2.0, (2.0 + 1.0) * 0.5, 1.0);
       o.uvLocal = vec4f(0.0, 0.0, vLocal); o.scrDeck = vec4f(vScr, vDeck); o.roofClip = vRoofClip; o.roofLineSway = vec4f(vRoofLine, vSwayPx);
       o.seedGlass = vec2f(vSeed, vWinGlass); o.li = vec4i(0, flags, vFB); o.deckM = vDeckM; return o;
     }
     o.tintAlpha.w = aE.x;
-    var iso: vec2f; let key = aA.z + 0.004;
+    var iso: vec2f; var key = aA.z + 0.004;
     if (uShadowMode == 0) { // blob
       let hw = dim.x * s * aE.w * 0.5;
       iso = aA.xy + uShadowDir * 6.0 + vLocal * vec2f(hw, hw * uBlobAspect);
@@ -136,6 +138,7 @@ fn snapPivot(p: vec2f) -> vec2f {
       let px = (x - aC.x) * s * flip; let hp = (aC.y - y) * s;
       iso = aA.xy + vec2f(px, 0.0) + uShadowDir * hp;
       vUvRaw = vec3f(mix(uvr.xy, uvr.zw, vec2f(x / dim.x, y / dim.y)), dim.z); vLayer = i32(dim.z + 0.5);
+      key += 1.25 * max(0.0, iso.y - aA.y) / u.hhHwTimeWind.x; // ADR-664 (same as the GLSL)
     }
     let z = keyToNdc(key);
     o.pos = vec4f(isoToClip(iso) * vec2f(1.0, select(1.0, -1.0, u.m2.w > 0.5)), (z + 1.0) * 0.5, 1.0); // m2.w: GL row order (parity harness only)
@@ -240,6 +243,8 @@ fn rectClamp(uv: vec2f, l: i32, fw: vec2f) -> vec2f {
 fn inUv(uv: vec3f, fw: vec2f) -> vec3f { return vec3f(rectClamp(uv.xy, i32(uv.z + 0.5), fw), uv.z); }
 fn vUvZ() -> f32 { return f32(vLayer); }
 fn alphaAt(uv: vec2f) -> f32 { return atlasAt(vec3f(rectClamp(uv, i32(vUvZ() + 0.5), vec2f(0.0)), vUvZ())).a * inRect(uv); }
+// ADR-664: one cheap shadow tap (same as the GLSL shadowAt): palette pages -> mid texture, RGBA pages one mip down
+fn shadowAt(uv: vec2f) -> f32 { let c = vec3f(rectClamp(uv, i32(vUvZ() + 0.5), vec2f(0.0)), vUvZ()); var t: vec4f; if (vPalInfo.w >= 0.0) { t = palFetch(c, 8.0); } else { t = atlasAtBias(c, 1.0); } return t.a * inRect(uv); }
 
 // ---- SEASON_SPRITE_GLSL ----
 fn sHash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
@@ -327,6 +332,13 @@ fn inverse2(m: mat2x2f) -> mat2x2f { let d = det2(m); return mat2x2f(m[1][1] / d
   vRect = v.rect; vPalInfo = v.palInfo; vFB = v.li.zw; vLayer = v.li.x;
   let vUv = vec3f(vUvRaw, f32(vLayer)); // flat int array layer (no interpolated layer index)
   let uOutline = u.m0.y; let uAlphaMul = u.m0.w; let uTexel = u.m1.x; let uTime = u.hhHwTimeWind.z; let uOccMode = u.i0.z; let uOccAlpha = u.focusOcc.z;
+  if (u.i0.x == 1 && u.i0.y == 1 && u.sun.x > 0.0) { // ADR-664: soft sun silhouette first and alone (same constants and order as the GLSL)
+    var a0 = shadowAt(vUv.xy);
+    if (u.sun.y >= 1.5 && a0 < 0.999) { let r = u.sun.x * uTexel; a0 = (2.0 * a0 + shadowAt(vUv.xy + vec2f(r, 0.0)) + shadowAt(vUv.xy - vec2f(r, 0.0)) + shadowAt(vUv.xy + vec2f(0.0, r)) + shadowAt(vUv.xy - vec2f(0.0, r))) / 6.0; }
+    let a = smoothstep(0.08, 0.6, a0) * (0.55 + 0.45 * clamp(vLocal.y * 0.5 + 0.5, 0.0, 1.0));
+    if (a <= 0.01) { discard; }
+    res.color = vec4f(u.shadowColBlob.rgb, a * u.m0.x * vAlpha); res.emissive = vec4f(0.0); return res;
+  }
   let cw = fwidth(vUvRaw); // uniform control flow: crispUv's footprint (ADR-145)
   palLodBase = log2(max(max(cw.x, cw.y) * f32(textureDimensions(uAtlas, 0).x), 1e-4)); // ADR-647
   let deckJu = mat2x2f(dpdx(vUvRaw), dpdy(vUvRaw)); let deckJd = mat2x2f(dpdx(vDeck), dpdy(vDeck)); // ADR-210 seam remap Jacobians
@@ -340,7 +352,7 @@ fn inverse2(m: mat2x2f) -> mat2x2f { let d = det2(m); return mat2x2f(m[1][1] / d
   if (u.i0.x == 1) {
     var a: f32;
     if (u.i0.y == 0) { let d = length(vLocal); a = 1.0 - smoothstep(0.35, 1.0, d); }
-    else { a = step(0.3, alphaAt(vUv.xy)); }
+    else { a = step(0.3, alphaAt(vUv.xy)); } // legacy hard projected edge (sun.x 0)
     if (a <= 0.01) { discard; }
     res.color = vec4f(u.shadowColBlob.rgb, a * u.m0.x * vAlpha);
     res.emissive = vec4f(0.0);

@@ -30,6 +30,8 @@ export interface SpriteFrameArgs {
   viewPx: readonly [number, number];
   /** Parity harness only: render in GL row order (row 0 = bottom), matching how ANGLE lays out a GL framebuffer. */
   glRows?: boolean;
+  /** ADR-664 parity harness only (`?parity=sprites` key "sun"): submit the shadow pass alone (the sun silhouettes in isolation). */
+  shadowOnly?: boolean;
 }
 export interface SpritePassFormats { color: string; emissive: string; depth: string }
 type DepthState = { compare: "less" | "less-equal" | "greater" | "always"; write: boolean };
@@ -48,6 +50,7 @@ export function packSpriteUniforms(U: SpriteUniforms, targetH: number, f: Float3
   put(13, U.texel, U.emisStrength, U.nightGate, U.faceBias); put(14, U.faceContrast, U.faceUnlit, targetH, glRows ? 1 : 0);
   puti(15, U.shadowPass, U.shadowMode, U.occMode, U.silhouette); puti(16, U.poolFirst, 0, 0, 0);
   puti(17, ...U.winE, 0); puti(18, ...U.winS, 0); puti(19, ...U.winW, 0); puti(20, ...U.winT, 0);
+  put(21, U.shadowSoft, U.shadowQ, 0, 0); // ADR-664
 }
 
 class Stream {
@@ -166,7 +169,8 @@ export class WebGpuSpritePass {
     const draws: Draw[] = [];
     const uni = (pass: "shadow" | "sprite", wind: number, dir: readonly [number, number], alpha: number): SpriteUniforms => b.spriteUniforms(pass, a.view, a.depth, atlas, a.time, wind, dir, alpha, a.style, a.viewPx);
     // statics (drawStatic: setup("sprite", wind 0, ZERO2, 0); per-chunk uAlphaMul)
-    if (statics.length > 0) {
+    const so = a.shadowOnly === true; // ADR-664 parity mode "sun": only the shadow pass
+    if (statics.length > 0 && !so) {
       const base = uni("sprite", 0, ZERO2, 0);
       for (const s of statics) {
         let c = this.statics.get(s.key);
@@ -184,22 +188,24 @@ export class WebGpuSpritePass {
     const mainBuf = this.main.write(dl.main.data, dl.main.count), intBuf = this.interior.write(dl.interior.data, dl.interior.count);
     const any = dl.main.count > 0 || dl.interior.count > 0;
     // shadow (draw("shadow"): skipped when alpha <= 0 or mode none; interior rows keep LEQUAL / no write)
-    if (a.shadow && any && a.shadow.alpha > 0 && a.style.shadowMode !== "none") {
+    // ADR-664: in sun mode the main rows cast the sun silhouette and the roofed interior rows keep the blob (b.sun.interiorAlpha), as in GL draw()
+    const sun = b.sun; const intA = sun ? sun.interiorAlpha : a.shadow ? a.shadow.alpha : 0;
+    if (a.shadow && any && (a.shadow.alpha > 0 || (sun && intA > 0 && dl.interior.count > 0)) && a.style.shadowMode !== "none") {
       const U = uni("shadow", a.shadow.wind, a.shadow.dir, a.shadow.alpha); const ds: DepthState = { compare: "less-equal", write: false };
-      if (dl.main.count > 0) draws.push({ buf: mainBuf, count: dl.main.count, ds, U });
-      if (dl.interior.count > 0) draws.push({ buf: intBuf, count: dl.interior.count, ds, U });
+      if (dl.main.count > 0 && a.shadow.alpha > 0) draws.push({ buf: mainBuf, count: dl.main.count, ds, U });
+      if (dl.interior.count > 0 && intA > 0) draws.push({ buf: intBuf, count: dl.interior.count, ds, U: sun ? { ...U, shadowMode: 0, shadowAlpha: intA } : U });
     }
-    if (any) {
+    if (any && !so) {
       const U = uni("sprite", a.spriteWind, a.spriteDir, 1);
       if (dl.main.count > 0) draws.push({ buf: mainBuf, count: dl.main.count, ds: { compare: "less", write: true }, U });
       if (dl.interior.count > 0) draws.push({ buf: intBuf, count: dl.interior.count, ds: { compare: "always", write: false }, U });
     }
     const oc = a.style.occlusion;
-    if (dl.silhouette && oc.enabled && oc.silhouette) {
+    if (dl.silhouette && oc.enabled && oc.silhouette && !so) {
       const U = { ...uni("sprite", a.spriteWind, ZERO2, 0), silhouette: 1, outline: 0 };
       draws.push({ buf: this.sil.write(dl.silhouette, 1), count: 1, ds: { compare: "greater", write: false }, U });
     }
-    if (dl.late.count > 0) draws.push({ buf: this.late.write(dl.late.data, dl.late.count), count: dl.late.count, ds: { compare: "less", write: false }, U: uni("sprite", a.spriteWind, ZERO2, 0) });
+    if (dl.late.count > 0 && !so) draws.push({ buf: this.late.write(dl.late.data, dl.late.count), count: dl.late.count, ds: { compare: "less", write: false }, U: uni("sprite", a.spriteWind, ZERO2, 0) });
     if (draws.length === 0) return;
     this.ensureUbo(draws.length);
     const bg0 = this.textures(atlas);

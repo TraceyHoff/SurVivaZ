@@ -28,6 +28,7 @@ export * from "./lightOcclusion.js";
 export * from "./weather.js";
 export * from "./composite.js";
 export * from "./timeOfDay.js";
+export * from "./sun.js";
 export * from "./depth.js";
 export { newStats, RenderGLError, type FrameStats } from "./gl/util.js";
 export * from "./gl/capabilities.js";

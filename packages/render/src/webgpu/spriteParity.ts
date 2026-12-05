@@ -54,7 +54,7 @@ export class TeeAtlasGl {
 
 export interface TargetDiff { covered: number; diff: number; maxDelta: number; firstDiff: [number, number] | null }
 export interface SpriteParityResult {
-  frame: number; mode: "all" | "palette"; /** WebGPU side rendered in GL row order (same rasterization orientation as ANGLE's FBO). */ glRows: boolean; w: number; h: number; instances: number; glDraws: number; gpuDraws: number;
+  frame: number; mode: "all" | "palette" | "sun"; /** WebGPU side rendered in GL row order (same rasterization orientation as ANGLE's FBO). */ glRows: boolean; w: number; h: number; instances: number; glDraws: number; gpuDraws: number;
   color: TargetDiff; emissive: TargetDiff; ms: number;
   /** RGBA rows top-down, for screenshots (only kept when asked). */
   images?: { gl: Uint8Array; gpu: Uint8Array; glE: Uint8Array; gpuE: Uint8Array };
@@ -155,7 +155,7 @@ export class SpriteParity {
   }
 
   /** Run one comparison on the frame IsoRenderer just drew (call from IsoRenderer.onSpriteFrame). */
-  async run(b: SpriteBatch, f: SpriteFrameArgs, mode: "all" | "palette", keepImages = false, glRows = true): Promise<SpriteParityResult> {
+  async run(b: SpriteBatch, f: SpriteFrameArgs, mode: "all" | "palette" | "sun", keepImages = false, glRows = true): Promise<SpriteParityResult> {
     const t0 = performance.now(); const gl = this.gl; const [w, h] = [f.viewPx[0], f.viewPx[1]];
     const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null; const prevVp = gl.getParameter(gl.VIEWPORT) as Int32Array;
     const palTable = (f.atlas as unknown as { palTable?: Float32Array }).palTable;
@@ -167,16 +167,19 @@ export class SpriteParity {
       this.t.bindGl(w, h);
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       if (mode === "palette") b.upload();
-      b.drawStatic(f.view, f.depth, f.atlas, f.time, f.time, f.rect, f.activeKeys, f.style, stats);
+      const sun = mode === "sun"; // ADR-664: the shadow pass alone (sun silhouettes + interior blobs), same on both sides
+      if (!sun) b.drawStatic(f.view, f.depth, f.atlas, f.time, f.time, f.rect, f.activeKeys, f.style, stats);
       if (f.shadow) { gl.depthMask(false); gl.depthFunc(gl.LEQUAL); b.draw("shadow", f.view, f.depth, f.atlas, f.time, f.shadow.wind, f.shadow.dir, f.shadow.alpha, f.style, stats); gl.depthMask(true); gl.depthFunc(gl.LESS); }
-      b.draw("sprite", f.view, f.depth, f.atlas, f.time, f.spriteWind, f.spriteDir, 1, f.style, stats);
-      b.drawSilhouette(f.view, f.depth, f.atlas, f.time, f.spriteWind, f.style, stats);
-      b.drawLate(f.view, f.depth, f.atlas, f.time, f.spriteWind, f.style, stats);
+      if (!sun) {
+        b.draw("sprite", f.view, f.depth, f.atlas, f.time, f.spriteWind, f.spriteDir, 1, f.style, stats);
+        b.drawSilhouette(f.view, f.depth, f.atlas, f.time, f.spriteWind, f.style, stats);
+        b.drawLate(f.view, f.depth, f.atlas, f.time, f.spriteWind, f.style, stats);
+      }
       const glC = this.t.readGl(0, w, h), glE = this.t.readGl(1, w, h);
       // ---- WebGPU: the same batch through WebGpuSpritePass
       const d = this.device; const enc = d.createCommandEncoder({ label: "sprite parity" });
       const rp = this.t.beginGpu(enc, "sprite parity");
-      this.pass.encode(rp, b, glRows ? { ...f, glRows: true } : f); rp.end();
+      this.pass.encode(rp, b, { ...f, ...(glRows ? { glRows: true } : {}), ...(mode === "sun" ? { shadowOnly: true } : {}) }); rp.end();
       const resolve = this.t.readGpu(enc, w, h, glRows);
       d.queue.submit([enc.finish()]);
       const gpuDraws = this.pass.stats.draws; const inst = this.pass.stats.instances;

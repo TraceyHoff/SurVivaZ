@@ -562,6 +562,8 @@ export class IsoView {
       onError: onRenderError });
     } catch (e) { console.warn("[view] IsoRenderer failed", e); renderer = make2d(); }
     if (parity && renderer instanceof IsoRenderer) parity.attach(renderer);
+    if (renderer instanceof IsoRenderer && q0.get("sun") === "off") renderer.sunShadows = false; // ADR-664 A/B: the pre-sun blob shadows
+    if (renderer instanceof IsoRenderer && q0.get("sun") === "on") renderer.sunForce = true; // ADR-664 QA: sun shadows even past the low-tier budget fallback
     { const c = renderer.capabilities; console.info(`[view] gl ${c.renderer} mobile=${c.mobile} lowEnd=${c.lowEnd} flags=${c.flags.join(",")} fallbacks=${c.fallbacks.join("; ")}`); (globalThis as { __renderCaps?: unknown }).__renderCaps = c; }
     phase("renderer", t0); t0 = performance.now();
     onStage("manifest", 0);

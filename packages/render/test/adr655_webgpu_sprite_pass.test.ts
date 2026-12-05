@@ -103,3 +103,24 @@ describe("ADR-655 WebGpuSpritePass (fake device)", () => {
     expect(log.draws.map((d) => d.count)).toEqual([2, 3, 1, 2, 1, 1, 2]);
   });
 });
+
+describe("ADR-664 WebGpuSpritePass sun shadows (fake device)", () => {
+  it("sun mode: main rows project with the sun softness/quality, interior rows keep the blob at the interior alpha (as GL draw())", () => {
+    const { gl } = recordingGl(); const b = preparedBatch(gl); const atlas = stubAtlas(true); const { device, pass, log } = recDevice();
+    b.sun = { soft: 1.5, q: 2, interiorAlpha: 0.2 };
+    new WebGpuSpritePass(device, resolver(), FMT).encode(pass as never, b, args(atlas));
+    expect(log.draws.map((d) => d.count)).toEqual([2, 3, 1, 2, 1, 2, 1, 1, 2]);
+    const ring = new Int32Array(log.ubo[0]!.buffer.slice(0)); const f = log.ubo[0]!;
+    const slot = (k: number) => (k * SPRITE_UBO_STRIDE) / 4;
+    expect(ring[slot(3) + 61]).toBe(1); expect(f[slot(3) + 84]).toBeCloseTo(1.5); expect(f[slot(3) + 85]).toBe(2); // main shadow: projected, soft 1.5, 5-tap
+    expect(ring[slot(4) + 61]).toBe(0); expect(f[slot(4) + 48]).toBeCloseTo(0.2); // interior: blob at the interior alpha
+  });
+  it("sun at night (alpha 0): only the interior blob rows are submitted; parity shadowOnly submits the shadow pass alone", () => {
+    const { gl } = recordingGl(); const b = preparedBatch(gl); const atlas = stubAtlas(true);
+    b.sun = { soft: 1.5, q: 1, interiorAlpha: 0.2 };
+    let r = recDevice(); new WebGpuSpritePass(r.device, resolver(), FMT).encode(r.pass as never, b, args(atlas, { shadow: { wind: 0.3, dir: [0, 0], alpha: 0 } }));
+    expect(r.log.draws.map((d) => d.count)).toEqual([2, 3, 1, 1, 2, 1, 1, 2]);
+    r = recDevice(); new WebGpuSpritePass(r.device, resolver(), FMT).encode(r.pass as never, b, args(atlas, { shadowOnly: true }));
+    expect(r.log.draws.map((d) => d.count)).toEqual([2, 1]);
+  });
+});
