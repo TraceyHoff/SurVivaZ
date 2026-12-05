@@ -119,7 +119,7 @@ export const LOSSLESS_CHAR_MIN_MB = 448;
  * working set without crushing vehicles/buildings to 0.25x (measured: 130 -> 246 MB at 160), so they keep ETC1S.
  */
 export function losslessCharPools(budgetMB: number): boolean { return budgetMB >= LOSSLESS_CHAR_MIN_MB; }
-export const CHAR_POOL_CLS: ReadonlySet<PoolClass> = new Set<PoolClass>(["body", "wear"]);
+export const CHAR_POOL_CLS: ReadonlySet<PoolClass> = new Set<PoolClass>(["body", "wear", "deferred"]);
 /**
  * ADR-647: palette storage for the character pools (engine slice 1, rescoped). Measured over the
  * whole customization pack at 1x and @2x (2026-12-03): wear pages use at most 68 unique RGBA
@@ -138,7 +138,7 @@ interface Pool { k: number; sw: number; sh: number; /** slot pitch (16-aligned: 
   /** wear pool: its own colour array (poolTex), KTX2-compressed (`fmt` = GL internal format) or RGBA8 (fmt null), `levels` mips only.
    *  ADR-647: `palette` set = the pool stores palette pages instead (index + palette + MID textures); `palLayerBytes` is its per-layer VRAM. */
   own?: { fmt: number | null; target: Ktx2Target | null; levels: number; palette?: 1 | 2; palLayerBytes?: number } }
-export type PoolClass = "wear" | "veh" | "bld" | "body" | "stream";
+export type PoolClass = "wear" | "veh" | "bld" | "body" | "stream" | "deferred";
 /** Max mip levels of the compressed tail array: slot pitch is 16-aligned, so offsets stay 4x4-block aligned down to level 2. */
 const OWN_MAX_LEVELS = 3;
 /** Vehicle art pages kept resident at once (one page = one grouped Art sheet, ~1024^2 at 1x): desktop / low memory. */
@@ -439,6 +439,16 @@ export const FIDELITY_ATLAS_RE = /^(animals|pets|nature_critters|characters|zomb
 /** ADR-149: hi-res painted pet sheets (streamed, drawn well below their stored size: need the mip tail). */
 export const PET_SHEET_RE = /^pets_/;
 export const COLD_ATLAS_RE = /(^brand_|lod\d*|_far|distant|rare|_huge|_big|^fx_|death_bag|critters|wear|cosmetic|hair|hats?|accessor|tops?|bottoms?|shoes|faces?|eyes)/i; // Task 17: zombie variants (brute/mummy/pumpkin/runner) are core enemies, not rare variants — they no longer default to the cold tier
+/** ADR-651 (streaming v2): sheets that page in after entry through the deferred pool instead of
+ *  blocking the boot rebuild. The families are chosen by what a spawn first view can never
+ *  contain: riding poses (a character must tame and saddle a mount first — minutes into a
+ *  session at the earliest), zombie sheets (spawn safe zones + daytime starts keep zombies out
+ *  of the first view), and the tier-2+ door / fence-gate swing sheets (spawn-area ruins furnish
+ *  tier 0-1; higher tiers are player-built or deep ruins). Combat (cz_block) and crouch
+ *  (cz_crouch) poses deliberately stay resident: a fight or a crouch can start in the first
+ *  minute. Measured on the real boot registry: 115 atlases, ~102 MP of the ~211 MP eager set. */
+export const DEFERRED_SHEET_RE = /^cz_ride_|^zombies(_|$)|^adr636_(door|fence_gate)_swing_(t[2-5]|powered)$/;
+export function isDeferredSheet(key: string): boolean { return DEFERRED_SHEET_RE.test(key); }
 /** Default tier: HOT_ATLAS_RE wins; atlases holding body sprites are hot; COLD_ATLAS_RE or mostly-wearable atlases are cold. */
 export function defaultAtlasTier(key: string, opts: { bodies?: boolean; wearShare?: number } = {}): AtlasTier {
   if (opts.bodies || HOT_ATLAS_RE.test(key)) return "hot";
@@ -928,6 +938,13 @@ export class AtlasManager {
   trimAtlases = true;
   /** Page manifest `residency: "stream"` atlases through the stream pool (false = load them resident like before). */
   streamSheets = true;
+  /** ADR-651 (streaming v2): page the late sheets (DEFERRED_SHEET_RE — riding poses, zombie
+   *  sheets, tier-2+ door/gate swings) through the deferred pool instead of loading them in
+   *  the boot rebuild; rebuild requests them as a background warm once it completes. They can
+   *  never appear in a spawn first view, and the first-view drain still warms any that do
+   *  appear (a passing rider, a night start) before entry. false = everything resident at
+   *  rebuild, the pre-ADR-651 behaviour. */
+  deferLateSheets = true;
   /** Bumped on every rebuild (pools / sprite tables replaced): refcount holders re-retain. */
   layoutVersion = 0;
   /** glGetError after each page-in (a CPU/GPU sync). IsoRenderer.syncPoints=false turns it off for honest profiling. */
@@ -1262,8 +1279,8 @@ export class AtlasManager {
       return [null, undefined];
     };
     const list: AtlasRT[] = []; const lazyList: AtlasRT[] = [];
-    const { lazyKeys, legacy, retired, vehKeys, bldKeys, streamKeys, bodyKeys, bodyPages } = atlasPoolSets(registry, sources, { streamWearables: this.streamWearables, streamVehicles: this.streamVehicles,
-      streamBuildingTiers: this.streamBuildingTiers, streamSheets: this.streamSheets, residentCreatures: this.residentCreatures, ktx2: !!this.ktx2Target });
+    const { lazyKeys, legacy, retired, vehKeys, bldKeys, streamKeys, bodyKeys, bodyPages, deferredKeys } = atlasPoolSets(registry, sources, { streamWearables: this.streamWearables, streamVehicles: this.streamVehicles,
+      streamBuildingTiers: this.streamBuildingTiers, streamSheets: this.streamSheets, residentCreatures: this.residentCreatures, ktx2: !!this.ktx2Target, deferLate: this.deferLateSheets });
     this.placeholderCache.clear();
     this.bodyPageKeys = bodyPages;
     // ADR-512: explicit dirFrames rects are in the sheet's own px, so those sheets are never trim-repacked
@@ -1290,12 +1307,12 @@ export class AtlasManager {
     };
     await Promise.all([...registry.atlases.values()].map(async (a) => {
       const src = sources.get(a.key); if (!src) throw new Error(`no image source for atlas "${a.key}"`);
-      if (lazyKeys.has(a.key) || vehKeys.has(a.key) || legacy.has(a.key) || retired.has(a.key) || bldKeys.has(a.key) || bodyKeys.has(a.key) || streamKeys.has(a.key)) {
+      if (lazyKeys.has(a.key) || vehKeys.has(a.key) || legacy.has(a.key) || retired.has(a.key) || bldKeys.has(a.key) || bodyKeys.has(a.key) || streamKeys.has(a.key) || deferredKeys.has(a.key)) {
         let w1 = a.columns * a.frameW, h1 = a.rows * a.frameH;
         if (src.rects?.length) { w1 = 0; h1 = 0; for (const r of src.rects) { w1 = Math.max(w1, r.x + r.w); h1 = Math.max(h1, r.y + r.h); } }
         // legacy full-size pages of facing-split sprites: never drawn (resolve uses dirFrames), so no pool slot and no
         // part in slot sizing (pool -1: pageReady refuses, nothing requests them)
-        const pool = legacy.has(a.key) || retired.has(a.key) ? -1 : vehKeys.has(a.key) ? 1 : bldKeys.has(a.key) ? 2 : bodyKeys.has(a.key) ? 3 : streamKeys.has(a.key) ? 4 : 0;
+        const pool = legacy.has(a.key) || retired.has(a.key) ? -1 : vehKeys.has(a.key) ? 1 : bldKeys.has(a.key) ? 2 : bodyKeys.has(a.key) ? 3 : streamKeys.has(a.key) ? 4 : deferredKeys.has(a.key) ? 5 : 0;
         lazyList.push({ key: a.key, id: a.id, source: src, img: null, emis: null, scale: 1, masks: {}, maskUrls: {}, base: 0, count: src.rects ? src.rects.length : a.columns * a.rows, fw: a.frameW, fh: a.frameH, cols: a.columns, layer: -1, px: 0, py: 0, lazy: { w1, h1, state: 0, pool } });
         return;
       }
@@ -1395,7 +1412,7 @@ export class AtlasManager {
     this.planningRebuild = true;
     const lowMem = this.textureBudgetMB <= 256; this.sideShift = lowMem ? SIDE_SHIFT_LOWMEM : SIDE_SHIFT;
     const groups: { cls: PoolClass; lazy: AtlasRT[]; minSlots: number; cap: boolean; /** wear split: fraction of the 1x working set */ share?: number }[] = [];
-    const wear = lazyList.filter((a) => a.lazy!.pool === 0), veh = lazyList.filter((a) => a.lazy!.pool === 1), bld = lazyList.filter((a) => a.lazy!.pool === 2), body = lazyList.filter((a) => a.lazy!.pool === 3); const [strm, strmBig] = splitStreamPages(lazyList.filter((a) => a.lazy!.pool === 4));
+    const wear = lazyList.filter((a) => a.lazy!.pool === 0), veh = lazyList.filter((a) => a.lazy!.pool === 1), bld = lazyList.filter((a) => a.lazy!.pool === 2), body = lazyList.filter((a) => a.lazy!.pool === 3); const [strm, strmBig] = splitStreamPages(lazyList.filter((a) => a.lazy!.pool === 4)); const deferred = lazyList.filter((a) => a.lazy!.pool === 5);
     // ADR-220: character pools (bodies, then wearables) come first and stay in the main RGBA8 colour array: their pages are
     // uploaded losslessly from the PNG (never the ETC1S tail: ~10% of a paper-doll sheet's texels came back >32 off, which
     // read as smeared, blotchy clothes/faces once the KTX2 page replaced the first look). One slot per body sheet
@@ -1436,6 +1453,11 @@ export class AtlasManager {
     // ADR-314: oversize stream pages (door swing sheets, 2048x1792) get their own small pool so they never widen every
     // stream slot (1024 pages tile a 2048 layer 2x2; one 2048 page in the group made each slot a whole layer)
     if (strmBig.length) groups.push({ cls: "stream", lazy: strmBig, minSlots: Math.min(strmBig.length, lowMem ? BIG_STREAM_SLOTS_LOWMEM : BIG_STREAM_SLOTS_DESKTOP), cap: true });
+    // ADR-651: the deferred pool plans LAST (it takes the room every visible pool left) and
+    // holds every deferred page (minSlots = all pages: once warmed in, a page stays resident —
+    // there is no eviction pressure valve in v2; planPool scales the pool down before it
+    // gives up slots, so a starved budget buys quarter-scale ride sheets, not missing ones).
+    if (deferred.length) groups.push({ cls: "deferred", lazy: deferred, minSlots: deferred.length, cap: true });
     // vehicles are visible art: their pool keeps a full-res (1x) working set that fitBudget never trades away; the
     // wearables pool is the streaming tier and may shrink (more paging) before any visible art is blurred
     // wear is never planned below wearScale and always keeps its 1x working set (planPool forces it even over budget), so
@@ -1445,7 +1467,9 @@ export class AtlasManager {
     const wearG = groups.filter((g) => g.cls === "wear");
     const keepWear = wearG.reduce((t, g) => t + this.poolReserveBytes(g.lazy, Math.min(g.minSlots, Math.ceil(w1x * (g.share ?? 1))), list, wk), 0);
     const wantWear = wearG.reduce((t, g) => t + this.poolReserveBytes(g.lazy, g.minSlots, list, wk), 0);
-    const keepVis = groups.filter((g) => g.cls !== "wear").reduce((t, g) => t + this.poolReserveBytes(g.lazy, g.minSlots, list, 1), 0);
+    // ADR-651: the deferred pool is cold art — it never reserves 1x bytes against the resident
+    // pack the way visible pools do; planPool fits it into whatever room remains instead.
+    const keepVis = groups.filter((g) => g.cls !== "wear" && g.cls !== "deferred").reduce((t, g) => t + this.poolReserveBytes(g.lazy, g.minSlots, list, 1), 0);
     // ADR-251: wear never asks for more than its budget share (it streams / LRU-pages the rest), so resident art (furniture,
     // props) is not downscaled to make room for a wardrobe that only planPool's cap would refuse anyway
     const wearCap = this.textureBudgetMB * 1048576 * WEAR_BUDGET_SHARE;
@@ -1557,6 +1581,14 @@ export class AtlasManager {
     const rsT0 = now();
     await Promise.all(back.map(async (a) => { const pr = wasResident.get(a.key)!; a.lazy!.prio = pr; if (!this.poolOn(this.poolOfA(a)!, pr)) return; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch { /* re-requested by pageReady */ } if ((a.lazy!.state as number) !== 2) a.lazy!.state = 0; }));
     ph.restore += now() - rsT0;
+    // ADR-651: background warm — request every deferred page at background prios (below the
+    // interactive distance prios, so real view traffic always pre-empts: request() re-prioritizes
+    // a queued page when a nearer draw asks for it). The pump pages them in under the per-frame
+    // upload caps while the player starts playing. Order: door/gate swings (a tier-2 door can
+    // stand in the next room of a deep ruin) -> zombie sheets (nightfall is minutes away) ->
+    // riding poses (a tamed, saddled mount is the furthest event of all). Pages restored above
+    // are state 2 and skipped by request(); on the boot rebuild this is the whole deferred set.
+    if (this.deferLateSheets) for (const a of list) { if (!a.lazy || a.lazy.state !== 0 || this.poolOfA(a)?.cls !== "deferred") continue; this.request(a, a.key.startsWith("adr636_") ? 48 : a.key.startsWith("zombies") ? 56 : 64); }
     // ADR-548: cold-atlas bytes (not ms — see rebuildTimings). bodyPages was set by the eager
     // body step above (ADR-553: landed eager pages, not the pool size).
     ph.coldAtlasBytes = this.coldAtlasBytes();
@@ -1637,7 +1669,7 @@ export class AtlasManager {
     const tint = (!this.planningRebuild && this.pools.some((p) => p.tint)) || lazy.some((a) => a.source.masks?.tintmask), emis = lazy.some((a) => a.source.emissiveUrl);
     const ks = this.poolScales(lazy); if (!ks.length) return 0;
     const kk = k !== undefined && ks.includes(k) ? k : ks.includes(0.5) ? 0.5 : ks[ks.length - 1]!; const g = this.poolGeom(lazy, kk);
-    const char = losslessCharPools(this.textureBudgetMB) && lazy.length > 0 && (lazy[0]!.lazy!.pool === 0 || lazy[0]!.lazy!.pool === 3);
+    const char = losslessCharPools(this.textureBudgetMB) && lazy.length > 0 && (lazy[0]!.lazy!.pool === 0 || lazy[0]!.lazy!.pool === 3 || lazy[0]!.lazy!.pool === 5);
     return Math.ceil(minSlots / g.perLayer) * (char ? this.layerBytes(resident, tint, emis) : this.poolLayerCost(lazy, kk)); // ADR-251: lossless char pools are RGBA8
   }
   /**
@@ -1650,7 +1682,7 @@ export class AtlasManager {
    */
   private poolLayerCost(lazy: AtlasRT[], k: number): number {
     const S = this.layerSize, side1 = rgbaBytes(Math.max(1, S >> this.sideShift), Math.max(1, S >> this.sideShift), true);
-    const pool = lazy[0]?.lazy?.pool; const cls: PoolClass = pool === 0 ? "wear" : pool === 1 ? "veh" : pool === 3 ? "body" : pool === 4 ? "stream" : "bld";
+    const pool = lazy[0]?.lazy?.pool; const cls: PoolClass = pool === 0 ? "wear" : pool === 1 ? "veh" : pool === 3 ? "body" : pool === 4 ? "stream" : pool === 5 ? "deferred" : "bld";
     const tint = lazy.some((a) => a.source.masks?.tintmask), emis = cls !== "wear" && lazy.some((a) => a.source.emissiveUrl);
     const comp = this.ktx2Target !== null; // as planPool charges it (planOwn compresses the whole tail when the target exists)
     const levels = lazy.some((a) => PET_SHEET_RE.test(a.key)) ? OWN_MAX_LEVELS : this.ownLevelsFor([{ cls, k } as Pool]);
@@ -1691,7 +1723,8 @@ export class AtlasManager {
     const mk = (k: number, g: ReturnType<AtlasManager["poolGeom"]>, layers: number): Pool => ({ k, ...g, first: this.layers, layers, lru: new PageLRU<string>(layers * g.perLayer, POOL_PROTECT_FRAMES), slotBytes: slotBytes(g), tint, emis, cls });
     let pick: Pool | null = null;
     if (cap) {
-      for (const k of this.poolScales(lazy)) {
+      const scales = this.poolScales(lazy);
+      for (const k of scales) {
         const g = this.poolGeom(lazy, k); const layers = Math.ceil(minSlots / g.perLayer);
         const room = k > 1 ? Math.floor(freeLayers / 2) : freeLayers;
         // ADR-251: a visible stream pool keeps full res with fewer slots (LRU) down to STREAM_FLOOR_SLOTS before it blurs
@@ -1700,7 +1733,10 @@ export class AtlasManager {
           // before it blurs as a whole: vehicles / building tiers used to drop to 0.5x/0.25x when the free layers
           // ran short, so every vehicle on screen went soft at once. Stream already had this floor; veh/bld take
           // it at 1x only (a 2x slot would waste a double-size layer on a 1x sheet, a 0.5x floor would lock the blur in).
-          if (room > 0 && room * g.perLayer >= Math.min(minSlots, STREAM_FLOOR_SLOTS) && (cls === "stream" || (k === 1 && (cls === "veh" || cls === "bld" || cls === "body")))) { pick = mk(k, g, room); break; } // ADR-605: the v2 body pool keeps the 1x floor too — fewer slots, never a blurred body
+          // ADR-651: the deferred pool takes the floor only at its SMALLEST scale — cold art prefers
+          // every page resident at low scale over a few pages at 1x (a missing ride sheet draws
+          // nothing; a quarter-scale one draws exactly what the resident pack's cold tier drew).
+          if (room > 0 && room * g.perLayer >= Math.min(minSlots, STREAM_FLOOR_SLOTS) && (cls === "stream" || (k === 1 && (cls === "veh" || cls === "bld" || cls === "body")) || (cls === "deferred" && k === scales[scales.length - 1]))) { pick = mk(k, g, room); break; } // ADR-605: the v2 body pool keeps the 1x floor too — fewer slots, never a blurred body
           continue;
         }
         pick = mk(k, g, layers); break;
@@ -2364,6 +2400,8 @@ export class AtlasManager {
   streamPageReady(atlasIdx: number, prio = Infinity): boolean { const a = this.atlases[atlasIdx]; if (!a?.lazy || this.poolOfA(a)?.cls !== "stream") return true; return this.pageReadyA(a, prio); }
   /** True when the sprite's (first) sheet is a manifest stream sheet. */
   isStreamSprite(spriteId: number): boolean { const a = this.lazyOf(spriteId); return !!a && this.poolOfA(a)?.cls === "stream"; }
+  /** ADR-651: the sprite's page belongs to the deferred pool (riding poses / zombies / tier-2+ swings). */
+  isDeferredSprite(spriteId: number): boolean { const a = this.lazyOf(spriteId); return !!a && this.poolOfA(a)?.cls === "deferred"; }
   /** Near-view prefetch for stream sprites: `load` = inside the load radius (request when missing), else inside the keep
    *  radius (touch only: keeps a resident page from timing out, never requests). No miss is counted. */
   streamNear(spriteId: number, load: boolean, prio = Infinity): void {
@@ -3159,12 +3197,12 @@ export function buildSpriteTables(registry: AssetRegistry, list: AtlasRT[]): (Sp
 }
 
 /** Streaming flags `AtlasManager.rebuild` sorts atlases by (ADR-392 replays them at build time). */
-export interface AtlasPoolFlags { streamWearables: boolean; streamVehicles: boolean; streamBuildingTiers: boolean; streamSheets: boolean; residentCreatures: boolean; ktx2: boolean }
+export interface AtlasPoolFlags { streamWearables: boolean; streamVehicles: boolean; streamBuildingTiers: boolean; streamSheets: boolean; residentCreatures: boolean; ktx2: boolean; /** ADR-651: sort DEFERRED_SHEET_RE atlases into the deferred pool (absent = off, the pre-ADR-651 partition). */ deferLate?: boolean }
 /**
  * The lazy pool sets `AtlasManager.rebuild` uses: an atlas in none of lazy/legacy/veh/bld/body/stream is resident
  * (its PNG page loads at rebuild; its KTX2 twins are never read). Pure, so the build can replay it (ADR-392).
  */
-export function atlasPoolSets(registry: AssetRegistry, sources: ReadonlyMap<string, AtlasSource>, f: AtlasPoolFlags): { lazyKeys: Set<string>; legacy: Set<string>; retired: Set<string>; vehKeys: Set<string>; bldKeys: Set<string>; streamKeys: Set<string>; bodyKeys: Set<string>; bodyPages: Set<string> } {
+export function atlasPoolSets(registry: AssetRegistry, sources: ReadonlyMap<string, AtlasSource>, f: AtlasPoolFlags): { lazyKeys: Set<string>; legacy: Set<string>; retired: Set<string>; vehKeys: Set<string>; bldKeys: Set<string>; streamKeys: Set<string>; bodyKeys: Set<string>; bodyPages: Set<string>; deferredKeys: Set<string> } {
   const lazyKeys = f.streamWearables ? wearableOnlyAtlases(registry) : new Set<string>();
   const legacy = f.streamVehicles ? legacyDirFrameAtlases(registry) : new Set<string>();
   const retired = new Set<string>(); if (f.streamBuildingTiers) for (const a of registry.atlases.values()) if (RETIRED_BUILD_RE.test(a.key) && !lazyKeys.has(a.key) && !legacy.has(a.key)) retired.add(a.key);
@@ -3176,14 +3214,17 @@ export function atlasPoolSets(registry: AssetRegistry, sources: ReadonlyMap<stri
   const streamKeys = new Set<string>(); if (f.streamSheets) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src && a.residency === "stream" && !lazyKeys.has(a.key) && !bodyPages0.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !legacy.has(a.key) && !(f.residentCreatures && (RESIDENT_CREATURE_RE.test(a.key) || RESIDENT_GROUND_RE.test(a.key) || RESIDENT_PLANT_RE.test(a.key))) && !/^(blob|data):/.test(src.url)) streamKeys.add(a.key); } // ADR-438: plant sheets load resident (see RESIDENT_PLANT_RE)
   const bodyPages = bodyAtlasKeys(registry);
   const bodyKeys = new Set<string>(); if (f.ktx2 && f.streamWearables) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src?.ktx2 && bodyPages.has(a.key) && !lazyKeys.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !streamKeys.has(a.key) && !/^(blob|data):/.test(src.url)) bodyKeys.add(a.key); }
-  return { lazyKeys, legacy, retired, vehKeys, bldKeys, streamKeys, bodyKeys, bodyPages };
+  // ADR-651: the deferred families are claimed last — every set above wins, so a sheet some
+  // other pool already owns (a body page, a streamed vehicle) can never be stolen by the regex.
+  const deferredKeys = new Set<string>(); if (f.deferLate) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src && isDeferredSheet(a.key) && !lazyKeys.has(a.key) && !legacy.has(a.key) && !retired.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !streamKeys.has(a.key) && !bodyKeys.has(a.key) && !bodyPages.has(a.key) && !/^(blob|data):/.test(src.url)) deferredKeys.add(a.key); }
+  return { lazyKeys, legacy, retired, vehKeys, bldKeys, streamKeys, bodyKeys, bodyPages, deferredKeys };
 }
 /** ADR-392: atlases resident under every streaming configuration, so no device path ever reads their KTX2 twins
  *  (all flags on, low-budget residency: pets / critters / ground stay streamed, hence keep their KTX2). */
 export function ktx2UnreadAtlases(registry: AssetRegistry, sources: ReadonlyMap<string, AtlasSource>): Set<string> {
-  const p = atlasPoolSets(registry, sources, { streamWearables: true, streamVehicles: true, streamBuildingTiers: true, streamSheets: true, residentCreatures: false, ktx2: true });
+  const p = atlasPoolSets(registry, sources, { streamWearables: true, streamVehicles: true, streamBuildingTiers: true, streamSheets: true, residentCreatures: false, ktx2: true, deferLate: true });
   const out = new Set<string>();
-  for (const a of registry.atlases.values()) if (sources.has(a.key) && ![p.lazyKeys, p.legacy, p.vehKeys, p.bldKeys, p.streamKeys, p.bodyKeys].some((x) => x.has(a.key))) out.add(a.key);
+  for (const a of registry.atlases.values()) if (sources.has(a.key) && ![p.lazyKeys, p.legacy, p.vehKeys, p.bldKeys, p.streamKeys, p.bodyKeys, p.deferredKeys].some((x) => x.has(a.key))) out.add(a.key);
   return out;
 }
 

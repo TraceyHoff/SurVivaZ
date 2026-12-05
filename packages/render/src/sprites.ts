@@ -1270,6 +1270,14 @@ export class SpriteBatch {
           const read = () => { const v = readAppearanceSlot(apData!, apLen, aps0); if (ov) { const parts = Array.from(v.parts); for (const [s2, w] of ov.parts) if (s2 >= 0 && s2 < parts.length) parts[s2] = w; return { ...v, parts }; } return v; };
           for (const l of this.layerCache.get(i, e, apVer![aps0]! + (ov ? ov.salt * 65536 : 0), f, read, {})) if (atlas.isStreamed(l.sprite)) { atlas.pageReady(l.sprite, sprio + PREFETCH_PRIO_PAD); this.prefetches++; }
         }
+        // ADR-651: deferred-pool ring — an approaching zombie (no Appearance slot; characters are
+        // covered by the wardrobe ring above, whose layer pass already requests their ride-pose
+        // pages) requests its sheet ahead of entry: same band, stagger and priority pad as the
+        // other rings, missing pages only. Without it a deferred sheet starts loading only on
+        // the first drawn frame.
+        if (aps0 < 0 && atlas.isDeferredSprite?.(sid) && ((this.frameNo + i) % PREFETCH_EVERY) === 0 && sx >= r0x - PREFETCH_RING_PX && sx <= r1x + PREFETCH_RING_PX && sy >= r0y - PREFETCH_RING_PX && sy <= r1y + PREFETCH_RING_PX) {
+          const info = atlas.pageInfo?.(sid); if (info?.state === "missing") { atlas.pageReady(sid, sprio + PREFETCH_PRIO_PAD); this.prefetches++; }
+        }
         return;
       }
       this.curRoute = 0;

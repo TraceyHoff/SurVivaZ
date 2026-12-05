@@ -11,7 +11,7 @@ const pool = (cls: string, first: number) => ({ cls, first, layers: 1, k: 1, sw:
 
 describe("ADR-220: paper-doll art stays exact and stable", () => {
   it("character pools are lossless (PNG, RGBA8) on desktop / ultra-console budgets, never part of the ETC1S tail there", () => {
-    expect([...CHAR_POOL_CLS].sort()).toEqual(["body", "wear"]);
+    expect([...CHAR_POOL_CLS].sort()).toEqual(["body", "deferred", "wear"]); // ADR-651: the deferred pool holds paper-doll ride sheets, so it takes the same lossless treatment
     expect(LOSSLESS_CHAR_MIN_MB).toBe(448);
     expect(losslessCharPools(1024)).toBe(true); expect(losslessCharPools(768)).toBe(true); expect(losslessCharPools(448)).toBe(true);
     for (const b of [256, 160, 128]) expect(losslessCharPools(b)).toBe(false);
