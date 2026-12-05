@@ -22,7 +22,7 @@ import { GUIDE_BOOK_ICON_FILE } from "./guide-art.js";
 import { navPad, PadEdges, padKeyEdge, traceAction, type PadControl } from "./pad-input.js";
 const isTyping = (t: EventTarget | null): boolean => t instanceof HTMLInputElement && t.type !== "checkbox" && t.type !== "range";
 import { EasedBar, zombiePose } from "./load-progress.js";
-import { TIPS, TIP_COLOR, TIP_ROTATION_MS, nextTip } from "./tips.js";
+import { TIPS, TIP_BG, TIP_COLOR, TIP_PAD_X, TIP_PAD_Y, TIP_RADIUS, TIP_ROTATION_MS, nextTip } from "./tips.js";
 import { installKeyboardViewport } from "./keyboard-viewport.js";
 interface Branding { title: string; tagline: string; logo: string; bg: "" | "flat" | "parallax"; plates: boolean; icons: boolean; loading: boolean; loadingAnim: boolean }
 declare const __BRANDING__: Branding | undefined;
@@ -78,7 +78,7 @@ text-shadow:0 3px 0 #74432C,0 6px 0 #432C24,0 10px 18px rgba(0,0,0,.5);-webkit-t
 .boot .version{display:none;position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:calc(env(safe-area-inset-left,0px) + 12px);z-index:5;
 font:600 12px system-ui,sans-serif;color:#E6C47E;opacity:.85;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .boot[data-boot=menu] .version{display:block}
-.boot .lbl{font-size:13px;color:#E6C47E;min-height:1em}.boot .tip{font-size:13px;color:${TIP_COLOR};min-height:2em;max-width:420px;text-align:center}
+.boot .lbl{font-size:13px;color:#E6C47E;min-height:1em}.boot .tip{font-size:13px;line-height:1.35;color:${TIP_COLOR};background:${TIP_BG};display:block;width:fit-content;max-width:min(420px,calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));box-sizing:border-box;margin:8px auto 0;padding:${TIP_PAD_Y}px ${TIP_PAD_X}px;border-radius:${TIP_RADIUS}px;text-align:center;overflow-wrap:anywhere;text-shadow:0 0 2px #000,0 1px 1px #000;box-shadow:0 0 0 1px #222,0 2px 6px rgba(0,0,0,.45)}
 .boot .bbox{display:flex;flex-direction:column;align-items:center;gap:6px}.boot .btitle{font-size:19px;font-weight:700;color:#FFE28A;text-align:center}.boot .bsub{font-size:12.5px;color:#E6C47E;text-align:center;opacity:.9}.boot .bphases{display:flex;flex-direction:column;gap:5px;margin-top:2px}.boot .bphase{display:flex;gap:8px;align-items:baseline;font-size:13.5px;color:#F6EAD2}.boot .bphase .bmark{width:1em;text-align:center;font-weight:700;color:#8FD07A}.boot .bphase[data-state=waiting]{opacity:.45}.boot .bphase[data-state=waiting] .bmark{color:inherit}.boot .bphase[data-state=active] .bmark{color:#F4A74A}
 .boot .panel{display:flex;flex-direction:column;gap:12px;background:#F6EAD2;border:4px solid #74432C;border-radius:18px;padding:18px 22px;
 box-shadow:0 4px 0 #432C24,0 10px 24px rgba(0,0,0,.45);min-width:min(320px,86vw);max-width:92vw;color:#3B2433;box-sizing:border-box;
@@ -115,7 +115,7 @@ box-shadow:0 4px 0 #2D5A2E;cursor:pointer;touch-action:manipulation;text-shadow:
 @media (max-height:860px){.boot[data-page=world-seed]{justify-content:flex-start;gap:8px;padding-top:max(8px,env(safe-area-inset-top,0px))}.boot[data-page=world-seed] .title{font-size:28px}.boot[data-page=world-seed] .title small,.boot[data-page=world-seed] .lane,.boot[data-page=world-seed] .lbl{display:none}.boot[data-page=world-seed] .logo{max-height:56px}}
 @media (max-height:860px),(max-width:480px){.boot[data-page=world-seed] .panel{padding:12px 14px}.boot[data-page=world-seed] button{font-size:17px;padding:8px 14px}}
 /* ADR-262: portrait phones — the loading bar (lane) and its status label sit dead centre (both loading screens) */
-@media (orientation:portrait),(max-width:480px){.boot .lane{margin-left:auto;margin-right:auto}.boot .lbl{display:block;box-sizing:border-box;width:min(420px,76vw);margin-left:auto;margin-right:auto;text-align:center;overflow-wrap:anywhere}}
+@media (orientation:portrait),(max-width:480px){.boot .lane{margin-left:auto;margin-right:auto}.boot .lbl{display:block;box-sizing:border-box;width:min(420px,76vw);margin-left:auto;margin-right:auto;text-align:center;overflow-wrap:anywhere}.boot .tip{max-width:min(420px,calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));margin-left:auto;margin-right:auto}}
 @media (max-height:860px){.boot[data-page=multiplayer]{justify-content:flex-start;gap:8px;padding-top:max(8px,env(safe-area-inset-top,0px))}.boot[data-page=multiplayer] .title{font-size:28px}.boot[data-page=multiplayer] .title small{display:none}.boot[data-page=multiplayer] .logo{max-height:56px}.boot[data-page=multiplayer] .lane,.boot[data-page=multiplayer] .lbl{display:none}}
 @media (max-height:860px),(max-width:480px){.boot[data-page=multiplayer] .panel{padding:12px 14px}.boot[data-page=multiplayer] button{font-size:17px;padding:8px 14px}}
 ${artCss(base)}`;

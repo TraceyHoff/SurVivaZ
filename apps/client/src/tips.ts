@@ -7,15 +7,22 @@
  * seasons, Creative…) and rotation returns to a brisk 2.5 s at the user's request — with this many tips,
  * a loading screen shows several, and the full set cycles across loads.
  * ADR-621: rotation eased to 3 s at the user's request — a touch more reading time per tip.
+ * ADR-659: tip text is bright red on a solid black padded box, so it stays readable on every loading
+ * screen (boot, world generation, and the ADR-642 build screen).
  */
 /** ADR-618: milliseconds between tip rotations on both loading screens (Task 16 had slowed it to 10000). */
 export const TIP_ROTATION_MS = 4000;
 /**
- * Task 16: tip text color (was #C9C2B8). A medium warm gray: visibly darker than before, but still
- * ≥ ~4.5:1 against the mid/dark zones of the loading gradient (#22301f → #14110f) where the tip sits,
- * so it stays readable. Going darker would drop below comfortable contrast on that dark background.
+ * ADR-659: bright red tip text (was Task 16's #9C968C warm gray, and #C9C2B8 before that).
+ * Paired with TIP_BG, contrast is about 5.6:1 — readable, and clearly red.
  */
-export const TIP_COLOR = "#9C968C";
+export const TIP_COLOR = "#ff2a2a";
+/** ADR-659: solid black panel behind every rotating loading / build-screen tip. */
+export const TIP_BG = "#000";
+/** ADR-659: padding and corner radius of the tip panel (CSS). */
+export const TIP_PAD_Y = 6;
+export const TIP_PAD_X = 10;
+export const TIP_RADIUS = 6;
 export const TIPS: readonly string[] = [
   "Raw meat and untreated water can make you sick — boil water at a lit campfire and cook meat before eating.",
   "A cloth mask (fiber ×6) blocks disease spread — wear one near sick players or AI humans.",
