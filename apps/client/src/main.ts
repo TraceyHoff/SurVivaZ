@@ -21,7 +21,7 @@ let camRot: CameraRotateControl | undefined; // ADR-253
 import { mountUi } from "./ui-root.js";
 import { showRenderError, glInfo } from "./glcheck.js";
 import { BUILD_HASH, errorLog, installGlobalErrorCapture, logRecoverable } from "./error-log.js";
-import { assetBytes, assetCacheName, versionedAssetUrl, setAssetCacheVersion, setRenderErrorSink, Sprite } from "@engine/render";
+import { assetBytes, assetCacheName, versionedAssetUrl, setAssetCacheVersion, loadAssetContentHashes, contentHashOf, setRenderErrorSink, Sprite } from "@engine/render";
 import { startDiag } from "./diag.js";
 import { installFullscreenRestore, exitFullscreen } from "./fullscreen.js";
 import { uiRoot, safeAreaInsets } from "./ui-root.js";
@@ -108,6 +108,7 @@ const WEATHERS = ["clear", "rain", "storm", "snow", "fog", "overcast", "heat", "
 const SEASONS = ["summer", "fall", "winter", "spring"]; // ADR-239 ?season= view override (name or 0..3 fractional blend)
 const num = (k: string): number | undefined => { const v = params.get(k); return v === null || !Number.isFinite(Number(v)) ? undefined : Number(v); };
 setAssetCacheVersion(BUILD_HASH);
+void loadAssetContentHashes(new URL(`${import.meta.env.BASE_URL}art/`, location.href).href); // ADR-661 (shared with prefetch-art.ts's load)
 const wq = params.get("weather"); const wi = wq ? WEATHERS.indexOf(wq) : -1;
 const sq = params.get("season"); const si = sq ? (SEASONS.indexOf(sq === "autumn" ? "fall" : sq) >= 0 ? SEASONS.indexOf(sq === "autumn" ? "fall" : sq) : Number.isFinite(Number(sq)) ? Number(sq) : -1) : -1;
 const seasonOv = si >= 0 ? { season: si } : {};
@@ -333,7 +334,7 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
   // ADR-600: which build / asset bucket / atlas pages this phone has, plus the nearest building's wall-vs-roof numbers per face.
   buildingReport: () => {
     try {
-      const L: string[] = [`build ${BUILD_HASH} assetCache ${assetCacheName()} urls ${versionedAssetUrl("x") === "x" ? "bare" : "versioned"}`];
+      const L: string[] = [`build ${BUILD_HASH} assetCache ${assetCacheName()} urls ${contentHashOf(new URL(`${import.meta.env.BASE_URL}art/manifests.index.json`, location.href).href) ? "content-hashed" : versionedAssetUrl("x") === "x" ? "bare" : "versioned"}`];
       const ats = iso?.registry.atlases; if (ats) L.push(`atlases ${[...ats.values()].filter((a) => /^building_t\d/.test(a.key)).map((a) => `${a.key} ${a.columns}x${a.rows}@${a.frameW}x${a.frameH}`).join(" ")}`);
       const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined; const tiles = session.client?.tiles.tiles;
       if (!pt || !tiles || !world.isRegistered(BuildPiece)) return L;

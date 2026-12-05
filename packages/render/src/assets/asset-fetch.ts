@@ -25,13 +25,78 @@ export function assetCacheName(ver = version): string { return ASSET_CACHE_PREFI
  * blob:/data: URLs are left alone.
  */
 export function versionedAssetUrl(url: string, ver: string = version): string {
-  if (!ver || ver === "dev" || /^(blob|data):/i.test(url) || /[?&]v=/.test(url)) return url;
+  if (/^(blob|data):/i.test(url) || /[?&][vh]=/.test(url)) return url;
+  const h = contentHashOf(url);
+  if (h) return `${url}${url.includes("?") ? "&" : "?"}h=${h}`;
+  if (!ver || ver === "dev") return url;
   return `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(ver)}`;
+}
+
+/**
+ * ADR-661: content-hashed art URLs. ADR-600 stamped the BUILD hash on every art URL and the Cache Storage bucket
+ * was per build (dropped on every deploy), so each deploy — several a day — sent every player back to a fully
+ * cold art cache: the phone's boot fetched 261 files from the network (cache 145) on a build whose art had not
+ * changed at all. The build now writes `art/hashes.json` (path under art/ -> content hash of the shipped bytes);
+ * a file listed there is fetched as `<url>?h=<hash>` and kept in one persistent, content-addressed Cache Storage
+ * bucket (ASSET_CONTENT_CACHE). The key changes exactly when the bytes do, so ADR-600's guarantee holds (a
+ * manifest and its atlas pages always come from one build) and an unchanged file is never fetched twice.
+ * Files not listed (dev server, blob:/data:) keep the ADR-600 build-versioned path.
+ */
+export const ASSET_CONTENT_CACHE = "survivaz-artc-v1";
+let contentHashes: Map<string, string> | null = null;
+let contentHashesLoad: Promise<void> | null = null;
+/** The path of an art URL below `/art/` (query/fragment stripped), or null when it is not an art URL. */
+export function artRelPath(url: string): string | null {
+  const i = url.indexOf("/art/"); if (i < 0) return null;
+  const r = url.slice(i + 5); const q = r.search(/[?#]/);
+  return q >= 0 ? r.slice(0, q) : r;
+}
+/** ADR-661: content hash of an art URL from the build's hashes.json (undefined: not listed / not loaded). */
+export function contentHashOf(url: string): string | undefined {
+  if (!contentHashes) return undefined; const r = artRelPath(url); return r ? contentHashes.get(r) : undefined;
+}
+/** ADR-661: install the hash table directly (tests, and the loader below). null clears it. */
+export function setAssetContentHashes(table: Record<string, string> | null): void { contentHashes = table ? new Map(Object.entries(table)) : null; }
+/**
+ * ADR-661: load `<artBase>hashes.json` once (idempotent; every caller shares the one load). The table itself is
+ * build-versioned (?v=<build>), so a deploy's table is never served stale. Missing (dev server) or unreadable:
+ * no table, the ADR-600 path stays in force. Art fetches started meanwhile wait for it (doFetch / gzText).
+ */
+export function loadAssetContentHashes(artBase: string): Promise<void> {
+  if (contentHashesLoad) return contentHashesLoad;
+  if (typeof fetch === "undefined") return (contentHashesLoad = Promise.resolve());
+  const url = `${artBase}hashes.json`;
+  contentHashesLoad = (async () => {
+    try {
+      const v = version && version !== "dev" ? `?v=${encodeURIComponent(version)}` : "";
+      const r = await fetch(url + v, { cache: v ? "force-cache" : "no-store" });
+      if (!r.ok) return;
+      const t = await r.json() as { files?: Record<string, string> };
+      if (t && typeof t === "object" && t.files && typeof t.files === "object") setAssetContentHashes(t.files);
+    } catch { /* no table: build-versioned URLs */ }
+  })();
+  return contentHashesLoad;
+}
+/** ADR-661: max stale content-cache entries one boot deletes (bounded, idle, never blocks a fetch). */
+export const ASSET_CONTENT_PRUNE_MAX = 400;
+/** ADR-661: delete content-cache entries whose hash is no longer the shipped one (art that changed). */
+export async function pruneAssetContentCache(max = ASSET_CONTENT_PRUNE_MAX): Promise<number> {
+  if (typeof caches === "undefined" || !contentHashes) return 0;
+  let n = 0;
+  try {
+    const c = await caches.open(ASSET_CONTENT_CACHE);
+    for (const req of await c.keys()) {
+      if (n >= max) break;
+      const h = /[?&]h=([^&]+)/.exec(req.url)?.[1]; const cur = contentHashOf(req.url);
+      if (!h || cur !== h) { await c.delete(req); n++; }
+    }
+  } catch { /* private mode */ }
+  return n;
 }
 export function setAssetCacheVersion(v: string): Promise<void> { version = v || "dev"; return dropOldAssetCaches(); }
 export function setAssetFetchConcurrency(n: number): void { limit = Math.max(1, n | 0); }
 export function resetAssetFetchForTests(): void {
-  version = "dev"; limit = ASSET_FETCH_CONCURRENCY; active = 0; waiters.length = 0; inflight.clear(); inflightText.clear();
+  version = "dev"; limit = ASSET_FETCH_CONCURRENCY; active = 0; waiters.length = 0; inflight.clear(); inflightText.clear(); contentHashes = null; contentHashesLoad = null;
   assetSlotStats.waitMs = 0; assetSlotStats.waits = 0; assetSlotStats.inFlight = 0; assetSlotStats.peak = 0;
   assetSourceStats.cacheHits = 0; assetSourceStats.networkFetches = 0;
   decodeLimit = ASSET_DECODE_CONCURRENCY; decodeActive = 0; decodeWaiters.length = 0;
@@ -100,26 +165,33 @@ export async function withDecodeSlot<T>(job: () => Promise<T>): Promise<T> {
   try { return await job(); } finally { decodeActive--; decodeSlotStats.inFlight = decodeActive; decodeWaiters.shift()?.(); }
 }
 
-async function cacheStore(): Promise<Cache | null> {
+async function cacheStore(url?: string): Promise<Cache | null> {
   if (typeof caches === "undefined") return null;
-  try { return await caches.open(assetCacheName()); } catch { return null; }
+  // ADR-661: a content-hashed URL lives in the persistent content bucket; everything else in this deploy's bucket
+  try { return await caches.open(url !== undefined && contentHashOf(url) ? ASSET_CONTENT_CACHE : assetCacheName()); } catch { return null; }
 }
+/** ADR-661: Cache Storage key of an art URL — its content-hashed URL when listed, else the bare URL (ADR-600). */
+const cacheKeyOf = (url: string): string => (contentHashOf(url) ? versionedAssetUrl(url) : url);
 
 /** ADR-405: evict one entry from this deploy's asset cache (a poisoned manifest entry must not survive). */
 export async function dropAssetCacheEntry(url: string): Promise<void> {
-  const cache = await cacheStore();
-  try { await cache?.delete(url); } catch { /* private mode */ }
+  if (contentHashesLoad) await contentHashesLoad;
+  const cache = await cacheStore(url);
+  try { await cache?.delete(cacheKeyOf(url)); } catch { /* private mode */ }
+  // ADR-661: a manifest's decoded-text entry (gzText) is keyed by its hashed .gz URL in the content bucket
+  if (contentHashOf(url + ".gz")) { const c = await cacheStore(url + ".gz"); try { await c?.delete(`${versionedAssetUrl(url + ".gz")}&gztext=1`); } catch { /* private mode */ } }
 }
 
 async function doFetch(url: string, init?: RequestInit): Promise<Response> {
-  const cache = await cacheStore();
-  try { const hit = cache ? await cache.match(url) : undefined; if (hit) { assetSourceStats.cacheHits++; return hit; } } catch { /* ignore */ }
+  if (contentHashesLoad) await contentHashesLoad; // ADR-661: the URL / cache key depend on the table
+  const cache = await cacheStore(url); const key = cacheKeyOf(url);
+  try { const hit = cache ? await cache.match(key) : undefined; if (hit) { assetSourceStats.cacheHits++; return hit; } } catch { /* ignore */ }
   let res: Response;
   const netUrl = versionedAssetUrl(url);
   try { res = await fetch(netUrl, { cache: "force-cache", ...init }); if (!res.ok) throw new Error(String(res.status)); }
   catch { res = await fetch(netUrl, init); }
   assetSourceStats.networkFetches++;
-  if (res.ok && cache) { try { await cache.put(url, res.clone()); } catch { /* quota / private mode */ } }
+  if (res.ok && cache) { try { await cache.put(key, res.clone()); } catch { /* quota / private mode */ } }
   return res;
 }
 
@@ -182,8 +254,11 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
  * A flap that clears, or a stuck cache, heals inside this boot instead of bricking it.
  */
 async function gzText(url: string, opts?: AssetJsonGzOptions): Promise<string | undefined> {
-  const cache = await cacheStore();
-  if (cache && !opts?.bypassCache) { try { const hit = await cache.match(url); if (hit) return await hit.text(); } catch { /* ignore */ } }
+  if (contentHashesLoad) await contentHashesLoad;
+  // ADR-661: the decoded text of a content-hashed .gz is keyed by the .gz's hashed URL (+ a text marker)
+  const hashed = contentHashOf(url + ".gz"); const textKey = hashed ? `${versionedAssetUrl(url + ".gz")}&gztext=1` : url;
+  const cache = await cacheStore(hashed ? url + ".gz" : undefined);
+  if (cache && !opts?.bypassCache) { try { const hit = await cache.match(textKey); if (hit) return await hit.text(); } catch { /* ignore */ } }
   const delays = opts?.retryDelays ?? GZ_TEXT_RETRY_DELAYS;
   const tryFetch = async (init?: RequestInit, bust = false): Promise<Response | undefined> => {
     try { return await fetch(bust ? cacheBustUrl(url + ".gz", opts?.bustToken) : versionedAssetUrl(url + ".gz"), init); } catch { return undefined; }
@@ -212,7 +287,7 @@ async function gzText(url: string, opts?: AssetJsonGzOptions): Promise<string | 
   let text: string;
   try { text = isGzip(b) ? await gunzipText(b) : new TextDecoder().decode(b); } // a host may have decoded it already
   catch (e) { throw new Error(`manifest gunzip failed: ${url}.gz`, { cause: e }); }
-  if (cache) void cache.put(url, new Response(text, { headers: { "Content-Type": "application/json" } })).catch(() => { /* quota / private mode */ });
+  if (cache) void cache.put(textKey, new Response(text, { headers: { "Content-Type": "application/json" } })).catch(() => { /* quota / private mode */ });
   return text;
 }
 /**

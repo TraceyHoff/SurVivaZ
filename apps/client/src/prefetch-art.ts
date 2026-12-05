@@ -1,10 +1,13 @@
 /** ADR-307: start warming resident atlas images as soon as the page opens, in parallel with the main bundle. */
-import { assetFetch, assetJsonGz, collectPrefetchUrls, collectShardManifestUrls, collectWarmupPrefetchUrls, setAssetCacheVersion, warmAssetCache, warmManifestGz } from "../../../packages/render/src/assets/asset-fetch.js";
+import { assetFetch, assetJsonGz, collectPrefetchUrls, collectShardManifestUrls, collectWarmupPrefetchUrls, loadAssetContentHashes, pruneAssetContentCache, setAssetCacheVersion, warmAssetCache, warmManifestGz } from "../../../packages/render/src/assets/asset-fetch.js";
 
 declare const __BUILD_HASH__: string | undefined;
 setAssetCacheVersion((typeof __BUILD_HASH__ !== "undefined" && __BUILD_HASH__) || "dev");
 
 const art = new URL(`${import.meta.env.BASE_URL}art/`, location.href).href;
+// ADR-661: content-hashed art URLs — every art fetch waits for this one small table, then an unchanged file is
+// a persistent-cache hit across deploys. Stale entries (art that changed) are pruned once the boot has settled.
+void loadAssetContentHashes(art).then(() => { setTimeout(() => { void pruneAssetContentCache(); }, 120000); });
 const get = async (u: string): Promise<unknown> => {
   try { const r = await assetFetch(u); return r.ok ? await r.json() : undefined; } catch { return undefined; }
 };

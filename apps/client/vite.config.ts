@@ -4,6 +4,7 @@ import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
+import { createHash } from "node:crypto";
 import { register as registerTsx } from "tsx/esm/api";
 import { optimizeDistPngs } from "../../scripts/oxipng.mjs";
 import type { ArtMount } from "./art-build.js";
@@ -107,8 +108,28 @@ function art(): Plugin {
       console.log(`[art] ${plan.files.length} files shipped; ${plan.ktx2Stripped.length} resident atlases lose KTX2 fields; dropped ${[...by].map(([w, [n, b]]) => `${w}: ${n} (${b} B)`).join("; ")}`);
       // ADR-391: lossless PNG recompression of everything shipped (art/ and Vite's assets/), cached by file hash
       optimizeDistPngs(outDir, { cacheDir: join(root, ".cache/oxipng/png"), toolDir: join(root, ".cache/oxipng/tools") });
+      // ADR-661: content hash of every shipped art file (after oxipng: the bytes players actually download)
+      const hashes = artContentHashes(join(outDir, "art"));
+      writeFileSync(join(outDir, "art", ARTHASH_FILE), JSON.stringify({ v: 1, files: hashes }));
+      console.log(`[art] ${ARTHASH_FILE}: ${Object.keys(hashes).length} content hashes`);
     },
   };
+}
+
+/** ADR-661: `<dist>/art/hashes.json` — path under art/ -> first 12 hex of the file's SHA-256 (the client fetches
+ *  `<url>?h=<hash>` and keeps it in a persistent content-addressed cache: a deploy re-downloads only changed art). */
+export const ARTHASH_FILE = "hashes.json";
+export function artContentHashes(artDir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (dir: string, rel: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(join(dir, e.name), r);
+      else if (r !== ARTHASH_FILE) out[r] = createHash("sha256").update(readFileSync(join(dir, e.name))).digest("hex").slice(0, 12);
+    }
+  };
+  if (existsSync(artDir)) walk(artDir, "");
+  return out;
 }
 
 /** ADR-393: CSS `url()`s of pack art by source path (`../../../packages/assets/pack/...`) point at the shipped
