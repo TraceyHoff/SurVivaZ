@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { gunzipSync as zlibGunzip } from "node:zlib";
-import { artCodeRoots, artFile, artMounts, BRANDING } from "../vite.config.js";
+import { ARTHASH_FILE, artCodeRoots, artContentHashes, artFile, artMounts, BRANDING } from "../vite.config.js";
 import { planArt, replayClient } from "../art-build.js";
 import { gunzipSync } from "@engine/render/src/assets/inflate.js";
 
@@ -19,7 +19,7 @@ describe.skipIf(!DIST || !existsSync(join(ART, "manifests.index.json")))("ADR-39
   it("ships exactly the planned art and the client resolves the same sources from it", async () => {
     const idx = JSON.parse(readFileSync(join(ART, "manifests.index.json"), "utf8")) as { fragments: unknown[]; gz?: boolean };
     expect(idx.gz).toBe(true);
-    const shipped = new Set(walk(ART)); shipped.delete("manifests.index.json");
+    const shipped = new Set(walk(ART)); shipped.delete("manifests.index.json"); shipped.delete(ARTHASH_FILE); // ADR-661: generated, no source
     const plan = await planArt(artMounts(), { codeRoots: artCodeRoots(), brandingBg: BRANDING.bg, gzipManifests: true });
     expect([...shipped].sort()).toEqual(plan.files.map((f) => (f.gz ? f.url + ".gz" : f.url)).sort());
     const read = (u: string): unknown => {
@@ -35,10 +35,17 @@ describe.skipIf(!DIST || !existsSync(join(ART, "manifests.index.json")))("ADR-39
     expect([...got.refs].filter((u) => artFile(u) && !shipped.has(u))).toEqual([]);
   }, 300_000);
 
+  it("ADR-661: hashes.json lists every shipped art file with the hash of its shipped bytes", () => {
+    const t = JSON.parse(readFileSync(join(ART, ARTHASH_FILE), "utf8")) as { v: number; files: Record<string, string> };
+    expect(t.v).toBe(1);
+    expect(t.files).toEqual(artContentHashes(ART));
+    expect(Object.keys(t.files).length).toBe(walk(ART).length - 1);
+  }, 300_000);
+
   it("non-PNG art is byte-identical to its source; JSON parse-identical", () => {
     let n = 0;
     for (const u of walk(ART)) {
-      if (u === "manifests.index.json" || u.endsWith(".gz") || u.endsWith(".png")) continue;
+      if (u === "manifests.index.json" || u === ARTHASH_FILE || u.endsWith(".gz") || u.endsWith(".png")) continue;
       const src = artFile(u)!; expect(src, u).toBeTruthy();
       if (u.endsWith(".json")) expect(JSON.parse(readFileSync(join(ART, u), "utf8")), u).toEqual(JSON.parse(readFileSync(src, "utf8")));
       else { expect(statSync(join(ART, u)).size, u).toBe(statSync(src).size); expect(readFileSync(join(ART, u)).equals(readFileSync(src)), u).toBe(true); }
