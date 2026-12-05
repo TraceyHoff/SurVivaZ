@@ -21,6 +21,7 @@
  * water tile, because callers also gate on `waterDepth`).
  */
 import { fnv1a, type World } from "@engine/core";
+import { sharedWorldGen } from "./worldgen_shared.js";
 import { REGION_FEATURE_SCALE, REGION_HALF, REGION_SIZE, waterFeatureAt, waterFeatureLayout, ProceduralGenerator, type WaterFeatureLayout } from "@engine/world";
 
 /** Per-world memo of region feature layouts (the generator's own cap-16 pattern). */
@@ -32,6 +33,7 @@ const layoutCache = new WeakMap<World, Map<string, WaterFeatureLayout>>();
  *  region pays the one-time planning cost and later ticks pay a bbox + map lookup. */
 const genCache = new WeakMap<World, ProceduralGenerator>();
 const seededGenerator = (world: World): ProceduralGenerator => {
+  const shared = sharedWorldGen(world); if (shared) return shared.gen; // ADR-665: the server's own (already-warm) generator
   let g = genCache.get(world); if (!g) genCache.set(world, (g = new ProceduralGenerator({ seed: world.seed })));
   return g;
 };
@@ -99,5 +101,7 @@ export function riverCurrentAt(world: World, x: number, y: number): { x: number;
     const len = Math.hypot(dx, dy) || 1;
     return { x: dx / len, y: dy / len };
   }
-  return seededGenerator(world).networkCurrentAt(tx, ty);
+  const gen = seededGenerator(world);
+  if (sharedWorldGen(world)?.noColdBuilds && !gen.regionWarm(tx, ty)) return undefined; // ADR-665: no mid-tick region build (only loaded, hence warm, water is ever swum)
+  return gen.networkCurrentAt(tx, ty);
 }

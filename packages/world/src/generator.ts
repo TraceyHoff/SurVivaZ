@@ -2135,6 +2135,19 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     }
     return natural;
   }
+  /** ADR-665: true when a tileAt / load in (tx, ty)'s 1536-tile region is a memo lookup, not a region build — the
+   *  region's water-feature layout (great-lake siting is ~70% of a cold build), its shore-distance grid (only read
+   *  outside the 160-tile spawn fade), massifs, canyons and river network are already memoised. A cold region costs ~0.7-1.4 s on
+   *  a desktop core and several seconds on a phone, all in one synchronous call; callers that must never stall a
+   *  tick (the AI's off-screen travel sampling) check this first and fall back to coarseWaterAt. Read-only. */
+  regionWarm(tx: number, ty: number): boolean {
+    const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE); const key = `${rx},${ry}`;
+    if (!(rx === 0 && ry === 0)) for (const piece of REGION_PLAN_PIECES) if (!this.isPlanPieceWarm(piece, rx, ry)) return false; // ADR-546 pieces (region zero: the constructor's)
+    return Math.max(Math.abs(tx), Math.abs(ty)) <= 160 || this.regionShoreDist.has(key); // the shore grid is only read past the spawn fade
+  }
+  /** ADR-665: a cold-region water guess that builds nothing: the biome-sea mask alone (pure noise, microseconds).
+   *  Misses lakes, rivers and ponds (they need the region layout); seas and oceans are exact. */
+  coarseWaterAt(tx: number, ty: number): boolean { return this.isBiomeSea(Math.floor(tx), Math.floor(ty)); }
   /** Generated tile id at (tx,ty) (pure; no chunk load; same as load()). ADR-255: forced lake/river/pond override biome. */
   tileAt(tx: number, ty: number): number {
     const n = this.noiseAt(tx, ty); return this.tileFromNoise(tx, ty, n, this.bandAt(tx, ty, n));

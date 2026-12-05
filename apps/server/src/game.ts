@@ -1,4 +1,4 @@
-import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent } from "@engine/gameplay";
+import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes } from "@engine/gameplay";
 import { MountEventEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
@@ -179,6 +179,10 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // ADR-533: sink-pond reeds — the generator scatters reed beds on sink-mud tiles only (its own rng
   // stream, same pattern). The kind comes from the gameplay defs; without it the pass is off.
   const generator = new ProceduralGenerator({ seed, bands: worldgenBands(defs), sunkenCacheKind: defs.resourceId("sunken_cache"), sunkenCacheChance: defs.worldgen.sunkenCacheChance, sinkReedKind: defs.resourceId("reed_bed") });
+  // ADR-665: gameplay reads of generated terrain (AI off-screen travel, network-river currents) share THIS generator —
+  // regions the player's streaming / ADR-546 precompute warmed — and never build a cold region mid-tick (a 1536-tile
+  // region build is ~1 s on a desktop core, seconds on a phone, and froze the singleplayer worker server).
+  world.setResource(SharedWorldGenRes, { gen: generator, noColdBuilds: true });
   // Four far-apart starter-biome spawn points, deterministic per seed (ADR-106).
   setSpawnPoints(world, o.spawnPoints?.length ? o.spawnPoints : computeSpawnPoints(generator));
   // ADR-325: AI humans spawn over world-wide seeded points (built lazily on the first bot spawn); explicit spawnPoints

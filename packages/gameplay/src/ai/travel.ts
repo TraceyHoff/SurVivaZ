@@ -46,6 +46,7 @@ import { WATER_WET_PER_SEC } from "../systems/environment.js";
 import { spendStamina } from "../systems/vitals.js";
 import { mountSpecies } from "../mount_defs.js";
 import { TerrainRes } from "../world.js";
+import { sharedWorldGen } from "../worldgen_shared.js";
 import { agentWorld, containerSeq, goTo } from "./base_behaviors.js";
 import { COLD_BELOW } from "./autonomy.js";
 import { aiMemoryOf, markAiDirty, plannerIndex } from "./planner.js";
@@ -101,9 +102,15 @@ const costCache = new WeakMap<World, Map<number, { c: number; at: number }>>();
  *  at any (tx, ty) whether or not the chunk is loaded. Pure function of the world seed: no rng, same seed -> same tile. */
 const seededGenCache = new WeakMap<World, ProceduralGenerator>();
 const seededGenerator = (world: World): ProceduralGenerator => {
+  const shared = sharedWorldGen(world); if (shared) return shared.gen; // ADR-665: the server's own (already-warm) generator
   let g = seededGenCache.get(world); if (!g) seededGenCache.set(world, (g = new ProceduralGenerator({ seed: world.seed })));
   return g;
 };
+/** ADR-665: on a live server, a generated-terrain read in a still-cold 1536-tile region would build the whole region
+ *  inside this tick (seconds on a phone, the singleplayer server's Web Worker frozen). Such reads answer from the
+ *  biome-sea mask instead (seas exact; lakes / rivers there are learnt once the region warms: chunk streaming and the
+ *  ADR-546 precompute warm the regions players approach, and regionCost re-samples after regionCostTtlTicks). */
+const coldRegion = (world: World, gen: ProceduralGenerator, tx: number, ty: number): boolean => !!sharedWorldGen(world)?.noColdBuilds && !gen.regionWarm(tx, ty);
 /** Swim tiles when there is no GameplayConfig to read them from (bare worlds): data/movement.json swimTiles [1, 8]. */
 const DEFAULT_SWIM_TILES: ReadonlySet<number> = new Set([1, 8]);
 /** One region-cost sample: is (x, y) water? Loaded terrain wins (shovel edits and flowing water included: they only
@@ -115,7 +122,8 @@ export function regionSampleWater(world: World, x: number, y: number): boolean {
   const terrain = world.getResource(TerrainRes);
   if (terrain && (terrain.loaded?.(tx, ty) ?? true)) return inWater(world, x, y);
   const swim = world.getResource(GameplayConfig)?.defs.movement.swimTiles ?? DEFAULT_SWIM_TILES;
-  return swim.has(seededGenerator(world).tileAt(tx, ty));
+  const gen = seededGenerator(world); if (coldRegion(world, gen, tx, ty)) return gen.coarseWaterAt(tx, ty); // ADR-665
+  return swim.has(gen.tileAt(tx, ty));
 }
 /** ADR-345: water depth at (x, y), by the ADR-329 rule — loaded terrain wins (shovel edits and flowing water
  *  included: they only touch loaded ground); unloaded terrain is read from the seeded generator, so an unloaded
@@ -126,6 +134,7 @@ export function regionSampleDepth(world: World, x: number, y: number): WaterDept
   const terrain = world.getResource(TerrainRes);
   if (terrain && (terrain.loaded?.(tx, ty) ?? true)) return waterDepth(world, x, y);
   const gen = seededGenerator(world);
+  if (coldRegion(world, gen, tx, ty)) return gen.coarseWaterAt(tx, ty) ? WaterDepth.Deep : WaterDepth.None; // ADR-665: no mid-tick region build
   const shallowR = world.getResource(GameplayConfig)?.defs.movement.shallowRadius ?? 2; // movement.json shallowRadius, like DEFAULT_SWIM_TILES above
   return waterDepthAt((ax, ay) => gen.tileAt(ax, ay), tx, ty, shallowR);
 }
@@ -246,7 +255,11 @@ export function regionCost(world: World, rx: number, ry: number): number {
   if (c && world.tick - c.at < T.regionCostTtlTicks && world.tick >= c.at) return c.c;
   const s = R(); const x0 = rx * s, y0 = ry * s; let wet = 0;
   for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]] as const) if (regionSampleWater(world, x0 + fx * s, y0 + fy * s)) wet++;
-  const v = wet === 5 ? Infinity : 1 + T.waterCostMul * (wet / 5); if (m.size > 65536) m.clear(); m.set(k, { c: v, at: world.tick }); return v;
+  const v = wet === 5 ? Infinity : 1 + T.waterCostMul * (wet / 5);
+  // ADR-665: a cost guessed from the coarse sea mask (cold worldgen region) is not cached — the next plan re-samples
+  // (cheap) and reads the exact lakes / rivers as soon as the region warms, instead of trusting the guess for the TTL.
+  if (sharedWorldGen(world)?.noColdBuilds) { const gen = seededGenerator(world); if (!gen.regionWarm(x0, y0) || !gen.regionWarm(x0 + s, y0 + s)) return v; }
+  if (m.size > 65536) m.clear(); m.set(k, { c: v, at: world.tick }); return v;
 }
 /** Seed a region's cost (scenario/test hook; it expires with regionCostTtlTicks like a sampled one). */
 export function setRegionCost(world: World, rx: number, ry: number, c: number): void {
@@ -341,6 +354,7 @@ export function prospectResource(world: World, x: number, y: number, kinds: Read
   for (let r = 0; r <= maxRing && used < T.prospectMaxChunks && !hit; r++) {
     for (let cy = ccy - r; cy <= ccy + r && used < T.prospectMaxChunks && !hit; cy++) for (let cx = ccx - r; cx <= ccx + r && !hit; cx++) {
       if (Math.max(Math.abs(cx - ccx), Math.abs(cy - ccy)) !== r) continue;
+      if (coldRegion(world, gen, cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2)) continue; // ADR-665: a cold region's nodes wait until it warms
       used++;
       for (const n of gen.nodesInChunk(cx, cy)) {
         if (!kinds.has(n.kind)) continue;
