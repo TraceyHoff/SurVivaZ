@@ -80,3 +80,6 @@ export * from "./webgpu/terrainTilesWgsl.js";
 export * from "./webgpu/terrainTilesPass.js";
 export * from "./webgpu/terrainParity.js";
 export * from "./webgpu/lightParity.js";
+export * from "./webgpu/compositeWgsl.js";
+export * from "./webgpu/compositePass.js";
+export * from "./webgpu/compositeParity.js";

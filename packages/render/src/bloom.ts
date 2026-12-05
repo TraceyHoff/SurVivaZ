@@ -28,6 +28,8 @@ export class BloomPass {
   }
   /** Framebuffers (diagnostics). */
   get fbos(): readonly (WebGLFramebuffer | null)[] { return this.fbo; }
+  /** ADR-657: output size (half the canvas). */
+  get size(): readonly [number, number] { return [this.w, this.h]; }
   /** Result texture (valid after draw). */
   get output(): WebGLTexture | null { return this.tex[0] ?? null; }
   resize(w: number, h: number): void {

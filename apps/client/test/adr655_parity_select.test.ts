@@ -1,6 +1,6 @@
 /** ADR-655: the sprite parity harness is QA-only — only `?parity=sprites` turns it on, and it reports one diag line. */
 import { describe, expect, it } from "vitest";
-import { parityLine, parityStatus, setupSpriteParity, wantsLightParity, wantsParity, wantsSpriteParity, wantsTerrainParity } from "../src/webgpu-parity.js";
+import { parityLine, parityStatus, setupSpriteParity, wantsLightParity, wantsParity, wantsSpriteParity, wantsTerrainParity, wantsCompositeParity } from "../src/webgpu-parity.js";
 
 describe("ADR-655 ?parity=sprites selection", () => {
   it("off unless the URL asks for it", () => {
@@ -14,6 +14,8 @@ describe("ADR-655 ?parity=sprites selection", () => {
     // ADR-656 terrain mesh
     expect(wantsTerrainParity("?parity=terrain")).toBe(true); expect(wantsTerrainParity("?parity=sprites,lights")).toBe(false); expect(wantsParity("?parity=terrain")).toBe(true);
     expect(wantsTerrainParity("?parity=sprites,terrain,lights")).toBe(true);
+    // ADR-657 composite
+    expect(wantsCompositeParity("?parity=composite")).toBe(true); expect(wantsCompositeParity("?parity=terrain")).toBe(false); expect(wantsParity("?parity=composite")).toBe(true);
   });
   it("no adapter (Xbox / no WebGPU): reports why on the diag line, the WebGL2 session is untouched", async () => {
     expect(await setupSpriteParity(undefined, "?parity=sprites,lights,terrain")).toBeNull();

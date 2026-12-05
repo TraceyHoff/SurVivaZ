@@ -28,7 +28,7 @@ import { parseGradingKeyframes, sampleKeyframes, lutSizeFromImage, type GradingK
 import { DEFAULT_EMITTER_KINDS, type EmitterVisual } from "./lighting.js";
 import { loadRenderTuning } from "./style.js";
 import type { SurfaceProvider } from "./tilemap.js";
-import type { LutBinding } from "./composite.js";
+import type { CompositeFrameArgs, CompositeParams, LutBinding } from "./composite.js";
 import { AtlasManager, type PaletteEncoder } from "./assets/atlasManager.js";
 import { BuildingTierStreamer } from "./assets/buildingTiers.js";
 import { basisTranscoder, setKtx2Transcoder } from "./assets/ktx2.js";
@@ -150,6 +150,9 @@ export class IsoRenderer implements Renderer {
   /** ADR-655 (dev parity harness only): called right after the frame's sprite draws with the prepared batch and the exact
    *  arguments the GL sprite calls received. Undefined (the default) = nothing happens. */
   onSpriteFrame: ((sprites: SpriteBatch, f: SpriteFrameArgs) => void) | undefined;
+  /** ADR-657 (dev parity harness only): called right after the GL composite (default framebuffer bound, before weather)
+   *  with its inputs and exact params (null = safe-mode composite). */
+  onCompositeFrame: ((f: CompositeFrameArgs) => void) | undefined = undefined;
   /** ADR-643: what the current view still owes before it counts as rendered — terrain chunk builds
    *  the latest sync deferred (ADR-577 budget) and whether the atlas is mid-settle (a retier is
    *  rebuilding residency; the renderer holds its last frame and completeFrames stops meanwhile). */
@@ -208,6 +211,8 @@ export class IsoRenderer implements Renderer {
   private luts = new Map<string, LutBinding>();
   private styleLut: LutBinding | null = null;
   private shimmerTex: WebGLTexture | null = null;
+  /** ADR-657: shimmer noise size (parity readback). */
+  private shimmerSize: readonly [number, number] = [0, 0];
   private bloom: BloomPass;
   private tiles: TileTerrain;
   /** Use the textured tile atlas for terrain when the registry has tile sprites (else vertex colours only). */
@@ -429,6 +434,7 @@ export class IsoRenderer implements Renderer {
   setShimmerNoise(img: TexImageSource): void {
     const gl = this.gl; if (!this.shimmerTex) this.shimmerTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.shimmerTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    const dim = img as { width?: number; height?: number }; this.shimmerSize = [dim.width ?? 0, dim.height ?? 0];
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   }
@@ -743,8 +749,7 @@ export class IsoRenderer implements Renderer {
       if (la && lb) { lutA = la; lutB = lb; lutMix = kf.t; } else if (la || lb) { lutA = (la ?? lb)!; } }
     const night = Math.max(0, Math.min(1, Math.max(day.glow, 1 - (amb[0] + amb[1] + amb[2]) / 1.6)));
     if (bloomOn) pass("bloom");
-    if (diag.safe) this.composite.drawSafe(this.sceneTex!, this.emisTex!, this.lights.tex!, this.transparent);
-    else this.composite.draw(this.sceneTex!, this.emisTex!, this.lights.tex!, {
+    const cp: CompositeParams | null = diag.safe ? null : {
       ambient: amb, fog: this.settings.fog ? ws.fog : 0, haze: day.haze, storm: ws.storm, night, wind: ws.wind, time: this.time,
       origin: [rect.x0, rect.y1], size: [rect.x1 - rect.x0, rect.y0 - rect.y1], style,
       fogColor: kf ? this.mixFog(kf.fog, day.fog) : day.fog,
@@ -752,7 +757,11 @@ export class IsoRenderer implements Renderer {
       lutA, lutB, lutMix, transparent: this.transparent, flash: this.flash * style.lightning.flash,
       cloudOffset: [this.cloudOff[0]!, this.cloudOff[1]!], cloudAlpha: style.clouds.alpha * day.daylight * (1 + style.clouds.overcastBoost * Math.max(ws.rain, ws.storm)),
       heat: this.lights.heat, heatCount: this.lights.heatCount, shimmerTex: this.shimmerTex,
-    });
+    };
+    if (!cp) this.composite.drawSafe(this.sceneTex!, this.emisTex!, this.lights.tex!, this.transparent);
+    else this.composite.draw(this.sceneTex!, this.emisTex!, this.lights.tex!, cp);
+    if (this.onCompositeFrame) this.onCompositeFrame({ params: cp, scene: this.sceneTex!, emissive: this.emisTex!, light: this.lights.tex!, w: this.w, h: this.h, // ADR-657 parity hook (QA only)
+      lightSize: this.lights.size, bloomSize: this.bloom.size, shimmerSize: this.shimmerSize, transparent: this.transparent });
     stats.drawCalls++;
     pass("composite");
     pt.split("composite", performance.now());

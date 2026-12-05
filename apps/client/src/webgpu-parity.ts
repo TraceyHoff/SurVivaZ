@@ -13,8 +13,11 @@
  * ADR-656: `?parity=terrain` — after the GL ground sequence, the same frame (textured tiles, vertex-colour mesh, impact
  * overlays, in IsoRenderer's order and state) is drawn by GL and by the WebGPU tile + mesh passes into offscreen
  * targets (GL row order) and compared. Line: "parity terrain: …".
+ *
+ * ADR-657: `?parity=composite` — after the GL composite, the canvas pixels are compared with WebGpuCompositePass fed
+ * the same inputs (read back from GL) and the same compositeUniforms(). Line: "parity composite: …".
  */
-import { LightParity, SpriteParity, TerrainParity, type TerrainParityResult, TeeAtlasGl, type LightParityResult, WebGpuAtlasStorage, WEBGPU_RAISED_LIMITS, WEBGPU_WANTED_FEATURES, type AtlasGl, type GpuDeviceLike, type GpuEntryLike, type IsoRenderer, type SpriteParityResult } from "@engine/render";
+import { CompositeParity, type CompositeParityResult, LightParity, SpriteParity, TerrainParity, type TerrainParityResult, TeeAtlasGl, type LightParityResult, WebGpuAtlasStorage, WEBGPU_RAISED_LIMITS, WEBGPU_WANTED_FEATURES, type AtlasGl, type GpuDeviceLike, type GpuEntryLike, type IsoRenderer, type SpriteParityResult } from "@engine/render";
 
 /** palette/all x GL row order (same rasterization orientation as ANGLE's FBO: the shader comparison) or native WebGPU rows. */
 export type ParityKey = "palette" | "all" | "palette-native" | "all-native";
@@ -24,9 +27,10 @@ const passes = (search: string): string[] => (new URLSearchParams(search).get("p
 export function wantsSpriteParity(search: string): boolean { return passes(search).includes("sprites"); }
 export function wantsLightParity(search: string): boolean { return passes(search).includes("lights"); }
 export function wantsTerrainParity(search: string): boolean { return passes(search).includes("terrain"); }
-export function wantsParity(search: string): boolean { return wantsSpriteParity(search) || wantsLightParity(search) || wantsTerrainParity(search); }
+export function wantsCompositeParity(search: string): boolean { return passes(search).includes("composite"); }
+export function wantsParity(search: string): boolean { return wantsSpriteParity(search) || wantsLightParity(search) || wantsTerrainParity(search) || wantsCompositeParity(search); }
 
-export const parityStatus: { requested: boolean; sprites: boolean; lights: boolean; reason: string; noMips: boolean; runs: SpriteParityResult[]; last: Partial<Record<ParityKey, SpriteParityResult>>; lightRuns: LightParityResult[]; lastLights?: LightParityResult; terrain: boolean; terrainRuns: TerrainParityResult[]; lastTerrain?: TerrainParityResult } = { requested: false, sprites: false, lights: false, reason: "", noMips: false, runs: [], last: {}, lightRuns: [], terrain: false, terrainRuns: [] };
+export const parityStatus: { requested: boolean; sprites: boolean; lights: boolean; reason: string; noMips: boolean; runs: SpriteParityResult[]; last: Partial<Record<ParityKey, SpriteParityResult>>; lightRuns: LightParityResult[]; lastLights?: LightParityResult; terrain: boolean; terrainRuns: TerrainParityResult[]; lastTerrain?: TerrainParityResult; composite: boolean; compositeRuns: CompositeParityResult[]; lastComposite?: CompositeParityResult } = { requested: false, sprites: false, lights: false, reason: "", noMips: false, runs: [], last: {}, lightRuns: [], terrain: false, terrainRuns: [], composite: false, compositeRuns: [] };
 
 const fmt = (r: SpriteParityResult | undefined): string => !r ? "pending" :
   `${r.color.diff}/${r.color.covered} px differ (max d${r.color.maxDelta}), emissive ${r.emissive.diff}/${r.emissive.covered} (max d${r.emissive.maxDelta}); ${r.instances} rows, ${r.glDraws}/${r.gpuDraws} draws`;
@@ -35,14 +39,15 @@ export function parityLine(): string {
   if (parityStatus.reason) return `parity: unavailable (${parityStatus.reason})`;
   const L = parityStatus.lastLights; const ll = !parityStatus.lights ? "" : `parity lights: ${!L ? "pending" : `${L.color.diff}/${L.w * L.h} px differ (max d${L.color.maxDelta}); ${L.lights} lights (${L.occluded} occluded)`}`;
   const T = parityStatus.lastTerrain; const tl = !parityStatus.terrain ? "" : `parity terrain: ${!T ? "pending" : `${T.color.diff}/${T.color.covered} px differ (max d${T.color.maxDelta}), emissive ${T.emissive.diff}; ${T.tileChunks} tile + ${T.meshChunks} mesh chunks, ${T.overlays} overlay, ${T.glDraws}/${T.gpuDraws} draws${T.textured ? (T.first ? ", tiles first" : ", mesh first") : ", mesh only"}`}`;
-  const head = [tl, ll].filter(Boolean).join("\n");
+  const C = parityStatus.lastComposite; const cl = !parityStatus.composite ? "" : `parity composite: ${!C ? "pending" : `${C.color.diff}/${C.w * C.h} px differ (max d${C.color.maxDelta})${C.safe ? ", safe" : ""}; ${C.inputs.length} inputs`}`;
+  const head = [tl, ll, cl].filter(Boolean).join("\n");
   if (!parityStatus.sprites) return head;
   return (head ? head + "\n" : "") + `parity sprites${parityStatus.noMips ? " (mips off)" : ""}: palette ${fmt(parityStatus.last.palette)} | all ${fmt(parityStatus.last.all)} | native rows: palette ${parityStatus.last["palette-native"]?.color.diff ?? "-"} px, all ${parityStatus.last["all-native"]?.color.diff ?? "-"} px`;
 }
 
 /** Acquire a GPUDevice (no canvas) and return the tee factory for IsoRenderer's `atlasGl` option + an attach() for the hook. */
 export async function setupSpriteParity(gpu: GpuEntryLike | undefined, search = location.search): Promise<{ atlasGl: (gl: WebGL2RenderingContext) => AtlasGl; attach: (r: IsoRenderer) => void } | null> {
-  parityStatus.requested = true; parityStatus.sprites = wantsSpriteParity(search); parityStatus.lights = wantsLightParity(search); parityStatus.terrain = wantsTerrainParity(search);
+  parityStatus.requested = true; parityStatus.sprites = wantsSpriteParity(search); parityStatus.lights = wantsLightParity(search); parityStatus.terrain = wantsTerrainParity(search); parityStatus.composite = wantsCompositeParity(search);
   try {
     const adapter = gpu ? await gpu.requestAdapter({ powerPreference: "high-performance" }) : null;
     if (!adapter) { parityStatus.reason = "no WebGPU adapter"; return null; }
@@ -80,6 +85,19 @@ export async function setupSpriteParity(gpu: GpuEntryLike | undefined, search = 
               if (keepT) (globalThis as { __parityImages?: unknown }).__parityImages = { ...((globalThis as { __parityImages?: Record<string, unknown> }).__parityImages ?? {}), terrain: res };
               console.info(`[parity] terrain frame ${tn}: ${res.color.diff}/${res.color.covered} px differ (max d${res.color.maxDelta}); ${res.tileChunks} tile + ${res.meshChunks} mesh chunks, ${res.glDraws}/${res.gpuDraws} draws (${res.ms} ms)`);
             }, (e: unknown) => { parityStatus.reason = `terrain run failed: ${String(e).slice(0, 160)}`; console.warn("[parity]", e); }).finally(() => { tbusy = false; });
+          };
+        }
+        if (parityStatus.composite) {
+          const CP = new CompositeParity(r.gl, device); let cn = 0; let cbusy = false; const keepC = new URLSearchParams(search).get("parityShots") === "1";
+          r.onCompositeFrame = (f) => {
+            cn++; if (cbusy || cn < 90 || cn % 45 !== 33 || parityStatus.reason) return; // offset from the other runs
+            cbusy = true;
+            CP.run(f, keepC).then((res) => {
+              res.frame = cn; parityStatus.lastComposite = res; { const { images: _i, ...lean } = res; void _i; parityStatus.compositeRuns.push(lean); } if (parityStatus.compositeRuns.length > 40) parityStatus.compositeRuns.shift();
+              (globalThis as { __parity?: unknown }).__parity = parityStatus;
+              if (keepC) (globalThis as { __parityImages?: unknown }).__parityImages = { ...((globalThis as { __parityImages?: Record<string, unknown> }).__parityImages ?? {}), composite: res };
+              console.info(`[parity] composite frame ${cn}: ${res.color.diff}/${res.w * res.h} px differ (max d${res.color.maxDelta}); inputs ${res.inputs.join(", ")} (${res.ms} ms)`);
+            }, (e: unknown) => { parityStatus.reason = `composite run failed: ${String(e).slice(0, 160)}`; console.warn("[parity]", e); }).finally(() => { cbusy = false; });
           };
         }
         if (!parityStatus.sprites) return;

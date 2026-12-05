@@ -16869,3 +16869,22 @@ Shots: /workspace/share/webgpu/shots/t3_terrain.png to t6_terrain.png (GL | WebG
 Consequences:
 - Every ground layer exists on WebGPU. WebGpuRenderer will draw them on screen together with the light pass and the composite (ADR-657).
 - The remaining differences are the known mip-generation LSBs and procedural-boundary ties. Neither is a shader-semantics difference.
+
+## ADR-657: on-screen WebGPU frame, entry gate and boot timing — part 1, the composite pass on WebGPU (bit-exact)
+
+Context: ADR-655/656 ported every scene-pass layer (sprites, terrain tiles and mesh, lights) to WebGPU behind golden-pinned CPU halves. The last GL pass between those layers and the screen is the composite (scene × lightmap, emissive bypass, night floor and bands, heat shimmer, cloud shadows, fog/haze, storm, lightning flash, bloom, two-strip LUT grading, parametric grading, vignette; plus the `?gl=safe` direct composite).
+
+Decision (part 1):
+(1) Split. `compositeUniforms(params)` in composite.ts returns every value `CompositePass.draw()` binds; `draw()` now binds from it. Its GL call streams (minimal params, every optional input on, and safe mode) are pinned to a golden recorded from the pre-split code (test/fixtures/adr657_gl_composite_calls.json). WebGL2 stays the default; its submission is unchanged.
+(2) WGSL port (`webgpu/compositeWgsl.ts`): line for line, including GLSL_LUT, LIGHT_KNEE and FULLSCREEN_VS. One 464-byte uniform block holds the GL uniforms and the 16 heat entries. Samplers mirror the GL texture state: scene and emissive NEAREST; light, bloom and LUT LINEAR clamp; shimmer LINEAR repeat. A 1×1 (0,0,0,1) stand-in replaces GL's dummy. Screen-space inputs sample at (u, 1−v) when WebGPU drew them natively and at the GL uv when they hold GL row order (parity). The shimmer texel is fetched in uniform control flow, as WGSL requires, and used only where GL samples it.
+(3) `WebGpuCompositePass` encodes one fullscreen triangle into a cleared target. Bind groups are reused while the input views are unchanged. `encodeSafe()` is the safe-mode program. Fake-device tests cover the uniform packing slots, the pass shape and the sampler state.
+(4) Parity. `?parity=composite` is driven by `IsoRenderer.onCompositeFrame`, a QA-only hook called right after the GL composite and before the weather particles. The harness reads back the composited canvas and every GL input the composite sampled (scene, emissive, lightmap, bloom, both LUT strips, shimmer noise), uploads them to WebGPU unchanged, composites with the same `compositeUniforms()` and compares per byte.
+
+Results (headless Chrome, SwiftShader), all bit-exact:
+- Default session, 247×548: 0 of 135,356 px differ, 3 runs.
+- Every optional input forced on (quality high, so bloom is on; LUT strips 16³ and 32³ blended at 0.4; 128² shimmer texture with 3 heat sources; light bands 4; night floor; fog; storm; flash; clouds), 371×823: 0 of 305,333 px, 3 runs.
+- The same with procedural shimmer: 0 px, 2 runs.
+- `?gl=safe`: 0 of 135,356 px, 2 runs.
+Shots: /workspace/share/webgpu/shots/c1_composite.png and c2_composite.png (GL | WebGPU | diff).
+
+Consequences: every GL pass from the scene targets to the screen now has a bit-exact or LSB-bounded WebGPU twin. Next (ADR-657 part 2): WebGpuRenderer draws the world on screen with these passes; the entry gate waits on it.

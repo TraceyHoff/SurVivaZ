@@ -105,6 +105,8 @@ export class WebGpuRenderer {
   /** ADR-656: same hook as IsoRenderer.onTerrainFrame (never called here yet). */
   onTerrainFrame: ((terrain: import("../tilemap.js").TilemapRenderer, a: import("./terrainParity.js").TerrainFrameArgs) => void) | undefined = undefined;
   onLightFrame: ((lights: import("../lighting.js").LightPass, a: import("./lightPass.js").LightPassArgs) => void) | undefined = undefined;
+  /** ADR-657: same hook as IsoRenderer.onCompositeFrame. */
+  onCompositeFrame: ((f: import("../composite.js").CompositeFrameArgs) => void) | undefined = undefined;
   onSpriteFrame: ((sprites: import("../sprites.js").SpriteBatch, f: import("./spritePass.js").SpriteFrameArgs) => void) | undefined = undefined;
   /** No WebGL context on this backend: every client GL readback path is already guarded on `gl` (ADR-652). */
   readonly gl = undefined;

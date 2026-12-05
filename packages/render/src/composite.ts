@@ -115,6 +115,12 @@ export interface CompositeParams {
   transparent?: boolean;
 }
 
+/** ADR-657: what IsoRenderer.onCompositeFrame receives (parity harness / WebGPU frame). */
+export interface CompositeFrameArgs {
+  params: CompositeParams | null; scene: WebGLTexture; emissive: WebGLTexture; light: WebGLTexture; w: number; h: number;
+  lightSize: readonly [number, number]; bloomSize: readonly [number, number]; shimmerSize: readonly [number, number]; transparent: boolean;
+}
+
 export class CompositePass {
   private prog: Program;
   private vao: WebGLVertexArrayObject;
@@ -138,28 +144,51 @@ export class CompositePass {
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
   }
   draw(scene: WebGLTexture, emissive: WebGLTexture, light: WebGLTexture, p: CompositeParams): void {
-    const gl = this.gl; const { u } = this.prog; const st = p.style;
+    const gl = this.gl; const { u } = this.prog; const U = compositeUniforms(p);
     gl.useProgram(this.prog.prog);
     const bind = (unit: number, t: WebGLTexture, name: string): void => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name] ?? null, unit); };
     bind(0, scene, "uScene"); bind(1, emissive, "uEmissive"); bind(2, light, "uLight");
-    bind(3, p.bloom ?? this.dummy, "uBloom"); bind(4, p.lutA?.tex ?? this.dummy, "uLutA"); bind(5, p.lutB?.tex ?? this.dummy, "uLutB"); bind(6, p.shimmerTex ?? this.dummy, "uShimmerTex"); gl.uniform1i(u.uHasShimmerTex ?? null, p.shimmerTex ? 1 : 0);
+    bind(3, p.bloom ?? this.dummy, "uBloom"); bind(4, p.lutA?.tex ?? this.dummy, "uLutA"); bind(5, p.lutB?.tex ?? this.dummy, "uLutB"); bind(6, p.shimmerTex ?? this.dummy, "uShimmerTex"); gl.uniform1i(u.uHasShimmerTex ?? null, U.hasShimmerTex);
     const v3 = (n: string, v: readonly number[]): void => gl.uniform3f(u[n] ?? null, v[0]!, v[1]!, v[2]!);
     const f = (n: string, v: number): void => gl.uniform1f(u[n] ?? null, v);
-    v3("uAmbient", p.ambient); v3("uFogColor", p.fogColor ?? st.fogColor); v3("uNightTint", st.nightTint); v3("uLift", st.grading.lift); v3("uGain", st.grading.gain);
-    v3("uFlashColor", st.lightning.color);
-    f("uFog", p.fog); f("uHaze", p.haze); f("uStorm", p.storm); f("uNight", p.night); f("uWind", p.wind); f("uTime", p.time);
-    f("uBands", st.lightBands); f("uBandMix", st.bandMix); f("uNightMin", st.nightMinBrightness);
-    f("uSat", st.grading.saturation); f("uContrast", st.grading.contrast);
-    f("uBloomStrength", p.bloom ? (p.bloomStrength ?? 0) : 0);
-    f("uLutSizeA", p.lutA?.size ?? 0); f("uLutSizeB", p.lutB?.size ?? 0); f("uLutMix", p.lutMix ?? 0); f("uLutStrength", p.lutA ? st.gradingLut.strength : 0);
-    f("uFlash", p.flash ?? 0); f("uCloudAlpha", p.cloudAlpha ?? 0); f("uCloudScale", Math.max(64, st.clouds.scalePx));
-    gl.uniform2f(u.uCloudOffset ?? null, p.cloudOffset?.[0] ?? 0, p.cloudOffset?.[1] ?? 0);
-    f("uShimmer", st.shimmer.strength); f("uShimmerScale", st.shimmer.scale); f("uShimmerSpeed", st.shimmer.speed);
-    gl.uniform1i(u.uHeatCount ?? null, p.heatCount ?? 0); gl.uniform1i(u.uTransparent ?? null, p.transparent ? 1 : 0);
+    v3("uAmbient", U.ambient); v3("uFogColor", U.fogColor); v3("uNightTint", U.nightTint); v3("uLift", U.lift); v3("uGain", U.gain);
+    v3("uFlashColor", U.flashColor);
+    f("uFog", U.fog); f("uHaze", U.haze); f("uStorm", U.storm); f("uNight", U.night); f("uWind", U.wind); f("uTime", U.time);
+    f("uBands", U.bands); f("uBandMix", U.bandMix); f("uNightMin", U.nightMin);
+    f("uSat", U.sat); f("uContrast", U.contrast);
+    f("uBloomStrength", U.bloomStrength);
+    f("uLutSizeA", U.lutSizeA); f("uLutSizeB", U.lutSizeB); f("uLutMix", U.lutMix); f("uLutStrength", U.lutStrength);
+    f("uFlash", U.flash); f("uCloudAlpha", U.cloudAlpha); f("uCloudScale", U.cloudScale);
+    gl.uniform2f(u.uCloudOffset ?? null, U.cloudOffset[0], U.cloudOffset[1]);
+    f("uShimmer", U.shimmer); f("uShimmerScale", U.shimmerScale); f("uShimmerSpeed", U.shimmerSpeed);
+    gl.uniform1i(u.uHeatCount ?? null, U.heatCount); gl.uniform1i(u.uTransparent ?? null, U.transparent);
     if (p.heat && (p.heatCount ?? 0) > 0) gl.uniform4fv(u.uHeat ?? null, p.heat);
-    gl.uniform2f(u.uWorldOrigin ?? null, p.origin[0], p.origin[1]); gl.uniform2f(u.uWorldSize ?? null, p.size[0], p.size[1]);
+    gl.uniform2f(u.uWorldOrigin ?? null, U.origin[0], U.origin[1]); gl.uniform2f(u.uWorldSize ?? null, U.size[0], U.size[1]);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
   }
 }
+
+/** ADR-657: every uniform value CompositePass.draw() binds (textures aside), the CPU half the WebGPU composite consumes. */
+export interface CompositeUniforms {
+  ambient: readonly number[]; fogColor: readonly number[]; nightTint: readonly number[]; lift: readonly number[]; gain: readonly number[]; flashColor: readonly number[];
+  fog: number; haze: number; storm: number; night: number; wind: number; time: number; bands: number; bandMix: number; nightMin: number; sat: number; contrast: number;
+  bloomStrength: number; lutSizeA: number; lutSizeB: number; lutMix: number; lutStrength: number; flash: number; cloudAlpha: number; cloudScale: number;
+  cloudOffset: [number, number]; shimmer: number; shimmerScale: number; shimmerSpeed: number; heatCount: number; transparent: number; hasShimmerTex: number;
+  origin: readonly [number, number]; size: readonly [number, number]; heat: Float32Array | undefined;
+}
+export function compositeUniforms(p: CompositeParams): CompositeUniforms {
+  const st = p.style;
+  return {
+    ambient: p.ambient, fogColor: p.fogColor ?? st.fogColor, nightTint: st.nightTint, lift: st.grading.lift, gain: st.grading.gain, flashColor: st.lightning.color,
+    fog: p.fog, haze: p.haze, storm: p.storm, night: p.night, wind: p.wind, time: p.time, bands: st.lightBands, bandMix: st.bandMix, nightMin: st.nightMinBrightness,
+    sat: st.grading.saturation, contrast: st.grading.contrast, bloomStrength: p.bloom ? (p.bloomStrength ?? 0) : 0,
+    lutSizeA: p.lutA?.size ?? 0, lutSizeB: p.lutB?.size ?? 0, lutMix: p.lutMix ?? 0, lutStrength: p.lutA ? st.gradingLut.strength : 0,
+    flash: p.flash ?? 0, cloudAlpha: p.cloudAlpha ?? 0, cloudScale: Math.max(64, st.clouds.scalePx), cloudOffset: [p.cloudOffset?.[0] ?? 0, p.cloudOffset?.[1] ?? 0],
+    shimmer: st.shimmer.strength, shimmerScale: st.shimmer.scale, shimmerSpeed: st.shimmer.speed, heatCount: p.heatCount ?? 0, transparent: p.transparent ? 1 : 0, hasShimmerTex: p.shimmerTex ? 1 : 0,
+    origin: p.origin, size: p.size, heat: p.heat && (p.heatCount ?? 0) > 0 ? p.heat : undefined,
+  };
+}
+/** ADR-657: the GLSL the WGSL port (webgpu/compositeWgsl.ts) transliterates. */
+export const COMPOSITE_GLSL = { fs: FS, safe: SAFE_FS };

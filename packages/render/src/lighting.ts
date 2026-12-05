@@ -221,6 +221,8 @@ export class LightPass {
     return stage.subarray(0, this.occFloods.length * GRID_SIZE * GRID_SIZE);
   }
   /** ADR-656: the CPU half of the light pass (what draw() submits): instance rows, lightmap size, view quadrant, tile px. */
+  /** ADR-657: lightmap size. */
+  get size(): readonly [number, number] { return [this.w, this.h]; }
   lightFrame(): LightFrame {
     return { data: this.data.subarray(0, this.count * FLOATS), count: this.count, w: this.w, h: this.h, viewQ: this.viewQ, tilePx: (this.iso.tileW / 2) * Math.SQRT2, occluded: this.occFloods.length };
   }
