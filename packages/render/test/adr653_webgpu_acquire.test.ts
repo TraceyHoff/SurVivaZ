@@ -53,4 +53,10 @@ describe("ADR-653 acquireWebGpu", () => {
     expect(ctx.configured).toHaveLength(1); expect(ctx.configured[0]).toMatchObject({ format: "bgra8unorm", alphaMode: "opaque" });
     expect(r.line).toBe("webgpu arm/valhall bgra8unorm etc2+astc");
   });
+  it("swap buffer refused at first present (device lost 'destroyed') -> fallback before the game canvas is claimed", async () => {
+    const game = canvas(); const probeCtx = fakeCanvasContext(); const f = fakeGpu({ loseOnWorkDone: true });
+    const r = await acquireWebGpu(f.gpu, game, { storage: mem(), probeCanvas: () => canvas(probeCtx) });
+    expect(r.ok).toBe(false); expect(!r.ok && r.reason).toContain("device lost during init: Device was destroyed.");
+    expect(game.asked).toBe(0); expect(probeCtx.configured).toHaveLength(1); expect(f.device.log.passes).toHaveLength(1);
+  });
 });

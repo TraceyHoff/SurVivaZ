@@ -16,7 +16,7 @@ export interface FakeLog {
   pipelines: number; samplers: unknown[]; shaders: string[];
 }
 
-export function fakeDevice(o: { features?: string[]; limits?: Record<string, number>; failNextScope?: { kind: string; message: string }[] } = {}): { device: GpuDeviceLike & { loseNow(info?: Partial<GpuDeviceLostInfoLike>): void; destroyed: boolean }; log: FakeLog } {
+export function fakeDevice(o: { features?: string[]; limits?: Record<string, number>; failNextScope?: { kind: string; message: string }[]; loseOnWorkDone?: boolean } = {}): { device: GpuDeviceLike & { loseNow(info?: Partial<GpuDeviceLostInfoLike>): void; destroyed: boolean }; log: FakeLog } {
   const log: FakeLog = { textures: [], writes: [], copies: [], passes: [], submits: 0, scopes: [], pipelines: 0, samplers: [], shaders: [] };
   const stack: string[] = [];
   const fails = o.failNextScope ?? [];
@@ -39,6 +39,7 @@ export function fakeDevice(o: { features?: string[]; limits?: Record<string, num
         log.copies.push({ source: src.source, flipY: src.flipY, texture: dest.texture as FakeTexture, mipLevel: dest.mipLevel ?? 0, origin: { x: dest.origin?.x ?? 0, y: dest.origin?.y ?? 0, z: dest.origin?.z ?? 0 }, premultipliedAlpha: dest.premultipliedAlpha, size });
       },
       writeBuffer: () => {},
+      onSubmittedWorkDone: () => (o.loseOnWorkDone ? (loseNow({ message: "Device was destroyed.", reason: "destroyed" }), Promise.reject(new Error("A valid external Instance reference no longer exists."))) : Promise.resolve()),
     },
     createTexture: (d: GpuTextureDescriptorLike): GpuTextureLike => {
       const t: FakeTexture = {
@@ -74,9 +75,9 @@ export function fakeCanvasContext(): GpuCanvasContextLike & { configured: unknow
   return c;
 }
 
-export function fakeGpu(o: { adapter?: "null" | "throw" | "hang"; deviceThrows?: boolean; adapterFeatures?: string[]; adapterLimits?: Record<string, number> } = {}): { gpu: GpuEntryLike; requested: { features?: string[]; limits?: Record<string, number> }[]; device: ReturnType<typeof fakeDevice> } {
+export function fakeGpu(o: { adapter?: "null" | "throw" | "hang"; deviceThrows?: boolean; loseOnWorkDone?: boolean; adapterFeatures?: string[]; adapterLimits?: Record<string, number> } = {}): { gpu: GpuEntryLike; requested: { features?: string[]; limits?: Record<string, number> }[]; device: ReturnType<typeof fakeDevice> } {
   const requested: { features?: string[]; limits?: Record<string, number> }[] = [];
-  const dev = fakeDevice({ features: o.adapterFeatures ?? [] });
+  const dev = fakeDevice({ features: o.adapterFeatures ?? [], ...(o.loseOnWorkDone ? { loseOnWorkDone: true } : {}) });
   const feats = new Set(o.adapterFeatures ?? []);
   const adapter: GpuAdapterLike = {
     features: { has: (f) => feats.has(f), size: feats.size },

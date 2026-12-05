@@ -52,6 +52,7 @@ export interface GpuQueueLike {
   writeTexture(dest: GpuImageCopyTextureLike, data: ArrayBufferView | ArrayBuffer, layout: GpuImageDataLayoutLike, size: GpuExtent3dLike): void;
   copyExternalImageToTexture(src: { source: unknown; origin?: { x?: number; y?: number }; flipY?: boolean }, dest: GpuImageCopyTextureLike, size: GpuExtent3dLike): void;
   writeBuffer(buffer: GpuBufferLike, offset: number, data: ArrayBufferView | ArrayBuffer, dataOffset?: number, size?: number): void;
+  onSubmittedWorkDone?(): Promise<void>;
 }
 export interface GpuColorLike { r: number; g: number; b: number; a: number }
 export interface GpuRenderPassColorAttachmentLike { view: GpuTextureViewLike; clearValue?: GpuColorLike; loadOp: "load" | "clear"; storeOp: "store" | "discard" }

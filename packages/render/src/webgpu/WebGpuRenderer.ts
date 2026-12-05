@@ -209,6 +209,7 @@ export class WebGpuRenderer {
     this.atlas.setStatusTints(this.style.statusTints);
     void gpu.device.lost.then((info) => {
       if (this.contextLost) return; this.contextLost = true; this.lostReason = info.message || info.reason || "lost";
+      console.warn(`[render:webgpu] device lost (reason ${info.reason ?? "?"}) state:\n${this.diagReport()}`);
       markWebGpuLost(this.lostReason);
       this.emit({ kind: "context-lost", message: `WebGPU device lost (${this.lostReason}); the next load uses WebGL2` });
       this.onDeviceLost?.(this.lostReason);

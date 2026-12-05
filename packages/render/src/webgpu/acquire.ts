@@ -49,6 +49,13 @@ const withTimeout = <T>(p: Promise<T>, ms: number, what: string): Promise<T> =>
   new Promise<T>((res, rej) => { const t = setTimeout(() => rej(new Error(`${what} timed out after ${ms} ms`)), ms); p.then((v) => { clearTimeout(t); res(v); }, (e: unknown) => { clearTimeout(t); rej(e); }); });
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 120);
 
+/** Clear the probe canvas once (opaque black) so the browser has to allocate a real swap buffer. */
+function presentProbe(device: GpuDeviceLike, ctx: GpuCanvasContextLike): void {
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginRenderPass({ label: "webgpu probe", colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+  pass.end(); device.queue.submit([enc.finish()]);
+}
+
 export async function acquireWebGpu(gpu: GpuEntryLike | undefined, canvas: CanvasLike, opts: { probeCanvas?: () => CanvasLike; timeoutMs?: number; storage?: KV | null } = {}): Promise<WebGpuAcquireResult> {
   const lost = webGpuLostEarlier(opts.storage === undefined ? session() : opts.storage);
   if (lost) return { ok: false, reason: `webgpu device lost earlier in this tab (${lost}); using WebGL2 until the tab is reopened` };
@@ -72,8 +79,19 @@ export async function acquireWebGpu(gpu: GpuEntryLike | undefined, canvas: Canva
     return ctx;
   };
   // dry run on a throwaway canvas first: a failure here leaves the game canvas free for WebGL2
-  if (opts.probeCanvas) { try { const p = configure(opts.probeCanvas()); p.unconfigure?.(); } catch (e) { device.destroy(); return { ok: false, reason: `canvas configure failed: ${msg(e)}` }; } }
+  if (opts.probeCanvas) {
+    let probe: GpuCanvasContextLike;
+    try { probe = configure(opts.probeCanvas()); } catch (e) { device.destroy(); return { ok: false, reason: `canvas configure failed: ${msg(e)}` }; }
+    // Present one cleared frame on the probe and wait for the queue: some browsers accept configure()
+    // and then cannot allocate the canvas swap buffer (Chrome: "Could not find SharedImageBackingFactory
+    // ... WebgpuSwapChainTexture"), which surfaces as a device loss ("destroyed") a frame later. Catching
+    // it here keeps the game canvas free so WebGL2 starts without a reload.
+    try { presentProbe(device, probe); await withTimeout(device.queue.onSubmittedWorkDone?.() ?? Promise.resolve(), ms, "probe present"); }
+    catch (e) { if (!lostEarly) { device.destroy(); return { ok: false, reason: `probe present failed: ${msg(e)}` }; } }
+    try { probe.unconfigure?.(); } catch { /* already gone */ }
+  }
   await Promise.resolve(); // let an immediate device loss land before claiming the real canvas
+  await Promise.resolve();
   if (lostEarly) return { ok: false, reason: `device lost during init: ${lostEarly}` };
   let context: GpuCanvasContextLike;
   try { context = configure(canvas); } catch (e) { device.destroy(); return { ok: false, reason: `canvas configure failed: ${msg(e)}` }; }
