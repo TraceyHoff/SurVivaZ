@@ -3024,6 +3024,19 @@ export class AtlasManager {
    */
   animEntries(spriteId: number, anim = 0): { first: number; count: number; fps: number; contiguous: boolean; w: number; h: number; ax: number; ay: number } | null {
     const s = this.sprites[spriteId]; if (!s) return null; const a = this.atlases[s.atlasIdx]!; const an = s.anims[anim] ?? s.anims[0]; if (!an) return null;
+    // ADR-667: packed (dirFrames) art — e.g. Art's gt_waterfall page, whose frames are explicit rects on a 1x1-grid
+    // page. The grid path below read frame 0 of the grid, i.e. the WHOLE 256x352 page, for every waterfall key, and
+    // the next five frame-table entries as the "animation": the terrain drew page soup instead of the sheets. Read
+    // the frames exactly as resolve() does (own page, rect entry, rect anchor), facing 0.
+    const ai = s.anims[anim] ? anim : 0;
+    if (s.dirAt[ai] && an.dirFrames) {
+      const r = newResolved(); if (!this.resolve(spriteId, ai, 0, 0.5 / Math.max(1, an.fps), 0, r)) return null;
+      const n = an.frames.length; let contiguous = true; const ri = newResolved();
+      for (let i = 1; i < n && contiguous; i++) {
+        if (!this.resolve(spriteId, ai, 0, (i + 0.5) / Math.max(1, an.fps), 0, ri) || ri.atlas !== r.atlas || ri.entry !== r.entry + i) contiguous = false;
+      }
+      return { first: r.entry, count: contiguous ? n : 1, fps: an.fps, contiguous, w: r.w, h: r.h, ax: r.ax, ay: r.ay };
+    }
     const contiguous = an.frames.every((f, i) => f === an.frames[0]! + i);
     const r = newResolved(); this.fill(a, an.frames[0]!, s, r);
     return { first: r.entry, count: contiguous ? an.frames.length : 1, fps: an.fps, contiguous, w: r.w, h: r.h, ax: r.ax, ay: r.ay };
