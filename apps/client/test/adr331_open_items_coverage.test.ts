@@ -7,12 +7,14 @@
 //     packages/gameplay/test/adr331_open_items_coverage.test.ts).
 //  2. restoring a saved bot account over the new spawn placement: a bot whose AiMemory (base) was saved
 //     keeps it across a server restart with the same store, does not land on the old four starter points,
-//     and respawns at its remembered home (bed -> home -> distributed point, ADR-325) rather than a
-//     starter point or a fresh distributed pick.
+//     and respawns by the rule its hire state carries. ADR-673: only a HIRED bot holds a base across
+//     sense ticks now, and a hired worker keeps the ADR-153 respawn rule (bed -> nearest spawn point
+//     to where it died) — its remembered base is not a respawn point (ADR-153/348), so the home
+//     branch of ADR-325 no longer applies to the bot that can hold the base.
 import { describe, expect, it } from "vitest";
 import { Transform } from "@engine/core";
 import { MemoryWorldStore } from "@engine/persist";
-import { AI_SPAWN, Dead, TRAVEL, aiMemoryOf, aiSpawnPoints, baseHome, spawnedOffscreen, type TravelState } from "@engine/gameplay";
+import { AI_SPAWN, Dead, SPAWN_JITTER, TRAVEL, Worker, aiMemoryOf, aiSpawnPoints, ensureWorker, spawnPoints, spawnedOffscreen, type TravelState } from "@engine/gameplay";
 import { chunkKeyOf } from "@engine/world";
 import { createLocalServer, type LocalServer } from "../src/local.js";
 import { ClientSession, type KeyValue } from "../src/session.js";
@@ -111,7 +113,7 @@ describe("ADR-331 live off-screen hand-back after a far respawn", () => {
 });
 
 describe("ADR-331 restoring a saved bot account over the new spawn placement", () => {
-  it("a bot's saved base survives a restart, it does not land on a starter point, and it respawns at its remembered home", async () => {
+  it("a bot's saved base survives a restart, it does not land on a starter point, and as a hired worker it respawns by the ADR-153 rule", async () => {
     const store = new MemoryWorldStore();
     let base = { x: 0, y: 0 };
     {
@@ -120,8 +122,11 @@ describe("ADR-331 restoring a saved bot account over the new spawn placement", (
         expect(first.bots).toHaveLength(1);
         const b = first.bots[0]!; const e = first.game.players.get(b.client.clientId)!.entity;
         const p = { ...first.game.world.get(e, Transform)! };
-        // the base sits on the bot's own spawn point (a seeded clear patch, so baseHome = point + (1,1)
-        // is walkable too and the home branch of aiRespawnPoint is not blocked by water)
+        // ADR-673: a remembered base is a HIRED bot's state — an unhired bot's sense pass wipes
+        // it on the first tick, so hire the fixture bot (anchored at its own spawn) before the
+        // base is set, or nothing survives to be saved.
+        ensureWorker(first.game.world, e); first.game.world.setField(e, Worker, "owner", 9001); first.game.world.setField(e, Worker, "homeX", p.x); first.game.world.setField(e, Worker, "homeY", p.y);
+        // the base sits on the bot's own spawn point (a seeded clear patch)
         const pts = aiSpawnPoints(first.game.world);
         const spawn = pts.reduce((best, q) => (Math.hypot(q.x - p.x, q.y - p.y) < Math.hypot(best.x - p.x, best.y - p.y) ? q : best), pts[0]!);
         base = { x: spawn.x, y: spawn.y };
@@ -135,16 +140,25 @@ describe("ADR-331 restoring a saved bot account over the new spawn placement", (
       const b = second.bots[0]!; const W = second.game.world;
       expect(aiMemoryOf(b.agent).base).toEqual(base); // the restored identity carries the saved base
       const e = second.game.players.get(b.client.clientId)!.entity;
+      // ADR-673: keep the restored bot hired (anchored where it stands) so the sense pass does
+      // not wipe the restored base during the death/respawn pumps below.
+      { const t0 = W.get(e, Transform)!; ensureWorker(W, e); W.setField(e, Worker, "owner", 9001); W.setField(e, Worker, "homeX", t0.x); W.setField(e, Worker, "homeY", t0.y); }
       const t = { ...W.get(e, Transform)! };
       const starters = aiSpawnPoints(W).filter((q) => q.source === "starter");
       for (const s of starters) expect(Math.hypot(t.x - s.x, t.y - s.y)).toBeGreaterThan(AI_SPAWN.pick.jitter + 5); // not the old placement
-      // die and respawn: bed -> home -> distributed point picks the restored home, not a fresh pick
+      // die and respawn: a hired worker keeps the ADR-153 rule — bed, else the world spawn point
+      // nearest to where it lies (+ jitter) — not its remembered home and not a fresh pick.
+      // (In the local stack a dead bot's body is returned to its home anchor during the wait, so
+      // the pin measures from the body's last position before the respawn lands.)
       W.add(e, Dead, { tick: W.tick } as never);
+      let corpse = { ...W.get(e, Transform)! };
       let respawned = false;
-      for (let t = 0; t < 30000; t += 50) { second.pump(50); await Promise.resolve(); if (!W.has(e, Dead)) { respawned = true; break; } }
+      for (let t = 0; t < 30000; t += 50) { second.pump(50); await Promise.resolve(); if (!W.has(e, Dead)) { respawned = true; break; } corpse = { ...W.get(e, Transform)! }; }
       expect(respawned).toBe(true);
-      const t2 = W.get(e, Transform)!; const home = baseHome(base);
-      expect(Math.hypot(t2.x - home.x, t2.y - home.y)).toBeLessThanOrEqual(2);
+      const t2 = W.get(e, Transform)!;
+      const pts = spawnPoints(W);
+      const nearest = pts.reduce((best, q) => (Math.hypot(q.x - corpse.x, q.y - corpse.y) < Math.hypot(best.x - corpse.x, best.y - corpse.y) ? q : best), pts[0]!);
+      expect(Math.hypot(t2.x - nearest.x, t2.y - nearest.y)).toBeLessThanOrEqual(SPAWN_JITTER + 2);
     } finally { await second.stop(); }
   }, 180_000);
 });

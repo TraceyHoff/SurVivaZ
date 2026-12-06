@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { setTimeOfDay, timeOfDay, Transform } from "@engine/core";
 import { MemoryWorldStore } from "@engine/persist";
-import { BuildPiece, CraftCompleted, ItemGathered, gameplayDefs } from "@engine/gameplay";
+import { BuildPiece, CraftCompleted, ItemGathered, Worker, ensureWorker, gameplayDefs } from "@engine/gameplay";
 import { createLocalServer, type LocalServer } from "../src/local.js";
 
 const botEntities = (l: LocalServer) => new Set(l.bots.map((b) => l.game.players.get(b.client.clientId)!.entity));
@@ -13,6 +13,10 @@ describe("AI human autonomy (ADR-203)", () => {
     local = await createLocalServer({ store: new MemoryWorldStore(), seed: 11, bots: 4, aiSpawn: "starters" }); // ADR-325: fixture keeps the ADR-106 starter placement
     const W = local.game.world; setTimeOfDay(W, 15); start = W.tick;
     const bots = botEntities(local);
+    // ADR-673: settling is hired-only — hire the fixture bots (each anchored at its own spawn)
+    // so the claim -> campfire ladder this suite watches is unlocked, as it was for the
+    // pre-673 unhired settlers.
+    for (const e of bots) { const t = W.get(e, Transform)!; ensureWorker(W, e); W.setField(e, Worker, "owner", 9001); W.setField(e, Worker, "homeX", t.x); W.setField(e, Worker, "homeY", t.y); }
     W.events.on(ItemGathered as never, (e: { entity: number }) => { if (bots.has(e.entity as never)) gatheredAt.push(W.tick - start); });
     W.events.on(CraftCompleted as never, (e: { entity: number; recipe: number }) => { if (bots.has(e.entity as never)) crafted.add(gameplayDefs(W).recipes.get(e.recipe)?.key ?? "?"); });
     const fire = [...gameplayDefs(W).pieces.values()].find((p) => p.key === "campfire")!.id;
