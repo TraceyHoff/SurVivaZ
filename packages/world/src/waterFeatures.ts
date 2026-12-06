@@ -320,6 +320,21 @@ export function waterFeatureAt(seed: number, tx: number, ty: number, layout = wa
   return "none";
 }
 
+/** ADR-666: distance (tiles, from the tile centre) to the nearest guaranteed FLAT water — the great lake, the lake,
+ *  the pond and the sine river, all natural water that renders at the flat 0 surface (ADR-182) — or 0 inside one.
+ *  The elevated lake is not flat-0 water (it keeps its own level and shelf, ADR-383). The generator floors dry
+ *  ground below sea level by this distance, so a forced shore ramps up to the water instead of the water standing
+ *  above it. Approximate across the river (perpendicular offset from the meander), exact for the discs. */
+export function forcedFlatWaterDist(layout: WaterFeatureLayout, tx: number, ty: number): number {
+  const x = tx + 0.5, y = ty + 0.5;
+  const disc = (cx: number, cy: number, r: number): number => Math.max(0, Math.hypot(x - cx, y - cy) - r);
+  let d = Math.min(disc(layout.lake.x, layout.lake.y, layout.lake.r), disc(layout.pond.x, layout.pond.y, layout.pond.r));
+  if (layout.greatLake) d = Math.min(d, disc(layout.greatLake.x, layout.greatLake.y, layout.greatLake.r));
+  const { u, v, meander } = riverLocal(x, y, layout.river);
+  const across = Math.max(0, Math.abs(v - meander) - layout.river.width), along = Math.max(0, Math.abs(u) - layout.river.halfLen);
+  return Math.min(d, Math.hypot(across, along));
+}
+
 /** True when a guaranteed water feature covers this tile (biome water is separate). An island is
  *  land, not water — it reports its own kind above, and this stays false on it. */
 export function isForcedWater(seed: number, tx: number, ty: number, layout?: WaterFeatureLayout): boolean {

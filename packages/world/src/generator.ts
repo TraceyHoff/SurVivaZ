@@ -20,7 +20,7 @@ export interface ChunkProvider {
 
 export { hash2, valueNoise } from "./noise.js";
 import { hash2, valueNoise } from "./noise.js";
-import { isForcedWater, waterFeatureAt, waterFeatureLayout, riverPoint, REGION_FEATURE_SCALE, scaleElevatedLakeOptions, elevatedLakeDist, ELEVATED_LAKE_DEFAULTS, GREAT_LAKE_MIN_DIST, GREAT_LAKE_MAX_DIST, islandAt, type ElevatedLakeOptions, type Spillway, type WaterFeatureLayout } from "./waterFeatures.js";
+import { isForcedWater, forcedFlatWaterDist, waterFeatureAt, waterFeatureLayout, riverPoint, REGION_FEATURE_SCALE, scaleElevatedLakeOptions, elevatedLakeDist, ELEVATED_LAKE_DEFAULTS, GREAT_LAKE_MIN_DIST, GREAT_LAKE_MAX_DIST, islandAt, type ElevatedLakeOptions, type Spillway, type WaterFeatureLayout } from "./waterFeatures.js";
 import { planRiverNetwork, EMPTY_RIVER_NETWORK, type NetTileInfo, type RiverNetwork, type RiverNetworkContext } from "./riverNetwork.js";
 import { flowWaterRaw, waterDepthAt, WaterDepth, WATER_TILE } from "./waterDepth.js";
 
@@ -440,6 +440,8 @@ export interface ProceduralOptions {
  *  at least `forestMargin` noise inside the band where a canopy field > `canopy` -> 7 (edges stay dirt / farmable).
  *  snow: rock (5) at noise >= `snowLine` whose base temperature (band temp + large-scale variation) <= `snowTemp` °C -> 6. */
 const NEIGH4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/** ADR-666: numeric tile key for the river-bank map (|tx|, |ty| < 2^20). */
+const bankKey = (x: number, y: number): number => (x + 1048576) * 2097152 + (y + 1048576);
 export const COVER_DEFAULTS = { shallowBand: 0.03, forestMargin: 0.03, canopy: 0.42, canopyScale: 14, snowLine: 0.86, snowTemp: 12 } as const;
 const CANOPY_SALT = 0x666f72;
 /** ADR-246 mud: tile, noise width above the sand band, moisture threshold (0..1), moisture noise scale (tiles). */
@@ -504,6 +506,9 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   private readonly regionRivers = new Map<string, RiverNetwork>();
   /** ADR-619: memoised per-region shore-distance grids (see shoreDistInRegion). */
   private readonly regionShoreDist = new Map<string, Uint8Array>();
+  /** ADR-666: per region, one bit per stored shore-grid cell — set where the ADR-619 speck cleanup flipped the
+   *  cell's class (a tiny pond / islet). Built and evicted together with regionShoreDist. */
+  private readonly regionSpeckFlip = new Map<string, Uint8Array>();
   /** ADR-530 fix-up: memoised bench levels per lattice cell (cap 1024, FIFO like regionWater). */
   private readonly benchCellStatsCache = new Map<string, { level: number; range: number }>();
   private readonly benchLevelCache = new Map<string, number>();
@@ -1316,6 +1321,12 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   private benchLevel(gx: number, gy: number, b: BenchGeom): number {
     return this.clampedBenchLevel(gx, gy, b.cx, b.cy);
   }
+  /** ADR-666: bench level for final heights (see clampedBenchLevel). */
+  private readonly benchDrawLevel = new Map<string, number>();
+  private benchFinalLevel(gx: number, gy: number, b: BenchGeom): number {
+    const level = this.clampedBenchLevel(gx, gy, b.cx, b.cy);
+    return level < 0 ? (this.benchDrawLevel.get(`${gx},${gy}`) ?? level) : level;
+  }
   /** ADR-619: the bench's effective pinned level — the ADR-530 mid-range level clamped
    *  UNIFORMLY by the smallest shore cap over the widest possible core (radius coreMax
    *  around the centre), so the core stays exactly flat (ADR-530) at a height the
@@ -1339,8 +1350,12 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
         const d = this.shoreDistAt(x, y); if (d < minCap) minCap = d;
       }
       if (minCap < Infinity) level = raw > 0 ? Math.min(raw, minCap) : Math.max(raw, -minCap);
+      // ADR-666: the drawn level is one tighter below sea level (0 at the waterline, as dryBelowSeaFloor). Kept
+      // apart from `level`: the face gate, and every siting probe (ADR-533 networks read benches), keep the ADR-619
+      // level, so layouts are unchanged; only final heights and benchAt read the tighter one.
+      if (minCap < Infinity && raw < 0) this.benchDrawLevel.set(key, Math.max(raw, 1 - minCap));
     }
-    if (this.benchLevelCache.size >= 1024) this.benchLevelCache.delete(this.benchLevelCache.keys().next().value!);
+    if (this.benchLevelCache.size >= 1024) { const k0 = this.benchLevelCache.keys().next().value!; this.benchLevelCache.delete(k0); this.benchDrawLevel.delete(k0); }
     this.benchLevelCache.set(key, level);
     return level;
   }
@@ -1367,7 +1382,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const gx = Math.floor(tx / o.cell), gy = Math.floor(ty / o.cell);
     const b = this.benchGeom(gx, gy);
     if (!b) return undefined;
-    return { cx: b.cx, cy: b.cy, r0: b.r0, level: this.benchLevel(gx, gy, b) };
+    return { cx: b.cx, cy: b.cy, r0: b.r0, level: this.benchFinalLevel(gx, gy, b) };
   }
   /** ADR-530 fix-up: the bench override on the natural field at (tx, ty). Inside the (square)
    *  core the height is pinned exactly flat at the bench level; outside it, a linear blend eases
@@ -1393,6 +1408,20 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (Math.abs(natural) <= cap) return natural;
     const target = Math.sign(natural) * cap;
     return Math.round(natural + (target - natural) * fade);
+  }
+
+  /** ADR-666: 0 unless (tx, ty) lies in a shore-grid cell the ADR-619 speck cleanup flipped (a pond or islet
+   *  smaller than SHORE_SPECK_CELLS): 1 = the cell is land now (a speck pond), 2 = sea now (a speck islet).
+   *  Only past the spawn fade start (160), where the grid shapes heights. */
+  private speckFlipped(tx: number, ty: number): 0 | 1 | 2 {
+    if (Math.max(Math.abs(tx), Math.abs(ty)) <= 160) return 0;
+    const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
+    this.shoreDistInRegion(rx, ry); const flip = this.regionSpeckFlip.get(`${rx},${ry}`)!;
+    const RS = REGION_SIZE / 2 + 2;
+    const lx = tx - (rx * REGION_SIZE - REGION_HALF), ly = ty - (ry * REGION_SIZE - REGION_HALF);
+    const b = ((ly >> 1) + 1) * RS + (lx >> 1) + 1;
+    if ((flip[b >> 3]! & (1 << (b & 7))) === 0) return 0;
+    return (flip[((RS * RS + 7) >> 3) + (b >> 3)]! & (1 << (b & 7))) !== 0 ? 2 : 1;
   }
   /** ADR-619: distance (in tiles, ±2 at half resolution) from (tx, ty) to the nearest
    *  tile of the opposite water/land class, from the region's shore-distance grid.
@@ -1584,18 +1613,26 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       const d = dist[(cj + HC) * CS + (ci + HC)]!;
       out[cj * RS + ci] = d >= 127 ? 255 : 2 * d + 1;
     }
-    if (this.regionShoreDist.size >= 16) this.regionShoreDist.delete(this.regionShoreDist.keys().next().value!);
-    this.regionShoreDist.set(key, out);
+    // ADR-666: remember which stored cells the speck cleanup flipped, so tile classification can follow the
+    // cleaned mask (bandAt): a speck pond is dry land and an islet is water, exactly as the cap sees them.
+    // Two bitsets: [flipped][now sea] — a flipped mixed cell moves ALL its tiles to the cell's new class.
+    const NB = (RS * RS + 7) >> 3, flip = new Uint8Array(2 * NB);
+    for (let cj = 0; cj < RS; cj++) for (let ci = 0; ci < RS; ci++) {
+      const k = (cj + HC) * CS + (ci + HC);
+      if (small[label[k]!]) { const b = cj * RS + ci; flip[b >> 3]! |= 1 << (b & 7); if (hasSea[k]) flip[NB + (b >> 3)]! |= 1 << (b & 7); }
+    }
+    if (this.regionShoreDist.size >= 16) { const k0 = this.regionShoreDist.keys().next().value!; this.regionShoreDist.delete(k0); this.regionSpeckFlip.delete(k0); }
+    this.regionShoreDist.set(key, out); this.regionSpeckFlip.set(key, flip);
     return out;
   }
-  private benchHeight(tx: number, ty: number, natural: number): number {
+  private benchHeight(tx: number, ty: number, natural: number, final: boolean): number {
     const o = this.benchOpts; if (!o) return natural;
     if (Math.max(Math.abs(tx), Math.abs(ty)) <= 160) return natural;
     const gx = Math.floor(tx / o.cell), gy = Math.floor(ty / o.cell);
     const b = this.benchGeom(gx, gy);
     if (!b) return natural;
     const s = Math.max(Math.abs(tx - b.cx), Math.abs(ty - b.cy));
-    const level = this.benchLevel(gx, gy, b);
+    const level = final ? this.benchFinalLevel(gx, gy, b) : this.benchLevel(gx, gy, b);
     // ADR-619: the core stays exactly flat at the pinned level, which benchLevel has
     // already clamped uniformly against the shore cap over the core; the skirt grades
     // from that level to the tile's capped natural.
@@ -1956,7 +1993,8 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    *  ADR-534: the biome sea here is the widened sea (ocean sectors included). */
   private biomeOrForcedWater(tx: number, ty: number): boolean {
     if (this.islandAt(tx, ty)) return false;
-    return this.forcedWater(tx, ty) || this.isBiomeSea(tx, ty);
+    // ADR-666: the cleaned mask (bandAt) — a speck pond that is now sand is not water to its neighbours' shallows.
+    return this.forcedWater(tx, ty) || this.bandAt(tx, ty, this.noiseAt(tx, ty)) === this.waterBand;
   }
   private noiseAt(tx: number, ty: number): number {
     const seed = this.opts.seed >>> 0;
@@ -1991,7 +2029,14 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   /** ADR-534: the band at (tx, ty) for biome noise n — the water band when n is sea (widened
    *  in ocean sectors), else the normal band. Tile classification reads this, never bandOf. */
   private bandAt(tx: number, ty: number, n: number): NonNullable<ProceduralOptions["bands"]>[number] {
-    return n < this.seaThresholdAt(tx, ty) ? this.waterBand : this.bandOf(n);
+    const thr = this.seaThresholdAt(tx, ty), sea = n < thr;
+    // ADR-666: tile classification follows the ADR-619 cleaned mask. A speck pond (< 24 tiles) sat in a dry
+    // basin far below its flat 0 surface (13-level water pillars); it is the first land band (the shore sand)
+    // instead. A speck islet in open water is water. Only past 160 (speckFlipped), so the inner zone is unchanged.
+    const f = this.speckFlipped(tx, ty);
+    if (f === 1) return sea ? this.bandOf(thr) : this.bandOf(n);
+    if (f === 2) return this.waterBand;
+    return sea ? this.waterBand : this.bandOf(n);
   }
   /**
    * ADR-254: continuous height in [heightMin, heightMax]. Biome noise keeps shores low and peaks high; an independent
@@ -2085,7 +2130,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // massif discs read exactly as ADR-531 left them, and never within 10 tiles of a massif
     // disc — the ADR-531 slope path starts outside the disc, and a bench skirt on the approach
     // can wall the entry off with a >1 step. Skipped for base-field probes.
-    if (includeBenches && bump === 0 && !this.nearMassif(tx, ty)) natural = this.benchHeight(tx, ty, natural);
+    if (includeBenches && bump === 0 && !this.nearMassif(tx, ty)) natural = this.benchHeight(tx, ty, natural, includeMassifs && includeCanyons && includeRivers);
     // ADR-532: canyon carve — after the base field (massifs + benches), before water features
     // resolve. carved = min(pre-canyon height, profile): the wall meets the local ground
     // wherever it reaches it, and min() never steepens a step past the worse of the natural
@@ -2133,7 +2178,92 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       if (held.dist <= held.r + 1) return Math.max(held.level + 1, Math.min(natural, held.level + 3));
       return Math.max(natural, held.level + 1);
     }
+    // ADR-666: final heights only (every siting probe turns a feature layer off, so siting never sees this and
+    // can never recurse into the layout it is building).
+    if (includeMassifs && includeBenches && includeCanyons && includeRivers) {
+      natural = this.riverBankFloor(tx, ty, natural);
+      if (natural < 0) natural = this.dryBelowSeaFloor(tx, ty, natural);
+    }
     return natural;
+  }
+  /** ADR-666: per region, the bank floor of every dry tile 4-adjacent to an ADR-533 channel / sink-pond tile — the
+   *  highest water level beside it. Derived once from the (memoised) network; evicted with it (cap 16). */
+  private readonly regionRiverBanks = new Map<string, { net: RiverNetwork; banks: Map<number, number> }>();
+  /** ADR-666: a river never runs above its own banks. ADR-533 carves channels that may sit up to a few levels
+   *  above the ground they cross (measured perch 1..3 on steep flanks) and draws them at their own level, so the
+   *  water stood above the bank as a ledge. Dry ground beside a channel is floored at the channel's level. */
+  private riverBankFloor(tx: number, ty: number, h: number): number {
+    if (this.opts.rivers === false) return h;
+    const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
+    if (rx === 0 && ry === 0) return h;
+    const net = this.riversInRegion(rx, ry);
+    if (!net.bbox || tx < net.bbox.x0 - 1 || tx > net.bbox.x1 + 1 || ty < net.bbox.y0 - 1 || ty > net.bbox.y1 + 1) return h;
+    const key = `${rx},${ry}`; let rb = this.regionRiverBanks.get(key);
+    if (!rb || rb.net !== net) {
+      const banks = new Map<number, number>();
+      for (const [k, info] of net.tiles) {
+        if (info.kind !== "channel" && info.kind !== "sinkWater") continue;
+        const c = k.indexOf(","), x = Number(k.slice(0, c)), y = Number(k.slice(c + 1));
+        for (const [dx, dy] of NEIGH4) {
+          const nk = `${x + dx},${y + dy}`; const ni = net.tiles.get(nk);
+          if (ni && (ni.kind === "channel" || ni.kind === "sinkWater")) continue;
+          const b = bankKey(x + dx, y + dy); banks.set(b, Math.max(banks.get(b) ?? -Infinity, info.level));
+        }
+      }
+      rb = { net, banks };
+      if (this.regionRiverBanks.size >= 16) this.regionRiverBanks.delete(this.regionRiverBanks.keys().next().value!);
+      this.regionRiverBanks.set(key, rb);
+    }
+    const floor = rb.banks.get(bankKey(tx, ty));
+    if (floor === undefined || h >= floor) return h;
+    // Water tiles beside the channel (the lake / sea it runs into) keep their beds: only dry ground is floored.
+    if (this.flatBiomeWaterAt(tx, ty) || this.forcedWater(tx, ty)) return h;
+    return floor;
+  }
+  /** ADR-666: dry ground below sea level never sits under the flat water beside it. Natural water draws at the
+   *  flat 0 surface (ADR-182) whatever its bed, so land at -h next to it drew the water as an h-level wall above
+   *  its own shore. ADR-619's cap handles the biome sea (now at full strength below 0); this floors the rest:
+   *  (1) the guaranteed flat features (great lake, lake, pond, sine river — not in the biome-sea grid) ramp at
+   *  1 level per tile of distance after a 0 shore ring (-(floor(d) - 1)); (2) the cap's half-resolution error (±2) and
+   *  bench cores, which can still leave a waterline tile at -1..-3, are lifted to 0 where a 4-neighbour is
+   *  biome water. Land tiles only — water beds are untouched; canyon tiles keep the ADR-532 canyon-water rule. */
+  private dryBelowSeaFloor(tx: number, ty: number, h: number): number {
+    if (Math.max(Math.abs(tx), Math.abs(ty)) <= 160) return h; // the inner zone has no ground below 0
+    if (this.flatBiomeWaterAt(tx, ty)) return h;
+    const prof = this.canyonProfileAt(tx, ty);
+    if (prof && (prof.d <= prof.floorHalf || prof.profile < 0)) return h; // ADR-532 canyon water (h < 0 here)
+    const reg = this.layoutFor(tx, ty);
+    const d = reg ? forcedFlatWaterDist(reg.layout, reg.lx, reg.ly) : Infinity;
+    if (d === 0) return h; // forced water itself (its bed)
+    // ADR-619's cap fades in over 160..288 and allows -cap: dry ground beside the sea sat at -1 at the waterline
+    // and down to -10 in the fade band, so the flat 0 water surface (ADR-182) drew as a wall above its own shore.
+    // Final dry ground is bound at full strength, one tighter (0 at the waterline). Applied here, on final heights
+    // only, so the siting probes (massifs, benches, canyons, lakes) still read the ADR-619 field unchanged.
+    h = Math.max(h, 1 - this.shoreDistAt(tx, ty));
+    if (h >= 0) return h;
+    if (d < Infinity) {
+      h = Math.max(h, -Math.max(0, Math.floor(d) - 1)); // one tile of slack: the river's cross distance is approximate
+      if (h >= 0) return h;
+    }
+    const nearSea = this.shoreDistAt(tx, ty) <= 5; // a biome waterline within the cap's error band
+    for (const [dx, dy] of NEIGH4) {
+      if (nearSea && this.flatBiomeWaterAt(tx + dx, ty + dy)) return 0;
+    }
+    return h;
+  }
+  /** ADR-666: ADR-532 canyon water at (tx, ty) (a floor / submerged-bank tile below 0, flat 0 surface). Its height
+   *  is a full heightAt, whose own floor pass returns early on canyon water — recursion depth 1. */
+  private canyonWaterAt(tx: number, ty: number): boolean {
+    const p = this.canyonProfileAt(tx, ty);
+    if (!p || !(p.d <= p.floorHalf || p.profile < 0)) return false;
+    if (this.forcedWater(tx, ty) || this.flatBiomeWaterAt(tx, ty)) return false;
+    return this.heightFromNoise(tx, ty, this.noiseAt(tx, ty)) < 0;
+  }
+  /** ADR-666: biome water at (tx, ty) by the cleaned mask (bandAt), not overridden by an island. Pure noise +
+   *  memo lookups — never a height. */
+  private flatBiomeWaterAt(tx: number, ty: number): boolean {
+    if (this.bandAt(tx, ty, this.noiseAt(tx, ty)).tile !== 1) return false;
+    return !this.islandAt(tx, ty);
   }
   /** ADR-665: true when a tileAt / load in (tx, ty)'s 1536-tile region is a memo lookup, not a region build — the
    *  region's water-feature layout (great-lake siting is ~70% of a cold build), its shore-distance grid (only read

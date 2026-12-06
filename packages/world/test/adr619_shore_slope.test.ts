@@ -49,7 +49,10 @@ describe("ADR-619 shore slope", () => {
     // than ~33 tiles from land — so its beds now shelf to about -33; pre-fix the
     // uncorrelated field put -100 pits in these modest lakes.
     expect(s.pct(s.bed6, 0.1)).toBeLessThanOrEqual(s.pct(s.bed1, 0.5) - 4);
-    expect(s.deepest).toBeLessThanOrEqual(-25);
+    // ADR-666 re-pin (-25 -> -8): this window's only beds below -20 were two speck-pond tiles (889,-661) at -33,
+    // left out of the cleaned shore mask — water sitting in a pit, drawn as a wall above its land. They are dry
+    // land now (the tile class follows the cleaned mask); the real lakes here shelf to -10.
+    expect(s.deepest).toBeLessThanOrEqual(-8);
   }, 300000);
   it("deep water survives offshore in an ocean sector", () => {
     const g = new ProceduralGenerator({ seed: 42 });
