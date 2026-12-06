@@ -9,9 +9,10 @@
  * ADR-621: rotation eased to 3 s at the user's request — a touch more reading time per tip.
  * ADR-659: tip text is bright red on a solid black padded box, so it stays readable on every loading
  * screen (boot, world generation, and the ADR-642 build screen).
+ * ADR-675: tips no longer rotate on their own at all — the timer is gone (TIP_ROTATION_MS removed).
+ * A tip changes only when the player asks for the next one (ADR-669's inputs: tap/click the tip,
+ * ArrowRight, or gamepad A), so a tip stays up as long as it takes to read it.
  */
-/** ADR-618: milliseconds between tip rotations on both loading screens (Task 16 had slowed it to 10000). */
-export const TIP_ROTATION_MS = 4000;
 /**
  * ADR-659: bright red tip text (was Task 16's #9C968C warm gray, and #C9C2B8 before that).
  * Paired with TIP_BG, contrast is about 5.6:1 — readable, and clearly red.

@@ -1,34 +1,33 @@
 // @vitest-environment jsdom
 // ADR-669: loading-screen tips can be cycled by hand — tap/click on the tip, ArrowRight, or
-// gamepad A — and a manual advance restarts the auto-rotation timer (auto-cycling continues
-// from the new tip; it is not replaced). The tip element's own text stays exactly the tip
-// (ADR-659 pins that), so the hint is a sibling element.
+// gamepad A. ADR-675: input is the ONLY way a tip changes — the auto-rotation timer is gone,
+// so time passing never moves the tip, before or after a manual advance. The tip element's
+// own text stays exactly the tip (ADR-659 pins that), so the hint is a sibling element.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { BootUI } from "../src/menu.js";
-import { TIPS, TIP_ROTATION_MS } from "../src/tips.js";
+import { TIPS } from "../src/tips.js";
 
 const tip = (ui: BootUI): HTMLElement => ui.root.querySelector<HTMLElement>("[data-role=tip]")!;
 
-describe("ADR-669: manual tip cycling (fake timers)", () => {
+describe("ADR-669/675: manual tip cycling, no auto-rotation (fake timers)", () => {
   beforeEach(() => { document.head.innerHTML = ""; document.body.innerHTML = `<div id="game-root"><canvas id="game"></canvas></div>`; localStorage.clear(); vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 
-  test("auto-rotation is unchanged when nobody touches anything", () => {
+  test("time passing never changes the tip when nobody touches anything", () => {
     const ui = new BootUI("/");
     expect(tip(ui).textContent).toBe(TIPS[0]);
-    vi.advanceTimersByTime(TIP_ROTATION_MS);
-    expect(tip(ui).textContent).toBe(TIPS[1]);
+    vi.advanceTimersByTime(600_000); // ten minutes of loading: still the first tip
+    expect(tip(ui).textContent).toBe(TIPS[0]);
     ui.hide();
   });
 
-  test("tapping the tip advances at once and restarts the rotation timer", () => {
+  test("tapping the tip advances at once, and time afterwards still does not move it", () => {
     const ui = new BootUI("/");
-    vi.advanceTimersByTime(TIP_ROTATION_MS - 1000); // most of the way through tip 0
     tip(ui).dispatchEvent(new Event("pointerdown", { bubbles: true }));
     expect(tip(ui).textContent).toBe(TIPS[1]);
-    vi.advanceTimersByTime(TIP_ROTATION_MS - 1000); // the OLD timer would have fired by now
+    vi.advanceTimersByTime(600_000); // no timer restarts behind a manual advance either
     expect(tip(ui).textContent).toBe(TIPS[1]);
-    vi.advanceTimersByTime(1000); // the restarted timer fires a full cycle after the tap
+    tip(ui).dispatchEvent(new Event("pointerdown", { bubbles: true }));
     expect(tip(ui).textContent).toBe(TIPS[2]);
     ui.hide();
   });

@@ -1046,7 +1046,11 @@ mountStationHint(root, { world: () => world, player: () => session.player, camer
 mountToolHint(root, { world: () => world, player: () => session.player, camera: () => iso?.renderer.camera, hidden: () => !!menus?.nav.isOpen || buildMode.active || !!vehicleCtl?.driving,
   enabled: () => loadSettings().toolHints !== false, device: promptDevice,
   art: (icon) => toolIconFrame(iso?.registry, icon, Math.min(3, devicePixelRatio || 1) * (promptDevice() === "touch" ? 44 : 34) / 32) });
-if (params.get("hud") !== "0" && settings.showHud) mountHud(() => world, () => session.player, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi } : {}), ...seasonOv }, () => menus?.toggle("character"));
+// ADR-178: the replica gets a TerrainRes over replicated tiles (was a water-only probe, ADR-128) so predicted swim /
+// water collision match the server; nearWater / "Drink water" read it too. Declared before the HUD mount (ADR-674)
+// so the altitude row can read the same lookup.
+const replicaTerrainRes = replicaTerrain(() => session.client?.tiles.tiles);
+if (params.get("hud") !== "0" && settings.showHud) mountHud(() => world, () => session.player, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi } : {}), ...seasonOv, heightAt: (x, y) => replicaTerrainRes.heightAt(x, y) }, () => menus?.toggle("character"));
 
 let last = performance.now();
 function audioFrame(w: World, dayFrac: number | undefined): void {
@@ -1066,9 +1070,6 @@ function wireUiSounds(a: AudioSystem): void {
   new MutationObserver((ms) => { for (const m of ms) { const el = m.target; if (el instanceof HTMLElement && el.id === "farm-toast" && el.textContent) { if (el.dataset["kind"] !== "levelup") a.ui("ui.notify"); return; } } })
     .observe(document.body, { childList: true, subtree: true });
 }
-// ADR-178: the replica gets a TerrainRes over replicated tiles (was a water-only probe, ADR-128) so predicted swim speed /
-// water collision match the server; nearWater / "Drink water" read it too.
-const replicaTerrainRes = replicaTerrain(() => session.client?.tiles.tiles);
 function frame(now: number): void { requestAnimationFrame(frame); const dt = Math.min(now - last, 250); last = now; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
 requestAnimationFrame(frame);
 export const buildPreview = () => buildMode.preview;

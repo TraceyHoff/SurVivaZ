@@ -1,9 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { TIPS, TIP_ROTATION_MS } from "../src/tips.js";
+import { TIPS } from "../src/tips.js";
 
-describe("ADR-618: a much bigger tip list, rotating every 2.5 s", () => {
-  test("rotation is 3 s (ADR-621; 2.5 s in ADR-618) and the list covers the whole game", () => {
-    expect(TIP_ROTATION_MS).toBe(4000);
+describe("ADR-618: a much bigger tip list (ADR-675: tips advance on input only, never on a timer)", () => {
+  test("the list covers the whole game", () => {
     expect(TIPS.length).toBeGreaterThanOrEqual(55);
     expect(new Set(TIPS).size).toBe(TIPS.length); // no duplicates
     const joined = TIPS.join(" ").toLowerCase();

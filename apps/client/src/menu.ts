@@ -22,7 +22,7 @@ import { GUIDE_BOOK_ICON_FILE } from "./guide-art.js";
 import { navPad, PadEdges, padKeyEdge, traceAction, type PadControl } from "./pad-input.js";
 const isTyping = (t: EventTarget | null): boolean => t instanceof HTMLInputElement && t.type !== "checkbox" && t.type !== "range";
 import { EasedBar, zombiePose } from "./load-progress.js";
-import { TIPS, TIP_BG, TIP_COLOR, TIP_PAD_X, TIP_PAD_Y, TIP_RADIUS, TIP_ROTATION_MS, nextTip } from "./tips.js";
+import { TIPS, TIP_BG, TIP_COLOR, TIP_PAD_X, TIP_PAD_Y, TIP_RADIUS, nextTip } from "./tips.js";
 import { installKeyboardViewport } from "./keyboard-viewport.js";
 interface Branding { title: string; tagline: string; logo: string; bg: "" | "flat" | "parallax"; plates: boolean; icons: boolean; loading: boolean; loadingAnim: boolean }
 declare const __BRANDING__: Branding | undefined;
@@ -181,12 +181,11 @@ export class BootUI {
   readonly root = document.createElement("div");
   private fill = document.createElement("div");
   private lbl = document.createElement("div");
-  /** Task 14: gameplay tip line, rotating on loading screens only (not the menu). */
+  /** Task 14: gameplay tip line on loading screens only (not the menu); ADR-675: input-advanced, never timed. */
   private tip = document.createElement("p");
   /** ADR-669: the one-line "tap for another tip" hint under the tip, shown only while tips are on. */
   private tipHint = document.createElement("div");
   private tipIdx = 0;
-  private tipTimer = 0;
   private tipPadTimer = 0; private tipPadGen = 0;
   private tipKey: ((e: KeyboardEvent) => void) | undefined;
   private hideGen = 0;
@@ -245,21 +244,19 @@ export class BootUI {
   }
   /** Error state: stop the walk, red bar, message stays (the caller decides whether boot continues). */
   fail(message: string): void { this.root.dataset["boot"] = "error"; this.lbl.textContent = message; this.paint(0); }
-  /** Task 14: tip rotation on loading screens (Task 16: every TIP_ROTATION_MS); off on the menu and once hidden.
+  /** Task 14: tips on loading screens; off on the menu and once hidden.
    * ADR-669: while tips are on, the player can advance them by hand — tap/click on the tip,
    * ArrowRight, or gamepad A (polled with the same PadEdges/navPad machinery the menu pages
-   * use; the menu's own poll never runs at the same time, since tips are off there). A manual
-   * advance restarts the rotation timer, so auto-cycling continues from the new tip. */
+   * use; the menu's own poll never runs at the same time, since tips are off there).
+   * ADR-675: that input is the ONLY way a tip changes — there is no rotation timer anymore,
+   * so a tip stays up until the player asks for the next one. */
   private tipsOn(on: boolean): void {
-    if (this.tipTimer) { clearInterval(this.tipTimer); this.tipTimer = 0; }
     this.tipPadGen++; cancelAnimationFrame(this.tipPadTimer); this.tipPadTimer = 0;
     if (this.tipKey) { removeEventListener("keydown", this.tipKey); this.tipKey = undefined; }
     this.tip.style.display = on ? "" : "none";
     this.tipHint.style.display = on ? "" : "none";
     if (!on) return;
-    const spin = (): void => { this.tipTimer = window.setInterval(() => { this.tipIdx = nextTip(this.tipIdx); this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!); }, TIP_ROTATION_MS); };
-    spin();
-    this.advanceTip = () => { this.tipIdx = nextTip(this.tipIdx); this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!); if (this.tipTimer) { clearInterval(this.tipTimer); spin(); } };
+    this.advanceTip = () => { this.tipIdx = nextTip(this.tipIdx); this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!); };
     this.tipKey = (e: KeyboardEvent) => {
       const pk = padKeyEdge(e); // ADR-213: an Xbox pad's A also arrives as an emulated key
       if (pk !== undefined) { if (pk === "A") this.advanceTip(); return; }

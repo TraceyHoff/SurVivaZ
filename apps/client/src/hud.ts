@@ -34,7 +34,19 @@ export function shelterChipState(pct: number): { show: boolean; full: boolean; p
   const r = Math.min(95, Math.max(10, Math.round(p / 5) * 5));
   return { show: true, full: false, pct: r, label: `Sheltered ${r}%` };
 }
-export interface HudOverrides { hours?: number; weather?: number; /** ADR-239 ?season= (0 summer, 1 fall, 2 winter) */ season?: number; /** tests: unit instead of Settings */ unit?: TempUnit }
+export interface HudOverrides { hours?: number; weather?: number; /** ADR-239 ?season= (0 summer, 1 fall, 2 winter) */ season?: number; /** tests: unit instead of Settings */ unit?: TempUnit; /** ADR-674: terrain height lookup (world levels, sea level = 0) for the altitude row */ heightAt?: (x: number, y: number) => number }
+
+/**
+ * ADR-674: the altitude row's label for the ground height under the player, in world levels
+ * with sea level = 0. One level reads as one metre — the same world scale as one tile = 1 m
+ * (the ADR-319 realism table) — so a +75 hill reads 75 m up and a −60 pit 60 m down.
+ */
+export function altitudeLabel(level: number): string {
+  const m = Math.round(level);
+  if (m > 0) return `${m} m above sea level`;
+  if (m < 0) return `${-m} m below sea level`;
+  return "At sea level";
+}
 const SPRITE_KEYS = ["health", "hunger", "thirst", "stamina"] as const;
 
 /** Days to evaluate the temperature at when ?season= / ?time= override the view (middle of the overridden season). */
@@ -57,6 +69,7 @@ border:2px solid #74432C;border-radius:10px;box-shadow:0 2px 0 #432C24;padding:4
 #hud .fill{height:100%;border-radius:3px;transition:width .2s}#hud .clock{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:3px;margin-bottom:2px;color:#61402E;font-size:10px}
 #hud .clock .l{min-width:0;white-space:nowrap}#hud [data-hud=weather]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto}
 #hud [data-hud=season]{margin-left:2px;font-size:10px}
+#hud .alt{font-size:10px;color:#61402E;margin:1px 0 2px;line-height:1.15}
 #hud .row[data-stat=temp] .bar{position:relative;overflow:visible}#hud .row[data-stat=temp] .grad{position:absolute;inset:0;border-radius:3px;background:${GAUGE_GRADIENT}}
 #hud .row[data-stat=temp] .air{position:absolute;top:-2px;bottom:-2px;width:3px;margin-left:-1.5px;background:#FFFAF0;border:1px solid #3B2433;border-radius:2px;box-sizing:border-box;transition:left .4s}
 #hud .row[data-stat=temp] .felt{position:absolute;top:-4px;width:0;height:0;margin-left:-3px;border:3px solid transparent;border-top-color:#3B2433;transition:left .4s}
@@ -79,6 +92,8 @@ border:2px solid #74432C;border-radius:10px;box-shadow:0 2px 0 #432C24;padding:4
   // Task 25: the season glyph is a custom icon (the text emoji is gone); the img is swapped per season in update().
   const seasonIcon = document.createElement("img"); seasonIcon.className = "ic"; seasonIcon.alt = ""; seasonText.append(seasonIcon);
   const left = document.createElement("span"); left.className = "l"; left.append(clockIcon, clockText, seasonText); clock.append(left, weatherText);
+  // ADR-674: altitude above/below sea level (ground height under the player), under the clock line.
+  const altText = document.createElement("div"); altText.className = "alt"; altText.dataset["hud"] = "altitude"; altText.style.display = "none"; root.append(altText);
   const icons: HTMLImageElement[] = [];
   let ui: Awaited<ReturnType<typeof uiSprites>> | undefined;
   const fills = STATS.map((s) => {
@@ -142,6 +157,11 @@ border:2px solid #74432C;border-radius:10px;box-shadow:0 2px 0 #432C24;padding:4
       setAttr("clockTitle", clock, "title", ov.hours !== undefined || ov.weather !== undefined ? "* view override (?time= / ?weather=)" : "");
       const sh = sunFractionFor(h / 24, sunScheduleNow(w, undefined, ov.season)) * 24; const night = sh < 6 || sh >= 19; // ADR-283: seasonal sunrise / sunset if (ui) { const u = ui.url(night ? "ic_moon" : "ic_sun"); if (u && clockIcon.dataset["k"] !== String(night)) { clockIcon.src = u; clockIcon.dataset["k"] = String(night); } }
     } catch { setText("clock", clockText, ""); setText("weather", weatherText, ""); }
+    try { // ADR-674: altitude from the replica terrain height under the player (hidden until both exist)
+      const tf = p !== undefined ? w.get(p, Transform) : undefined;
+      if (ov.heightAt && tf) { setText("alt", altText, altitudeLabel(ov.heightAt(Math.floor(tf.x), Math.floor(tf.y)))); setStyle("altDisp", altText, "display", ""); }
+      else setStyle("altDisp", altText, "display", "none");
+    } catch { setStyle("altDisp", altText, "display", "none"); }
     try { // ADR-239 season + temperature
       const days = dayCount(), si = ov.season !== undefined ? Math.floor(((ov.season % 4) + 4) % 4) : seasonAtDays(w, days).index;
       // Task 25: season is a custom icon (was the ☀/🍂/❄ text emoji).
