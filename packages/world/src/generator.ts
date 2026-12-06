@@ -1848,6 +1848,8 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    * to a floor of 1, running flat to the sea. A 2-level drop is the steepest face that stays
    * climbable/swimmable both ways (MAX_UNAIDED_CLIMB is 3, and drops of <= 3 cost no fall damage),
    * so the waterfall connects the two water bodies instead of barring them.
+   * ADR-670: if the walk from the best breach fails, it retries from up to three more low
+   * breaches at least 3 tiles away (see the census note at the breach selection below).
    */
   private spillwayFor(originX: number, originY: number, regionSeed: number, layout: WaterFeatureLayout, scale: number): Spillway | undefined {
     const el = layout.elevatedLake; if (!el || !this.elevated) return undefined;
@@ -1884,63 +1886,92 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // the lake spills where the rim is low AND the sea is near, so the walk does not have to fight
     // its way around the disc to reach the water. (Lowest-height alone faced away from the sea in
     // most seeds and the walk boxed itself in against the disc.)
-    let start: { x: number; y: number } | undefined; let startH = Infinity; let startD = Infinity;
+    // ADR-670: keep the best few breaches, not just the single lowest. A census over 320 regions
+    // (40 seeds x 8) found 28% of sited lakes closed, and every closed lake had lower water
+    // within the existing target range — all of them were walk failures (the greedy walk boxes
+    // itself into a pocket against the rim or a ridge). Retrying from a different low breach a
+    // few tiles away escapes the pocket; the first breach tried is still the ADR-386 choice, so
+    // every lake that already spilled keeps its exact channel.
+    let startD = Infinity;
     for (let y = cy - r - 1; y <= cy + r + 1; y++) for (let x = cx - r - 1; x <= cx + r + 1; x++) {
       if (inDisc(x, y)) continue;
       if (!N4.some(([dx, dy]) => inDisc(x + dx, y + dy))) continue;
       const d = Math.hypot(x + 0.5 - (target.x + 0.5), y + 0.5 - (target.y + 0.5));
       startD = Math.min(startD, d);
     }
+    const cands: { x: number; y: number; h: number; d: number }[] = [];
     for (let y = cy - r - 1; y <= cy + r + 1; y++) for (let x = cx - r - 1; x <= cx + r + 1; x++) {
       if (inDisc(x, y)) continue;
       if (!N4.some(([dx, dy]) => inDisc(x + dx, y + dy))) continue;
       const d = Math.hypot(x + 0.5 - (target.x + 0.5), y + 0.5 - (target.y + 0.5));
       if (d > startD + 2) continue;
-      const h = baseHeight(x, y);
-      if (h < startH) { startH = h; start = { x, y }; }
+      cands.push({ x, y, h: baseHeight(x, y), d });
     }
-    if (!start) return undefined;
-    if (isLowWater(start.x, start.y)) return undefined; // rim already meets lower water — junction face is the falls
+    // (h, y, x) reproduces the ADR-386 single-start winner exactly as starts[0] — the old scan
+    // kept the first strictly-lowest tile in y-major order — so existing spillways are unchanged.
+    cands.sort((a, b) => a.h - b.h || a.y - b.y || a.x - b.x);
+    const starts: { x: number; y: number }[] = [];
+    for (const c of cands) {
+      if (starts.length >= 4) break;
+      if (starts.some((s) => Math.max(Math.abs(s.x - c.x), Math.abs(s.y - c.y)) < 3)) continue; // spread: a retry next door falls in the same pocket
+      starts.push({ x: c.x, y: c.y });
+    }
+    if (!starts.length) return undefined;
+    const distTo = (x: number, y: number): number => Math.hypot(x + 0.5 - (target!.x + 0.5), y + 0.5 - (target!.y + 0.5));
     // Walk toward the target: each step keeps (or barely increases) the distance to it, and among
     // those steps takes the lowest ground — a stream that aims at the sea down the fall line, not a
     // straight ditch. The channel carves through hills (a gorge) where the fall line demands it.
     // Bounded by twice the Euclidean distance + slack, capped at SPILLWAY_MAX_LEN: the walk needs
     // detour room around the disc rim and the low ground, and Manhattan + 12 proved too tight for
     // mid-range targets (it regressed the spill rate vs 2x Euclidean + 8).
-    const path: { x: number; y: number }[] = [start];
-    const seen = new Set<string>([`${start.x},${start.y}`]);
-    const distTo = (x: number, y: number): number => Math.hypot(x + 0.5 - (target!.x + 0.5), y + 0.5 - (target!.y + 0.5));
-    const maxSteps = Math.min(maxLen, 2 * Math.ceil(distTo(start.x, start.y)) + 8);
-    let cur = start;
-    let end: { x: number; y: number } | undefined;
-    for (let step = 0; step < maxSteps && !end; step++) {
-      for (const [dx, dy] of N4) {
-        const nx = cur.x + dx, ny = cur.y + dy;
-        if (inDisc(nx, ny) || islandAt(layout, nx, ny) || seen.has(`${nx},${ny}`)) continue;
-        if (isLowWater(nx, ny)) { end = { x: nx, y: ny }; break; }
+    const walkFrom = (start: { x: number; y: number }): { path: { x: number; y: number }[]; end: { x: number; y: number } } | undefined => {
+      const path: { x: number; y: number }[] = [start];
+      const seen = new Set<string>([`${start.x},${start.y}`]);
+      const maxSteps = Math.min(maxLen, 2 * Math.ceil(distTo(start.x, start.y)) + 8);
+      let cur = start;
+      let end: { x: number; y: number } | undefined;
+      for (let step = 0; step < maxSteps && !end; step++) {
+        for (const [dx, dy] of N4) {
+          const nx = cur.x + dx, ny = cur.y + dy;
+          if (inDisc(nx, ny) || islandAt(layout, nx, ny) || seen.has(`${nx},${ny}`)) continue;
+          if (isLowWater(nx, ny)) { end = { x: nx, y: ny }; break; }
+        }
+        if (end) break;
+        const curD = distTo(cur.x, cur.y);
+        let best: { x: number; y: number; h: number } | undefined;
+        for (const [dx, dy] of N4) {
+          const nx = cur.x + dx, ny = cur.y + dy;
+          if (inDisc(nx, ny) || islandAt(layout, nx, ny) || seen.has(`${nx},${ny}`) || !inWindow(nx, ny)) continue;
+          if (distTo(nx, ny) > curD + 0.5) continue; // never walk away from the sea
+          const h = baseHeight(nx, ny);
+          if (!best || h < best.h) best = { x: nx, y: ny, h };
+        }
+        if (!best) return undefined; // boxed in
+        path.push({ x: best.x, y: best.y }); seen.add(`${best.x},${best.y}`);
+        cur = best;
       }
-      if (end) break;
-      const curD = distTo(cur.x, cur.y);
-      let best: { x: number; y: number; h: number } | undefined;
-      for (const [dx, dy] of N4) {
-        const nx = cur.x + dx, ny = cur.y + dy;
-        if (inDisc(nx, ny) || islandAt(layout, nx, ny) || seen.has(`${nx},${ny}`) || !inWindow(nx, ny)) continue;
-        if (distTo(nx, ny) > curD + 0.5) continue; // never walk away from the sea
-        const h = baseHeight(nx, ny);
-        if (!best || h < best.h) best = { x: nx, y: ny, h };
+      if (!end) return undefined; // never reached lower water
+      // A breach directly adjacent to lower water leaves a 1-tile channel with no tiles[1] —
+      // no 2-level falls, just a 3..6-level drop to the sea (fall damage + unclimbable back
+      // up). Treat it as closed: the junction face is the falls.
+      if (path.length < 2) return undefined;
+      return { path, end };
+    };
+    for (const start of starts) {
+      if (isLowWater(start.x, start.y)) {
+        // The rim already meets lower water at the best breach — the junction face itself is
+        // the waterfall (ADR-386), so there is nothing to carve. At a later breach it only
+        // disqualifies that breach.
+        if (start === starts[0]) return undefined;
+        continue;
       }
-      if (!best) return undefined; // boxed in — closed lake
-      path.push({ x: best.x, y: best.y }); seen.add(`${best.x},${best.y}`);
-      cur = best;
+      const walked = walkFrom(start);
+      if (!walked) continue;
+      const tiles = walked.path.map((p, i) => ({ ...p, level: Math.max(1, i === 0 ? L - 1 : L - 2 - i) }));
+      const xs = tiles.map((t) => t.x), ys = tiles.map((t) => t.y);
+      return { tiles, end: walked.end, bbox: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } };
     }
-    if (!end) return undefined; // never reached lower water — closed lake
-    // A breach directly adjacent to lower water leaves a 1-tile channel with no tiles[1] —
-    // no 2-level falls, just a 3..6-level drop to the sea (fall damage + unclimbable back
-    // up). Treat it as closed: the junction face is the falls.
-    if (path.length < 2) return undefined;
-    const tiles = path.map((p, i) => ({ ...p, level: Math.max(1, i === 0 ? L - 1 : L - 2 - i) }));
-    const xs = tiles.map((t) => t.x), ys = tiles.map((t) => t.y);
-    return { tiles, end, bbox: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } };
+    return undefined; // every breach boxed in — closed lake
   }
 
   /** ADR-386: spillway channel level at (tx, ty), or undefined. */

@@ -17,7 +17,7 @@ import { TILE_COLORS } from "@engine/render";
 import { createIdleTracker, idleCompass } from "./compass-hud.js";
 import { CHUNK_SIZE, ProceduralGenerator, northUpToWorld, worldToNorthUp, type TileMap } from "@engine/world";
 import { iconImg } from "./game-icons.js";
-import { loadShowStructures, saveShowStructures } from "./map-prefs.js";
+import { loadShowMembers, loadShowStructures, saveShowMembers, saveShowStructures } from "./map-prefs.js";
 
 export interface WorldMapSource {
   world(): World | undefined;
@@ -28,6 +28,29 @@ export interface WorldMapSource {
   /** ADR-586: the world seed, when the client knows it (singleplayer / hosting). Without it
    * the abandoned-structure overlay cannot be enumerated and simply does not draw. */
   seed?(): number | undefined;
+  /** ADR-668: live party/clan member dots (positions already replicated by the net layer's
+   * GroupReplicator; this is only the drawing feed). Absent = no dots. */
+  members?(): MemberDot[];
+}
+/** ADR-668: one group member to draw on the map. `kind` uses the net GroupKind numbering
+ * (1 party, 2 clan), which matches MarkerVisibility, so dots reuse the pin colours.
+ * `hp` is 0..100, or 255 when the server did not know it. */
+export interface MemberDot { player: number; name: string; x: number; y: number; hp: number; kind: number }
+/** Structural minimum of the net layer's MemberMarker (kept local so the map module does
+ * not grow a net dependency; main.ts passes GroupClient's live maps straight in). */
+export interface MemberMarkerLike { x: number; y: number; hp: number }
+export interface GroupRosterLike { kind: number; members: ReadonlyMap<number, number> }
+/** ADR-668: join the replicated member markers to the viewer's own rosters. A marker whose
+ * player is in none of the viewer's groups is dropped (the map never invents people). A
+ * player in both the viewer's party and clan reads as party — the same party-first order
+ * the replicator budgets by. Output is sorted by player id so the draw signature is stable. */
+export function memberDotsFrom(markers: ReadonlyMap<number, MemberMarkerLike>, groups: Iterable<GroupRosterLike>, nameOf: (player: number) => string): MemberDot[] {
+  const kindOf = new Map<number, number>();
+  for (const g of groups) for (const p of g.members.keys()) { const cur = kindOf.get(p); if (cur === undefined || (cur !== 1 && g.kind === 1)) kindOf.set(p, g.kind); }
+  const out: MemberDot[] = [];
+  for (const [player, m] of markers) { const kind = kindOf.get(player); if (kind === undefined) continue; out.push({ player, name: nameOf(player), x: m.x, y: m.y, hp: m.hp, kind }); }
+  out.sort((a, b) => a.player - b.player);
+  return out;
 }
 /** ADR-588: the abandoned-structure sites the map may show — only those whose centre tile
  * the client has actually received (discovered). The map never invents terrain, and the
@@ -86,7 +109,11 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
   let showStructures = loadShowStructures();
   const structuresBtn = btn("", () => { showStructures = !showStructures; saveShowStructures(showStructures); structuresBtn.textContent = showStructures ? "Structures: shown" : "Structures: hidden"; draw(); }, { key: "structures" });
   structuresBtn.textContent = showStructures ? "Structures: shown" : "Structures: hidden";
-  const note = doc.createElement("p"); note.dataset["role"] = "map-note"; note.style.cssText = "margin:0;font-size:13px"; note.textContent = "North is up ↑. Dark areas are unexplored. Amber diamonds mark abandoned structures in areas you have discovered (the Structures button shows or hides them). Tap a spot on the map (or use Mark here / Mark my location) to place a marker. Markers are small pins; tap one in the list to remove it.";
+  // ADR-668: party/clan member dots toggle (own remembered choice, like Structures).
+  let showMembers = loadShowMembers();
+  const membersBtn = btn("", () => { showMembers = !showMembers; saveShowMembers(showMembers); membersBtn.textContent = showMembers ? "Members: shown" : "Members: hidden"; draw(); }, { key: "members" });
+  membersBtn.textContent = showMembers ? "Members: shown" : "Members: hidden";
+  const note = doc.createElement("p"); note.dataset["role"] = "map-note"; note.style.cssText = "margin:0;font-size:13px"; note.textContent = "North is up ↑. Dark areas are unexplored. Amber diamonds mark abandoned structures in areas you have discovered (the Structures button shows or hides them). Tap a spot on the map (or use Mark here / Mark my location) to place a marker. Markers are small pins; tap one in the list to remove it. Coloured dots with names are your party (green) and clan (orange) members, shown live as they move (the Members button shows or hides them).";
   // Marker creation form (hidden until a spot is picked).
   const form = doc.createElement("div"); form.dataset["role"] = "marker-form"; form.hidden = true; form.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center";
   const labelInput = doc.createElement("input"); labelInput.type = "text"; labelInput.maxLength = 24; labelInput.placeholder = "Marker name"; labelInput.setAttribute("aria-label", "Marker name");
@@ -181,7 +208,10 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       if (getChunk) for (let cy = Math.floor(ty0 / 32); cy <= Math.floor(ty1 / 32); cy++) for (let cx = Math.floor(tx0 / 32); cx <= Math.floor(tx1 / 32); cx++) tv += getChunk.call(tiles, cx, cy)?.version ?? 0;
     }
     const ruins = discoveredRuins(ruinSites(), tiles);
-    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, showStructures, ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : ""].join("|");
+    // ADR-668: member dots join the signature (position to 0.1 tile, hp, resolved name), so a
+    // 2 Hz marker update — or a name arriving — repaints, and a steady group does not.
+    const members = showMembers ? (src.members?.() ?? []) : [];
+    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, showStructures, showMembers, members.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : ""].join("|");
     rebuildList(markers);
     if (sig === lastSig) return;
     lastSig = sig;
@@ -218,6 +248,15 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     ctx.fillStyle = "#ffb347"; ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.lineWidth = 1;
     for (const site of ruins) { const { px, py } = worldToCanvas(site.originX + site.width / 2, site.originY + site.height / 2, W, H, c, s); if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
       ctx.beginPath(); ctx.moveTo(px, py - 5); ctx.lineTo(px + 5, py); ctx.lineTo(px, py + 5); ctx.lineTo(px - 5, py); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    // ADR-668: party/clan member dots — a filled disc in the group's pin colour with a white
+    // ring (so a dot never reads as a placed pin), the member's name beside it, and their
+    // health appended while they are hurt. Positions arrive at 2 Hz from the replicator, so
+    // the dots track members live at map scale.
+    for (const d of members) { const { px, py } = worldToCanvas(d.x, d.y, W, H, c, s); if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
+      ctx.fillStyle = markerPinColor(d.kind); ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.stroke();
+      const label = d.hp !== 255 && d.hp < 100 ? `${d.name} · ${d.hp}%` : d.name;
+      ctx.font = "bold 11px system-ui,sans-serif"; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.lineWidth = 3; ctx.strokeText(label, px + 8, py + 4); ctx.fillStyle = "#FFFAF0"; ctx.fillText(label, px + 8, py + 4); }
     // Player arrow (always the true facing) + compass rose (settles north when standing still, like the HUD compass).
     if (t && facing && rose) { const { px, py } = worldToCanvas(t.x, t.y, W, H, c, s); const { heading } = facing;
       ctx.save(); ctx.translate(px, py); ctx.rotate(heading * Math.PI / 180); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(6, 8); ctx.lineTo(0, 4); ctx.lineTo(-6, 8); ctx.closePath(); ctx.fill(); ctx.restore();

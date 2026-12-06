@@ -78,7 +78,7 @@ text-shadow:0 3px 0 #74432C,0 6px 0 #432C24,0 10px 18px rgba(0,0,0,.5);-webkit-t
 .boot .version{display:none;position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:calc(env(safe-area-inset-left,0px) + 12px);z-index:5;
 font:600 12px system-ui,sans-serif;color:#E6C47E;opacity:.85;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .boot[data-boot=menu] .version{display:block}
-.boot .lbl{font-size:13px;color:#E6C47E;min-height:1em}.boot .tip{font-size:13px;line-height:1.35;color:${TIP_COLOR};background:${TIP_BG};display:block;width:fit-content;max-width:min(420px,calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));box-sizing:border-box;margin:8px auto 0;padding:${TIP_PAD_Y}px ${TIP_PAD_X}px;border-radius:${TIP_RADIUS}px;text-align:center;overflow-wrap:anywhere;text-shadow:0 0 2px #000,0 1px 1px #000;box-shadow:0 0 0 1px #222,0 2px 6px rgba(0,0,0,.45)}
+.boot .lbl{font-size:13px;color:#E6C47E;min-height:1em}.boot .tip{cursor:pointer;font-size:13px;line-height:1.35;color:${TIP_COLOR};background:${TIP_BG};display:block;width:fit-content;max-width:min(420px,calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));box-sizing:border-box;margin:8px auto 0;padding:${TIP_PAD_Y}px ${TIP_PAD_X}px;border-radius:${TIP_RADIUS}px;text-align:center;overflow-wrap:anywhere;text-shadow:0 0 2px #000,0 1px 1px #000;box-shadow:0 0 0 1px #222,0 2px 6px rgba(0,0,0,.45)}.boot .tip-hint{font-size:11px;color:#B9AC93;text-align:center;margin-top:4px;opacity:.85}
 .boot .bbox{display:flex;flex-direction:column;align-items:center;gap:6px}.boot .btitle{font-size:19px;font-weight:700;color:#FFE28A;text-align:center}.boot .bsub{font-size:12.5px;color:#E6C47E;text-align:center;opacity:.9}.boot .bphases{display:flex;flex-direction:column;gap:5px;margin-top:2px}.boot .bphase{display:flex;gap:8px;align-items:baseline;font-size:13.5px;color:#F6EAD2}.boot .bphase .bmark{width:1em;text-align:center;font-weight:700;color:#8FD07A}.boot .bphase[data-state=waiting]{opacity:.45}.boot .bphase[data-state=waiting] .bmark{color:inherit}.boot .bphase[data-state=active] .bmark{color:#F4A74A}
 .boot .panel{display:flex;flex-direction:column;gap:12px;background:#F6EAD2;border:4px solid #74432C;border-radius:18px;padding:18px 22px;
 box-shadow:0 4px 0 #432C24,0 10px 24px rgba(0,0,0,.45);min-width:min(320px,86vw);max-width:92vw;color:#3B2433;box-sizing:border-box;
@@ -176,8 +176,12 @@ export class BootUI {
   private lbl = document.createElement("div");
   /** Task 14: gameplay tip line, rotating on loading screens only (not the menu). */
   private tip = document.createElement("p");
+  /** ADR-669: the one-line "tap for another tip" hint under the tip, shown only while tips are on. */
+  private tipHint = document.createElement("div");
   private tipIdx = 0;
   private tipTimer = 0;
+  private tipPadTimer = 0; private tipPadGen = 0;
+  private tipKey: ((e: KeyboardEvent) => void) | undefined;
   private hideGen = 0;
   private lane = document.createElement("div");
   private header = document.createElement("div");
@@ -206,7 +210,9 @@ export class BootUI {
     track.setAttribute("role", "progressbar"); track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); this.track = track;
     this.lbl.className = "lbl"; this.lbl.setAttribute("aria-live", "polite");
     this.tip.className = "tip"; this.tip.dataset["role"] = "tip"; this.tip.textContent = localizeTemps(TIPS[0]!);
-    this.body.append(this.lane, this.lbl, this.tip);
+    this.tip.addEventListener("pointerdown", () => this.advanceTip()); // ADR-669: tap/click for the next tip
+    this.tipHint.className = "tip-hint"; this.tipHint.dataset["role"] = "tip-hint"; this.tipHint.textContent = "Tap the tip — or press A — for another tip";
+    this.body.append(this.lane, this.lbl, this.tip, this.tipHint);
     this.tipsOn(true);
     try { this.bar.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { /* old browsers */ }
     this.root.append(this.header, this.body); mountUi(this.root);
@@ -232,12 +238,41 @@ export class BootUI {
   }
   /** Error state: stop the walk, red bar, message stays (the caller decides whether boot continues). */
   fail(message: string): void { this.root.dataset["boot"] = "error"; this.lbl.textContent = message; this.paint(0); }
-  /** Task 14: tip rotation on loading screens (Task 16: every TIP_ROTATION_MS); off on the menu and once hidden. */
+  /** Task 14: tip rotation on loading screens (Task 16: every TIP_ROTATION_MS); off on the menu and once hidden.
+   * ADR-669: while tips are on, the player can advance them by hand — tap/click on the tip,
+   * ArrowRight, or gamepad A (polled with the same PadEdges/navPad machinery the menu pages
+   * use; the menu's own poll never runs at the same time, since tips are off there). A manual
+   * advance restarts the rotation timer, so auto-cycling continues from the new tip. */
   private tipsOn(on: boolean): void {
     if (this.tipTimer) { clearInterval(this.tipTimer); this.tipTimer = 0; }
+    this.tipPadGen++; cancelAnimationFrame(this.tipPadTimer); this.tipPadTimer = 0;
+    if (this.tipKey) { removeEventListener("keydown", this.tipKey); this.tipKey = undefined; }
     this.tip.style.display = on ? "" : "none";
-    if (on) this.tipTimer = window.setInterval(() => { this.tipIdx = nextTip(this.tipIdx); this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!); }, TIP_ROTATION_MS);
+    this.tipHint.style.display = on ? "" : "none";
+    if (!on) return;
+    const spin = (): void => { this.tipTimer = window.setInterval(() => { this.tipIdx = nextTip(this.tipIdx); this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!); }, TIP_ROTATION_MS); };
+    spin();
+    this.advanceTip = () => { this.tipIdx = nextTip(this.tipIdx); this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!); if (this.tipTimer) { clearInterval(this.tipTimer); spin(); } };
+    this.tipKey = (e: KeyboardEvent) => {
+      const pk = padKeyEdge(e); // ADR-213: an Xbox pad's A also arrives as an emulated key
+      if (pk !== undefined) { if (pk === "A") this.advanceTip(); return; }
+      if (e.key !== "ArrowRight") return;
+      const t = e.target as HTMLElement | null; if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+      this.advanceTip();
+    };
+    addEventListener("keydown", this.tipKey);
+    const gen = this.tipPadGen;
+    const edges = new PadEdges(["A"], false); edges.hold(navPad());
+    const poll = (): void => {
+      if (gen !== this.tipPadGen) return;
+      for (const c of edges.step(navPad(), performance.now())) if (c === "A") this.advanceTip();
+      if (gen !== this.tipPadGen) return;
+      this.tipPadTimer = requestAnimationFrame(poll);
+    };
+    this.tipPadTimer = requestAnimationFrame(poll);
   }
+  /** ADR-669: replaced by tipsOn while tips are live; a no-op otherwise. */
+  private advanceTip: () => void = () => {};
   /**
    * Task 14: the SECOND loading screen, same visual style as the first, shown after the player picks a game
    * mode and kept up until the world is fully loaded (see ready.ts). Reuses this instance after hide(): the
@@ -275,7 +310,7 @@ export class BootUI {
     }
     this.buildBox.append(phases);
     this.lbl.textContent = "Creating world";
-    this.body.replaceChildren(this.lane, this.buildBox, this.lbl, this.tip);
+    this.body.replaceChildren(this.lane, this.buildBox, this.lbl, this.tip, this.tipHint);
     this.tipsOn(true);
     if (!this.root.isConnected) mountUi(this.root);
     this.kick();
@@ -294,7 +329,7 @@ export class BootUI {
     this.root.dataset["boot"] = "loading";
     this.bar.reset();
     this.lbl.textContent = label;
-    this.body.replaceChildren(this.lane, this.lbl, this.tip); // back to the loading layout (menu() replaced it)
+    this.body.replaceChildren(this.lane, this.lbl, this.tip, this.tipHint); // back to the loading layout (menu() replaced it)
     this.tipsOn(true);
     if (!this.root.isConnected) mountUi(this.root);
     this.kick();

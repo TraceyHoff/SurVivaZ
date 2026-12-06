@@ -352,7 +352,9 @@ function isSourceGround(ctx: RiverNetworkContext, channelAt: (x: number, y: numb
  * connections — every huge lake in ctx.hugeLakes gets >= 2 feeder rivers in and >= 1
  * outflow river out (a feeder is a spring that walks to the lake's edge; an outflow is a
  * level-1 outlet stream from the lake's shore to the nearest other water). A main that
- * boxes in on every target ends in a sink pond at its longest attempt's end. Widths are
+ * boxes in on every target ends in a sink pond at its longest attempt's end. ADR-671:
+ * after the lake pass, every sink pond gets outlet attempts of the same shape, so a
+ * pond that can reach the network joins it instead of dead-ending. Widths are
  * assigned in a second pass: a channel widens by 1 downstream of each tributary that joins
  * it (cap 3 tiles).
  */
@@ -732,6 +734,163 @@ export function planRiverNetwork(ctx: RiverNetworkContext): RiverNetwork {
     }
     if (!hasOutflow(lake)) buildOutflow(lake);
   }
+
+  // ---- ADR-671: sink outlets — a sink pond joins the network when it can ----
+  // A channel that boxes in ends in a sink pond: a marsh, but a dead end — its water
+  // touches nothing else (census before this pass: 92 sinks in 320 regions, none with an
+  // outlet). Each sink gets outlet attempts in the ADR-534 outflow shape: from the lowest
+  // shore tiles of the pond, a stream to the nearest other water (or an existing channel
+  // at/below its level — a confluence). A boxed outlet leaves NO ditch (the feeder/outflow
+  // precedent: never sunk, never half-carved) and the pond stays a pond; an outlet that
+  // would end at its OWN parent channel is rejected (a loop back into the pond's feeder
+  // connects nothing). Runs after the huge-lake pass so every channel is a live confluence
+  // target, and before the widths pass so outlets widen and paint like any channel.
+  const sinkOutlet = (sinkCh: RiverChannel): boolean => {
+    const sink = sinkCh.sink!;
+    const besidePond = (x: number, y: number): boolean =>
+      N4.some(([dx, dy]) => Math.hypot(x + dx - sink.x, y + dy - sink.y) <= sink.r + 0.5); // the sinkWater paint disc
+    const spots: { x: number; y: number; h: number }[] = [];
+    for (let y = sink.y - sink.r - 2; y <= sink.y + sink.r + 2; y++) for (let x = sink.x - sink.r - 2; x <= sink.x + sink.r + 2; x++) {
+      if (!besidePond(x, y) || channelAt(x, y)) continue;
+      const info = tileInfo(x, y);
+      if (info.water || info.blocked) continue;
+      if (inSlopeWedge(ctx, x, y)) continue;
+      spots.push({ x, y, h: info.h });
+    }
+    spots.sort((a, b) => a.h - b.h || a.y - b.y || a.x - b.x);
+    const starts: { x: number; y: number }[] = [];
+    for (const s of spots) {
+      if (starts.length >= 4) break;
+      if (starts.some((t) => Math.hypot(t.x - s.x, t.y - s.y) < 4)) continue; // spread around the shore
+      starts.push({ x: s.x, y: s.y });
+    }
+    const ownTiles = new Set(sinkCh.centreline.map((t) => keyOf(t.x, t.y)));
+    for (const start of starts) {
+      const targets = nearestWaterTargets(ctx, start.x, start.y, heightAt(start.x, start.y), 3, 12);
+      for (const t of targets) {
+        const w = walkStream({
+          start, target: t,
+          maxSteps: Math.min(RIVER_MAX_LEN, 3 * Math.ceil(Math.hypot(t.x - start.x, t.y - start.y)) + 40),
+          minNatural: 0, floor: 1,
+          heightAt: (x, y) => tileInfo(x, y).h,
+          isLowWater: (x, y) => tileInfo(x, y).water,
+          channelAt, isBlocked: (x, y) => tileInfo(x, y).blocked, inWindow,
+        });
+        if (w.boxedIn) continue;
+        if (w.endKind === "channel" && ownTiles.has(keyOf(w.end.x, w.end.y))) continue; // a loop into its own feeder is not an outlet
+        const ch = finishChannel("outflow", { ...start }, w);
+        if (ch) return true;
+      }
+    }
+    return saddleOutlet(sinkCh, ownTiles);
+  };
+  /** ADR-671 saddle fallback: the greedy outlet walk descends, so it cannot cross even a
+   * low rim around the pond's own basin — a minimax (lowest-saddle) search can. It finds
+   * the path whose highest natural tile is lowest; when that saddle is at or below the
+   * pond's level, the outlet is carved along it with walkStream's own level discipline
+   * (start at the pond's level, descend only when the ground forces it), so centreline
+   * levels stay non-increasing and never perched. Measured honestly, this connects only a
+   * minority of the ponds the greedy walk missed: most sinks sit at the edge of a
+   * below-sea-level basin, and a channel may never enter sub-0 ground (the network-wide
+   * minNatural rule — a level-1 bed there would be perched, ADR-533, and a bed at/below
+   * 0 would decode as natural water). Those ponds are landlocked by the same rule that
+   * shapes every other channel, and stay ponds. Water and existing channels are
+   * terminals, never steps; the sink's own feeder is neither (a loop connects nothing). */
+  const saddleOutlet = (sinkCh: RiverChannel, ownTiles: Set<string>): boolean => {
+    const sink = sinkCh.sink!;
+    const R = 128; // tiles from the pond — beyond this it is not a local outlet
+    // Search cost is a pair: (highest tile on the path, lowest tile on the path), best =
+    // lowest high, then highest low. The saddle (first component) decides whether a canal
+    // can exist at all; the second keeps the path on high ground — every low tile caps
+    // the level profile for everything downstream of it (level <= h + 1), so a path that
+    // dives into the basin early can no longer meet a channel at the far side, while a
+    // rim-hugging path can drop off a cliff into its terminal at the last step. The pair
+    // order is not extension-monotone, so this runs as a label-correcting search (a tile
+    // re-enters the heap whenever its pair improves) — bounded, and the level profile
+    // check in tryCarve remains the final arbiter of any path it produces.
+    const cost = new Map<string, [number, number]>();
+    const prev = new Map<string, string>();
+    const heap: [number, number, number, number][] = []; // [maxH, -minH, x, y]
+    const less = (a: [number, number, number, number], b: [number, number, number, number]): boolean => a[0] !== b[0] ? a[0] < b[0] : a[1] < b[1];
+    const push = (c: [number, number], x: number, y: number): void => { heap.push([c[0], -c[1], x, y]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (!less(heap[i]!, heap[p]!)) break; const t = heap[p]!; heap[p] = heap[i]!; heap[i] = t; i = p; } };
+    const pop = (): [number, number, number, number] | undefined => { const top = heap[0]; if (!top) return undefined; const last = heap.pop()!; if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && less(heap[l]!, heap[m]!)) m = l; if (r < heap.length && less(heap[r]!, heap[m]!)) m = r; if (m === i) break; const t = heap[m]!; heap[m] = heap[i]!; heap[i] = t; i = m; } } return top; };
+    // Carve attempt for one terminal, over the path the search currently records for it:
+    // reconstruct pond -> terminal, keep only the carved stretch (not the terminal tile
+    // itself, not the pond's own disc — already water), lay walkStream's level discipline
+    // over the fixed path (start at the pond's level, descend only when the ground forces
+    // it: level <= h + 1, the ADR-533 never-perched rule). The laziest valid profile — if
+    // even it ends below a channel terminal's level, no profile on this path flows down
+    // into that channel, and the search moves on to another terminal.
+    const tryCarve = (end: { x: number; y: number; kind: "water" | "channel"; level: number }): boolean => {
+      const chain: { x: number; y: number }[] = [];
+      let k: string | undefined = keyOf(end.x, end.y);
+      while (k && k !== keyOf(sink.x, sink.y)) { const [px, py] = k.split(",").map(Number) as [number, number]; chain.push({ x: px, y: py }); k = prev.get(k); }
+      chain.reverse();
+      const carved = chain.slice(0, -1).filter((p) => Math.hypot(p.x - sink.x, p.y - sink.y) > sink.r + 0.5);
+      if (carved.length < 2) { return false; }
+      const levels = new Array<number>(carved.length);
+      let lvl = sink.level;
+      for (let i = 0; i < carved.length; i++) {
+        lvl = Math.max(1, Math.min(lvl, tileInfo(carved[i]!.x, carved[i]!.y).h + 1));
+        levels[i] = lvl;
+      }
+      if (end.kind === "channel" && levels[levels.length - 1]! < end.level) { return false; }
+      // Belt and braces: the profile above satisfies the perch rule by construction.
+      for (let i = 0; i < carved.length; i++) if (levels[i]! > tileInfo(carved[i]!.x, carved[i]!.y).h + 1) return false;
+      const w = { path: carved, levels, end: { x: end.x, y: end.y }, endKind: end.kind, endLevel: end.level, boxedIn: false as const };
+      return !!finishChannel("outflow", { ...carved[0]! }, w);
+    };
+    const seedH = tileInfo(sink.x, sink.y).h;
+    cost.set(keyOf(sink.x, sink.y), [sink.level, seedH]);
+    push([sink.level, seedH], sink.x, sink.y);
+    const attempts = new Map<string, number>();
+    let visited = 0;
+    for (;;) {
+      const cur = pop(); if (!cur) break;
+      const [cMax, negMin, x, y] = cur;
+      if (cMax > sink.level) break; // the cheapest saddle left is above the pond — closed basin
+      const stored = cost.get(keyOf(x, y));
+      if (!stored || stored[0] !== cMax || stored[1] !== -negMin) continue;
+      if (++visited > 60000) { break; }
+      const c: [number, number] = [cMax, -negMin];
+      for (const [dx, dy] of N4) {
+        const nx = x + dx, ny = y + dy;
+        if (Math.abs(nx - sink.x) > R || Math.abs(ny - sink.y) > R || !inWindow(nx, ny)) { continue; }
+        const k = keyOf(nx, ny);
+        if (ownTiles.has(k)) { continue; }
+        const info = tileInfo(nx, ny);
+        const ch = channelAt(nx, ny);
+        if (info.water || ch) {
+          // Terminal: natural water (level 0) or a channel at/below the pond's level.
+          // A terminal whose recorded path cannot take a valid level profile is not the
+          // end of the search — another approach, or another terminal, may still work
+          // (at most 3 attempts per terminal tile keeps the retry bounded).
+          const lvl = info.water ? 0 : ch!.level;
+          if (lvl > sink.level) continue;
+          const nc: [number, number] = [Math.max(c[0], lvl), c[1]];
+          const old = cost.get(k);
+          if (old && (nc[0] > old[0] || (nc[0] === old[0] && nc[1] < old[1]))) continue;
+          const n = attempts.get(k) ?? 0;
+          if (n >= 3) continue;
+          attempts.set(k, n + 1);
+          cost.set(k, nc); prev.set(k, keyOf(x, y));
+          if (tryCarve({ x: nx, y: ny, kind: info.water ? "water" : "channel", level: lvl })) { return true; }
+          continue;
+        }
+        if (info.blocked) { continue; }
+        // Carved tiles obey the network's minNatural 0 (a level-1 bed on sub-0 ground is
+        // perched by the ADR-533 rule); the pond's own disc is crossed but never carved,
+        // so its floor may sit below 0.
+        if (info.h < 0 && Math.hypot(nx - sink.x, ny - sink.y) > sink.r + 0.5) { continue; }
+        const nc: [number, number] = [Math.max(c[0], info.h), Math.min(c[1], info.h)];
+        const old = cost.get(k);
+        if (!old || nc[0] < old[0] || (nc[0] === old[0] && nc[1] > old[1])) { cost.set(k, nc); prev.set(k, keyOf(x, y)); push(nc, nx, ny); }
+      }
+    }
+    return false;
+  };
+  // Snapshot first: successful outlets are appended to `channels` as the pass runs.
+  for (const ch of channels.filter((c) => c.endKind === "sink" && c.sink)) sinkOutlet(ch);
 
   // ---- foothill guarantee: at least one boat-enterable mouth per region ----
   // A region whose springs all end at cliff mouths gets one low foothill spring (a spring at

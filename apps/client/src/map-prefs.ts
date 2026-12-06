@@ -11,3 +11,12 @@ export function loadShowStructures(): boolean {
 export function saveShowStructures(on: boolean): void {
   try { localStorage.setItem(KEY, on ? "1" : "0"); } catch { /* private mode / no storage */ }
 }
+/** ADR-668: party/clan member dots on the world map — same remembered-choice shape as
+ * the structures toggle, its own key. Default on. */
+const MEMBERS_KEY = "survivaz.showMembers";
+export function loadShowMembers(): boolean {
+  try { return localStorage.getItem(MEMBERS_KEY) !== "0"; } catch { return true; }
+}
+export function saveShowMembers(on: boolean): void {
+  try { localStorage.setItem(MEMBERS_KEY, on ? "1" : "0"); } catch { /* private mode / no storage */ }
+}

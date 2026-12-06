@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+// ADR-669: loading-screen tips can be cycled by hand — tap/click on the tip, ArrowRight, or
+// gamepad A — and a manual advance restarts the auto-rotation timer (auto-cycling continues
+// from the new tip; it is not replaced). The tip element's own text stays exactly the tip
+// (ADR-659 pins that), so the hint is a sibling element.
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { BootUI } from "../src/menu.js";
+import { TIPS, TIP_ROTATION_MS } from "../src/tips.js";
+
+const tip = (ui: BootUI): HTMLElement => ui.root.querySelector<HTMLElement>("[data-role=tip]")!;
+
+describe("ADR-669: manual tip cycling (fake timers)", () => {
+  beforeEach(() => { document.head.innerHTML = ""; document.body.innerHTML = `<div id="game-root"><canvas id="game"></canvas></div>`; localStorage.clear(); vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  test("auto-rotation is unchanged when nobody touches anything", () => {
+    const ui = new BootUI("/");
+    expect(tip(ui).textContent).toBe(TIPS[0]);
+    vi.advanceTimersByTime(TIP_ROTATION_MS);
+    expect(tip(ui).textContent).toBe(TIPS[1]);
+    ui.hide();
+  });
+
+  test("tapping the tip advances at once and restarts the rotation timer", () => {
+    const ui = new BootUI("/");
+    vi.advanceTimersByTime(TIP_ROTATION_MS - 1000); // most of the way through tip 0
+    tip(ui).dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(tip(ui).textContent).toBe(TIPS[1]);
+    vi.advanceTimersByTime(TIP_ROTATION_MS - 1000); // the OLD timer would have fired by now
+    expect(tip(ui).textContent).toBe(TIPS[1]);
+    vi.advanceTimersByTime(1000); // the restarted timer fires a full cycle after the tap
+    expect(tip(ui).textContent).toBe(TIPS[2]);
+    ui.hide();
+  });
+
+  test("ArrowRight advances; typing in an input does not", () => {
+    const ui = new BootUI("/");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    expect(tip(ui).textContent).toBe(TIPS[1]);
+    const input = document.createElement("input"); document.body.append(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(tip(ui).textContent).toBe(TIPS[1]); // unchanged: the keypress belonged to the field
+    ui.hide();
+  });
+
+  test("the hint sits under the tip while tips are on and hides with them", () => {
+    const ui = new BootUI("/");
+    const hint = ui.root.querySelector<HTMLElement>("[data-role=tip-hint]")!;
+    expect(hint).not.toBeNull();
+    expect(hint.textContent).toContain("another tip");
+    expect(hint.style.display).toBe("");
+    expect(tip(ui).textContent).toBe(TIPS[0]); // the hint never pollutes the tip text (ADR-659)
+    ui.hide();
+    expect(tip(ui).style.display).toBe("none");
+    expect(hint.style.display).toBe("none");
+  });
+});
+
+describe("ADR-669: gamepad A advances the tip (real timers)", () => {
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  let pressed = false;
+  beforeEach(() => {
+    document.head.innerHTML = ""; document.body.innerHTML = `<div id="game-root"><canvas id="game"></canvas></div>`; localStorage.clear();
+    pressed = false;
+    const pad = { index: 0, id: "adr669-test-pad", connected: true, mapping: "standard", axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 0 ? pressed : false, touched: false, value: 0 })) };
+    // buttons[0] must read the live `pressed` flag, so rebuild the array per call.
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [{ ...pad, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 0 ? pressed : false, touched: false, value: i === 0 && pressed ? 1 : 0 })) }] });
+  });
+  afterEach(() => { delete (navigator as { getGamepads?: unknown }).getGamepads; });
+
+  test("one A press = one advance, however long it is held", async () => {
+    const ui = new BootUI("/");
+    await sleep(120); // a few poll frames with the pad idle (hold() baseline)
+    expect(tip(ui).textContent).toBe(TIPS[0]);
+    pressed = true;
+    await sleep(200); // held across many frames: still a single edge
+    expect(tip(ui).textContent).toBe(TIPS[1]);
+    pressed = false;
+    await sleep(120);
+    pressed = true;
+    await sleep(120);
+    expect(tip(ui).textContent).toBe(TIPS[2]);
+    pressed = false;
+    ui.hide();
+  }, 15000);
+});

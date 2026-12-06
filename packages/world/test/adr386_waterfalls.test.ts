@@ -265,12 +265,17 @@ describe("ADR-386 spillway + waterfall: structure, levels, no flat merge", () =>
 });
 
 describe("ADR-386 gate fix: a length-1 spillway is a closed lake, not a 3..6-level drop", () => {
-  it("the 15 named length-1 seeds from the gate's 2,000-seed probe are closed lakes (no spillway)", () => {
+  it("the 15 named length-1 seeds never produce a length-1 spillway (ADR-670: some now spill properly)", () => {
     // Gate probe: on these seeds the rim breach sat directly adjacent to lower water, so the walk
     // ended on step 0 with a 1-tile channel and no tiles[1] — no 2-level falls, just a 3..6-level
     // drop to the sea (fall damage going down, unclimbable back up). The guard in spillwayFor
     // (path.length < 2) treats them as closed lakes; the lake itself is still sited, with its
     // full land shore, and the swimmer climbs out onto land and walks to the sea.
+    // ADR-670: the walk now retries from other low breaches, so a lake whose best breach was
+    // length-1 may spill from a different breach instead — with a real >= 2-tile channel and
+    // its climbable 2-level falls, which is what ADR-386 wanted the water to do. The invariant
+    // this test guards is unchanged: no length-1 spillway ever ships. (6 of the 15 spill under
+    // ADR-670, with 2..14 tiles; the other 9 stay closed.)
     for (const seed of [
       586608029, 1143392920, 777697452, 3819410130, 3932415446, 328819806, 2356628258,
       1203039196, 1646818771, 2682304446, 105952792, 1324286201, 3782534468, 2881635558,
@@ -278,7 +283,7 @@ describe("ADR-386 gate fix: a length-1 spillway is a closed lake, not a 3..6-lev
     ]) {
       const s = sitedLake(seed);
       expect(s).toBeDefined();
-      expect(s!.L.spillway).toBeUndefined();
+      if (s!.L.spillway) expect(s!.L.spillway.tiles.length).toBeGreaterThanOrEqual(2);
     }
   });
 
