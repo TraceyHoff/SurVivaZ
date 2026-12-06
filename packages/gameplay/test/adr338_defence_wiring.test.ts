@@ -31,7 +31,7 @@ const threaten = (r: Rig, n = 3): void => { for (let i = 0; i < n; i++) G.noteDe
 
 describe("ADR-338 wiring: buildAgentView + registry", () => {
   it("a threatened bot with its own claim and surplus gets a barbed-wire target through the real view", () => {
-    const r = rig(); threaten(r);
+    const r = rig({ hired: true }); threaten(r); // ADR-673: an own base + claim is hired-only state now
     // ADR-341: the sensor only translates the planner's defence step, so the plan must BE
     // defence — snooze the pre-defence ladder goals (a bot past its early game), the ADR-340
     // isolation pattern. Without the snooze the plan is the campfire, and there is no target.

@@ -45,8 +45,8 @@ const snoozeAll = (): Record<string, number> => {
 };
 
 describe("ADR-342 wiring: buildAgentView + registry", () => {
-  it("an idle bot with a low turret and ammo in the base box gets a turretAmmoTarget through the real view", () => {
-    const r = rig();
+  it("an idle hired bot at its own base, with a low turret and ammo in the base box, gets a turretAmmoTarget through the real view", () => {
+    const r = rig({ hired: true }); // ADR-673: a base of one's own is hired-only state now
     (aiMemoryOf(r.a) as unknown as { snooze: Record<string, number> }).snooze = snoozeAll();
     const v = viewOf(r);
     expect(v.plan?.step).toBeUndefined();
@@ -58,20 +58,24 @@ describe("ADR-342 wiring: buildAgentView + registry", () => {
   });
 
   it("the same bot with a busy planner gets no target", () => {
-    const r = rig(); // no snooze: the ladder wants wood/stone for the first tools (gather leaves, no step yet)
+    const r = rig({ hired: true }); // ADR-673: a bot with a base and a busy ladder is a hired bot now
+    // no snooze: the ladder wants wood/stone for the first tools (gather leaves, no step yet)
     const v = viewOf(r);
     expect(v.plan && (v.plan.step !== undefined || v.plan.leaves.length > 0)).toBe(true);
     expect(v.turretAmmoTarget).toBeUndefined();
   });
 
-  it("a hired idle worker stocks the turret through the real view (no snooze: the hire sensors clear the plan)", () => {
+  it("a hired idle worker stocks the turret through the real view (ladder snoozed: stocking sits below the whole ladder)", () => {
     const r = rig({ hired: true });
+    // ADR-673: the hire sensors no longer clear an idle worker's own-life plan, so the ladder
+    // is snoozed to isolate the ammo path — with the ladder live, stocking correctly waits.
+    (aiMemoryOf(r.a) as unknown as { snooze: Record<string, number> }).snooze = snoozeAll();
     const v = viewOf(r);
     expect(v.hire?.idle).toBe(true);
     expect(v.plan?.step).toBeUndefined();
     expect(v.turretAmmoTarget).toBeDefined();
     expect(v.turretAmmoTarget!.key).toBe("arrow_turret");
-    expect(v.defenceTarget).toBeUndefined(); // hired workers still build nothing
+    expect(v.defenceTarget).toBeUndefined(); // no threat recorded — nothing to fortify against
   });
 
   it("the survivor registry carries stock_turret next to build_defence", () => {

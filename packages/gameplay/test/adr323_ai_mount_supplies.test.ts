@@ -14,6 +14,7 @@ interface Rig { w: World; p: Entity; a: Agent; id: (k: string) => number; home: 
 function rig(opts: { pid?: number; seed?: number; base?: { x: number; y: number } } = {}): Rig {
   const w = makeWorld({}, opts.seed ?? 42); installPermissions(w); if (!w.isRegistered(PlayerId)) w.register(PlayerId);
   const p = spawnLearned(w, { x: 0, y: 0, maxWeight: 0, clientId: 7 }); pid(w, p, opts.pid ?? 7); net(w, p);
+  G.ensureWorker(w, p); w.setField(p, G.Worker, "owner", 4242); // ADR-673: an own mount + saddle chain is hired-only life — this suite's bots work for an employer (id arbitrary, nonzero)
   const a = G.makeAgent(G.makeAgentIdentity(3, 0, "bot_gatherer"), 1); const d = G.gameplayDefs(w);
   if (opts.base) aiMemoryOf(a).base = opts.base;
   return { w, p, a, id: (k) => d.itemId(k), home: { x: 0, y: 0 } };
@@ -79,7 +80,7 @@ describe("ADR-323 liked food from storage", () => {
   });
   it("a hired worker takes from its employer's stash (employer's claim at the work home)", () => {
     const r = rig({ pid: 55 }); const boss = net(r.w, pid(r.w, spawnLearned(r.w, { x: 4, y: 4, maxWeight: 0 }), 7)); ensureClaim(r.w, boss, 4, 4);
-    r.w.add(r.p, G.Worker, { owner: 7, homeX: 4, homeY: 4 } as never);
+    r.w.setField(r.p, G.Worker, "owner", 7); r.w.setField(r.p, G.Worker, "homeX", 4); r.w.setField(r.p, G.Worker, "homeY", 4); // ADR-673: the rig already carries a Worker record — retarget it at this employer
     const stash = place(r, "basic_storage_box", 4.5, 2.5, boss); G.addItem(r.w, boxOf(r.w, stash), r.id("carrot"), 30);
     G.spawnAnimal(r.w, "animal_horse", 9, 0);
     const c = settled(r); expect(c.world.mountFood).toMatchObject({ piece: stash, item: r.id("carrot") });

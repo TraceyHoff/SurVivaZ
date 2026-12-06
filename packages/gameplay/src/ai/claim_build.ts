@@ -1,10 +1,12 @@
 /**
- * ADR-337: claim-and-build for unhired AI humans (Task 37, the user's question 3).
- *
- * An unhired bot with no home and met survival needs claims land instead of wandering:
- * it repairs / rebuilds the nearest mostly-intact abandoned ruin, or plants a Claim Flag
- * and builds an enclosed 2x2 hut of its own design. Hired workers keep following their
- * employer's jobs and never claim land of their own.
+ * ADR-337: claim-and-build for AI humans (Task 37, the user's question 3).
+ * ADR-673 (user ruling, 2026-12-06): settling is HIRED-only — the gate below is inverted
+ * from ADR-337's original. An unhired bot never claims land (it wanders, gathers and
+ * survives; see fillPlanSensors' matching gate in base_behaviors.ts). Once a player
+ * hires it, a bot with no home and met survival needs claims land as part of its own
+ * life: it repairs / rebuilds the nearest mostly-intact abandoned ruin, or plants a
+ * Claim Flag and builds an enclosed 2x2 hut of its own design — alongside following
+ * its employer's jobs.
  *
  * The layer is a decision + plan layer only. It writes no world state except AiMemory
  * (the planner's own base anchor, on the new-home handoff) and the agent blackboard
@@ -97,7 +99,7 @@ const PHASE: Record<string, number> = { deck: 0, wall: 1, opening: 2, stair: 3, 
 
 const hash = (s: string): number => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
 export const botPlayerId = (world: World, self: Entity): number => world.isRegistered(PlayerId) ? world.getField(self, PlayerId, "id") ?? 0 : 0;
-/** Hired workers (Worker.owner != 0) follow their employer's jobs; they never claim land. */
+/** Hired = Worker.owner != 0. ADR-673: hiring is what unlocks settling (claim, own base, defences, own mount). */
 export const isHiredBot = (world: World, self: Entity): boolean => (world.getField(self, Worker, "owner") ?? 0) !== 0;
 /** Survival needs met (same cutoffs autonomy uses for hungry / thirsty / cold). */
 export function needsMet(world: World, self: Entity): boolean {
@@ -340,7 +342,7 @@ export interface ClaimChoice { kind: ClaimKind; marker?: Entity; x: number; y: n
  * beside are skipped, as is any ruin another agent already reserved a site beside.
  */
 export function chooseClaim(world: World, self: Entity, agent: Agent, home?: { x: number; y: number }): ClaimChoice | undefined {
-  if (isHiredBot(world, self)) return undefined;
+  if (!isHiredBot(world, self)) return undefined; // ADR-673: unhired bots never settle — claiming unlocks on hire
   if (hasPlannerHome(world, self, agent)) return undefined;
   const existing = adoptExisting(world, self);
   if (existing) return existing;
@@ -541,7 +543,7 @@ export function fillClaimSensors(world: World, self: Entity, view: AgentWorldVie
     claimBaseSite(world, self, undefined);
     return undefined;
   };
-  if (isHiredBot(world, self)) return clear();
+  if (!isHiredBot(world, self)) return clear(); // ADR-673: an unhired bot's claim target (legacy save / just dismissed) is dropped — its standing pieces stay in the world, it just stops settling work until hired again
   const t = world.get(self, Transform); if (!t) return clear();
   let target = agent.bb.get<ClaimTargetState>("claimTarget");
   if (target) {

@@ -61,6 +61,8 @@ const BOX_AT = { x: BASE.x - 2, y: BASE.y + 1 };
 function baseRig(): Rig & { box: Entity } {
   const r = rig({ x: BASE.x + 1, y: BASE.y + 3.3 });
   r.home = { x: BASE.x + 1, y: BASE.y + 1 };
+  // ADR-673: the bot keeps no planner base while unhired, but journey prep still packs from
+  // the storage standing at its home anchor (fillPlanSensors' home scan) — this box is it.
   mem(r.a).base = { ...BASE };
   plantClaim(r.w, r.p, BASE.x - 2, BASE.y - 2);
   const def = D.pieces.get(D.pieceId("basic_storage_box"))!;
@@ -324,7 +326,7 @@ describe("ADR-344 gear: the trip waits while the planner works the tool chain", 
     mem(r.a).travel = { kind: "resource", x: 800.5, y: 0.5, since: r.w.tick, leg: 0, origin: { x: 0, y: 0 }, pending: true, items: [WOOD] };
     const c = ctxOf(r);
     expect(c.world.travel?.route!.length).toBeGreaterThan(10); // the route is assigned: only the departure waits
-    expect(c.world.plan?.leaves.some((l) => [WOOD, D.itemId("stone"), D.itemId("fiber")].includes(l))).toBe(true); // the plan is working the axe chain
+    expect(c.world.needs?.some((l) => [WOOD, D.itemId("stone"), D.itemId("fiber")].includes(l))).toBe(true); // ADR-673: a fresh bot has no planner ladder — its survival-craft needs are working the axe chain, and the gate reads them
     expect(c.world.travel?.journey).toBeUndefined(); // no axe in hand: the trip does not start
     const reg = G.survivorRegistry();
     expect(scoreBehavior(reg.get("travel")!, c, undefined, [])).toBe(0);

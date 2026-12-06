@@ -445,7 +445,9 @@ export function fillTravelSensors(world: World, self: Entity, view: AgentWorldVi
   // lists the items, so this only fires when the need is genuinely gone — and never while a plan step is executing:
   // the planner reports the first unmet goal only, so leaves are transiently empty while a build / craft step runs
   // even though the next goal still needs the trip's items.
-  if (m.travel?.kind === "resource" && m.travel.items !== undefined && !view.plan?.step) {
+  // ADR-673: a baseless bot's "step is executing" is its armed survival hand-craft
+  // (view.craftRecipe) — the same transient, read from the path that bot actually crafts by.
+  if (m.travel?.kind === "resource" && m.travel.items !== undefined && !view.plan?.step && view.craftRecipe === undefined) {
     const need = m.resourceNeed?.items;
     if (!need || !m.travel.items.some((it) => need.includes(it))) endTravel(a, tick, false);
   }
@@ -518,7 +520,9 @@ function prepareJourneySensors(world: World, self: Entity, a: Agent, view: Agent
   if (tr.kind === "resource" && tr.items?.length) {
     const chain = requiredToolChain(defs, tr.items, tr.nodeKind !== undefined ? [tr.nodeKind] : undefined);
     if (chain && (bagCounts(world, self).get(chain.tool) ?? 0) === 0) {
-      if (stepTargetsToolChain(defs, view.plan?.step, chain) || (view.plan?.leaves ?? []).some((l) => chain.items.has(l))) return;
+      // ADR-673: a baseless bot works the chain through its survival-craft needs, not a
+      // planner plan — either one is the chain being worked, so either one holds the trip.
+      if (stepTargetsToolChain(defs, view.plan?.step, chain) || (view.plan?.leaves ?? []).some((l) => chain.items.has(l)) || (view.needs ?? []).some((id) => chain.items.has(id))) return;
     }
   }
   const sb = view.bs?.storage;

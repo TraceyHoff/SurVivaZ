@@ -1,6 +1,9 @@
-// ADR-337: AI claims and builds (Task 37, question 3) — an unhired AI human with no home
+// ADR-337: AI claims and builds (Task 37, question 3) — a HIRED AI human with no home
 // and met survival needs claims land: it repairs / rebuilds the nearest mostly-intact
 // abandoned ruin, or plants a Claim Flag and builds an enclosed hut of its own design.
+// (ADR-673 inverted the original gate: settling used to be the unhired bot's path and
+// hired bots never claimed; now hiring is what unlocks it, so this suite's rig hires
+// its bots by default and the gate test below pins the unhired side.)
 // The layer is unwired here: these tests drive planClaimRuin / planOwnHome /
 // chooseClaim / fillClaimSensors / claimBuildBehaviors directly (see
 // /tmp/task37-337-integration.md for the coordinator wiring).
@@ -23,6 +26,7 @@ interface Rig { w: World; p: Entity; a: Agent; home: { x: number; y: number } }
 function rig(opts: { seed?: number; x?: number; y?: number; pid?: number } = {}): Rig {
   const w = makeWorld({}, opts.seed ?? 42); installPermissions(w); if (!w.isRegistered(PlayerId)) w.register(PlayerId);
   const x = opts.x ?? 0, y = opts.y ?? 0; const p = spawnLearned(w, { x, y, maxWeight: 0, clientId: opts.pid ?? 7 }); pid(w, p, opts.pid ?? 7); net(w, p);
+  G.ensureWorker(w, p); w.setField(p, G.Worker, "owner", 99); // ADR-673: settling is hired-only — the employer's id is arbitrary, it just has to be nonzero
   const a = G.makeAgent(G.makeAgentIdentity(3, 0, "bot_gatherer"), 1);
   return { w, p, a, home: { x, y } };
 }
@@ -226,16 +230,16 @@ describe("ADR-337 who gets a claim plan", () => {
     expect(hasPlannerHome(r.w, r.p, r.a)).toBe(false);
     expect(fillClaimSensors(r.w, r.p, stubView(r), r.a)).toBeDefined();
   });
-  it("a hungry bot, and a hired bot, get no claim plan", () => {
+  it("a hungry bot, and an unhired bot, get no claim plan", () => {
     const r = rig({ x: 10, y: 10 }); fed(r);
     stampRuin(r, 8, 8, G.AbandonedKind.Shed, 0.1);
     r.w.set(r.p, G.Survival, { hunger: 20, thirst: 100, bodyTemp: 37 });
     expect(fillClaimSensors(r.w, r.p, stubView(r), r.a)).toBeUndefined();
     fed(r);
-    G.ensureWorker(r.w, r.p);
-    r.w.setField(r.p, G.Worker, "owner", 7);
-    expect(isHiredBot(r.w, r.p)).toBe(true);
+    r.w.setField(r.p, G.Worker, "owner", 0); // ADR-673: dismissed — the hire gate closes again
+    expect(isHiredBot(r.w, r.p)).toBe(false);
     expect(fillClaimSensors(r.w, r.p, stubView(r), r.a)).toBeUndefined();
+    expect(chooseClaim(r.w, r.p, r.a)).toBeUndefined();
   });
   it("a chosen site that becomes invalid is abandoned cleanly", () => {
     const r = rig({ x: 10, y: 10 }); fed(r); stock(r);

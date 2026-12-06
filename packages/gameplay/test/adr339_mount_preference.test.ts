@@ -73,6 +73,7 @@ function rig(opts: { pid?: number } = {}): Rig {
   const w = makeWorld({}, 42); installPermissions(w); if (!w.isRegistered(PlayerId)) w.register(PlayerId);
   const p = spawnLearned(w, { x: 0, y: 0, maxWeight: 0, clientId: 7 });
   pid(w, p, opts.pid ?? 7); net(w, p);
+  G.ensureWorker(w, p); w.setField(p, G.Worker, "owner", 4242); // ADR-673: taming a mount of one's own is hired-only
   const a = G.makeAgent(G.makeAgentIdentity(3, 0, "bot_gatherer"), 1); const d = G.gameplayDefs(w);
   return { w, p, a, id: (k) => d.itemId(k), home: { x: 0, y: 0 } };
 }

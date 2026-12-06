@@ -232,6 +232,7 @@ describe("Task 28: hire relocation", () => {
   });
   it("a bot's planner follows BotHome (its relocated home) instead of re-picking the old site", () => {
     const { w, bot } = setupReloc();
+    G.ensureWorker(w, bot); w.setField(bot, G.Worker, "owner", 7); // ADR-673: the planner base is hired-only life
     if (w.has(bot, G.BotHome)) w.set(bot, G.BotHome, { x: 20, y: 20 }); else w.add(bot, G.BotHome, { x: 20, y: 20 });
     const agent = G.makeAgent(G.makeAgentIdentity(5, 0, "bot_gatherer"), 1);
     const v = G.buildAgentView(w, bot, agent, { x: 0, y: 0 })!;

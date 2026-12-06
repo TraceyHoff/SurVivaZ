@@ -141,9 +141,9 @@ describe("ADR-341 planner: the defence goal", () => {
     expect(planOf(r).goal).toBe("furnish:table");
   });
 
-  it("no defence goal when hired", () => {
+  it("a hired bot WITH its own home + claim gets the defence goal (ADR-673 removed the owner veto)", () => {
     const r = rig({ hired: true }); threaten(r); wearTorch(r);
-    expect(planOf(r).goal).toBe("furnish:table");
+    expect(planOf(r).goal).toBe("defence");
   });
 
   it("a ruin home plans defence against its own claim, never the base goal", () => {
@@ -234,7 +234,7 @@ describe("ADR-341 executors: one owner for the defence step", () => {
 
 describe("ADR-341 wiring: the sensor translates the planner's target, it plans nothing", () => {
   it("a threatened bot with its needs met gets the planner's barbed-wire target through the real view", () => {
-    const r = rig(); threaten(r);
+    const r = rig({ hired: true }); threaten(r); // ADR-673: a planner base is hired-only state now — the real view drops an unhired bot's base
     snoozeAgent(r, snoozeBeforeDefence());
     const v = viewOf(r);
     expect(v.plan?.goal).toBe("defence");
@@ -249,14 +249,14 @@ describe("ADR-341 wiring: the sensor translates the planner's target, it plans n
   });
 
   it("at high threat but with the plan busy building the campfire, the sensor sets no target", () => {
-    const r = rig(); threaten(r);
+    const r = rig({ hired: true }); threaten(r); // ADR-673: a planner base is hired-only state now — the real view drops an unhired bot's base
     const v = viewOf(r);
     expect(v.plan?.goal).toBe("campfire");
     expect(v.defenceTarget).toBeUndefined();
   });
 
   it("the translated target is stable across sense passes (one plan, one target)", () => {
-    const r = rig(); threaten(r);
+    const r = rig({ hired: true }); threaten(r); // ADR-673: a planner base is hired-only state now — the real view drops an unhired bot's base
     snoozeAgent(r, snoozeBeforeDefence());
     const first = viewOf(r);
     expect(first.defenceTarget).toBeDefined();
@@ -268,7 +268,7 @@ describe("ADR-341 wiring: the sensor translates the planner's target, it plans n
   });
 
   it("a threatened ruin home defends through the real view (plan + target, no mem.base, no view.base)", () => {
-    const r = rig({ claim: false, noBase: true }); // a ruin bot has no mem.base (ADR-337/340)
+    const r = rig({ claim: false, noBase: true, hired: true }); // a ruin bot has no mem.base (ADR-337/340)
     const res = G.stampAbandonedSite(r.w, 8, 8, { kind: G.AbandonedKind.Shed, rot: 0, ruin: 0.1, tier: 1 });
     G.drainAbandonedStamps(r.w); // ADR-382: the stamp completes over ticks; drain it for the assertions below
     expect(res.skipped, "stamp the ruin").toBe(false);

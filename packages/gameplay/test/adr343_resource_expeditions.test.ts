@@ -200,8 +200,8 @@ describe("ADR-343 long-range travel to a distant resource", () => {
   });
   it("full-sim: the bot follows the resource route instead of wandering locally (trip never starts)", () => {
     const r = rig();
-    const first = ctxOf(r); const leaves = first.world.plan!.leaves;
-    expect(leaves.length).toBeGreaterThan(0);
+    const first = ctxOf(r); const leaves = first.world.needs!;
+    expect(leaves.length).toBeGreaterThan(0); // ADR-673: a fresh bot's expedition need is its survival-craft needs — no planner ladder while unhired
     G.spawnResourceNode(r.w, "tree", 800.5, 0.5); // a far tree yields the plan's wood leaf
     mem(r).travel = { kind: "resource", x: 800.5, y: 0.5, since: 0, leg: 0, origin: { x: 0, y: 0 }, pending: true, items: [...leaves] };
     mem(r).resourceNeed = { items: [...leaves], at: 0 };
@@ -227,7 +227,7 @@ describe("ADR-343 long-range travel to a distant resource", () => {
     // same stale trip, but the bot is mid-craft (plan step): the trip survives the transiently empty leaves
     const r2 = rig({ slot: 1 });
     G.addItem(r2.w, r2.p, WOOD, 12); G.addItem(r2.w, r2.p, STONE, 4); G.addItem(r2.w, r2.p, FIBER, 2); // 12 wood: WOOD_RESERVE holds 8 back, 4 is enough for the axe
-    expect(ctxOf(r2).world.plan?.step?.k).toBe("craft"); // stone_axe, hand craft
+    expect(ctxOf(r2).world.craftRecipe).toBeDefined(); // ADR-673: stone_axe armed as a survival hand-craft (no planner plan while unhired) — the executing-step exemption reads it
     mem(r2).travel = { kind: "resource", x: 800.5, y: 0.5, since: 0, leg: 0, origin: { x: 0, y: 0 }, items: [IRON_ORE] };
     delete mem(r2).resourceNeed;
     ctxOf(r2);

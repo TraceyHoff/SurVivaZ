@@ -178,8 +178,9 @@ describe("ADR-266 finite autonomous terrain bases", () => {
     const f=G.snapPlacement(w,{...req(d,.5,.5),piece:d.pieceId("foundation")});if(typeof f!=="number")G.placePiece(w,p,f,{pay:false});
     expect(planTerrainBase(w,p,{x:0,y:0},"pad")).toBeUndefined();
   });
-  it("unhired survivors select a persisted base plan, and hired Maintain workers choose bounded owner earthworks without tile orders",()=>{
-    const {w,p,d}=setup(); const a=G.makeAgent(G.makeAgentIdentity(1,1),1); aiMemoryOf(a).base={x:0,y:0};
+  it("hired survivors select a persisted base plan, and hired Maintain workers choose bounded owner earthworks without tile orders",()=>{
+    const {w,p,d}=setup(); w.setField(p,G.Worker,"owner",77); // ADR-673: a persisted base plan is hired-only life now
+    const a=G.makeAgent(G.makeAgentIdentity(1,1),1); aiMemoryOf(a).base={x:0,y:0};
     const view: AgentWorldView={seen:[],home:{x:0,y:0},playerName:"owner"};
     fillPlanSensors(w,p,view,a,d,G.readSlots(w,p));expect(aiMemoryOf(a).earth).toMatchObject({x:0,y:0});
     const own=aiMemoryOf(a).earth;fillPlanSensors(w,p,view,a,d,G.readSlots(w,p));expect(aiMemoryOf(a).earth).toBe(own);
@@ -216,7 +217,8 @@ describe("ADR-266 finite autonomous terrain bases", () => {
     expect(plan.keep.has(d.itemId("soil"))).toBe(true);expect(earth.abandoned).not.toBe(true);
   });
   it("full pack with an empty hotbar pauses digging and invokes existing junk cleanup to free an actual Soil slot",()=>{
-    const {w,p,d}=setup();const a=G.makeAgent(G.makeAgentIdentity(1,1),1);aiMemoryOf(a).base={x:0,y:0};aiMemoryOf(a).earth=planTerrainBase(w,p,{x:0,y:0},"pit")!;
+    const {w,p,d}=setup();w.setField(p,G.Worker,"owner",77); // ADR-673: a bot with a base + earthworks plan is a hired bot now
+    const a=G.makeAgent(G.makeAgentIdentity(1,1),1);aiMemoryOf(a).base={x:0,y:0};aiMemoryOf(a).earth=planTerrainBase(w,p,{x:0,y:0},"pit")!;
     G.mapSlots(w,p,v=>{for(let i=0;i<v.addLimit;i++){const item=i===0?d.itemId("dye"):i===1?d.itemId("stone_shovel"):d.itemId("wood");v.put(i,item,d.items.get(item)!.maxStack,w.tick,d.items.get(item)!.maxDurability,0);}return true;});
     const plan=aiMemoryOf(a).earth!;
     // ADR-448: the dig itself is now a stash step (the largest surplus stack, dye or wood by the
@@ -255,7 +257,8 @@ describe("ADR-266 finite autonomous terrain bases", () => {
 
   it("neighbouring survivor identities choose both underground rooms and elevated pads",()=>{
     const kinds=new Set<string>();
-    for(const id of ["survivor-a","survivor-b"]){const {w,p,d}=setup();const a=G.makeAgent({...G.makeAgentIdentity(1,1),id},1);aiMemoryOf(a).base={x:0,y:0};
+    for(const id of ["survivor-a","survivor-b"]){const {w,p,d}=setup();w.setField(p,G.Worker,"owner",77); // ADR-673: hired-only
+    const a=G.makeAgent({...G.makeAgentIdentity(1,1),id},1);aiMemoryOf(a).base={x:0,y:0};
       fillPlanSensors(w,p,{seen:[],home:{x:0,y:0},playerName:"owner"},a,d,G.readSlots(w,p));kinds.add(aiMemoryOf(a).earth!.kind);}
     expect(kinds).toEqual(new Set(["pad","pit"]));
   });

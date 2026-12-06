@@ -27,7 +27,7 @@ import { nearbyAbandonedWork } from "../building/abandoned.js";
 import { resolveAttachment } from "../building/links.js";
 import travelData from "../../data/travel.json";
 import { armCraft, goTo, bindAgentWorld, fillPlanSensors, noteTripWanted } from "./base_behaviors.js";
-import { fillClaimSensors } from "./claim_build.js"; // ADR-337: claim / rebuild leaves join the planner's needs
+import { fillClaimSensors, isHiredBot } from "./claim_build.js"; // ADR-337: claim / rebuild leaves join the planner's needs; ADR-673: isHiredBot gates own-claim repair / reclaim below
 
 export interface GoalSensors {
   gatherNode?: { id: number; x: number; y: number; wanted: boolean };
@@ -170,8 +170,16 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
   // employer's base) — the gather pick may serve them like job items when the worker is idle.
   const sgGoal = a.bb.get<{ key: string } | null>("saddleGoal");
   const saddleLeaves = new Set(view.plan && sgGoal && view.plan.goal === sgGoal.key ? [...view.plan.leaves, ...view.plan.hunt] : []);
+  // ADR-673: a jobless hired worker's own-life plan (stashed by fillPlanSensors) gathers like
+  // the saddle chain does — without this the worker filter below blocks every node its own
+  // ladder needs (a fibre leaf for its torch, say) and the ladder starves in place.
+  const ownGoal = a.bb.get<{ plan?: { leaves: number[]; hunt: number[] } }>("ownLife");
+  const ownLeaves = new Set(ownGoal?.plan ? [...ownGoal.plan.leaves, ...ownGoal.plan.hunt] : []);
   if (worker?.owner) {
-    needs.clear();
+    // ADR-673: a worker with no job assigned keeps its personal needs — there is no employer
+    // work to replace them with, and its own-life plan (restored by fillHireSensors) is what
+    // noteTripWanted / the gather pick should serve. Assigned jobs clear them as ADR-259 set.
+    if (worker.job !== WorkerJob.None) needs.clear();
     if (worker.job === WorkerJob.Gather && selected.length) jobItems = new Set(selected);
     if (worker.job === WorkerJob.Craft && selected.length) {
       jobItems = new Set(selected.flatMap((id) => { const r = defs.recipes.get(id); return r && !have(r.output.item) ? r.ingredients.filter((g) => have(g.item) < g.count).map((g) => g.item) : []; }));
@@ -182,8 +190,9 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
     if (hungry) for (const id of ix.foods) needs.add(id);
     delete view.gatherNode;
   }
-  { // ADR-323: liked food for taming / feeding the mount that no allowed storage holds -> forage it with the normal gather pick
-    const mn = a.bb.get<number[]>("mountNeeds"); if (mn?.length) { for (const id of mn) { needs.add(id); jobItems?.add(id); } view.needs = [...needs]; } }
+  // ADR-323: liked food for taming / feeding the mount that no allowed storage holds -> forage it with the normal gather pick
+  const mountLeaves = new Set(a.bb.get<number[]>("mountNeeds") ?? []);
+  if (mountLeaves.size) { for (const id of mountLeaves) { needs.add(id); jobItems?.add(id); } view.needs = [...needs]; }
   // gather target from memory (bounded), skipping banned / empty / tool-locked nodes; wanted yields win within ~20 tiles
   // ADR-431: free pack slots (0..addLimit), for the nearly-full-pack guard below.
   let freePack = 0; for (let i = 0; i < slots.addLimit; i++) if (!slots.items[i] || !slots.counts[i]) freePack++;
@@ -217,7 +226,7 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
       const foodNode = hungry && def.yields.some((y) => ix.foods.includes(y.item));
       if (worker?.owner) {
         if (jobItems && !def.yields.some((y, i) => jobItems.has(y.item) && (!bare || i === 0)) && !foodNode) continue;
-        if (worker.job !== WorkerJob.Gather && worker.job !== WorkerJob.Craft && !(worker.job === WorkerJob.Maintain && view.plan) && !foodNode && !def.yields.some((y) => saddleLeaves.has(y.item))) continue; // ADR-327: a saddle leaf is gatherable even for Defend / Farm / Follow jobs
+        if (worker.job !== WorkerJob.Gather && worker.job !== WorkerJob.Craft && !(worker.job === WorkerJob.Maintain && view.plan) && !foodNode && !def.yields.some((y) => saddleLeaves.has(y.item) || mountLeaves.has(y.item) || (worker.job === WorkerJob.None && ownLeaves.has(y.item)))) continue; // ADR-327: a saddle leaf is gatherable even for Defend / Farm / Follow jobs; ADR-673: the same for mount forage (ADR-323) and for a jobless worker's own-life leaves — a hired bot tames, feeds its mount and builds its own base
       }
       const wanted = def.yields.some((y) => needs.has(y.item));
       if (!wanted && needs.size && def.yields[0] && have(def.yields[0].item) >= 8) continue; // stocked up: explore for what the goal needs
@@ -266,7 +275,7 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
   // repair: own-base pieces under 60% hp near home (gameplay.repair; the server charges the cost)
   const canFix = (e: Entity): boolean => {
     const bp = world.get(e, BuildPiece); const tf = world.get(e, Transform); if (!bp || !tf) return false;
-    const def = defs.pieces.get(bp.type); return !!def && hasOwnClaim(world, self, tf.x, tf.y) && pieceUnlocked(world, self, def, bp.tier);
+    const def = defs.pieces.get(bp.type); return !!def && isHiredBot(world, self) && hasOwnClaim(world, self, tf.x, tf.y) && pieceUnlocked(world, self, def, bp.tier); // ADR-673: upkeep of an own claim is settling work — hired only (a legacy claim's pieces stand, an unhired bot just stops repairing them)
   };
   if (hs.repair !== undefined && world.isAlive(hs.repair) && canFix(hs.repair)) { const p = world.get(hs.repair, Transform); if (p) view.repairTarget = { id: hs.repair, x: p.x, y: p.y }; }
   const selfT = world.get(self, Transform);
@@ -278,7 +287,7 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
         const p = world.get(work.repair, Transform);
         if (p) view.repairTarget = { id: work.repair, x: p.x, y: p.y };
       }
-      if (work.reclaim && hasOwnClaim(world, self, work.x, work.y) && !(view.claimTarget?.kind === "ruin" && view.claimTarget.marker === work.marker) && GOAL_CRAFTS.some((k) => { const it = item(k); return !!it && have(it.id) > 0; })) { // ADR-337: the claim layer owns a ruin it targets — the legacy reclaim sensor must not double-drive it
+      if (work.reclaim && isHiredBot(world, self) && hasOwnClaim(world, self, work.x, work.y) && !(view.claimTarget?.kind === "ruin" && view.claimTarget.marker === work.marker) && GOAL_CRAFTS.some((k) => { const it = item(k); return !!it && have(it.id) > 0; })) { // ADR-337: the claim layer owns a ruin it targets — the legacy reclaim sensor must not double-drive it; ADR-673: reclaiming is settling work — hired only
         view.reclaimTarget = { id: work.marker, x: work.x, y: work.y };
       }
     }

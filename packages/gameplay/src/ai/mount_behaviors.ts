@@ -37,6 +37,7 @@ import { MOUNT_BOTS as B, harnessItemId, isHarnessed, mayUseMount, mountOfRider,
 import { netIdEntity } from "../vehicle_net.js";
 import { isDrawnClass } from "../vehicles.js";
 import { preferredMount } from "./mount_preference.js"; // ADR-339: tame a mount of the bot's own choice
+import { isHiredBot } from "./claim_build.js"; // ADR-673: taming a mount of one's own is a settling action — hired only
 import { bestMountFood, checkRepair, isRiding, liveRider, MOUNT_TAME_TOKEN, saddleInfo } from "../mounts.js";
 import { hasSkillUnlock } from "../skills/tree.js";
 import { zoneOwnedBy, zonesAt } from "../building/place.js";
@@ -241,7 +242,7 @@ function foodSensors(world: World, self: Entity, view: AgentWorldView, a: Agent,
   a.bb.set("mountNeeds", undefined);
   const m = view.mount;
   if (m) { if (m.hp < B.feedBelowHp && !m.feedItem) foodPass(world, self, view, a, m.species, "feed"); return; }
-  if (!view.mountSkill || view.tameMount || isRiding(world, self)) return;
+  if (!view.mountSkill || view.tameMount || isRiding(world, self) || !isHiredBot(world, self)) return; // ADR-673: no speculative tame-food prep for unhired bots (feeding an existing mount above stays)
   const tick = world.tick; let sp = a.bb.num("tameFoodSp", 0);
   if (tick - a.bb.num("tameFoodScanAt", -1e9) >= B.scanEveryTicks) {
     a.bb.set("tameFoodScanAt", tick); const e = pickTameTarget(world, self, a, hp, false, preferredMount(playerIdOf(world, self)).species);
@@ -315,8 +316,9 @@ export function fillMountSensors(world: World, self: Entity, view: AgentWorldVie
     const sp = a.bb.get<SaddlePlan | null>("saddlePlan"); if (sp) view.saddleUp = sp;
     if (tick - a.bb.num("harnessScanAt", -1e9) >= B.harnessScanEveryTicks) { a.bb.set("harnessScanAt", tick); a.bb.set("harnessPlan", harnessPlan(world, self, view, view.mount) ?? null); }
     const hp2 = a.bb.get<HarnessPlan | null>("harnessPlan"); if (hp2) view.harnessUp = hp2;
-    saddleGoalPass(world, self, view, a, view.mount, hp);
-  } else if (skill && !isRiding(world, self)) { const tt = tameTarget(world, self, a, hp); if (tt) view.tameMount = tt; }
+    if (isHiredBot(world, self)) saddleGoalPass(world, self, view, a, view.mount, hp);
+    else a.bb.set("saddleGoal", null); // ADR-673: an unhired bot runs no saddle chain of its own (a dismissed bot's in-flight chain is dropped, not finished)
+  } else if (skill && !isRiding(world, self) && isHiredBot(world, self)) { const tt = tameTarget(world, self, a, hp); if (tt) view.tameMount = tt; } // ADR-673: unhired bots never tame a mount of their own
   foodSensors(world, self, view, a, hp);
   if (view.mount?.bagFree) { const v = readSlots(world, self); let free = 0; for (let i = 0; i < v.addLimit; i++) if (!v.item(i) || !v.count(i)) free++; view.invFree = free; } // saddlebag overflow only
 }

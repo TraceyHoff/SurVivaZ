@@ -232,6 +232,7 @@ function liveRig(): LiveRig {
   plantClaim(w, p, BASE.x - 2, BASE.y - 2);
   const a = G.makeAgent(G.makeAgentIdentity(3, 0, "bot_gatherer"), 1);
   a.bb.set("selfEntity", p);
+  G.ensureWorker(w, p); w.setField(p, G.Worker, "owner", 4242); w.setField(p, G.Worker, "homeX", BASE.x + 1); w.setField(p, G.Worker, "homeY", BASE.y + 1); // ADR-673: a homed bot with a planner plan is a hired bot (its idle own-life plan is restored by fillHireSensors); its worker home is the home it lives at
   aiMemoryOf(a).base = { ...BASE };
   setSeason(w, 0, 0.2); // summer: no winter fuel pre-goal hijacking the plan
   setTimeOfDay(w, personalityOf(a).rhythm === "owl" ? 2 : 12);
@@ -314,7 +315,7 @@ const applyMove = (r: LiveRig, o: AgentOutput): void => {
   G.applyMovementInput(r.w, r.p, bits, DT);
 };
 
-describe("ADR-445 live: an unhired homed bot completes a want over many ticks", () => {
+describe("ADR-445 live: a hired homed bot completes a want over many ticks", () => {
   it("the bot pursues a want while its plan sits on a comfort goal, and completes one", () => {
     const r = liveRig();
     buildHome(r);

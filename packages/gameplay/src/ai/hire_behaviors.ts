@@ -5,7 +5,10 @@ import { planTerrainBase } from "./terrain_base.js";
  * Task 22 hired-worker behavior: a recruited AI human is a bot whose owner is a player and whose behavior is
  * driven by its assigned job. `fillHireSensors` (called from buildAgentView after fillGoalSensors) re-anchors the
  * bot on the owner's base and clears the bot's own base plan — a hired bot stops building its own campfire, stops
- * planning trips, and works the owner's base instead. Survival basics (eat / drink / flee / sleep / greet) stay
+ * planning trips, and works the owner's base instead. ADR-673 qualifies that: hiring is also what UNLOCKS the
+ * bot's own settling life (claim / own base / defences / own mount), so when the worker is idle (no job work
+ * pending, needs met — the ADR-327 rule) fillHireSensors restores the own-life plan fillPlanSensors stashed.
+ * Survival basics (eat / drink / flee / sleep / greet) stay
  * active: a hired worker still eats, still runs from zombies, still sleeps at the owner's base.
  *
  * Jobs (WorkerJob):
@@ -250,7 +253,11 @@ export function fillHireSensors(world: World, self: Entity, view: AgentWorldView
   if (spare !== undefined) view.hire.spareContainer = spare;
   view.home = anchor; view.base = base;
   const bs = scanBase(world, defs, base); view.bs = bs;
-  delete view.plan; delete view.needs; delete view.tripWanted; delete view.buildPlan;
+  delete view.plan; delete view.needs; delete view.buildPlan;
+  // ADR-673 / ADR-346: a worker already out on a route keeps its local-trip signal — the
+  // route gate lets a local trip interrupt an explore leg for the bot's own plan needs, and
+  // that signal is computed from the personal plan this sensor otherwise replaces.
+  if (!agent || !(aiMemoryOf(agent) as { travel?: unknown }).travel) delete view.tripWanted;
   if (w.job === WorkerJob.Follow) { delete view.craftRecipe; delete view.surplus; }
   // surplus vs the owner's storage (selected craft outputs may include tools)
   if (w.job !== WorkerJob.Follow && bs?.storage && bs.storage.free > 0) {
@@ -365,6 +372,60 @@ export function fillHireSensors(world: World, self: Entity, view: AgentWorldView
       view.plan = saddlePlan; view.needs = [...saddlePlan.leaves, ...saddlePlan.hunt];
       const step = saddlePlan.step;
       if (step?.k === "craft" && step.station === StationKind.None) { view.craftRecipe = step.recipe; view.craftCount = step.count; view.craftTicks = step.ticks; }
+    }
+    // ADR-673: a hired worker with a settling life of its own gets it back for any pass in
+    // which this sensor installed no employer work — fillPlanSensors stashed the own-life
+    // plan + anchors (ownLife) before this sensor wiped them for the employer's anchor. The
+    // gate is "no plan installed", not the ADR-327 saddle idle flag: hunger or an active
+    // route must not hide the bot's own plan from the sensors that read it (the journey
+    // gate, noteTripWanted, the life layer), while a real job plan — or the saddle chain,
+    // which keeps precedence as the narrower, older idle project — still wins the pass.
+    // An active claim's materials (ADR-337) gather through needs again on the same passes,
+    // whether the claim is a ruin rebuild (no planner base) or the bot's own hut site.
+    // a job plan or the saddle chain owns this pass — and so does a duty post: a Follow or
+    // Defend worker's anchor stays the employer's (ADR-259: guarding / following is the job,
+    // and storage home does not move), so its own-life plan is not restored either.
+    const employerPlanned = !!view.plan || w.job === WorkerJob.Follow || w.job === WorkerJob.Defend;
+    if (!employerPlanned) {
+      const own = agent.bb.get<{ plan: ReturnType<typeof makePlan>; base?: { x: number; y: number }; bs?: unknown; ruinBase?: { x: number; y: number } } | undefined>("ownLife");
+      // ADR-327's abandon rule still binds when the own-life plan IS the saddle chain (the
+      // planner builds it as a priority goal, ADR-339): low needs drop it like any saddle plan.
+      const sgKey = agent.bb.get<{ key: string } | null>("saddleGoal")?.key;
+      if (own?.plan && own.plan.goal !== "idle" && (own.plan.goal !== sgKey || idle)) {
+        view.plan = own.plan; view.needs = [...own.plan.leaves, ...own.plan.hunt];
+        if (own.base) view.base = own.base; else delete view.base;
+        // the employer's storage scan stays the fallback until the bot's own base actually
+        // holds something (ADR-355: a hired worker fetches from the employer's stores; a bare
+        // picked site must not blank that out before its first box exists)
+        const obs = own.bs as { storage?: unknown; stations: { size: number }; pieces: { size: number } } | undefined;
+        if (obs && (obs.storage || obs.stations.size > 0 || obs.pieces.size > 0)) view.bs = own.bs as never;
+        if (own.ruinBase) view.ruinBase = own.ruinBase; else delete view.ruinBase;
+        // the employer's surplus rule (above) does not know the restored plan: without this
+        // filter the worker deposits the very materials its own ladder just withdrew, forever
+        // (the Maintain branch filters the same way for its earthworks plan).
+        if (view.surplus?.length) {
+          const keep = new Set([...own.plan.keep, ...own.plan.leaves, ...own.plan.hunt]);
+          const kept = view.surplus.filter((s) => !keep.has(s.item));
+          if (kept.length) view.surplus = kept; else delete view.surplus;
+        }
+        const step = own.plan.step;
+        if (step?.k === "craft" && step.station === StationKind.None) { view.craftRecipe = step.recipe; view.craftCount = step.count; view.craftTicks = step.ticks; }
+      }
+    }
+    if (!employerPlanned && view.claimPlan?.leaves.length) {
+      const cur = view.needs ?? [];
+      const extra = view.claimPlan.leaves.filter((x) => !cur.includes(x));
+      if (extra.length) view.needs = [...cur, ...extra];
+    }
+    // ADR-673: mount forage needs (foodSensors' mountNeeds — tame-food prep, or feed for the
+    // bot's mount) are folded into view.needs by computeGoalSensors, which runs BEFORE this
+    // sensor's wipe of the view; re-add them here so a hired bot can still forage its mount's
+    // food with the normal gather pick.
+    const mn = agent.bb.get<number[]>("mountNeeds");
+    if (mn?.length) {
+      const cur = view.needs ?? [];
+      const extra = mn.filter((x) => !cur.includes(x));
+      if (extra.length) view.needs = [...cur, ...extra];
     }
   }
 }

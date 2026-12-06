@@ -66,6 +66,7 @@ describe("ADR-346 the route gate applies to resource expeditions only", () => {
   });
   it("full-sim: a bot with unmet needs on an explore route starts a local trip instead of walking the route", () => {
     const r = rig();
+    G.ensureWorker(r.w, r.p); r.w.setField(r.p, G.Worker, "owner", 4242); // ADR-673: tripWanted rides on a planner base — hired-only life now
     // a plan with unmet leaves (no wood/stone in the bag) makes tripWanted true on the sensor pass
     mem(r).travel = route("explore");
     const ctl = G.survivorController({ seed: 1 }); ctl.add(r.a);

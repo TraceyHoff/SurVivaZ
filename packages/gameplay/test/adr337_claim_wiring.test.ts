@@ -1,8 +1,9 @@
 // ADR-337 wiring: the claim layer is actually used — buildAgentView (via fillGoalSensors ->
 // fillClaimSensors, before the plan sensors) sets claimTarget/claimPlan for a homeless bot near a
 // ruin, the claim materials reach the planner through claimPriority, the planner does not pick a
-// competing site while a ruin is targeted, a bot with no ruin nearby plans a new home, a hired bot
-// claims nothing, and the registry carries claim_build.
+// competing site while a ruin is targeted, a bot with no ruin nearby plans a new home, an UNHIRED
+// bot claims nothing (ADR-673: settling is hired-only, so the rig hires by default), and the
+// registry carries claim_build.
 import { describe, expect, it } from "vitest";
 import { installPermissions, NetId, PlayerId, Transform, type Agent, type Entity, type World } from "@engine/core";
 import * as G from "../src/index.js";
@@ -17,7 +18,7 @@ function rig(opts: { x?: number; y?: number; hired?: boolean } = {}): Rig {
   const w = makeWorld({}, 42); installPermissions(w); if (!w.isRegistered(PlayerId)) w.register(PlayerId);
   const x = opts.x ?? 10, y = opts.y ?? 10;
   const p = spawnLearned(w, { x, y, maxWeight: 0, clientId: 7 }); pid(w, p, 7); net(w, p);
-  if (opts.hired) w.add(p, G.Worker, { owner: 3, homeX: x, homeY: y, job: G.WorkerJob.None } as never);
+  if (opts.hired !== false) w.add(p, G.Worker, { owner: 3, homeX: x, homeY: y, job: G.WorkerJob.None } as never); // ADR-673: hired by default — claiming is a hired bot's behaviour now
   const a = G.makeAgent(G.makeAgentIdentity(3, 0, "bot_gatherer"), 1);
   w.set(p, G.Survival, { hunger: 100, thirst: 100, bodyTemp: 37 });
   return { w, p, a, home: { x, y } };
@@ -55,7 +56,10 @@ describe("ADR-337 wiring: buildAgentView + planner + registry", () => {
     const v = viewOf(r);
     expect(v.claimTarget?.kind).toBe("ruin");
     expect(aiMemoryOf(r.a).base).toBeUndefined();
-    expect(v.base).toBeUndefined();
+    // ADR-673: the bot is hired now, so view.base is the hire anchor (the employer's base at the
+    // Worker's homeX/homeY, 10,10) — fillHireSensors owns it. What this test pins is that the
+    // PLANNER never adopts the ruin or a competing site as the bot's own base (mem.base above).
+    expect(v.base).toEqual({ x: 10, y: 10 });
   });
 
   it("a bot with no ruin nearby plans a new home of its own design, and the planner adopts the claim site", () => {
@@ -72,8 +76,8 @@ describe("ADR-337 wiring: buildAgentView + planner + registry", () => {
     expect(Math.hypot(base!.x - v.claimTarget!.x, base!.y - v.claimTarget!.y)).toBeLessThan(1);
   });
 
-  it("a hired bot claims nothing", () => {
-    const r = rig({ hired: true });
+  it("an unhired bot claims nothing", () => {
+    const r = rig({ hired: false });
     stampRuin(r, 8, 8, G.AbandonedKind.Shed, 0.1);
     const v = viewOf(r);
     expect(v.claimTarget).toBeUndefined();
@@ -83,6 +87,7 @@ describe("ADR-337 wiring: buildAgentView + planner + registry", () => {
   it("a bot far from home claims near HOME, not under its feet — so return_home still rides the long trip (ADR-321 regression)", () => {
     const r = rig({ x: 0, y: 0 });
     r.home = { x: 70, y: 0 };
+    r.w.setField(r.p, G.Worker, "homeX", 70); // ADR-673: the bot is hired — its anchor IS its home (the employer's base at 70,0), so the Worker record points there too
     net(r.w, G.makeMount(r.w, "animal_horse", 1, 0, r.p));
     const v = viewOf(r);
     expect(v.claimTarget?.kind).toBe("new");

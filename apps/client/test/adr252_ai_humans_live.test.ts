@@ -3,7 +3,7 @@
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { Appearance, Transform, setTimeOfDay, type CosmeticCatalogLike, type Entity } from "@engine/core";
 import { MemoryWorldStore } from "@engine/persist";
-import { BASE_SLOTS, Health, StanceMode, setSpawnPoints, spawnZombie, Inventory, aiMemoryOf, TerrainRes, structures, EdgeSide, ContainerClosed, ContainerOpened, PiecePlaced, Stance, addItem, gameplayDefs, grantSkillUnlocks, movementBlocked, pieceCost, isBaseStoragePiece } from "@engine/gameplay";
+import { BASE_SLOTS, Health, StanceMode, setSpawnPoints, spawnZombie, Inventory, aiMemoryOf, TerrainRes, structures, EdgeSide, ContainerClosed, ContainerOpened, PiecePlaced, Stance, Worker, addItem, ensureWorker, gameplayDefs, grantSkillUnlocks, movementBlocked, pieceCost, isBaseStoragePiece } from "@engine/gameplay";
 import { loadServerCatalog } from "@engine/server";
 import { createLocalServer, type LocalServer } from "../src/local.js";
 
@@ -25,6 +25,9 @@ describe("ADR-252 AI humans live", () => {
     local = await createLocalServer({ store: new MemoryWorldStore(), seed: 11, bots: 3, maxBots: 3, population: false, catalog: cat, aiSpawn: "starters" });
     const W = local.game.world; const d = gameplayDefs(W); setTimeOfDay(W, 8);
     const bots = local.bots.map((b) => local.game.players.get(b.client.clientId)!.entity);
+    // ADR-673: settling is hired-only — these bots work for a fixture employer anchored at
+    // each bot's own spawn, so the building / storing / sleeping lives below are the hired path.
+    for (const e of bots) { const t = W.get(e, Transform)!; ensureWorker(W, e); W.setField(e, Worker, "owner", 9001); W.setField(e, Worker, "homeX", t.x); W.setField(e, Worker, "homeY", t.y); }
     const iid = (k: string) => [...d.items.values()].find((i) => i.key === k)!.id;
     for (const e of bots) {
       initialLooks.set(e, W.get(e, Appearance));
@@ -91,6 +94,9 @@ describe("ADR-252 AI humans live: base, bed sleep (ADR-244), defence with block"
     try {
       const W = l.game.world; const d = gameplayDefs(W); setTimeOfDay(W, 8);
       const bots = l.bots.map((b) => l.game.players.get(b.client.clientId)!.entity);
+    // ADR-673: settling is hired-only — these bots work for a fixture employer anchored at
+    // each bot's own spawn, so the building / storing / sleeping lives below are the hired path.
+    for (const e of bots) { const t = W.get(e, Transform)!; ensureWorker(W, e); W.setField(e, Worker, "owner", 9001); W.setField(e, Worker, "homeX", t.x); W.setField(e, Worker, "homeY", t.y); }
       const iid = (k: string) => [...d.items.values()].find((i) => i.key === k)!.id; const pc = (k: string) => [...d.pieces.values()].find((p) => p.key === k)!;
       for (const e of bots) { // a head start (skills + materials) so the ladder reaches the bed quickly; everything else is the bots' own doing
         // ADR-266: this fixture preloads the entire new terrain stage too; capacity refusal has focused coverage.
@@ -98,7 +104,7 @@ describe("ADR-252 AI humans live: base, bed sleep (ADR-244), defence with block"
         grantSkillUnlocks(W, e); addItem(W, e, iid("stone_axe"), 1); addItem(W, e, iid("stone_pickaxe"), 1);
         addItem(W, e, iid("stone_shovel"), 1); addItem(W, e, iid("sticks"), 6);
         addItem(W, e, iid("wood"), 10); addItem(W, e, iid("stone"), 4);
-        for (const k of ["campfire", "basic_storage_box", "workbench", "bed", "campfire"]) for (const c of pieceCost(d, pc(k), pc(k).fixedTier)) addItem(W, e, c.item, c.count);
+        for (const k of ["claim_totem", "campfire", "basic_storage_box", "workbench", "bed", "campfire"]) for (const c of pieceCost(d, pc(k), pc(k).fixedTier)) addItem(W, e, c.item, c.count); // ADR-673: the hired ladder is flag-first — the claim totem's materials ride along, as in the first suite
         for (const sl of BASE_SLOTS) for (const c of pieceCost(d, pc(sl.key), sl.tier ?? 0)) addItem(W, e, c.item, c.count);
         addItem(W, e, iid("wood"), 60); addItem(W, e, iid("stone"), 40);
       }

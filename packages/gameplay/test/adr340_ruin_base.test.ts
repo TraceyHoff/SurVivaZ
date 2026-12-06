@@ -19,6 +19,7 @@ interface Rig { w: World; p: Entity; a: Agent; home: { x: number; y: number } }
 function rig(opts: { x?: number; y?: number; pid?: number } = {}): Rig {
   const w = makeWorld({}, 42); installPermissions(w); if (!w.isRegistered(PlayerId)) w.register(PlayerId);
   const x = opts.x ?? 10, y = opts.y ?? 10; const p = spawnLearned(w, { x, y, maxWeight: 0, clientId: opts.pid ?? 7 }); pid(w, p, opts.pid ?? 7); net(w, p);
+  G.ensureWorker(w, p); w.setField(p, G.Worker, "owner", 99); // ADR-673: claiming a ruin is hired-only work — this suite's bots are hired
   const a = G.makeAgent(G.makeAgentIdentity(3, 0, "bot_gatherer"), 1);
   return { w, p, a, home: { x, y } };
 }
@@ -131,15 +132,14 @@ describe("ADR-340 ruin adoption gate", () => {
     expect(anchor!.ox).toBe(ox); expect(anchor!.oy).toBe(oy);
     expect(aiMemoryOf(r.a).base, "a ruin home never gets mem.base").toBeUndefined();
   });
-  it("a hired bot, and a bot whose ruin was taken, adopt no ruin home", () => {
+  it("an unhired bot, and a bot whose ruin was taken, adopt no ruin home", () => {
     const r = rig(); fed(r);
     const marker = stampRuin(r);
-    G.ensureWorker(r.w, r.p);
-    r.w.setField(r.p, G.Worker, "owner", 7);
+    r.w.setField(r.p, G.Worker, "owner", 0); // ADR-673: unhired — no claim, no ruin home
     expect(fillClaimSensors(r.w, r.p, stubView(r), r.a)).toBeUndefined();
     expect(ruinHomeAnchor(r.w, r.p, r.a)).toBeUndefined();
-    // unhire, adopt, then lose the ruin to another bot
-    r.w.setField(r.p, G.Worker, "owner", 0);
+    // hire, adopt, then lose the ruin to another bot
+    r.w.setField(r.p, G.Worker, "owner", 7);
     const anchor = adoptRuin(r, marker);
     expect(anchor).toBeDefined();
     r.w.setField(marker, G.AbandonedSite, "claimedBy", 99);

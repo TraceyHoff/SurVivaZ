@@ -31,6 +31,7 @@ import { resolveAttachment } from "../building/links.js";
 import { pieceCost } from "../building/place.js";
 import { GameplayConfig } from "../config.js";
 import { agentWorld, CONTAINER_STEP, containerSeq, goTo } from "./base_behaviors.js";
+import { aiMemoryOf } from "./planner.js"; // ADR-673: tell the bot's own base anchor from the employer's
 import { stuckOn } from "./autonomy.js";
 import { mayTakeFromStorageAt, storageDepositActions, storageWithdrawActions } from "./storage_api.js";
 import {
@@ -92,12 +93,13 @@ export function fillTurretAmmoSensor(world: World, self: Entity, view: AgentWorl
  * the base, kills the bot witnessed near home, livestock lost since the last pass), then
  * translates the planner's defence step (ADR-341: makePlan owns the target now) into the
  * DefenceTarget build_defence executes. The sensor never calls planDefence itself: a
- * threatened bot must not plan a second defence beside the planner's. Hired workers, bots
- * without a base, and bots without their own claim get no target — defence is for one's own
- * territory. A ruin home (view.ruinBase, ADR-340) defends its claim like a built base.
- * Hired workers fortify nobody's land, but they DO stock the employer's turrets (ADR-342):
- * the hired branch skips only the threat events and the build target, and the ammo sensor
- * below still runs for them.
+ * threatened bot must not plan a second defence beside the planner's. Bots without a base
+ * and bots without their own claim get no target — defence is for one's own territory.
+ * A ruin home (view.ruinBase, ADR-340) defends its claim like a built base.
+ * ADR-673: a hired worker anchored on its OWN home defends it like any owner; anchored on
+ * the employer's base it fortifies nothing there (ADR-342) but still stocks the employer's
+ * turrets — the hired branch below skips the build target only on the employer's anchor,
+ * and the ammo sensor still runs for it.
  */
 export function fillDefenceSensors(world: World, self: Entity, view: AgentWorldView, agent: Agent): void {
   const v = view as DefenceView; const data = DEFENCE_DATA;
@@ -108,10 +110,17 @@ export function fillDefenceSensors(world: World, self: Entity, view: AgentWorldV
   if (!claim) { delete v.defenceTarget; delete v.turretAmmoTarget; return; }
   agent.bb.set("selfEntity", self); // the defence behaviour needs the entity for bag / storage reads
   if (world.isRegistered(Worker) && (world.getField(self, Worker, "owner") ?? 0) > 0) {
-    delete v.defenceTarget;
-    // ADR-342: hired workers fortify nobody's land, but they still stock the employer's turrets.
-    fillTurretAmmoSensor(world, self, view, agent, data);
-    return;
+    // ADR-673: a hired bot DOES fortify its own land now — when the view is anchored on its own
+    // home (its planner base, restored by fillHireSensors' idle rule, or its adopted ruin), the
+    // normal defence translation below runs. On the employer's anchor the ADR-342 rule stands:
+    // no fortifying the employer's land, but the worker still stocks the employer's turrets.
+    const mem = aiMemoryOf(agent);
+    const ownAnchor = view.ruinBase !== undefined || (view.base !== undefined && mem.base !== undefined && view.base.x === mem.base.x && view.base.y === mem.base.y);
+    if (!ownAnchor) {
+      delete v.defenceTarget;
+      fillTurretAmmoSensor(world, self, view, agent, data);
+      return;
+    }
   }
   const mem = defenceMemoryOf(agent);
   let zombiesNear = false, attack = false;

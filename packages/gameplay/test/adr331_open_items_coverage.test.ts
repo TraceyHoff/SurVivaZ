@@ -172,12 +172,15 @@ describe("ADR-331 restoring a saved bot account over the new spawn placement", (
 });
 
 describe("ADR-331 relocated homesteads are rebuilt", () => {
-  it("a free AI's relocate trip drops its old base on arrival, picks a new site by the new home, and the planner rebuilds the campfire -> box -> workbench ladder there", () => {
+  it("a hired AI's relocate trip drops its old base on arrival, picks a new site by the new home, and the planner rebuilds the campfire -> box -> workbench ladder there", () => {
     const r = rig(); const d = G.gameplayDefs(r.w);
+    G.ensureWorker(r.w, r.p); r.w.setField(r.p, G.Worker, "owner", 4242); // ADR-673: a base to relocate is hired-only life
     mem(r).base = { x: 0, y: 0 };
-    // the goal pick itself: every relocateEvery-th exploration of a free AI with a base relocates
+    // the goal pick itself is gone under ADR-673: a hired worker's travel mode is "worker"
+    // (it travels when sent, never self-picks), and a free AI has no base to relocate — so no
+    // travel is picked here; the relocation below is driven directly, as an order would be.
     mem(r).travelN = T.relocateEvery - 1; mem(r).travelAt = -1e9;
-    expect(ctxOf(r).world.travel?.kind).toBe("relocate");
+    expect(ctxOf(r).world.travel).toBeUndefined();
     // drive the relocation deterministically to (400, 0): the same route the planner would plan
     const route = G.planRegionRoute(r.w, 0, 0, 400, 0)!; expect(route.length).toBeGreaterThan(8);
     mem(r).travel = { kind: "relocate", x: 400, y: 0, since: r.w.tick, leg: 0, origin: { x: 0, y: 0 }, route };
@@ -188,6 +191,7 @@ describe("ADR-331 relocated homesteads are rebuilt", () => {
     expect(aiMemoryOf(r.a).stats.relocations).toBe(1);
     // the home re-anchors to where the bot now lives (local.ts viewFor); the next sense picks a new site by it
     r.home = { ...arrival };
+    r.w.setField(r.p, G.Worker, "homeX", arrival.x); r.w.setField(r.p, G.Worker, "homeY", arrival.y); // hire relocation moves the worker's home anchor with it (Task 28)
     for (let i = 0; i < 30 && !mem(r).base; i++) { ctxOf(r); steps(r.w, 11); }
     const base = mem(r).base; expect(base).toBeDefined();
     expect(Math.hypot(base!.x - arrival.x, base!.y - arrival.y)).toBeLessThanOrEqual(12); // pickBaseSite: 5..9 tiles from home

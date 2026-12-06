@@ -566,12 +566,13 @@ export function makePlan(p: PlanInput): Plan {
       // ADR-341: the planner owns the defence target now (ADR-338's sensor only records threat
       // events and translates this step back into view.defenceTarget for build_defence).
       // planDefence enforces the ADR-338 gating (threat >= buildThreatLevel, own claim, surplus
-      // after the data reserve, ghost preview). Hired bots defend nobody's land, and without a
-      // home anchor (built base or adopted ruin) there is no territory. The leaves passed here
+      // after the data reserve, ghost preview). Without a home anchor (built base or adopted
+      // ruin) there is no territory. ADR-673 removed the ADR-341 owner veto that sat here
+      // ("hired bots defend nobody's land"): a home anchor and an own claim are hired-only
+      // states now, so defence is a hired bot's goal by construction. The leaves passed here
       // are the current pass's gather leaves: any unmet earlier goal returns first, so they are
       // empty by construction — later comfort goals do not reserve materials against defence.
       if (p.threat === undefined || !p.defenceMem || !home) continue;
-      if (world.isRegistered(Worker) && (world.getField(self, Worker, "owner") ?? 0) > 0) continue;
       const t = planDefence({ world, self, defs, base: home, ...(p.bs ? { bs: p.bs } : {}), threat: p.threat, leaves: new Set<number>(), mem: p.defenceMem });
       if (!t) continue;
       const def = ix.piece.get(t.key);

@@ -32,7 +32,7 @@ export const isSeedItem = (defs: GameDefs, item: number): boolean => { const k =
 import { isWinter, BASE_SLOTS, DOOR_IN, DOOR_OUT, HEARTH_SIT, aiMemoryOf, baseHome, bumpStat, insideBase, makePlan, markAiDirty, claimBaseSite, pickBaseSite, plannerIndex, scanBase, type BaseState, type Plan } from "./planner.js";
 import { assessThreat, defenceMemoryOf } from "./defence_plan.js"; // ADR-341: threat level + memory for the planner's defence goal (leaf module: no input.ts cycle)
 import { stuckOn } from "./autonomy.js";
-import { ruinHomeAnchor } from "./claim_build.js"; // ADR-340: adopted ruin home anchors the planner (the autonomy <-> claim_build cycle already exists)
+import { isHiredBot, ruinHomeAnchor } from "./claim_build.js"; // ADR-340: adopted ruin home anchors the planner (the autonomy <-> claim_build cycle already exists); ADR-673: isHiredBot gates every settling behaviour below
 import { GatherCmd, UpgradeCmd } from "../input.js";
 import type { AgentOutputWithCommands } from "./agent_output.js";
 
@@ -57,13 +57,43 @@ const animalsCache = { defs: undefined as ReturnType<typeof animalDefs> | undefi
 export function fillPlanSensors(world: World, self: Entity, view: AgentWorldView, a: Agent, defs: GameDefs, slots: ReturnType<typeof readSlots>): Set<number> | undefined {
   a.bb.set("selfEntity", self);
   const mem = aiMemoryOf(a); const tick = world.tick; const t = world.get(self, Transform); if (!t) return undefined;
+  // ADR-673 (user ruling, 2026-12-06): settling is hired-only. An unhired bot keeps no planner
+  // base — no site pick, no hut ladder, no earthworks, no ruin home, no defences (all of them
+  // key off the base / claim state cleared here and in claim_build). Its standing pieces stay
+  // in the world untouched; it just stops settling work until a player hires it. Survival,
+  // gathering, wants and travel are untouched — they never needed a base.
+  const hired = isHiredBot(world, self);
+  if (!hired && (mem.base || mem.earth || mem.ramp)) {
+    delete mem.base; delete mem.earth; delete mem.ramp;
+    claimBaseSite(world, self, undefined); markAiDirty(a, tick);
+  }
+  if (!hired) {
+    // ADR-673: no planner base and no ladder — but the bot still lives somewhere. Storage
+    // standing near its home anchor stays usable for survival logistics (journey prep packs
+    // from a home box, ADR-344; mount feeding draws on home storage, ADR-323) without being
+    // adopted as a base, and an idle plan lets the ADR-336 life layer (wants / moods) fire
+    // for a bot with nothing else to do, as a finished base's idle plan did before.
+    const home = world.get(self, BotHome) ?? view.home;
+    view.bs = scanBase(world, defs, home);
+    view.plan = { goal: "idle", leaves: [], hunt: [], keep: new Set(), blocked: [] };
+    // the bag totals + winter flag are survival sensors, not base state (warm_up's canWarm
+    // reads wood/stone totals; the fuel behaviours read winter) — they are computed for
+    // every bot further down this function, so the baseless path sets them here too.
+    const ix = plannerIndex(defs);
+    const wood = ix.item.get("wood")?.id; let woodN = 0; if (wood !== undefined) for (let i = 0; i < slots.items.length; i++) if (slots.items[i] === wood) woodN += slots.counts[i] ?? 0;
+    view.woodTotal = woodN;
+    const sw = ix.item.get("stone")?.id; let stoneN = 0; if (sw !== undefined) for (let i = 0; i < slots.items.length; i++) if (slots.items[i] === sw) stoneN += slots.counts[i] ?? 0;
+    view.stoneTotal = stoneN;
+    if (isWinter(world)) view.winter = true;
+    return undefined;
+  }
   // Task 28: a hired bot whose base moved (BotHome, set by hire relocation) follows the move instead of
   // rebuilding at the old site — the planner re-anchors on the new home from the next sense tick.
   const moved = world.get(self, BotHome);
-  if (moved && (!mem.base || Math.hypot(moved.x - mem.base.x, moved.y - mem.base.y) > 0.5)) {
+  if (hired && moved && (!mem.base || Math.hypot(moved.x - mem.base.x, moved.y - mem.base.y) > 0.5)) {
     mem.base = { x: moved.x, y: moved.y }; claimBaseSite(world, self, mem.base); markAiDirty(a, tick);
   }
-  if (!mem.base && tick - a.bb.num("sitePickAt", -1e9) >= 200) {
+  if (hired && !mem.base && tick - a.bb.num("sitePickAt", -1e9) >= 200) {
     a.bb.set("sitePickAt", tick);
     if (view.claimTarget?.kind === "new") { mem.base = { x: view.claimTarget.x, y: view.claimTarget.y }; markAiDirty(a, tick); } // ADR-337: the claim layer already picked this site (pickBaseSite) — adopt it as the home record so the planner's ladder can start; the flag is still built first (planner flag-first rule / claim_build) before any hut piece, and ruin targets never reach here
     else if (!view.claimTarget) { const s = pickBaseSite(world, self, view.home, hash(a.identity.id) + mem.stats.relocations * 0.37); if (s) { mem.base = s; markAiDirty(a, tick); } }
@@ -83,7 +113,7 @@ export function fillPlanSensors(world: World, self: Entity, view: AgentWorldView
   // view.bs IS set, so the ruin's stations / storage / bed / fires drive warm_up, sleep-by-fire and
   // the Task 30 refuel behaviour exactly like a built base's scan. A dropped ruin home (or a lost
   // base) must not leave a stale scan behind.
-  const ruin = !mem.base ? ruinHomeAnchor(world, self, a) : undefined;
+  const ruin = hired && !mem.base ? ruinHomeAnchor(world, self, a) : undefined; // ADR-673: ruin homes are claim-derived — hired only
   const rbs = ruin ? scanBase(world, defs, ruin) : undefined;
   if (ruin && rbs) view.bs = rbs;
   else if (!mem.base) delete view.bs;
@@ -118,7 +148,12 @@ export function fillPlanSensors(world: World, self: Entity, view: AgentWorldView
   // ADR-341: threat level + defence memory for the planner's defence goal (the sensor records the
   // events; the level here is from the previous sense pass — the same lag as every other sensor).
   const dmem = defenceMemoryOf(a); const threat = assessThreat(dmem.events, tick).level;
-  const plan = makePlan({ ...(sg ? { priority: [{ key: sg.key, count: 1 }], maxDepth: MOUNT_BOTS.planMaxDepth } : {}), ...(mem.earth ? { earth: mem.earth } : {}), ...(mem.ramp ? { ramp: mem.ramp } : {}), world, self, defs, ...(base ? { base } : {}), ...(homeBs ? { bs: homeBs } : {}), ...(ruin ? { ruinBase: ruin } : {}), threat, defenceMem: dmem, fails: mem.fails, hungry, freezing, evening, winter, ...(mem.snooze ? { snooze: mem.snooze } : {}) }); view.plan = plan; if (earthActive) markAiDirty(a, tick); a.bb.set("planGoal", plan.goal); a.bb.set("planStep", plan.step);
+  const plan = makePlan({ ...(sg ? { priority: [{ key: sg.key, count: 1 }], maxDepth: MOUNT_BOTS.planMaxDepth } : {}), ...(hired && mem.earth ? { earth: mem.earth } : {}), ...(hired && mem.ramp ? { ramp: mem.ramp } : {}), world, self, defs, ...(base ? { base } : {}), ...(homeBs ? { bs: homeBs } : {}), ...(ruin ? { ruinBase: ruin } : {}), threat, defenceMem: dmem, fails: mem.fails, hungry, freezing, evening, winter, ...(mem.snooze ? { snooze: mem.snooze } : {}) }); view.plan = plan; if (earthActive) markAiDirty(a, tick); a.bb.set("planGoal", plan.goal); a.bb.set("planStep", plan.step);
+  // ADR-673: fillHireSensors wipes a worker's personal plan (ADR-259) and re-anchors the view on
+  // the employer's base. A hired bot's own settling life rides the ADR-327 idle rule instead:
+  // stash the own-life plan + the view anchors exactly as this pass left them, and
+  // fillHireSensors restores them when the worker is idle (no job work pending, needs met).
+  if (hired) a.bb.set("ownLife", base || ruin ? { plan, ...(view.base ? { base: view.base } : {}), ...(view.bs ? { bs: view.bs } : {}), ...(view.ruinBase ? { ruinBase: view.ruinBase } : {}) } : undefined);
   // ADR-431: a clear step harvests a node — hold the tool that node needs (the axe for a fruit tree), so
   // instantChores equips it instead of whatever the gather sensor picked for a different target.
   if (plan.step?.k === "clear") {
