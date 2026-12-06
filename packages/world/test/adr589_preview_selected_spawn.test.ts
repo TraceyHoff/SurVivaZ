@@ -10,10 +10,14 @@ const spawns = computeSpawnPoints(new ProceduralGenerator({ seed: 424242 })).map
 
 describe("ADR-589 selected spawn marker", () => {
   it("overdraws exactly the selected ring and dot in yellow", () => {
-    const svg = worldPreviewSvg(p, { spawns, selectedSpawn: 2 });
+    // ADR-672: the seed's real points mostly land outside this fixed preview now, so the
+    // overdraw is pinned with synthetic on-survey markers — the subject here is the SVG
+    // painting, not the point layout.
+    const onSurvey = spawns.map((_, i) => ({ px: 20 + i * 8, py: 30 + i * 6 }));
+    const svg = worldPreviewSvg(p, { spawns: onSurvey, selectedSpawn: 2 });
     const yellow = svg.split("#ffd23e").length - 1;
     expect(yellow).toBe(2); // one ring group + one dot group
-    const sel = spawns[2]!;
+    const sel = onSurvey[2]!;
     const r1 = (n: number): number => Math.round(n * 10) / 10;
     expect(svg).toContain(`<g fill="none" stroke="#ffd23e" stroke-width="1.1"><circle cx="${r1(sel.px)}" cy="${r1(sel.py)}" r="3.4"/></g>`);
     expect(svg).toContain(`<g fill="#ffd23e"><circle cx="${r1(sel.px)}" cy="${r1(sel.py)}" r="1.1"/></g>`);

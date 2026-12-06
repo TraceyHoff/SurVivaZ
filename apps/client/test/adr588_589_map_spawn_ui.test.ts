@@ -4,7 +4,8 @@
 // survey SVG, and the MenuChoice carrying the chosen spawnIndex into world creation.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TileMap } from "@engine/world";
-import { BootUI, type MenuChoice } from "../src/menu.js";
+import { ProceduralGenerator, computeSpawnPoints } from "@engine/world";
+import { BootUI, spawnPointName, type MenuChoice } from "../src/menu.js";
 import { createWorldMap, discoveredRuins } from "../src/world-map.js";
 import { loadShowStructures, saveShowStructures } from "../src/map-prefs.js";
 
@@ -52,12 +53,20 @@ describe("ADR-589 seed-page spawn choice", () => {
     return { choice };
   };
 
-  it("the Spawn point button cycles the twelve points (ADR-623 added the outer eight) and the survey paints the selection yellow", async () => {
+  it("the Spawn point button cycles the twelve points and the survey paints the selection yellow", async () => {
     await openSeedPage();
+    // ADR-672: names derive from each point's own position for this seed — compute the
+    // expected cycle from the same source the page uses instead of pinning a fixed layout.
+    const pts = computeSpawnPoints(new ProceduralGenerator({ seed: 424242 }));
+    const names = pts.map((p) => spawnPointName(p));
     const btn = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.dataset["action"] === "survey-spawn")!;
-    expect(btn.textContent).toBe("Spawn point: east");
-    for (const name of ["south", "west", "north", "far north", "far north-east", "far east", "far south-east", "far south", "far south-west", "far west", "far north-west", "east"]) {
-      btn.click(); expect(btn.textContent).toBe(`Spawn point: ${name}`);
+    // the label names a point only once the page's first survey draw has computed the
+    // seed's points — wait for it like a player would see it settle.
+    const deadline0 = Date.now() + 30_000;
+    while (Date.now() < deadline0 && btn.textContent !== `Spawn point: ${names[0]}`) await new Promise((r) => setTimeout(r, 100));
+    expect(btn.textContent).toBe(`Spawn point: ${names[0]}`);
+    for (let i = 1; i <= 12; i++) {
+      btn.click(); expect(btn.textContent).toBe(`Spawn point: ${names[i % 12]}`);
     }
     const note = document.querySelector(".preview-note")!;
     expect(note.textContent).toMatch(/yellow ○ is your spawn point/);
@@ -65,14 +74,18 @@ describe("ADR-589 seed-page spawn choice", () => {
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline && !decodeURIComponent(img.src).includes("#ffd23e")) await new Promise((r) => setTimeout(r, 100));
     expect(decodeURIComponent(img.src)).toContain("#ffd23e");
-  }, 20_000);
+  }, 60_000);
 
   it("Create world resolves with the chosen spawnIndex", async () => {
     const { choice } = await openSeedPage();
-    click("Spawn point: east"); // -> south (index 1)
+    const pts = computeSpawnPoints(new ProceduralGenerator({ seed: 424242 }));
+    const btn = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.dataset["action"] === "survey-spawn")!;
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline && btn.textContent !== `Spawn point: ${spawnPointName(pts[0]!)}`) await new Promise((r) => setTimeout(r, 100));
+    btn.click(); // -> index 1
     click("Create world");
-    await expect(choice).resolves.toMatchObject({ kind: "singleplayer", seed: 424242, spawnIndex: 1 });
-  });
+    await expect(choice).resolves.toMatchObject({ kind: "singleplayer", seed: 424242, spawnIndex: 1, spawnName: spawnPointName(pts[1]!) });
+  }, 60_000);
 
   it("the seed page's Structures toggle flips, persists, and is shared with the map default", async () => {
     await openSeedPage();

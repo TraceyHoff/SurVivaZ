@@ -13,6 +13,8 @@ describe("ADR-119..121 server wiring", () => {
     for (const c of [PlaceRoadCmd, RemoveRoadCmd, PlaceSignCmd, SetSignTextCmd, RemoveSignCmd]) expect(() => gameplayNet(c)).not.toThrow();
     for (const r of ["no_tool", "cannot_afford", "not_owner", "no_item", "bad_surface"]) expect(COMMAND_REJECT_REASONS as readonly string[]).toContain(r);
   });
+  // 60s, not the 5s default: two full world boots; ADR-672's first-boot-per-seed spawn
+  // sampling costs ~seconds on a slow VM (the local_worker headroom precedent).
   it("world rules: new-world options apply once, then the save keeps its own (SQLite meta)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "rules-")); const path = join(dir, "w.sqlite");
     try {
@@ -24,7 +26,7 @@ describe("ADR-119..121 server wiring", () => {
       expect(worldRules(g2.world)).toEqual({ hordes: false, hordeGraceDays: 6, aiHumans: true, zombies: true, creative: false });
       await g2.shutdown();
     } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  }, 60_000);
   it("in-memory worlds default to hordes on, 3-day grace", async () => {
     const g = createGameServer({ transport: new LoopbackNetwork(1).createServer(), seed: 3, population: false });
     expect(worldRules(g.world)).toEqual({ hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: false }); await g.shutdown();

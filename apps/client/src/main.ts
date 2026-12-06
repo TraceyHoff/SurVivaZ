@@ -755,11 +755,11 @@ const waitForPlayerSpawn = async (timeoutMs = 15000): Promise<boolean> => {
  * The gameplay.ready signal is NOT sent here: the Task 14 freeze (extended to damage by ADR-642) holds
  * the player safe at spawn through character creation, and entry sends the signal.
  */
-const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number; spawnIndex?: number }): Promise<"built" | "failed"> => {
+const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number; spawnIndex?: number; spawnName?: string }): Promise<"built" | "failed"> => {
   if (!boot) return "failed";
   const bp = new LoadProgress(WORLD_BUILD_STAGES);
   const seed = choice.seed ?? menuWorldSeed; // a save's seed rides menuWorldSeed (the menu's saved-seed lookup)
-  boot.showBuild({ ...(seed !== undefined ? { seed } : {}), ...(choice.spawnIndex !== undefined ? { spawnIndex: choice.spawnIndex } : {}) });
+  boot.showBuild({ ...(seed !== undefined ? { seed } : {}), ...(choice.spawnIndex !== undefined ? { spawnIndex: choice.spawnIndex } : {}), ...(choice.spawnName !== undefined ? { spawnName: choice.spawnName } : {}) });
   boot.setBuildPhase("creating", "active");
   boot.progress(bp.begin("creating"), bp.label);
   try {
@@ -849,8 +849,10 @@ if (creatorShot) {
     if (before) activeChar = before;
     let built = false;
     let buildSpawn: number | undefined;
+    let buildSpawnName: string | undefined;
     if (choice.kind === "singleplayer" || choice.kind === "host") {
       buildSpawn = choice.spawnIndex;
+      buildSpawnName = choice.spawnName;
       if (await buildWorld(choice) === "failed") return; // the failure is already surfaced (error overlay / menu reload)
       built = true;
     }
@@ -887,7 +889,7 @@ if (creatorShot) {
       // build screen comes back for that wait: the player is only loaded in on a finished view.
       const reshown = !(await viewRenderedNow());
       if (reshown && boot) {
-        boot.showBuild({ ...(menuWorldSeed !== undefined ? { seed: menuWorldSeed } : {}), ...(buildSpawn !== undefined ? { spawnIndex: buildSpawn } : {}) });
+        boot.showBuild({ ...(menuWorldSeed !== undefined ? { seed: menuWorldSeed } : {}), ...(buildSpawn !== undefined ? { spawnIndex: buildSpawn } : {}), ...(buildSpawnName !== undefined ? { spawnName: buildSpawnName } : {}) });
         boot.setBuildPhase("creating", "done"); boot.setBuildPhase("loading", "done"); boot.setBuildPhase("rendering", "active");
       }
       // ADR-660: the probe above just proved the view rendered (pages resident, terrain built, no settle or re-tier

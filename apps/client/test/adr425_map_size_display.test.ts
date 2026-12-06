@@ -40,7 +40,7 @@ describe("ADR-425: map size display in the map-generation window", () => {
     expect(note.textContent).toMatch(/abandoned structure/i);
   });
 
-  it("note is seed-independent and the preview still renders for a fixed seed", async () => {
+  it("note follows the seed's framed survey and the preview still renders for a fixed seed", async () => {
     vi.useFakeTimers();
     ui = new BootUI("/");
     void ui.menu({ hostedStatic: true, defaultUrl: "", initialSeed: "424242", savedSeed: async () => undefined, mp: { probe: async () => 1 } });
@@ -51,12 +51,17 @@ describe("ADR-425: map size display in the map-generation window", () => {
     vi.advanceTimersByTime(100);
     expect(img.dataset["seed"]).toBe("424242");
     expect(img.src).toContain("data:image/svg+xml");
-    // A different seed redraws the preview but leaves the size note untouched.
+    // A different seed redraws the preview. ADR-672: the note is no longer seed-independent
+    // by design — it names the chosen spawn point (position-derived) and reports the extent
+    // the survey auto-framed to for that seed's points. What ADR-425 still guarantees is
+    // the shape: a ladder extent, honestly labelled, with the endless-world note.
     const input = document.querySelector<HTMLInputElement>("[data-role=world-seed]")!;
     input.value = "7"; input.dispatchEvent(new Event("input"));
     vi.advanceTimersByTime(100);
     expect(img.dataset["seed"]).toBe("7");
     expect(img.src).toContain("data:image/svg+xml");
-    expect(note.textContent).toBe(noteBefore);
+    expect(note.textContent).toMatch(/^World survey · (384|768|1536|3072|6144) × \1 tiles around the spawn area/);
+    expect(note.textContent).toMatch(/no fixed edge/i);
+    expect(noteBefore).toMatch(/^World survey · /);
   });
 });

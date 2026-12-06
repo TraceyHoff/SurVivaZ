@@ -45,7 +45,7 @@ describe("ADR-585 world-generation survey map", () => {
     const svg = () => decodeURIComponent(img.src);
     // Poll with real timers: the seed debounce (100 ms) draws relief + spawn rings first;
     // the ruin enumeration then fills in over the next frames.
-    const deadline = Date.now() + 25_000;
+    const deadline = Date.now() + 40_000; // ADR-672: the first draw also samples the seed's spawn disc — heavier than the old fixed-layout lookup
     let sawRings = false;
     while (Date.now() < deadline) {
       if (img.src.includes("data:image/svg+xml")) {
@@ -56,5 +56,5 @@ describe("ADR-585 world-generation survey map", () => {
     }
     expect(sawRings).toBe(true);
     expect(svg()).toContain("#ffb347"); // at least one abandoned-structure diamond on the survey
-  }, 30_000);
+  }, 60_000);
 });

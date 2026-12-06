@@ -14,7 +14,7 @@ beforeEach(() => { document.head.innerHTML = ""; document.body.innerHTML = `<div
 describe("ADR-642 build screen", () => {
   test("showBuild renders the title, the seed + spawn line, and three waiting phase rows", () => {
     const ui = new BootUI("/");
-    ui.showBuild({ seed: 12345, spawnIndex: 3 });
+    ui.showBuild({ seed: 12345, spawnIndex: 3, spawnName: "north" }); // ADR-672: the caller passes the point's position-derived name
     expect(ui.root.dataset["boot"]).toBe("loading");
     expect(ui.root.querySelector('[data-role="build-title"]')?.textContent).toBe("Creating your world");
     expect(ui.root.querySelector('[data-role="build-sub"]')?.textContent).toBe("Seed 12345 · Spawn point: north");

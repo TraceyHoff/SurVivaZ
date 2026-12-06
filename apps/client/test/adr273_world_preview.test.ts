@@ -19,6 +19,11 @@ it.each(["singleplayer", "host"] as const)("%s seed preview debounces typing/pas
   input.focus(); const press = (key: string) => { for (const type of ["keydown", "keyup"]) document.activeElement!.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); };
   // ADR-585: the survey zoom buttons join the gamepad stop list (DOM order).
   // ADR-588/589: the Spawn point and Structures buttons are stops too, after the zoom pair.
-  for (const text of ["Random", "Zoom out −", "Zoom in +", "Spawn point: east", "Structures: shown", "Create world", "Back"]) { press("GamepadDPadDown"); expect(document.activeElement?.textContent).toBe(text); }
+  // ADR-672: the zoom pair's enabled half depends on the seed's auto-framed stride (at the
+  // widest stride Zoom out is disabled and drops out of the walk), and the Spawn button's
+  // label is the point's position-derived name — read both live instead of pinning them.
+  const zoomStops = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).filter((b) => (b.dataset["action"] === "survey-zoom-out" || b.dataset["action"] === "survey-zoom-in") && !b.disabled).map((b) => b.textContent);
+  const spawnLabel = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.dataset["action"] === "survey-spawn")!.textContent;
+  for (const text of ["Random", ...zoomStops, spawnLabel, "Structures: shown", "Create world", "Back"]) { press("GamepadDPadDown"); expect(document.activeElement?.textContent).toBe(text); }
   press("GamepadB"); expect(document.querySelector("[data-role=world-preview]")).toBeNull(); vi.advanceTimersByTime(100); expect(document.querySelector("[data-role=world-preview]")).toBeNull();
 });

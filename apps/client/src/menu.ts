@@ -29,9 +29,16 @@ declare const __BRANDING__: Branding | undefined;
 const BR: Branding = (typeof __BRANDING__ !== "undefined" && __BRANDING__) || { title: "Cozy Wild", tagline: "survival", logo: "", bg: "", plates: false, icons: false, loading: false, loadingAnim: false };
 /** {app.title}: Art's branding.json title (placeholder until the game is named). */
 export const APP_TITLE = BR.title;
-export type MenuChoice = { kind: "singleplayer"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number } | { kind: "multiplayer"; url: string } | { kind: "host"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number } | { kind: "join"; code: string };
-/** ADR-589/623: the twelve spawn points by compass name (index = spawnIndex). ADR-642: exported for the build screen's spawn line. */
-export const SPAWN_POINT_NAMES = ["east", "south", "west", "north", "far north", "far north-east", "far east", "far south-east", "far south", "far south-west", "far west", "far north-west"] as const;
+export type MenuChoice = { kind: "singleplayer"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number; /** ADR-672: the chosen point's name, derived from its position (for the build screen's spawn line) */ spawnName?: string } | { kind: "multiplayer"; url: string } | { kind: "host"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number; /** ADR-672: the chosen point's name, derived from its position */ spawnName?: string } | { kind: "join"; code: string };
+/** ADR-672: spawn points are sampled per seed anywhere in the disc, so a point's name is
+ * derived from where it actually sits — the 8-wind compass direction from the origin
+ * (world axes: -y is north), with "far" once it lies well outside the old starter ring.
+ * (ADR-589/623 named the points by index, back when the layout was fixed.) */
+export function spawnPointName(p: { x: number; y: number }): string {
+  const dirs = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"] as const;
+  const idx = ((Math.round(Math.atan2(p.x, -p.y) / (Math.PI / 4)) % 8) + 8) % 8;
+  return Math.hypot(p.x, p.y) > 600 ? `far ${dirs[idx]!}` : dirs[idx]!;
+}
 /** hostCap: desktop P2P host player cap incl. the host (mobile hosts are fixed at 6, see p2p.ts). */
 export interface Settings { bots: number; showHud: boolean; fullscreen: boolean; hostCap: number; /** ADR-121: new-world rules */ hordes: boolean; hordeGraceDays: number; /** Task 22: AI humans in multiplayer (new worlds) */ aiHumans?: boolean; /** ADR-535: ambient zombies in new worlds (default on; off also stops hordes) */ zombies?: boolean; /** ADR-580: Creative mode in new worlds (default OFF; free craft/build, no vitals drain or damage for human players) */ creative?: boolean; /** ADR-126: tool symbol near resource nodes */ toolHints: boolean; /** ADR-173: name tags over other players */ nameTags?: boolean; /** ADR-306: hidden-ledge drop arrows (on by default; off for a harder run) */ ledgeWarnings?: boolean; /** ADR-239/243: HUD temperature units (default F; C only with tempUnitChosen) */ tempUnit?: "C" | "F"; /** ADR-243: the player picked tempUnit themselves */ tempUnitChosen?: boolean }
 /** ADR-121: the world rules a NEW local / hosted world is created with (an existing save keeps its own). */
@@ -286,7 +293,7 @@ export class BootUI {
    * (Creating / Loading / Rendering) that tick off as the real work completes. Shown after the world
    * generation screen, before character creation, while main.ts builds the world (see buildWorld).
    */
-  showBuild(info: { seed?: number; spawnIndex?: number } = {}): void {
+  showBuild(info: { seed?: number; spawnIndex?: number; spawnName?: string } = {}): void {
     this.cleanup?.(); this.cleanup = undefined;
     if (this.keyHandler) { removeEventListener("keydown", this.keyHandler); removeEventListener("keyup", this.keyHandler); this.keyHandler = undefined; }
     this.hideGen++; // cancel a pending hide() removal so it cannot take this screen down later
@@ -298,7 +305,7 @@ export class BootUI {
     this.buildBox.append(title);
     const sub: string[] = [];
     if (info.seed !== undefined) sub.push(`Seed ${info.seed}`);
-    if (info.spawnIndex !== undefined) sub.push(`Spawn point: ${SPAWN_POINT_NAMES[info.spawnIndex] ?? "east"}`);
+    if (info.spawnIndex !== undefined && info.spawnName !== undefined) sub.push(`Spawn point: ${info.spawnName}`);
     if (sub.length) { const s = document.createElement("div"); s.className = "bsub"; s.dataset["role"] = "build-sub"; s.textContent = sub.join(" · "); this.buildBox.append(s); }
     const phases = document.createElement("div"); phases.className = "bphases";
     this.buildRows.clear();
@@ -396,6 +403,7 @@ export class BootUI {
         // metres-per-tile constant anywhere in the game, so no distance in metres is claimed.
         // The survey is one window on an endless world: it streams on beyond it, no fixed edge.
         let strideIdx = 3; // SURVEY_STRIDES[3] = 24 → 3,072 tiles across by default
+        let surveySpawns: { x: number; y: number }[] = []; // ADR-672: the current seed's points, for spawnName()
         // ADR-589: the player's chosen spawn point (index into the seed's points; ADR-623: twelve —
         // the four quadrant starts plus eight outer ones). The selected
         // ring paints yellow; the choice rides the MenuChoice into world creation.
@@ -405,12 +413,10 @@ export class BootUI {
         let paintLatest: (ruins: readonly { px: number; py: number }[]) => void = () => {};
         // ADR-588: abandoned-structure markers can be hidden (shared with the in-game map).
         let showStructures = loadShowStructures();
-        // Name by where the marker sits on the north-up survey: computeSpawnPoints keeps
-        // SPAWN_QUADRANTS order (NE, SE, SW, NW) and never flips a point's signs, and on the
-        // north-up survey those land at the screen's right / bottom / left / top. ADR-623 appends
-        // the eight outer points in compass order (N, NE, E, SE, S, SW, W, NW), named "far …".
-        const SPAWN_NAMES = SPAWN_POINT_NAMES;
-        const spawnName = (i: number): string => SPAWN_NAMES[i] ?? "east";
+        // ADR-672: name each point by where it actually sits on the north-up survey
+        // (spawnPointName reads the point's own position). computeSpawnPoints returns the
+        // twelve in compass order, so the cycle walks around the map.
+        const spawnName = (i: number): string => { const p = surveySpawns[i]; return p ? spawnPointName(p) : "east"; };
         const surveyNote = (stride: number): string => {
           const extent = PREVIEW.width * stride;
           const walkMinutes = Math.max(1, Math.round(extent / defaultDefs().movement.walkSpeed / 60));
@@ -423,7 +429,7 @@ export class BootUI {
         const zoomOut = mpButton("Zoom out −", "survey-zoom-out", () => setStride(strideIdx + 1));
         // ADR-589: cycle the chosen spawn point (gamepad/keyboard path; tapping a ring on the
         // survey does the same). The label names the point's side of the survey.
-        const spawnBtn = mpButton("", "survey-spawn", () => selectSpawn((selectedSpawn + 1) % (surveyGen?.spawns.length ?? SPAWN_NAMES.length)));
+        const spawnBtn = mpButton("", "survey-spawn", () => selectSpawn((selectedSpawn + 1) % (surveyGen?.spawns.length ?? 12)));
         const refreshSpawnBtn = (): void => { spawnBtn.textContent = `Spawn point: ${spawnName(selectedSpawn)}`; };
         // ADR-588: show/hide the abandoned-structure diamonds (shared with the in-game map).
         const structuresBtn = mpButton("", "survey-structures", () => {
@@ -446,8 +452,17 @@ export class BootUI {
         }
         const draw = (value: number): void => {
           const run = ++surveyRun; clearTimeout(surveyTimer);
+          if (!surveyGen || surveyGen.seed !== value) {
+            const gen = new ProceduralGenerator({ seed: value }); surveyGen = { seed: value, gen, spawns: computeSpawnPoints(gen) };
+            surveySpawns = surveyGen.spawns;
+            // ADR-672: points can sit anywhere in the disc — frame them. On a seed change
+            // (never on a manual zoom), widen the survey to the smallest stride whose
+            // extent covers the farthest point, so every ring starts on the map.
+            const farthest = Math.max(...surveySpawns.map((p) => Math.hypot(p.x, p.y)), 0);
+            while (strideIdx < SURVEY_STRIDES.length - 1 && (PREVIEW.width * SURVEY_STRIDES[strideIdx]!) / 2 < farthest + 64) strideIdx++;
+            refreshSpawnBtn(); // the names exist only once this seed's points do
+          }
           const stride = SURVEY_STRIDES[strideIdx]!;
-          if (!surveyGen || surveyGen.seed !== value) { const gen = new ProceduralGenerator({ seed: value }); surveyGen = { seed: value, gen, spawns: computeSpawnPoints(gen) }; }
           const { gen, spawns } = surveyGen;
           const survey = sampleWorldSurvey(gen, stride);
           const spawnPx = spawns.map((p) => worldToSurveyPixel(survey, p.x, p.y));
@@ -467,15 +482,25 @@ export class BootUI {
           const cy0 = Math.floor(Math.min(...corners.map((c) => c.y)) / CHUNK_SIZE), cy1 = Math.floor(Math.max(...corners.map((c) => c.y)) / CHUNK_SIZE);
           const sampleAt = (x: number, y: number) => gen.sampleAt(x, y);
           const sites: MapAbandonedSite[] = [];
-          let cy = cy0;
+          // ADR-672: rows are walked centre-out. The auto-framed survey can span ±3,072
+          // tiles (384 chunk rows); a top-down walk would take minutes to reach the ruins
+          // near the middle of the map, which are the ones a player looks for first. The
+          // total enumeration work is unchanged.
+          const cyMid = Math.floor((cy0 + cy1) / 2);
+          const rowOrder: number[] = [];
+          for (let d = 0; rowOrder.length < cy1 - cy0 + 1; d++) {
+            if (cyMid - d >= cy0) rowOrder.push(cyMid - d);
+            if (d > 0 && cyMid + d <= cy1) rowOrder.push(cyMid + d);
+          }
+          let rowIdx = 0;
           const step = (): void => {
             if (run !== surveyRun || !showStructures) return; // ADR-588: hidden = never enumerated
             const t0 = performance.now();
             // Bounded by rows as well as time, so the slice terminates even on a frozen clock.
             let rows = 0;
-            while (cy <= cy1 && rows < 24 && performance.now() - t0 < 24) { sites.push(...mapAbandonedSites(value, sampleAt, cx0, cy, cx1, cy)); cy++; rows++; }
+            while (rowIdx < rowOrder.length && rows < 24 && performance.now() - t0 < 24) { const cy = rowOrder[rowIdx++]!; sites.push(...mapAbandonedSites(value, sampleAt, cx0, cy, cx1, cy)); rows++; }
             paint(sites.map((s) => worldToSurveyPixel(survey, s.originX + s.width / 2, s.originY + s.height / 2)));
-            if (cy <= cy1) surveyTimer = window.setTimeout(step, 0);
+            if (rowIdx < rowOrder.length) surveyTimer = window.setTimeout(step, 0);
           };
           if (showStructures) surveyTimer = window.setTimeout(step, 0);
         };
@@ -510,7 +535,7 @@ export class BootUI {
           if (value !== undefined) previewTimer = window.setTimeout(() => draw(value), 100);
         };
         seed.addEventListener("input", update); update();
-        const next = (): void => { const value = parseWorldSeed(seed.value, generated); if (value === undefined) { seed.focus(); return; } enterFullscreen(); finish({ kind, seed: value, spawnIndex: selectedSpawn }); };
+        const next = (): void => { const value = parseWorldSeed(seed.value, generated); if (value === undefined) { seed.focus(); return; } enterFullscreen(); finish({ kind, seed: value, spawnIndex: selectedSpawn, spawnName: spawnName(selectedSpawn) }); };
         const random = mpButton("Random", "random-seed", () => { generated = randomWorldSeed(); seed.value = String(generated); update(); });
         seed.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); next(); } });
         const footer = document.createElement("div"); footer.className = "sticky-footer"; footer.dataset["role"] = "sticky-footer";

@@ -199,19 +199,15 @@ describe("ADR-423 scaled regions: the x3 feature window is respected", () => {
   });
 });
 
-describe("ADR-423 spawn patches stay dry and clear at the unchanged radius", () => {
-  it("every spawn point sits on a diagonal in the [48,144] window with a dry 5x5 patch", () => {
+describe("ADR-423 spawn patches stay dry and clear (radius superseded by ADR-672)", () => {
+  it("every spawn point sits inside the ADR-672 disc with a dry 5x5 patch", () => {
     for (const seed of [1, 42, 1234, 424242, 7, 99, 2024, 55555]) {
       const g = new ProceduralGenerator({ seed });
       const pts = computeSpawnPoints(g);
-      expect(pts).toHaveLength(12); // ADR-623: the four below plus eight outer points
-      for (const p of pts.slice(0, 4)) {
-        const tx = Math.floor(p.x), ty = Math.floor(p.y);
-        expect(Math.abs(tx)).toBeGreaterThanOrEqual(48); expect(Math.abs(tx)).toBeLessThanOrEqual(144);
-        expect(Math.abs(ty)).toBeGreaterThanOrEqual(48); expect(Math.abs(ty)).toBeLessThanOrEqual(144);
-        // No diagonal-closeness bound: the search maximises outward distance first (score
-        // (i+j)*1024 - |i-j|), so a clear patch at (144, 96) legitimately beats (120, 120).
-      }
+      expect(pts).toHaveLength(12);
+      // ADR-672: the [48,144] diagonal window is gone — points now sit anywhere in the
+      // 2,800-tile disc; what this census still guarantees is the dry patch at every one.
+      for (const p of pts) expect(Math.hypot(p.x, p.y)).toBeLessThanOrEqual(2801);
       for (const p of pts) {
         const tx = Math.floor(p.x), ty = Math.floor(p.y);
         for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {

@@ -13,6 +13,11 @@
 // 96-tile building clear every start now keeps, so the site is correctly never planned.
 // Chunk (-1,-17) holds a kind-27 4x6 site 246 tiles from the nearest of the twelve
 // points, far outside every clear and the boot-loaded area.
+// ADR-672 re-probe: the twelve points now scatter over a 2,800-tile disc, so the boot
+// load (chunks around the points) completes NO site at all — every point's own 96-tile
+// clear keeps its neighbourhood ruin-free and nothing else is loaded. bootPieces is
+// therefore 0; the boot-area premise below is now just "nothing pending at boot".
+// The (-1,-17) site stands: seed 11's nearest sampled point is ~560 tiles away.
 import { describe, expect, it } from "vitest";
 import { Transform } from "@engine/core";
 import {
@@ -65,8 +70,7 @@ describe("ruin stamps stay time-sliced from tick 0 (ADR-547)", () => {
     const { gs, w } = makeGame();
     const bootPieces = [...w.query([BuildPiece])].length;
     const bootMarkers = [...w.query([AbandonedSite])].length;
-    expect(bootPieces).toBeGreaterThan(0); // the boot drain completed the boot-area sites
-    expect(pendingAbandonedStamps(w)).toEqual([]);
+    expect(pendingAbandonedStamps(w)).toEqual([]); // nothing pending at boot (ADR-672: the boot load completes no site — see header)
     gs.chunks.setSource(SITE);
     gs.step(1 / 20); // tick 1: the site chunk loads and its stamp is planned in onLoad
     expect(pendingAbandonedStamps(w).length).toBeGreaterThan(0); // NOT drained synchronously

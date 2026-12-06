@@ -13,12 +13,16 @@ describe("ADR-272 sampled seed preview and wilderness", () => {
       expect(a.tiles[i]).toBe(c.chunk.get(lx, ly)); expect(a.heights[i]).toBe(c.chunk.getHeight(lx, ly));
     }
   });
-  it.each([0, 1234, 424242, 0xffffffff])("seed %i: the rotated survey still covers all starter areas", seed => {
+  it.each([0, 1234, 424242, 0xffffffff])("seed %i: the widest survey still covers all spawn points", seed => {
+    // ADR-672: points spread over a 2,800-tile disc, far beyond the fixed PREVIEW extent —
+    // what must cover them is the world-generation survey at its widest stride (48 →
+    // 6,144 tiles across, ±3,072), which is the map the user picks a spawn on.
     const g = new ProceduralGenerator({ seed });
+    const half = (PREVIEW.width * 48) / 2;
     for (const p of computeSpawnPoints(g)) {
       const map = worldToNorthUp(p.x, p.y);
-      expect(map.x).toBeGreaterThan(PREVIEW.x); expect(map.x).toBeLessThan(PREVIEW.x + PREVIEW.width * PREVIEW.stride);
-      expect(map.y).toBeGreaterThan(PREVIEW.y); expect(map.y).toBeLessThan(PREVIEW.y + PREVIEW.height * PREVIEW.stride);
+      expect(Math.abs(map.x)).toBeLessThan(half);
+      expect(Math.abs(map.y)).toBeLessThan(half);
     }
   });
   it("different seeds change the land, water and relief rather than just a label", () => {

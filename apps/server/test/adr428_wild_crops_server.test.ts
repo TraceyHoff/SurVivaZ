@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import { Transform } from "@engine/core";
 import { gameplayDefs, ResourceNode } from "@engine/gameplay";
 import { LoopbackNetwork } from "@engine/net";
+import { isWaterId } from "@engine/world";
 import { createGameServer } from "../src/main.js";
 
 const SEEDS = [1234, 11, 99];
@@ -59,23 +60,22 @@ describe("ADR-428: wild crops and fruit trees spawn on the production server", {
     }
   });
 
-  it("spawn points stay one per quadrant (the inner four), with eight outer points on clear starter patches", () => {
+  it("spawn points: twelve, each on dry land (ADR-672)", () => {
     for (const seed of SEEDS) {
       const net = new LoopbackNetwork(3);
       const gs = createGameServer({ transport: net.createServer(), seed, population: false });
-      expect(gs.spawnPoints).toHaveLength(12); // ADR-623: four inner + eight outer
-      const quads = new Set(gs.spawnPoints.slice(0, 4).map((p) => `${Math.sign(p.x)},${Math.sign(p.y)}`));
-      expect(quads.size, `seed ${seed} quadrants`).toBe(4);
-      // Chunks around the spawn points are loaded at boot (radius-1 sources), so tiles + nodes read live.
-      for (const [i, p] of gs.spawnPoints.entries()) {
+      expect(gs.spawnPoints).toHaveLength(12);
+      // Chunks around the spawn points are loaded at boot (radius-1 sources), so tiles read live.
+      for (const p of gs.spawnPoints) {
         const tx = Math.floor(p.x), ty = Math.floor(p.y);
-        // the inner four sit on grass; an outer point may sit on a fallback tile (sand/forest)
-        if (i < 4) expect(gs.chunks.getTile(tx, ty), `seed ${seed} spawn tile at ${tx},${ty}`).toBe(3); // grass
-        else expect([3, 2, 4], `seed ${seed} outer spawn tile at ${tx},${ty}`).toContain(gs.chunks.getTile(tx, ty));
-        for (const e of gs.world.query([ResourceNode])) {
-          const t = gs.world.get(e, Transform)!;
-          expect(Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y)), `seed ${seed} node near spawn ${p.x},${p.y}`).toBeGreaterThan(2);
-        }
+        // ADR-672: points sit anywhere in the disc on any land biome — the hard rule is dry,
+        // and tile answers are band-independent, so this holds in the production world too.
+        expect(isWaterId(gs.chunks.getTile(tx, ty)), `seed ${seed} spawn tile at ${tx},${ty}`).toBe(false);
+        // The node-free half of the patch rule is NOT asserted here: ADR-672 computes the
+        // points on a canonical seed-only generator (so the survey, this server and ruin
+        // clearance agree), and this world's production bands place their own nodes — one
+        // may legitimately stand at a patch edge. The canonical-field node check is pinned
+        // in the world package's spawn_points suite.
       }
     }
   });

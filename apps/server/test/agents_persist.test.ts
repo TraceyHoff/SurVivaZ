@@ -7,6 +7,8 @@ import { SqliteWorldStore } from "@engine/persist/node";
 import { createGameServer } from "../src/main.js";
 
 describe("bot AgentIdentity persistence (dedicated server: SQLite)", () => {
+  // 60s, not the 5s default: two full world boots; ADR-672's first-boot-per-seed spawn
+  // sampling costs ~seconds on a slow VM (the local_worker headroom precedent).
   it("relationship survives shutdown + restart", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agents-")); const path = join(dir, "w.sqlite");
     try {
@@ -19,5 +21,5 @@ describe("bot AgentIdentity persistence (dedicated server: SQLite)", () => {
       expect(g2.agents.put("bot-a", { relationship: 0.1 }).name).toBe("Ann"); // merge keeps other fields
       await g2.shutdown();
     } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  }, 60_000);
 });

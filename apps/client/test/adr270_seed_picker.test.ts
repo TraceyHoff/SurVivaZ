@@ -28,7 +28,10 @@ describe("ADR-270: world seed before character creation", () => {
     input.value = " 424242 "; input.dispatchEvent(new Event("input"));
     expect(document.querySelector("[data-role=chosen-seed]")?.textContent).toContain("424242");
     button("Create world").click();
-    await expect(choice).resolves.toEqual({ kind: mode, seed: 424242, spawnIndex: 0 }); // ADR-589: default spawn choice
+    // ADR-672: the choice also carries the spawn name; these flows click Create before the
+    // first survey draw has computed the seed's points, so the name is the "east" fallback —
+    // the index is the part that matters.
+    await expect(choice).resolves.toEqual({ kind: mode, seed: 424242, spawnIndex: 0, spawnName: "east" }); // ADR-589: default spawn choice
   });
   it("blank uses the displayed generated seed; Random chooses a valid reusable seed", async () => {
     const { choice } = open(); button("Singleplayer").click(); await flush();
@@ -37,7 +40,7 @@ describe("ADR-270: world seed before character creation", () => {
     input.value = ""; input.dispatchEvent(new Event("input"));
     expect(document.querySelector("[data-role=chosen-seed]")?.textContent).toContain(String(generated));
     input.focus(); input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    await expect(choice).resolves.toEqual({ kind: "singleplayer", seed: generated, spawnIndex: 0 });
+    await expect(choice).resolves.toEqual({ kind: "singleplayer", seed: generated, spawnIndex: 0, spawnName: "east" }); // ADR-672: fast-click fallback name, as above
   });
   it("invalid seeds do not proceed; unsigned zero is valid", () => {
     for (const text of ["abc", "-1", "1.5", "4294967296", "Infinity"]) expect(parseWorldSeed(text, 1)).toBeUndefined();

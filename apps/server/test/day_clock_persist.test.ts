@@ -9,6 +9,9 @@ import { createGameServer } from "../src/main.js";
 import { LEGACY_START_TIME_OF_DAY, restoreDayClock } from "../src/game.js";
 
 describe("ADR-107 day clock persists in save meta", () => {
+  // 60s, not the 5s default: the test boots two full worlds; ADR-672's seed-pure spawn
+  // sampling makes the first boot per seed pay the disc's region plans (~seconds on a
+  // slow VM), the local_worker headroom precedent.
   it("a world keeps its time of day across shutdown + reload (SQLite)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dayclock-")); const path = join(dir, "w.sqlite");
     try {
@@ -20,7 +23,7 @@ describe("ADR-107 day clock persists in save meta", () => {
       expect(timeOfDay(g2.world).hours).toBeCloseTo(h1, 6);
       await g2.shutdown();
     } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
+  }, 60_000);
   it("saves without dayEpochTick fall back to the legacy 0.25 start", () => {
     const w = new World({ seed: 1, maxEntities: 16 }); w.env(TimeOfDay).dayLengthTicks = 72000; w.tick = 18000;
     restoreDayClock(w, {}); expect(timeOfDay(w).t).toBeCloseTo(LEGACY_START_TIME_OF_DAY + 0.25, 9);

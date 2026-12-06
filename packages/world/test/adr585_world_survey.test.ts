@@ -44,18 +44,14 @@ describe("ADR-585 world survey", () => {
     }
   });
 
-  it("all twelve spawn points land on the survey, the four inner ones clustered around its centre", () => {
+  it("all twelve spawn points land on the widest survey", () => {
+    // ADR-672: points spread over a 2,800-tile disc — the survey that must contain them is
+    // the widest one (stride 48, ±3,072 tiles); the seed page auto-frames to it per seed.
     const gen = new ProceduralGenerator({ seed: 424242 });
-    const s = sampleWorldSurvey(gen, 24);
+    const s = sampleWorldSurvey(gen, 48);
     const spawns = computeSpawnPoints(gen);
-    expect(spawns.length).toBe(12); // ADR-623: four inner + eight outer
-    for (const p of spawns.slice(0, 4)) {
-      const px = worldToSurveyPixel(s, p.x, p.y);
-      expect(px.px).toBeGreaterThan(48); expect(px.px).toBeLessThan(80);
-      expect(px.py).toBeGreaterThan(48); expect(px.py).toBeLessThan(80);
-    }
-    // the outer eight sit ~3x further out but still well inside the default survey (±1536 tiles)
-    for (const p of spawns.slice(4)) {
+    expect(spawns.length).toBe(12);
+    for (const p of spawns) {
       const px = worldToSurveyPixel(s, p.x, p.y);
       expect(px.px).toBeGreaterThanOrEqual(0); expect(px.px).toBeLessThan(128);
       expect(px.py).toBeGreaterThanOrEqual(0); expect(px.py).toBeLessThan(128);
