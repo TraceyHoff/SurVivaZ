@@ -470,6 +470,38 @@ export class TileTerrain {
     return out;
   }
 
+  /** ADR-678: build ONE stale chunk in the one-chunk ring around the visible rect (nearest first).
+   *  visit() builds a chunk the first frame it becomes visible, inline in the draw — so running
+   *  (the only time new chunks keep entering the rect) paid a burst of chunk builds in single
+   *  frames while a stationary camera paid none (measured: build frames spiking 4-60 ms on the
+   *  bench VM amid 0.46 ms still frames). Pre-building the ring in frames that built nothing
+   *  spreads the same builds over the seconds before the camera arrives; the pixels are
+   *  identical, only the timing moves. Visible chunks keep their inline build (a dig or a chunk
+   *  load on screen is never deferred), and the rotation prewarm below still gets the frame
+   *  whenever the ring is fresh. Returns true when it built. */
+  private prewarmRing(map: TileMap, atlas: AtlasManager, rect: Rect, art: number, activeKeys?: ReadonlySet<string>): boolean {
+    const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
+    const q = (this.iso.view ?? 0) & 3; const cur = this.views[q]!;
+    const mx = 2 * S * hw, my = 2 * S * hh + 16 * this.iso.zStep; // one chunk of iso travel per axis
+    let best: Chunk | undefined; let bestGap = Infinity;
+    for (const c of map.loadedChunks()) {
+      if (activeKeys && !activeKeys.has(c.key)) continue;
+      if (this.fresh(map, c, atlas, cur.get(c), art)) continue;
+      const vr = viewRect(c.cx * S, c.cy * S, S, S, q); const x0 = vr.x, y0 = vr.y;
+      const sxMin = (x0 - (y0 + S)) * hw - hw, sxMax = (x0 + S - y0) * hw + hw;
+      const syMin = (x0 + y0) * hh - 16 * this.iso.zStep, syMax = (x0 + y0 + 2 * S) * hh + 2 * hh;
+      const gx = sxMax < rect.x0 ? rect.x0 - sxMax : sxMin > rect.x1 ? sxMin - rect.x1 : 0;
+      const gy = syMax < rect.y0 ? rect.y0 - syMax : syMin > rect.y1 ? syMin - rect.y1 : 0;
+      if (gx === 0 && gy === 0) continue; // visible: visit() owns it, never deferred
+      if (gx > mx || gy > my) continue;    // beyond the one-chunk ring
+      const gap = gx + gy;
+      if (gap < bestGap) { bestGap = gap; best = c; }
+    }
+    if (!best) return false;
+    cur.set(best, this.build(map, best, atlas, cur.get(best), art, q));
+    return true;
+  }
+
   draw(map: TileMap, atlas: AtlasManager, view: Float32Array, depth: Float32Array, rect: Rect, time: number, stats: FrameStats,
     surface: SurfaceState, perChunk: SurfaceProvider | undefined, sstyle: { puddles: number; wetDarken: number; skyRefl: readonly number[] }, activeKeys?: ReadonlySet<string>): void {
     if (!atlas.tex || !atlas.frameTex) return;
@@ -499,6 +531,9 @@ export class TileTerrain {
         gl.disable(gl.BLEND);
       }
     });
+    // ADR-678: in a frame that built nothing visible, pre-build one ring chunk (see prewarmRing);
+    // build() bumps this.builds, so the rotation prewarm below yields the frame to it.
+    if (this.builds === 0 && this.prewarm) this.prewarmRing(map, atlas, rect, art, activeKeys);
     if (warm && this.builds === 0) for (const k of [(q + 1) & 3, (q + 3) & 3]) {
       const m = this.views[k]!, t = m.get(warm); if (!this.fresh(map, warm, atlas, t, art)) { m.set(warm, this.build(map, warm, atlas, t, art, k)); break; }
     }
