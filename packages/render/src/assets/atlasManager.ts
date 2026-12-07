@@ -367,7 +367,7 @@ export const HOT_ATLAS_RE = /(^|[_/-])(tiles?|terrain|ground|characters?|bod(y|i
  * Task 17: zombie sheets join them in the idle-demotion exclusion below (fitBudget's
  * `idle` filter): zombies were the one fidelity-pinned creature family that could be
  * demoted to the cold tier (x0.125) while off-screen, unlike animals / pets / critters. */
-export const CRISP_ATLAS_RE = /^(animals|pets|nature_critters|zombies)(_|$)/;
+export const CRISP_ATLAS_RE = /^(animals|pets|nature_critters|zombies|pred|critters)(_|$)/;
 /** Crisp sampling for all world art (not just creatures): the style guide's art is "crisp at 1x (close to
  *  pixel-art clarity)", but on a DPR 2-3 phone a 1x frame is magnified ~3x, so plain LINEAR magnification smears
  *  ground, characters and buildings into the blur in the screenshot -- on every preset, not just Full. Only soft
@@ -382,7 +382,7 @@ export const BUILD_ATLAS_RE = /^(buildings?(_[a-z0-9]+)?|openings|furniture|defe
 /** ADR-237: lowered from 384 to the mobile budget (128): with FIDELITY_ATLAS_RE pinning, a phone keeps the creature sheets
  *  resident (drawn ones x1, the rest x0.5 hot) instead of the stream pool's ETC1S x0.25 slots (8x8 texel critters). */
 export const RESIDENT_CREATURE_MIN_MB = 128;
-export const RESIDENT_CREATURE_RE = /^(pets|nature_critters)_/;
+export const RESIDENT_CREATURE_RE = /^(pets|nature_critters)_|^critters$/;
 /** ADR-246: gt_ ground pages (manifest residency "stream") load resident + hot on >= RESIDENT_CREATURE_MIN_MB budgets: in the
  *  stream pool's ETC1S x0.25 slots every 68x52 cell became a flat colour diamond (a visible tile grid, no texture). */
 export const RESIDENT_GROUND_RE = /^gt_/;
@@ -402,7 +402,13 @@ export const CORE_PIN_RE = /^(resources(_tall|_huge)?|nature_(trees|crops|sprout
  *  scale and the one re-tier they get re-runs the same losing plan and closes the door at x0.5 forever. The full
  *  fidelity tier (pin=2, 107 pins) misses the 171 MB resident allowance by 117 MB on the shelf yardstick; the
  *  narrower core + base + creature set fits on the PACKED yardstick (the ADR-438 precedent). */
-export const CREATURE_PIN_RE = /^(animals|pets|nature_critters)(_|$)/;
+/** ADR-679: `pred` (the ADR-539 cougar / wolverine sheets) and the bare `critters` sheet (bunny / chick /
+ * frog / hedgehog) join the family: both shipped outside every creature regex, so the predators planned
+ * at the halved hot scale like any unpinned sheet and the critters sheet — named so COLD_ATLAS_RE claims
+ * it — planned at the cold scale. The adr584 guarantee now covers them, and its test censuses every
+ * animal sprite's sheet against this regex so the next misnamed sheet fails the suite instead of the
+ * player's eyes. */
+export const CREATURE_PIN_RE = /^(animals|pets|nature_critters|pred|critters)(_|$)/;
 /** ADR-605: the character and zombie sheets (the player, AI humans, and every zombie) — the FIDELITY set minus
  * the creatures ADR-584 already guarantees. Measured on the real registry at 256 MB: every one of these planned
  * at 0.25 (the tier-2 pin lost the contest), which is the player reading blurry when zoomed in. */
@@ -436,7 +442,7 @@ export const BASE_PIN_SUBSETS: readonly RegExp[] = [BASE_PIN_RE, /^(openings|fur
  */
 export const RETIRED_BUILD_RE = /^buildings(_stone|_metal)?$/;
 export const VISIBLE_PIN_RE = /^(gt_|furniture(_|$)|buildings?(_|$)|openings(_|$)|defenses(_|$))/;
-export const FIDELITY_ATLAS_RE = /^(animals|pets|nature_critters|characters|zombies|v2s?)(_|$)/;
+export const FIDELITY_ATLAS_RE = /^(animals|pets|nature_critters|characters|zombies|v2s?|pred|critters)(_|$)/;
 /** ADR-149: hi-res painted pet sheets (streamed, drawn well below their stored size: need the mip tail). */
 export const PET_SHEET_RE = /^pets_/;
 export const COLD_ATLAS_RE = /(^brand_|lod\d*|_far|distant|rare|_huge|_big|^fx_|death_bag|critters|wear|cosmetic|hair|hats?|accessor|tops?|bottoms?|shoes|faces?|eyes)/i; // Task 17: zombie variants (brute/mummy/pumpkin/runner) are core enemies, not rare variants — they no longer default to the cold tier

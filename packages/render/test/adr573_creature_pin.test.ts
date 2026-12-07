@@ -48,14 +48,14 @@ const BASELINE_PINNED = ["buildings_twig", "decor", "defenses", "defenses_glow",
 
 describe("ADR-573: creature pin tier", () => {
   it("CREATURE_PIN_RE covers the animal / pet / critter sheets and nothing else", () => {
-    for (const k of ["animals_large", "animals_medium_sp", "pets_dog_lab", "pets_trough_crack", "nature_critters_c_40x32"]) expect(CREATURE_PIN_RE.test(k), k).toBe(true);
-    for (const k of ["zombies", "characters", "resources", "nature_trees", "critters", "nature_mounts_horse_0", "v2_body"]) expect(CREATURE_PIN_RE.test(k), k).toBe(false);
+    for (const k of ["animals_large", "animals_medium_sp", "pets_dog_lab", "pets_trough_crack", "nature_critters_c_40x32", "pred_cougar", "pred_wolverine", "critters"]) expect(CREATURE_PIN_RE.test(k), k).toBe(true); // ADR-679: pred_* + bare critters joined the family
+    for (const k of ["zombies", "characters", "resources", "nature_trees", "nature_mounts_horse_0", "v2_body"]) expect(CREATURE_PIN_RE.test(k), k).toBe(false);
   });
 
   it("at 256 MB with the full 85 MB reserve, every creature + character sheet is planned at 1.0", async () => {
     const list = residentList();
     const creatures = list.filter((x: any) => CREATURE_PIN_RE.test(x.key));
-    expect(creatures.length).toBe(80); // animals_* x4 + pets_* x15 + nature_critters_* x61 in the resident list
+    expect(creatures.length).toBe(81); // animals_* x4 + pets_* x15 + nature_critters_* x61 + critters (ADR-679) in the resident list
     const a = am(256); const KEEP = 85 * MB;
     await a.fitBudget(list, KEEP, KEEP, KEEP);
     // (a) every creature atlas in the resident list at full res

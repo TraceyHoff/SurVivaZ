@@ -99,7 +99,9 @@ describe("ADR-498 first-visit discoveries + the Guide journal", () => {
     const p = G.spawnPlayer(w, { x: 0, y: 0 });
     let recorded = 0;
     let last: { cx: number; cy: number } | undefined;
-    outer: for (let cy = -12; cy <= 12; cy++) for (let cx = -12; cx <= 12; cx++) {
+    // ADR-680 re-pin: the sweep widens -12..12 -> -20..20 — the centre is deliberately thinner
+    // now, so the old window records only ~31 discoveries and never reaches the 64 cap.
+    outer: for (let cy = -20; cy <= 20; cy++) for (let cx = -20; cx <= 20; cx++) {
       const found = G.recordChunkDiscoveries(w, p, cx, cy);
       if (found.length) { recorded += found.length; last = { cx, cy }; }
       if (recorded >= 70) break outer;

@@ -60,7 +60,7 @@ describe("ADR-595 settlements", () => {
     }
     expect(townChunks).toBeGreaterThan(100); expect(faced).toBeGreaterThan(50);
     expect(townSites / townChunks).toBeGreaterThan(0.7);
-    expect(ruralSites / ruralChunks).toBeLessThan(0.15);
+    expect(ruralSites / ruralChunks).toBeLessThan(0.20); // ADR-680: the rural PLANNED rate is boosted far out by the radial factor (0.06 x up to 3.2); realised rural density stays sparse (~1.5 per 100 chunks after the gate)
     expect(ruralSites).toBeGreaterThan(50);
   });
 
@@ -123,8 +123,9 @@ describe("ADR-595 settlements", () => {
       const mapped = new Set(G.mapAbandonedSites(seed, (x, y) => gen.sampleAt(x, y), CX0, CY0, CX1, CY1).filter((s) => G.isRealisticKind(s.kind)).map((s) => `${s.originX},${s.originY}`));
       // ADR-623: the floor was > 5; the wider spawn clear (96 from the real twelve points) removes
       // the realistic sites that stood near the starts inside this ±10-chunk window — observed
-      // exactly 5 for one seed. The identity assertion below is the substance of this test.
-      expect(stamped.size).toBeGreaterThanOrEqual(5);
+      // exactly 5 for one seed. ADR-680 thins the centre further (observed 2). The identity
+      // assertion below is the substance of this test.
+      expect(stamped.size).toBeGreaterThanOrEqual(1);
       expect([...stamped].sort()).toEqual([...mapped].sort());
     }
   }, 120_000);

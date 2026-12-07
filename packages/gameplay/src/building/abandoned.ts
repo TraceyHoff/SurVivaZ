@@ -39,7 +39,24 @@ import { REALISTIC_KINDS, REALISTIC_KIND_KEYS, quarterToSteps, realisticBuilt, t
  * far region: 38.6% flat, 62.3% passed). The sites land on different chunks than
  * before (the roll is per chunk), but the density is preserved instead of halving.
  */
-export const SITE_CHANCE = 0.25;
+/** ADR-680: lowered 0.25 -> 0.14 (user: fewer abandoned buildings). The blind-origin 0.25 was
+ * ADR-384's compensation for the strict gate near the flat starter zone; ADR-680's radial
+ * factor (below) does the compensating by distance instead, so the base rate can come down. */
+export const SITE_CHANCE = 0.11;
+
+/**
+ * ADR-680: the radial site-chance factor — the de-clustering lever. The ADR-384 strict gate's
+ * pass rate is a terrain accident: ~40% of planned sites stand in the flat starter zone but
+ * only ~3% beyond ~500 tiles (benches, the worldgen's own remedy, survive their face gate
+ * almost only where the country is already gentle — 7% of far chunk centres). Scaling the
+ * PLANNED chance by distance from the origin cancels that gradient: thinned near the middle,
+ * boosted in the wilds, so the realised density is roughly uniform and lower overall. Pure in
+ * the chunk coordinate; both planner layers and their map twins read the same factor.
+ */
+export function radialSiteFactor(cx: number, cy: number): number {
+  const d = Math.hypot(cx * CHUNK_SIZE + (CHUNK_SIZE >> 1), cy * CHUNK_SIZE + (CHUNK_SIZE >> 1));
+  return d < 384 ? 0.25 : d < 768 ? 0.5 : d < 1536 ? 3.2 : 2.6;
+}
 export const ABANDONED_SCAN_RADIUS = 24;
 
 export const AbandonedKind = {
@@ -1627,18 +1644,84 @@ export const _abandonedStampsInternal = {
   pendingCount(world: World): number { return stampQueues.get(world)?.size ?? 0; },
 };
 
-export function planAbandonedChunk(seed: number, cx: number, cy: number): { originX: number; originY: number; kind: AbandonedKindId; rot: number; ruin: number } | undefined {
-  if (hashU32(seed, cx, cy, 0xC40CE) / 4294967296 >= SITE_CHANCE) return undefined;
+/**
+ * ADR-680: the seed's bench generator, memoised like spawnPointsForSeed — bench geometry is a
+ * pure function of the seed (ADR-530), so the planners can site ruins on the flat bench cores
+ * the worldgen already seeds for them.
+ */
+const benchGensBySeed = new Map<number, ProceduralGenerator>();
+function benchGenForSeed(seed: number): ProceduralGenerator {
+  let g = benchGensBySeed.get(seed);
+  if (!g) { g = new ProceduralGenerator({ seed }); benchGensBySeed.set(seed, g); }
+  return g;
+}
+
+export interface OriginRange { x0: number; y0: number; x1: number; y1: number }
+
+/**
+ * ADR-680: origin ranges (inclusive) that place a w x h footprint fully inside a flat bench
+ * core (ADR-530) while keeping the footprint inside this chunk's plan range — the origins a
+ * planner should try FIRST. Before ADR-680 origins were uniform-blind: outside the flat starter
+ * zone a random origin almost never landed wholly on one level, so the ADR-384 strict gate
+ * skipped nearly every planned ruin beyond ~500 tiles from the middle (measured 0.5-0.9 sites
+ * per 100 chunks at 512+ tiles vs 8-11 near the centre, on the ADR-586 enumeration) and the
+ * survivors skewed to the small kinds whose footprints fit anywhere. Siting on the benches the
+ * generator seeds for exactly this purpose makes realised density a planner choice again
+ * instead of a terrain accident. The strict gate itself is unchanged: water / unbuildable /
+ * level are still checked at stamp time, so a bench origin under a lake still skips.
+ */
+export function benchOriginRanges(seed: number, cx: number, cy: number, w: number, h: number): OriginRange[] {
+  const margin = 2;
+  const px0 = cx * CHUNK_SIZE + margin, py0 = cy * CHUNK_SIZE + margin;
+  const px1 = px0 + (CHUNK_SIZE - w - margin * 2), py1 = py0 + (CHUNK_SIZE - h - margin * 2);
+  if (px1 < px0 || py1 < py0) return [];
+  const gen = benchGenForSeed(seed);
+  const x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE, x1 = x0 + CHUNK_SIZE - 1, y1 = y0 + CHUNK_SIZE - 1;
+  const probes: [number, number][] = [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [x0 + (CHUNK_SIZE >> 1), y0 + (CHUNK_SIZE >> 1)]];
+  const seen = new Set<string>(); const out: OriginRange[] = [];
+  for (const [tx, ty] of probes) {
+    const b = gen.benchAt(tx, ty); if (!b) continue;
+    const key = `${b.cx},${b.cy}`; if (seen.has(key)) continue; seen.add(key);
+    // Bench centres are fractional (seeded jitter); origins are tile integers — clamp the core
+    // to whole tiles conservatively (a boundary column the sampler still reads flat is lost,
+    // never gained, so the gate's verdict is unchanged).
+    const rx0 = Math.max(px0, Math.ceil(b.cx - b.r0)), ry0 = Math.max(py0, Math.ceil(b.cy - b.r0));
+    const rx1 = Math.min(px1, Math.floor(b.cx + b.r0 - w + 1)), ry1 = Math.min(py1, Math.floor(b.cy + b.r0 - h + 1));
+    if (rx1 >= rx0 && ry1 >= ry0) out.push({ x0: rx0, y0: ry0, x1: rx1, y1: ry1 });
+  }
+  return out;
+}
+
+/**
+ * ADR-680: one roll sequence for both legacy planners (the chunk planner and its ADR-586 map
+ * twin), so the two can never drift: kind, rot, then the origin — a bench range when a bench
+ * core reaches into the chunk, the historical uniform pick otherwise — then ruin.
+ */
+function rollLegacySite(seed: number, cx: number, cy: number, sizeOf: (kind: AbandonedKindId, rot: number) => { w: number; h: number }): { originX: number; originY: number; kind: AbandonedKindId; rot: number; ruin: number; width: number; height: number } | undefined {
   const rand = rng(hashU32(seed, cx, cy, 0x51CE0001));
   const kind = pickKind(rand);
   const rot = rand() * 4 | 0;
-  const built = rotateBuilt(buildKind(kind), rot);
+  const { w, h } = sizeOf(kind, rot);
   const margin = 2;
-  if (built.w + margin * 2 > CHUNK_SIZE || built.h + margin * 2 > CHUNK_SIZE) return undefined;
-  const ox = cx * CHUNK_SIZE + margin + ((rand() * (CHUNK_SIZE - built.w - margin * 2 + 1)) | 0);
-  const oy = cy * CHUNK_SIZE + margin + ((rand() * (CHUNK_SIZE - built.h - margin * 2 + 1)) | 0);
+  if (w + margin * 2 > CHUNK_SIZE || h + margin * 2 > CHUNK_SIZE) return undefined;
+  const ranges = benchOriginRanges(seed, cx, cy, w, h);
+  let ox: number, oy: number;
+  if (ranges.length) {
+    const r = ranges[(rand() * ranges.length) | 0]!;
+    ox = r.x0 + ((rand() * (r.x1 - r.x0 + 1)) | 0);
+    oy = r.y0 + ((rand() * (r.y1 - r.y0 + 1)) | 0);
+  } else {
+    ox = cx * CHUNK_SIZE + margin + ((rand() * (CHUNK_SIZE - w - margin * 2 + 1)) | 0);
+    oy = cy * CHUNK_SIZE + margin + ((rand() * (CHUNK_SIZE - h - margin * 2 + 1)) | 0);
+  }
   const ruin = 0.18 + rand() * 0.62;
-  return { originX: ox, originY: oy, kind, rot, ruin };
+  return { originX: ox, originY: oy, kind, rot, ruin, width: w, height: h };
+}
+
+export function planAbandonedChunk(seed: number, cx: number, cy: number): { originX: number; originY: number; kind: AbandonedKindId; rot: number; ruin: number } | undefined {
+  if (hashU32(seed, cx, cy, 0xC40CE) / 4294967296 >= SITE_CHANCE * radialSiteFactor(cx, cy)) return undefined;
+  const s = rollLegacySite(seed, cx, cy, (kind, rot) => { const b = rotateBuilt(buildKind(kind), rot); return { w: b.w, h: b.h }; });
+  return s ? { originX: s.originX, originY: s.originY, kind: s.kind, rot: s.rot, ruin: s.ruin } : undefined;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1646,11 +1729,14 @@ export function planAbandonedChunk(seed: number, cx: number, cy: number): { orig
 
 /** Town cells are TOWN_CELL x TOWN_CELL chunks; a cell holds a town with TOWN_CHANCE, centred on one of its middle chunks. */
 export const TOWN_CELL = 4;
-export const TOWN_CHANCE = 0.18;
+/** ADR-680: lowered 0.18 -> 0.15 (user: fewer abandoned buildings overall). */
+export const TOWN_CHANCE = 0.15;
 /** A town covers its centre chunk and the 8 around it; each of those chunks (left empty by the legacy layer) builds with this chance. */
-export const TOWN_SITE_CHANCE = 0.85;
+/** ADR-680: lowered 0.85 -> 0.75 (towns a little less packed). */
+export const TOWN_SITE_CHANCE = 0.75;
 /** Outside towns, an empty chunk gets a roadside / rural / wilderness building with this chance. */
-export const RURAL_SITE_CHANCE = 0.1;
+/** ADR-680: lowered 0.10 -> 0.06 (fewer rural buildings; bench siting raises their pass rate). */
+export const RURAL_SITE_CHANCE = 0.06;
 /** Origins tried per settlement chunk (first one on single-level, dry ground wins). */
 const SETTLE_TRIES = 6;
 /** ADR-623: settlement buildings keep SPAWN_BUILDING_CLEAR (96) from every real spawn point, like the
@@ -1703,7 +1789,7 @@ function pickSettlementKind(rand: () => number, setting: Setting | "town"): Aban
 export function planSettlementChunk(seed: number, cx: number, cy: number, env: SiteEnv = {}): SettlementPlan | undefined {
   if (planAbandonedChunkForMap(seed, cx, cy)) return undefined;
   const town = townAt(seed, cx, cy);
-  if (hashU32(seed, cx, cy, 0x5E77) / 4294967296 >= (town ? TOWN_SITE_CHANCE : RURAL_SITE_CHANCE)) return undefined;
+  if (hashU32(seed, cx, cy, 0x5E77) / 4294967296 >= (town ? TOWN_SITE_CHANCE : RURAL_SITE_CHANCE * radialSiteFactor(cx, cy))) return undefined;
   const rand = rng(hashU32(seed, cx, cy, 0x5E770001));
   const setting = settingOfTile(env.tileAt?.(cx * CHUNK_SIZE + (CHUNK_SIZE >> 1), cy * CHUNK_SIZE + (CHUNK_SIZE >> 1)));
   const kind = pickSettlementKind(rand, town ? "town" : setting); if (kind === undefined) return undefined;
@@ -1722,6 +1808,10 @@ export function planSettlementChunk(seed: number, cx: number, cy: number, env: S
   const spanX = CHUNK_SIZE - w - margin * 2 + 1, spanY = CHUNK_SIZE - h - margin * 2 + 1;
   const x0 = cx * CHUNK_SIZE + margin, y0 = cy * CHUNK_SIZE + margin;
   const cands: [number, number][] = [];
+  // ADR-680: rural chunks try bench-core origins first (towns keep their street seating below):
+  // a bench origin passes the single-level gate by construction, so rural buildings stop
+  // vanishing into the strict gate outside the flat starter zone.
+  if (!town) for (const r of benchOriginRanges(seed, cx, cy, w, h)) cands.push([r.x0 + ((rand() * (r.x1 - r.x0 + 1)) | 0), r.y0 + ((rand() * (r.y1 - r.y0 + 1)) | 0)]);
   for (let i = 0; i < SETTLE_TRIES; i++) {
     let ox = x0 + ((rand() * spanX) | 0), oy = y0 + ((rand() * spanY) | 0);
     // town lots: the first tries hug the chunk edge facing the square (the "street" side)
@@ -1791,19 +1881,14 @@ const mapSiteSizes = new Map<string, { w: number; h: number }>();
  * pins this function to planAbandonedChunk over thousands of chunks so the two cannot drift.
  */
 export function planAbandonedChunkForMap(seed: number, cx: number, cy: number): { originX: number; originY: number; kind: AbandonedKindId; rot: number; ruin: number; width: number; height: number } | undefined {
-  if (hashU32(seed, cx, cy, 0xC40CE) / 4294967296 >= SITE_CHANCE) return undefined;
-  const rand = rng(hashU32(seed, cx, cy, 0x51CE0001));
-  const kind = pickKind(rand);
-  const rot = rand() * 4 | 0;
-  const key = `${kind}:${rot}`;
-  let size = mapSiteSizes.get(key);
-  if (!size) { const b = rotateBuilt(buildKind(kind), rot); size = { w: b.w, h: b.h }; mapSiteSizes.set(key, size); }
-  const margin = 2;
-  if (size.w + margin * 2 > CHUNK_SIZE || size.h + margin * 2 > CHUNK_SIZE) return undefined;
-  const ox = cx * CHUNK_SIZE + margin + ((rand() * (CHUNK_SIZE - size.w - margin * 2 + 1)) | 0);
-  const oy = cy * CHUNK_SIZE + margin + ((rand() * (CHUNK_SIZE - size.h - margin * 2 + 1)) | 0);
-  const ruin = 0.18 + rand() * 0.62;
-  return { originX: ox, originY: oy, kind, rot, ruin, width: size.w, height: size.h };
+  if (hashU32(seed, cx, cy, 0xC40CE) / 4294967296 >= SITE_CHANCE * radialSiteFactor(cx, cy)) return undefined;
+  // ADR-680: the same rollLegacySite the chunk planner runs (sizes memoised) — roll-for-roll by construction.
+  return rollLegacySite(seed, cx, cy, (kind, rot) => {
+    const key = `${kind}:${rot}`;
+    let size = mapSiteSizes.get(key);
+    if (!size) { const b = rotateBuilt(buildKind(kind), rot); size = { w: b.w, h: b.h }; mapSiteSizes.set(key, size); }
+    return size;
+  });
 }
 
 /**

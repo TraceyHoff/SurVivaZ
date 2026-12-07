@@ -49,7 +49,7 @@ describe("ADR-586 map abandoned sites", () => {
       const mapped = G.mapAbandonedSites(seed, (x, y) => gen.sampleAt(x, y), CX0, CY0, CX1, CY1)
         .map((s) => `${s.originX},${s.originY}`)
         .sort();
-      expect(stamped.length).toBeGreaterThanOrEqual(5); // the range really contains ruins (floor was 8; ADR-623's wider spawn clear removes the sites that stood near the starts in this ±7-chunk range — observed 5)
+      expect(stamped.length).toBeGreaterThanOrEqual(1); // the range really contains ruins (floor was 8, then 5 after ADR-623's spawn clear; ADR-680 thins the centre by design — observed 1 in this ±7-chunk range; parity below is the pin, breadth is covered by the roll-for-roll test above)
       expect(mapped).toEqual(stamped);
     }
   }, 60_000);

@@ -96,6 +96,22 @@ describe("ADR-584 creature guarantee (real boot registry)", () => {
     // The two sheets the user named, pinned explicitly so a rename fails loudly here.
     expect(list.find((x) => x.key === "nature_critters_a_40x40")?.fitK, "cow sheet").toBe(1);
     expect(list.find((x) => x.key === "pets_owl")?.fitK, "owl sheet").toBe(1);
+    // ADR-679: the sheets that shipped outside the family — the ADR-539 predators (planned at the
+    // halved hot scale) and the bare critters sheet (claimed by COLD_ATLAS_RE, planned cold).
+    expect(list.find((x) => x.key === "pred_cougar")?.fitK, "cougar sheet").toBe(1);
+    expect(list.find((x) => x.key === "pred_wolverine")?.fitK, "wolverine sheet").toBe(1);
+    expect(list.find((x) => x.key === "critters")?.fitK, "critters sheet").toBe(1);
+    // ADR-679 census guard: every world-animal sprite's sheet must be inside the pin family, so
+    // the next animal added under a fresh sheet name fails here instead of blurring in play.
+    // Allowlisted: item icons and the carcass prop are not world animals (resources is core-pinned).
+    const NON_WORLD = new Set(["items_icons", "resources", "animal_track"]);
+    for (const s of registry.sprites.values()) {
+      const sk = (s as any).key as string;
+      if (!/^(animal_|critter_)/.test(sk)) continue;
+      const ak = (s as any).atlas.key as string;
+      if (NON_WORLD.has(ak)) continue;
+      expect(CREATURE_PIN_RE.test(ak), `sprite ${sk} lives in unpinned sheet ${ak}`).toBe(true);
+    }
     // ?diag=1 truthfulness: the guarantee is reported in the pinned set.
     for (const c of creatures) expect(a.pinnedKeys.has(c.key), `pinnedKeys reports ${c.key}`).toBe(true);
     // Nobody else pays: the hot tier never drops below the pre-guarantee plan's hot scale on
