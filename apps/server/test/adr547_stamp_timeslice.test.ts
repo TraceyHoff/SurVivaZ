@@ -22,6 +22,10 @@
 // (-1,-17) now plans nothing (its legacy roll misses under the new sequence). Chunk
 // (19,-12) holds a kind-27 6x4 site 372 tiles from the nearest of the twelve points,
 // isolated from every other mapped site by several chunks on all sides.
+// ADR-682 re-probe: the pad-gate retune (SITE_CHANCE 0.04, re-flattened radial factor)
+// re-dealt the chunks again — (19,-12) now plans nothing. Chunk (1,-38) holds a kind-27
+// 6x4 site (72 pieces) 423 tiles from the nearest spawn point, with no other mapped
+// site within three chunks on any side (verified on the ADR-586 enumeration).
 import { describe, expect, it } from "vitest";
 import { Transform } from "@engine/core";
 import {
@@ -34,8 +38,8 @@ import { MemoryWorldStore } from "@engine/persist";
 import { createGameServer } from "../src/main.js";
 
 const SEED = 11;
-/** Chunk (19,-12): a site that is NOT boot-loaded, so its stamp is an in-play stamp. */
-const SITE = { id: 92, x: 19 * 32 + 16, y: -12 * 32 + 16, radius: 0 };
+/** Chunk (1,-38): a site that is NOT boot-loaded, so its stamp is an in-play stamp. */
+const SITE = { id: 92, x: 1 * 32 + 16, y: -38 * 32 + 16, radius: 0 };
 
 function zOf(w: ReturnType<typeof createGameServer>["world"], e: number): number {
   return w.getField(e, PieceSlot, "z") ?? Math.round((w.getField(e, Transform, "z") ?? 0) / gameplayDefs(w).building.levelHeight);

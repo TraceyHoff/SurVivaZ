@@ -136,14 +136,16 @@ describe("ADR-382 time-sliced abandoned stamping", () => {
     w.setResource(G.TerrainRes, terrain);
     chunks.onLoad((c) => { G.stampAbandonedChunk(w, c.key); });
     // Scan chunk candidates until one actually enqueues a stamp (plan + terrain must pass).
+    // ADR-682: the scan walks rows 16..48 x columns 16..96 — at the 0.04 site rate the old
+    // single-row window (44 chunks) can hold no planned chunk at all on this seed.
     let found: { cx: number; cy: number; plan: { originX: number; originY: number; kind: G.AbandonedKindId; rot: number; ruin: number } } | undefined;
-    for (let cx = 16; cx < 60 && !found; cx++) {
-      const plan = G.planAbandonedChunk(seed, cx, 16);
+    for (let cy = 16; cy < 48 && !found; cy++) for (let cx = 16; cx < 96 && !found; cx++) {
+      const plan = G.planAbandonedChunk(seed, cx, cy);
       if (!plan) continue;
-      chunks.setSource({ id: 1, x: cx * 32 + 16, y: 16 * 32 + 16, radius: 0 });
+      chunks.setSource({ id: 1, x: cx * 32 + 16, y: cy * 32 + 16, radius: 0 });
       chunks.update();
       if (G.pendingAbandonedStamps(w).some((p) => p.originX === plan.originX && p.originY === plan.originY)) {
-        found = { cx, cy: 16, plan };
+        found = { cx, cy, plan };
       }
     }
     expect(found).toBeDefined();
@@ -162,7 +164,7 @@ describe("ADR-382 time-sliced abandoned stamping", () => {
     expect([...w.query([G.BuildPiece])].length).toBe(0);
     // Move back: the chunk reloads, the site re-stamps from scratch, and it completes
     // exactly like the uninterrupted reference (no duplicates, same loot).
-    chunks.setSource({ id: 1, x: found!.cx * 32 + 16, y: 16 * 32 + 16, radius: 0 });
+    chunks.setSource({ id: 1, x: found!.cx * 32 + 16, y: found!.cy * 32 + 16, radius: 0 });
     chunks.update();
     expect(G.pendingAbandonedStamps(w).find((p) => p.originX === ox && p.originY === oy)).toBeDefined();
     // No single step may add more than the cap while it completes.
@@ -179,7 +181,7 @@ describe("ADR-382 time-sliced abandoned stamping", () => {
     const ref = makeWorld({}, seed);
     const refChunks = new ChunkManager({ provider: new ProceduralGenerator({ seed }), loadRadius: 0, unloadMargin: 0, cacheSize: 0 });
     ref.setResource(G.TerrainRes, G.terrainFromTileMap(refChunks));
-    refChunks.setSource({ id: 1, x: found!.cx * 32 + 16, y: 16 * 32 + 16, radius: 0 });
+    refChunks.setSource({ id: 1, x: found!.cx * 32 + 16, y: found!.cy * 32 + 16, radius: 0 });
     refChunks.update();
     const rr = G.stampAbandonedSite(ref, ox, oy, { kind: plan.kind, rot: plan.rot, ruin: plan.ruin });
     G.drainAbandonedStamps(ref);

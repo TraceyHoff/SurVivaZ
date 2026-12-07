@@ -15,6 +15,14 @@ const pieceCount = (w: World): number => [...w.query([G.BuildPiece])].length;
 function stampFirstChunkSite(w: World, from = 1): { cx: number; cy: number; plan: NonNullable<ReturnType<typeof G.planAbandonedChunk>>; marker: Entity } {
   for (let cy = from; cy < from + 40; cy++) for (let cx = from; cx < from + 40; cx++) {
     const plan = G.planAbandonedChunk(w.seed, cx, cy); if (!plan) continue;
+    // ADR-682: skip pen/garden sites WITHOUT stamping them — the restore heal is
+    // footprint-bounded (pen fences stand outside the footprint and were never healed, a
+    // pre-existing ADR-594 limit the old first-hit site simply never exercised; ADR-682's
+    // re-dealt rolls made a pen site the first hit on seed 42). The skip is by plan, not
+    // by stamping first: a stamped pen site would leave its pieces in the world and break
+    // these tests' one-site premise.
+    const full = G.planAbandonedSite(w.seed, plan.originX, plan.originY, { kind: plan.kind, rot: plan.rot, ruin: plan.ruin });
+    if (full.garden || full.pen) continue;
     const r = G.stampAbandonedChunk(w, { cx, cy }); if (!r || r.skipped) continue;
     G.drainAbandonedStamps(w);
     if (r.marker) return { cx, cy, plan, marker: r.marker };

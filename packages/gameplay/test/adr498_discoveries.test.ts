@@ -101,7 +101,9 @@ describe("ADR-498 first-visit discoveries + the Guide journal", () => {
     let last: { cx: number; cy: number } | undefined;
     // ADR-680 re-pin: the sweep widens -12..12 -> -20..20 — the centre is deliberately thinner
     // now, so the old window records only ~31 discoveries and never reaches the 64 cap.
-    outer: for (let cy = -20; cy <= 20; cy++) for (let cx = -20; cx <= 20; cx++) {
+    // ADR-682 re-pin: widen again to -28..28 — the pad-gate retune thinned plans further
+    // (the -20..20 window now records only ~48).
+    outer: for (let cy = -28; cy <= 28; cy++) for (let cx = -28; cx <= 28; cx++) {
       const found = G.recordChunkDiscoveries(w, p, cx, cy);
       if (found.length) { recorded += found.length; last = { cx, cy }; }
       if (recorded >= 70) break outer;

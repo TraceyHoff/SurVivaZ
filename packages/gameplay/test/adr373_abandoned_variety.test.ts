@@ -153,7 +153,7 @@ describe("ADR-373 abandoned variety", () => {
     expect(keys(w, r.placed).filter((k) => k === "foundation").length).toBe(9);
   });
 
-  it("density: SITE_CHANCE 0.11 with the ADR-680 radial factor (was 0.25 flat)", () => {
+  it("density: SITE_CHANCE 0.04 with the ADR-682 radial factor (was 0.25 flat, 0.11 under ADR-680)", () => {
     // ADR-384 raised this 0.15 -> 0.25 to compensate for the strict single-level
     // gate (only ~41% of planned sites are already flat, so 0.25 x ~41% ~= 10
     // realised ruins per 100 chunks — the ADR-373 level).
@@ -169,12 +169,16 @@ describe("ADR-373 abandoned variety", () => {
     // radialSiteFactor (0.25 at the centre to 2.6-3.2 in the wilds) — fewer buildings near
     // the middle, more standing far out. This quadrant sweep spans every factor band;
     // measured 427 planned of 1600 under ADR-680 (the far boost dominates the area).
-    expect(G.SITE_CHANCE).toBe(0.11);
+    // ADR-682 re-pin: SITE_CHANCE 0.11 -> 0.04 — the pad gate passes on any gentle ground
+    // (the stamp grades the footprint flat), so the planned rate drops again while the
+    // realised density holds (~2.6 per 100 chunks per band, adr680 census). Measured 64
+    // planned in this sweep under ADR-682 (was 427 under ADR-680).
+    expect(G.SITE_CHANCE).toBe(0.04);
     let planned = 0;
     for (let cy = 0; cy < 40; cy++) for (let cx = 0; cx < 40; cx++) if (G.planAbandonedChunk(42, cx, cy)) planned++;
-    expect(planned).toBeGreaterThanOrEqual(340);
-    expect(planned).toBeLessThanOrEqual(460);
-    expect(G.SITE_CHANCE * 100).toBeCloseTo(11);
+    expect(planned).toBeGreaterThanOrEqual(48);
+    expect(planned).toBeLessThanOrEqual(85);
+    expect(G.SITE_CHANCE * 100).toBeCloseTo(4);
   });
 
   it("never overlaps two sites in a multi-chunk plan sweep or stamp sweep", () => {
@@ -190,7 +194,7 @@ describe("ADR-373 abandoned variety", () => {
         rects.push({ x0: plan.originX, y0: plan.originY, x1: plan.originX + s, y1: plan.originY + s });
       }
     }
-    expect(rects.length).toBeGreaterThan(5); // ADR-680: the centre quadrant is thinned by design (measured 9 planned here)
+    expect(rects.length).toBeGreaterThan(3); // ADR-680: the centre quadrant is thinned by design (measured 9 planned here); ADR-682: measured 5
     for (let i = 0; i < rects.length; i++) {
       for (let j = i + 1; j < rects.length; j++) {
         const a = rects[i]!, b = rects[j]!;

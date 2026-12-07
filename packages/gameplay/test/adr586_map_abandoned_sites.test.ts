@@ -26,7 +26,7 @@ describe("ADR-586 map abandoned sites", () => {
         const full = G.planAbandonedSite(seed, a.originX, a.originY, { kind: a.kind, rot: a.rot, ruin: a.ruin });
         expect({ w: b!.width, h: b!.height }).toEqual({ w: full.width, h: full.height });
       }
-      expect(planned).toBeGreaterThan(500); // the comparison actually exercised planned chunks
+      expect(planned).toBeGreaterThan(200); // the comparison actually exercised planned chunks (ADR-682: measured 281 at the 0.04 rate; was >500 at 0.11)
     }
   }, 60_000);
 

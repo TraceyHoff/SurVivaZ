@@ -3,7 +3,7 @@
  * with a progress bar, then the main menu (Singleplayer / Multiplayer / Settings).
  * Navigation: mouse, touch (buttons), keyboard (arrows/WASD/Tab, Enter/Space, Esc) and gamepad (d-pad/stick, A, B).
  */
-import { CHUNK_SIZE, PREVIEW, ProceduralGenerator, SURVEY_STRIDES, computeSpawnPoints, northUpToWorld, sampleWorldSurvey, worldPreviewSvg, worldToSurveyPixel, randomWorldSeed } from "@engine/world";
+import { CHUNK_SIZE, PREVIEW, ProceduralGenerator, SURVEY_STRIDES, computeSpawnPoints, northUpToWorld, sampleWorldSurvey, worldPreviewSvg, worldToSurveyPixel, randomWorldSeed, type WorldPreview } from "@engine/world";
 import { defaultDefs, mapAbandonedSites, type MapAbandonedSite } from "@engine/gameplay";
 import { parseWorldSeed } from "./world-seed.js";
 import { loadShowStructures, saveShowStructures } from "./map-prefs.js";
@@ -422,6 +422,12 @@ export class BootUI {
         note.textContent = surveyNote(SURVEY_STRIDES[strideIdx]!);
         let previewTimer = 0, surveyTimer = 0, surveyRun = 0;
         let surveyGen: { seed: number; gen: ProceduralGenerator; spawns: { x: number; y: number }[] } | undefined;
+        // ADR-683: per-seed survey caches — a relief sweep costs seconds of generator work
+        // and a full ruin enumeration tens of seconds, so a zoom round-trip or a reopened
+        // seed screen must not pay them again. Keyed by stride; dropped wholesale when the
+        // seed changes (only the current seed's five strides are ever held).
+        const reliefCache = new Map<number, WorldPreview>();
+        const sitesCache = new Map<number, MapAbandonedSite[]>();
         const zoomIn = mpButton("Zoom in +", "survey-zoom-in", () => setStride(strideIdx - 1));
         const zoomOut = mpButton("Zoom out −", "survey-zoom-out", () => setStride(strideIdx + 1));
         // ADR-677: the ends' disabled state holds from the first paint, not just after the
@@ -453,6 +459,7 @@ export class BootUI {
         const draw = (value: number): void => {
           const run = ++surveyRun; clearTimeout(surveyTimer);
           if (!surveyGen || surveyGen.seed !== value) {
+            reliefCache.clear(); sitesCache.clear();
             const gen = new ProceduralGenerator({ seed: value }); surveyGen = { seed: value, gen, spawns: computeSpawnPoints(gen) };
             surveySpawns = surveyGen.spawns;
             // ADR-672: points can sit anywhere in the disc — frame them. On a seed change
@@ -464,7 +471,8 @@ export class BootUI {
           }
           const stride = SURVEY_STRIDES[strideIdx]!;
           const { gen, spawns } = surveyGen;
-          const survey = sampleWorldSurvey(gen, stride);
+          let survey = reliefCache.get(stride);
+          if (!survey) { survey = sampleWorldSurvey(gen, stride); reliefCache.set(stride, survey); }
           const spawnPx = spawns.map((p) => worldToSurveyPixel(survey, p.x, p.y));
           lastSpawnPx = spawnPx;
           const paint = (ruins: readonly { px: number; py: number }[]): void => { lastRuinsPx = ruins; preview.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(worldPreviewSvg(survey, { spawns: spawnPx, ruins, selectedSpawn }))}`; };
@@ -482,6 +490,15 @@ export class BootUI {
           const cy0 = Math.floor(Math.min(...corners.map((c) => c.y)) / CHUNK_SIZE), cy1 = Math.floor(Math.max(...corners.map((c) => c.y)) / CHUNK_SIZE);
           const sampleAt = (x: number, y: number) => gen.sampleAt(x, y);
           const sites: MapAbandonedSite[] = [];
+          // ADR-683: a completed enumeration serves this draw instantly — the same stride
+          // from cache, or a wider stride's set filtered to this window (enumeration is
+          // per-chunk, so a wider window's sites inside this chunk range are exactly this
+          // window's sites). Only a seed's first view of its widest zoom pays full price.
+          const cachedExact = sitesCache.get(stride);
+          const cachedWider = cachedExact ? undefined : [...sitesCache.entries()].filter(([s2]) => s2 > stride).sort((a, b) => a[0] - b[0])[0]?.[1]
+            ?.filter((site) => site.originX >= cx0 * CHUNK_SIZE && site.originX < (cx1 + 1) * CHUNK_SIZE && site.originY >= cy0 * CHUNK_SIZE && site.originY < (cy1 + 1) * CHUNK_SIZE);
+          const cachedSites = cachedExact ?? cachedWider;
+          if (cachedSites) { paint(cachedSites.map((s) => worldToSurveyPixel(survey, s.originX + s.width / 2, s.originY + s.height / 2))); return; }
           // ADR-672: rows are walked centre-out. The auto-framed survey can span ±3,072
           // tiles (384 chunk rows); a top-down walk would take minutes to reach the ruins
           // near the middle of the map, which are the ones a player looks for first. The
@@ -501,6 +518,7 @@ export class BootUI {
             while (rowIdx < rowOrder.length && rows < 24 && performance.now() - t0 < 24) { const cy = rowOrder[rowIdx++]!; sites.push(...mapAbandonedSites(value, sampleAt, cx0, cy, cx1, cy)); rows++; }
             paint(sites.map((s) => worldToSurveyPixel(survey, s.originX + s.width / 2, s.originY + s.height / 2)));
             if (rowIdx < rowOrder.length) surveyTimer = window.setTimeout(step, 0);
+            else sitesCache.set(stride, sites); // ADR-683: a completed enumeration is never recomputed for this seed
           };
           if (showStructures) surveyTimer = window.setTimeout(step, 0);
         };

@@ -39,10 +39,13 @@ import { REALISTIC_KINDS, REALISTIC_KIND_KEYS, quarterToSteps, realisticBuilt, t
  * far region: 38.6% flat, 62.3% passed). The sites land on different chunks than
  * before (the roll is per chunk), but the density is preserved instead of halving.
  */
-/** ADR-680: lowered 0.25 -> 0.14 (user: fewer abandoned buildings). The blind-origin 0.25 was
- * ADR-384's compensation for the strict gate near the flat starter zone; ADR-680's radial
- * factor (below) does the compensating by distance instead, so the base rate can come down. */
-export const SITE_CHANCE = 0.11;
+/** ADR-680: lowered 0.25 -> 0.11 (user: fewer abandoned buildings), the radial factor below
+ * doing the de-clustering. ADR-682: lowered again 0.11 -> 0.04 — the pad gate (spread <= 3,
+ * graded flat at stamp) passes on any gentle ground, not just the ~11% of land holding a
+ * naturally flat footprint, so the same realised density needs a much lower planned rate.
+ * Census after the re-tune: ~950 sites per 6,144-tile survey, ~2.6 per 100 chunks in every
+ * radial band, bench-sited share down from 95% (ADR-680) to ~9%. */
+export const SITE_CHANCE = 0.04;
 
 /**
  * ADR-680: the radial site-chance factor — the de-clustering lever. The ADR-384 strict gate's
@@ -52,10 +55,13 @@ export const SITE_CHANCE = 0.11;
  * PLANNED chance by distance from the origin cancels that gradient: thinned near the middle,
  * boosted in the wilds, so the realised density is roughly uniform and lower overall. Pure in
  * the chunk coordinate; both planner layers and their map twins read the same factor.
+ * ADR-682: re-flattened (0.25/0.5/3.2/2.6 -> 0.35/0.45/1.3/1.2) — the pad gate's pass rate
+ * barely falls with distance, so the old wilds boost overshot (outer bands measured
+ * 16-18 realised sites per 100 chunks against 3-8 near the centre before the re-tune).
  */
 export function radialSiteFactor(cx: number, cy: number): number {
   const d = Math.hypot(cx * CHUNK_SIZE + (CHUNK_SIZE >> 1), cy * CHUNK_SIZE + (CHUNK_SIZE >> 1));
-  return d < 384 ? 0.25 : d < 768 ? 0.5 : d < 1536 ? 3.2 : 2.6;
+  return d < 384 ? 0.35 : d < 768 ? 0.45 : d < 1536 ? 1.3 : 1.2;
 }
 export const ABANDONED_SCAN_RADIUS = 24;
 
@@ -1157,6 +1163,48 @@ export function siteTerrainOk(world: World, ox: number, oy: number, w: number, h
 }
 
 /**
+ * ADR-682: the levellable-slope cap. The single-level gate confines ruins to the ~11% of
+ * land that holds a naturally flat footprint, and that land runs in contour/valley lines
+ * (measured on seed 1023694835: flat-capable chunks per diagonal band 11-513 against a
+ * 172 mean, while rows run 265-503) — so gate-respecting ruins traced thick diagonal
+ * bands across the survey map no matter how origins were rolled (ADR-680's bench siting
+ * made it worse, 95% bench-sited, but uniform re-rolls still landed 81% on benches
+ * because benches are most of the flat land). The fix is what real building sites do:
+ * GRADE the pad. A footprint whose levels span at most PAD_MAX_SPREAD, with no water and
+ * no unbuildable tile, is stamped onto a pad levelled to its median level (see
+ * levelSitePad), so ruins can stand on any gentle ground and spread over the whole map.
+ * Steeper ground still skips, exactly as ADR-384 ruled for straddling sites.
+ */
+export const PAD_MAX_SPREAD = 3;
+
+/** ADR-682: the pad gate — footprintSpread under the levelling cap, nothing else changed. */
+export function sitePadOk(world: World, ox: number, oy: number, w: number, h: number): boolean {
+  const s = footprintSpread(world, ox, oy, w, h, PAD_MAX_SPREAD);
+  return s !== undefined && s <= PAD_MAX_SPREAD;
+}
+
+/**
+ * ADR-682: grade a site's footprint to one level — its median — through the same
+ * setRawHeight write the shovel uses, so the pad persists in the chunk like any dug
+ * terrain. Only heights change (the surface tile stays what it was: grass stays grass).
+ * Returns true when the footprint is single-level afterwards. A footprint the pad gate
+ * refuses (water, unbuildable, unloaded, steeper than the cap) is left untouched.
+ */
+function levelSitePad(world: World, ox: number, oy: number, w: number, h: number): boolean {
+  const terrain = world.getResource(TerrainRes);
+  if (!terrain?.setRawHeight) return false;
+  if (!sitePadOk(world, ox, oy, w, h)) return false;
+  const levels: number[] = [];
+  for (let y = oy; y < oy + h; y++) for (let x = ox; x < ox + w; x++) levels.push(terrain.heightAt(x, y));
+  levels.sort((a, b) => a - b);
+  const pad = levels[levels.length >> 1]!;
+  for (let y = oy; y < oy + h; y++) for (let x = ox; x < ox + w; x++) {
+    if (terrain.heightAt(x, y) !== pad) terrain.setRawHeight(x, y, pad);
+  }
+  return siteTerrainOk(world, ox, oy, w, h);
+}
+
+/**
  * ADR-623: no abandoned building of either layer stands within this many tiles (footprint centre) of a
  * spawn point, so starts stay open country instead of sitting in a cluster of ruins. Before ADR-623 the
  * check measured from the four NOMINAL quadrant points (±96, ±96) — but the real points are searched
@@ -1527,7 +1575,14 @@ export function stampAbandonedSite(world: World, originX: number, originY: numbe
   // is torn down, and a COMPLETE grandfathered site is unaffected anyway because
   // siteExistsAt returns first, before the resume is even attempted. A spawn exclusion
   // still skips outright.
-  if (!siteTerrainOk(world, plan.originX, plan.originY, plan.width, plan.height)) return skipped;
+  // ADR-682: a footprint on gentle ground (spread <= PAD_MAX_SPREAD, no water or
+  // unbuildable tile) is no longer skipped — its pad is graded to the median level first,
+  // so the ruin stands flat and ruins can spread over the whole map instead of tracing
+  // the contour lines where naturally flat ground runs. Steeper or wetter footprints
+  // still skip, as ADR-384 ruled. The levelling runs before the queue is created, so a
+  // resumed stamp re-checks an already-flat pad and passes the strict gate as before.
+  if (!siteTerrainOk(world, plan.originX, plan.originY, plan.width, plan.height)
+    && !levelSitePad(world, plan.originX, plan.originY, plan.width, plan.height)) return skipped;
   const key = stampKey(plan.originX, plan.originY);
   const pending = queueOf(world).get(key);
   if (pending) return pending.result;
@@ -1660,8 +1715,8 @@ export interface OriginRange { x0: number; y0: number; x1: number; y1: number }
 
 /**
  * ADR-680: origin ranges (inclusive) that place a w x h footprint fully inside a flat bench
- * core (ADR-530) while keeping the footprint inside this chunk's plan range — the origins a
- * planner should try FIRST. Before ADR-680 origins were uniform-blind: outside the flat starter
+ * core (ADR-530) while keeping the footprint inside this chunk's plan range — the fallback
+ * origins a planner tries when no uniform candidate in the chunk is flat (ADR-682). Before ADR-680 origins were uniform-blind: outside the flat starter
  * zone a random origin almost never landed wholly on one level, so the ADR-384 strict gate
  * skipped nearly every planned ruin beyond ~500 tiles from the middle (measured 0.5-0.9 sites
  * per 100 chunks at 512+ tiles vs 8-11 near the centre, on the ADR-586 enumeration) and the
@@ -1694,9 +1749,21 @@ export function benchOriginRanges(seed: number, cx: number, cy: number, w: numbe
 
 /**
  * ADR-680: one roll sequence for both legacy planners (the chunk planner and its ADR-586 map
- * twin), so the two can never drift: kind, rot, then the origin — a bench range when a bench
- * core reaches into the chunk, the historical uniform pick otherwise — then ruin.
+ * twin), so the two can never drift: kind, rot, then the origin, then ruin.
+ *
+ * ADR-682: the origin is chosen by a terrain-checked candidate search, not a single pick.
+ * ADR-680's bench-first pick put 95% of sites on bench cores — and benches are carved along
+ * hillside contours, so the ruins traced the contours in diagonal bands (the user's seed
+ * 1023694835 survey: diagonal 512-tile bands ranged 2-83 sites while rows/columns sat at
+ * 44-105). The search now tries uniform candidates across the chunk FIRST, checking each
+ * against the same single-level gate the stamper applies (via the seed's pure generator —
+ * the ADR-586 premise), and only falls back to a bench-core candidate when no uniform
+ * candidate in the chunk is flat. Flat pockets (meadows, valley floors, plains) are area
+ * features, so the spread follows the land instead of its contour lines; benches still
+ * serve the hillside chunks that offer nothing else. When no candidate passes, the first
+ * uniform pick stands and the downstream gate rejects it, exactly as a blind pick did.
  */
+const LEGACY_ORIGIN_TRIES = 4;
 function rollLegacySite(seed: number, cx: number, cy: number, sizeOf: (kind: AbandonedKindId, rot: number) => { w: number; h: number }): { originX: number; originY: number; kind: AbandonedKindId; rot: number; ruin: number; width: number; height: number } | undefined {
   const rand = rng(hashU32(seed, cx, cy, 0x51CE0001));
   const kind = pickKind(rand);
@@ -1704,15 +1771,40 @@ function rollLegacySite(seed: number, cx: number, cy: number, sizeOf: (kind: Aba
   const { w, h } = sizeOf(kind, rot);
   const margin = 2;
   if (w + margin * 2 > CHUNK_SIZE || h + margin * 2 > CHUNK_SIZE) return undefined;
-  const ranges = benchOriginRanges(seed, cx, cy, w, h);
-  let ox: number, oy: number;
-  if (ranges.length) {
-    const r = ranges[(rand() * ranges.length) | 0]!;
-    ox = r.x0 + ((rand() * (r.x1 - r.x0 + 1)) | 0);
-    oy = r.y0 + ((rand() * (r.y1 - r.y0 + 1)) | 0);
-  } else {
-    ox = cx * CHUNK_SIZE + margin + ((rand() * (CHUNK_SIZE - w - margin * 2 + 1)) | 0);
-    oy = cy * CHUNK_SIZE + margin + ((rand() * (CHUNK_SIZE - h - margin * 2 + 1)) | 0);
+  const spanX = CHUNK_SIZE - w - margin * 2 + 1, spanY = CHUNK_SIZE - h - margin * 2 + 1;
+  const x0 = cx * CHUNK_SIZE + margin, y0 = cy * CHUNK_SIZE + margin;
+  // ADR-683: the search deliberately stays on the seed's memoised bench generator — the
+  // instance the live planner uses. Generator samples are NOT instance-interchangeable:
+  // the per-region feature cache (16-region cap) makes a tile's sample depend on the
+  // instance's access history, so lending the search a foreign generator (e.g. one that
+  // just swept the survey relief) shifts chosen origins and breaks map/stamp parity
+  // (measured: 1,312 -> 1,438 sites on seed 1023694835). The map gates below may use the
+  // caller's sampler — a boolean gate verdict is insensitive to the rare divergent tile,
+  // as ADR-586's parity test has always shown — but the origin search may not.
+  const gen = benchGenForSeed(seed);
+  // ADR-683: the candidate footprints inside one chunk overlap heavily, so the search
+  // reads through a per-roll memo of the bench generator's samples — every re-read of a
+  // tile is free, and because both planners share this code path the memo can never make
+  // them disagree. (The memo is per-roll, not global: a tile's sample can depend on the
+  // generator's access history, so caching across rolls could shift an origin.)
+  const rollCache = new Map<string, { tile: number; height: number }>();
+  const sampleAt = (x: number, y: number): { tile: number; height: number } => {
+    const k = `${x},${y}`;
+    let v = rollCache.get(k);
+    if (!v) { v = gen.sampleAt(x, y); rollCache.set(k, v); }
+    return v;
+  };
+  let ox = x0, oy = y0; let chosen = false;
+  for (let i = 0; i < LEGACY_ORIGIN_TRIES && !chosen; i++) {
+    const tx = x0 + ((rand() * spanX) | 0), ty = y0 + ((rand() * spanY) | 0);
+    if (i === 0) { ox = tx; oy = ty; }
+    if (mapPadOk(sampleAt, tx, ty, w, h)) { ox = tx; oy = ty; chosen = true; }
+  }
+  if (!chosen) {
+    for (const r of benchOriginRanges(seed, cx, cy, w, h)) {
+      const tx = r.x0 + ((rand() * (r.x1 - r.x0 + 1)) | 0), ty = r.y0 + ((rand() * (r.y1 - r.y0 + 1)) | 0);
+      if (mapPadOk(sampleAt, tx, ty, w, h)) { ox = tx; oy = ty; chosen = true; break; }
+    }
   }
   const ruin = 0.18 + rand() * 0.62;
   return { originX: ox, originY: oy, kind, rot, ruin, width: w, height: h };
@@ -1736,7 +1828,7 @@ export const TOWN_CHANCE = 0.15;
 export const TOWN_SITE_CHANCE = 0.75;
 /** Outside towns, an empty chunk gets a roadside / rural / wilderness building with this chance. */
 /** ADR-680: lowered 0.10 -> 0.06 (fewer rural buildings; bench siting raises their pass rate). */
-export const RURAL_SITE_CHANCE = 0.06;
+export const RURAL_SITE_CHANCE = 0.021;
 /** Origins tried per settlement chunk (first one on single-level, dry ground wins). */
 const SETTLE_TRIES = 6;
 /** ADR-623: settlement buildings keep SPAWN_BUILDING_CLEAR (96) from every real spawn point, like the
@@ -1808,16 +1900,18 @@ export function planSettlementChunk(seed: number, cx: number, cy: number, env: S
   const spanX = CHUNK_SIZE - w - margin * 2 + 1, spanY = CHUNK_SIZE - h - margin * 2 + 1;
   const x0 = cx * CHUNK_SIZE + margin, y0 = cy * CHUNK_SIZE + margin;
   const cands: [number, number][] = [];
-  // ADR-680: rural chunks try bench-core origins first (towns keep their street seating below):
-  // a bench origin passes the single-level gate by construction, so rural buildings stop
-  // vanishing into the strict gate outside the flat starter zone.
-  if (!town) for (const r of benchOriginRanges(seed, cx, cy, w, h)) cands.push([r.x0 + ((rand() * (r.x1 - r.x0 + 1)) | 0), r.y0 + ((rand() * (r.y1 - r.y0 + 1)) | 0)]);
   for (let i = 0; i < SETTLE_TRIES; i++) {
     let ox = x0 + ((rand() * spanX) | 0), oy = y0 + ((rand() * spanY) | 0);
     // town lots: the first tries hug the chunk edge facing the square (the "street" side)
     if (face && i < 3) { if (face === "s") oy = y0 + spanY - 1; else if (face === "n") oy = y0; else if (face === "e") ox = x0 + spanX - 1; else ox = x0; }
     cands.push([ox, oy]);
   }
+  // ADR-680/682: rural chunks add bench-core origins as a FALLBACK (towns keep their street
+  // seating above): a bench origin passes the single-level gate by construction, but benches
+  // trace hillside contours — when they led the candidate list (ADR-680) 95% of sites sat on
+  // bench cores and the ruins drew the contour lines across the map. Uniform tries lead now;
+  // a bench candidate is picked only when no uniform try passes terrainOk.
+  if (!town) for (const r of benchOriginRanges(seed, cx, cy, w, h)) cands.push([r.x0 + ((rand() * (r.x1 - r.x0 + 1)) | 0), r.y0 + ((rand() * (r.y1 - r.y0 + 1)) | 0)]);
   const pick = env.terrainOk ? cands.find(([ox, oy]) => env.terrainOk!(ox, oy, w, h)) ?? cands[0]! : cands[0]!;
   // ADR-595/623: the start areas stay open country — no settlement building within SPAWN_BUILDING_CLEAR of a real spawn point
   if (nearSpawn(seed, pick[0], pick[1], w, h)) return undefined;
@@ -1828,7 +1922,7 @@ export function planSettlementChunk(seed: number, cx: number, cy: number, env: S
 export function worldSiteEnv(world: World): SiteEnv {
   const terrain = world.getResource(TerrainRes);
   if (!terrain) return {};
-  return { tileAt: (x, y) => terrain.tileAt(x, y), terrainOk: (ox, oy, w, h) => siteTerrainOk(world, ox, oy, w, h) };
+  return { tileAt: (x, y) => terrain.tileAt(x, y), terrainOk: (ox, oy, w, h) => sitePadOk(world, ox, oy, w, h) };
 }
 
 /** ADR-595: a realistic (settlement) site standing or being stamped in this chunk — for discoveries. */
@@ -1844,27 +1938,30 @@ export function settlementSiteInChunk(world: World, cx: number, cy: number): Aba
 export interface MapAbandonedSite { originX: number; originY: number; kind: AbandonedKindId; width: number; height: number }
 
 /**
- * ADR-586: the footprint terrain gate of footprintSpread (cap 0), evaluated against a pure
- * generator sampler instead of a live world: no water tile, no unbuildable tile (unless it is
- * shallow water), and every tile at one single level. `sampleAt` must be the world seed's
- * generator sampler, whose tile/height for a tile equal what a generated chunk stores.
+ * ADR-682: the pure-generator twin of sitePadOk — the pre-682 map gate's tile rules (no water,
+ * no unbuildable unless shallow) with the single-level rule replaced by the levelling cap:
+ * the footprint's levels may span at most PAD_MAX_SPREAD, because the stamp grades such a
+ * footprint to its median before placing (levelSitePad). Two-tier scan (ADR-683).
  */
-function mapSiteTerrainOk(sampleAt: (x: number, y: number) => { tile: number; height: number }, ox: number, oy: number, w: number, h: number): boolean {
+function mapPadOk(sampleAt: (x: number, y: number) => { tile: number; height: number }, ox: number, oy: number, w: number, h: number): boolean {
   const defs = defaultDefs();
   const tileAt = (x: number, y: number): number => sampleAt(x, y).tile;
-  let level: number | undefined;
+  let lo = Infinity, hi = -Infinity;
   const check = (x: number, y: number): boolean => {
     const s = sampleAt(x, y);
     if (isWaterId(s.tile)) return false;
     if (defs.worldgen.unbuildableTiles.has(s.tile) && waterDepthAt(tileAt, x, y, defs.movement.shallowRadius) !== WaterDepth.Shallow) return false;
-    if (level === undefined) level = s.height; else if (s.height !== level) return false;
-    return true;
+    if (s.height < lo) lo = s.height;
+    if (s.height > hi) hi = s.height;
+    return hi - lo <= PAD_MAX_SPREAD;
   };
-  // Probe the corners and centre first: the predicate is order-free (every tile must pass and
-  // share one level), and a straddling footprint usually betrays its second level at a corner —
-  // so most failures cost ~5 samples instead of a full footprint scan. Passing sites still get
-  // the complete scan below, so the answer is identical to footprintSpread's.
-  if (!check(ox, oy) || !check(ox + w - 1, oy) || !check(ox, oy + h - 1) || !check(ox + w - 1, oy + h - 1) || !check(ox + (w >> 1), oy + (h >> 1))) return false;
+  // ADR-683: two-tier scan. A coarse every-other-tile lattice runs first — a water tile,
+  // a hard unbuildable tile, or a >cap spread ON the lattice is a definitive rejection,
+  // so most failing candidates die at ~a quarter of the full scan's samples. Candidates
+  // the lattice passes get the complete scan below, so the verdict is exactly the full
+  // scan's: the lattice can only reject early, never accept.
+  for (let y = oy; y < oy + h; y += 2) for (let x = ox; x < ox + w; x += 2) if (!check(x, y)) return false;
+  if (!check(ox + w - 1, oy) || !check(ox, oy + h - 1) || !check(ox + w - 1, oy + h - 1)) return false;
   for (let y = oy; y < oy + h; y++) for (let x = ox; x < ox + w; x++) if (!check(x, y)) return false;
   return true;
 }
@@ -1874,7 +1971,8 @@ const mapSiteSizes = new Map<string, { w: number; h: number }>();
 
 /**
  * ADR-586: planAbandonedChunk without building the site's layout — identical rolls (the
- * 0x51CE0001 stream is consumed in the same order: kind, rot, origin x, origin y, ruin;
+ * 0x51CE0001 stream is consumed by the one shared rollLegacySite (ADR-682: kind, rot, the
+ * terrain-checked origin search, ruin);
  * buildKind/rotateBuilt draw from no stream), with the footprint size served from
  * mapSiteSizes instead of a fresh build. Exists because a map survey enumerates up to
  * ~300k chunks and a full layout build per planned chunk costs seconds; the adr586 test
@@ -1897,7 +1995,7 @@ export function planAbandonedChunkForMap(seed: number, cx: number, cy: number): 
  * map and the in-game world map. Pure function of (seed, generator sampler): per chunk it
  * runs planAbandonedChunkForMap (= planAbandonedChunk), then applies the same two seed-only
  * gates stampAbandonedSite applies before queueing (the spawn exclusion and the strict
- * single-level terrain gate, via mapSiteTerrainOk with the shipped data defs — the defs
+ * pad terrain gate (ADR-682: spread <= PAD_MAX_SPREAD, graded flat at stamp), via mapPadOk with the shipped data defs — the defs
  * every production world uses). The live-state gates (an existing marker, a busy footprint)
  * cannot apply to a fresh-world survey. Player terrain edits after a chunk first loads can
  * change what a later re-stamp would do; the maps show the seed's sites, as the discovery
@@ -1907,16 +2005,33 @@ export function planAbandonedChunkForMap(seed: number, cx: number, cy: number): 
  */
 export function mapAbandonedSites(seed: number, sampleAt: (x: number, y: number) => { tile: number; height: number }, cx0: number, cy0: number, cx1: number, cy1: number): MapAbandonedSite[] {
   const out: MapAbandonedSite[] = [];
+  // ADR-683: this function's gates and the settlement layer's candidate checks read
+  // through one memoised sampler — they overlap heavily (the same footprint is gated,
+  // then re-gated by the settlement pick), and a generator sample is the survey's
+  // dominant cost, so caching each tile for the span of one call makes re-reads free.
+  // The legacy planner is NOT lent this sampler (see rollLegacySite: its origin search
+  // must stay on the seed's bench generator for map/stamp parity). The cache is dropped
+  // when the call returns (and cleared past ~300k tiles, bounding memory).
+  const cache = new Map<string, { tile: number; height: number }>();
+  const memo = (x: number, y: number): { tile: number; height: number } => {
+    const k = `${x},${y}`;
+    let v = cache.get(k);
+    if (!v) {
+      if (cache.size > 300_000) cache.clear();
+      v = sampleAt(x, y); cache.set(k, v);
+    }
+    return v;
+  };
   for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
     const planned = planAbandonedChunkForMap(seed, cx, cy); if (!planned) continue;
     if (nearSpawn(seed, planned.originX, planned.originY, planned.width, planned.height)) continue;
-    if (!mapSiteTerrainOk(sampleAt, planned.originX, planned.originY, planned.width, planned.height)) continue;
+    if (!mapPadOk(memo, planned.originX, planned.originY, planned.width, planned.height)) continue;
     out.push({ originX: planned.originX, originY: planned.originY, kind: planned.kind, width: planned.width, height: planned.height });
   }
   // ADR-595: the settlement layer, with the same terrain gate the stamper applies
-  const terrainOk = (ox: number, oy: number, w: number, h: number): boolean => mapSiteTerrainOk(sampleAt, ox, oy, w, h);
+  const terrainOk = (ox: number, oy: number, w: number, h: number): boolean => mapPadOk(memo, ox, oy, w, h);
   for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
-    const sp = planSettlementChunk(seed, cx, cy, { tileAt: (x, y) => sampleAt(x, y).tile, terrainOk }); if (!sp) continue;
+    const sp = planSettlementChunk(seed, cx, cy, { tileAt: (x, y) => memo(x, y).tile, terrainOk }); if (!sp) continue;
     if (nearSpawn(seed, sp.originX, sp.originY, sp.width, sp.height) || !terrainOk(sp.originX, sp.originY, sp.width, sp.height)) continue;
     out.push({ originX: sp.originX, originY: sp.originY, kind: sp.kind, width: sp.width, height: sp.height });
   }

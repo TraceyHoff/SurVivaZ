@@ -242,7 +242,7 @@ describe("ADR-384 single-level abandoned ruins", () => {
     // Loose bounds on a large deterministic sample (5 seeds x 441 chunks, real
     // generator terrain) so a retune or a gate change that moves the realised
     // density is caught here, not on a live world.
-    let chunks = 0, plans = 0, flatPlans = 0;
+    let chunks = 0, plans = 0, flatPlans = 0, padPlans = 0;
     for (let seed = 1; seed <= 5; seed++) {
       const gen = new ProceduralGenerator({ seed });
       const w = makeWorld({}, seed);
@@ -254,6 +254,7 @@ describe("ADR-384 single-level abandoned ruins", () => {
         plans++;
         const site = G.planAbandonedSite(seed, plan.originX, plan.originY, { kind: plan.kind, rot: plan.rot, ruin: plan.ruin });
         if (G.siteTerrainOk(w, plan.originX, plan.originY, site.width, site.height)) flatPlans++;
+        if (G.sitePadOk(w, plan.originX, plan.originY, site.width, site.height)) padPlans++;
       }
     }
     // ADR-680 (2026-12-06): this ±10-chunk survey is the deep centre, where the radial factor
@@ -261,8 +262,12 @@ describe("ADR-384 single-level abandoned ruins", () => {
     // buildings and no centre clustering; the wilds carry the density now, pinned by
     // adr680_ruin_distribution). Measured under ADR-680: planRate 0.0268, flatRate 0.3898
     // (bench origins at the survey fringe lift it past ADR-619's 0.2416), realised 0.0104.
+    // ADR-682 (2026-12-07): the radial factor here is 0.35 and SITE_CHANCE is 0.04, and the
+    // stamp no longer realises only the flat share — it grades any pad-gate footprint
+    // (spread <= 3) flat and stamps it. Measured under ADR-682: planRate 0.0150,
+    // flatRate 0.2727, padRate 0.7879, realised (planRate x padRate) 0.0118.
     const planRate = plans / chunks;
-    expect(planRate).toBeGreaterThan(0.015);
+    expect(planRate).toBeGreaterThan(0.010);
     expect(planRate).toBeLessThan(0.045);
     const flatRate = flatPlans / plans; // ADR-411: ~0.35 of planned sites are single-level (was ~0.41 —
     // taller wilderness relief, plateau steps up to 8, leaves fewer perfectly flat footprints).
@@ -277,7 +282,10 @@ describe("ADR-384 single-level abandoned ruins", () => {
     expect(flatRate).toBeGreaterThan(0.20);
     expect(flatRate).toBeLessThan(0.60);
     // Realised density at the centre: ~0.010 under ADR-680 (was ~0.10 in the ADR-385 era).
-    const realised = planRate * flatRate;
+    // ADR-682: realised is planRate x padRate now — the stamp grades pad-gate footprints
+    // flat instead of skipping every straddling one (flatRate above keeps guarding the
+    // naturally-flat share the planner's origin search still prefers).
+    const realised = planRate * (padPlans / plans);
     expect(realised).toBeGreaterThan(0.004);
     expect(realised).toBeLessThan(0.03);
   });
