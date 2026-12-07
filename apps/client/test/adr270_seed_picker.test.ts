@@ -28,10 +28,10 @@ describe("ADR-270: world seed before character creation", () => {
     input.value = " 424242 "; input.dispatchEvent(new Event("input"));
     expect(document.querySelector("[data-role=chosen-seed]")?.textContent).toContain("424242");
     button("Create world").click();
-    // ADR-672: the choice also carries the spawn name; these flows click Create before the
-    // first survey draw has computed the seed's points, so the name is the "east" fallback —
-    // the index is the part that matters.
-    await expect(choice).resolves.toEqual({ kind: mode, seed: 424242, spawnIndex: 0, spawnName: "east" }); // ADR-589: default spawn choice
+    // ADR-672/676: the choice also carries the spawn label; these flows click Create before
+    // the first survey draw has computed the seed's points, and the label is the point's
+    // number in the cycle order — index 0 is "1".
+    await expect(choice).resolves.toEqual({ kind: mode, seed: 424242, spawnIndex: 0, spawnName: "1" }); // ADR-589: default spawn choice
   });
   it("blank uses the displayed generated seed; Random chooses a valid reusable seed", async () => {
     const { choice } = open(); button("Singleplayer").click(); await flush();
@@ -40,7 +40,7 @@ describe("ADR-270: world seed before character creation", () => {
     input.value = ""; input.dispatchEvent(new Event("input"));
     expect(document.querySelector("[data-role=chosen-seed]")?.textContent).toContain(String(generated));
     input.focus(); input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    await expect(choice).resolves.toEqual({ kind: "singleplayer", seed: generated, spawnIndex: 0, spawnName: "east" }); // ADR-672: fast-click fallback name, as above
+    await expect(choice).resolves.toEqual({ kind: "singleplayer", seed: generated, spawnIndex: 0, spawnName: "1" }); // ADR-676: fast-click number label, as above
   });
   it("invalid seeds do not proceed; unsigned zero is valid", () => {
     for (const text of ["abc", "-1", "1.5", "4294967296", "Infinity"]) expect(parseWorldSeed(text, 1)).toBeUndefined();
@@ -61,10 +61,12 @@ describe("ADR-270: world seed before character creation", () => {
     const press = (key: string) => { for (const type of ["keydown", "keyup"]) document.activeElement!.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); };
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Random"));
     // ADR-585: the survey zoom buttons are gamepad-reachable stops between Random and Create.
-    press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Zoom out −"));
+    // ADR-677: the survey opens at the widest stride, so Zoom out starts disabled and the
+    // focus walk skips it — Zoom in is the only zoom stop until the player zooms in.
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Zoom in +"));
     // ADR-588/589: the Spawn point and Structures buttons are stops too, in DOM order.
-    press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Spawn point: east"));
+    // ADR-676: the Spawn button's label is the point's number.
+    press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Spawn point: 1"));
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Structures: shown"));
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Create world"));
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Back"));
