@@ -18,6 +18,10 @@
 // clear keeps its neighbourhood ruin-free and nothing else is loaded. bootPieces is
 // therefore 0; the boot-area premise below is now just "nothing pending at boot".
 // The (-1,-17) site stands: seed 11's nearest sampled point is ~560 tiles away.
+// ADR-680 re-probe: the shared roll sequence and bench siting re-dealt seed 11's chunks —
+// (-1,-17) now plans nothing (its legacy roll misses under the new sequence). Chunk
+// (19,-12) holds a kind-27 6x4 site 372 tiles from the nearest of the twelve points,
+// isolated from every other mapped site by several chunks on all sides.
 import { describe, expect, it } from "vitest";
 import { Transform } from "@engine/core";
 import {
@@ -30,8 +34,8 @@ import { MemoryWorldStore } from "@engine/persist";
 import { createGameServer } from "../src/main.js";
 
 const SEED = 11;
-/** Chunk (-1,-17): a site that is NOT boot-loaded, so its stamp is an in-play stamp. */
-const SITE = { id: 92, x: -1 * 32 + 16, y: -17 * 32 + 16, radius: 0 };
+/** Chunk (19,-12): a site that is NOT boot-loaded, so its stamp is an in-play stamp. */
+const SITE = { id: 92, x: 19 * 32 + 16, y: -12 * 32 + 16, radius: 0 };
 
 function zOf(w: ReturnType<typeof createGameServer>["world"], e: number): number {
   return w.getField(e, PieceSlot, "z") ?? Math.round((w.getField(e, Transform, "z") ?? 0) / gameplayDefs(w).building.levelHeight);
