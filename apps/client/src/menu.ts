@@ -29,15 +29,14 @@ declare const __BRANDING__: Branding | undefined;
 const BR: Branding = (typeof __BRANDING__ !== "undefined" && __BRANDING__) || { title: "Cozy Wild", tagline: "survival", logo: "", bg: "", plates: false, icons: false, loading: false, loadingAnim: false };
 /** {app.title}: Art's branding.json title (placeholder until the game is named). */
 export const APP_TITLE = BR.title;
-export type MenuChoice = { kind: "singleplayer"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number; /** ADR-672: the chosen point's name, derived from its position (for the build screen's spawn line) */ spawnName?: string } | { kind: "multiplayer"; url: string } | { kind: "host"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number; /** ADR-672: the chosen point's name, derived from its position */ spawnName?: string } | { kind: "join"; code: string };
-/** ADR-672: spawn points are sampled per seed anywhere in the disc, so a point's name is
- * derived from where it actually sits — the 8-wind compass direction from the origin
- * (world axes: -y is north), with "far" once it lies well outside the old starter ring.
- * (ADR-589/623 named the points by index, back when the layout was fixed.) */
-export function spawnPointName(p: { x: number; y: number }): string {
-  const dirs = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"] as const;
-  const idx = ((Math.round(Math.atan2(p.x, -p.y) / (Math.PI / 4)) % 8) + 8) % 8;
-  return Math.hypot(p.x, p.y) > 600 ? `far ${dirs[idx]!}` : dirs[idx]!;
+export type MenuChoice = { kind: "singleplayer"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number; /** ADR-676: the chosen point's number label ("1".."12", for the build screen's spawn line) */ spawnName?: string } | { kind: "multiplayer"; url: string } | { kind: "host"; seed?: number; /** ADR-589: chosen spawn point index */ spawnIndex?: number; /** ADR-676: the chosen point's number label */ spawnName?: string } | { kind: "join"; code: string };
+/** ADR-676: spawn points are numbered, not named — a point's label is its place in the
+ * cycle order (computeSpawnPoints returns the twelve in compass order, so the Spawn
+ * button walks Spawn point 1, 2, 3 … around the survey). This replaces ADR-672's
+ * position-derived compass names ("far north-east"): a number is unambiguous, where a
+ * compass label still left the player hunting the survey for which ring it meant. */
+export function spawnPointName(index: number): string {
+  return String(index + 1);
 }
 /** hostCap: desktop P2P host player cap incl. the host (mobile hosts are fixed at 6, see p2p.ts). */
 export interface Settings { bots: number; showHud: boolean; fullscreen: boolean; hostCap: number; /** ADR-121: new-world rules */ hordes: boolean; hordeGraceDays: number; /** Task 22: AI humans in multiplayer (new worlds) */ aiHumans?: boolean; /** ADR-535: ambient zombies in new worlds (default on; off also stops hordes) */ zombies?: boolean; /** ADR-580: Creative mode in new worlds (default OFF; free craft/build, no vitals drain or damage for human players) */ creative?: boolean; /** ADR-126: tool symbol near resource nodes */ toolHints: boolean; /** ADR-173: name tags over other players */ nameTags?: boolean; /** ADR-306: hidden-ledge drop arrows (on by default; off for a harder run) */ ledgeWarnings?: boolean; /** ADR-239/243: HUD temperature units (default F; C only with tempUnitChosen) */ tempUnit?: "C" | "F"; /** ADR-243: the player picked tempUnit themselves */ tempUnitChosen?: boolean }
@@ -399,7 +398,8 @@ export class BootUI {
         // that extent at the player walk speed (movement.json, tiles/s) — there is no
         // metres-per-tile constant anywhere in the game, so no distance in metres is claimed.
         // The survey is one window on an endless world: it streams on beyond it, no fixed edge.
-        let strideIdx = 3; // SURVEY_STRIDES[3] = 24 → 3,072 tiles across by default
+        let strideIdx = SURVEY_STRIDES.length - 1; // ADR-677: the survey opens zoomed all the way out (the widest stride, 6,144 tiles across); Zoom in steps closer from there
+        let zoomTouched = false; // ADR-677: a manual zoom (button, wheel or pinch) before a seed's first draw must not be overridden by that draw's ADR-672 auto-framing; a seed edit re-arms the framing
         let surveySpawns: { x: number; y: number }[] = []; // ADR-672: the current seed's points, for spawnName()
         // ADR-589: the player's chosen spawn point (index into the seed's points; ADR-623: twelve —
         // the four quadrant starts plus eight outer ones). The selected
@@ -410,22 +410,25 @@ export class BootUI {
         let paintLatest: (ruins: readonly { px: number; py: number }[]) => void = () => {};
         // ADR-588: abandoned-structure markers can be hidden (shared with the in-game map).
         let showStructures = loadShowStructures();
-        // ADR-672: name each point by where it actually sits on the north-up survey
-        // (spawnPointName reads the point's own position). computeSpawnPoints returns the
-        // twelve in compass order, so the cycle walks around the map.
-        const spawnName = (i: number): string => { const p = surveySpawns[i]; return p ? spawnPointName(p) : "east"; };
+        // ADR-676: each point's label is its number in the cycle order (spawnPointName
+        // reads the index, not the position). computeSpawnPoints returns the twelve in
+        // compass order, so the numbered cycle walks around the map.
+        const spawnName = (i: number): string => spawnPointName(i);
         const surveyNote = (stride: number): string => {
           const extent = PREVIEW.width * stride;
           const walkMinutes = Math.max(1, Math.round(extent / defaultDefs().movement.walkSpeed / 60));
-          return `World survey · ${extent} × ${extent} tiles around the spawn area · about ${walkMinutes} minutes' walk across · North ↑. The yellow ○ is your spawn point (to the ${spawnName(selectedSpawn)}) — tap another ○ or use the Spawn point button to pick a different start. ◆ marks an abandoned structure. Shading shows relief. The world is endless — it streams on beyond the surveyed area, with no fixed edge. Zoom in for detail, out for more of the map.`;
+          return `World survey · ${extent} × ${extent} tiles around the spawn area · about ${walkMinutes} minutes' walk across · North ↑. The yellow ○ is spawn point ${spawnName(selectedSpawn)} — tap another ○ or use the Spawn point button to pick a different start. ◆ marks an abandoned structure. Shading shows relief. The world is endless — it streams on beyond the surveyed area, with no fixed edge. Zoom in for detail, out for more of the map.`;
         };
         note.textContent = surveyNote(SURVEY_STRIDES[strideIdx]!);
         let previewTimer = 0, surveyTimer = 0, surveyRun = 0;
         let surveyGen: { seed: number; gen: ProceduralGenerator; spawns: { x: number; y: number }[] } | undefined;
         const zoomIn = mpButton("Zoom in +", "survey-zoom-in", () => setStride(strideIdx - 1));
         const zoomOut = mpButton("Zoom out −", "survey-zoom-out", () => setStride(strideIdx + 1));
+        // ADR-677: the ends' disabled state holds from the first paint, not just after the
+        // first survey draw refreshes it (draw() keeps it in step from there).
+        zoomIn.disabled = strideIdx === 0; zoomOut.disabled = strideIdx === SURVEY_STRIDES.length - 1;
         // ADR-589: cycle the chosen spawn point (gamepad/keyboard path; tapping a ring on the
-        // survey does the same). The label names the point's side of the survey.
+        // survey does the same). The label is the point's number (ADR-676).
         const spawnBtn = mpButton("", "survey-spawn", () => selectSpawn((selectedSpawn + 1) % (surveyGen?.spawns.length ?? 12)));
         const refreshSpawnBtn = (): void => { spawnBtn.textContent = `Spawn point: ${spawnName(selectedSpawn)}`; };
         // ADR-588: show/hide the abandoned-structure diamonds (shared with the in-game map).
@@ -444,7 +447,7 @@ export class BootUI {
         function setStride(i: number): void {
           const n = Math.max(0, Math.min(SURVEY_STRIDES.length - 1, i));
           if (n === strideIdx) return;
-          strideIdx = n;
+          strideIdx = n; zoomTouched = true;
           const v = parseWorldSeed(seed.value, generated); if (v !== undefined) draw(v);
         }
         const draw = (value: number): void => {
@@ -456,8 +459,8 @@ export class BootUI {
             // (never on a manual zoom), widen the survey to the smallest stride whose
             // extent covers the farthest point, so every ring starts on the map.
             const farthest = Math.max(...surveySpawns.map((p) => Math.hypot(p.x, p.y)), 0);
-            while (strideIdx < SURVEY_STRIDES.length - 1 && (PREVIEW.width * SURVEY_STRIDES[strideIdx]!) / 2 < farthest + 64) strideIdx++;
-            refreshSpawnBtn(); // the names exist only once this seed's points do
+            while (!zoomTouched && strideIdx < SURVEY_STRIDES.length - 1 && (PREVIEW.width * SURVEY_STRIDES[strideIdx]!) / 2 < farthest + 64) strideIdx++;
+            refreshSpawnBtn(); // keep the button label in step with this seed's points
           }
           const stride = SURVEY_STRIDES[strideIdx]!;
           const { gen, spawns } = surveyGen;
@@ -526,7 +529,7 @@ export class BootUI {
           // ADR-585: typing supersedes the shown survey — stop its ruin fill-in at once, so
           // the image stays frozen until the debounced redraw (and no work is wasted on a
           // seed the player has already typed past).
-          clearTimeout(surveyTimer); surveyRun++;
+          clearTimeout(surveyTimer); surveyRun++; zoomTouched = false; // ADR-677: a seed edit re-arms ADR-672's auto-framing for the new seed's first draw
           chosen.textContent = value === undefined ? "Enter a whole number from 0 to 4294967295." : `World seed: ${value} · Keep this number to replay this world.`;
           preview.hidden = value === undefined; preview.setAttribute("aria-busy", String(value !== undefined));
           if (value !== undefined) previewTimer = window.setTimeout(() => draw(value), 100);

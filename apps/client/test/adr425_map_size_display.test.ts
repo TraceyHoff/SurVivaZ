@@ -23,10 +23,11 @@ describe("ADR-425: map size display in the map-generation window", () => {
     void ui.menu({ hostedStatic: true, defaultUrl: "", initialSeed: "424242", savedSeed: async () => undefined, mp: { probe: async () => 1 } });
     click("Singleplayer"); await flush();
     const note = document.querySelector(".preview-note")!;
-    // ADR-585: the default survey stride is SURVEY_STRIDES[3] (24) — the note's extent is
-    // PREVIEW.width x that stride. If the menu's default zoom changes, this fails until
-    // the note (built from the same constants in menu.ts) is re-checked.
-    const extent = PREVIEW.width * SURVEY_STRIDES[3]!;
+    // ADR-677: the survey opens at the widest stride (the last SURVEY_STRIDES entry) —
+    // the note's extent is PREVIEW.width x that stride. If the menu's default zoom
+    // changes, this fails until the note (built from the same constants in menu.ts)
+    // is re-checked.
+    const extent = PREVIEW.width * SURVEY_STRIDES[SURVEY_STRIDES.length - 1]!;
     expect(note.textContent).toContain(`${extent} × ${extent} tiles`);
     // Human-readable scale: minutes to walk across the surveyed extent at the player walk
     // speed (movement.json walkSpeed, tiles/s). No metres-per-tile constant exists, so no metres.

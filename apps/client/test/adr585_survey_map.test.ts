@@ -23,13 +23,11 @@ describe("ADR-585 world-generation survey map", () => {
     const note = document.querySelector(".preview-note")!;
     const zoomIn = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Zoom in +")!;
     const zoomOut = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Zoom out −")!;
-    expect(note.textContent).toContain("3072 × 3072 tiles"); // default stride 24
-    expect(zoomIn.disabled).toBe(false); expect(zoomOut.disabled).toBe(false);
-    zoomOut.click();
-    expect(note.textContent).toContain("6144 × 6144 tiles"); // stride 48, the widest
-    expect(zoomOut.disabled).toBe(true);
+    expect(note.textContent).toContain("6144 × 6144 tiles"); // ADR-677: opens at the widest stride (48)
+    expect(zoomIn.disabled).toBe(false); expect(zoomOut.disabled).toBe(true);
     zoomIn.click();
-    expect(note.textContent).toContain("3072 × 3072 tiles");
+    expect(note.textContent).toContain("3072 × 3072 tiles"); // stride 24
+    expect(zoomOut.disabled).toBe(false);
     zoomIn.click();
     expect(note.textContent).toContain("1536 × 1536 tiles"); // stride 12, the old preview extent
     zoomIn.click();

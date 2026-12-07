@@ -55,10 +55,10 @@ describe("ADR-589 seed-page spawn choice", () => {
 
   it("the Spawn point button cycles the twelve points and the survey paints the selection yellow", async () => {
     await openSeedPage();
-    // ADR-672: names derive from each point's own position for this seed — compute the
-    // expected cycle from the same source the page uses instead of pinning a fixed layout.
+    // ADR-676: labels are the points' numbers in cycle order — compute the expected
+    // cycle from the same source the page uses instead of pinning a fixed layout.
     const pts = computeSpawnPoints(new ProceduralGenerator({ seed: 424242 }));
-    const names = pts.map((p) => spawnPointName(p));
+    const names = pts.map((_, i) => spawnPointName(i));
     const btn = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.dataset["action"] === "survey-spawn")!;
     // the label names a point only once the page's first survey draw has computed the
     // seed's points — wait for it like a player would see it settle.
@@ -69,7 +69,7 @@ describe("ADR-589 seed-page spawn choice", () => {
       btn.click(); expect(btn.textContent).toBe(`Spawn point: ${names[i % 12]}`);
     }
     const note = document.querySelector(".preview-note")!;
-    expect(note.textContent).toMatch(/yellow ○ is your spawn point/);
+    expect(note.textContent).toMatch(/yellow ○ is spawn point 1/);
     const img = document.querySelector<HTMLImageElement>("[data-role=world-preview]")!;
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline && !decodeURIComponent(img.src).includes("#ffd23e")) await new Promise((r) => setTimeout(r, 100));
@@ -78,13 +78,12 @@ describe("ADR-589 seed-page spawn choice", () => {
 
   it("Create world resolves with the chosen spawnIndex", async () => {
     const { choice } = await openSeedPage();
-    const pts = computeSpawnPoints(new ProceduralGenerator({ seed: 424242 }));
     const btn = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.dataset["action"] === "survey-spawn")!;
     const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline && btn.textContent !== `Spawn point: ${spawnPointName(pts[0]!)}`) await new Promise((r) => setTimeout(r, 100));
+    while (Date.now() < deadline && btn.textContent !== `Spawn point: ${spawnPointName(0)}`) await new Promise((r) => setTimeout(r, 100));
     btn.click(); // -> index 1
     click("Create world");
-    await expect(choice).resolves.toMatchObject({ kind: "singleplayer", seed: 424242, spawnIndex: 1, spawnName: spawnPointName(pts[1]!) });
+    await expect(choice).resolves.toMatchObject({ kind: "singleplayer", seed: 424242, spawnIndex: 1, spawnName: spawnPointName(1) });
   }, 60_000);
 
   it("the seed page's Structures toggle flips, persists, and is shared with the map default", async () => {
