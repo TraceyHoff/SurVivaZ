@@ -22,6 +22,7 @@ let camRot: CameraRotateControl | undefined; // ADR-253
 import { mountUi } from "./ui-root.js";
 import { showRenderError, glInfo } from "./glcheck.js";
 import { BUILD_HASH, errorLog, installGlobalErrorCapture, logRecoverable } from "./error-log.js";
+import { dynImport } from "./stale-build.js"; // ADR-681: lazy imports heal deploy skew by reloading once
 import { assetBytes, assetCacheName, versionedAssetUrl, setAssetCacheVersion, loadAssetContentHashes, contentHashOf, setRenderErrorSink, Sprite } from "@engine/render";
 import { startDiag } from "./diag.js";
 import { installFullscreenRestore, exitFullscreen } from "./fullscreen.js";
@@ -527,7 +528,7 @@ let spStatus: { state: string; error: string | undefined } | undefined;
 const settings = loadSettings();
 /** Singleplayer: in-browser authoritative server (lazy chunk) in "singleplayer" mode; human bots spawn automatically. */
 async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Promise<void> {
-  const { createLocalServer, openBrowserStore, localStatus } = await import("./local.js");
+  const { createLocalServer, openBrowserStore, localStatus } = await dynImport(() => import("./local.js"));
   spStatus = localStatus;
   try {
     // ADR-579: settings are re-read here, not taken from the module-level snapshot (which is
@@ -550,7 +551,7 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     const log = (m: string): void => console.info(`[local] ${m}`);
     // ADR-105: run the server sim + bots in a Web Worker (keeps the main thread for render/input, big win on phones);
     // ?worker=0, no Worker support, or a worker that fails/stalls on startup falls back to the in-tab server.
-    const { startWorkerServer } = await import("./local-bridge.js");
+    const { startWorkerServer } = await dynImport(() => import("./local-bridge.js"));
     // ADR-254: ?seed=N forces a reproducible world; otherwise createLocalServer picks a random seed for a new save.
     const seedParam = params.get("seed"); const seedOpt = chosenSeed !== undefined ? { seed: chosenSeed } : seedParam != null && seedParam !== "" && Number.isFinite(Number(seedParam)) ? { seed: Number(seedParam) } : {};
     let local: import("./local-bridge.js").LocalServerHandle | undefined = params.get("worker") === "0" ? undefined
@@ -576,7 +577,7 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
       run: async ({ resetSettings }) => {
         wiped = true; pumpLocal = undefined; session.onEnded = undefined; session.disconnect();
         await srv.stop(); // closes the IndexedDB connection so the delete isn't blocked by this tab
-        const { wipeSingleplayerSave } = await import("./delete-progress.js");
+        const { wipeSingleplayerSave } = await dynImport(() => import("./delete-progress.js"));
         const r = await wipeSingleplayerSave({ slot: SLOT, resetSettings });
         setTimeout(() => backToMenu(r.ok ? r.message : `${r.message} Then use Main menu → Manage saves.`), r.ok ? 1200 : 4000);
         if (!r.ok) throw new Error(r.message);
@@ -601,12 +602,12 @@ function backToMenu(notice: string, page?: "multiplayer"): void {
   location.reload();
 }
 async function p2pSignaling(): Promise<import("./p2p.js").Signaling> {
-  const { PeerJsSignaling, resolveIceServers } = await import("./p2p.js");
+  const { PeerJsSignaling, resolveIceServers } = await dynImport(() => import("./p2p.js"));
   return new PeerJsSignaling({ iceServers: resolveIceServers(params.get("ice") ?? import.meta.env["VITE_ICE_SERVERS"]) });
 }
 /** Host game: authoritative server in this tab (mode "multiplayer"), guests over WebRTC, room code via signaling. */
 async function startHost(chosenSeed?: number, spawnIndex?: number): Promise<void> {
-  const [{ startP2PHost }, { openBrowserStore }, { hostPlayerCap, detectDevice }] = await Promise.all([import("./host.js"), import("./local.js"), import("./p2p.js")]);
+  const [{ startP2PHost }, { openBrowserStore }, { hostPlayerCap, detectDevice }] = await Promise.all([dynImport(() => import("./host.js")), dynImport(() => import("./local.js")), dynImport(() => import("./p2p.js"))]);
   const cap = hostPlayerCap(detectDevice(), settings.hostCap);
   let host: import("./host.js").P2PHost;
   try {
@@ -618,7 +619,7 @@ async function startHost(chosenSeed?: number, spawnIndex?: number): Promise<void
       ...(iso?.registry.cosmetics?.size ? { catalog: iso.registry.cosmetics } : {}), log: (m) => console.info(`[host] ${m}`) });
   } catch (e) { backToMenu(`Couldn't host: ${e instanceof Error ? e.message : String(e)}`, "multiplayer"); return; }
   pumpLocal = host.local.pump;
-  const { formatRoomCode } = await import("./p2p.js");
+  const { formatRoomCode } = await dynImport(() => import("./p2p.js"));
   const end = (): void => { void host.leave().finally(() => backToMenu("Session ended.", "multiplayer")); };
   leaveCurrent = () => host.leave();
   deleteInfo = () => ({ label: "Delete hosted world", settingsOption: false,
@@ -635,7 +636,7 @@ async function startHost(chosenSeed?: number, spawnIndex?: number): Promise<void
 }
 /** Join with code: guest over WebRTC; "Host ended the session" (or a lost link) returns to the menu. */
 async function startJoin(raw: string): Promise<void> {
-  const [{ guestTransport }, { normalizeRoomCode, formatRoomCode }] = await Promise.all([import("./host.js"), import("./p2p.js")]);
+  const [{ guestTransport }, { normalizeRoomCode, formatRoomCode }] = await Promise.all([dynImport(() => import("./host.js")), dynImport(() => import("./p2p.js"))]);
   const code = normalizeRoomCode(raw);
   if (!code) { backToMenu("That isn't a valid room code (6 letters/digits, e.g. ABC-234).", "multiplayer"); return; }
   session.onEnded = (detail) => backToMenu(detail, "multiplayer");
@@ -823,11 +824,11 @@ if (creatorShot) {
     loadProgress.complete(); await boot.finish("Ready");
     let notice: string | undefined, page: string | null = null;
     try { notice = sessionStorage.getItem(P2P_NOTICE_KEY) ?? undefined; sessionStorage.removeItem(P2P_NOTICE_KEY); page = sessionStorage.getItem(MENU_PAGE_KEY); sessionStorage.removeItem(MENU_PAGE_KEY); } catch { /* ignore */ }
-    const { hostPlayerCap, detectDevice } = await import("./p2p.js"); const hc = hostPlayerCap(detectDevice(), settings.hostCap);
+    const { hostPlayerCap, detectDevice } = await dynImport(() => import("./p2p.js")); const hc = hostPlayerCap(detectDevice(), settings.hostCap);
     const choice = await boot.menu({ slot: SLOT, hostedStatic: import.meta.env["VITE_DEFAULT_OFFLINE"] === "1", defaultUrl, ...(notice ? { notice } : {}), ...(page === "multiplayer" ? { page } : {}),
       ...(params.has("seed") ? { initialSeed: params.get("seed")! } : {}),
       savedSeed: async (mode) => {
-        const { openBrowserStore } = await import("./local.js");
+        const { openBrowserStore } = await dynImport(() => import("./local.js"));
         const db = mode === "host" ? `engine-p2p-host-${SLOT}` : params.get("dev") === "sandbox" ? "engine-sandbox" : `engine-local-${SLOT}`;
         const store = await openBrowserStore(db);
         try { const seed = store.readMeta()?.seed; menuWorldSeed = seed; return seed; }
