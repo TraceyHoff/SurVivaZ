@@ -37,6 +37,8 @@ export interface UINavOptions {
   ignoreBoot?: boolean;
   /** default true: Android/browser back (popstate) closes the top modal */
   history?: boolean;
+  /** ADR-691: called after any modal opens or closes (the stack changed). */
+  onStackChange?: () => void;
 }
 export interface GamepadLikeNav { buttons: readonly { pressed: boolean; value?: number }[]; axes: readonly number[]; mapping?: string; id?: string; index?: number; connected?: boolean }
 export const PAD = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
@@ -123,7 +125,7 @@ export class UINav {
       b.setAttribute("aria-label", "Back"); b.addEventListener("click", () => this.closeId(id));
       (el.querySelector(".gm-panel") ?? el).prepend(b);
     }
-    this.stack.push({ id, el, onClose, restore }); this.hints(el);
+    this.stack.push({ id, el, onClose, restore }); this.hints(el); this.o.onStackChange?.();
     this.backHistory?.sync(true);
     const first = el.querySelector<HTMLElement>("[autofocus]") ?? this.focusables()[0]; focusVisible(first);
     return { id, el, close: () => this.closeId(id) };
@@ -131,7 +133,7 @@ export class UINav {
   /** Close the top modal (B / Esc / Back button). */
   close(): void {
     const s = this.stack.pop(); if (!s) return;
-    s.el.remove(); s.onClose?.();
+    s.el.remove(); s.onClose?.(); this.o.onStackChange?.();
     if (!this.stack.length) this.o.input?.pop("Dialog");
     this.backHistory?.sync(this.stack.length > 0);
     const t = this.stack.at(-1); if (t) focusVisible(s.restore instanceof HTMLElement && s.restore.isConnected && t.el.contains(s.restore) && this.focusables().includes(s.restore) ? s.restore : this.focusables()[0]); else if (s.restore instanceof HTMLElement && s.restore.isConnected) s.restore.focus();

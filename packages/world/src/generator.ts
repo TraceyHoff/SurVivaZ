@@ -190,8 +190,15 @@ export const SHORE_SPECK_CELLS = 6;
  *  the smallest cap over rays instead of rejected — shrinking lengthens the span, which gentles
  *  the ramp, and keeps most of the capture (a grade-only reject gate cost too much capture for
  *  the same faces, and a face-aware reject gate's sparse sampling missed faces). Benches with a
- *  cap below 14 are rejected. Defaults (cell 64, core 24-26, gradeGate 2.7): flatRate 0.317,
+ *  cap below 14 are rejected. ADR-530 defaults (cell 64, core 24-26, gradeGate 2.7): flatRate 0.317,
  *  realised 0.082, BFS 99.09-99.88% over the 5 survey seeds, 0 faces over the ADR-272 window.
+ *  ADR-692 (2026-12-08): players asked for more flat ground — the wilderness read as all hills,
+ *  valleys, and mountains. The bench lattice is now plains-scale (cell 192, core 80-88): the
+ *  same pin + face-gated skirt mechanism, but each surviving bench is a ~160-tile flat plain
+ *  instead of a building pad. Measured on the 200..1000 ring (stride 4, seeds 1/42/123456):
+ *  exactly-flat tile share 0.069-0.093 -> 0.156-0.234, bench-core coverage 0.027-0.049 ->
+ *  0.061-0.131, height extremes unchanged (p5/p95 and |h|>=40 share within noise; massifs
+ *  still supply the peaks). New chunks only — generated chunks keep their stored heights.
  *  A bench's whole influence fits inside its own lattice cell (`coreMax <= cell / 2 - jitter -
  *  2`, enforced in the constructor): each cell is self-contained, so two benches can never
  *  interact — no Voronoi step between pinned levels (measured up to 109 levels on a dense
@@ -217,7 +224,7 @@ export const SHORE_SPECK_CELLS = 6;
  *  threshold the shrink enforces (ADR-272 bound is 3; default 2.7 leaves margin for rounding
  *  and unsampled points); 0 disables the gate. */
 export interface BenchOptions { cell: number; jitter: number; chance: number; coreMin: number; coreMax: number; gradeGate: number }
-export const BENCH_DEFAULTS: BenchOptions = { cell: 64, jitter: 2, chance: 1.0, coreMin: 24, coreMax: 26, gradeGate: 2.7 };
+export const BENCH_DEFAULTS: BenchOptions = { cell: 192, jitter: 2, chance: 1.0, coreMin: 80, coreMax: 88, gradeGate: 2.7 }; // ADR-692: plains-scale benches (was cell 64 / core 24-26 in ADR-530) — see DECISIONS
 const BENCH_SALT = 0x626e; // "bn"
 
 /** One flat bench: centre tile, core half-side, and its pinned level (integer). The core is the
@@ -914,8 +921,13 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       }
     }
     const p0 = centre(0), p1 = centre(length);
-    const floorStart = this.preCanyonHeightAt(Math.round(p0.x), Math.round(p0.y));
-    const floorEnd = this.preCanyonHeightAt(Math.round(p1.x), Math.round(p1.y));
+    // +0: preCanyonHeightAt can return -0 (a Math.round shore/bench blend landing in
+    // [-0.5, 0)); the stored rim anchors must be +0, because buildCanyon's floor[0]
+    // arithmetic (floorStart + (delta * 0) / length) yields +0 and adr532 compares the
+    // anchors with Object.is. ADR-692's bench move exposed an endpoint that a pad-scale
+    // bench used to cover with an ordinary level.
+    const floorStart = this.preCanyonHeightAt(Math.round(p0.x), Math.round(p0.y)) + 0;
+    const floorEnd = this.preCanyonHeightAt(Math.round(p1.x), Math.round(p1.y)) + 0;
     const span = Math.abs(floorEnd - floorStart);
     if (span > (tier === 0 ? 0.35 : 0.5) * length) return undefined;
     const s = 1 - span / length;
@@ -1300,13 +1312,21 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const key = `${gx},${gy}`;
     const hit = this.benchCellStatsCache.get(key); if (hit) return hit;
     const o = this.benchOpts!;
+    // ADR-692: the sample stride scales with the cell (192-cell: stride 12, ~289 samples) —
+    // a fixed stride 6 made a plains-scale cell cost ~8.5x the ADR-530 cell in raw field
+    // evals (adr423 chunk-gen budgets). The mid-range from the coarser grid can shift a
+    // bench level by a level or two; the face gate (benchMaxR0) still reads the raw field
+    // directly, so the ADR-272 face bound is unaffected.
+    const stride = Math.max(6, Math.round(o.cell / 16));
     let lo = Infinity, hi = -Infinity;
-    for (let y = gy * o.cell; y < (gy + 1) * o.cell; y += 6)
-      for (let x = gx * o.cell; x < (gx + 1) * o.cell; x += 6) {
+    for (let y = gy * o.cell; y < (gy + 1) * o.cell; y += stride)
+      for (let x = gx * o.cell; x < (gx + 1) * o.cell; x += stride) {
         const n = this.rawNaturalHeightAt(x, y);
         if (n < lo) lo = n; if (n > hi) hi = n;
       }
-    const stats = { level: Math.round((lo + hi) / 2), range: hi - lo };
+    // +0: Math.round(-0.5) is -0, and a -0 bench level leaked into canyon floorStart,
+    // whose Object.is comparisons (adr532) distinguish -0 from the floor array's +0.
+    const stats = { level: Math.round((lo + hi) / 2) + 0, range: hi - lo };
     if (this.benchCellStatsCache.size >= 1024) this.benchCellStatsCache.delete(this.benchCellStatsCache.keys().next().value!);
     this.benchCellStatsCache.set(key, stats);
     return stats;

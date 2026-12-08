@@ -90,6 +90,8 @@ export interface GameMenusOptions {
   gameplay?: GameplaySource;
   /** World-map panel body (world-map.ts): built fresh on each open so its canvas loop starts with the panel. */
   mapBody?: () => Node[];
+  /** ADR-691: notified when the pause menu, guide, or world map opens or closes (hostiles stand down while open). */
+  onUiShield?: (open: boolean) => void;
   /**
    * "Delete my progress" in Settings (ADR-099): what deleting means in the current mode (singleplayer save, or your
    * character on this server). `run` returns the message to show; throw to show an error. undefined = no entry.
@@ -110,12 +112,18 @@ export interface GameMenusOptions {
 type UINavOptions = ConstructorParameters<typeof UINav>[0];
 
 export class GameMenus {
-  readonly nav: UINav; readonly bar: HTMLElement | undefined; private chatLog: { text: string; chan: string }[] = []; private chatChannel = 1; private whisperTo = 0; private statusLine = "";
+  readonly nav: UINav; readonly bar: HTMLElement | undefined; private chatLog: { text: string; chan: string }[] = []; private chatChannel = 1; private whisperTo = 0; private statusLine = ""; private uiShieldOpen = false;
+  /** ADR-691: pause menu, guide, or world map anywhere on the stack = the player is reading. */
+  private syncUiShield(): void {
+    const open = this.nav.isOpenId("pause") || this.nav.isOpenId("guide") || this.nav.isOpenId("map");
+    if (open === this.uiShieldOpen) return;
+    this.uiShieldOpen = open; this.o.onUiShield?.(open);
+  }
   constructor(private readonly o: GameMenusOptions) {
     if (!document.getElementById("gm-style")) { const st = document.createElement("style"); st.id = "gm-style"; st.textContent = CSS; document.head.append(st); }
     const hotkeys: Record<string, () => void> = {};
     for (const m of GAME_MENUS) for (const k of m.hotkeys) hotkeys[k] = () => this.toggle(m.id);
-    this.nav = new UINav({ root: o.root, onPause: () => this.pause(), onPage: (d, kind) => { if (this.nav.top === "inventory" && pageContainer(d)) this.refresh(); else if (this.nav.top === "skills") { pageSkillCategory(d); this.refresh(); } else cycleTabs(this.nav, d, kind ?? "tab"); }, ...(o.input ? { input: o.input } : {}), hotkeys, ...(o.getGamepads ? { getGamepads: o.getGamepads } : {}), ...(o.pollGamepads !== undefined ? { pollGamepads: o.pollGamepads } : {}) });
+    this.nav = new UINav({ root: o.root, onPause: () => this.pause(), onStackChange: () => this.syncUiShield(), onPage: (d, kind) => { if (this.nav.top === "inventory" && pageContainer(d)) this.refresh(); else if (this.nav.top === "skills") { pageSkillCategory(d); this.refresh(); } else cycleTabs(this.nav, d, kind ?? "tab"); }, ...(o.input ? { input: o.input } : {}), hotkeys, ...(o.getGamepads ? { getGamepads: o.getGamepads } : {}), ...(o.pollGamepads !== undefined ? { pollGamepads: o.pollGamepads } : {}) });
     if (o.showMenuBar !== false) {
       const bar = document.createElement("nav"); bar.id = "game-menubar"; bar.setAttribute("aria-label", "Game menus");
       const add = (id: string, icon: string, title: string, fn: () => void): void => { const b = document.createElement("button"); b.type = "button"; b.dataset["open"] = id; b.dataset["tip"] = title; b.setAttribute("aria-label", title); if (isIconFile(icon)) b.append(iconImg(icon, 24, title)); else b.textContent = icon; b.addEventListener("pointerdown", (e) => e.stopPropagation()); b.addEventListener("click", (e) => { e.stopPropagation(); fn(); }); bar.append(b); };
@@ -126,7 +134,7 @@ export class GameMenus {
       o.root.append(bar); this.bar = bar;
     }
   }
-  destroy(): void { this.nav.destroy(); this.bar?.remove(); }
+  destroy(): void { if (this.uiShieldOpen) { this.uiShieldOpen = false; this.o.onUiShield?.(false); } this.nav.destroy(); this.bar?.remove(); }
 
   private panel(id: string, title: string, body: Node[], buttons: [string, () => void, (string | undefined)?, (string | undefined)?][] = []): HTMLElement {
     const m = document.createElement("div"); m.className = "gm-modal";

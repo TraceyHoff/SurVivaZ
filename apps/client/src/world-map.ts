@@ -3,7 +3,9 @@
  * map markers. North is up (world -x-y), east is right (world +x-y). Tiles are coloured with the renderer's TILE_COLORS
  * by TileId; only chunks the client has received are drawn (unknown tiles stay dark), so the map never invents terrain.
  * ADR-688: the view (centre/zoom/follow) is remembered per world and zoom runs out to 0.125 px/tile.
- * ADR-689: explored chunks are remembered (explored-map.ts) after they leave the streamed set, at quadrant grain.
+ * ADR-689: explored chunks are remembered (explored-map.ts) after they leave the streamed set.
+ * ADR-690: the memory is per-tile, so at normal zooms explored ground paints at full detail;
+ * only the far-zoom painter samples it at quadrant grain.
  * Input: touch/mouse drag to pan, wheel to zoom, two-finger pinch to zoom on mobile (the world point under the
  * pinch midpoint stays under it, so spreading fingers zooms in on that spot and dragging both fingers pans),
  * tap/click to place a marker (opens a creation form: label + visibility
@@ -19,7 +21,7 @@ import { TILE_COLORS } from "@engine/render";
 import { createIdleTracker, idleCompass } from "./compass-hud.js";
 import { CHUNK_SIZE, ProceduralGenerator, northUpToWorld, worldToNorthUp, type TileMap } from "@engine/world";
 import { iconImg } from "./game-icons.js";
-import { ExploredStore, type ChunkLike } from "./explored-map.js";
+import { ExploredStore, quadrantTile, type ChunkLike } from "./explored-map.js";
 import { loadMapView, loadShowMembers, loadShowStructures, saveMapView, saveShowMembers, saveShowStructures } from "./map-prefs.js";
 
 export interface WorldMapSource {
@@ -265,13 +267,17 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
           // Half a screen pixel of overdraw seals antialiased seams between rotated tiles.
           ctx.fillStyle = TILE_COLORS[id % TILE_COLORS.length]!; ctx.fillRect(x - bleed, y - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
         }
-        // ADR-689: chunks the server no longer streams fall back to their remembered
-        // quadrant summary, so explored ground stays drawn at block grain until the live
-        // chunk streams back in and takes over tile by tile.
+        // ADR-689/690: chunks the server no longer streams fall back to their remembered
+        // copy, painted per tile (ADR-690) so explored ground is indistinguishable from
+        // live ground until the chunk streams back in and takes over.
         for (let cy = Math.floor(y0 / CHUNK_SIZE); cy <= Math.floor(y1 / CHUNK_SIZE); cy++) for (let cx = Math.floor(x0 / CHUNK_SIZE); cx <= Math.floor(x1 / CHUNK_SIZE); cx++) {
           if (tiles.getChunk(cx, cy)) continue;
           const e = explored.get(cx, cy); if (!e) continue;
-          for (let q = 0; q < 4; q++) paintQ(cx * CHUNK_SIZE + (q % 2) * 16, cy * CHUNK_SIZE + Math.floor(q / 2) * 16, e.q[q]!);
+          const bx = cx * CHUNK_SIZE, by = cy * CHUNK_SIZE;
+          for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+            const id = e.tiles[ly * CHUNK_SIZE + lx]!; if (!id) continue;
+            ctx.fillStyle = TILE_COLORS[id % TILE_COLORS.length]!; ctx.fillRect(bx + lx - bleed, by + ly - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
+          }
         }
       } else {
         // ADR-688/689 far zoom: per-tile drawing would iterate millions of tiles, so paint
@@ -281,7 +287,7 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
           const live = tiles.getChunk(cx, cy);
           if (live) { for (let q = 0; q < 4; q++) paintQ(cx * CHUNK_SIZE + (q % 2) * 16, cy * CHUNK_SIZE + Math.floor(q / 2) * 16, live.get((q % 2) * 16 + 8, Math.floor(q / 2) * 16 + 8)); continue; }
           const e = explored.get(cx, cy); if (!e) continue;
-          for (let q = 0; q < 4; q++) paintQ(cx * CHUNK_SIZE + (q % 2) * 16, cy * CHUNK_SIZE + Math.floor(q / 2) * 16, e.q[q]!);
+          for (let q = 0; q < 4; q++) paintQ(cx * CHUNK_SIZE + (q % 2) * 16, cy * CHUNK_SIZE + Math.floor(q / 2) * 16, quadrantTile(e, q));
         }
       }
     }

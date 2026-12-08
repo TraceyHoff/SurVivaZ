@@ -82,6 +82,7 @@ export * from "./input_hooks.js";
 export * from "./population.js";
 export * from "./territory.js"; // Task 14: territory defense helpers
 export * from "./ready.js"; // Task 14: second loading screen — client loaded-in signal
+export * from "./ui_shield.js"; // ADR-691: menu-open shield — client reports pause/guide/map open
 export * from "./agents.js";
 export * from "./systems/craft_queue.js";
 export * from "./recent.js"; // Task 33: Recently Crafted lists

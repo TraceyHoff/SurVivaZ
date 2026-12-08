@@ -1,33 +1,70 @@
 /**
  * ADR-689: the in-game world map remembers explored terrain. The client's live TileMap only
  * holds the chunks the server is currently streaming — walk away or reconnect and an explored
- * area falls back to black, even though the player has stood there. This store keeps a compact
- * summary of every chunk the client has ever received in this world: one representative tile
- * per 16x16 quadrant (sampled at the quadrant centre), tagged with the chunk version it was
- * summarised at. A terrain edit bumps the chunk version, so a re-received chunk re-summarises
- * and the remembered map stays honest; the live tiles always win over the summary when drawn.
+ * area falls back to black, even though the player has stood there. This store keeps a copy of
+ * every chunk the client has ever received in this world, tagged with the chunk version it was
+ * copied at. A terrain edit bumps the chunk version, so a re-received chunk re-copies and the
+ * remembered map stays honest; the live tiles always win over the memory when drawn.
  *
- * Summaries persist per world seed in localStorage (same failure-tolerant shape as map-prefs):
- * "cx,cy,version,q0,q1,q2,q3;" per chunk. The store is capped so a very long-lived world
- * cannot grow storage without bound; the oldest summaries are dropped first.
+ * ADR-690: the memory is per-tile (all 32x32 ids of the chunk), not the ADR-689 quadrant
+ * summary — players saw blocky 16x16 patches next to full-detail live ground and asked for
+ * full detail everywhere. At the map's normal zooms the memory now paints tile for tile,
+ * indistinguishable from live ground; only the far-zoom painter (below 1 px/tile) still
+ * samples it at quadrant grain, where a quadrant is a couple of screen pixels anyway.
+ *
+ * Copies persist per world seed in localStorage (same failure-tolerant shape as map-prefs):
+ * "cx,cy,version,base64-rle;" per chunk, the payload being run-length pairs (length-1, tile
+ * id) over the chunk's 1024 tile bytes — flat terrain compresses to a few dozen bytes. The
+ * store is capped so a very long-lived world cannot grow storage without bound; the oldest
+ * copies are dropped first. ADR-689's 7-field quadrant entries are ignored on load and
+ * overwritten on the next save.
  */
 import { CHUNK_SIZE } from "@engine/world";
 
 /** Structural minimum of the world's Chunk (so tile-source doubles can feed the store). */
 export interface ChunkLike { key: string; version: number; get(lx: number, ly: number): number }
-export interface ExploredChunk { v: number; q: [number, number, number, number] }
-export const EXPLORED_MAX_CHUNKS = 20000;
+export interface ExploredChunk { v: number; tiles: Uint8Array }
+export const EXPLORED_MAX_CHUNKS = 8192;
+const AREA = CHUNK_SIZE * CHUNK_SIZE;
 /** Quadrant sample points (chunk-local): the centre tile of each 16x16 quadrant. */
 const SAMPLES: readonly [number, number][] = [[8, 8], [24, 8], [8, 24], [24, 24]];
 export function summariseChunk(c: ChunkLike): ExploredChunk {
-  return { v: c.version, q: [c.get(SAMPLES[0]![0], SAMPLES[0]![1]), c.get(SAMPLES[1]![0], SAMPLES[1]![1]), c.get(SAMPLES[2]![0], SAMPLES[2]![1]), c.get(SAMPLES[3]![0], SAMPLES[3]![1])] };
+  const tiles = new Uint8Array(AREA);
+  for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) tiles[ly * CHUNK_SIZE + lx] = c.get(lx, ly) & 0xff;
+  return { v: c.version, tiles };
+}
+/** The remembered tile id at a quadrant's centre — the far-zoom painter's sample point. */
+export function quadrantTile(e: ExploredChunk, q: number): number {
+  const s = SAMPLES[q]!; return e.tiles[s[1] * CHUNK_SIZE + s[0]]!;
+}
+/** Run-length encode a chunk's tiles to base64: (run length - 1, tile id) byte pairs. */
+function encodeTiles(tiles: Uint8Array): string {
+  const bytes: number[] = [];
+  let run = 1;
+  for (let i = 1; i <= tiles.length; i++) {
+    if (i < tiles.length && tiles[i] === tiles[i - 1] && run < 256) { run++; continue; }
+    bytes.push(run - 1, tiles[i - 1]!); run = 1;
+  }
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.slice(i, i + 8192));
+  return btoa(bin);
+}
+function decodeTiles(payload: string): Uint8Array | undefined {
+  try {
+    const bin = atob(payload); const tiles = new Uint8Array(AREA); let p = 0;
+    for (let i = 0; i + 1 < bin.length && p < AREA; i += 2) {
+      const n = bin.charCodeAt(i) + 1, val = bin.charCodeAt(i + 1);
+      for (let k = 0; k < n && p < AREA; k++) tiles[p++] = val;
+    }
+    return p === AREA ? tiles : undefined;
+  } catch { return undefined; }
 }
 const keyOf = (cx: number, cy: number): string => `${cx},${cy}`;
 const storageKey = (seed: number | undefined): string => `survivaz.explored.${seed === undefined ? "session" : seed}`;
 
 export class ExploredStore {
   readonly chunks = new Map<string, ExploredChunk>();
-  /** Bumped on every summary change, so the map's draw signature can repaint on memory alone. */
+  /** Bumped on every copy change, so the map's draw signature can repaint on memory alone. */
   revision = 0;
   dirty = false;
   private constructor(private seed: number | undefined) {}
@@ -37,16 +74,17 @@ export class ExploredStore {
       const raw = localStorage.getItem(storageKey(seed)); if (!raw) return store;
       for (const entry of raw.split(";")) {
         if (!entry) continue;
-        const p = entry.split(","); if (p.length !== 7) continue;
-        const [cx, cy, v, q0, q1, q2, q3] = p.map(Number);
-        if ([cx, cy, v, q0, q1, q2, q3].some((n) => !Number.isFinite(n))) continue;
-        store.chunks.set(keyOf(cx!, cy!), { v: v!, q: [q0!, q1!, q2!, q3!] });
+        const p = entry.split(","); if (p.length !== 4) continue; // ADR-689 quadrant entries land here and are dropped
+        const [cx, cy, v] = p.map(Number);
+        if ([cx, cy, v].some((n) => !Number.isFinite(n))) continue;
+        const tiles = decodeTiles(p[3]!); if (!tiles) continue;
+        store.chunks.set(keyOf(cx!, cy!), { v: v!, tiles });
       }
     } catch { /* private mode / corrupt storage: start with an empty memory */ }
     return store;
   }
-  /** Record a live chunk. Returns true when the summary changed. A chunk whose version
-   * matches the stored summary is already remembered exactly as it stands. */
+  /** Record a live chunk. Returns true when the copy changed. A chunk whose version
+   * matches the stored copy is already remembered exactly as it stands. */
   note(c: ChunkLike): boolean {
     const k = c.key;
     if (this.chunks.get(k)?.v === c.version) return false;
@@ -62,7 +100,7 @@ export class ExploredStore {
     if (!this.dirty) return;
     try {
       const parts: string[] = [];
-      for (const [k, e] of this.chunks) parts.push(`${k},${e.v},${e.q[0]},${e.q[1]},${e.q[2]},${e.q[3]}`);
+      for (const [k, e] of this.chunks) parts.push(`${k},${e.v},${encodeTiles(e.tiles)}`);
       localStorage.setItem(storageKey(this.seed), parts.join(";"));
     } catch { /* quota / private mode: the in-memory map still serves this session */ }
     this.dirty = false;

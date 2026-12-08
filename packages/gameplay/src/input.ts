@@ -18,6 +18,7 @@ import { DYE_COMMANDS } from "./dye.js";
 import { INVENTORY_OP_COMMANDS, INVENTORY_OP_RATES } from "./inventory_ops.js";
 import { MAP_MARKER_COMMANDS, MAP_MARKER_ENTITY_FIELDS } from "./map_marker_commands.js";
 import { READY_COMMANDS } from "./ready.js";
+import { UI_SHIELD_COMMANDS, UI_SHIELD_ENTITY_FIELDS, UiShieldCmd } from "./ui_shield.js"; // ADR-691
 import { PARTY_COMMANDS } from "./party.js";
 import { CLAN_COMMANDS, ClanDeclineCmd } from "./clan.js";
 import { CommandRegistry, DEFAULT_TICK_HZ, defineActions, defineCommand, defineResource, type Command, type CommandDef, type Entity, type InputFrame, type World } from "@engine/core";
@@ -102,6 +103,7 @@ export const COMMAND_ENTITY_FIELDS: Readonly<Record<string, readonly string[]>> 
   ...WORKER_ENTITY_FIELDS,
   ...ROPE_ENTITY_FIELDS,
   [PowerToggleCmd.name]: ["target"], // ADR-590
+  ...UI_SHIELD_ENTITY_FIELDS, // ADR-691 (empty: the command carries no entity args)
 };
 /** Suggested per-command rate limits (per second) for net's limiter; gameplay still enforces cooldowns. */
 export const COMMAND_RATES: Readonly<Record<string, number>> = {
@@ -115,6 +117,7 @@ export const COMMAND_RATES: Readonly<Record<string, number>> = {
   /** ADR-419: one ramp (up to 16 tiles / 96 edits) per command — 2/s is generous for a bulk edit. */
   [TerrainRampCmd.name]: 2,
   [PowerToggleCmd.name]: 10, // ADR-590
+  [UiShieldCmd.name]: 10, // ADR-691: menu open/close reports are rare; 10/s is generous
 };
 
 export function registerGameplayCommands(reg: CommandRegistry = new CommandRegistry()): CommandRegistry {
@@ -150,7 +153,8 @@ export function registerGameplayCommands(reg: CommandRegistry = new CommandRegis
   for (const d of ROPE_COMMANDS) reg.register(d); // ADR-351: append-only rope leading
   for (const d of RAMP_COMMANDS) reg.register(d); // ADR-419: append-only ramp grading
   for (const d of ITEM_REPAIR_COMMANDS) reg.register(d); // ADR-474: append-only tool / weapon repair
-  for (const d of POWER_COMMANDS) reg.register(d); // ADR-590: append-only power switch (last: older ids keep their wire index)
+  for (const d of POWER_COMMANDS) reg.register(d); // ADR-590: append-only power switch
+  for (const d of UI_SHIELD_COMMANDS) reg.register(d); // ADR-691: append-only menu-open shield (last: older ids keep their wire index)
   return reg;
 }
 

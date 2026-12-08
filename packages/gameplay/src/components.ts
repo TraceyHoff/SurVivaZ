@@ -492,6 +492,10 @@ export const Discoveries = defineComponent("Discoveries", {
  * unaffected: the gate is opt-in per joined player, not a global behavior change.
  */
 export const PlayerReady = defineComponent("PlayerReady", { ready: "u8" }, { networked: true });
+/** ADR-691: the player has the pause menu, guide, or world map open (set by the client's
+ * gameplay.uiShield command). Server-only: zombies and aggressive creatures never target a
+ * shielded player and their hits do not land — a survivor reading the map cannot fight back. */
+export const UiShield = defineComponent("UiShield", { open: "u8" });
 
 /** ADR-289: owner-replicated so reconciliation restores the warmup before replaying inputs. Not persisted. */
 export const AutoSprint = defineComponent("AutoSprint", {
@@ -677,4 +681,5 @@ export const GAMEPLAY_COMPONENTS = [
   PowerInfo, // append-only (ADR-596 source / battery readout; networked, derived — never saved)
   PoweredRoom, // append-only (ADR-596 powered-tier interior temperature; networked; ADR-601: tempC saved via STRC v8)
   Working, // append-only (ADR-597/598 new placeables: machine-working flag; networked, derived — not persistent)
+  UiShield, // append-only (ADR-691 menu-open shield; server-only)
 ] as const;

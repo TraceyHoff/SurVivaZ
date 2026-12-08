@@ -156,6 +156,7 @@ function acquire(world: World, z: Entity, x: number, y: number, def: ZombieDef, 
   for (const p of survivors) {
     if (world.has(p, Dead)) continue;
     if (isCreativePlayer(world, p)) continue; // ADR-617: zombies ignore Creative players entirely — even a recent attacker
+    if (isUiShielded(world, p)) continue; // ADR-691: a player reading the pause menu, guide, or world map is never a target
     const t = world.get(p, Transform)!; const d = dist(x, y, t.x, t.y);
     // Task 33: survivors inside a spawn safe radius are not targets — except a recent attacker
     // (retaliation still re-engages, so the zone is not a free shooting gallery) and except horde
@@ -184,7 +185,7 @@ export function zombieAggressive(world: World, z: Entity, t = sunFractionOf(time
 /** ADR-194: a calm zombie's target — the last living attacker within ai.retaliateSeconds and loseTargetMul x sight. */
 function provoker(world: World, z: Entity, x: number, y: number, def: ZombieDef, dt: number): { e: Entity; seen: boolean } | undefined {
   const h = lastAttacker(world, z); const ai = gameplayDefs(world).ai;
-  if (!h || world.tick - h.tick > secondsToTicks(ai.retaliateSeconds, dt) || !world.isAlive(h.e) || world.has(h.e, Dead) || world.has(h.e, Zombie) || isCreativePlayer(world, h.e)) return undefined;
+  if (!h || world.tick - h.tick > secondsToTicks(ai.retaliateSeconds, dt) || !world.isAlive(h.e) || world.has(h.e, Dead) || world.has(h.e, Zombie) || isCreativePlayer(world, h.e) || isUiShielded(world, h.e)) return undefined;
   const t = world.get(h.e, Transform); if (!t || dist(x, y, t.x, t.y) > def.sightRange * ai.loseTargetMul) return undefined;
   return { e: h.e, seen: true };
 }
@@ -253,6 +254,15 @@ export function zombieAISystem(world: World, dt: number): void {
         if (!tt || dist(x, y, tt.x, tt.y) > def.sightRange * ai.loseTargetMul) setState(world, z, ZState.Investigate);
       } else if (state === ZState.Investigate && world.tick > br.data.stateTick[s]! + secondsToTicks(ai.investigateSeconds, dt)) {
         setState(world, z, ZState.Wander);
+      }
+      // ADR-691: a player who opens the pause menu, guide, or world map mid-chase is dropped
+      // as a target at the next think — the zombie gives up and wanders (the disengage shape
+      // of the chase limit below, but no give-up cooldown: closing the menu re-exposes the
+      // player to normal acquisition). Runs before the smell / horde / snuffer steering,
+      // which may still give the zombie something else to do this think.
+      const stDrop = br.data.state[s]! as ZState;
+      if ((stDrop === ZState.Chase || stDrop === ZState.AttackPlayer) && br.data.target[s] !== 0 && isUiShielded(world, br.data.target[s]!)) {
+        setState(world, z, ZState.Wander); br.data.target[s] = 0; br.data.repathAt[s] = 0;
       }
       // ADR-486: smell — an aggressive zombie that acquired no player investigates the strongest
       // nearby smell (blood / rot / smoke), the way noise sends it to Investigate. Re-sampled every
@@ -409,6 +419,7 @@ function snuffLight(world: World, z: Entity, L: ActiveLight, def: ZombieDef): vo
 }
 import { stepBlocker } from "./path.js";
 import { isCreativePlayer } from "../creative.js";
+import { isUiShielded } from "../ui_shield.js";
 import { StructureIndexRes } from "../building/structure.js";
 function stepBlockerCached(world: World, x: number, y: number, nx: number, ny: number): Entity | 0 { return stepBlocker(world.getResource(StructureIndexRes), x, y, nx, ny); }
 

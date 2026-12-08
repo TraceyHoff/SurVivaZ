@@ -25,6 +25,7 @@ import { dropZombieLoot } from "../population.js";
 import { damageMulFor } from "../skills/tree.js";
 import { isCreativePlayer } from "../creative.js";
 import { pendingReady } from "../ready.js";
+import { isUiShielded } from "../ui_shield.js";
 import { Progression } from "../components.js";
 import { armorReduce, igniteTarget, landThrown, resolveAttack, spendRound, throwExplosive } from "./arms.js";
 
@@ -86,6 +87,10 @@ export function applyDamage(world: World, target: Entity, amount: number, source
   // player in that state through character creation (minutes, not the old loading-screen seconds), and a
   // survivor who cannot see or act must not be killable. No Damaged event, no wake-up, no lastHit.
   if (pendingReady(world, target)) return;
+  // ADR-691: a player with the pause menu, guide, or world map open cannot see or fight back,
+  // so a zombie's or creature's hit does not land on them (their targeting already stands
+  // down — this covers a swing already in flight). Environmental harm still applies.
+  if ((cause === DamageCause.Combat || cause === DamageCause.Contact) && isUiShielded(world, target) && (world.has(source, Zombie) || world.has(source, Animal))) return;
   if ((cause === DamageCause.Combat || cause === DamageCause.Explosion) && world.isRegistered(Riding) && world.has(target, Riding)) {
     // ADR-319: the mount takes its share of a hit on its rider (each side then reduced by its own armor + saddle)
     const m = mountOfRider(world, target);

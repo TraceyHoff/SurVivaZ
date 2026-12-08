@@ -3,11 +3,12 @@
 // ADR-688: the in-game world map reopens at the zoom/placement the player last left it,
 // and zooms out much further (MAP_MIN_SCALE 0.125 vs the old floor of 2).
 // ADR-689: the map remembers explored terrain — chunks the client has received stay drawn
-// (at quadrant grain) after they leave the streamed set, persisted per world seed.
+// after they leave the streamed set, persisted per world seed.
+// ADR-690: the memory is per-tile, so explored ground paints at full detail, not block grain.
 import { beforeEach, describe, expect, test } from "vitest";
 import { World } from "@engine/core";
 import { Chunk, TileMap } from "@engine/world";
-import { ExploredStore, summariseChunk, EXPLORED_MAX_CHUNKS } from "../src/explored-map.js";
+import { ExploredStore, quadrantTile, summariseChunk, EXPLORED_MAX_CHUNKS } from "../src/explored-map.js";
 import { mountHud } from "../src/hud.js";
 import { loadMapView, saveMapView } from "../src/map-prefs.js";
 import { createWorldMap, discoveredRuins, MAP_MAX_SCALE, MAP_MIN_SCALE } from "../src/world-map.js";
@@ -53,11 +54,14 @@ describe("ADR-688 map view persistence", () => {
 
 describe("ADR-689 explored terrain memory", () => {
   const chunkWith = (cx: number, cy: number, id: number): Chunk => { const c = new Chunk(cx, cy); c.set(8, 8, id); c.set(24, 24, id + 1); return c; };
-  test("summariseChunk samples the four quadrant centres", () => {
+  test("summariseChunk copies every tile; quadrantTile reads the quadrant centres", () => {
     const s = summariseChunk(chunkWith(0, 0, 5));
-    expect(s.q[0]).toBe(5); // quadrant (0,0) centre (8,8)
-    expect(s.q[3]).toBe(6); // quadrant (1,1) centre (24,24)
-    expect(s.q[1]).toBe(0); expect(s.q[2]).toBe(0);
+    expect(s.tiles[8 * 32 + 8]).toBe(5);
+    expect(s.tiles[24 * 32 + 24]).toBe(6);
+    expect(s.tiles[0]).toBe(0);
+    expect(quadrantTile(s, 0)).toBe(5); // quadrant (0,0) centre (8,8)
+    expect(quadrantTile(s, 3)).toBe(6); // quadrant (1,1) centre (24,24)
+    expect(quadrantTile(s, 1)).toBe(0); expect(quadrantTile(s, 2)).toBe(0);
   });
   test("the store remembers a chunk after it leaves the live map, and persists per seed", () => {
     const tiles = new TileMap();
@@ -67,7 +71,8 @@ describe("ADR-689 explored terrain memory", () => {
     expect(store.note(c)).toBe(false); // same version: already remembered exactly
     tiles.unloadChunk(3, -2);
     expect(tiles.getTile(3 * 32 + 8, -2 * 32 + 8)).toBe(0); // live map has forgotten it
-    expect(store.get(3, -2)?.q[0]).toBe(5); // the memory has not
+    expect(store.get(3, -2)?.tiles[8 * 32 + 8]).toBe(5); // the memory has not
+    expect(store.get(3, -2)?.tiles[24 * 32 + 24]).toBe(6); // at full per-tile detail (ADR-690)
     expect(store.coversTile(3 * 32 + 1, -2 * 32 + 1)).toBe(true);
     expect(store.coversTile(0, 0)).toBe(false);
     store.save();
@@ -81,7 +86,7 @@ describe("ADR-689 explored terrain memory", () => {
     store.note(c);
     c.set(8, 8, 9);
     expect(store.note(c)).toBe(true);
-    expect(store.get(0, 0)?.q[0]).toBe(9);
+    expect(store.get(0, 0)?.tiles[8 * 32 + 8]).toBe(9);
   });
   test("the store is capped, dropping the oldest summaries", () => {
     const store = ExploredStore.load(42);
@@ -89,6 +94,17 @@ describe("ADR-689 explored terrain memory", () => {
     expect(store.chunks.size).toBe(EXPLORED_MAX_CHUNKS);
     expect(store.get(0, 0)).toBeUndefined();
     expect(store.get(EXPLORED_MAX_CHUNKS + 4, 0)).toBeDefined();
+  });
+  test("the persisted copy round-trips a detailed pattern; ADR-689 entries are ignored", () => {
+    const store = ExploredStore.load(42);
+    const c = new Chunk(1, 1);
+    for (let ly = 0; ly < 32; ly++) for (let lx = 0; lx < 32; lx++) c.set(lx, ly, (lx + ly) % 3 + 1);
+    store.note(c);
+    store.save();
+    const reloaded = ExploredStore.load(42);
+    expect(reloaded.get(1, 1)?.tiles).toEqual(store.get(1, 1)?.tiles);
+    localStorage.setItem("survivaz.explored.42", "5,5,3,1,2,3,4"); // an ADR-689 quadrant entry
+    expect(ExploredStore.load(42).get(5, 5)).toBeUndefined();
   });
   test("discoveredRuins counts remembered terrain as discovered", () => {
     const sites = [{ originX: 0, originY: 0, width: 4, height: 4 }, { originX: 200, originY: 200, width: 4, height: 4 }];

@@ -8,6 +8,7 @@ import { AnimalSkillCmd } from "../animal_skills.js";
 import { DismissWorkerCmd, HireWorkerCmd, nearestWorker, SetWorkerJobCmd, WORKER_NO_TARGET, type WorkerJobDetails } from "../recruitment.js";
 import { DyeCmd, DyeKind, DyePalette } from "../dye.js";
 import { ReadyCmd } from "../ready.js";
+import { UiShieldCmd } from "../ui_shield.js";
 /**
  * Menu view-models + command builders for the client's in-game menus (apps/client game-menus.ts, ADR-095 shell).
  * Pure reads over a World (client replica or server world) and plain {cmd, args} intents; no DOM, browser-safe.
@@ -125,6 +126,9 @@ export const placeMapMarkerIntent = (x: number, y: number, visibility: number, l
   return intent(PlaceMapMarkerCmd, { x, y, visibility, len: chars.length, label: chars });
 };
 export const removeMapMarkerIntent = (marker: Entity): MenuIntent => intent(RemoveMapMarkerCmd, { marker: marker as unknown as number }, ["marker"]);
+/** ADR-691: report the pause menu / guide / world map opening (open=true) or closing, so the
+ * server stops zombies and aggressive creatures targeting a player who is reading. */
+export const uiShieldIntent = (open: boolean): MenuIntent => intent(UiShieldCmd, { open: open ? 1 : 0 });
 export const wearIntent = (slot: number): MenuIntent => intent(WearCmd, { slot });
 export const EQUIP_SLOT_LABELS = ["Head", "Body", "Legs", "Feet", "Hands", "Back", "Off hand", "Accessory"] as const;
 export interface EquipSlotView { slot: number; label: string; invSlot: number; item: number; name: string; icon: string }

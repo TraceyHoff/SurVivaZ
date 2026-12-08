@@ -53,6 +53,7 @@ import { lastLoudNoise } from "./systems/noise.js";
 import { shelterAt } from "./building/shelter.js";
 import { TerrainRes } from "./world.js";
 import { isCreativePlayer } from "./creative.js";
+import { isUiShielded } from "./ui_shield.js";
 
 export interface PackTuning {
   intervalDays: number; warnSeconds: number; phases: string[];
@@ -85,6 +86,7 @@ export function packPreyTargets(world: World): PackPrey[] {
   const out: PackPrey[] = [];
   for (const p of world.query([Survival, Transform], [Dead])) {
     if (isCreativePlayer(world, p)) continue; // ADR-617: packs never hunt a Creative player
+    if (isUiShielded(world, p)) continue; // ADR-691: packs never hunt a player reading the menu, guide, or map
     const t = world.get(p, Transform)!;
     const outside = !shelterAt(world, t.x, t.y, t.z ?? 0).enclosed;
     let base: HordeTarget | undefined; let bd = Infinity;
