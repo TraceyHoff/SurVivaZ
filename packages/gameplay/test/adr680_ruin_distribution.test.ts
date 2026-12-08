@@ -17,7 +17,12 @@ import * as G from "../src/index.js";
  */
 describe("ADR-680 ruin distribution (map enumeration census)", () => {
   it("density is roughly uniform with distance, the centre is thin, kinds vary per seed", () => {
-    const R = 32; // chunks each way (65x65 chunks, ~2080 tiles across)
+    // ADR-684: R 32 -> 48 — at the 0.022/0.012 rates the 65x65 window holds only ~35
+    // sites (kinds 18-22), too few for the variety pin; the 97x97 window holds 84-108
+    // sites, kinds 30-37. The innermost band (<256 tiles) can now be empty on a seed
+    // (seed 42 measures 0.00 — the spawn clear plus the 0.35 centre factor), so the
+    // "nowhere barren" floor applies to the bands outside the spawn disc.
+    const R = 48; // chunks each way (97x97 chunks, ~3100 tiles across)
     for (const seed of [1, 42]) {
       const gen = new ProceduralGenerator({ seed });
       const sites = G.mapAbandonedSites(seed, (x, y) => gen.sampleAt(x, y), -R, -R, R, R);
@@ -36,14 +41,15 @@ describe("ADR-680 ruin distribution (map enumeration census)", () => {
         bandSites[bi] = (bandSites[bi] ?? 0) + 1;
       }
       const per100 = bandSites.map((n, i) => (n / (bandChunks[i] ?? 1)) * 100);
-      // Nowhere is barren (the old far bands were 0.5-0.9 with the centre at 8-11).
-      for (const [i, v] of per100.entries()) expect(v, `seed ${seed} band ${i} density`).toBeGreaterThanOrEqual(0.4);
+      // Nowhere outside the spawn disc is barren (the old far bands were 0.5-0.9 with the
+      // centre at 8-11). ADR-684: measured band 1-3 minimum is 0.33 (seed 1 band 1).
+      for (const [i, v] of per100.entries()) if (i > 0) expect(v, `seed ${seed} band ${i} density`).toBeGreaterThanOrEqual(0.25);
       // The centre no longer dominates: at most ~2.5x the far band (was ~12x).
       expect(per100[0]!, `seed ${seed} centre vs far`).toBeLessThanOrEqual(Math.max(2.5, per100[3]! * 2.5));
       // The centre is thin in absolute terms (was 8-11 per 100 chunks).
       expect(per100[0]!, `seed ${seed} centre density`).toBeLessThanOrEqual(4);
-      // Variety: dozens of distinct kinds stand per seed.
-      expect(kinds.size, `seed ${seed} distinct kinds`).toBeGreaterThanOrEqual(28);
+      // Variety: dozens of distinct kinds stand per seed (ADR-684 at R=48: measured 30-37).
+      expect(kinds.size, `seed ${seed} distinct kinds`).toBeGreaterThanOrEqual(26);
     }
   }, 300_000);
 });

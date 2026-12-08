@@ -153,7 +153,7 @@ describe("ADR-373 abandoned variety", () => {
     expect(keys(w, r.placed).filter((k) => k === "foundation").length).toBe(9);
   });
 
-  it("density: SITE_CHANCE 0.04 with the ADR-682 radial factor (was 0.25 flat, 0.11 under ADR-680)", () => {
+  it("density: SITE_CHANCE 0.022 with the ADR-682 radial factor (was 0.25 flat, 0.11 under ADR-680, 0.04 under ADR-682)", () => {
     // ADR-384 raised this 0.15 -> 0.25 to compensate for the strict single-level
     // gate (only ~41% of planned sites are already flat, so 0.25 x ~41% ~= 10
     // realised ruins per 100 chunks — the ADR-373 level).
@@ -173,18 +173,22 @@ describe("ADR-373 abandoned variety", () => {
     // (the stamp grades the footprint flat), so the planned rate drops again while the
     // realised density holds (~2.6 per 100 chunks per band, adr680 census). Measured 64
     // planned in this sweep under ADR-682 (was 427 under ADR-680).
-    expect(G.SITE_CHANCE).toBe(0.04);
+    // ADR-684 re-pin: SITE_CHANCE 0.04 -> 0.022 (the user's 40-45% overall cut, all four
+    // spawn chances scaled ~0.55). Measured 38 planned in this sweep under ADR-684.
+    expect(G.SITE_CHANCE).toBe(0.022);
     let planned = 0;
     for (let cy = 0; cy < 40; cy++) for (let cx = 0; cx < 40; cx++) if (G.planAbandonedChunk(42, cx, cy)) planned++;
-    expect(planned).toBeGreaterThanOrEqual(48);
-    expect(planned).toBeLessThanOrEqual(85);
-    expect(G.SITE_CHANCE * 100).toBeCloseTo(4);
+    expect(planned).toBeGreaterThanOrEqual(30);
+    expect(planned).toBeLessThanOrEqual(48);
+    expect(G.SITE_CHANCE * 100).toBeCloseTo(2.2);
   });
 
   it("never overlaps two sites in a multi-chunk plan sweep or stamp sweep", () => {
     const rects: { x0: number; y0: number; x1: number; y1: number }[] = [];
-    for (let cy = 0; cy < 16; cy++) {
-      for (let cx = 0; cx < 16; cx++) {
+    // ADR-684: the sweep widens 16x16 -> 24x24 — at the 0.022 rate the old window holds
+    // only 3 plans on seed 7, too few to exercise the overlap check (24x24 holds 13).
+    for (let cy = 0; cy < 24; cy++) {
+      for (let cx = 0; cx < 24; cx++) {
         const plan = G.planAbandonedChunk(7, cx, cy);
         if (!plan) continue;
         const built = G.catalogHas(plan.kind);
@@ -194,7 +198,7 @@ describe("ADR-373 abandoned variety", () => {
         rects.push({ x0: plan.originX, y0: plan.originY, x1: plan.originX + s, y1: plan.originY + s });
       }
     }
-    expect(rects.length).toBeGreaterThan(3); // ADR-680: the centre quadrant is thinned by design (measured 9 planned here); ADR-682: measured 5
+    expect(rects.length).toBeGreaterThan(3); // ADR-680: the centre quadrant is thinned by design (measured 9 planned here); ADR-682: measured 5; ADR-684: measured 13 in the widened 24x24 sweep
     for (let i = 0; i < rects.length; i++) {
       for (let j = i + 1; j < rects.length; j++) {
         const a = rects[i]!, b = rects[j]!;

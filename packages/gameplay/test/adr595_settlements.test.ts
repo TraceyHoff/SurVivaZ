@@ -26,7 +26,9 @@ describe("ADR-595 settlements", () => {
       expect(a.originX).toBeGreaterThanOrEqual(cx * 32); expect(a.originX + a.width).toBeLessThanOrEqual(cx * 32 + 32);
       expect(a.originY).toBeGreaterThanOrEqual(cy * 32); expect(a.originY + a.height).toBeLessThanOrEqual(cy * 32 + 32);
     }
-    expect(n).toBeGreaterThan(200);
+    // ADR-684: measured 75 settlement plans in this sweep at the cut rates
+    // (RURAL_SITE_CHANCE 0.012 / TOWN_SITE_CHANCE 0.41); was >200 at the old rates.
+    expect(n).toBeGreaterThan(50);
   });
 
   it("keeps the start areas open: no settlement building near a spawn point", () => {
@@ -59,7 +61,7 @@ describe("ADR-595 settlements", () => {
       expect(sp.rot).toBe(face); faced++;
     }
     expect(townChunks).toBeGreaterThan(100); expect(faced).toBeGreaterThan(50);
-    expect(townSites / townChunks).toBeGreaterThan(0.7);
+    expect(townSites / townChunks).toBeGreaterThan(0.3); // ADR-684: tracks TOWN_SITE_CHANCE (0.75 -> 0.41; measured ratio 0.4151) — towns stay far denser than rural land (ratio < 0.20 below)
     expect(ruralSites / ruralChunks).toBeLessThan(0.20); // ADR-680: the rural PLANNED rate is boosted far out by the radial factor (0.06 x up to 3.2); realised rural density stays sparse (~1.5 per 100 chunks after the gate)
     expect(ruralSites).toBeGreaterThan(50);
   });

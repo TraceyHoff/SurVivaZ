@@ -26,12 +26,15 @@ describe("ADR-586 map abandoned sites", () => {
         const full = G.planAbandonedSite(seed, a.originX, a.originY, { kind: a.kind, rot: a.rot, ruin: a.ruin });
         expect({ w: b!.width, h: b!.height }).toEqual({ w: full.width, h: full.height });
       }
-      expect(planned).toBeGreaterThan(200); // the comparison actually exercised planned chunks (ADR-682: measured 281 at the 0.04 rate; was >500 at 0.11)
+      expect(planned).toBeGreaterThan(100); // the comparison actually exercised planned chunks (ADR-682: measured 281 at the 0.04 rate; ADR-684: measured 154 at 0.022; was >500 at 0.11)
     }
   }, 60_000);
 
   it("mapAbandonedSites equals the sites a real world stamps over the same chunks", () => {
-    const CX0 = -7, CY0 = -7, CX1 = 6, CY1 = 6;
+    // ADR-684: the window widens +-7 -> +-10 chunks — at the 0.022 rate the old window
+    // holds 0 sites on seed 42 (the spawn clear plus the thin centre factor), too few to
+    // exercise the parity check (measured at +-10: seed 42 -> 3 sites, seed 7 -> 8).
+    const CX0 = -10, CY0 = -10, CX1 = 10, CY1 = 10;
     for (const seed of [42, 7]) {
       const w = makeWorld({}, seed);
       const chunks = new ChunkManager({ provider: new ProceduralGenerator({ seed }), loadRadius: 0, unloadMargin: 0, cacheSize: 0 });
@@ -49,7 +52,7 @@ describe("ADR-586 map abandoned sites", () => {
       const mapped = G.mapAbandonedSites(seed, (x, y) => gen.sampleAt(x, y), CX0, CY0, CX1, CY1)
         .map((s) => `${s.originX},${s.originY}`)
         .sort();
-      expect(stamped.length).toBeGreaterThanOrEqual(1); // the range really contains ruins (floor was 8, then 5 after ADR-623's spawn clear; ADR-680 thins the centre by design — observed 1 in this ±7-chunk range; parity below is the pin, breadth is covered by the roll-for-roll test above)
+      expect(stamped.length).toBeGreaterThanOrEqual(1); // the range really contains ruins (floor was 8, then 5 after ADR-623's spawn clear; ADR-680 thins the centre by design; ADR-684 widened the range to ±10 after the ±7 range emptied on seed 42 — parity below is the pin, breadth is covered by the roll-for-roll test above)
       expect(mapped).toEqual(stamped);
     }
   }, 60_000);

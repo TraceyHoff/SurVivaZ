@@ -266,8 +266,10 @@ describe("ADR-384 single-level abandoned ruins", () => {
     // stamp no longer realises only the flat share — it grades any pad-gate footprint
     // (spread <= 3) flat and stamps it. Measured under ADR-682: planRate 0.0150,
     // flatRate 0.2727, padRate 0.7879, realised (planRate x padRate) 0.0118.
+    // ADR-684: SITE_CHANCE 0.04 -> 0.022 scales the planned rate down again — measured
+    // planRate 0.00635 on this survey under ADR-684.
     const planRate = plans / chunks;
-    expect(planRate).toBeGreaterThan(0.010);
+    expect(planRate).toBeGreaterThan(0.005);
     expect(planRate).toBeLessThan(0.045);
     const flatRate = flatPlans / plans; // ADR-411: ~0.35 of planned sites are single-level (was ~0.41 —
     // taller wilderness relief, plateau steps up to 8, leaves fewer perfectly flat footprints).
