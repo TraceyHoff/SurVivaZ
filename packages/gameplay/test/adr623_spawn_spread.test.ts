@@ -15,8 +15,8 @@ describe("ADR-623 spawn-area building spread", () => {
     const gen = new ProceduralGenerator({ seed });
     const pts = computeSpawnPoints(gen);
     expect(pts).toHaveLength(12);
-    const sites = G.mapAbandonedSites(seed, (x, y) => gen.sampleAt(x, y), -14, -14, 13, 13);
-    expect(sites.length).toBeGreaterThan(4); // non-vacuity only (observed 19 / 14 pre-ADR-680; ADR-680 thins the centre on purpose — seed 42 now maps 5 in this window): the window stays populated away from the starts
+    const sites = G.mapAbandonedSites(seed, (x, y) => gen.sampleAt(x, y), -24, -24, 23, 23);
+    expect(sites.length).toBeGreaterThan(4); // non-vacuity only (observed 19 / 14 pre-ADR-680 in the old -14..13 window; ADR-685: at the 0.015 rate that window maps only 1 per seed, so the window widens to -24..23, mapping 8 / 13): the window stays populated away from the starts
     for (const s of sites) {
       const mx = s.originX + s.width / 2, my = s.originY + s.height / 2;
       for (const p of pts) expect(Math.hypot(mx - p.x, my - p.y)).toBeGreaterThanOrEqual(G.SPAWN_BUILDING_CLEAR);

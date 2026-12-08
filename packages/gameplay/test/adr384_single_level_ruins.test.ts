@@ -267,9 +267,9 @@ describe("ADR-384 single-level abandoned ruins", () => {
     // (spread <= 3) flat and stamps it. Measured under ADR-682: planRate 0.0150,
     // flatRate 0.2727, padRate 0.7879, realised (planRate x padRate) 0.0118.
     // ADR-684: SITE_CHANCE 0.04 -> 0.022 scales the planned rate down again — measured
-    // planRate 0.00635 on this survey under ADR-684.
+    // planRate 0.00635 on this survey under ADR-684; 0.00317 under ADR-685.
     const planRate = plans / chunks;
-    expect(planRate).toBeGreaterThan(0.005);
+    expect(planRate).toBeGreaterThan(0.002);
     expect(planRate).toBeLessThan(0.045);
     const flatRate = flatPlans / plans; // ADR-411: ~0.35 of planned sites are single-level (was ~0.41 —
     // taller wilderness relief, plateau steps up to 8, leaves fewer perfectly flat footprints).
@@ -281,14 +281,17 @@ describe("ADR-384 single-level abandoned ruins", () => {
     // floors below are re-pinned to the measured values; SITE_CHANCE is deliberately
     // NOT raised to compensate (a chance change reshuffles every site plan — the
     // adr331 lesson above). Density away from shores is unaffected.
-    expect(flatRate).toBeGreaterThan(0.20);
+    // ADR-685: flatRate measures 0.1429 — the planned set on this survey is small at
+    // the 0.015 rate, so the naturally-flat share runs noisier; floor re-pinned to 0.10.
+    expect(flatRate).toBeGreaterThan(0.10);
     expect(flatRate).toBeLessThan(0.60);
     // Realised density at the centre: ~0.010 under ADR-680 (was ~0.10 in the ADR-385 era).
     // ADR-682: realised is planRate x padRate now — the stamp grades pad-gate footprints
     // flat instead of skipping every straddling one (flatRate above keeps guarding the
     // naturally-flat share the planner's origin search still prefers).
     const realised = planRate * (padPlans / plans);
-    expect(realised).toBeGreaterThan(0.004);
+    // ADR-685: realised measures 0.00227 at the 0.015 rate; floor re-pinned to 0.0015.
+    expect(realised).toBeGreaterThan(0.0015);
     expect(realised).toBeLessThan(0.03);
   });
 });

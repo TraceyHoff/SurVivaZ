@@ -24,7 +24,9 @@ const riverTile = (): { tx: number; ty: number } => {
 };
 /** First chunk in a scan window that plans a ruin. */
 const ruinChunk = (): { cx: number; cy: number; kind: number } => {
-  for (let cy = -10; cy <= 10; cy++) for (let cx = -10; cx <= 10; cx++) {
+  // ADR-685: the window widens -10..10 -> -20..20 — at the 0.015 rate the old window
+  // plans no ruin on seed 42 (the centre is deliberately thin and getting thinner).
+  for (let cy = -20; cy <= 20; cy++) for (let cx = -20; cx <= 20; cx++) {
     const plan = G.planAbandonedChunk(SEED, cx, cy);
     if (plan) return { cx, cy, kind: plan.kind };
   }
@@ -103,7 +105,8 @@ describe("ADR-498 first-visit discoveries + the Guide journal", () => {
     // now, so the old window records only ~31 discoveries and never reaches the 64 cap.
     // ADR-682 re-pin: widen again to -28..28 — the pad-gate retune thinned plans further
     // (the -20..20 window now records only ~48).
-    outer: for (let cy = -28; cy <= 28; cy++) for (let cx = -28; cx <= 28; cx++) {
+    // ADR-685 re-pin: widen to -36..36 — the 0.015 rate records only 53 in -28..28.
+    outer: for (let cy = -36; cy <= 36; cy++) for (let cx = -36; cx <= 36; cx++) {
       const found = G.recordChunkDiscoveries(w, p, cx, cy);
       if (found.length) { recorded += found.length; last = { cx, cy }; }
       if (recorded >= 70) break outer;
