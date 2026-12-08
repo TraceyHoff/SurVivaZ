@@ -12,6 +12,9 @@
  * ADR-675: tips no longer rotate on their own at all — the timer is gone (TIP_ROTATION_MS removed).
  * A tip changes only when the player asks for the next one (ADR-669's inputs: tap/click the tip,
  * ArrowRight, or gamepad A), so a tip stays up as long as it takes to read it.
+ * ADR-695: the list grows again (100+ tips) — wounds and infection care, fishing, vehicles, trade
+ * stalls, clans, weather fronts, the moon, tracks, floods, ice, and the newest systems (menu
+ * shield, explored-map memory, flat building plains, numbered spawn points).
  */
 /**
  * ADR-659: bright red tip text (was Task 16's #9C968C warm gray, and #C9C2B8 before that).
@@ -83,6 +86,49 @@ export const TIPS: readonly string[] = [
   "Creative mode is chosen when you create the world — Creative players start with every skill unlocked and nothing hunts them.",
   "Zombies on or off is also a world-creation choice — a world's rules are fixed when it's made and can't change later.",
   "Your death screen tells you exactly what killed you — read it, learn from it, and go back better prepared.",
+  "Bleeding doesn't stop on its own — bandage a wound fast, and keep a spare bandage where you can reach it mid-fight.",
+  "A bite or cut that breaks the skin can fester — Medicated Bandages fight infection, and early care beats a late cure.",
+  "Watch the icons by your bars — hunger, thirst, temperature, wounds and infection each have one, and the Guide explains them all.",
+  "Cooking beats eating raw every time — cooked meals restore more hunger and never carry sickness.",
+  "A fishing rod turns any lake or river into dinner — cast out, wait for the bite, and reel in.",
+  "Queue several crafts at once and the bench works through the list while you do other things.",
+  "Skill points come from doing — chop, mine, craft and fight, and the matching trees level as you go.",
+  "The line under the clock reads your height above or below sea level — one level is one metre, up a hill or down a pit.",
+  "Zoom the world map right out to see everywhere you've explored — the map remembers explored ground in full detail.",
+  "With the pause menu, Guide or world map open, creatures leave you alone — but fire, falls and deep water still hurt.",
+  "Twelve spawn points ring every new world's survey — pick the start that suits your plan, not just the first.",
+  "Broad flat plains out in the wilds are prime building land — claim a level bench and foundations go down easy.",
+  "New game? The tutorial is offered when you start — it covers movement, gathering, crafting, building and staying alive.",
+  "Start or join a clan to share map markers and goals — clanmates show on your world map, with their health.",
+  "Build a market stall on your claim and price your surplus — shoppers buy from the shelves, and the ledger tracks every sale.",
+  "Cold storage slows spoilage to a crawl — keep meat and cooked meals in the coldest storage you have.",
+  "In fall and winter a cold snap can drop the temperature hard for a few minutes — the HUD names it; get inside and stoke the fire.",
+  "Fronts ease in and out over a minute or two — when the sky turns, you have time to get under a roof before the worst lands.",
+  "The moon lights some nights and leaves others pitch black — carry a torch for the dark ones.",
+  "A torch or lantern in hand pushes back the dark — its light stops at walls, but pours through open doors and glass.",
+  "Smoke on the horizon marks a hearth or campfire — somebody's home is that way, friend or stranger.",
+  "Birds circle fresh kills — follow them down to carrion, or to whatever made it.",
+  "Deer travel in herds — spook one and the whole herd bolts, so hunt the edge of the herd and pick your moment.",
+  "Footprints linger in mud and snow — fresh tracks mean the animal that made them is still close.",
+  "Rain fills open containers and water stores left outside — set barrels out before a storm rolls in.",
+  "Heavy rain can flood low ground — if your base sits in a hollow, keep stores and beds a level up.",
+  "Lakes freeze in deep winter and the ice bears weight — but what's frozen in is stuck until the thaw.",
+  "Lightning can fire a dry forest — clear brush back from your walls before the storm season.",
+  "Vehicles burn fuel as they run — a dry tank strands you, so carry a spare can on long trips.",
+  "Passengers ride in real seats — a full crew travels together, everyone in their own seat.",
+  "Vehicle headlights light the road after dark — toggle them from the driver's seat.",
+  "A battered vehicle isn't scrap — repairs at a station put a wreck back on the road.",
+  "Tamed animals earn skill points of their own — a trained guard animal fights far harder than a fresh tame.",
+  "Every mount species has a favourite food — offer the wrong snack and it will walk away unimpressed.",
+  "Hired hands prepare for long journeys — food, water and gear — before setting out, so give them time to arrive.",
+  "Beds and AI homes project safe zones — hostiles won't hunt you inside one.",
+  "Fruit trees and wild crops grow out in the world — harvest as you travel, and mark the best spots on your map.",
+  "A sick crowd spreads sickness — keep your distance from anyone coughing, or wear that mask.",
+  "Your body feels the air, your clothes and the nearest fire together — dress for the coldest of the three.",
+  "A roofed room with a lit hearth stays warm through the night — bank the fire before you sleep.",
+  "Abandoned structures sometimes hold working stations — a found forge or bench is a head start worth claiming around.",
+  "Mark water, game and good loot on your map as you find them — future you, hungry and lost, will be grateful.",
+  "When in doubt, open the Guide — every system in the game has a page, from your main menu or the pause menu.",
 ] as const;
 /** Next tip index, wrapping around (pure, so the rotation is testable without a timer). */
 export const nextTip = (i: number): number => (i + 1) % TIPS.length;

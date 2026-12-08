@@ -77,7 +77,8 @@ text-shadow:0 3px 0 #74432C,0 6px 0 #432C24,0 10px 18px rgba(0,0,0,.5);-webkit-t
 .boot .title small{display:block;font-size:.38em;color:#F6EAD2;-webkit-text-stroke:1px #3B2433;letter-spacing:4px;margin-top:6px}
 .boot .logo{max-width:min(620px,84vw);max-height:38vh;filter:drop-shadow(0 8px 14px rgba(0,0,0,.45))}
 .boot .track{width:min(420px,76vw);height:18px;background:#E6C47E;border:3px solid #4A2F3D;border-radius:10px;overflow:hidden;box-shadow:0 3px 0 #432C24}
-.boot .fill{height:100%;width:0;background:linear-gradient(#FFE28A,#F4A74A);transition:width .2s}
+.boot .fill{height:100%;width:0;background:linear-gradient(#FFE28A,#F4A74A)}
+.boot .pct{font-size:12px;font-weight:700;color:#FFD45A;text-align:center;min-height:1em;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .boot .lane{position:relative;width:min(420px,76vw);padding-top:40px}.boot .lane .track{width:100%}
 .boot .lane .zw{position:absolute;left:0;bottom:16px;width:36px;height:36px;margin-left:-18px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect x='5' y='1' width='6' height='5' fill='%2379a85a'/%3E%3Crect x='6' y='3' width='1' height='1' fill='%23c0302a'/%3E%3Crect x='9' y='3' width='1' height='1' fill='%23c0302a'/%3E%3Crect x='4' y='6' width='8' height='5' fill='%234a6b8a'/%3E%3Crect x='11' y='6' width='4' height='2' fill='%2379a85a'/%3E%3Crect x='5' y='11' width='2' height='4' fill='%233b2433'/%3E%3Crect x='9' y='11' width='2' height='4' fill='%233b2433'/%3E%3C/svg%3E") center/contain no-repeat;image-rendering:pixelated;pointer-events:none;will-change:transform,left}
 .boot[data-boot=error] .fill{background:#C0302A}.boot[data-boot=error] .lbl{color:#FF9A8A}.boot[data-boot=menu] .lane .zw{display:none}
@@ -115,6 +116,19 @@ box-shadow:0 4px 0 #2D5A2E;cursor:pointer;touch-action:manipulation;text-shadow:
 .boot .world-preview{display:block;width:100%;height:clamp(80px,23vh,180px);object-fit:contain;border:2px solid #74432C;border-radius:8px;box-sizing:border-box;image-rendering:pixelated;background:#294537}
 .boot .preview-note{font-size:11px;line-height:1.2}
 .boot .world-preview[hidden]{display:none}.boot .world-preview[aria-busy=true]{opacity:.55}
+.boot .preview-wrap{position:relative;width:100%}
+.boot .map-loading{position:absolute;inset:0;border-radius:8px;background:#294537;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:2}
+.boot .map-loading[hidden]{display:none}
+.boot .ml-scan{position:absolute;inset:0;background:linear-gradient(180deg,transparent 40%,rgba(255,212,90,.30) 50%,transparent 60%);animation:mlscan 1.7s ease-in-out infinite;pointer-events:none}
+@keyframes mlscan{0%{transform:translateY(-62%)}50%{transform:translateY(62%)}100%{transform:translateY(-62%)}}
+.boot .ml-label{font:700 15px Fredoka,system-ui,sans-serif;color:#FFD45A;letter-spacing:1px;text-shadow:0 2px 0 #432C24;animation:mlpulse 1.7s ease-in-out infinite}
+@keyframes mlpulse{0%,100%{opacity:.65}50%{opacity:1}}
+.boot .ml-dots{display:flex;gap:7px}
+.boot .ml-dots span{width:9px;height:9px;border-radius:50%;background:#8FD07A;animation:mlbounce 1.05s ease-in-out infinite}
+.boot .ml-dots span:nth-child(2){background:#E6C47E;animation-delay:.18s}
+.boot .ml-dots span:nth-child(3){background:#7FB3D5;animation-delay:.36s}
+@keyframes mlbounce{0%,100%{transform:translateY(0);opacity:.55}50%{transform:translateY(-6px);opacity:1}}
+@media (prefers-reduced-motion:reduce){.boot .ml-scan,.boot .ml-label,.boot .ml-dots span{animation:none}}
 @media(max-height:860px){.boot[data-page=world-seed] .panel{max-height:calc(100dvh - 88px - var(--kb-inset,0px))}}
 @media(max-height:500px){.boot[data-page=world-seed] .panel{max-height:calc(100dvh - 16px - var(--kb-inset,0px))}.boot .world-preview{height:80px}.boot[data-page=world-seed] .panel{gap:6px}}
 @media (max-height:500px){.boot[data-page=world-seed] .logo,.boot[data-page=world-seed] .title{display:none}}
@@ -180,6 +194,8 @@ export class BootUI {
   readonly root = document.createElement("div");
   private fill = document.createElement("div");
   private lbl = document.createElement("div");
+  /** ADR-694: live percentage readout under the bar, updated every painted frame. */
+  private pct = document.createElement("div");
   /** Task 14: gameplay tip line on loading screens only (not the menu); ADR-675: input-advanced, never timed. */
   private tip = document.createElement("p");
   /** ADR-669: the one-line "tap for another tip" hint under the tip, shown only while tips are on. */
@@ -214,10 +230,11 @@ export class BootUI {
     if (BR.loadingAnim) { const cf = document.createElement("div"); cf.className = "cf"; track.append(cf); }
     track.setAttribute("role", "progressbar"); track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); this.track = track;
     this.lbl.className = "lbl"; this.lbl.setAttribute("aria-live", "polite");
+    this.pct.className = "pct"; this.pct.dataset["role"] = "load-pct"; this.pct.textContent = "0%";
     this.tip.className = "tip"; this.tip.dataset["role"] = "tip"; this.tip.textContent = localizeTemps(TIPS[0]!);
     this.tip.addEventListener("pointerdown", () => this.advanceTip()); // ADR-669: tap/click for the next tip
     this.tipHint.className = "tip-hint"; this.tipHint.dataset["role"] = "tip-hint"; this.tipHint.textContent = "Tap the tip — or press A — for another tip";
-    this.body.append(this.lane, this.lbl, this.tip, this.tipHint);
+    this.body.append(this.lane, this.lbl, this.pct, this.tip, this.tipHint);
     this.tipsOn(true);
     try { this.bar.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { /* old browsers */ }
     this.root.append(this.header, this.body); mountUi(this.root);
@@ -313,7 +330,7 @@ export class BootUI {
     }
     this.buildBox.append(phases);
     this.lbl.textContent = "Creating world";
-    this.body.replaceChildren(this.lane, this.buildBox, this.lbl, this.tip, this.tipHint);
+    this.body.replaceChildren(this.lane, this.buildBox, this.lbl, this.pct, this.tip, this.tipHint);
     this.tipsOn(true);
     if (!this.root.isConnected) mountUi(this.root);
     this.kick();
@@ -332,7 +349,7 @@ export class BootUI {
     this.root.dataset["boot"] = "loading";
     this.bar.reset();
     this.lbl.textContent = label;
-    this.body.replaceChildren(this.lane, this.lbl, this.tip, this.tipHint); // back to the loading layout (menu() replaced it)
+    this.body.replaceChildren(this.lane, this.lbl, this.pct, this.tip, this.tipHint); // back to the loading layout (menu() replaced it)
     this.tipsOn(true);
     if (!this.root.isConnected) mountUi(this.root);
     this.kick();
@@ -347,6 +364,7 @@ export class BootUI {
   private paint(dt: number): boolean {
     const before = this.bar.shown; const v = this.bar.step(dt); const moving = v > before && this.root.dataset["boot"] !== "error";
     const pc = `${(v * 100).toFixed(2)}%`; this.fill.style.width = pc; this.zw.style.left = pc;
+    this.pct.textContent = `${Math.round(v * 100)}%`; // ADR-694: the number moves with the fill, every frame
     this.track?.setAttribute("aria-valuenow", String(Math.round(v * 100)));
     const pose = zombiePose(performance.now() / 1000, moving, this.bar.reducedMotion);
     this.zw.style.transform = `translateY(${pose.bob.toFixed(1)}px)`;
@@ -391,6 +409,18 @@ export class BootUI {
         const preview = document.createElement("img"); preview.className = "world-preview"; preview.dataset["role"] = "world-preview";
         preview.alt = "Seeded world survey map: blue water, green lowlands, shaded hills and cliffs, ringed dots marking the spawn points, amber diamonds marking abandoned structures";
         preview.style.touchAction = "none";
+        // ADR-693: the Map Loading overlay covers the preview from the moment a survey (re)draw
+        // starts until the map is COMPLETE (relief + structure enumeration), so a half-painted
+        // survey is never shown. Its animation is transform/opacity only, so it keeps moving on
+        // the compositor even while the main thread is blocked inside the relief sweep.
+        const previewWrap = document.createElement("div"); previewWrap.className = "preview-wrap";
+        const mapLoading = document.createElement("div"); mapLoading.className = "map-loading"; mapLoading.dataset["role"] = "map-loading"; mapLoading.setAttribute("aria-hidden", "true");
+        const mlScan = document.createElement("div"); mlScan.className = "ml-scan";
+        const mlLabel = document.createElement("div"); mlLabel.className = "ml-label"; mlLabel.textContent = "Loading map…";
+        const mlDots = document.createElement("div"); mlDots.className = "ml-dots"; mlDots.append(document.createElement("span"), document.createElement("span"), document.createElement("span"));
+        mapLoading.append(mlScan, mlLabel, mlDots);
+        previewWrap.append(preview, mapLoading);
+        const setMapLoading = (on: boolean): void => { mapLoading.hidden = !on; preview.setAttribute("aria-busy", String(on)); };
         const note = document.createElement("p"); note.className = "preview-note";
         // ADR-425/585: survey note, built from the same constants worldgen uses — never a
         // hardcoded number, so the text drifts with the world instead of against it. Survey
@@ -440,7 +470,7 @@ export class BootUI {
         // ADR-588: show/hide the abandoned-structure diamonds (shared with the in-game map).
         const structuresBtn = mpButton("", "survey-structures", () => {
           showStructures = !showStructures; saveShowStructures(showStructures); refreshStructuresBtn();
-          if (!showStructures) { clearTimeout(surveyTimer); surveyRun++; paintLatest([]); }
+          if (!showStructures) { clearTimeout(surveyTimer); surveyRun++; paintLatest([]); setMapLoading(false); }
           else { const v = parseWorldSeed(seed.value, generated); if (v !== undefined) draw(v); }
         });
         const refreshStructuresBtn = (): void => { structuresBtn.textContent = showStructures ? "Structures: shown" : "Structures: hidden"; };
@@ -458,6 +488,7 @@ export class BootUI {
         }
         const draw = (value: number): void => {
           const run = ++surveyRun; clearTimeout(surveyTimer);
+          setMapLoading(true); // ADR-693: covered until this draw's map is complete
           if (!surveyGen || surveyGen.seed !== value) {
             reliefCache.clear(); sitesCache.clear();
             const gen = new ProceduralGenerator({ seed: value }); surveyGen = { seed: value, gen, spawns: computeSpawnPoints(gen) };
@@ -478,7 +509,7 @@ export class BootUI {
           const paint = (ruins: readonly { px: number; py: number }[]): void => { lastRuinsPx = ruins; preview.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(worldPreviewSvg(survey, { spawns: spawnPx, ruins, selectedSpawn }))}`; };
           paintLatest = paint;
           paint([]);
-          preview.dataset["seed"] = String(value); preview.setAttribute("aria-busy", "false");
+          preview.dataset["seed"] = String(value); // ADR-693: aria-busy stays true until setMapLoading(false) at completion
           note.textContent = surveyNote(stride);
           zoomIn.disabled = strideIdx === 0; zoomOut.disabled = strideIdx === SURVEY_STRIDES.length - 1;
           // ADR-586: ruin enumeration is the expensive half (a seeded plan per chunk plus a
@@ -498,7 +529,7 @@ export class BootUI {
           const cachedWider = cachedExact ? undefined : [...sitesCache.entries()].filter(([s2]) => s2 > stride).sort((a, b) => a[0] - b[0])[0]?.[1]
             ?.filter((site) => site.originX >= cx0 * CHUNK_SIZE && site.originX < (cx1 + 1) * CHUNK_SIZE && site.originY >= cy0 * CHUNK_SIZE && site.originY < (cy1 + 1) * CHUNK_SIZE);
           const cachedSites = cachedExact ?? cachedWider;
-          if (cachedSites) { paint(cachedSites.map((s) => worldToSurveyPixel(survey, s.originX + s.width / 2, s.originY + s.height / 2))); return; }
+          if (cachedSites) { paint(cachedSites.map((s) => worldToSurveyPixel(survey, s.originX + s.width / 2, s.originY + s.height / 2))); setMapLoading(false); return; }
           // ADR-672: rows are walked centre-out. The auto-framed survey can span ±3,072
           // tiles (384 chunk rows); a top-down walk would take minutes to reach the ruins
           // near the middle of the map, which are the ones a player looks for first. The
@@ -518,9 +549,10 @@ export class BootUI {
             while (rowIdx < rowOrder.length && rows < 24 && performance.now() - t0 < 24) { const cy = rowOrder[rowIdx++]!; sites.push(...mapAbandonedSites(value, sampleAt, cx0, cy, cx1, cy)); rows++; }
             paint(sites.map((s) => worldToSurveyPixel(survey, s.originX + s.width / 2, s.originY + s.height / 2)));
             if (rowIdx < rowOrder.length) surveyTimer = window.setTimeout(step, 0);
-            else sitesCache.set(stride, sites); // ADR-683: a completed enumeration is never recomputed for this seed
+            else { sitesCache.set(stride, sites); setMapLoading(false); } // ADR-683: a completed enumeration is never recomputed for this seed; ADR-693: the map is complete — reveal it
           };
           if (showStructures) surveyTimer = window.setTimeout(step, 0);
+          else setMapLoading(false); // ADR-693: structures hidden — the relief alone is the complete map
         };
         preview.addEventListener("wheel", (e) => { e.preventDefault(); setStride(strideIdx + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
         const pinchPts = new Map<number, { x: number; y: number }>(); let pinchD = 0;
@@ -549,7 +581,7 @@ export class BootUI {
           // seed the player has already typed past).
           clearTimeout(surveyTimer); surveyRun++; zoomTouched = false; // ADR-677: a seed edit re-arms ADR-672's auto-framing for the new seed's first draw
           chosen.textContent = value === undefined ? "Enter a whole number from 0 to 4294967295." : `World seed: ${value} · Keep this number to replay this world.`;
-          preview.hidden = value === undefined; preview.setAttribute("aria-busy", String(value !== undefined));
+          preview.hidden = value === undefined; setMapLoading(value !== undefined); // ADR-693: the animation starts with the keystroke, not after the debounce
           if (value !== undefined) previewTimer = window.setTimeout(() => draw(value), 100);
         };
         seed.addEventListener("input", update); update();
@@ -557,7 +589,7 @@ export class BootUI {
         const random = mpButton("Random", "random-seed", () => { generated = randomWorldSeed(); seed.value = String(generated); update(); });
         seed.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); next(); } });
         const footer = document.createElement("div"); footer.className = "sticky-footer"; footer.dataset["role"] = "sticky-footer";
-        this.screen([["Create world", next], ["Back", back, "alt"]], back, "<h2>New world</h2>", label, mpRow(seed, random), preview, mpRow(zoomOut, zoomIn), mpRow(spawnBtn, structuresBtn), note, chosen, footer);
+        this.screen([["Create world", next], ["Back", back, "alt"]], back, "<h2>New world</h2>", label, mpRow(seed, random), previewWrap, mpRow(zoomOut, zoomIn), mpRow(spawnBtn, structuresBtn), note, chosen, footer);
         this.root.dataset["page"] = "world-seed";
         this.cleanup = () => { clearTimeout(previewTimer); clearTimeout(surveyTimer); surveyRun++; delete this.root.dataset["page"]; };
       };

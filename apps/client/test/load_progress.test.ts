@@ -29,6 +29,12 @@ describe("EasedBar", () => {
     b.set(0.3); b.step(1 / 60); expect(b.shown).toBe(0.6); // never backwards
     b.set(1); for (let i = 0; i < 240 && !b.done; i++) b.step(1 / 60); expect(b.done).toBe(true);
   });
+  test("ADR-694: velocity-capped — a burst report glides instead of lurching", () => {
+    const b = new EasedBar(); b.set(1); let prev = 0; let framesToHalf = 0;
+    for (let i = 0; i < 600; i++) { const v = b.step(1 / 60); expect(v - prev).toBeLessThanOrEqual(EasedBar.MAX_RATE / 60 + 1e-9); prev = v; if (v < 0.5) framesToHalf++; }
+    expect(framesToHalf).toBeGreaterThanOrEqual(50); // ~0.9 s+ to cross half — a steady glide, not a jump
+    expect(b.done).toBe(true);
+  });
   test("reduced motion snaps", () => { const b = new EasedBar(true); b.set(0.42); expect(b.step(0.016)).toBe(0.42); });
   test("huge dt (background tab) is clamped, not overshooting", () => { const b = new EasedBar(); b.set(0.5); expect(b.step(10)).toBeLessThanOrEqual(0.5); });
 });

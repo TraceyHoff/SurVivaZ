@@ -71,20 +71,29 @@ export function countFraction(done: number, expected: number, cap = 0.97): numbe
   return Math.max(0, Math.min(cap, done / expected));
 }
 
-/** Smoothly eased, monotonic display value chasing a target. Reduced motion snaps to the target. */
+/**
+ * Smoothly eased, monotonic display value chasing a target. Reduced motion snaps to the target.
+ * ADR-694: the chase is VELOCITY-CAPPED — progress reports arrive in bursts (a network lane
+ * finishing, a chunk ring streaming in), and the old uncapped exponential turned each burst into
+ * a visible lurch followed by a dead stop. Capped at MAX_RATE per second the fill glides at a
+ * steady pace and only eases out as it closes on the target, so motion reads continuous.
+ */
 export class EasedBar {
   shown = 0; private target = 0;
-  constructor(public reducedMotion = false, private readonly rate = 6) {}
+  /** ADR-694: fastest the fill may travel (fraction per second) — a full bar takes ~2 s minimum. */
+  static readonly MAX_RATE = 0.55;
+  constructor(public reducedMotion = false, private readonly rate = 5) {}
   set(t: number): void { if (Number.isFinite(t)) this.target = Math.max(this.target, Math.max(0, Math.min(1, t))); }
   /** Task 14: start over (the second loading screen reuses the bar after the first screen finished at 100%). */
   reset(): void { this.shown = 0; this.target = 0; }
   get goal(): number { return this.target; }
-  /** Advance by dt seconds; returns the shown value. Exponential ease plus a small minimum speed so it lands on 1. */
+  /** Advance by dt seconds; returns the shown value. Exponential ease, velocity-capped (ADR-694). */
   step(dt: number): number {
     const d = this.target - this.shown; if (d <= 0) return this.shown;
     if (this.reducedMotion) { this.shown = this.target; return this.shown; }
-    const k = 1 - Math.exp(-this.rate * Math.max(0, Math.min(0.25, dt)));
-    this.shown = Math.min(this.target, this.shown + Math.max(d * k, 0.15 * dt));
+    const cdt = Math.max(0, Math.min(0.25, dt));
+    const k = 1 - Math.exp(-this.rate * cdt);
+    this.shown = Math.min(this.target, this.shown + Math.min(d * k, EasedBar.MAX_RATE * cdt));
     if (this.target - this.shown < 0.0005) this.shown = this.target;
     return this.shown;
   }

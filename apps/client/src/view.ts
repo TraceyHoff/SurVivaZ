@@ -749,6 +749,7 @@ export class IsoView {
     onStage("atlases", 1); onStage("variants", 0);
     const pv = await assetFetch(packBase + "piece_variants.json").then((r) => (r.ok ? r.json() : null)).catch(() => null) as { pieces?: Record<string, string[]> } | null;
     if (pv?.pieces) renderer.atlas.setPieceVariants(pv.pieces);
+    onStage("variants", 0.5); // ADR-694: honest midpoint — variant table in, per-atlas hand maps still loading
     for (const a of ["characters", "characters_b", "characters_c"]) if (registry.atlases.has(a)) {
       const h = await assetFetch(`${packBase}atlases/${a}.hands.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (h?.hands) renderer.atlas.setHands(a, h);
@@ -757,6 +758,7 @@ export class IsoView {
     onStage("lighting", 0);
     const tuningUrl = `${base}art/survival_fx/render_tuning.json`;
     const look = await renderer.loadLook(tuningUrl);
+    onStage("lighting", 0.5); // ADR-694: honest midpoint — look/shaders compiled, light table still loading
     const lights = new LightTable(); lights.load(await assetFetch(tuningUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null));
     if (look.warnings.length) console.info("render tuning:", look.warnings);
     renderer.camera.zoom = DESKTOP_ZOOM; // main.ts attachZoom then sizes it per viewport (ADR-100)
