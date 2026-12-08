@@ -69,7 +69,7 @@ border:2px solid #74432C;border-radius:10px;box-shadow:0 2px 0 #432C24;padding:4
 #hud .fill{height:100%;border-radius:3px;transition:width .2s}#hud .clock{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:3px;margin-bottom:2px;color:#61402E;font-size:10px}
 #hud .clock .l{min-width:0;white-space:nowrap}#hud [data-hud=weather]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto}
 #hud [data-hud=season]{margin-left:2px;font-size:10px}
-#hud .alt{font-size:10px;color:#61402E;margin:1px 0 2px;line-height:1.15}
+#hud .alt{font-size:10px;color:#FFD94A;text-shadow:0 1px 0 rgba(59,36,51,.6);margin:1px 0 2px;line-height:1.15}
 #hud .row[data-stat=temp] .bar{position:relative;overflow:visible}#hud .row[data-stat=temp] .grad{position:absolute;inset:0;border-radius:3px;background:${GAUGE_GRADIENT}}
 #hud .row[data-stat=temp] .air{position:absolute;top:-2px;bottom:-2px;width:3px;margin-left:-1.5px;background:#FFFAF0;border:1px solid #3B2433;border-radius:2px;box-sizing:border-box;transition:left .4s}
 #hud .row[data-stat=temp] .felt{position:absolute;top:-4px;width:0;height:0;margin-left:-3px;border:3px solid transparent;border-top-color:#3B2433;transition:left .4s}

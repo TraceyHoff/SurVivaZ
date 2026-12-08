@@ -43,10 +43,12 @@ describe("map pinch zoom", () => {
     expect(after.x).toBeCloseTo(before.x, 9); expect(after.y).toBeCloseTo(before.y, 9);
     expect(s.centre.x).toBeCloseTo(100 + 3.75 * Math.SQRT1_2); expect(s.centre.y).toBeCloseTo(50 - 1.25 * Math.SQRT1_2);
   });
-  test("pinching together zooms out; scale clamps to [2, 32]", () => {
+  test("pinching together zooms out; scale clamps to [0.125, 32] (ADR-688 far zoom)", () => {
     expect(pinchStep({ centre: c, scale: 8, midPrevPx: 240, midPrevPy: 180, midPx: 240, midPy: 180, canvasW: W, canvasH: H, prevDist: 100, curDist: 50 }).scale).toBe(4);
     expect(pinchStep({ centre: c, scale: 24, midPrevPx: 240, midPrevPy: 180, midPx: 240, midPy: 180, canvasW: W, canvasH: H, prevDist: 100, curDist: 200 }).scale).toBe(32);
-    expect(pinchStep({ centre: c, scale: 3, midPrevPx: 240, midPrevPy: 180, midPx: 240, midPy: 180, canvasW: W, canvasH: H, prevDist: 100, curDist: 50 }).scale).toBe(2);
+    // The old floor was 2; ADR-688 lowers it to MAP_MIN_SCALE so players can zoom much further out.
+    expect(pinchStep({ centre: c, scale: 3, midPrevPx: 240, midPrevPy: 180, midPx: 240, midPy: 180, canvasW: W, canvasH: H, prevDist: 100, curDist: 50 }).scale).toBe(1.5);
+    expect(pinchStep({ centre: c, scale: 0.2, midPrevPx: 240, midPrevPy: 180, midPx: 240, midPy: 180, canvasW: W, canvasH: H, prevDist: 100, curDist: 50 }).scale).toBe(0.125);
   });
   test("dragging both fingers together pans with them", () => {
     const s = pinchStep({ centre: c, scale: 8, midPrevPx: 240, midPrevPy: 180, midPx: 280, midPy: 180, canvasW: W, canvasH: H, prevDist: 100, curDist: 100 });

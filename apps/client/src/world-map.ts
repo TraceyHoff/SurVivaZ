@@ -2,6 +2,8 @@
  * World map (Task 9): a north-up top-down canvas of the client's known terrain, the player's position + facing, and
  * map markers. North is up (world -x-y), east is right (world +x-y). Tiles are coloured with the renderer's TILE_COLORS
  * by TileId; only chunks the client has received are drawn (unknown tiles stay dark), so the map never invents terrain.
+ * ADR-688: the view (centre/zoom/follow) is remembered per world and zoom runs out to 0.125 px/tile.
+ * ADR-689: explored chunks are remembered (explored-map.ts) after they leave the streamed set, at quadrant grain.
  * Input: touch/mouse drag to pan, wheel to zoom, two-finger pinch to zoom on mobile (the world point under the
  * pinch midpoint stays under it, so spreading fingers zooms in on that spot and dragging both fingers pans),
  * tap/click to place a marker (opens a creation form: label + visibility
@@ -17,7 +19,8 @@ import { TILE_COLORS } from "@engine/render";
 import { createIdleTracker, idleCompass } from "./compass-hud.js";
 import { CHUNK_SIZE, ProceduralGenerator, northUpToWorld, worldToNorthUp, type TileMap } from "@engine/world";
 import { iconImg } from "./game-icons.js";
-import { loadShowMembers, loadShowStructures, saveShowMembers, saveShowStructures } from "./map-prefs.js";
+import { ExploredStore, type ChunkLike } from "./explored-map.js";
+import { loadMapView, loadShowMembers, loadShowStructures, saveMapView, saveShowMembers, saveShowStructures } from "./map-prefs.js";
 
 export interface WorldMapSource {
   world(): World | undefined;
@@ -55,10 +58,12 @@ export function memberDotsFrom(markers: ReadonlyMap<number, MemberMarkerLike>, g
 /** ADR-588: the abandoned-structure sites the map may show — only those whose centre tile
  * the client has actually received (discovered). The map never invents terrain, and the
  * structure markers now follow the same rule: a ruin in a dark, unexplored area stays
- * hidden until the player has been there. No tile source = nothing discovered. */
-export function discoveredRuins<T extends { originX: number; originY: number; width: number; height: number }>(sites: readonly T[], tiles: TileMap | undefined): T[] {
+ * hidden until the player has been there. No tile source = nothing discovered.
+ * ADR-689: `explored` (the remembered-terrain predicate) also counts — a ruin the player
+ * discovered earlier stays marked after its chunk leaves the streamed set. */
+export function discoveredRuins<T extends { originX: number; originY: number; width: number; height: number }>(sites: readonly T[], tiles: TileMap | undefined, explored?: (x: number, y: number) => boolean): T[] {
   if (!tiles) return [];
-  return sites.filter((s) => !!tiles.getTile(Math.floor(s.originX + s.width / 2), Math.floor(s.originY + s.height / 2)));
+  return sites.filter((s) => { const cx = Math.floor(s.originX + s.width / 2), cy = Math.floor(s.originY + s.height / 2); return !!tiles.getTile(cx, cy) || (explored ? explored(cx, cy) : false); });
 }
 /** Pin colour by MarkerVisibility (0 private, 1 party, 2 clan). */
 export const markerPinColor = (visibility: number): string => visibility === 1 ? "#7dff9b" : visibility === 2 ? "#ffb347" : "#7fb3ff";
@@ -79,11 +84,16 @@ export function mapWorldBounds(w: number, h: number, centre: { x: number; y: num
   return { x0: Math.floor(Math.min(...corners.map(p => p.x))) - 1, x1: Math.ceil(Math.max(...corners.map(p => p.x))) + 1,
     y0: Math.floor(Math.min(...corners.map(p => p.y))) - 1, y1: Math.ceil(Math.max(...corners.map(p => p.y))) + 1 };
 }
-/** One pinch step (pure, for tests): zoom by the finger-distance ratio, clamped to the map's [2, 32] px/tile range,
+/** ADR-688: the map's zoom range in px per tile. The old floor was 2 (a 240-tile-wide view);
+ * players asked to zoom out much, much further — 0.125 shows ~3,840 tiles across the canvas,
+ * sixteen times wider, with terrain drawn at quadrant grain down there (ADR-689). */
+export const MAP_MIN_SCALE = 0.125;
+export const MAP_MAX_SCALE = 32;
+/** One pinch step (pure, for tests): zoom by the finger-distance ratio, clamped to the map's [MAP_MIN_SCALE, MAP_MAX_SCALE] px/tile range,
  * and re-centre so the world point that was under the previous midpoint stays under the current midpoint — so a
  * pure spread zooms in on that spot and dragging both fingers together pans. Midpoints are canvas pixels. */
 export function pinchStep(o: { centre: { x: number; y: number }; scale: number; midPrevPx: number; midPrevPy: number; midPx: number; midPy: number; canvasW: number; canvasH: number; prevDist: number; curDist: number }): { centre: { x: number; y: number }; scale: number } {
-  const scale = Math.min(32, Math.max(2, o.scale * (o.prevDist > 0 ? o.curDist / o.prevDist : 1)));
+  const scale = Math.min(MAP_MAX_SCALE, Math.max(MAP_MIN_SCALE, o.scale * (o.prevDist > 0 ? o.curDist / o.prevDist : 1)));
   const under = canvasToWorld(o.midPrevPx, o.midPrevPy, o.canvasW, o.canvasH, o.centre, o.scale);
   const offset = canvasToWorld(o.midPx, o.midPy, o.canvasW, o.canvasH, { x: 0, y: 0 }, scale);
   return { centre: { x: under.x - offset.x, y: under.y - offset.y }, scale };
@@ -94,8 +104,15 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
   const canvas = doc.createElement("canvas"); canvas.dataset["role"] = "map-canvas"; canvas.width = 480; canvas.height = 360;
   canvas.style.cssText = "display:block;width:100%;height:auto;aspect-ratio:4/3;box-sizing:border-box;touch-action:none;background:#1b1f1a;border:2px solid #74432C;border-radius:8px;cursor:crosshair";
   canvas.setAttribute("aria-label", "World map — drag to pan, pinch to zoom, tap a spot to place a marker");
-  const state = { centre: { x: 0, y: 0 }, scale: 16, following: true, drag: null as null | { px: number; py: number; cx: number; cy: number }, placed: null as null | { x: number; y: number },
+  // ADR-688: reopen where the player left the map (centre, zoom, follow), per world seed.
+  const seed0 = src.seed?.();
+  const savedView = loadMapView(seed0, MAP_MIN_SCALE, MAP_MAX_SCALE);
+  const state = { centre: { x: savedView.x, y: savedView.y }, scale: savedView.scale, following: savedView.following, drag: null as null | { px: number; py: number; cx: number; cy: number }, placed: null as null | { x: number; y: number },
     pointers: new Map<number, { x: number; y: number }>(), pinch: null as null | { d: number; mx: number; my: number }, pinched: false };
+  // ADR-689: remembered explored terrain for this world (loaded once; live chunks feed it in draw()).
+  const explored = ExploredStore.load(seed0);
+  let lastSavedView = "";
+  let lastExploredSave = 0;
   const mapIdle = createIdleTracker();
   const controls = doc.createElement("div"); controls.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center";
   const btn = (t: string, fn: () => void, extra?: Record<string, string>): HTMLButtonElement => { const b = doc.createElement("button"); b.type = "button"; b.textContent = t; if (extra) for (const [k, v] of Object.entries(extra)) b.dataset[k] = v; b.addEventListener("click", fn); controls.append(b); return b; };
@@ -104,7 +121,7 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
   btn("Centre on me", () => { state.following = true; draw(); }, { pad: "Y", padLabel: "Centre on me" });
   btn("Mark here", () => { state.placed = { ...state.centre }; showForm(); }, { pad: "X", padLabel: "Mark here" });
   btn("Mark my location", () => { const w = src.world(), p = src.player(); if (!w || p === undefined) return; const t = w.get(p, Transform); if (!t) return; state.placed = { x: t.x, y: t.y }; showForm(); });
-  btn("Zoom +", () => { state.scale = Math.min(32, state.scale * 1.5); draw(); }); btn("Zoom −", () => { state.scale = Math.max(2, state.scale / 1.5); draw(); });
+  btn("Zoom +", () => { state.scale = Math.min(MAP_MAX_SCALE, state.scale * 1.5); draw(); }); btn("Zoom −", () => { state.scale = Math.max(MAP_MIN_SCALE, state.scale / 1.5); draw(); });
   // ADR-588: structure markers toggle (shared with the world-generation survey).
   let showStructures = loadShowStructures();
   const structuresBtn = btn("", () => { showStructures = !showStructures; saveShowStructures(showStructures); structuresBtn.textContent = showStructures ? "Structures: shown" : "Structures: hidden"; draw(); }, { key: "structures" });
@@ -113,7 +130,7 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
   let showMembers = loadShowMembers();
   const membersBtn = btn("", () => { showMembers = !showMembers; saveShowMembers(showMembers); membersBtn.textContent = showMembers ? "Members: shown" : "Members: hidden"; draw(); }, { key: "members" });
   membersBtn.textContent = showMembers ? "Members: shown" : "Members: hidden";
-  const note = doc.createElement("p"); note.dataset["role"] = "map-note"; note.style.cssText = "margin:0;font-size:13px"; note.textContent = "North is up ↑. Dark areas are unexplored. Amber diamonds mark abandoned structures in areas you have discovered (the Structures button shows or hides them). Tap a spot on the map (or use Mark here / Mark my location) to place a marker. Markers are small pins; tap one in the list to remove it. Coloured dots with names are your party (green) and clan (orange) members, shown live as they move (the Members button shows or hides them).";
+  const note = doc.createElement("p"); note.dataset["role"] = "map-note"; note.style.cssText = "margin:0;font-size:13px"; note.textContent = "North is up ↑. Dark areas are ones you have never explored — explored areas stay on your map for good, and the map reopens where you left it. Amber diamonds mark abandoned structures in areas you have discovered (the Structures button shows or hides them). Tap a spot on the map (or use Mark here / Mark my location) to place a marker. Markers are small pins; tap one in the list to remove it. Coloured dots with names are your party (green) and clan (orange) members, shown live as they move (the Members button shows or hides them).";
   // Marker creation form (hidden until a spot is picked).
   const form = doc.createElement("div"); form.dataset["role"] = "marker-form"; form.hidden = true; form.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center";
   const labelInput = doc.createElement("input"); labelInput.type = "text"; labelInput.maxLength = 24; labelInput.placeholder = "Marker name"; labelInput.setAttribute("aria-label", "Marker name");
@@ -168,7 +185,7 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     state.centre.x = state.drag.cx - d.x; state.centre.y = state.drag.cy - d.y; state.following = false; draw(); });
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
-  canvas.addEventListener("wheel", (e) => { e.preventDefault(); state.scale = Math.min(32, Math.max(2, state.scale * (e.deltaY < 0 ? 1.25 : 0.8))); draw(); }, { passive: false });
+  canvas.addEventListener("wheel", (e) => { e.preventDefault(); state.scale = Math.min(MAP_MAX_SCALE, Math.max(MAP_MIN_SCALE, state.scale * (e.deltaY < 0 ? 1.25 : 0.8))); draw(); }, { passive: false });
   // ADR-586: abandoned-structure sites for the visible chunk range, enumerated from the world
   // seed with the same plans and gates the server stamper applies (mapAbandonedSites), so the
   // diamonds name the ruins that actually stand in the world. ADR-588: the draw filters them
@@ -181,6 +198,11 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     const seed = src.seed?.(); if (seed === undefined) return [];
     const b = mapWorldBounds(canvas.width, canvas.height, state.centre, state.scale);
     const cx0 = Math.floor(b.x0 / CHUNK_SIZE), cx1 = Math.floor(b.x1 / CHUNK_SIZE), cy0 = Math.floor(b.y0 / CHUNK_SIZE), cy1 = Math.floor(b.y1 / CHUNK_SIZE);
+    // ADR-688: at the new far zooms the visible range spans thousands of chunks and a full
+    // enumeration would take seconds-to-minutes (and the diamonds would be sub-pixel anyway).
+    // Past a 96-chunk span the overlay simply waits for a closer zoom; the memo below is left
+    // untouched so zooming back in reuses it.
+    if (cx1 - cx0 > 96 || cy1 - cy0 > 96) return [];
     const key = `${cx0},${cy0},${cx1},${cy1}`;
     if (!ruinCache || ruinCache.seed !== seed) ruinCache = { seed, key: "", gen: new ProceduralGenerator({ seed }), sites: [] };
     if (ruinCache.key !== key) { const gen = ruinCache.gen; ruinCache = { seed, key, gen, sites: mapAbandonedSites(seed, (x, y) => gen.sampleAt(x, y), cx0, cy0, cx1, cy1) }; }
@@ -199,6 +221,16 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     const facing = t ? compassOf(t.facing) : undefined;
     const rose = t ? (idle ? idleCompass() : facing!) : undefined;
     const tiles = src.tiles();
+    // ADR-689: feed the explored memory every chunk the client currently holds (a chunk is
+    // re-summarised only when its version moves), and persist the memory at most every 5 s.
+    // Structural like the chunkCount/getChunk reads below: a tile source without
+    // loadedChunks simply never feeds the memory.
+    const loadedChunks = tiles ? (tiles as { loadedChunks?: () => Iterable<ChunkLike> }).loadedChunks : undefined;
+    if (tiles && loadedChunks) for (const c of loadedChunks.call(tiles)) explored.note(c);
+    if (explored.dirty && performance.now() - lastExploredSave > 5000) { explored.save(); lastExploredSave = performance.now(); }
+    // ADR-688: persist the view whenever it actually changed (pan, zoom, follow toggle).
+    const viewNow = JSON.stringify({ x: state.centre.x, y: state.centre.y, scale: state.scale, following: state.following });
+    if (viewNow !== lastSavedView) { lastSavedView = viewNow; saveMapView(seed0, { x: state.centre.x, y: state.centre.y, scale: state.scale, following: state.following }); }
     let tv = 0;
     if (tiles) {
       const s0 = state.scale, c0 = state.centre;
@@ -207,11 +239,11 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       const getChunk = (tiles as { getChunk?: (cx: number, cy: number) => { version?: number } | undefined }).getChunk;
       if (getChunk) for (let cy = Math.floor(ty0 / 32); cy <= Math.floor(ty1 / 32); cy++) for (let cx = Math.floor(tx0 / 32); cx <= Math.floor(tx1 / 32); cx++) tv += getChunk.call(tiles, cx, cy)?.version ?? 0;
     }
-    const ruins = discoveredRuins(ruinSites(), tiles);
+    const ruins = discoveredRuins(ruinSites(), tiles, (x, y) => explored.coversTile(x, y));
     // ADR-668: member dots join the signature (position to 0.1 tile, hp, resolved name), so a
     // 2 Hz marker update — or a name arriving — repaints, and a steady group does not.
     const members = showMembers ? (src.members?.() ?? []) : [];
-    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, showStructures, showMembers, members.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : ""].join("|");
+    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, explored.revision, showStructures, showMembers, members.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : ""].join("|");
     rebuildList(markers);
     if (sig === lastSig) return;
     lastSig = sig;
@@ -222,10 +254,36 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     ctx.save(); ctx.translate(W / 2, H / 2);
     const gx = worldToNorthUp(s, 0), gy = worldToNorthUp(0, s), bleed = 0.5 / s;
     ctx.transform(gx.x, gx.y, gy.x, gy.y, 0, 0); ctx.translate(-c.x, -c.y);
-    if (tiles) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const id = tiles.getTile(x, y); if (!id) continue;
-      // Half a screen pixel of overdraw seals antialiased seams between rotated tiles.
-      ctx.fillStyle = TILE_COLORS[id % TILE_COLORS.length]!; ctx.fillRect(x - bleed, y - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
+    if (tiles) {
+      // Quadrant painting (16x16 tiles per rect): overdraw capped at half a tile — the
+      // per-tile bleed (half a screen pixel) would smear colours together at far zoom.
+      const qb = Math.min(bleed, 0.5);
+      const paintQ = (wx: number, wy: number, id: number): void => { if (!id) return; ctx.fillStyle = TILE_COLORS[id % TILE_COLORS.length]!; ctx.fillRect(wx - qb, wy - qb, 16 + 2 * qb, 16 + 2 * qb); };
+      if (s >= 1) {
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          const id = tiles.getTile(x, y); if (!id) continue;
+          // Half a screen pixel of overdraw seals antialiased seams between rotated tiles.
+          ctx.fillStyle = TILE_COLORS[id % TILE_COLORS.length]!; ctx.fillRect(x - bleed, y - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
+        }
+        // ADR-689: chunks the server no longer streams fall back to their remembered
+        // quadrant summary, so explored ground stays drawn at block grain until the live
+        // chunk streams back in and takes over tile by tile.
+        for (let cy = Math.floor(y0 / CHUNK_SIZE); cy <= Math.floor(y1 / CHUNK_SIZE); cy++) for (let cx = Math.floor(x0 / CHUNK_SIZE); cx <= Math.floor(x1 / CHUNK_SIZE); cx++) {
+          if (tiles.getChunk(cx, cy)) continue;
+          const e = explored.get(cx, cy); if (!e) continue;
+          for (let q = 0; q < 4; q++) paintQ(cx * CHUNK_SIZE + (q % 2) * 16, cy * CHUNK_SIZE + Math.floor(q / 2) * 16, e.q[q]!);
+        }
+      } else {
+        // ADR-688/689 far zoom: per-tile drawing would iterate millions of tiles, so paint
+        // at quadrant grain — live chunks sampled at their quadrant centres, the rest from
+        // the explored memory.
+        for (let cy = Math.floor(y0 / CHUNK_SIZE); cy <= Math.floor(y1 / CHUNK_SIZE); cy++) for (let cx = Math.floor(x0 / CHUNK_SIZE); cx <= Math.floor(x1 / CHUNK_SIZE); cx++) {
+          const live = tiles.getChunk(cx, cy);
+          if (live) { for (let q = 0; q < 4; q++) paintQ(cx * CHUNK_SIZE + (q % 2) * 16, cy * CHUNK_SIZE + Math.floor(q / 2) * 16, live.get((q % 2) * 16 + 8, Math.floor(q / 2) * 16 + 8)); continue; }
+          const e = explored.get(cx, cy); if (!e) continue;
+          for (let q = 0; q < 4; q++) paintQ(cx * CHUNK_SIZE + (q % 2) * 16, cy * CHUNK_SIZE + Math.floor(q / 2) * 16, e.q[q]!);
+        }
+      }
     }
     ctx.restore();
     // ADR-292: a fixed geographic grid makes the north-up axes unambiguous even when the
@@ -267,5 +325,5 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
   };
   let raf = 0; const loop = (): void => { if (!el.isConnected) return; draw(); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
   draw();
-  return { el, destroy: () => { cancelAnimationFrame(raf); } };
+  return { el, destroy: () => { cancelAnimationFrame(raf); explored.save(); saveMapView(seed0, { x: state.centre.x, y: state.centre.y, scale: state.scale, following: state.following }); } };
 }
