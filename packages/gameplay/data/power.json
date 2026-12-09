@@ -20,13 +20,19 @@
    "6": 1.05,
    "7": 0.1,
    "8": 0.95
-  }
+  },
+  "shadeRadius": 4,
+  "shadePerTree": 0.12,
+  "shadeMax": 0.75
  },
  "wind": {
   "cutIn": 1.5,
   "rated": 12,
   "cutOut": 30,
-  "largeHubMul": 1.2
+  "largeHubMul": 1.2,
+  "shelterRadius": 7,
+  "shelterPerTree": 0.06,
+  "shelterMax": 0.55
  },
  "water": {
   "riverMul": 1.0,

@@ -11,7 +11,7 @@
  */
 import { DEFAULT_TICK_HZ, entityIndex, timeOfDay, Transform, Weather, seasonAt, type CommandHandlers, type Entity, type World } from "@engine/core";
 import { installSpatialIndex, waterDepthAt, WaterDepth } from "@engine/world";
-import { AttachKind, BuildPiece, Container, CraftQueue, Crafter, CraftingStation, Crop, Dead, Emitter, PieceLink, Power, PoweredRoom, PowerInfo, PowerStore, Tribe, Working } from "../components.js";
+import { AttachKind, BuildPiece, Container, CraftQueue, Crafter, CraftingStation, Crop, Dead, Emitter, PieceLink, Power, PoweredRoom, PowerInfo, PowerStore, ResourceNode, Tribe, Working } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { StationKind, type GameDefs, type PieceDef } from "../defs.js";
 import { attachmentsOf, resolveAttachment } from "../building/links.js";
@@ -91,7 +91,24 @@ function buildTopology(world: World, defs: GameDefs, list: Entity[], sig: string
 }
 
 /** Per-solve globals: solar factor (sun elevation x season x weather), wind speed, the reasons behind them, and the freeze. */
-interface Env { solar: number; wind: number; sun: number; kind: number; weatherMul: number; frozen: boolean; outside: (x: number, y: number) => number }
+interface Env { solar: number; wind: number; sun: number; kind: number; weatherMul: number; frozen: boolean; outside: (x: number, y: number) => number; trees: { x: number; y: number }[] }
+/** ADR-698: tree resource kinds (def key "tree" or "*_tree"; a stump is not a tree), resolved once per world. */
+const treeKindsByWorld = new WeakMap<World, Set<number>>();
+function treeKinds(world: World): Set<number> {
+  let s = treeKindsByWorld.get(world);
+  if (!s) {
+    s = new Set();
+    for (const [id, def] of gameplayDefs(world).resources) if (def.key === "tree" || def.key.endsWith("_tree")) s.add(id);
+    treeKindsByWorld.set(world, s);
+  }
+  return s;
+}
+/** ADR-698: standing trees within `r` tiles of a point (positions collected once per solve in environment()). */
+function treesNear(env: Env, x: number, y: number, r: number): number {
+  let n = 0; const r2 = r * r;
+  for (const t of env.trees) { const dx = t.x - x, dy = t.y - y; if (dx * dx + dy * dy <= r2) n++; }
+  return n;
+}
 function environment(world: World): Env {
   let sun = 1, wind = 0, kind = 0, weatherMul = 1;
   const tod = timeOfDay(world);
@@ -108,7 +125,13 @@ function environment(world: World): Env {
   let frozen = false; try { frozen = isWaterFrozen(world); } catch { frozen = false; }
   const cells = new Map<string, number>(); // outdoor air per 8-tile cell, sampled lazily once per solve (powered-tier rooms)
   const outside = (x: number, y: number): number => { const k = `${Math.floor(x / 8)},${Math.floor(y / 8)}`; let v = cells.get(k); if (v === undefined) { try { v = ambientTemperature(world, x, y); } catch { v = POWER.poweredTier.holdC; } cells.set(k, v); } return v; };
-  return { solar: Math.max(0, sun * season * weatherMul), wind, sun: sun * season, kind, weatherMul, frozen, outside };
+  // ADR-698: one pass over standing tree nodes per solve (the solve is 1 Hz; sources then count locally).
+  const kinds = treeKinds(world); const trees: { x: number; y: number }[] = [];
+  for (const e of world.query([ResourceNode, Transform])) {
+    if (!kinds.has(world.getField(e, ResourceNode, "kind") ?? -1)) continue;
+    const t = world.get(e, Transform); if (t) trees.push({ x: t.x, y: t.y });
+  }
+  return { solar: Math.max(0, sun * season * weatherMul), wind, sun: sun * season, kind, weatherMul, frozen, outside, trees };
 }
 /** Wind turbine output fraction for a hub wind speed (tiles/s): cubic-ish ramp from cutIn to rated, 0 above cutOut. */
 export function windFraction(speed: number): number {
@@ -124,13 +147,18 @@ function sourceOutput(world: World, n: Node, env: Env): { w: number; why: number
   switch (n.spec.kind) {
     case "solar": {
       if (isUnderground(world, n.x, n.y)) return { w: 0, why: POWER_WHY.underground };
-      const w = p * env.solar;
-      const why = env.sun <= 0 ? POWER_WHY.night : env.weatherMul < 0.9 ? POWER_WHY.weather + env.kind : env.sun < 0.5 ? POWER_WHY.lowSun : POWER_WHY.sunny;
+      // ADR-698: canopy shade — trees close to a panel cut its light.
+      const shade = Math.min(POWER.solar.shadeMax, treesNear(env, n.x, n.y, POWER.solar.shadeRadius) * POWER.solar.shadePerTree);
+      const w = p * env.solar * (1 - shade);
+      const why = env.sun <= 0 ? POWER_WHY.night : shade >= 0.35 ? POWER_WHY.shaded : env.weatherMul < 0.9 ? POWER_WHY.weather + env.kind : env.sun < 0.5 ? POWER_WHY.lowSun : POWER_WHY.sunny;
       return { w, why };
     }
     case "wind": {
-      const v = env.wind * (n.spec.reach >= 10 ? POWER.wind.largeHubMul : 1); const f = windFraction(v);
-      return { w: p * f, why: v >= POWER.wind.cutOut ? POWER_WHY.tooWindy : f <= 0 ? POWER_WHY.calm : f < 0.5 ? POWER_WHY.lightWind : POWER_WHY.strongWind };
+      // ADR-698: shelter — trees close to a turbine bleed off the wind before it reaches the hub.
+      const shelter = Math.min(POWER.wind.shelterMax, treesNear(env, n.x, n.y, POWER.wind.shelterRadius) * POWER.wind.shelterPerTree);
+      const v = env.wind * (n.spec.reach >= 10 ? POWER.wind.largeHubMul : 1) * (1 - shelter); const f = windFraction(v);
+      const why = v >= POWER.wind.cutOut ? POWER_WHY.tooWindy : f <= 0 && shelter >= 0.3 && env.wind >= POWER.wind.cutIn ? POWER_WHY.sheltered : f <= 0 ? POWER_WHY.calm : f < 0.5 ? POWER_WHY.lightWind : POWER_WHY.strongWind;
+      return { w: p * f, why };
     }
     case "water": {
       if (n.water <= 0) return { w: 0, why: POWER_WHY.noFlow };
