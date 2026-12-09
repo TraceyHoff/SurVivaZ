@@ -171,6 +171,10 @@ export interface EnvironmentTuning {
   /** ADR-627: seconds over which a rolled weather spell's intensity / wind ease from the previous
    *  spell's values to the new spell's targets (~95% of the way). Absent = 90. */
   readonly weatherRampSeconds?: number;
+  /** ADR-701: multi-day weather patterns, rolled once per day. A drought holds Clear weather (no
+   *  precipitation of any kind) for droughtDays; a wet spell holds constant Rain — or Snow when snow
+   *  is seasonally allowed — for wetDays. Absent = patterns off. */
+  readonly patterns?: { readonly droughtChancePerDay: number; readonly droughtDays: readonly [number, number]; readonly wetChancePerDay: number; readonly wetDays: readonly [number, number] };
   readonly altitudeLapse: number;
   /** ADR-530: caps on the total altitude-lapse effect (°C) — cold cap at altitude, warm cap below
    *  sea level. Absent = the world defaults (30 / 15); environment.json carries the knobs. */

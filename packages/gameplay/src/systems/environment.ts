@@ -104,6 +104,27 @@ export function biasedWeatherWeights(table: readonly WeatherDef[], from: number)
  *  Weather values toward them, so intensity and wind build and die away over weatherRampSeconds
  *  instead of snapping at every change. Not persisted: a loaded spell snap-manages (no ease),
  *  which is invisible beyond the first seconds after a load. */
+/** ADR-701: the active multi-day weather pattern (0 none, 1 drought, 2 wet spell). Session-scoped like
+ *  the ramp; the pattern's spell itself lives in the Weather env (kind + endsAtTick), so a reload keeps
+ *  the remaining drought / wet spell running as one long spell. */
+interface WeatherPattern { pattern: number; endsAtTick: number; lastDay: number }
+const WeatherPatternRes = defineResource<WeatherPattern>("gameplay.WeatherPattern");
+function weatherPattern(world: World): WeatherPattern {
+  let p = world.getResource(WeatherPatternRes);
+  if (!p) world.setResource(WeatherPatternRes, (p = { pattern: 0, endsAtTick: 0, lastDay: -1 }));
+  return p;
+}
+export function weatherPatternState(world: World): { pattern: number; endsAtTick: number } {
+  const p = world.getResource(WeatherPatternRes);
+  return { pattern: p?.pattern ?? 0, endsAtTick: p?.endsAtTick ?? 0 };
+}
+/** The kind a pattern holds: drought is always Clear (bone dry); a wet spell is Snow when snow is
+ *  seasonally allowed, Rain otherwise. */
+function patternKind(env: EnvironmentTuning, si: SeasonInfo, time: TimeOfDayInfo, pattern: number): WeatherKind {
+  if (pattern === 1) return WeatherKind.Clear;
+  return snowAllowed(env, si, time) ? WeatherKind.Snow : WeatherKind.Rain;
+}
+
 interface WeatherRamp { kind: number; endsAt: number; tIntensity: number; tWindSpeed: number; tWindDir: number }
 const WeatherRampRes = defineResource<WeatherRamp>("gameplay.WeatherRamp");
 function weatherRamp(world: World): WeatherRamp {
@@ -144,6 +165,22 @@ function easeWeather(world: World, dt: number): void {
  * ADR-627: rolls are front-biased (weatherTransitionBias) and the rolled intensity / wind become
  * targets the live values ease toward (easeWeather) — weather builds and fades gradually.
  */
+/** Apply a weather spell: set the kind, roll its ADR-627 ramp targets (intensity / wind ease toward
+ *  them), set the end tick, and emit WeatherChanged. `fixedTicks` pins the spell length (patterns). */
+function applySpell(world: World, dt: number, def: WeatherDef, fixedTicks?: number): void {
+  const w = world.env(Weather);
+  const from = w.kind as WeatherKind;
+  w.kind = def.kind;
+  const tIntensity = world.rng.range(def.intensity[0], def.intensity[1]);
+  const tWindSpeed = world.rng.range(def.windSpeed[0], def.windSpeed[1]);
+  const tWindDir = world.rng.range(-Math.PI, Math.PI);
+  const ticks = fixedTicks ?? secondsToTicks(world.rng.range(def.durationSeconds[0], def.durationSeconds[1]), dt);
+  w.endsAtTick = world.tick + ticks + 1;
+  const r = weatherRamp(world);
+  r.kind = def.kind; r.endsAt = w.endsAtTick; r.tIntensity = tIntensity; r.tWindSpeed = tWindSpeed; r.tWindDir = tWindDir;
+  emit(world, WeatherChanged, { from, to: def.kind, intensity: tIntensity, ticks });
+}
+
 export function weatherSystem(world: World, dt: number): void {
   if (!isAuthority(world) || world.isReplaying) return;
   wellDryCheck(world); // ADR-471: wells drain on dry-day boundaries — a few integer comparisons per tick
@@ -156,6 +193,35 @@ export function weatherSystem(world: World, dt: number): void {
   const firstDay = timeOfDay(world).day === 0; // world age, not season age; includes loaded day-zero saves
   const rainOk = !firstDay || !isRaining(w.kind);
   const snowOk = !isSnowing(w.kind) || snowAllowed(env, si, time);
+  // ADR-701: multi-day patterns. Rolled once per day (never on day zero, never over pinned weather):
+  // a drought holds Clear — no precipitation of any kind — and a wet spell holds constant Rain / Snow.
+  // While a pattern runs it outranks the table roll and the season guard; everything downstream
+  // (floods, wells, soil moisture, snow cover) reacts through the ordinary kind machinery.
+  const cfg = env.patterns;
+  if (cfg && w.endsAtTick !== PINNED) {
+    const pat = weatherPattern(world);
+    if (pat.pattern !== 0 && world.tick >= pat.endsAtTick) pat.pattern = 0;
+    if (time.day !== pat.lastDay) {
+      pat.lastDay = time.day;
+      if (pat.pattern === 0 && time.day > 0) {
+        const roll = world.rng.next();
+        const wet = roll >= cfg.droughtChancePerDay && roll < cfg.droughtChancePerDay + cfg.wetChancePerDay;
+        if (roll < cfg.droughtChancePerDay || wet) {
+          const days = wet ? world.rng.range(cfg.wetDays[0], cfg.wetDays[1]) : world.rng.range(cfg.droughtDays[0], cfg.droughtDays[1]);
+          pat.pattern = wet ? 2 : 1;
+          pat.endsAtTick = world.tick + secondsToTicks(days * env.dayLengthSeconds, dt);
+          applySpell(world, dt, seasonalWeatherDef(env, si, patternKind(env, si, time, pat.pattern)), pat.endsAtTick - world.tick - 1);
+          return;
+        }
+      }
+    }
+    if (pat.pattern !== 0) {
+      const want = patternKind(env, si, time, pat.pattern);
+      if (w.kind === want && world.tick < w.endsAtTick) return; // pattern spell running
+      applySpell(world, dt, seasonalWeatherDef(env, si, want), pat.endsAtTick - world.tick - 1);
+      return;
+    }
+  }
   // endsAtTick u32 max = pinned (admin / tests / ?weather=): never re-rolled by the season guard
   if (rainOk && world.tick < w.endsAtTick && (w.endsAtTick === PINNED || (weatherAllowed(env, si, w.kind) && snowOk))) return;
   const table = weatherTable(world, env, si);
@@ -170,19 +236,10 @@ export function weatherSystem(world: World, dt: number): void {
   });
   // A custom all-rain table still needs a dry fallback on day zero.
   const def = rollTable.some((d) => d.weight > 0) ? rollTable[weightedIndex(world, biasedWeatherWeights(rollTable, w.kind))]! : NEUTRAL;
-  const from = w.kind as WeatherKind;
-  w.kind = def.kind;
   // ADR-627: the rolled values are the spell's TARGETS; the live intensity / wind ease toward them
   // (easeWeather), starting from whatever the previous spell left. The event carries the target
   // intensity — flood gating, lightning and bot weather responses key off the spell, not the ramp.
-  const tIntensity = world.rng.range(def.intensity[0], def.intensity[1]);
-  const tWindSpeed = world.rng.range(def.windSpeed[0], def.windSpeed[1]);
-  const tWindDir = world.rng.range(-Math.PI, Math.PI);
-  const ticks = secondsToTicks(world.rng.range(def.durationSeconds[0], def.durationSeconds[1]), dt);
-  w.endsAtTick = world.tick + ticks + 1;
-  const r = weatherRamp(world);
-  r.kind = def.kind; r.endsAt = w.endsAtTick; r.tIntensity = tIntensity; r.tWindSpeed = tWindSpeed; r.tWindDir = tWindDir;
-  emit(world, WeatherChanged, { from, to: def.kind, intensity: tIntensity, ticks });
+  applySpell(world, dt, def);
 }
 
 function weightedIndex(world: World, weights: readonly number[]): number {

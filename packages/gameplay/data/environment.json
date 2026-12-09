@@ -493,5 +493,6 @@
       ]
     }
   },
-  "weatherRampSeconds": 90
+  "weatherRampSeconds": 90,
+  "patterns": { "droughtChancePerDay": 0.02, "droughtDays": [1, 14], "wetChancePerDay": 0.03, "wetDays": [1, 7] }
 }
