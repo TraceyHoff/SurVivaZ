@@ -161,9 +161,9 @@ void main() {
     float m = vnoise(vWorld * 0.9) * 0.65 + vnoise(vWorld * 3.1 + 11.0) * 0.35;
     if (uWet > 0.001) {
       c *= mix(1.0, uWetDarken, uWet);
-      float pud = smoothstep(1.0 - 0.45 * uWet * uPuddles, 1.04 - 0.45 * uWet * uPuddles, m) * float(vFlags == 0);
+      float pud = smoothstep(1.0 - 0.30 * uWet * uPuddles, 1.06 - 0.30 * uWet * uPuddles, m) * float(vFlags == 0);
       float ripple = 0.5 + 0.5 * sin(length(fract(vWorld * 2.0) - 0.5) * 40.0 - uTime * 8.0);
-      c = mix(c, uSkyRefl * (0.85 + 0.15 * ripple), pud * 0.65);
+      c = mix(c, uSkyRefl * 0.55 * (0.85 + 0.15 * ripple), pud * 0.4);
     }
     if (vFlags == 0) c = seasonSnow(c, vWorld, m, max(uSnow, uSeason.z)); // weather snow + ADR-239 snowpack
   }

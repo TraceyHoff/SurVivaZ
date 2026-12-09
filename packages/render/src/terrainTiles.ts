@@ -85,6 +85,12 @@ void main() {
   vKey = aA.x + aA.y + (aA.z - sdropAvg) * uZFactor + 0.004;
   gl_Position = vec4(isoToClip(iso), keyToNdc(key), 1.0);
 }`;
+/**
+ * ADR-699: the FS puddle constants (0.30 threshold coefficient, sky colour x0.55, mix x0.4) keep rain
+ * puddles reading as a damp film ON the ground. The pre-699 constants saturated whole tiles bright
+ * blue on solid walkable ground and players read them as see-through tiles. The same constants live
+ * in tilemap.ts and both WGSL ports — pinned identical by adr699_puddle_parity + the adr656 goldens.
+ */
 const FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
 in vec2 vView; in vec3 vUvRaw; flat in int vLayer; flat in vec4 vRect; in vec2 vLocal; in vec2 vWorld; flat in vec4 vInfo; flat in vec4 vCorn; flat in vec2 vOrg; flat in vec3 vArt; flat in float vKey;
@@ -152,9 +158,9 @@ void main() {
     float m = vnoise(vWorld * 0.9) * 0.65 + vnoise(vWorld * 3.1 + 11.0) * 0.35;
     if (uWet > 0.001) {
       c *= mix(1.0, uWetDarken, uWet);
-      float pud = smoothstep(1.0 - 0.45 * uWet * uPuddles, 1.04 - 0.45 * uWet * uPuddles, m);
+      float pud = smoothstep(1.0 - 0.30 * uWet * uPuddles, 1.06 - 0.30 * uWet * uPuddles, m);
       float ripple = 0.5 + 0.5 * sin(length(fract(vWorld * 2.0) - 0.5) * 40.0 - uTime * 8.0);
-      c = mix(c, uSkyRefl * (0.85 + 0.15 * ripple), pud * 0.65);
+      c = mix(c, uSkyRefl * 0.55 * (0.85 + 0.15 * ripple), pud * 0.4);
     }
     c = seasonSnow(c, vWorld, m, art == 1 ? uArtSnow : max(uSnow, uSeason.z)); // weather snow + ADR-239 winter snowpack (ADR-246: turned down on gt art)
   }

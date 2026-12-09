@@ -111,7 +111,7 @@ describe("ADR-656 WebGpuTerrainTilesPass (fake device)", () => {
   it("WGSL is the line-for-line port: GLSL constants, the ADR-418 table, the drop-edge relief", () => {
     const glsl = TERRAIN_TILES_GLSL.vs + TERRAIN_TILES_GLSL.fs;
     for (const k of ["+ 0.004", "uTime * 1.1", "vec2(-0.6, 1.7)) * 0.8 + uTime * 0.7", "mix(0.80, 1.06, k)", "0.09, 0.27, 0.56", "0.36, 0.82, 0.82", "detail * 0.7 + (lum - 0.45) * 0.35", "detail * 0.6 + (lum - 0.45) * 0.4",
-      "smoothstep(0.8, 1.0,", "0.72, 0.85, 0.95", "rim * 0.85", "<= 1.02", "0.5 + 0.5 * (1.0 - 2.0 * clamp((key - uDepth.x) * uDepth.y, 0.0, 1.0) * 0.999)", "1.04 - 0.45 * uWet * uPuddles", "40.0 - uTime * 8.0", "% 1024) * 2", "0.035 * sin("]) {
+      "smoothstep(0.8, 1.0,", "0.72, 0.85, 0.95", "rim * 0.85", "<= 1.02", "0.5 + 0.5 * (1.0 - 2.0 * clamp((key - uDepth.x) * uDepth.y, 0.0, 1.0) * 0.999)", "1.06 - 0.30 * uWet * uPuddles", "40.0 - uTime * 8.0", "% 1024) * 2", "0.035 * sin("]) {
       expect(glsl).toContain(k);
       expect(TERRAIN_TILES_WGSL).toContain(k.replace("vec2(", "vec2f("));
     }

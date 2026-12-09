@@ -150,9 +150,9 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f, @builtin(
     let m = vnoise(v.vWorld * 0.9) * 0.65 + vnoise(v.vWorld * 3.1 + 11.0) * 0.35;
     if (uWet > 0.001) {
       c *= mix(1.0, uWetDarken, uWet);
-      let pud = smoothstep(1.0 - 0.45 * uWet * uPuddles, 1.04 - 0.45 * uWet * uPuddles, m);
+      let pud = smoothstep(1.0 - 0.30 * uWet * uPuddles, 1.06 - 0.30 * uWet * uPuddles, m);
       let ripple = 0.5 + 0.5 * sin(length(fract(v.vWorld * 2.0) - 0.5) * 40.0 - uTime * 8.0);
-      c = mix(c, uSkyRefl * (0.85 + 0.15 * ripple), pud * 0.65);
+      c = mix(c, uSkyRefl * 0.55 * (0.85 + 0.15 * ripple), pud * 0.4);
     }
     c = seasonSnow(c, v.vWorld, m, select(max(uSnow, uSeason.z), uArtSnow, art == 1)); // weather snow + ADR-239 snowpack (ADR-246)
   }

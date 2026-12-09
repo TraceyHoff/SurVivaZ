@@ -93,7 +93,7 @@ describe("ADR-656 WebGpuTerrainMeshPass (fake device)", () => {
   });
   it("WGSL is the line-for-line port: every GLSL constant of the mesh + season programs appears in it", () => {
     const glsl = TILEMAP_GLSL.vs + TILEMAP_GLSL.fs;
-    for (const k of ["0.62", "0.8 : 0.28", "127.1, 311.7", "43758.5453", "0.85 + 0.3 * streak * band", "step(0.8, streak) * step(0.5, band) * 0.2", "2.3 + uTime * 1.3", "1.7 - uTime * 0.9", "4.0 + uTime * 2.1", "0.9 + 0.12 * w + 0.05 * w2", "step(0.985", "0.92 + 0.16 * n", "0.9) * 0.65", "3.1 + 11.0) * 0.35", "1.04 - 0.45 * uWet * uPuddles", "40.0 - uTime * 8.0", "0.85 + 0.15 * ripple", "pud * 0.65", "0.999"]) {
+    for (const k of ["0.62", "0.8 : 0.28", "127.1, 311.7", "43758.5453", "0.85 + 0.3 * streak * band", "step(0.8, streak) * step(0.5, band) * 0.2", "2.3 + uTime * 1.3", "1.7 - uTime * 0.9", "4.0 + uTime * 2.1", "0.9 + 0.12 * w + 0.05 * w2", "step(0.985", "0.92 + 0.16 * n", "0.9) * 0.65", "3.1 + 11.0) * 0.35", "1.06 - 0.30 * uWet * uPuddles", "40.0 - uTime * 8.0", "0.85 + 0.15 * ripple", "pud * 0.4", "0.999"]) {
       expect(glsl).toContain(k.replace("0.8 : 0.28", "0.8 : 0.28"));
       expect(TERRAIN_MESH_WGSL).toContain(k === "0.8 : 0.28" ? "0.28, 0.8" : k);
     }
