@@ -196,7 +196,9 @@ describe("ADR-384 single-level abandoned ruins", () => {
     // and one whose origin is flat and actually starts stamping.
     let straddling: { cx: number; cy: number } | undefined;
     let flat: { cx: number; cy: number } | undefined;
-    for (let cx = 0; cx < 40 && (!straddling || !flat); cx++) for (let cy = 0; cy < 4 && (!straddling || !flat); cy++) {
+    // ADR-696: the scan widens (cx < 64, cy < 16) — at the 0.006 rate the old 40x4 window
+    // holds a straddling plan (3,6) but no flat one; the first flat plan sits at (33,13).
+    for (let cx = 0; cx < 64 && (!straddling || !flat); cx++) for (let cy = 0; cy < 16 && (!straddling || !flat); cy++) {
       const plan = G.planAbandonedChunk(seed, cx, cy);
       if (!plan) continue;
       chunks.setSource({ id: 1, x: cx * 32 + 16, y: cy * 32 + 16, radius: 0 });
@@ -268,8 +270,10 @@ describe("ADR-384 single-level abandoned ruins", () => {
     // flatRate 0.2727, padRate 0.7879, realised (planRate x padRate) 0.0118.
     // ADR-684: SITE_CHANCE 0.04 -> 0.022 scales the planned rate down again — measured
     // planRate 0.00635 on this survey under ADR-684; 0.00317 under ADR-685.
+    // ADR-696: SITE_CHANCE -> 0.006 — measured planRate 0.00181, flatRate 0.250,
+    // padRate 0.750 on this survey (only 4 plans; the floors re-pin to the measured values).
     const planRate = plans / chunks;
-    expect(planRate).toBeGreaterThan(0.002);
+    expect(planRate).toBeGreaterThan(0.001);
     expect(planRate).toBeLessThan(0.045);
     const flatRate = flatPlans / plans; // ADR-411: ~0.35 of planned sites are single-level (was ~0.41 —
     // taller wilderness relief, plateau steps up to 8, leaves fewer perfectly flat footprints).
@@ -291,7 +295,8 @@ describe("ADR-384 single-level abandoned ruins", () => {
     // naturally-flat share the planner's origin search still prefers).
     const realised = planRate * (padPlans / plans);
     // ADR-685: realised measures 0.00227 at the 0.015 rate; floor re-pinned to 0.0015.
-    expect(realised).toBeGreaterThan(0.0015);
+    // ADR-696: realised measures 0.00136 at the 0.006 rate; floor re-pinned to 0.001.
+    expect(realised).toBeGreaterThan(0.001);
     expect(realised).toBeLessThan(0.03);
   });
 });

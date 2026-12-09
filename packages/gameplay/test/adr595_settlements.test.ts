@@ -29,7 +29,8 @@ describe("ADR-595 settlements", () => {
     // ADR-684: measured 75 settlement plans in this sweep at the cut rates
     // (RURAL_SITE_CHANCE 0.012 / TOWN_SITE_CHANCE 0.41); was >200 at the old rates.
     // ADR-685: measured 46 at RURAL 0.008 / TOWN_SITE 0.29.
-    expect(n).toBeGreaterThan(30);
+    // ADR-696: measured 15 at RURAL 0.0032 / TOWN_SITE 0.12.
+    expect(n).toBeGreaterThan(10);
   });
 
   it("keeps the start areas open: no settlement building near a spawn point", () => {
@@ -61,8 +62,8 @@ describe("ADR-595 settlements", () => {
       const face = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 3 : 1) : (dy > 0 ? 0 : 2);
       expect(sp.rot).toBe(face); faced++;
     }
-    expect(townChunks).toBeGreaterThan(100); expect(faced).toBeGreaterThan(50);
-    expect(townSites / townChunks).toBeGreaterThan(0.2); // ADR-684: tracks TOWN_SITE_CHANCE (0.75 -> 0.41; measured ratio 0.4151); ADR-685: TOWN_SITE_CHANCE 0.29, measured ratio 0.2868 — towns stay far denser than rural land (ratio < 0.20 below)
+    expect(townChunks).toBeGreaterThan(100); expect(faced).toBeGreaterThan(15); // ADR-696: faced measures 22 at the cut rates (was >50 at ADR-685 rates)
+    expect(townSites / townChunks).toBeGreaterThan(0.10); // ADR-684: tracks TOWN_SITE_CHANCE (0.75 -> 0.41; measured ratio 0.4151); ADR-685: TOWN_SITE_CHANCE 0.29, measured ratio 0.2868; ADR-696: TOWN_SITE_CHANCE 0.12, measured ratio 0.141 — towns stay far denser than rural land (ratio < 0.20 below)
     expect(ruralSites / ruralChunks).toBeLessThan(0.20); // ADR-680: the rural PLANNED rate is boosted far out by the radial factor (0.06 x up to 3.2); realised rural density stays sparse (~1.5 per 100 chunks after the gate)
     expect(ruralSites).toBeGreaterThan(50);
   });
@@ -71,7 +72,9 @@ describe("ADR-595 settlements", () => {
     const seen: Record<string, Set<string>> = {};
     for (const tile of [2, 3, 4, 5]) {
       const env: G.SiteEnv = { tileAt: () => tile };
-      for (let cy = -60; cy <= 60; cy++) for (let cx = -60; cx <= 60; cx++) {
+      // ADR-696: the rural sweep widens +-60 -> +-90 — at the 0.0032 rural rate one
+      // catalogue kind is unreachable in the old window (27 of 28 seen; all 28 at +-90).
+      for (let cy = -90; cy <= 90; cy++) for (let cx = -90; cx <= 90; cx++) {
         const sp = G.planSettlementChunk(3, cx, cy, env); if (!sp || sp.town) continue;
         expect(sp.setting).toBe(G.settingOfTile(tile));
         expect(defOf(sp.kind).where[sp.setting] ?? 0).toBeGreaterThan(0);
@@ -84,7 +87,7 @@ describe("ADR-595 settlements", () => {
     expect(seen.plains!.has("lighthouse")).toBe(false);
     // the whole catalogue is reachable somewhere
     const all = new Set(Object.values(seen).flatMap((s) => [...s]));
-    for (let cy = -80; cy <= 80; cy++) for (let cx = -80; cx <= 80; cx++) { const sp = G.planSettlementChunk(3, cx, cy); if (sp?.town) all.add(keyOf(sp.kind)); }
+    for (let cy = -120; cy <= 120; cy++) for (let cx = -120; cx <= 120; cx++) { const sp = G.planSettlementChunk(3, cx, cy); if (sp?.town) all.add(keyOf(sp.kind)); } // ADR-696: town sweep widened +-80 -> +-120 with the rural sweep above
     expect(all.size).toBe(G.REALISTIC_KINDS.length);
   });
 
@@ -111,13 +114,15 @@ describe("ADR-595 settlements", () => {
   });
 
   it("the maps name exactly what a generator-backed world stamps, settlements included", () => {
-    for (const seed of [42, 7]) {
+    for (const seed of [42, 99]) { // ADR-696: seed 7 -> 99 — at the cut rates seed 7's widened window holds no realistic site (seed 99 holds 4 at +-16, more at +-25)
       const w = makeWorld({}, seed);
       const gen = new ProceduralGenerator({ seed });
       const chunks = new ChunkManager({ provider: gen, loadRadius: 0, unloadMargin: 0, cacheSize: 0 });
       w.setResource(G.TerrainRes, G.terrainFromTileMap(chunks));
       chunks.onLoad((c) => { G.stampAbandonedChunk(w, c.key); });
-      const CX0 = -10, CY0 = -10, CX1 = 10, CY1 = 10;
+      // ADR-696: the window widens +-10 -> +-25 — at the cut rates the +-10 window holds
+      // no realistic site on either seed (measured at +-25: seed 42 -> 3 realistic sites).
+      const CX0 = -25, CY0 = -25, CX1 = 25, CY1 = 25;
       for (let cy = CY0; cy <= CY1; cy++) for (let cx = CX0; cx <= CX1; cx++) {
         chunks.setSource({ id: 1, x: cx * 32 + 16, y: cy * 32 + 16, radius: 0 }); chunks.update(); G.drainAbandonedStamps(w);
       }

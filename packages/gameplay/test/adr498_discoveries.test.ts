@@ -106,7 +106,8 @@ describe("ADR-498 first-visit discoveries + the Guide journal", () => {
     // ADR-682 re-pin: widen again to -28..28 — the pad-gate retune thinned plans further
     // (the -20..20 window now records only ~48).
     // ADR-685 re-pin: widen to -36..36 — the 0.015 rate records only 53 in -28..28.
-    outer: for (let cy = -36; cy <= 36; cy++) for (let cx = -36; cx <= 36; cx++) {
+    // ADR-696 re-pin: widen to -56..56 — the 0.006 rate records only 45 in -36..36.
+    outer: for (let cy = -56; cy <= 56; cy++) for (let cx = -56; cx <= 56; cx++) {
       const found = G.recordChunkDiscoveries(w, p, cx, cy);
       if (found.length) { recorded += found.length; last = { cx, cy }; }
       if (recorded >= 70) break outer;

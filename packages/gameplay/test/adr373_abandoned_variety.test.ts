@@ -153,7 +153,7 @@ describe("ADR-373 abandoned variety", () => {
     expect(keys(w, r.placed).filter((k) => k === "foundation").length).toBe(9);
   });
 
-  it("density: SITE_CHANCE 0.015 with the ADR-682 radial factor (was 0.25 flat, 0.11 under ADR-680, 0.04 under ADR-682, 0.022 under ADR-684)", () => {
+  it("density: SITE_CHANCE 0.006 with the ADR-682 radial factor (was 0.25 flat, 0.11 under ADR-680, 0.04 under ADR-682, 0.022 under ADR-684, 0.015 under ADR-685)", () => {
     // ADR-384 raised this 0.15 -> 0.25 to compensate for the strict single-level
     // gate (only ~41% of planned sites are already flat, so 0.25 x ~41% ~= 10
     // realised ruins per 100 chunks — the ADR-373 level).
@@ -177,12 +177,14 @@ describe("ADR-373 abandoned variety", () => {
     // spawn chances scaled ~0.55). Measured 38 planned in this sweep under ADR-684.
     // ADR-685 re-pin: SITE_CHANCE 0.022 -> 0.015 (the user's further ~30% cut, all four
     // chances scaled ~0.70). Measured 27 planned in this sweep under ADR-685.
-    expect(G.SITE_CHANCE).toBe(0.015);
+    // ADR-696 re-pin: SITE_CHANCE 0.015 -> 0.006 (the user's ~60% cut, all four chances
+    // scaled ~0.4). Measured 8 planned in this sweep under ADR-696.
+    expect(G.SITE_CHANCE).toBe(0.006);
     let planned = 0;
     for (let cy = 0; cy < 40; cy++) for (let cx = 0; cx < 40; cx++) if (G.planAbandonedChunk(42, cx, cy)) planned++;
-    expect(planned).toBeGreaterThanOrEqual(20);
-    expect(planned).toBeLessThanOrEqual(36);
-    expect(G.SITE_CHANCE * 100).toBeCloseTo(1.5);
+    expect(planned).toBeGreaterThanOrEqual(5);
+    expect(planned).toBeLessThanOrEqual(14);
+    expect(G.SITE_CHANCE * 100).toBeCloseTo(0.6);
   });
 
   it("never overlaps two sites in a multi-chunk plan sweep or stamp sweep", () => {

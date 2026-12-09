@@ -46,8 +46,12 @@ import { REALISTIC_KINDS, REALISTIC_KIND_KEYS, quarterToSteps, realisticBuilt, t
  * Census after the re-tune: ~950 sites per 6,144-tile survey, ~2.6 per 100 chunks in every
  * radial band, bench-sited share down from 95% (ADR-680) to ~9%.
  * ADR-684: lowered 0.04 -> 0.022 (user: at least 40-45% fewer abandoned buildings overall;
- * all four spawn chances scaled by ~0.55, census-verified below). */
-export const SITE_CHANCE = 0.015;
+ * all four spawn chances scaled by ~0.55, census-verified below).
+ * ADR-685: -> 0.015 (a further ~30% cut, all four chances scaled by ~0.68).
+ * ADR-696: -> 0.006 (user, on the live survey of seed 1820209611: "far too many abandoned
+ * structures on the whole map" — measured 405 in the 6,144-tile survey at the ADR-685
+ * rates; all four chances scaled by ~0.4, census-verified ~60% fewer, below). */
+export const SITE_CHANCE = 0.006;
 
 /**
  * ADR-680: the radial site-chance factor — the de-clustering lever. The ADR-384 strict gate's
@@ -1823,15 +1827,15 @@ export function planAbandonedChunk(seed: number, cx: number, cy: number): { orig
 
 /** Town cells are TOWN_CELL x TOWN_CELL chunks; a cell holds a town with TOWN_CHANCE, centred on one of its middle chunks. */
 export const TOWN_CELL = 4;
-/** ADR-680: lowered 0.18 -> 0.15. ADR-684: -> 0.08 (the 40-45% overall cut). */
-export const TOWN_CHANCE = 0.056;
+/** ADR-680: lowered 0.18 -> 0.15. ADR-684: -> 0.08 (the 40-45% overall cut). ADR-685: -> 0.056. ADR-696: -> 0.022 (the ~60% cut). */
+export const TOWN_CHANCE = 0.022;
 /** A town covers its centre chunk and the 8 around it; each of those chunks (left empty by the legacy layer) builds with this chance. */
-/** ADR-680: lowered 0.85 -> 0.75. ADR-684: -> 0.41 (the 40-45% overall cut). */
-export const TOWN_SITE_CHANCE = 0.29;
+/** ADR-680: lowered 0.85 -> 0.75. ADR-684: -> 0.41 (the 40-45% overall cut). ADR-685: -> 0.29. ADR-696: -> 0.12 (the ~60% cut). */
+export const TOWN_SITE_CHANCE = 0.12;
 /** Outside towns, an empty chunk gets a roadside / rural / wilderness building with this chance. */
 /** ADR-680: lowered 0.10 -> 0.06; ADR-682: -> 0.021 (pad siting raises the pass rate);
- * ADR-684: -> 0.012 (the 40-45% overall cut). */
-export const RURAL_SITE_CHANCE = 0.008;
+ * ADR-684: -> 0.012 (the 40-45% overall cut); ADR-685: -> 0.008; ADR-696: -> 0.0032 (the ~60% cut). */
+export const RURAL_SITE_CHANCE = 0.0032;
 /** Origins tried per settlement chunk (first one on single-level, dry ground wins). */
 const SETTLE_TRIES = 6;
 /** ADR-623: settlement buildings keep SPAWN_BUILDING_CLEAR (96) from every real spawn point, like the

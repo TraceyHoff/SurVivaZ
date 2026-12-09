@@ -26,7 +26,7 @@ describe("ADR-586 map abandoned sites", () => {
         const full = G.planAbandonedSite(seed, a.originX, a.originY, { kind: a.kind, rot: a.rot, ruin: a.ruin });
         expect({ w: b!.width, h: b!.height }).toEqual({ w: full.width, h: full.height });
       }
-      expect(planned).toBeGreaterThan(60); // the comparison actually exercised planned chunks (ADR-682: measured 281 at the 0.04 rate; ADR-684: measured 154 at 0.022; ADR-685: measured 87 at 0.015; was >500 at 0.11)
+      expect(planned).toBeGreaterThan(25); // the comparison actually exercised planned chunks (ADR-682: measured 281 at the 0.04 rate; ADR-684: measured 154 at 0.022; ADR-685: measured 87 at 0.015; ADR-696: measured 34-47 across the three seeds at 0.006; was >500 at 0.11)
     }
   }, 60_000);
 
@@ -34,7 +34,9 @@ describe("ADR-586 map abandoned sites", () => {
     // ADR-684: the window widens +-7 -> +-10 chunks — at the 0.022 rate the old window
     // holds 0 sites on seed 42 (the spawn clear plus the thin centre factor), too few to
     // exercise the parity check (measured at +-10: seed 42 -> 3 sites, seed 7 -> 8).
-    const CX0 = -10, CY0 = -10, CX1 = 10, CY1 = 10;
+    // ADR-696: the range widens +-10 -> +-16 — at the 0.006 rate the +-10 range holds
+    // 0 sites on seed 42 (measured at +-16: seed 42 -> 1 site, seed 7 -> 3).
+    const CX0 = -16, CY0 = -16, CX1 = 16, CY1 = 16;
     for (const seed of [42, 7]) {
       const w = makeWorld({}, seed);
       const chunks = new ChunkManager({ provider: new ProceduralGenerator({ seed }), loadRadius: 0, unloadMargin: 0, cacheSize: 0 });
