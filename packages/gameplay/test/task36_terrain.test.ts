@@ -134,28 +134,32 @@ describe("ADR-263 flowing water", () => {
     for (let s = 0; s < 10; s++) { const n = G.terrainFlowStep(w); flooded += n; for (let x = 1; x <= 6; x++) if (G.waterSurfaceAt(t, x, 0) !== undefined && !order.includes(x)) order.push(x); }
     expect(flooded).toBe(6);
     expect(order).toEqual([1, 2, 3, 4, 5, 6]); // advances one tile per step from the source
-    for (let x = 1; x <= 6; x++) { const raw = t.rawHeightAt!(x, 0); expect(t.tileAt(x, 0)).toBe(WATER_TILE); expect(isFlowWater(WATER_TILE, raw)).toBe(true); expect(terrainLevel(WATER_TILE, raw)).toBe(-1); expect(renderTileHeight(WATER_TILE, raw)).toBe(-1); }
+    // ADR-700: flowed tiles take the SOURCE surface (0), not their bed (-1) — the channel is one level body of water;
+    // the dig offset is re-based to 0 (the tiles are no longer "dug", they are water at the datum).
+    for (let x = 1; x <= 6; x++) { const raw = t.rawHeightAt!(x, 0); expect(t.tileAt(x, 0)).toBe(WATER_TILE); expect(isFlowWater(WATER_TILE, raw)).toBe(true); expect(terrainLevel(WATER_TILE, raw)).toBe(0); expect(renderTileHeight(WATER_TILE, raw)).toBe(0); expect(G.terrainDigAt(w, x, 0)).toBe(0); }
     expect(t.tileAt(1, 1)).toBe(3); expect(t.tileAt(3, 1)).toBe(3); // undug bank + raised berm stay dry
-    expect(t.heightAt(1, 0)).toBe(-1); // gameplay level decodes the flowing-water height
+    expect(t.heightAt(1, 0)).toBe(0); // gameplay level = the water surface
     // the lake itself still draws flat (natural water untouched)
     expect(renderTileHeight(WATER_TILE, t.rawHeightAt!(0, 0))).toBe(0);
     // swimming / wading rules see the new water
     expect(G.inWater(w, 4.5, 0.5)).toBe(true);
   });
 
-  it("ADR-411: deep flooded pits retain -100 and fill with exactly one Soil", () => {
+  it("ADR-411/700: a deep pit floods up to the lake surface and fills with exactly one Soil", () => {
     const w=makeWorld(); const map=field(w,0); map.setTile(0,0,WATER_TILE);
     G.setTerrainDig(w,1,0,-100); expect(G.isUnderground(w,1,0)).toBe(true);
-    expect(G.terrainFlowStep(w)).toBe(1); expect(hAt(w,1,0)).toBe(-100);
+    // ADR-700: the pit becomes water at the source surface (0); its dig re-bases to 0 (no longer a pit in the field)
+    expect(G.terrainFlowStep(w)).toBe(1); expect(hAt(w,1,0)).toBe(0); expect(G.terrainDigAt(w,1,0)).toBe(0);
     // setTerrainDig clamps at the absolute bounds (land and flow water now share the 100 cap, so the
     // ceiling clamp is assertable on a flooded tile too — it previously read back at 100 while land reached 126)
     G.setTerrainDig(w,2,0,999);expect(hAt(w,2,0)).toBe(100);expect(G.terrainDigAt(w,2,0)).toBe(100);
     G.setTerrainDig(w,2,0,-999);expect(hAt(w,2,0)).toBe(-100);expect(G.terrainDigAt(w,2,0)).toBe(-100);
     const p=G.spawnPlayer(w,{x:2.5,y:.5});hold(w,p,"stone_shovel");G.addItem(w,p,id("soil"),1);
     expect(G.editTerrain(w,p,1,0,1)).toBe(G.TerrainFail.None);
-    expect(G.countItem(w,p,id("soil"))).toBe(0);expect(hAt(w,1,0)).toBe(-100);
+    expect(G.countItem(w,p,id("soil"))).toBe(0);expect(hAt(w,1,0)).toBe(0); // filled at the water's surface level
     expect(w.resource(G.TerrainRes).tileAt(1,0)).toBe(G.TERRAIN.earthTile);
-    expect(G.editTerrain(w,p,1,0,-1)).toBe(G.TerrainFail.Limit);
+    G.addItem(w,p,id("soil"),1);
+    expect(G.editTerrain(w,p,1,0,-1)).toBe(G.TerrainFail.None); expect(hAt(w,1,0)).toBe(-1); // ordinary digging resumes
   });
 
   it("an isolated pit stays dry; a channel dug uphill of the water does not fill; raising water fills it in", () => {
@@ -176,7 +180,7 @@ describe("ADR-263 flowing water", () => {
     expect(G.countItem(w, p, id("soil"))).toBe(1); expect(t.tileAt(1, 0)).toBe(WATER_TILE);
     expect(G.editTerrain(w, p, 1, 0, 1)).toBe(G.TerrainFail.None);
     expect(G.countItem(w, p, id("soil"))).toBe(0);
-    expect(t.tileAt(1, 0)).toBe(G.TERRAIN.earthTile); expect(t.heightAt(1, 0)).toBe(-1);
+    expect(t.tileAt(1, 0)).toBe(G.TERRAIN.earthTile); expect(t.heightAt(1, 0)).toBe(0); // ADR-700: filled at the surface (0), not the old bed (-1)
   });
 });
 

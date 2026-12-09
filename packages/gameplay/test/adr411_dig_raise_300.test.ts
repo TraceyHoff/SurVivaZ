@@ -52,15 +52,16 @@ describe("ADR-411 dig 100 / raise 100 (ADR-529)", () => {
     expect(G.isUnderground(w, 1, 0)).toBe(true); expect(G.undergroundDepthAt(w, 1, 0)).toBe(100);
   });
 
-  it("a -100 pit floods from a lake and keeps its level through flow / render; water at 100 encodes too", () => {
+  it("a -100 pit floods from a lake up to the lake's surface through flow / render; water at 100 encodes too", () => {
     const w = makeWorld(); const map = field(w, 0); map.setTile(0, 0, WATER_TILE);
     const t = w.resource(G.TerrainRes);
     G.setTerrainDig(w, 1, 0, -100); expect(G.terrainFlowStep(w)).toBe(1);
     expect(t.tileAt(1, 0)).toBe(WATER_TILE);
     const raw = t.rawHeightAt!(1, 0);
     expect(isFlowWater(WATER_TILE, raw)).toBe(true);
-    expect(terrainLevel(WATER_TILE, raw)).toBe(-100); expect(renderTileHeight(WATER_TILE, raw)).toBe(-100);
-    expect(hAt(w, 1, 0)).toBe(-100); expect(G.waterSurfaceAt(t, 1, 0)).toBe(-100);
+    // ADR-700: the flooded pit reads the source surface (0) at every layer — flow, render, gameplay, surface probe
+    expect(terrainLevel(WATER_TILE, raw)).toBe(0); expect(renderTileHeight(WATER_TILE, raw)).toBe(0);
+    expect(hAt(w, 1, 0)).toBe(0); expect(G.waterSurfaceAt(t, 1, 0)).toBe(0);
     // a water tile set to the flow-water ceiling encodes through the same path (land and flow water
     // now share the 100 cap, so a water tile's dig record can no longer run ahead of its decoded height)
     map.setTile(5, 5, WATER_TILE);
