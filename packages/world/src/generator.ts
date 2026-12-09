@@ -29,9 +29,22 @@ import { flowWaterRaw, waterDepthAt, WaterDepth, WATER_TILE } from "./waterDepth
  *  Region zero keeps the ADR-255 starter layout exactly (scale 1 in layoutFor); non-zero regions use
  *  feature scale 3. The world is still infinite/streamed: chunk streaming (loadRadius) is unchanged,
  *  so tripling costs nothing per loaded chunk — only the generatable area, the region-layout memo
- *  (still capped at 16 regions) and the preview extent grow. */
+ *  (REGION_CACHE_CAP regions, ADR-697) and the preview extent grow. */
 export const REGION_SIZE = 1536;
 export const REGION_HALF = REGION_SIZE / 2;
+
+/** ADR-697: memo caps for the per-region layouts and bench-cell caches. A region layout costs
+ * 0.5-0.9 s to build (water features, shore-distance grid, river network), and the old cap of
+ * 16 sat BELOW the working set of the widest map survey (6,144 tiles = 5x5 regions with
+ * straddle) and of any wide-area sampling, so wide sweeps evicted and rebuilt layouts
+ * repeatedly (measured: 100k heightAt calls scattered over a 6,144 box took ~1,370 s against
+ * 0.13 s in a 512 box; the survey enumeration paid the same thrash). 32 regions covers the
+ * survey frame whole; the bench caches (tiny entries) rise to 8,192 cells so a full survey's
+ * ~1,200-cell working set never evicts mid-sweep. Values are unchanged — these caches memoise
+ * pure functions; only eviction timing moves. Shore grids are the largest entry (~0.6 MB), so
+ * 32 of them bound the generator's memo footprint at ~19 MB worst case. */
+export const REGION_CACHE_CAP = 32;
+export const BENCH_CACHE_CAP = 8192;
 
 /** ADR-546: region-siting precompute tunables (see precomputeRegionPlans).
  *  DISTANCE_TILES: a neighbouring region's plan starts warming when the player comes within this
@@ -573,7 +586,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       // ADR-423: scaled feature layout (x3 distances/radii) + scaled elevated-lake knobs for siting.
       const elevated = this.elevated ? scaleElevatedLakeOptions(this.elevated, REGION_FEATURE_SCALE) : undefined;
       region = { seed, layout: waterFeatureLayout(seed, this.elevated, REGION_FEATURE_SCALE) };
-      if (this.regionWater.size >= 16) this.regionWater.delete(this.regionWater.keys().next().value!);
+      if (this.regionWater.size >= REGION_CACHE_CAP) this.regionWater.delete(this.regionWater.keys().next().value!);
       this.regionWater.set(key, region);
       // ADR-534: site the great lake where its shore works, BEFORE the elevated lake is sited
       // (the elevated siting's great-lake clearance then sees the final lake position).
@@ -613,7 +626,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const key = `${rx},${ry}`;
     const hit = this.regionMassifs.get(key); if (hit) return hit;
     const ms = this.computeMassifs(rx, ry);
-    if (this.regionMassifs.size >= 16) this.regionMassifs.delete(this.regionMassifs.keys().next().value!);
+    if (this.regionMassifs.size >= REGION_CACHE_CAP) this.regionMassifs.delete(this.regionMassifs.keys().next().value!);
     this.regionMassifs.set(key, ms);
     return ms;
   }
@@ -789,7 +802,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const key = `${rx},${ry}`;
     const hit = this.regionCanyons.get(key); if (hit) return hit;
     const cs = this.computeCanyons(rx, ry);
-    if (this.regionCanyons.size >= 16) this.regionCanyons.delete(this.regionCanyons.keys().next().value!);
+    if (this.regionCanyons.size >= REGION_CACHE_CAP) this.regionCanyons.delete(this.regionCanyons.keys().next().value!);
     this.regionCanyons.set(key, cs);
     return cs;
   }
@@ -1046,7 +1059,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const hit = this.regionRivers.get(key); if (hit) return hit;
     this.regionRivers.set(key, EMPTY_RIVER_NETWORK);
     const net = this.computeRivers(rx, ry);
-    if (this.regionRivers.size >= 16) this.regionRivers.delete(this.regionRivers.keys().next().value!);
+    if (this.regionRivers.size >= REGION_CACHE_CAP) this.regionRivers.delete(this.regionRivers.keys().next().value!);
     this.regionRivers.set(key, net);
     return net;
   }
@@ -1295,7 +1308,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       cap = Math.min(cap, rEdge - maxDev / (FACE_T - grad));
     }
     const maxR0 = cap === -1 ? -1 : Math.floor(cap);
-    if (this.benchMaxR0Cache.size >= 1024) this.benchMaxR0Cache.delete(this.benchMaxR0Cache.keys().next().value!);
+    if (this.benchMaxR0Cache.size >= BENCH_CACHE_CAP) this.benchMaxR0Cache.delete(this.benchMaxR0Cache.keys().next().value!);
     this.benchMaxR0Cache.set(key, maxR0);
     return maxR0;
   }
@@ -1327,7 +1340,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // +0: Math.round(-0.5) is -0, and a -0 bench level leaked into canyon floorStart,
     // whose Object.is comparisons (adr532) distinguish -0 from the floor array's +0.
     const stats = { level: Math.round((lo + hi) / 2) + 0, range: hi - lo };
-    if (this.benchCellStatsCache.size >= 1024) this.benchCellStatsCache.delete(this.benchCellStatsCache.keys().next().value!);
+    if (this.benchCellStatsCache.size >= BENCH_CACHE_CAP) this.benchCellStatsCache.delete(this.benchCellStatsCache.keys().next().value!);
     this.benchCellStatsCache.set(key, stats);
     return stats;
   }
@@ -1375,7 +1388,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       // level, so layouts are unchanged; only final heights and benchAt read the tighter one.
       if (minCap < Infinity && raw < 0) this.benchDrawLevel.set(key, Math.max(raw, 1 - minCap));
     }
-    if (this.benchLevelCache.size >= 1024) { const k0 = this.benchLevelCache.keys().next().value!; this.benchLevelCache.delete(k0); this.benchDrawLevel.delete(k0); }
+    if (this.benchLevelCache.size >= BENCH_CACHE_CAP) { const k0 = this.benchLevelCache.keys().next().value!; this.benchLevelCache.delete(k0); this.benchDrawLevel.delete(k0); }
     this.benchLevelCache.set(key, level);
     return level;
   }
@@ -1641,7 +1654,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       const k = (cj + HC) * CS + (ci + HC);
       if (small[label[k]!]) { const b = cj * RS + ci; flip[b >> 3]! |= 1 << (b & 7); if (hasSea[k]) flip[NB + (b >> 3)]! |= 1 << (b & 7); }
     }
-    if (this.regionShoreDist.size >= 16) { const k0 = this.regionShoreDist.keys().next().value!; this.regionShoreDist.delete(k0); this.regionSpeckFlip.delete(k0); }
+    if (this.regionShoreDist.size >= REGION_CACHE_CAP) { const k0 = this.regionShoreDist.keys().next().value!; this.regionShoreDist.delete(k0); this.regionSpeckFlip.delete(k0); }
     this.regionShoreDist.set(key, out); this.regionSpeckFlip.set(key, flip);
     return out;
   }
@@ -2262,7 +2275,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
         }
       }
       rb = { net, banks };
-      if (this.regionRiverBanks.size >= 16) this.regionRiverBanks.delete(this.regionRiverBanks.keys().next().value!);
+      if (this.regionRiverBanks.size >= REGION_CACHE_CAP) this.regionRiverBanks.delete(this.regionRiverBanks.keys().next().value!);
       this.regionRiverBanks.set(key, rb);
     }
     const floor = rb.banks.get(bankKey(tx, ty));
