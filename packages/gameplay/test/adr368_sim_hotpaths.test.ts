@@ -108,9 +108,9 @@ describe("ADR-368 spoilage: holders without spoilable food are skipped", () => {
     G.addItem(w, p, iid("fish"), 3);
     const slot = (() => { const v = G.readSlots(w, p); for (let i = 0; i < v.slotCount; i++) if (v.item(i) === iid("fish")) return i; throw new Error("no fish slot"); })();
     expect(G.slotFreshness(w, p, slot)).toBe(1);
-    steps(w, 1200); // 60 s: fish (600 s spoil) decays to ~0.9
+    steps(w, 1200); // 60 s: fish (600 s spoil) decays to ~0.9 at reference temp (~0.77 from the warm noon start, ADR-704)
     const f = G.slotFreshness(w, p, slot);
-    expect(f).toBeLessThan(0.99); expect(f).toBeGreaterThan(0.8);
+    expect(f).toBeLessThan(0.99); expect(f).toBeGreaterThan(0.7);
   });
 });
 

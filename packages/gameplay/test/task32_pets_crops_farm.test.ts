@@ -4,7 +4,7 @@
  * - pets: fox = scout (fastest, hp 25, speed 4.0, dmgMul 0.9), owl = night scout (hp 14, speed 3.4),
  *   turtle = tank guard (hp 60, speed 1.2), squirrel = tiny forager (hp 5, speed 3.8); each has its own
  *   skill tree with the Task 15 points cadence (levels 1/6/11/16).
- * - crops: lettuce 420s, pepper 600s, beetroot 660s, rice 720s (4 stages each, plantable kinds 37-40);
+ * - crops: lettuce 435s, pepper 615s, beetroot 675s, rice 735s (4 stages each, plantable kinds 37-40; ADR-706 retimed so every plantable has a distinct growSeconds);
  *   wild nodes yield produce 1-2 + own seed 1 @0.3, crop nodes yield 2-4 (+2-3 beetroot) + seeds 1-2 @0.6.
  * - farm animals: pig -> truffle 480s, alpaca -> wool 420s, bee -> honey 360s, rabbit -> wool 480s.
  * Art: every new kind resolves through sprite_fallbacks.json to a real pack sprite (Task 28 pattern);
@@ -221,10 +221,10 @@ describe("Task 32: new crops", () => {
     expect(G.plantableBySeed("pepper_seeds")).toBe(38);
     expect(G.plantableBySeed("beetroot_seeds")).toBe(39);
     expect(G.plantableBySeed("rice_seeds")).toBe(40);
-    expect(G.plantableOf(37)).toMatchObject({ seed: "lettuce_seeds", key: "lettuce", type: "crop", growSeconds: 420, stages: 4, becomes: "crop_lettuce", tiles: [3, 4], wild: ["wild_lettuce"] });
-    expect(G.plantableOf(38)).toMatchObject({ seed: "pepper_seeds", key: "pepper", type: "crop", growSeconds: 600, stages: 4, becomes: "crop_pepper", tiles: [3, 4], wild: ["wild_pepper"] });
-    expect(G.plantableOf(39)).toMatchObject({ seed: "beetroot_seeds", key: "beetroot", type: "crop", growSeconds: 660, stages: 4, becomes: "crop_beetroot", tiles: [3, 4], wild: ["wild_beetroot"] });
-    expect(G.plantableOf(40)).toMatchObject({ seed: "rice_seeds", key: "rice", type: "crop", growSeconds: 720, stages: 4, becomes: "crop_rice", tiles: [3, 4], wild: ["wild_rice"] });
+    expect(G.plantableOf(37)).toMatchObject({ seed: "lettuce_seeds", key: "lettuce", type: "crop", growSeconds: 435, stages: 4, becomes: "crop_lettuce", tiles: [3, 4], wild: ["wild_lettuce"] });
+    expect(G.plantableOf(38)).toMatchObject({ seed: "pepper_seeds", key: "pepper", type: "crop", growSeconds: 615, stages: 4, becomes: "crop_pepper", tiles: [3, 4], wild: ["wild_pepper"] });
+    expect(G.plantableOf(39)).toMatchObject({ seed: "beetroot_seeds", key: "beetroot", type: "crop", growSeconds: 675, stages: 4, becomes: "crop_beetroot", tiles: [3, 4], wild: ["wild_beetroot"] });
+    expect(G.plantableOf(40)).toMatchObject({ seed: "rice_seeds", key: "rice", type: "crop", growSeconds: 735, stages: 4, becomes: "crop_rice", tiles: [3, 4], wild: ["wild_rice"] });
     // food: lettuce hydrates, pepper/beetroot/rice feed, truffle is a rich food
     expect(d.items.get(iid("lettuce"))!.food).toMatchObject({ hunger: 6, thirst: 8 });
     expect(d.items.get(iid("pepper"))!.food).toMatchObject({ hunger: 7, thirst: 4 });
@@ -257,7 +257,7 @@ describe("Task 32: new crops", () => {
     expect(d.items.get(iid("truffle_stew"))!.food).toMatchObject({ hunger: 22, thirst: 4, health: 3 });
   });
 
-  it("lettuce plants, grows at the 420s rate, matures into crop_lettuce, and harvest returns lettuce + its own seeds", () => {
+  it("lettuce plants, grows at the 435s rate, matures into crop_lettuce, and harvest returns lettuce + its own seeds", () => {
     const { w, p } = fresh(); setSeason(w, 0, 0); // summer: growing season, above the frost line
     G.addItem(w, p, iid("hoe"), 1); G.addItem(w, p, iid("lettuce_seeds"), 5); G.addItem(w, p, iid("watering_can"), 1);
     const spot = tillSpot(w, p);
@@ -267,7 +267,7 @@ describe("Task 32: new crops", () => {
     expect(G.water(w, spot.x, spot.y)).toBe(1);
     const mul = G.growthMul(w, w.get(crop, G.Crop)!);
     G.cropGrowthSystem(w);
-    expect(w.get(crop, G.Crop)!.growth).toBeCloseTo(mul / 420, 6); // 1s of growth at the 420s rate
+    expect(w.get(crop, G.Crop)!.growth).toBeCloseTo(mul / 435, 6); // 1s of growth at the 435s rate
     w.set(crop, G.Crop, { growth: 1 });
     G.cropGrowthSystem(w);
     expect(w.isAlive(crop)).toBe(false); // matured into a node
@@ -287,7 +287,7 @@ describe("Task 32: new crops", () => {
 
   it("pepper, beetroot and rice plant and grow at their own rates and mature into their crop nodes", () => {
     for (const [seed, kind, secs, nodeKey] of [
-      ["pepper_seeds", 38, 600, "crop_pepper"], ["beetroot_seeds", 39, 660, "crop_beetroot"], ["rice_seeds", 40, 720, "crop_rice"],
+      ["pepper_seeds", 38, 615, "crop_pepper"], ["beetroot_seeds", 39, 675, "crop_beetroot"], ["rice_seeds", 40, 735, "crop_rice"],
     ] as const) {
       const { w, p } = fresh(); setSeason(w, 0, 0);
       G.addItem(w, p, iid("hoe"), 1); G.addItem(w, p, iid(seed), 5); G.addItem(w, p, iid("watering_can"), 1);

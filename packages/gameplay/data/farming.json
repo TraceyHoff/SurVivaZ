@@ -123,7 +123,7 @@
       "seed": "beans_seeds",
       "key": "beans",
       "type": "crop",
-      "growSeconds": 540,
+      "growSeconds": 510,
       "stages": 4,
       "becomes": "crop_beans",
       "tiles": [
@@ -138,7 +138,7 @@
       "seed": "cabbage_seeds",
       "key": "cabbage",
       "type": "crop",
-      "growSeconds": 600,
+      "growSeconds": 630,
       "stages": 4,
       "becomes": "crop_cabbage",
       "tiles": [
@@ -153,7 +153,7 @@
       "seed": "onion_seeds",
       "key": "onion",
       "type": "crop",
-      "growSeconds": 540,
+      "growSeconds": 570,
       "stages": 4,
       "becomes": "crop_onion",
       "tiles": [
@@ -168,7 +168,7 @@
       "seed": "garlic_clove",
       "key": "garlic",
       "type": "crop",
-      "growSeconds": 720,
+      "growSeconds": 690,
       "stages": 4,
       "becomes": "crop_garlic",
       "tiles": [
@@ -183,7 +183,7 @@
       "seed": "cotton_seeds",
       "key": "cotton",
       "type": "crop",
-      "growSeconds": 720,
+      "growSeconds": 750,
       "stages": 4,
       "becomes": "crop_cotton",
       "tiles": [
@@ -198,7 +198,7 @@
       "seed": "flax_seeds",
       "key": "flax",
       "type": "crop",
-      "growSeconds": 600,
+      "growSeconds": 645,
       "stages": 4,
       "becomes": "crop_flax",
       "tiles": [
@@ -213,7 +213,7 @@
       "seed": "hemp_seeds",
       "key": "hemp",
       "type": "crop",
-      "growSeconds": 720,
+      "growSeconds": 780,
       "stages": 4,
       "becomes": "crop_hemp",
       "tiles": [
@@ -258,7 +258,7 @@
       "seed": "yarrow_seeds",
       "key": "yarrow",
       "type": "crop",
-      "growSeconds": 480,
+      "growSeconds": 450,
       "stages": 4,
       "becomes": "crop_yarrow",
       "tiles": [
@@ -288,7 +288,7 @@
       "seed": "aloe_seeds",
       "key": "aloe",
       "type": "crop",
-      "growSeconds": 840,
+      "growSeconds": 870,
       "stages": 4,
       "becomes": "crop_aloe",
       "tiles": [
@@ -303,7 +303,7 @@
       "seed": "blueberry_seeds",
       "key": "blueberry_bush",
       "type": "bush",
-      "growSeconds": 900,
+      "growSeconds": 885,
       "stages": 3,
       "becomes": "blueberry_bush",
       "tiles": [
@@ -318,7 +318,7 @@
       "seed": "raspberry_seeds",
       "key": "raspberry_bush",
       "type": "bush",
-      "growSeconds": 900,
+      "growSeconds": 915,
       "stages": 3,
       "becomes": "raspberry_bush",
       "tiles": [
@@ -333,7 +333,7 @@
       "seed": "blackberry_seeds",
       "key": "blackberry_bush",
       "type": "bush",
-      "growSeconds": 900,
+      "growSeconds": 990,
       "stages": 3,
       "becomes": "blackberry_bush",
       "tiles": [
@@ -348,7 +348,7 @@
       "seed": "strawberry_seeds",
       "key": "strawberry_bush",
       "type": "bush",
-      "growSeconds": 900,
+      "growSeconds": 855,
       "stages": 3,
       "becomes": "strawberry_bush",
       "tiles": [
@@ -378,7 +378,7 @@
       "seed": "pine_sapling",
       "key": "pine_tree",
       "type": "tree",
-      "growSeconds": 1800,
+      "growSeconds": 1770,
       "stages": 3,
       "becomes": "pine_tree",
       "tiles": [
@@ -423,7 +423,7 @@
       "seed": "willow_sapling",
       "key": "willow_tree",
       "type": "tree",
-      "growSeconds": 1800,
+      "growSeconds": 1830,
       "stages": 3,
       "becomes": "willow_tree",
       "tiles": [
@@ -467,7 +467,7 @@
       "seed": "pear_sapling",
       "key": "pear_tree",
       "type": "tree",
-      "growSeconds": 1800,
+      "growSeconds": 1860,
       "stages": 3,
       "becomes": "pear_tree",
       "tiles": [
@@ -482,7 +482,7 @@
       "seed": "cherry_sapling",
       "key": "cherry_tree",
       "type": "tree",
-      "growSeconds": 1680,
+      "growSeconds": 1710,
       "stages": 3,
       "becomes": "cherry_tree",
       "tiles": [
@@ -511,7 +511,7 @@
       "seed": "peach_sapling",
       "key": "peach_tree",
       "type": "tree",
-      "growSeconds": 1800,
+      "growSeconds": 1740,
       "stages": 3,
       "becomes": "peach_tree",
       "tiles": [
@@ -556,7 +556,7 @@
       "seed": "lettuce_seeds",
       "key": "lettuce",
       "type": "crop",
-      "growSeconds": 420,
+      "growSeconds": 435,
       "stages": 4,
       "becomes": "crop_lettuce",
       "tiles": [
@@ -571,7 +571,7 @@
       "seed": "pepper_seeds",
       "key": "pepper",
       "type": "crop",
-      "growSeconds": 600,
+      "growSeconds": 615,
       "stages": 4,
       "becomes": "crop_pepper",
       "tiles": [
@@ -586,7 +586,7 @@
       "seed": "beetroot_seeds",
       "key": "beetroot",
       "type": "crop",
-      "growSeconds": 660,
+      "growSeconds": 675,
       "stages": 4,
       "becomes": "crop_beetroot",
       "tiles": [
@@ -601,7 +601,7 @@
       "seed": "rice_seeds",
       "key": "rice",
       "type": "crop",
-      "growSeconds": 720,
+      "growSeconds": 735,
       "stages": 4,
       "becomes": "crop_rice",
       "tiles": [

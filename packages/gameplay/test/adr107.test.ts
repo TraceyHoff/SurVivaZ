@@ -81,7 +81,8 @@ describe("ADR-107 swimming", () => {
   });
 });
 describe("ADR-107 world start time", () => {
-  it("new worlds start in early daylight just after dawn", () => {
-    const w = makeWorld(); const tod = timeOfDay(w); const sr = tod.sun?.sunrise ?? 6; expect(tod.hours).toBeGreaterThan(sr); expect(tod.hours).toBeLessThan(sr + 2.5); // ADR-285: just after *that day's* dawn
+  it("new worlds start at 12 noon in full daylight (ADR-704)", () => {
+    const w = makeWorld(); const tod = timeOfDay(w); const sr = tod.sun?.sunrise ?? 6; const ss = tod.sun?.sunset ?? 18;
+    expect(tod.hours).toBeCloseTo(12, 1); expect(tod.hours).toBeGreaterThan(sr); expect(tod.hours).toBeLessThan(ss); // midday, well inside that day's daylight
   });
 });

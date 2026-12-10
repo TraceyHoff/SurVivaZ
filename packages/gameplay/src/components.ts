@@ -577,7 +577,7 @@ export const Carrion = defineComponent("Carrion", { bag: "u32", untilTick: "u32"
 /** ADR-471: sips of water left in a well piece (0..capacity, environment.wells.capacity). Networked +
  *  persistent like Fuel on hearths. Wells stamped, placed or loaded before this ADR have no
  *  component — wells.ts lazy-attaches it at full on first touch, so a pre-existing well starts full. */
-export const Well = defineComponent("Well", { level: "u8" }, { networked: true, persistent: true });
+export const Well = defineComponent("Well", { level: "u16" }, { networked: true, persistent: true }); // ADR-707: level widened u8 -> u16 (the 480/960-sip tanks overflow u8; WELL_LEVEL_WIDEN_MIGRATION carries old saves)
 
 /** ADR-493: per-fisher cast state — a line in the water (presence = waiting for a bite) at the
  * cast point (the water tile in front when the line was cast). Transient: the server and the

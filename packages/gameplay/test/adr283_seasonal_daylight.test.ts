@@ -45,15 +45,15 @@ describe("ADR-283 shared world schedule", () => {
     const tod = timeOfDay(w); expect(tod.daylightHours!).toBeLessThan(13.1); expect(tod.sunT!).toBeLessThan(0.25); expect(currentPhaseKey(w)).not.toBe("day");
     setSeason(w, 0, 7); setTimeOfDay(w, 7); expect(timeOfDay(w).daylightHours!).toBeGreaterThan(16.6); expect(currentPhaseKey(w)).not.toBe("night");
   });
-  test("new world spawn time is just after that day's dawn in every start season", () => {
+  test("new world spawn time is 12 noon in every start season (ADR-704, superseding the ADR-283 just-after-dawn start)", () => {
     for (const startSeason of [0, 1, 2, 3]) {
       const defs = defaultDefs(); const env = defs.environment as { seasons?: { startSeason: number } };
       if (env.seasons) env.seasons.startSeason = startSeason;
       const w = new World({ seed: 5 }); installGameplay(w, { role: "server", defs });
-      const tod = timeOfDay(w); const sunrise = tod.sun!.sunrise;
-      expect(tod.hours).toBeGreaterThan(sunrise); expect(tod.hours).toBeLessThan(sunrise + 3);
-      expect(tod.sunT!).toBeCloseTo(defs.environment.startTimeOfDay, 2);
-      expect(newWorldStartHours(w, defs.environment.startTimeOfDay)).toBeCloseTo(tod.hours, 2);
+      const tod = timeOfDay(w);
+      expect(tod.hours).toBeCloseTo(12, 1);
+      expect(tod.sunT!, "midday sun").toBeGreaterThan(0.4); expect(tod.sunT!).toBeLessThan(0.6); // ADR-704: sun-fraction equality was the ADR-283 contract
+      expect(tod.hours).toBeCloseTo(defs.environment.startTimeOfDay * 24, 2); // ADR-704: wall-clock start
     }
   });
 });

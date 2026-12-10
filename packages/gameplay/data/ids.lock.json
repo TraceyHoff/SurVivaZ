@@ -1150,6 +1150,9 @@
   },
   "pieces": {
     "tailor_bench": 257,
+    "copper_tank": 258,
+    "steel_tank": 259,
+    "reservoir_tank": 260,
     "anvil": 1,
     "banner": 2,
     "bed": 3,

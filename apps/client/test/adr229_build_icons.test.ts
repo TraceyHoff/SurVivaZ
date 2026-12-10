@@ -10,6 +10,7 @@ import { roofMenu } from "../src/roof-menu.js";
 import { buildIconKey, iconKeysFromCss, isClanTintedIcon, roadIconKey, signIconKey, SIGN_TOOL_ICON } from "../src/gameplay-panels.js";
 import { adr636MenuIconsCss, ADR636_ICON_PIECES } from "../src/adr636-art.js";
 import { adr702MenuIconsCss, ADR702_ICON_PIECES } from "../src/adr702-art.js";
+import { adr707MenuIconsCss, ADR707_ICON_PIECES } from "../src/adr707-art.js";
 
 const read = (p: string): string => readFileSync(resolve(__dirname, "../../..", p), "utf8");
 const manifest = JSON.parse(read("packages/assets/pack/items/manifest.items.json")) as { sprites: { key: string; atlas?: string }[] };
@@ -27,6 +28,10 @@ for (const k of iconKeysFromCss([adr636MenuIconsCss(painted636)])) { ART.add(k);
 const painted702 = new Map<string, string>();
 for (const p of ADR702_ICON_PIECES) { painted702.set(p, "data:,"); for (let t = 0; t <= 5; t++) painted702.set(`${p}@${t}`, "data:,"); }
 for (const k of iconKeysFromCss([adr702MenuIconsCss(painted702)])) { ART.add(k); CSS.add(k); }
+// ADR-707: same runtime-painted menu-icon mirror for the three water tanks.
+const painted707 = new Map<string, string>();
+for (const p of ADR707_ICON_PIECES) { painted707.set(p, "data:,"); for (let t = 0; t <= 5; t++) painted707.set(`${p}@${t}`, "data:,"); }
+for (const k of iconKeysFromCss([adr707MenuIconsCss(painted707)])) { ART.add(k); CSS.add(k); }
 // ADR-658: the tier-1 / tier-3 door alias the original build_door_wood / build_door_metal tiles (hand-written CSS).
 if (ART.has("build_door_wood")) ART.add("build_door_t1");
 if (ART.has("build_door_metal")) ART.add("build_door_t3");

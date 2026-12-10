@@ -149,8 +149,9 @@ export function installGameplay(world: World, options: GameplayOptions | number 
   // ADR-239: seasons ride on the day clock; offsetDays starts the cycle at startSeason (server meta restores it).
   if (!world.isRegistered(Season)) world.register(Season);
   if (!world.has(world.environment, Season)) { const st = env.seasons; world.add(world.environment, Season, st ? { lengthDays: st.lengthDays, blendDays: st.blendDays, offsetDays: st.startSeason * st.lengthDays } : { lengthDays: 0 }); }
-  // ADR-283: startTimeOfDay is a sun fraction (0.3 = just after dawn), so a new world starts just after *that day's* sunrise.
-  if (freshClock) setTimeOfDay(world, newWorldStartHours(world, env.startTimeOfDay), 0);
+  // ADR-704: startTimeOfDay is a plain wall-clock fraction again (0.5 = 12:00 noon sharp in
+  // every season) — the plain setTimeOfDay above already applied it. This supersedes the
+  // ADR-283 sun-fraction start (0.3 = just after that day's sunrise).
   if (role !== "client") setWorldRules(world, opts.worldRules ?? {});
   installSpatialIndex(world);
   installGameplayContainers(world);

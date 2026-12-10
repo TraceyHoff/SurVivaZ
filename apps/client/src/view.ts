@@ -98,6 +98,7 @@ import { task479AtlasSources, installSailboatMenuIcons, TASK479_ATLAS_KEYS } fro
 import { task540AtlasSources, TASK540_ATLAS_KEYS } from "./task540-art.js"; // ADR-540: cougar + wolverine
 import { adr608AtlasSources, installAdr608MenuIcons, ADR608_ATLAS_KEYS } from "./adr608-art.js"; // ADR-608: powered gates + tall / wide electric fences
 import { adr702AtlasSources, installAdr702MenuIcons } from "./adr702-art.js"; // ADR-702/703: Tailor's Bench + new clothing icons
+import { adr707AtlasSources, installAdr707MenuIcons } from "./adr707-art.js"; // ADR-707: large water tanks
 import { adr636AtlasSources, installAdr636MenuIcons, ADR636_ATLAS_KEYS } from "./adr636-art.js"; // ADR-636: tier-variant fittings
 import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale painted-PNG hashes after boot
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
@@ -620,6 +621,7 @@ export class IsoView {
         paintGroup("adr608", () => adr608AtlasSources({}, paintPool)),
         paintGroup("adr636", () => adr636AtlasSources({}, paintPool)),
         paintGroup("adr702", () => adr702AtlasSources({}, paintPool)),
+        paintGroup("adr707", () => adr707AtlasSources({}, paintPool)),
         paintGroup("footprint", () => footprintAtlasSources({}, paintPool)),
         paintGroup("track", () => trackAtlasSources({}, paintPool)),
         paintGroup("rod", () => rodAtlasSources({}, paintPool)),
@@ -647,6 +649,7 @@ export class IsoView {
     installAdr608MenuIcons();
     installAdr636MenuIcons();
     installAdr702MenuIcons(); // ADR-702: tailor bench build-menu icon
+    installAdr707MenuIcons(); // ADR-707: water tank build-menu icons
     // ADR-421: the three boat kits have no atlas cell or CSS rule either — paint them at runtime from
     // the boats' own world art. Safe no-op without a canvas.
     installBoatMenuIcons();

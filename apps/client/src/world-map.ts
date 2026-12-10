@@ -21,7 +21,7 @@ import { TILE_COLORS } from "@engine/render";
 import { createIdleTracker, idleCompass } from "./compass-hud.js";
 import { CHUNK_SIZE, ProceduralGenerator, northUpToWorld, worldToNorthUp, type TileMap } from "@engine/world";
 import { iconImg } from "./game-icons.js";
-import { ExploredStore, quadrantTile, type ChunkLike } from "./explored-map.js";
+import { ExploredStore, type ChunkLike } from "./explored-map.js";
 import { loadMapView, loadShowMembers, loadShowStructures, saveMapView, saveShowMembers, saveShowStructures } from "./map-prefs.js";
 
 export interface WorldMapSource {
@@ -63,6 +63,19 @@ export function memberDotsFrom(markers: ReadonlyMap<number, MemberMarkerLike>, g
  * hidden until the player has been there. No tile source = nothing discovered.
  * ADR-689: `explored` (the remembered-terrain predicate) also counts — a ruin the player
  * discovered earlier stays marked after its chunk leaves the streamed set. */
+/** ADR-705: RGBA pixels of one chunk at FULL 32x32 per-tile detail (the far-zoom map image).
+ *  Every tile contributes its own pixel — nothing is quadrant-sampled away. */
+export function chunkDetailPixels(tileAt: (lx: number, ly: number) => number): Uint8ClampedArray<ArrayBuffer> {
+  const px: Uint8ClampedArray<ArrayBuffer> = new Uint8ClampedArray(CHUNK_SIZE * CHUNK_SIZE * 4);
+  for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+    const id = tileAt(lx, ly); if (!id) continue;
+    const hex = TILE_COLORS[id % TILE_COLORS.length]!;
+    const i = (ly * CHUNK_SIZE + lx) * 4;
+    px[i] = parseInt(hex.slice(1, 3), 16); px[i + 1] = parseInt(hex.slice(3, 5), 16); px[i + 2] = parseInt(hex.slice(5, 7), 16); px[i + 3] = 255;
+  }
+  return px;
+}
+
 export function discoveredRuins<T extends { originX: number; originY: number; width: number; height: number }>(sites: readonly T[], tiles: TileMap | undefined, explored?: (x: number, y: number) => boolean): T[] {
   if (!tiles) return [];
   return sites.filter((s) => { const cx = Math.floor(s.originX + s.width / 2), cy = Math.floor(s.originY + s.height / 2); return !!tiles.getTile(cx, cy) || (explored ? explored(cx, cy) : false); });
@@ -113,6 +126,17 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     pointers: new Map<number, { x: number; y: number }>(), pinch: null as null | { d: number; mx: number; my: number }, pinched: false };
   // ADR-689: remembered explored terrain for this world (loaded once; live chunks feed it in draw()).
   const explored = ExploredStore.load(seed0);
+  // ADR-705: cached full-detail chunk images for far-zoom painting (rebuilt when a chunk's
+  // version moves; FIFO-capped — the widest view spans ~1,000 chunks).
+  const chunkImgs = new Map<string, { v: number; cv: HTMLCanvasElement }>();
+  const chunkImage = (key: string, version: number, tileAt: (lx: number, ly: number) => number): HTMLCanvasElement => {
+    const hit = chunkImgs.get(key); if (hit && hit.v === version) return hit.cv;
+    const cv = doc.createElement("canvas"); cv.width = CHUNK_SIZE; cv.height = CHUNK_SIZE;
+    const c2 = cv.getContext("2d"); if (c2) c2.putImageData(new ImageData(chunkDetailPixels(tileAt), CHUNK_SIZE, CHUNK_SIZE), 0, 0);
+    if (chunkImgs.size > 1024) { const first = chunkImgs.keys().next().value; if (first !== undefined) chunkImgs.delete(first); }
+    chunkImgs.set(key, { v: version, cv });
+    return cv;
+  };
   let lastSavedView = "";
   let lastExploredSave = 0;
   const mapIdle = createIdleTracker();
@@ -257,10 +281,6 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     const gx = worldToNorthUp(s, 0), gy = worldToNorthUp(0, s), bleed = 0.5 / s;
     ctx.transform(gx.x, gx.y, gy.x, gy.y, 0, 0); ctx.translate(-c.x, -c.y);
     if (tiles) {
-      // Quadrant painting (16x16 tiles per rect): overdraw capped at half a tile — the
-      // per-tile bleed (half a screen pixel) would smear colours together at far zoom.
-      const qb = Math.min(bleed, 0.5);
-      const paintQ = (wx: number, wy: number, id: number): void => { if (!id) return; ctx.fillStyle = TILE_COLORS[id % TILE_COLORS.length]!; ctx.fillRect(wx - qb, wy - qb, 16 + 2 * qb, 16 + 2 * qb); };
       if (s >= 1) {
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
           const id = tiles.getTile(x, y); if (!id) continue;
@@ -280,14 +300,19 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
           }
         }
       } else {
-        // ADR-688/689 far zoom: per-tile drawing would iterate millions of tiles, so paint
-        // at quadrant grain — live chunks sampled at their quadrant centres, the rest from
-        // the explored memory.
+        // ADR-705 far zoom: FULL per-tile detail at every zoom. Each chunk — live or
+        // remembered — paints from a cached 32x32 image of its real tiles, minified by
+        // the canvas transform (smoothing on), so a one-tile river or path still reads
+        // when zoomed out. This replaces the ADR-688/689 quadrant sampling, which
+        // painted 16x16 blocks. Half a screen pixel of overlap seals the chunk seams.
+        ctx.imageSmoothingEnabled = true;
+        const ob = 0.5 / s;
         for (let cy = Math.floor(y0 / CHUNK_SIZE); cy <= Math.floor(y1 / CHUNK_SIZE); cy++) for (let cx = Math.floor(x0 / CHUNK_SIZE); cx <= Math.floor(x1 / CHUNK_SIZE); cx++) {
+          const bx = cx * CHUNK_SIZE, by = cy * CHUNK_SIZE;
           const live = tiles.getChunk(cx, cy);
-          if (live) { for (let q = 0; q < 4; q++) paintQ(cx * CHUNK_SIZE + (q % 2) * 16, cy * CHUNK_SIZE + Math.floor(q / 2) * 16, live.get((q % 2) * 16 + 8, Math.floor(q / 2) * 16 + 8)); continue; }
+          if (live) { ctx.drawImage(chunkImage(live.key, live.version, (lx, ly) => live.get(lx, ly)), bx - ob, by - ob, CHUNK_SIZE + 2 * ob, CHUNK_SIZE + 2 * ob); continue; }
           const e = explored.get(cx, cy); if (!e) continue;
-          for (let q = 0; q < 4; q++) paintQ(cx * CHUNK_SIZE + (q % 2) * 16, cy * CHUNK_SIZE + Math.floor(q / 2) * 16, quadrantTile(e, q));
+          ctx.drawImage(chunkImage(`${cx},${cy}e`, e.v, (lx, ly) => e.tiles[ly * CHUNK_SIZE + lx]!), bx - ob, by - ob, CHUNK_SIZE + 2 * ob, CHUNK_SIZE + 2 * ob);
         }
       }
     }

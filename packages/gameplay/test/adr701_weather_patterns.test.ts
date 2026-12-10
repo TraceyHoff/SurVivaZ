@@ -12,7 +12,8 @@ import { makeWorld, steps } from "./helpers.js";
 type Patterns = NonNullable<G.EnvironmentTuning["patterns"]>;
 function defsWith(patterns: Patterns) {
   const d = G.defaultDefs();
-  return { ...d, environment: { ...d.environment, dayLengthSeconds: 5, patterns } };
+  // ADR-704: pin the pre-noon start (0.3) so the day-boundary tick math below stays put — patterns do not care when the day starts.
+  return { ...d, environment: { ...d.environment, dayLengthSeconds: 5, startTimeOfDay: 0.3, patterns } };
 }
 const DAY = 100; // ticks per compressed day (5 s at 20 Hz)
 
@@ -33,7 +34,7 @@ describe("ADR-701 weather patterns", () => {
     steps(w, DAY); // day 2: still drought
     expect(G.weatherPatternState(w).pattern).toBe(1);
     expect(w.env(Weather).kind).toBe(G.WeatherKind.Clear);
-    steps(w, 60); // past the pattern end (mid day 2), before any new daily roll: released
+    steps(w, 55); // past the pattern end (mid day 2), before the day-3 boundary re-roll: released (ADR-704: noon-aligned boundaries moved the re-roll tick)
     expect(G.weatherPatternState(w).pattern).toBe(0);
   });
 
@@ -45,7 +46,7 @@ describe("ADR-701 weather patterns", () => {
     steps(w, DAY); // a normal rain spell would have expired and re-rolled; the pattern holds it
     expect(G.weatherPatternState(w).pattern).toBe(2);
     expect(w.env(Weather).kind).toBe(G.WeatherKind.Rain);
-    steps(w, 60);
+    steps(w, 55); // before the day-3 boundary: released, not yet re-rolled
     expect(G.weatherPatternState(w).pattern).toBe(0);
   });
 

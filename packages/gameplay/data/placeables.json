@@ -61,7 +61,10 @@
  },
  "water": {
   "rain_barrel": { "rainSecondsPerSip": 20 },
-  "cistern": { "rainSecondsPerSip": 7 }
+  "cistern": { "rainSecondsPerSip": 7 },
+  "copper_tank": { "rainSecondsPerSip": 5 },
+  "steel_tank": { "rainSecondsPerSip": 4 },
+  "reservoir_tank": { "rainSecondsPerSip": 3 }
  },
  "sprinkler": { "radius": 4, "waterTileRange": 10, "storeRange": 8, "storeSecondsPerSip": 120, "scanSeconds": 10 },
  "sensor": { "rearmSeconds": 20, "ringSeconds": 15, "scanEveryTicks": 10 },
