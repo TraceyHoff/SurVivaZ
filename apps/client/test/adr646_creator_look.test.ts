@@ -10,9 +10,10 @@
  *     in-world character was the light-skinned dressed default; the name, a persist-level
  *     command, applied fine.)
  * (2) The creator's fallback preview painted the face (facial-hair) colour as a solid block over
- *     the whole lower face for ANY face pick. Pin: the colour now lands only on facial hair —
- *     nothing for a clean-shaven face, a jaw band (below the mouth) for a beard, a strip for a
- *     moustache.
+ *     the whole lower face for ANY face pick. Pin (as amended by ADR-713): the colour lands
+ *     NOWHERE on the schematic face — ADR-646 first restricted it to facial-hair bands, and
+ *     ADR-713 then removed facial hair (and the band painting) entirely, so even a stale
+ *     beard/moustache id in a stored look paints nothing.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -63,16 +64,14 @@ const paint = (faceId: number): Rect[] => {
 };
 const FACE_HEX = "#ff6600";
 
-describe("ADR-646 fallback preview: face colour only on facial hair", () => {
+describe("ADR-646 fallback preview: no face-colour paint on the schematic face", () => {
   it("a clean-shaven face (Smile) gets NO face-colour paint anywhere", () => {
     expect(paint(1).filter((r) => r.fill === FACE_HEX)).toEqual([]);
   });
-  it("a beard gets a jaw band below the mouth line, not a slab over the face", () => {
-    const rs = paint(2).filter((r) => r.fill === FACE_HEX);
-    expect(rs.length).toBe(1); expect(rs[0]!.y).toBe(81); expect(rs[0]!.h).toBe(9);
+  it("ADR-713: a stale beard id paints NO band (facial-hair painting removed)", () => {
+    expect(paint(2).filter((r) => r.fill === FACE_HEX)).toEqual([]);
   });
-  it("a moustache gets a strip over the upper lip", () => {
-    const rs = paint(3).filter((r) => r.fill === FACE_HEX);
-    expect(rs.length).toBe(1); expect(rs[0]!.y).toBe(72); expect(rs[0]!.h).toBe(4);
+  it("ADR-713: a stale moustache id paints NO strip", () => {
+    expect(paint(3).filter((r) => r.fill === FACE_HEX)).toEqual([]);
   });
 });

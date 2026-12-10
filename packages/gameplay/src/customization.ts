@@ -80,7 +80,17 @@ export function checkAppearance(world: World, e: Entity, value: Partial<Appearan
   const cat = catalogOf(world); if (!cat) return { reason: "no_catalog" };
   if (!canEditAppearance(world, e, initial)) return { reason: "not_allowed" };
   const v = validateAppearance(cat, value, { mode: "reject", unlocked: unlocksOf(world, e) });
-  if (v.issues.length || !v.value) return { reason: v.issues[0] ?? "invalid" };
+  if (v.issues.length || !v.value) {
+    // ADR-713: a stored look whose ONLY problems are wearables that no longer exist (content
+    // removed from the game — e.g. the facial-hair faces) is repaired, not refused: clamp mode
+    // drops the unknown parts and refills required slots from the body defaults, so a returning
+    // player keeps the rest of their look. Locked / wrong-slot / bad-color issues still reject.
+    if (v.issues.length && v.issues.every((i) => i.includes("unknown wearable"))) {
+      const c = validateAppearance(cat, value, { mode: "clamp", unlocked: unlocksOf(world, e) });
+      if (c.value) return { value: c.value };
+    }
+    return { reason: v.issues[0] ?? "invalid" };
+  }
   return { value: v.value };
 }
 export function applyAppearance(world: World, e: Entity, value: Partial<AppearanceValue>, initial = !hasCreatedLook(world, e)): AppearanceReject | undefined {

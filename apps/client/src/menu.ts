@@ -5,6 +5,8 @@
  */
 import { CHUNK_SIZE, PREVIEW, ProceduralGenerator, SURVEY_STRIDES, computeSpawnPoints, northUpToWorld, sampleWorldSurvey, worldPreviewSvg, worldToSurveyPixel, randomWorldSeed, type WorldPreview } from "@engine/world";
 import { defaultDefs, mapAbandonedSites, type MapAbandonedSite } from "@engine/gameplay";
+import { reliefParallel, sitesParallel } from "./survey-parallel.js";
+import { loadStoredSurvey, storeSurvey } from "./survey-cache.js";
 import { parseWorldSeed } from "./world-seed.js";
 import { loadShowStructures, saveShowStructures } from "./map-prefs.js";
 import { localizeTemps, saveTempUnit } from "./hud-temp.js";
@@ -502,16 +504,15 @@ export class BootUI {
           }
           const stride = SURVEY_STRIDES[strideIdx]!;
           const { gen, spawns } = surveyGen;
-          let survey = reliefCache.get(stride);
-          if (!survey) { survey = sampleWorldSurvey(gen, stride); reliefCache.set(stride, survey); }
+          note.textContent = surveyNote(stride);
+          zoomIn.disabled = strideIdx === 0; zoomOut.disabled = strideIdx === SURVEY_STRIDES.length - 1;
+          preview.dataset["seed"] = String(value); // ADR-693: aria-busy stays true until setMapLoading(false) at completion
+          const withSurvey = (survey: WorldPreview): void => {
           const spawnPx = spawns.map((p) => worldToSurveyPixel(survey, p.x, p.y));
           lastSpawnPx = spawnPx;
           const paint = (ruins: readonly { px: number; py: number }[]): void => { lastRuinsPx = ruins; preview.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(worldPreviewSvg(survey, { spawns: spawnPx, ruins, selectedSpawn }))}`; };
           paintLatest = paint;
           paint([]);
-          preview.dataset["seed"] = String(value); // ADR-693: aria-busy stays true until setMapLoading(false) at completion
-          note.textContent = surveyNote(stride);
-          zoomIn.disabled = strideIdx === 0; zoomOut.disabled = strideIdx === SURVEY_STRIDES.length - 1;
           // ADR-586: ruin enumeration is the expensive half (a seeded plan per chunk plus a
           // terrain gate per planned site), so it fills in over a few frames behind the
           // relief; the run token drops slices belonging to a superseded seed or zoom.
@@ -551,8 +552,31 @@ export class BootUI {
             if (rowIdx < rowOrder.length) surveyTimer = window.setTimeout(step, 0);
             else { sitesCache.set(stride, sites); setMapLoading(false); } // ADR-683: a completed enumeration is never recomputed for this seed; ADR-693: the map is complete — reveal it
           };
-          if (showStructures) surveyTimer = window.setTimeout(step, 0);
+          if (showStructures) {
+            // ADR-712: enumerate across the worker pool first; the sliced walk above
+            // remains as the fallback when workers are unavailable or a row job fails.
+            void sitesParallel(value, cx0, cx1, cy0, cy1).then((sites) => {
+              if (run !== surveyRun) return;
+              if (!sites) { surveyTimer = window.setTimeout(step, 0); return; }
+              sitesCache.set(stride, sites);
+              paint(sites.map((s2) => worldToSurveyPixel(survey, s2.originX + s2.width / 2, s2.originY + s2.height / 2)));
+              setMapLoading(false);
+            });
+          }
           else setMapLoading(false); // ADR-693: structures hidden — the relief alone is the complete map
+          };
+          // ADR-712: relief acquisition — session cache, then the persistent per-seed
+          // store, then the worker pool; the original synchronous sweep remains as the
+          // fallback when workers are unavailable or a band job fails. The Map Loading
+          // overlay (ADR-693) covers the wait either way.
+          const cached = reliefCache.get(stride) ?? loadStoredSurvey(value, stride);
+          if (cached) { reliefCache.set(stride, cached); withSurvey(cached); return; }
+          void reliefParallel(value, stride).then((p) => {
+            if (run !== surveyRun) return; // a newer draw superseded this one
+            const survey = p ?? sampleWorldSurvey(gen, stride);
+            reliefCache.set(stride, survey); storeSurvey(value, stride, survey);
+            withSurvey(survey);
+          });
         };
         preview.addEventListener("wheel", (e) => { e.preventDefault(); setStride(strideIdx + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
         const pinchPts = new Map<number, { x: number; y: number }>(); let pinchD = 0;

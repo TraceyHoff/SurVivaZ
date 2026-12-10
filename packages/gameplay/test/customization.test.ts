@@ -38,6 +38,17 @@ describe("customization (slice 8)", () => {
     expect(G.grantUnlock(w, p, "chef")).toBe(false);
     expect(() => G.grantUnlock(w, p, "nope")).toThrow();
   });
+  it("ADR-713: a look whose only problem is a removed (unknown) wearable is repaired, not refused", () => {
+    const { w, p } = setup();
+    const a = look(); a.parts[6] = 999; // face slot: wearable id that no longer exists in the game
+    const r = G.checkAppearance(w, p, a);
+    expect(r.reason).toBeUndefined();
+    expect(r.value!.parts[0]).toBe(1); // the valid hair survives
+    expect(r.value!.parts[6]).toBe(0); // the removed face is dropped (no default in the mock catalog)
+    // but unknown + locked still rejects outright
+    const b = look(2); b.parts[6] = 999;
+    expect(G.checkAppearance(w, p, b).value).toBeUndefined();
+  });
   it("locked part rejected with a reason on first join", () => {
     const { w, p } = setup();
     const r = G.checkAppearance(w, p, look(2));

@@ -26,7 +26,7 @@ const liveKeys = (): Set<string> => {
 describe("v1 crouch_idle / crouch_walk", () => {
   it("covers every live doll layer, both anims, all 8 facings, on cz_crouch_* pages", () => {
     const keys = liveKeys();
-    expect(keys.size).toBeGreaterThanOrEqual(430);
+    expect(keys.size).toBeGreaterThanOrEqual(416); // ADR-713: floor was the live layer count; facial-hair faces (7 x 2 bodies) removed
     for (const key of keys) {
       const sp = registry.sprite(registry.id(key));
       expect(sp, key).toBeTruthy();

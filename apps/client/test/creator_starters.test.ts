@@ -6,7 +6,7 @@ import { creatorOptions, showCharacterCreator } from "../src/character-creator.j
 import { readManifestJson } from "@engine/assets/read-manifest";
 const CLOTHING_STARTERS = ["top_henley", "top_striped_tee", "top_polo", "top_cardigan", "bottom_capris", "bottom_cutoffs", "bottom_joggers", "bottom_pleated_skirt",
   "shoes_loafers", "shoes_moccasins", "shoes_slip_ons", "shoes_trail_runners"];
-const FACE_STARTERS = ["face_chops", "face_goatee", "face_long_beard", "face_rosy"];
+const FACE_STARTERS = ["face_smile", "face_grin", "face_rosy", "face_tongue"]; // ADR-713: was chops/goatee/long_beard/rosy before facial hair was removed
 function catalog(): any {
   const P = "packages/assets/pack/"; const base = readManifestJson(P + "manifest.json"); const cz = readManifestJson(P + "customization/manifest.customization.json");
   const { manifest } = mergeManifests([{ name: "pack", manifest: base }, { name: "customization", manifest: cz }] as any, { resolve: (p: string) => p } as any);

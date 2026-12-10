@@ -1,0 +1,67 @@
+/**
+ * ADR-712: the survey Worker's entry point (thin wrapper — relief bands are
+ * `sampleSurveyBand` from @engine/world, site rows are `mapAbandonedSites` from
+ * @engine/gameplay; each worker thread owns its own ProceduralGenerator, rebuilt
+ * when the seed changes, so bands dispatched to the same worker share its region
+ * caches). The main thread splits the seed screen's survey into bands/rows across
+ * a small pool (`survey-parallel.ts`) so the heavy regions build in parallel
+ * instead of serially on the UI thread; output is bit-identical to the old
+ * synchronous path (pinned by adr712 in @engine/world).
+ *
+ * Protocol: `{ id, kind: "relief", seed, stride, y0, y1 }` -> `{ id, kind, tiles,
+ * heights }` (buffers transferred); `{ id, kind: "sites", seed, cx0, cx1, cy }`
+ * -> `{ id, kind, sites }`. Any failure posts `{ id, kind, error }` and the main
+ * thread falls back to computing on the UI thread, so a worker failure never
+ * breaks the seed screen.
+ *
+ * Bundled by Vite as a module worker (same pattern as paint-worker.ts). No
+ * import-time side effect other than installing `onmessage`.
+ */
+import { ProceduralGenerator, sampleSurveyBand } from "@engine/world";
+import { mapAbandonedSites, type MapAbandonedSite } from "@engine/gameplay";
+
+export interface SurveyWorkerRequest {
+  id: number;
+  kind: "relief" | "sites";
+  seed: number;
+  stride?: number; y0?: number; y1?: number;   // relief
+  cx0?: number; cx1?: number; cy?: number;     // sites (one chunk row)
+}
+export interface SurveyWorkerResponse {
+  id: number;
+  kind: "relief" | "sites";
+  tiles?: Uint16Array; heights?: Int16Array;   // relief
+  sites?: MapAbandonedSite[];                  // sites
+  error?: string;
+}
+
+const scope = globalThis as unknown as {
+  onmessage: ((e: MessageEvent<SurveyWorkerRequest>) => void) | null;
+  postMessage: (msg: SurveyWorkerResponse, transfer: Transferable[]) => void;
+};
+
+let gen: ProceduralGenerator | undefined;
+let genSeed = 0;
+const generatorFor = (seed: number): ProceduralGenerator => {
+  if (!gen || genSeed !== seed) { gen = new ProceduralGenerator({ seed }); genSeed = seed; }
+  return gen;
+};
+
+scope.onmessage = (e: MessageEvent<SurveyWorkerRequest>): void => {
+  const req = e.data;
+  try {
+    if (req.kind === "relief") {
+      const band = sampleSurveyBand(generatorFor(req.seed), req.stride!, req.y0!, req.y1!);
+      scope.postMessage(
+        { id: req.id, kind: req.kind, tiles: band.tiles, heights: band.heights },
+        [band.tiles.buffer as ArrayBuffer, band.heights.buffer as ArrayBuffer],
+      );
+    } else {
+      const g = generatorFor(req.seed);
+      const sites = mapAbandonedSites(req.seed, (x, y) => g.sampleAt(x, y), req.cx0!, req.cy!, req.cx1!, req.cy!);
+      scope.postMessage({ id: req.id, kind: req.kind, sites }, []);
+    }
+  } catch (err) {
+    scope.postMessage({ id: req.id, kind: req.kind, error: err instanceof Error ? err.message : String(err) }, []);
+  }
+};

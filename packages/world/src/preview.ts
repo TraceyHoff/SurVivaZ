@@ -49,16 +49,42 @@ export function sampleWorldPreview(seed: number): WorldPreview {
  * one generator across zooms and for the spawn-point computation). Same 16,384 samples as
  * sampleWorldPreview at any stride. */
 export function sampleWorldSurvey(source: number | ProceduralGenerator, stride: number): WorldPreview {
+  const seed = typeof source === "number" ? source : source.opts.seed;
+  return assembleSurveyBands(seed, stride, [sampleSurveyBand(source, stride, 0, PREVIEW.height)]);
+}
+/** ADR-712: one horizontal band of a survey — rows [y0, y1) of the 128-row grid, in band-local
+ * arrays (row-major, PREVIEW.width per row). The unit of work for the client's parallel survey
+ * workers: bands from surveyBandRanges tile the grid exactly, and assembling them reproduces
+ * sampleWorldSurvey bit-for-bit (same generator math, same sample points — the split is purely
+ * over WHO computes each row, never over what is computed). */
+export interface SurveyBand { y0: number; tiles: Uint16Array; heights: Int16Array }
+export function sampleSurveyBand(source: number | ProceduralGenerator, stride: number, y0: number, y1: number): SurveyBand {
   const g = typeof source === "number" ? new ProceduralGenerator({ seed: source }) : source;
   const seed = typeof source === "number" ? source : g.opts.seed;
   const origin = -(PREVIEW.width * stride) / 2;
-  const tiles = new Uint16Array(PREVIEW.width * PREVIEW.height), heights = new Int16Array(tiles.length);
-  const p: WorldPreview = { seed, tiles, heights, stride, x: origin, y: origin };
-  for (let y = 0; y < PREVIEW.height; y++) for (let x = 0; x < PREVIEW.width; x++) {
-    const i = y * PREVIEW.width + x, { x: tx, y: ty } = surveyWorldAt(p, x, y);
+  const p: WorldPreview = { seed, tiles: new Uint16Array(0), heights: new Int16Array(0), stride, x: origin, y: origin };
+  const tiles = new Uint16Array(PREVIEW.width * (y1 - y0)), heights = new Int16Array(tiles.length);
+  for (let y = y0; y < y1; y++) for (let x = 0; x < PREVIEW.width; x++) {
+    const i = (y - y0) * PREVIEW.width + x, { x: tx, y: ty } = surveyWorldAt(p, x, y);
     const sample = g.sampleAt(tx, ty); tiles[i] = sample.tile; heights[i] = sample.height;
   }
-  return p;
+  return { y0, tiles, heights };
+}
+/** Split `rows` into at most `bands` contiguous [y0, y1) ranges whose sizes differ by <= 1. */
+export function surveyBandRanges(rows: number, bands: number): [number, number][] {
+  const n = Math.max(1, Math.min(bands, rows));
+  const out: [number, number][] = [];
+  const base = Math.floor(rows / n), extra = rows % n;
+  let y = 0;
+  for (let i = 0; i < n; i++) { const h = base + (i < extra ? 1 : 0); out.push([y, y + h]); y += h; }
+  return out;
+}
+/** Assemble survey bands (any order, must tile [0, PREVIEW.height) exactly) into a WorldPreview. */
+export function assembleSurveyBands(seed: number, stride: number, bands: readonly SurveyBand[]): WorldPreview {
+  const origin = -(PREVIEW.width * stride) / 2;
+  const tiles = new Uint16Array(PREVIEW.width * PREVIEW.height), heights = new Int16Array(tiles.length);
+  for (const b of bands) { tiles.set(b.tiles, b.y0 * PREVIEW.width); heights.set(b.heights, b.y0 * PREVIEW.width); }
+  return { seed, tiles, heights, stride, x: origin, y: origin };
 }
 /** ADR-585: map markers in survey pixels (see worldToSurveyPixel). Spawns = the seed's spawn
  * points; ruins = abandoned-structure sites (ADR-586). Drawn over the relief.

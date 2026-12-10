@@ -114,7 +114,7 @@ describe("rideable mounts", () => {
       }
     };
     collect(manifest.bodyTypes); collect(manifest.wearables);
-    expect(keys.size).toBeGreaterThanOrEqual(430);
+    expect(keys.size).toBeGreaterThanOrEqual(416); // ADR-713: floor was the live layer count; facial-hair faces (7 x 2 bodies) removed
     for (const key of keys) for (const [an, n, fps] of ANIMS) {
       const sp = registry.sprite(registry.id(key));
       const a = sp.animations.get(`ride_${an}`)!;

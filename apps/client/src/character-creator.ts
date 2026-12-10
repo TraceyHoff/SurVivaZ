@@ -1,6 +1,6 @@
 /**
  * ADR-114 character creator: shown after the main-menu mode choice and before entering the world.
- * Fields: name (with a Roll button for a random name matching the body type — Task 27), body, skin, hair (+colour), face / beard, eyes (+colour); a rotating
+ * Fields: name (with a Roll button for a random name matching the body type — Task 27), body, skin, hair (+colour), face, eyes (+colour); a rotating
  * preview (auto-turn + ⟲/⟳) and Randomize. Task 23: clothing is NOT offered here — a new survivor starts
  * with no clothes and must craft clothing in game. The result is stored per save (mode + slot) and sent on join as the
  * normal SetAppearance command, so the server's checkAppearance (catalog + unlock + first-join gate) validates it.
@@ -85,9 +85,8 @@ export function slotHasColor2(cat: CosmeticCatalogLike, s: WearableSlot): boolea
   return false;
 }
 
-/** Task 271: natural hair-palette keys a random beard / brows colour is rolled from. The full hair palette has dye
- *  shades (teal, mint, sky…); a rolled teal beard covers the cheeks, mouth and chin and read as the eye colour
- *  flooding the face. ADR-502: the Face colour row is gone, so dye shades are no longer reachable at creation —
+/** Task 271: natural hair-palette keys a random face colour is rolled from. The full hair palette has dye
+ *  shades (teal, mint, sky…); a rolled teal face tint read as the eye colour flooding the face. ADR-502: the Face colour row is gone, so dye shades are no longer reachable at creation —
  *  they stay reachable in-game at the wardrobe (full hair palette). */
 export const FACE_NATURAL_COLOR_KEYS: readonly string[] = ["black", "espresso", "chestnut", "auburn", "ginger", "strawberry", "honey_blonde", "platinum", "ash", "silver"];
 export const naturalFaceColors = (cat: CosmeticCatalogLike): number[] => FACE_NATURAL_COLOR_KEYS.map((k) => cat.hairColors.findIndex((c) => c.key === k)).filter((i) => i >= 0);
@@ -101,7 +100,7 @@ export function randomLook(cat: CosmeticCatalogLike, rnd: () => number = Math.ra
   v.skinTone = pick(p.skin); const hairCol = pick(p.hair);
   for (const s of CREATOR_SLOTS) { const opts = o[s]; const i = slotIndex(s); if (!opts.length) continue;
     const none = OPTIONAL.has(s) ? 1 : 0; const k = pick(opts.length + none); v.parts[i] = k < opts.length ? opts[k]!.id : 0;
-    // Task 25: the face (beard/brows) rolls its own hair-palette colour — it no longer inherits the hair colour
+    // Task 25: the face rolls its own hair-palette colour — it no longer inherits the hair colour
     // (the old shared hairCol put the hair tint on the face slot for every random look, bald or not).
     v.primary[i] = s === "hair" ? hairCol : s === "face" ? (() => { const c = naturalFaceColors(cat); return c.length ? c[pick(c.length)]! : pick(p.hair); })() : s === "eyes" ? (() => { const c = colorChoices(cat, "eyes"); return c[pick(c.length)]!; })() : pick(p.clothing);
     // Task 26: hair/face secondary follows the primary — a random look must never carry the palette-default
@@ -146,7 +145,7 @@ export function stepLook(cat: CosmeticCatalogLike, v: AppearanceValue, field: Cr
     // diverge it afterwards via the :color2 row for a deliberate two-tone look; changing the primary
     // only re-syncs the secondary, it never touches another slot (Task 25 independence preserved).
     if (isHairish(s)) n.secondary[i] = n.primary[i]!;
-    return n; } // Task 25: the beard/face colour is independent — stepping hair:color no longer rewrites the face
+    return n; } // Task 25: the face colour is independent — stepping hair:color no longer rewrites the face
   // slot (the old beard-follows-hair sync put the hair colour on the face even for a bald survivor, whose face
   // layer then carried the hair tint; the resolver is per-slot, so independence is safe here).
   const s = field as WearableSlot; const i = slotIndex(s); const ids = [...(OPTIONAL.has(s) ? [0] : []), ...creatorOptions(cat, v.bodyType)[s].map((w) => w.id)];
@@ -163,14 +162,9 @@ export function drawPreview(g: CanvasRenderingContext2D, cat: CosmeticCatalogLik
   const W = g.canvas.width, H = g.canvas.height; g.clearRect(0, 0, W, H);
   const skin = hex(swatchColor(cat.skinTones[v.skinTone]), "#E0B08A"); const col = (s: WearableSlot, f: string): string => { const i = slotIndex(s); if (!v.parts[i]) return ""; const pc = isHairish(s) ? cat.hairColors : cat.clothingColors; return hex(pc[v.primary[i] ?? 0]?.color, f); };
   const top = col("top", "#5A7AB0") || skin, bottom = col("bottom", "#4A4A5A") || skin, shoes = col("shoes", "#3B2433") || skin, hair = col("hair", "#5A3A22");
-  // ADR-646: the face colour belongs to the facial HAIR only. The old painter drew it as a solid
-  // block over the whole lower face for ANY face pick — a clean-shaven Smile face got a coloured
-  // slab across its cheeks, mouth and chin. Now: no facial hair on the chosen face, no colour on
-  // the face; a moustache gets a strip over the upper lip; a beard-family face gets a jaw band
-  // below the mouth line.
-  const faceW = v.parts[slotIndex("face")] ? cat.wearable(v.parts[slotIndex("face")]!) : undefined;
-  const beardKind = !faceW ? "" : /moustache/.test(faceW.key) ? "moustache" : /beard|stubble|goatee|chops|bushy/.test(faceW.key) ? "beard" : "";
-  const beard = beardKind ? col("face", "#5A3A22") : "";
+  // ADR-646: the face colour is NOT painted on the schematic face (it tints the real face art's
+  // tint regions in-world; the schematic has none). ADR-713 removed facial-hair faces entirely,
+  // so the old beard/moustache band painting is gone with them.
   const side = dir === 0 || dir === 2, back = dir === 3, flip = dir === 2 ? -1 : 1, cx = W / 2, s = H / 200, fem = v.bodyType === 1;
   g.save(); g.translate(cx, 0); g.scale(flip, 1);
   const r = (x: number, y: number, w: number, h: number, c: string): void => { g.fillStyle = c; g.fillRect(x * s, y * s, w * s, h * s); };
@@ -180,7 +174,7 @@ export function drawPreview(g: CanvasRenderingContext2D, cat: CosmeticCatalogLik
   r(-bw / 2, 90, bw, 64, top); if (!side) { r(-bw / 2 - 10, 94, 10, 50, top); r(bw / 2, 94, 10, 50, top); r(-bw / 2 - 10, 142, 10, 8, skin); r(bw / 2, 142, 10, 8, skin); } else r(-5, 96, 12, 48, top);
   r(-18, 46, 36, 44, skin);
   if (hair) { r(-20, 38, 40, 14, hair); if (back) r(-20, 46, 40, fem ? 40 : 26, hair); else if (side) r(-20, 46, 14, fem ? 34 : 18, hair); else if (fem) { r(-22, 46, 8, 36, hair); r(14, 46, 8, 36, hair); } }
-  if (!back) { const ex = side ? [8] : [-9, 9]; const eye = v.parts[slotIndex("eyes")] ? hex(cat.clothingColors[v.primary[slotIndex("eyes")] ?? 0]?.color, "#3B2433") : "#3B2433"; for (const x of ex) r(x - 2, 62, 5, 5, eye); if (beard) { if (beardKind === "moustache") r(side ? 2 : -8, 72, side ? 12 : 16, 4, beard); else r(side ? 0 : -13, 81, side ? 16 : 26, 9, beard); } }
+  if (!back) { const ex = side ? [8] : [-9, 9]; const eye = v.parts[slotIndex("eyes")] ? hex(cat.clothingColors[v.primary[slotIndex("eyes")] ?? 0]?.color, "#3B2433") : "#3B2433"; for (const x of ex) r(x - 2, 62, 5, 5, eye); }
   g.restore();
 }
 
@@ -396,7 +390,7 @@ export function showCharacterCreator(o: CreatorOptions): Promise<StoredCharacter
       b.addEventListener("click", () => { look = { ...look, skinTone: i }; refresh(); }); skinChips.push(b); grid.append(b); });
     right.append(grid); }
   const c2 = (s: WearableSlot, label: string): void => { if (cat && slotHasColor2(cat, s)) row(label, `${s}:color2`); };
-  row("Hair", "hair"); row("Hair colour", "hair:color"); c2("hair", "Hair secondary colour"); row("Face / beard", "face"); c2("face", "Face secondary colour"); row("Eyes", "eyes");
+  row("Hair", "hair"); row("Hair colour", "hair:color"); c2("hair", "Hair secondary colour"); row("Face", "face"); c2("face", "Face secondary colour"); row("Eyes", "eyes");
   row("Eye colour", "eyes:color"); c2("eyes", "Eye secondary colour");
   // Task 23: no clothing rows (top / bottom / shoes) and no shared secondary-colour row — a new survivor starts
   // with no clothes and crafts them in game. Say so plainly under the options.

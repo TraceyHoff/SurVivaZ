@@ -16,7 +16,7 @@ describe("dedicated v1 block art", () => {
       }
     };
     collect(manifest.bodyTypes); collect(manifest.wearables);
-    expect(keys.size).toBeGreaterThanOrEqual(430);
+    expect(keys.size).toBeGreaterThanOrEqual(416); // ADR-713: floor was the live layer count; facial-hair faces (7 x 2 bodies) removed
     for (const key of keys) for (const [name, n] of [["block", 3], ["block_hit", 2]] as const) {
       const sprite = registry.sprite(registry.id(key));
       const anim = sprite.animations.get(name)!;
