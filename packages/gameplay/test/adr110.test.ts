@@ -25,11 +25,13 @@ describe("ADR-110 wildlife, farming, flora, clutter", () => {
     const crop = [...w.query([Crop])][0]!; expect(w.get(crop, Crop)!.kind).toBeGreaterThan(0);
     w.env(Weather).kind = WeatherKind.Clear; expect(growthMul(w, w.get(crop, Crop)!)).toBe(0); // ADR-286: a dry plant does not grow
     water(w, 11.5, 10.5); const wet = growthMul(w, w.get(crop, Crop)!); expect(wet).toBeGreaterThan(0); expect(fertilize(w, 11.5, 10.5)).toBe(true);
-    expect(growthMul(w, w.get(crop, Crop)!)).toBeCloseTo(wet * FARMING.fertilizerMul);
+    // ADR-715: fertilize also restored the soil (95 -> 100), so the soil factor returns to 1
+    expect(growthMul(w, w.get(crop, Crop)!)).toBeCloseTo(FARMING.wateredMul * FARMING.fertilizerMul);
     const grow = FARMING.plantables.find((x) => x.seed === "wheat_seeds")!.growSeconds;
     const stages = new Set<number>();
-    for (let i = 0; i < grow && w.isAlive(crop); i++) { cropGrowthSystem(w); if (w.isAlive(crop)) stages.add(w.get(crop, Crop)!.stage); }
-    expect(w.isAlive(crop)).toBe(false); expect(stages.size).toBe(4);
+    for (let i = 0; i < grow && w.get(crop, Crop)!.kind > 0; i++) { cropGrowthSystem(w); if (w.get(crop, Crop)!.kind > 0) stages.add(w.get(crop, Crop)!.stage); }
+    // ADR-715: at maturity the crop entity reverts to tilled soil (kind 0) instead of dying
+    expect(w.isAlive(crop)).toBe(true); expect(w.get(crop, Crop)!.kind).toBe(0); expect(stages.size).toBe(4);
     const node = [...w.query([ResourceNode])].find((n) => w.get(n, ResourceNode)!.kind === gameplayDefs(w).resourceId("crop_wheat"));
     expect(node).toBeDefined(); expect(w.get(node!, Transform)!.x).toBe(11.5);
   });

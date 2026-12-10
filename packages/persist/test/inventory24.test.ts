@@ -25,8 +25,8 @@ describe("Inventory 16 -> 24 slot persist migration (Task 9: separate hotbar)", 
   it("the legacy layout really is the old Inventory (hash of current schema with 16-wide arrays)", () => {
     expect(Inventory.schema.items).toMatchObject({ length: PACK_SLOTS + 8 });
     const g = { items: L, counts: L, createdTick: L, durability: L, crafterId: L };
-    expect(schemaHash(oldSchemaOf(Inventory.schema, [], g, { slotCount: 16 }))).toBe(schemaHash(Old16.schema));
-    expect(schemaHash(oldSchemaOf(Inventory.schema, ["crafterId"], g, { slotCount: 16 }))).toBe(schemaHash(Old16NoCrafter.schema));
+    expect(schemaHash(oldSchemaOf(Inventory.schema, ["quality"], g, { slotCount: 16 }))).toBe(schemaHash(Old16.schema)); // ADR-714: also predates quality
+    expect(schemaHash(oldSchemaOf(Inventory.schema, ["crafterId", "quality"], g, { slotCount: 16 }))).toBe(schemaHash(Old16NoCrafter.schema));
   });
   for (const [name, OldDef, crafter] of [["16-slot", Old16, true], ["16-slot pre-crafterId", Old16NoCrafter, false]] as const) {
     it(`chunk rows with ${name} inventories load: slots intact, new hotbar tail empty`, async () => {

@@ -112,7 +112,7 @@ describe("Task 28: hay crop", () => {
     expect(w.get(crop, G.Crop)!.growth).toBeCloseTo(mul / 300, 6); // 1s of growth at the 300s rate
     w.set(crop, G.Crop, { growth: 1 });
     G.cropGrowthSystem(w);
-    expect(w.isAlive(crop)).toBe(false); // matured into a node
+    expect(w.isAlive(crop)).toBe(true); expect(w.get(crop, G.Crop)!.kind).toBe(0); // ADR-715: matured into a node; the tilled soil entity persists
     const node = [...w.query([G.ResourceNode])].find((e) => d.resources.get(w.get(e, G.ResourceNode)!.kind)?.key === "crop_hay");
     expect(node).toBeDefined();
     // harvest 12 fresh crop_hay nodes next to the player (ADR-247 pattern): hay 2-3 each, seeds come back

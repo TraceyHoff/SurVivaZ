@@ -77,6 +77,8 @@ export interface WorldMeta { seed: number; tick: number; schemaHash: number; cre
   zombies?: number;
   /** World rules (ADR-580): Creative mode on (1) / off (0), chosen at world creation. Absent = off (old saves stay survival). */
   creative?: number;
+  /** World rules (ADR-720): Hardcore mode on (1) / off (0), chosen at world creation. Absent = off. */
+  hardcore?: number;
   /** ADR-514: terrain levels per building floor the save's Transform.z values use (5 since ADR-511). Absent = written
    *  before the stamp: records saved before ADR-511 store z in 3-level floors. */
   floorLevels?: number;

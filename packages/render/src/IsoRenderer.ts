@@ -45,7 +45,7 @@ import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass } from "./composite.js";
 import { WeatherPass, WeatherState, weatherDraws, weatherTargets, type WeatherDraw } from "./weather.js";
 import type { WeatherFrame } from "./webgpu/postPass.js";
-import { computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
+import { applySkyEvents, computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
 import { isoZDepthFactor } from "./depth.js";
 import { assertFramebuffer, createTexture, newStats, PhaseTimer, RenderGLError, setFragmentMediump, type FrameStats } from "./gl/util.js";
 import { clampDrawingBuffer, detectCapabilities, parseGlFlags, type GlFlag, type RenderCapabilities, type RenderError } from "./gl/capabilities.js";
@@ -615,7 +615,7 @@ export class IsoRenderer implements Renderer {
     const ws = this.weatherState;
     // ADR-115: the shared light curve (sun elevation table + moon), then weather dimming; Art's grading keyframes keep
     // the LUTs/shadow tint and are folded into ambient at GRADING_AMBIENT_MIX so the curve still drives the transitions.
-    const day = this.lighting; computeDayLighting(dayFrac, readDayNumber(world), day); dimWeatherInto(day, Math.max(ws.rain, ws.fog, ws.snow * 0.7), ws.storm, day); // in place: no per-frame allocation
+    const day = this.lighting; computeDayLighting(dayFrac, readDayNumber(world), day); dimWeatherInto(day, Math.max(ws.rain, ws.fog, ws.snow * 0.7), ws.storm, day); applySkyEvents(day, readDayNumber(world) + dayFrac); // ADR-721: aurora wash / meteor flash (in place: no per-frame allocation)
     if (kf) { const m = GRADING_AMBIENT_MIX; for (let k = 0; k < 3; k++) day.ambient[k] = day.ambient[k]! * (1 - m) + (kf.ambient[k]! + kf.sun[k]!) * m; }
     undergroundInto(day, this.underground); // ADR-263: dark underground until local lights (the light pass below) reach it
     this.sprites.shadowColor.set(kf ? kf.shadowTint : style.shadowTint);

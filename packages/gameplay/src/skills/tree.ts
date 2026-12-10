@@ -98,6 +98,8 @@ export function branchLevel(world: World, e: Entity, branch: string): number {
 export function hasPerk(world: World, e: Entity, perk: string): boolean { return liveTotals(world, e)?.perks.has(perk) ?? false; }
 /** Recipe skill level granted by nodes; undefined when the entity has no Progression (legacy / NPC crafters). */
 export function skillLevelOf(world: World, e: Entity, key: string): number | undefined { const t = liveTotals(world, e); return t ? t.skills.get(key) ?? 0 : undefined; }
+/** ADR-727: highest level across all skills (undefined before progression is live). */
+export function maxSkillLevelOf(world: World, e: Entity): number | undefined { const t = liveTotals(world, e); if (!t) return undefined; let m = 0; for (const v of t.skills.values()) if (v > m) m = v; return m; }
 // ---- ADR-221 unlock gates (stations, building tiers) ----------------------------------------------------------
 /** Gate token -> node index that grants it. Tokens no node grants (twig tier, non-station pieces) are never gated. */
 export const UNLOCK_NODE: ReadonlyMap<string, number> = new Map(SKILLS.nodes.flatMap((n, i) => (n.retired ? [] : (n.effects.unlock ?? []).map((u) => [u, i] as [string, number]))));

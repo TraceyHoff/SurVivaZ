@@ -2453,31 +2453,6 @@
    }
   },
   {
-   "key": "cz_ride_face_3",
-   "image": "atlases/cz_ride_face_3.png",
-   "frameW": 34,
-   "frameH": 49,
-   "columns": 30,
-   "rows": 18,
-   "pages": [
-    {
-     "scale": 2,
-     "image": "atlases/cz_ride_face_3@2x.png",
-     "ktx2": "atlases/cz_ride_face_3@2x.ktx2",
-     "masksKtx2": {
-      "tintmask": "atlases/cz_ride_face_3.tintmask@2x.ktx2"
-     }
-    }
-   ],
-   "masks": {
-    "tintmask": "atlases/cz_ride_face_3.tintmask.png"
-   },
-   "ktx2": "atlases/cz_ride_face_3.ktx2",
-   "masksKtx2": {
-    "tintmask": "atlases/cz_ride_face_3.tintmask.ktx2"
-   }
-  },
-  {
    "key": "cz_ride_face_4",
    "image": "atlases/cz_ride_face_4.png",
    "frameW": 34,
@@ -2525,31 +2500,6 @@
    "ktx2": "atlases/cz_ride_face_5.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_ride_face_5.tintmask.ktx2"
-   }
-  },
-  {
-   "key": "cz_ride_face_6",
-   "image": "atlases/cz_ride_face_6.png",
-   "frameW": 34,
-   "frameH": 50,
-   "columns": 30,
-   "rows": 9,
-   "pages": [
-    {
-     "scale": 2,
-     "image": "atlases/cz_ride_face_6@2x.png",
-     "ktx2": "atlases/cz_ride_face_6@2x.ktx2",
-     "masksKtx2": {
-      "tintmask": "atlases/cz_ride_face_6.tintmask@2x.ktx2"
-     }
-    }
-   ],
-   "masks": {
-    "tintmask": "atlases/cz_ride_face_6.tintmask.png"
-   },
-   "ktx2": "atlases/cz_ride_face_6.ktx2",
-   "masksKtx2": {
-    "tintmask": "atlases/cz_ride_face_6.tintmask.ktx2"
    }
   },
   {

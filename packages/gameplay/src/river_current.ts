@@ -86,6 +86,18 @@ export function regionLayoutFor(world: World, tx: number, ty: number): { layout:
  * and delta sand have no current. The forced-river check runs first (cheap: a cached layout +
  * ~30 flops); the network lookup is a bbox + map lookup once the region's network is planned.
  */
+/**
+ * ADR-723: hot springs. Roughly one region in eight has its layout pond as a hot spring
+ * (fnv1a("hotspring", regionSeed) % 8 === 0) — a pure seed function like the features
+ * themselves, so no state is stored and every peer agrees. The pond still reads as "pond"
+ * to every other consumer (drinking risk, map); only bathers feel the difference.
+ */
+export function isSpringAt(world: World, x: number, y: number): boolean {
+  const { layout, lx, ly, seed } = regionLayoutFor(world, Math.floor(x), Math.floor(y));
+  if (waterFeatureAt(seed, lx, ly, layout) !== "pond") return false;
+  return fnv1a("hotspring", seed) % 8 === 0;
+}
+
 export function riverCurrentAt(world: World, x: number, y: number): { x: number; y: number } | undefined {
   const tx = Math.floor(x), ty = Math.floor(y);
   const { layout, lx, ly, seed, rx, ry } = regionLayoutFor(world, tx, ty);

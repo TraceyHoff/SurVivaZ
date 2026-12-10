@@ -7,13 +7,14 @@
  * grazes the grass tile it stands on — 20s of grazing feeds it and depletes the tile (bare 180s, then grass regrows).
  */
 import { DEFAULT_TICK_HZ, entityIndex, PlayerId, Transform, type Entity, type World } from "@engine/core";
-import { Animal, AnimState, AttachKind, BuildPiece, Dead, Equipment, GrazedTile, Grazing, IntentAction, PieceOwner, PlayerIntent, Tamed, AnimalSkills, Tribe, TroughOwner, Worker } from "../components.js";
+import { Animal, AnimState, AttachKind, BuildPiece, Dead, Equipment, GrazedTile, Grazing, Health, IntentAction, PieceOwner, PlayerIntent, Tamed, AnimalSkills, Tribe, TroughOwner, Worker } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { emit, ev } from "../events.js";
 import { addItem, canAddItem, countItem, removeItem, slotItem, takeFromSlot } from "../inventory.js";
 import { animalDefs, spawnAnimal } from "../population.js";
 import { awardXp } from "./progression.js";
 import { animalSkillMods, awardAnimalXp, ensureAnimalSkills } from "../animal_skills.js";
+import { applyGenetics, inheritGenetics } from "../genetics.js";
 import { hasPerk, SKILLS, skillLevelOf, skillMod } from "./tree.js";
 import { pieceOf, resolveAttachment } from "../building/links.js";
 import { StructureIndexRes } from "../building/structure.js";
@@ -219,18 +220,26 @@ export function husbandrySystem(world: World): void {
     const mods = animalSkillMods(world, a); // Task 15: production + produce-speed nodes
     const mul = (1 + (owner ? skillMod(world, owner, "produce") : 0)) * (1 + mods.produceSpeed);
     const nextAt = now + sec(p.seconds * timeMul / mul);
+    // ADR-719: the genetics produce multiplier lands as a whole-unit count via stochastic
+    // rounding (expected value = base x multiplier; counts stay integers as the item system requires)
+    const yieldCount = (base: number): number => {
+      const x = base * mods.geneticProduce;
+      const f = Math.floor(x);
+      return f + (world.rngFor("animal.genetics.produce", a).next() < x - f ? 1 : 0);
+    };
     if (stationOf(a).kindKey !== "animal_bee") {
+      const yc = yieldCount(1 + mods.produce);
       if (timeMul !== 1) { // ADR-597/598: a coop keeps the eggs when it is full and retries (nothing is lost)
         let id = 0; try { id = defs.itemId(p.produce); } catch { /* unknown produce item */ }
-        if (!id || canAddItem(world, station, id, 1 + mods.produce) < 1 + mods.produce) return;
+        if (!id || canAddItem(world, station, id, yc) < yc) return;
       }
       world.set(a, Tamed, { produceAt: nextAt });
-      try { addItem(world, station, defs.itemId(p.produce), 1 + mods.produce); awardAnimalXp(world, a, defs.animalSkillsTuning.xp.produceXp); } catch { /* unknown produce item */ }
+      try { addItem(world, station, defs.itemId(p.produce), yc); awardAnimalXp(world, a, defs.animalSkillsTuning.xp.produceXp); } catch { /* unknown produce item */ }
       return;
     }
     let honeyId = 0; try { honeyId = defs.itemId(p.produce); } catch { /* unknown produce item: same as today */ }
     if (!honeyId) { world.set(a, Tamed, { produceAt: nextAt }); return; }
-    const count = 1 + mods.produce;
+    const count = yieldCount(1 + mods.produce);
     const stn = stationOf(a); const apiary = stn.apiary; const trough = stn.trough;
     for (const tgt of [apiary, trough]) {
       if (tgt === undefined) continue;
@@ -261,6 +270,11 @@ export function husbandrySystem(world: World): void {
       const ft = world.get(f, Transform)!; const baby = spawnAnimal(world, kind, ft.x + 0.5, ft.y);
       world.add(baby, Tamed, { kind, owner, fedUntil: now, produceAt: now + sec(H.breedSeconds), breedAt: now + sec(H.breedSeconds * 2) });
       ensureAnimalSkills(world, baby); // Task 15: newborn starts with its level-1 skill point
+      // ADR-719: the baby inherits midparent genetics (spawnAnimal rolled wild ones; overwrite)
+      const gt = inheritGenetics(world, baby, m, f);
+      applyGenetics(world, baby, gt);
+      const bDef = animalDefs()[kind];
+      if (bDef) { const mx = Math.max(1, Math.round(bDef.hp * gt.health)); world.set(baby, Health, { hp: mx, max: mx }); }
       for (const x of [m, f]) { const fm = Math.min(0.9, animalSkillMods(world, x).fertility); world.set(x, Tamed, { breedAt: now + sec(H.breedSeconds * (1 - fm)) }); }
       emit(world, AnimalBred, { owner, baby }); awardXp(world, owner, "tame", 0.5);
       break;

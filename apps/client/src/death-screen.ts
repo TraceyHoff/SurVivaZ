@@ -75,6 +75,10 @@ export interface DeathScreenOptions {
   world: () => World; player: () => Entity | undefined;
   /** Send gameplay.respawnPlayer; true when queued. */
   respawn: () => boolean;
+  /** ADR-720: hardcore world — no respawn; the button returns to the menu instead. */
+  hardcore?: () => boolean;
+  /** ADR-720: leave the world (hardcore button action). */
+  onLeave?: () => void;
   /** Called once on the alive -> dead edge (close menus, stop build mode...). */
   onDeath?: () => void;
   now?: () => number;
@@ -108,7 +112,10 @@ export function mountDeathScreen(root: HTMLElement, o: DeathScreenOptions): Deat
   const compass = document.createElement("div"); compass.id = "bag-compass"; compass.hidden = true; compass.innerHTML = `<img src="${iconUrl("ic_backpack.png")}" alt="" style="width:18px;height:18px;image-rendering:pixelated"> <span class="lbl">Your bag</span> <span class="dist"></span> <span class="arrow">➜</span>`;
   root.append(el, compass);
   let dead = false; let deadAt = 0; let deathSpot: { x: number; y: number } | undefined; let sentAt: number | undefined; let prevPad = false; let lastLabel = "";
+  const isHardcore = (): boolean => { try { return o.hardcore?.() === true; } catch { return false; } };
+  const bagEl = el.querySelector<HTMLElement>("p:not(.cause)")!;
   const press = (): boolean => {
+    if (isHardcore()) { o.onLeave?.(); return true; }
     const s = deathUiState(dead, deadAt, now(), sentAt); if (!s.ready) return false;
     sentAt = now(); const ok = o.respawn(); if (!ok) sentAt = undefined; update(); return ok;
   };
@@ -125,6 +132,13 @@ export function mountDeathScreen(root: HTMLElement, o: DeathScreenOptions): Deat
   function update(): void {
     const s = deathUiState(dead, deadAt, now(), sentAt);
     setHidden(el, !dead); setData(el, "ready", s.ready ? "1" : "0");
+    if (isHardcore()) {
+      if (lastLabel !== "hardcore") {
+        lastLabel = "hardcore"; btn.textContent = "Return to menu"; setDisabled(btn, false);
+        setText(bagEl, "This world is hardcore - your survivor is gone for good. Your belongings dropped where you fell, for whoever finds them. The world, and everything built in it, remains.");
+      }
+      return;
+    }
     const label = s.pending ? "Respawning…" : s.secondsLeft > 0 ? `Respawn in ${s.secondsLeft}` : "Respawn";
     if (label !== lastLabel) { btn.textContent = label; lastLabel = label; }
     setDisabled(btn, !s.ready);

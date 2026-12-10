@@ -26,7 +26,7 @@
  */
 import { Transform, type Entity, type World } from "@engine/core";
 import { seasonVisual, type VfxSpawn } from "@engine/render";
-import { Animal, chunkWetnessAt, Survival, Zombie, type EnvironmentTuning } from "@engine/gameplay";
+import { Animal, animalDefs, chunkWetnessAt, Health, Survival, Zombie, type EnvironmentTuning } from "@engine/gameplay";
 
 export interface FootprintsTuning {
   fadeSeconds: number; snowCover: number; wetness: number; nearPlayerTiles: number; sampleTicks: number; maxFootprints: number;
@@ -46,7 +46,9 @@ export function footprintTuning(env: EnvironmentTuning | undefined): FootprintsT
 export function snowCoverOf(world: World): number { return seasonVisual(world).snow; }
 
 /** ADR-501: `track` = true stamps the animal track sprite, false the boot print (players, bots, zombies). */
-export interface FootprintStamp { x: number; y: number; untilTick: number; facing: number; variant: number; track: boolean; }
+export interface FootprintStamp { x: number; y: number; untilTick: number; facing: number; variant: number; track: boolean;
+  /** ADR-724: blood drop (not a print), the maker's label for track reading, stamp tick, maker entity. */
+  blood: boolean; label: string; tick: number; maker: Entity; }
 export interface FootprintLastPos { x: number; y: number; tx: number; ty: number; step: number; }
 /** Transient per-client overlay store. `version` increments on every stamp (the render loop rebuilds the overlay when it changes). */
 export class FootprintStore {
@@ -54,6 +56,10 @@ export class FootprintStore {
   version = 0;
   lastSampleTick = -1;
   lastPos = new Map<Entity, FootprintLastPos>();
+  /** ADR-724: stamp keys already reported to the player (track reading fires once per stamp). */
+  noted = new Set<string>();
+  /** ADR-724: last stationary-drip tick per wounded mover. */
+  lastBlood = new Map<Entity, number>();
 }
 /** Renderer facing integer for a world heading (radians, atan2): 0 = world (1,0), +1 = +45 deg. */
 export const quantizeDir8 = (h: number): number => {
@@ -87,6 +93,20 @@ export function sampleFootprints(
     // Record the position even when nothing stamps (standing still must not stamp on the next sample).
     const step = last ? last.step : 0;
     store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step });
+    // ADR-724: blood — a wounded mover (hp <= 60%) drips on ANY surface: on tile entry, and
+    // every ~2 s while it stands (a growing pool). Blood lasts twice as long as a print.
+    const hp = world.has(e, Health) ? world.get(e, Health) : undefined;
+    if (hp && hp.hp > 0 && hp.max > 0 && hp.hp * 5 <= hp.max * 3) {
+      const drip = moved || tick - (store.lastBlood.get(e) ?? -1e9) >= 40;
+      if (drip && Math.abs(t.x - playerX) <= near && Math.abs(t.y - playerY) <= near) {
+        store.lastBlood.set(e, tick);
+        const bk = `b${tx},${ty},${Math.floor(tick / 40)}`;
+        if (!store.stamps.has(bk)) {
+          store.stamps.set(bk, { x: t.x, y: t.y, untilTick: tick + fadeTicks * 2, facing: last ? quantizeDir8(Math.atan2(t.y - last.y, t.x - last.x)) : 0, variant: 0, track: false, blood: true, label: trackLabel(world, e), tick, maker: e });
+          store.version++;
+        }
+      }
+    }
     if (!moved || !last) continue;
     if (Math.abs(t.x - playerX) > near || Math.abs(t.y - playerY) > near) continue;
     if (snowCover < tuning.snowCover && chunkWetnessAt(world, tx, ty) < tuning.wetness) continue;
@@ -100,7 +120,7 @@ export function sampleFootprints(
     const key = `${tx},${ty}`;
     store.stamps.delete(key); // re-stamping a tile refreshes it (moves it to the back of the eviction order)
     // ADR-501: animals leave the track sprite; players, bots and zombies keep the boot print.
-    store.stamps.set(key, { x: t.x + ox, y: t.y + oy, untilTick: tick + fadeTicks, facing, variant, track: world.has(e, Animal) });
+    store.stamps.set(key, { x: t.x + ox, y: t.y + oy, untilTick: tick + fadeTicks, facing, variant, track: world.has(e, Animal), blood: false, label: trackLabel(world, e), tick, maker: e });
     store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step: step + 1 });
     store.version++;
   }
@@ -123,7 +143,7 @@ export function sampleFootprints(
  * wrong-looking track.
  */
 export function collectFootprintOverlays(
-  store: FootprintStore, sprites: { boot: number; track?: number }, tick: number, fadeTicks: number, out: VfxSpawn[], max = 128,
+  store: FootprintStore, sprites: { boot: number; track?: number; blood?: number }, tick: number, fadeTicks: number, out: VfxSpawn[], max = 128,
 ): void {
   out.length = 0;
   for (const s of store.stamps.values()) {
@@ -132,8 +152,46 @@ export function collectFootprintOverlays(
     if (remaining <= 0) continue;
     const alpha = Math.max(0, Math.min(1, remaining / fadeTicks));
     out.push({
-      spriteId: s.track ? (sprites.track ?? sprites.boot) : sprites.boot, x: s.x, y: s.y, z: 0, anim: 0, lifetime: remaining / 20, scale: 1,
+      spriteId: s.blood ? (sprites.blood ?? sprites.boot) : s.track ? (sprites.track ?? sprites.boot) : sprites.boot, x: s.x, y: s.y, z: 0, anim: 0, lifetime: remaining / 20, scale: 1,
       facing: s.facing, emissive: false, alpha, flat: true,
     });
+  }
+}
+
+/** ADR-724: display label for a mover's tracks ("Deer", "Zombie", "Someone"). */
+export function trackLabel(world: World, e: Entity): string {
+  if (world.has(e, Animal)) {
+    const kind = world.getField(e, Animal, "kind");
+    const key = kind !== undefined ? animalDefs()[kind]?.key : undefined;
+    if (key) { const clean = key.replace(/^(pred_|animal_)/, "").replace(/_/g, " "); return clean.charAt(0).toUpperCase() + clean.slice(1); }
+    return "Animal";
+  }
+  if (world.has(e, Zombie)) return "Zombie";
+  return "Someone";
+}
+
+const HEADINGS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"] as const;
+/** ADR-724: track-reading notes queued by the view; main.ts drains this into toasts. */
+export const trackNoteQueue: string[] = [];
+/**
+ * ADR-724: track reading — when the local player steps onto a tile holding someone else's
+ * fresh stamp, describe it once (species + heading for tracks; a wounded warning for blood).
+ */
+export function noteTrackAtPlayer(store: FootprintStore, player: Entity, x: number, y: number, tick: number): void {
+  const tx = Math.floor(x), ty = Math.floor(y);
+  for (const [key, s] of store.stamps) {
+    if (s.maker === player) continue;
+    if (Math.floor(s.x) !== tx || Math.floor(s.y) !== ty) continue;
+    if (store.noted.has(key)) continue;
+    store.noted.add(key);
+    const fresh = tick - s.tick < 400 ? "fresh " : "";
+    const heading = HEADINGS[s.facing & 7]!;
+    const note = s.blood
+      ? `${fresh}blood trail — something wounded went ${heading}.`
+      : s.track
+        ? `${fresh}${s.label.toLowerCase()} tracks, heading ${heading}.`
+        : `${fresh}boot prints, heading ${heading}.`;
+    trackNoteQueue.push(note.charAt(0).toUpperCase() + note.slice(1));
+    return; // one note per step
   }
 }

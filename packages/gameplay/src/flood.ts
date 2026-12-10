@@ -36,7 +36,7 @@ import { ChunkSurface, Dead, FloodTile, Survival } from "./components.js";
 import { isAuthority } from "./config.js";
 import { secondsToTicks, WeatherKind } from "./defs.js";
 import { WeatherChanged } from "./events.js";
-import { worldSeason } from "./systems/environment.js";
+import { snowmeltActive, worldSeason } from "./systems/environment.js";
 import { terrainTileBlocked, TERRAIN, waterSurfaceAt } from "./terrain.js";
 import { terrainDigAt, tkey, untkey } from "./terrain_depth.js";
 import { ensureChunkSurface, TerrainRes, type Terrain } from "./world.js";
@@ -212,6 +212,14 @@ export function floodSystem(world: World): void {
   if (!isAuthority(world) || world.isReplaying) return;
   const t = world.getResource(TerrainRes); if (!t?.setTile) return;
   floodSeason(world);
+  // ADR-722: meltwater alone seeds the seasonal band from the second day of spring — the melt
+  // no longer waits for a flood-rolling rain (ADR-626's rain path still fires first if a storm
+  // comes earlier). Disarms like the rain path, so the band seeds exactly once per spring.
+  const fst = floodState(world);
+  if (fst.meltArmed && snowmeltActive(world)) {
+    const si = worldSeason(world);
+    if (si.into >= 1) { seedAroundSurvivors(world, FLOOD_KIND_SEASONAL); fst.meltArmed = false; }
+  }
   floodAdvance(world, t);
   floodDrain(world, t);
 }

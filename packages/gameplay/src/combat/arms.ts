@@ -18,6 +18,7 @@ import { gameplayDefs, isAuthority } from "../config.js";
 import { BODY_WEAR_SLOTS, ItemCategory, secondsToTicks, WearSlot, WEAR_SLOTS, type ItemDef } from "../defs.js";
 import { emit, ev } from "../events.js";
 import { countItem, moveSlotTuples, removeItem, slotItem, takeFromSlot } from "../inventory.js";
+import { QUALITY_DAMAGE_MUL, QUALITY_GEAR_MUL, slotQuality } from "../quality.js";
 import { applyDamage } from "./combat.js";
 import { Anim, AnimState } from "../components.js";
 import { indexEntity } from "../spawn.js";
@@ -65,7 +66,9 @@ export function refreshWorn(world: World, e: Entity): void {
     const it = st.data.item[k]!;
     if (slotItem(world, e, sl - 1).item !== it || (i === WearSlot.OffHand && world.has(e, Equipment) && world.getField(e, Equipment, "mainHandSlot") === sl - 1)) { st.data.slot[k] = 0; st.data.item[k] = 0; changed = true; continue; }
     const w = itemDef(world, it)?.wear; if (!w) continue;
-    ins += w.insulation; wp += w.waterproof; armor += w.armor; carry += w.carryBonus;
+    // ADR-714: a fine/masterwork piece insulates and protects better (quality of its home slot).
+    const qm = QUALITY_GEAR_MUL[slotQuality(world, e, sl - 1)] ?? 1;
+    ins += w.insulation * qm; wp += w.waterproof; armor += w.armor * qm; carry += w.carryBonus;
   }
   wp /= BODY_WEAR_SLOTS;
   const oldCarry = st.data.carryBonus[s]!;
@@ -161,7 +164,7 @@ export function resolveAttack(world: World, e: Entity, dist: number, meleeReach:
     const ws = world.get(e, WeaponState);
     if (ws && ws.slot === h.slot + 1 && ws.loaded > 0 && ws.reloadUntilTick === 0) {
       const a = itemDef(world, ws.ammoItem)?.ammo; const mul = chargeMul(world, e, d, dt) * (a?.damageMul ?? 1);
-      return { kind: "ranged", reach: d.ranged.range + slack, damage: d.ranged.damage * mul, structureMul: d.ranged.structureMul * (a?.structureMul ?? 1), pierce: a?.armorPierce ?? 0, ignite: a?.ignite ?? false, cooldownSeconds: d.ranged.cooldownSeconds, staminaCost: d.ranged.staminaCost };
+      return { kind: "ranged", reach: d.ranged.range + slack, damage: d.ranged.damage * mul * (QUALITY_DAMAGE_MUL[slotQuality(world, e, h.slot)] ?? 1), structureMul: d.ranged.structureMul * (a?.structureMul ?? 1), pierce: a?.armorPierce ?? 0, ignite: a?.ignite ?? false, cooldownSeconds: d.ranged.cooldownSeconds, staminaCost: d.ranged.staminaCost };
     }
   }
   if (d.thrown && !closeEnough) return { kind: "thrown", reach: d.thrown.range + slack, damage: d.thrown.damage, slot: h.slot };

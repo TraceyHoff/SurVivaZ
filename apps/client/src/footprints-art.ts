@@ -27,6 +27,9 @@ export const FOOTPRINT_SPRITE_KEY = "footprint";
 /** ADR-501: the animal track's own atlas + sprite key (same fragment/painter contract as the boot print). */
 export const TRACK_ATLAS_KEY = "animal_track";
 export const TRACK_SPRITE_KEY = "animal_track";
+/** ADR-724: the blood drop's own atlas + sprite key (same fragment/painter contract). */
+export const BLOOD_ATLAS_KEY = "blood_drop";
+export const BLOOD_SPRITE_KEY = "blood_drop";
 
 type RGBA = readonly [number, number, number, number?];
 const PRINT: RGBA = [46, 38, 30, 200]; // dark warm grey-brown print, semi-transparent (ground shows through)
@@ -91,9 +94,36 @@ export function paintTrackPixels(): { width: number; height: number; pixels: Uin
 const FOOTPRINT_SPEC = `${Px.toString()}|${paintFootprintCell.toString()}`;
 const TRACK_SPEC = `${Px.toString()}|${paintTrackCell.toString()}`;
 
+const BLOOD: RGBA = [122, 16, 14, 215]; // fresh blood, dark enough to read on grass and snow
+const BLOOD_DARK: RGBA = [84, 8, 8, 225];
+
+/**
+ * ADR-724: paint the blood drop — one 64x64 frame: an iso-squashed splat (main pool with a
+ * darker heart) plus three satellite droplets trailing off-axis, so a drip reads as a drip
+ * and a line of them reads as a trail. Deliberately irregular (offset droplets, uneven radii);
+ * no facing frames — a splat has no heading.
+ */
+export function paintBloodCell(px: Px, ox: number): void {
+  const cx = ox + FRAME / 2, cy = FRAME / 2;
+  px.ellipseRot(cx, cy, 8, 4.5, 0.5, BLOOD, null);
+  px.ellipseRot(cx - 1, cy, 4.5, 2.6, 0.5, BLOOD_DARK, null);
+  px.ellipseRot(cx + 11, cy - 4, 2.4, 1.5, 0.5, BLOOD, null);
+  px.ellipseRot(cx - 10, cy + 5, 1.9, 1.2, 0.5, BLOOD, null);
+  px.ellipseRot(cx + 5, cy + 8, 1.5, 1, 0.5, BLOOD_DARK, null);
+}
+
+/** Paint the whole blood atlas (a single 64x64 frame), pure — no DOM. */
+export function paintBloodPixels(): { width: number; height: number; pixels: Uint8ClampedArray } {
+  const px = new Px(FRAME, FRAME);
+  paintBloodCell(px, 0);
+  return { width: FRAME, height: FRAME, pixels: px.data };
+}
+
 /** ADR-551: content-hash inputs (exported for `painted-core.ts` + `painted-parallel.ts`). */
 export const footprintSpecs = (): Map<string, string> => new Map([[FOOTPRINT_ATLAS_KEY, FOOTPRINT_SPEC]]);
 export const trackSpecs = (): Map<string, string> => new Map([[TRACK_ATLAS_KEY, TRACK_SPEC]]);
+const BLOOD_SPEC = `${Px.toString()}|${paintBloodCell.toString()}`;
+export const bloodSpecs = (): Map<string, string> => new Map([[BLOOD_ATLAS_KEY, BLOOD_SPEC]]);
 
 /**
  * Atlas sources for the footprint atlas (same { url, emissiveUrl } shape as sourcesFromManifest).
@@ -109,4 +139,9 @@ export async function footprintAtlasSources(env: PaintedCacheEnv = {}, pool?: Pa
 export async function trackAtlasSources(env: PaintedCacheEnv = {}, pool?: PaintWorkerPool): Promise<Map<string, AtlasSource>> {
   // ADR-551: thin delegate to `painted-core.ts` (cache-first, groups in parallel, misses in a Worker).
   return paintPaintedGroup({ name: "track", specs: trackSpecs, paint: () => [{ key: TRACK_ATLAS_KEY, ...paintTrackPixels() }], assemble: defaultAssemble }, env, pool);
+}
+
+/** ADR-724: atlas sources for the blood-drop atlas (same contract as trackAtlasSources). */
+export async function bloodAtlasSources(env: PaintedCacheEnv = {}, pool?: PaintWorkerPool): Promise<Map<string, AtlasSource>> {
+  return paintPaintedGroup({ name: "blood", specs: bloodSpecs, paint: () => [{ key: BLOOD_ATLAS_KEY, ...paintBloodPixels() }], assemble: defaultAssemble }, env, pool);
 }

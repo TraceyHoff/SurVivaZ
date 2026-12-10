@@ -31,6 +31,7 @@ import { hasPrivilege } from "./building/place.js";
 import { emit, XpActivity } from "./events.js";
 import { indexEntity } from "./spawn.js";
 import { TerrainRes, type Terrain } from "./world.js";
+import { snowmeltActive } from "./systems/environment.js";
 import { editAt, editIndex, invalidateTerrainIndex, LEVEL_MAX, LEVEL_MIN, terrainDigAt, TERRAIN, tkey, untkey } from "./terrain_depth.js";
 export { LEVEL_MAX, LEVEL_MIN, TERRAIN, TERRAIN_EDIT_RANGE, terrainDigAt, undergroundDepthAt, isUnderground, invalidateTerrainIndex } from "./terrain_depth.js";
 
@@ -302,7 +303,8 @@ function basinRainRecovery(world: World): void {
   if (st.lastLedgerTick >= 0 && world.tick - st.lastLedgerTick < TERRAIN.reseedEveryTicks) return;
   st.lastLedgerTick = world.tick;
   const kind = world.env(Weather)?.kind;
-  if (kind !== WeatherKind.Rain && kind !== WeatherKind.Storm) return;
+  // ADR-722: during the spring snowmelt window, meltwater pays basin ledgers down like rain.
+  if (kind !== WeatherKind.Rain && kind !== WeatherKind.Storm && !snowmeltActive(world)) return;
   const t = world.getResource(TerrainRes); if (!t?.setTile) return;
   for (const [anchor, units0] of [...st.outflow]) {
     let units = units0 - TERRAIN.basinDryUnits / 2;

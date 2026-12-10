@@ -13,6 +13,7 @@
   "plantReach": 2.5,
   "minSpacing": 0.9,
   "tickSeconds": 1,
+  "soil": { "useCost": 5, "sameKindPenalty": 25, "rotationBonus": 10, "fertilizerRestore": 30, "regenPerDay": 20, "minMul": 0.5 },
   "plantables": [
     {
       "seed": "wheat_seeds",

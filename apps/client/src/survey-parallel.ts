@@ -132,6 +132,15 @@ let poolTried = false;
 
 export interface SurveyParallelOpts { createWorker?: () => SurveyWorkerLike; size?: number }
 
+/** Synchronous availability check (mirrors getPool's gate): callers that need the
+ *  pre-ADR-712 synchronous behaviour when no pool can exist use this to pick the
+ *  original main-thread path directly instead of awaiting a promise that can
+ *  only resolve to the fallback anyway. */
+export function surveyWorkersAvailable(): boolean {
+  const hasWorker = typeof (globalThis as { Worker?: unknown }).Worker !== "undefined";
+  return hasWorker && surveyPoolSize() >= 1;
+}
+
 function getPool(opts: SurveyParallelOpts = {}): SurveyPool | undefined {
   if (opts.createWorker) return new SurveyPool(opts.size ?? 2, opts.createWorker); // tests: isolated pool
   if (poolTried) return pool;

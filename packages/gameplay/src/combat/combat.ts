@@ -5,6 +5,7 @@
  * The owning client may predict the swing (cooldown/stamina/AnimState) but never damage.
  */
 import { blockMul, stanceMode, wake } from "../stance.js";
+import { QUALITY_DAMAGE_MUL, slotQuality } from "../quality.js";
 import { StanceMode } from "../components.js";
 import { entityIndex, NetId, Transform, type Entity, type World } from "@engine/core";
 import { Anim, AnimState, Attacker, BuildPiece, DamageCause, Dead, Equipment, Health, HitReact, IntentAction, Inventory, NO_SLOT, PlayerIntent, Survival, VitalsState, Zombie } from "../components.js";
@@ -30,6 +31,12 @@ import { Progression } from "../components.js";
 import { armorReduce, igniteTarget, landThrown, resolveAttack, spendRound, throwExplosive } from "./arms.js";
 
 export const FISTS: WeaponDef = { damage: 5, range: 1.0, cooldownSeconds: 0.4, staminaCost: 3, structureMul: 0.2 };
+/** ADR-714: damage multiplier from the held weapon's slot quality (1 for fists/empty). */
+export function heldQualityMul(world: World, e: Entity): number {
+  const slot = world.getField(e, Equipment, "mainHandSlot");
+  if (slot === undefined || slot === NO_SLOT || !world.has(e, Inventory)) return 1;
+  return QUALITY_DAMAGE_MUL[slotQuality(world, e, slot)] ?? 1;
+}
 export function heldWeapon(world: World, e: Entity): WeaponDef {
   const slot = world.getField(e, Equipment, "mainHandSlot");
   if (slot === undefined || slot === NO_SLOT || !world.has(e, Inventory)) return FISTS;
@@ -171,7 +178,7 @@ export function combatSystem(world: World, dt: number): void {
       makeNoise(world, e, noise.attack * 3); continue;
     }
     if (mode.kind === "thrown") { applyDamage(world, target, piece ? mode.damage * w.structureMul : mode.damage, e); landThrown(world, e, mode.slot, target); makeNoise(world, e, noise.attack); continue; }
-    applyDamage(world, target, piece ? w.damage * w.structureMul : w.damage, e);
+    applyDamage(world, target, (piece ? w.damage * w.structureMul : w.damage) * heldQualityMul(world, e), e); // ADR-714: quality scales melee damage
     // ADR-474: weapon wear — one durability per landed melee hit (creature or structure; attacking a wall with an
     // axe is a melee hit). Ranged / thrown / explosive never reach this line, so they wear nothing. A weapon that
     // reaches 0 here is broken but stays in the bag.

@@ -130,3 +130,87 @@ export function undergroundInto(day: DayLighting, u: number): DayLighting {
   for (let j = 0; j < 3; j++) { const d = UNDERGROUND_DARK[j]!; day.ambient[j] = day.ambient[j]! + (d - day.ambient[j]!) * k; day.sky[j] = day.sky[j]! + (d - day.sky[j]!) * k; day.fog[j] = day.fog[j]! + (d - day.fog[j]!) * k; }
   day.daylight *= 1 - k; day.shadowAlpha *= 1 - k; day.haze *= 1 - k; day.glow = Math.max(day.glow, k); return day;
 }
+
+/**
+ * ADR-721: sky events, shown on the GROUND (the 2.5D view never sees the sky). Pure functions
+ * of the day float (day + fraction), so every peer derives the same events with no state and
+ * no replication. An aurora night (about one night in five, clear enough nights only — the
+ * caller applies weather dimming first and this after, so storms still wash it out via the
+ * caller's ordering choice) adds a slow-pulsing teal wash to ambient/sky/fog; a few meteors
+ * per eligible night add a brief silver flash. The matching moving light pools are a client
+ * overlay (skyPoolsAt gives the pool phase/direction; the view anchors them near the player).
+ */
+const skyHash = (n: number): number => {
+  let h = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15;
+  return (h >>> 0) / 4294967295;
+};
+export interface SkyEventState { /** 0..1 aurora wash strength (already darkness- and pulse-scaled). */ aurora: number; /** 0..1 meteor flash envelope. */ flash: number }
+export interface SkyPool { kind: "aurora" | "meteor"; /** 0..1 progress through the pool's sweep (meteor) or drift phase (aurora). */ phase: number; dirX: number; dirY: number; strength: number }
+
+/** Night darkness 0..1 from sun elevation (full from civil twilight down). */
+const nightDark = (elev: number): number => ss((-elev) / 6);
+
+export function skyEventAt(dayFloat: number): SkyEventState {
+  const day = Math.floor(dayFloat);
+  const frac = dayFloat - day;
+  const hours = frac * 24;
+  const dark = nightDark(sunElevation(hours));
+  if (dark <= 0) return { aurora: 0, flash: 0 };
+  // Aurora: ~1 night in 5, pulsing slowly (period ~0.021 of a day ≈ 12–13 s at a 600 s day).
+  let aurora = 0;
+  if (skyHash(day * 7 + 1) < 0.2) {
+    const pulse = 0.65 + 0.35 * Math.sin(dayFloat * Math.PI * 2 * 47);
+    aurora = dark * pulse;
+  }
+  // Meteors: up to 3 per night at hashed times, each a ~0.004-day flash with a triangle envelope.
+  let flash = 0;
+  for (let k = 0; k < 3; k++) {
+    const start = 0.52 + skyHash(day * 13 + k * 101) * 0.42; // between ~19:00 and ~05:30
+    const p = (frac - start) / 0.004;
+    if (p >= 0 && p <= 1) flash = Math.max(flash, (1 - Math.abs(p * 2 - 1)) * dark);
+  }
+  return { aurora, flash };
+}
+
+const AURORA_TINT: [number, number, number] = [0.02, 0.11, 0.06];
+const FLASH_TINT: [number, number, number] = [0.3, 0.32, 0.34];
+/** Modulate a computed DayLighting with tonight's sky events (call after weather dimming). */
+export function applySkyEvents(day: DayLighting, dayFloat: number): DayLighting {
+  const ev = skyEventAt(dayFloat);
+  if (ev.aurora <= 0 && ev.flash <= 0) return day;
+  for (let k = 0; k < 3; k++) {
+    const add = AURORA_TINT[k]! * ev.aurora + FLASH_TINT[k]! * ev.flash;
+    day.ambient[k]! += add;
+    day.sky[k]! += add * 1.6;
+    day.fog[k]! += add * 0.7;
+  }
+  return day;
+}
+
+/**
+ * Light pools for the client overlay: two slow aurora pools while the aurora is up, and one
+ * fast pool per active meteor (phase = sweep progress). Directions/phases are hashed from
+ * the day so the pool motion agrees with the ambient flash above.
+ */
+export function skyPoolsAt(dayFloat: number, out: SkyPool[]): SkyPool[] {
+  out.length = 0;
+  const ev = skyEventAt(dayFloat);
+  const day = Math.floor(dayFloat);
+  const frac = dayFloat - day;
+  if (ev.aurora > 0.03) {
+    for (let i = 0; i < 2; i++) {
+      const ph = dayFloat * (i === 0 ? 0.9 : 0.63) + skyHash(day * 31 + i) * 6.28;
+      out.push({ kind: "aurora", phase: ph, dirX: Math.cos(ph), dirY: Math.sin(ph), strength: ev.aurora });
+    }
+  }
+  for (let k = 0; k < 3; k++) {
+    const start = 0.52 + skyHash(day * 13 + k * 101) * 0.42;
+    const p = (frac - start) / 0.004;
+    if (p >= 0 && p <= 1 && ev.flash > 0) {
+      const a = skyHash(day * 17 + k * 57) * Math.PI * 2;
+      out.push({ kind: "meteor", phase: p, dirX: Math.cos(a), dirY: Math.sin(a), strength: ev.flash });
+    }
+  }
+  return out;
+}

@@ -73,6 +73,36 @@ export const WORLD_RULES_CREATIVE_MIGRATIONS: readonly AddedFields[] = [
   { component: "WorldRules", fields: ["zombies", "creative"] },
   { component: "WorldRules", fields: ["aiHumans", "zombies", "creative"] },
 ];
+/** ADR-720: WorldRules gained hardcore (0 = off, the default and the legacy value: hardcore is opt-in, so a
+ *  save predating the field loads as a normal world - the rule comes from the save meta, which has no
+ *  hardcore key on old saves, and game.ts falls back to off). Four entries: saves written after creative,
+ *  after zombies, after aiHumans, and saves predating all three. */
+/** ADR-715: Crop gained soilHealth / lastKind (defaults 100 / 0: legacy soil is full-health, no last kind).
+ *  Two entries: saves after ADR-287's fertilizer field, and saves predating both. */
+export const CROP_SOIL_MIGRATIONS: readonly AddedFields[] = [
+  { component: "Crop", fields: ["soilHealth", "lastKind"] },
+  { component: "Crop", fields: ["fertilizerUntilTick", "soilHealth", "lastKind"] },
+];
+/** ADR-714: Inventory / Container gained the per-slot quality array (0 = standard: legacy items are
+ *  standard). The matcher tries entries independently, so every older era needs its own combined
+ *  entry: post-crafterId, pre-crafterId, and both pre-widening layouts (ADR-098 / Task 9) — a save
+ *  predating quality AND the widening matches nothing without the combined grown entries. */
+export const QUALITY_MIGRATIONS: readonly AddedFields[] = [
+  { component: "Inventory", fields: ["quality"] },
+  { component: "Inventory", fields: ["crafterId", "quality"] },
+  { component: "Inventory", fields: ["quality"], grown: I16, oldDefaults: { slotCount: 16 } },
+  { component: "Inventory", fields: ["crafterId", "quality"], grown: I16, oldDefaults: { slotCount: 16 } },
+  { component: "Container", fields: ["quality"] },
+  { component: "Container", fields: ["crafterId", "quality"] },
+  { component: "Container", fields: ["quality"], grown: C24 },
+  { component: "Container", fields: ["crafterId", "quality"], grown: C24 },
+];
+export const WORLD_RULES_HARDCORE_MIGRATIONS: readonly AddedFields[] = [
+  { component: "WorldRules", fields: ["hardcore"] },
+  { component: "WorldRules", fields: ["creative", "hardcore"] },
+  { component: "WorldRules", fields: ["zombies", "creative", "hardcore"] },
+  { component: "WorldRules", fields: ["aiHumans", "zombies", "creative", "hardcore"] },
+];
 /** Task 31: Diseases gained careTicks (0 = legacy: no care-cure progress yet). */
 export const DISEASES_CARE_TICKS_MIGRATION: AddedFields = { component: "Diseases", fields: ["careTicks"] };
 /** ADR-280: infection clock rate; zero-filled legacy values are interpreted as the standard 20Hz. */
@@ -89,7 +119,7 @@ export const TERRAIN_EDIT_WIDEN_MIGRATION: AddedFields = { component: "TerrainEd
 export const WELL_LEVEL_WIDEN_MIGRATION: AddedFields = { component: "Well", fields: [], widened: { level: "u8" } };
 /** ADR-519: Vehicle gained paint (0 = unpainted; gameplay's vehicleSystem assigns a pick on the next tick). */
 export const VEHICLE_PAINT_MIGRATION: AddedFields = { component: "Vehicle", fields: ["paint"] };
-export const DEFAULT_MIGRATIONS: readonly AddedFields[] = [VEHICLE_PAINT_MIGRATION, ...CRAFTER_ID_MIGRATIONS, APPEARANCE_VERSION_MIGRATION, ...CONTAINER_96_MIGRATIONS, ...INVENTORY_24_MIGRATIONS, ...APPEARANCE_HANDS_MIGRATIONS, APPEARANCE_SKIN_SCHEME_MIGRATION, PROGRESSION_TREES_MIGRATION, LOOTBAG_DESPAWN_MIGRATION, WORLD_RULES_AI_HUMANS_MIGRATION, ...WORLD_RULES_ZOMBIES_MIGRATIONS, ...WORLD_RULES_CREATIVE_MIGRATIONS, DISEASES_CARE_TICKS_MIGRATION, ...DISEASES_INFECTION_CLOCK_MIGRATIONS, CROP_FERTILIZER_MIGRATION, TERRAIN_EDIT_WIDEN_MIGRATION, WELL_LEVEL_WIDEN_MIGRATION];
+export const DEFAULT_MIGRATIONS: readonly AddedFields[] = [VEHICLE_PAINT_MIGRATION, ...CRAFTER_ID_MIGRATIONS, APPEARANCE_VERSION_MIGRATION, ...CONTAINER_96_MIGRATIONS, ...INVENTORY_24_MIGRATIONS, ...APPEARANCE_HANDS_MIGRATIONS, APPEARANCE_SKIN_SCHEME_MIGRATION, PROGRESSION_TREES_MIGRATION, LOOTBAG_DESPAWN_MIGRATION, WORLD_RULES_AI_HUMANS_MIGRATION, ...WORLD_RULES_ZOMBIES_MIGRATIONS, ...WORLD_RULES_CREATIVE_MIGRATIONS, ...WORLD_RULES_HARDCORE_MIGRATIONS, ...QUALITY_MIGRATIONS, ...CROP_SOIL_MIGRATIONS, DISEASES_CARE_TICKS_MIGRATION, ...DISEASES_INFECTION_CLOCK_MIGRATIONS, CROP_FERTILIZER_MIGRATION, TERRAIN_EDIT_WIDEN_MIGRATION, WELL_LEVEL_WIDEN_MIGRATION];
 
 const BYTES: Record<FieldType, number> = { f32: 4, f64: 8, i8: 1, u8: 1, i16: 2, u16: 2, i32: 4, u32: 4 };
 export const oldSchemaOf = (s: Schema, added: readonly string[], grown: Readonly<Record<string, number>> = {}, oldDefaults: Readonly<Record<string, number>> = {}, widened: Readonly<Record<string, FieldType>> = {}): Schema =>

@@ -8,6 +8,9 @@
   "nightThreatMul": 2.0,
   "wetChill": 6,
   "immersionChill": 10,
+  "iceThinBandC": 3,
+  "springHeat": 22,
+  "springHealPerSec": 0.5,
   "dryPerSec": 0.02,
   "heatDryMul": 3,
   "shelterTempBonus": 4,
@@ -495,5 +498,5 @@
     }
   },
   "weatherRampSeconds": 90,
-  "patterns": { "droughtChancePerDay": 0.02, "droughtDays": [1, 14], "wetChancePerDay": 0.03, "wetDays": [1, 7] }
+  "patterns": { "droughtChancePerDay": 0.02, "droughtDays": [1, 14], "wetChancePerDay": 0.03, "wetDays": [1, 7], "meltDays": 3 }
 }

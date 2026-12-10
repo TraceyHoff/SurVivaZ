@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PlayerId, Season, setSeason, Transform, type Entity, type World } from "@engine/core";
 import * as G from "../src/index.js";
+import { applyGenetics, NEUTRAL_GENETICS } from "../src/genetics.js";
 import { makeWorld, spawnLearned, steps, ensureClaim } from "./helpers.js";
 import { resolveIcon, resolveSprite } from "../src/sprite-fallback.js";
 import ids from "../data/ids.lock.json";
@@ -180,6 +181,7 @@ describe("Task 32: new pets", () => {
     if (w.has(p, PlayerId)) w.set(p, PlayerId, { id: 7 }); else w.add(p, PlayerId, { id: 7 });
     w.add(p, G.Tribe, { id: 5 });
     const a = G.spawnAnimal(w, "animal_fox", 1, 0);
+    applyGenetics(w, a, { ...NEUTRAL_GENETICS }); // ADR-719: isolate skill math from rolled genetics
     G.addItem(w, p, iid("meaty_chew"), 50);
     for (let i = 0; i < 40 && !w.has(a, G.Pet); i++) { G.offerTreat(w, p, a, iid("meaty_chew")); w.step(1 / 20); }
     expect(w.has(a, G.Pet)).toBe(true);
@@ -195,6 +197,7 @@ describe("Task 32: new pets", () => {
     expect(G.petStatsWithSkills(w, a, sp, 1).run).toBeCloseTo(G.petStats(sp, 1).run * 1.12, 6);
     // turtle shell: Tough Shell I (+20% health) on a tamed turtle
     const t2 = G.spawnAnimal(w, "animal_turtle", 1, 0);
+    applyGenetics(w, t2, { ...NEUTRAL_GENETICS }); // ADR-719
     G.addItem(w, p, iid("veggie_bites"), 50);
     for (let i = 0; i < 40 && !w.has(t2, G.Pet); i++) { G.offerTreat(w, p, t2, iid("veggie_bites")); w.step(1 / 20); }
     expect(w.has(t2, G.Pet)).toBe(true);
@@ -270,7 +273,7 @@ describe("Task 32: new crops", () => {
     expect(w.get(crop, G.Crop)!.growth).toBeCloseTo(mul / 435, 6); // 1s of growth at the 435s rate
     w.set(crop, G.Crop, { growth: 1 });
     G.cropGrowthSystem(w);
-    expect(w.isAlive(crop)).toBe(false); // matured into a node
+    expect(w.isAlive(crop)).toBe(true); expect(w.get(crop, G.Crop)!.kind).toBe(0); // ADR-715: matured into a node; the tilled soil entity persists
     const node = [...w.query([G.ResourceNode])].find((e) => d.resources.get(w.get(e, G.ResourceNode)!.kind)?.key === "crop_lettuce");
     expect(node).toBeDefined();
     // harvest 12 fresh crop_lettuce nodes next to the player (ADR-247 pattern): lettuce 2-4 each, seeds come back
@@ -301,7 +304,7 @@ describe("Task 32: new crops", () => {
       expect(w.get(crop, G.Crop)!.growth).toBeCloseTo(mul / secs, 6); // 1s of growth at this crop's rate
       w.set(crop, G.Crop, { growth: 1 });
       G.cropGrowthSystem(w);
-      expect(w.isAlive(crop)).toBe(false);
+      expect(w.isAlive(crop)).toBe(true); expect(w.get(crop, G.Crop)!.kind).toBe(0); // ADR-715: soil persists
       expect([...w.query([G.ResourceNode])].some((e) => d.resources.get(w.get(e, G.ResourceNode)!.kind)?.key === nodeKey)).toBe(true);
     }
   });

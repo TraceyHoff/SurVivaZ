@@ -112,7 +112,10 @@ export interface DiseasesTuning {
   readonly causes: { readonly rawMeatChance: number; readonly sickFoodChance: number; readonly rottenFoodChance: number; readonly rawWaterChance: number; readonly woundChance: number; /** ADR-471: river water is riskier than a lake, isolated (elevated / great) lakes are safest. */ readonly riverWaterChance: number; readonly isolatedWaterChance: number };
   /** ADR-492: bleeding — chance per heavy hit, and the post-armor damage that counts as heavy. */
   readonly bleed: { readonly chance: number; readonly minDamage: number };
-  readonly transmission: { readonly radiusTiles: number; readonly contactSeconds: number; readonly chance: number; readonly scanEveryTicks: number };
+  readonly transmission: { readonly radiusTiles: number; readonly contactSeconds: number; readonly chance: number; readonly scanEveryTicks: number;
+    /** ADR-726: enclosed-space spread — carriers in the same enclosed space expose at roomRadiusTiles
+     *  and accumulate contact roomMul times faster. Absent = room spread off. */
+    readonly roomRadiusTiles?: number; readonly roomMul?: number };
   readonly exposure: { readonly coldSeconds: number; readonly heatSeconds: number; readonly sprintSeconds: number; readonly restSeconds: number };
 }
 export interface ItemCount { readonly item: number; readonly count: number }
@@ -170,6 +173,13 @@ export interface EnvironmentTuning {
   /** ADR-708: extra felt-temperature chill while standing in a water tile (deep water full, shallows
    *  half) — immersion strips heat far faster than wet clothes. Absent = 10. */
   readonly immersionChill?: number;
+  /** ADR-725: ice is THIN (can break under weight) while the blended season mean temperature sits
+   *  within this many deg C below freezing; colder = solid. Absent = 3. */
+  readonly iceThinBandC?: number;
+  /** ADR-723: hot springs — felt-temperature bonus while immersed in spring water (replaces the
+   *  ADR-708 immersion chill), and the slow heal rate (hp/s) while bathing. Absent = 22 / 0.5. */
+  readonly springHeat?: number;
+  readonly springHealPerSec?: number;
   readonly shelterTempBonus: number; readonly weather: readonly WeatherDef[];
   /** ADR-239 seasons (absent = seasons off). */
   readonly seasons?: SeasonsTuning;
@@ -179,7 +189,7 @@ export interface EnvironmentTuning {
   /** ADR-701: multi-day weather patterns, rolled once per day. A drought holds Clear weather (no
    *  precipitation of any kind) for droughtDays; a wet spell holds constant Rain — or Snow when snow
    *  is seasonally allowed — for wetDays. Absent = patterns off. */
-  readonly patterns?: { readonly droughtChancePerDay: number; readonly droughtDays: readonly [number, number]; readonly wetChancePerDay: number; readonly wetDays: readonly [number, number] };
+  readonly patterns?: { readonly droughtChancePerDay: number; readonly droughtDays: readonly [number, number]; readonly wetChancePerDay: number; readonly wetDays: readonly [number, number]; /** ADR-722: spring snowmelt window in days (0/absent = melt off). */ readonly meltDays?: number };
   readonly altitudeLapse: number;
   /** ADR-530: caps on the total altitude-lapse effect (°C) — cold cap at altitude, warm cap below
    *  sea level. Absent = the world defaults (30 / 15); environment.json carries the knobs. */

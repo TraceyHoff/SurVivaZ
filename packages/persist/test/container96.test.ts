@@ -25,8 +25,8 @@ describe("Container 24 -> 96 slot persist migration (ADR-098)", () => {
   it("the legacy layout really is the old Container (hash of current schema with 24-wide arrays)", () => {
     expect(Container.schema.items).toMatchObject({ length: CONTAINER_MAX_SLOTS });
     const g = { items: L, counts: L, createdTick: L, durability: L, crafterId: L };
-    expect(schemaHash(oldSchemaOf(Container.schema, [], g))).toBe(schemaHash(Old24.schema));
-    expect(schemaHash(oldSchemaOf(Container.schema, ["crafterId"], g))).toBe(schemaHash(Old24NoCrafter.schema));
+    expect(schemaHash(oldSchemaOf(Container.schema, ["quality"], g))).toBe(schemaHash(Old24.schema)); // ADR-714: also predates quality
+    expect(schemaHash(oldSchemaOf(Container.schema, ["crafterId", "quality"], g))).toBe(schemaHash(Old24NoCrafter.schema));
   });
   for (const [name, OldDef, crafter] of [["24-slot", Old24, true], ["24-slot pre-crafterId", Old24NoCrafter, false]] as const) {
     it(`chunk rows with ${name} containers load: slots, slotCount and weights intact, new tail empty`, async () => {

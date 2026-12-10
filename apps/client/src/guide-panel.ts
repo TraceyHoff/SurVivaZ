@@ -17,7 +17,8 @@
  * composed by ./task364-art.ts (GUIDE_ACTION_IMAGES) plus the caption. Tiles are spans, never `<img>` —
  * the same rule as the section icons — and every tile key is pinned to real pixels by the ADR-364 tests.
  */
-import { defaultDefs, discoveryLabel, getGuideSections, iconForItem, resolvedGuideSection, type Discovery, type GuideIconRef, type GuideRowIcon, type ResolvedGuideSection } from "@engine/gameplay";
+import { defaultDefs, discoveryLabel, getGuideSections, iconForItem, resolvedGuideSection, type ChronicleEntry, type Discovery, type GuideIconRef, type GuideRowIcon, type ResolvedGuideSection } from "@engine/gameplay";
+import { chronicleLine } from "./chronicle-text.js";
 import { conditionIconImg, iconImg } from "./game-icons.js";
 import { installGuideMenuIcon } from "./guide-art.js";
 import { buildIconKey, iconKeysFromCss } from "./gameplay-panels.js";
@@ -185,6 +186,28 @@ function renderJournal(journal: Discovery[]): Node[] {
 }
 
 /**
+ * ADR-727: render the chronicle detail — the survivor's story, oldest first (it reads like a
+ * story). An empty chronicle gets an invitation, not a blank page. Same .guide-fact rows as
+ * the static sections, so no new stylesheet is needed.
+ */
+function renderChronicle(entries: ChronicleEntry[]): Node[] {
+  const out: Node[] = [];
+  const h = document.createElement("h3"); h.dataset["role"] = "guide-title"; h.append("Your story so far");
+  const intro = document.createElement("p"); intro.className = "guide-intro"; intro.dataset["role"] = "guide-intro";
+  intro.textContent = entries.length
+    ? "The story of this survivor, written as it happened."
+    : "Your story is just beginning — survive, build, tame and explore, and it will be written here.";
+  out.push(h, intro);
+  for (const e of entries) {
+    const row = document.createElement("div"); row.className = "guide-fact"; row.dataset["role"] = "guide-chronicle";
+    const l = document.createElement("span"); l.className = "guide-fact-label";
+    l.append(document.createTextNode(chronicleLine(e)));
+    row.append(l); out.push(row);
+  }
+  return out;
+}
+
+/**
  * Build the guide body: the section list (quick-jump; `[data-tabs=tab]` so gamepad LB/RB cycles it like
  * other tabbed panels) above the selected section's detail. Works inside a gm-modal and inside a boot
  * panel; the caller owns the shell, the close button and the pause flow.
@@ -194,7 +217,7 @@ function renderJournal(journal: Discovery[]): Node[] {
  * model is static data; a per-player journal cannot live there). The boot panel passes no journal,
  * so the main-menu Guide keeps its 15 static sections.
  */
-export function buildGuidePanel(initialId?: string, journal?: Discovery[]): HTMLElement {
+export function buildGuidePanel(initialId?: string, journal?: Discovery[], chronicle?: ChronicleEntry[]): HTMLElement {
   installGuideCss();
   // ADR-387: opening the Guide ensures its book icon exists — the boot menu can show the Guide
   // before the view runs its startup installs, and this is idempotent (same pattern as installGuideCss).
@@ -220,6 +243,12 @@ export function buildGuidePanel(initialId?: string, journal?: Discovery[]): HTML
       selectedId = id;
       markSelected(id);
       detail.replaceChildren(...renderJournal(journal));
+      return;
+    }
+    if (id === "chronicle" && chronicle !== undefined) {
+      selectedId = id;
+      markSelected(id);
+      detail.replaceChildren(...renderChronicle(chronicle));
       return;
     }
     const s = resolvedGuideSection(id);
@@ -249,6 +278,14 @@ export function buildGuidePanel(initialId?: string, journal?: Discovery[]): HTML
     b.dataset["guideSection"] = "discoveries"; b.dataset["key"] = "guide-discoveries";
     b.append(document.createTextNode("Discoveries")); b.setAttribute("aria-pressed", "false");
     b.addEventListener("click", () => render("discoveries"));
+    list.append(b);
+  }
+  // ADR-727: the chronicle section sits next to Discoveries when supplied (in-game Guide).
+  if (chronicle !== undefined) {
+    const b = document.createElement("button"); b.type = "button";
+    b.dataset["guideSection"] = "chronicle"; b.dataset["key"] = "guide-chronicle";
+    b.append(document.createTextNode("Your story")); b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", () => render("chronicle"));
     list.append(b);
   }
   el.append(list, detail);

@@ -55,9 +55,43 @@ export function isWaterFrozen(world: World): boolean {
  * the flow encoding; isFlowWater). Without a rawHeightAt accessor the tile cannot be proven to flow,
  * so it is treated as still (the terrainFromTileMap and chunk terrains both provide rawHeightAt).
  */
+// ADR-725: broken-through tiles stay open water until they refreeze (session state, not persisted).
+const brokenIceTiles = new WeakMap<World, Map<string, number>>();
+export function breakIce(world: World, tx: number, ty: number, seconds: number): void {
+  let m = brokenIceTiles.get(world);
+  if (!m) { m = new Map(); brokenIceTiles.set(world, m); }
+  if (m.size > 4096) m.clear();
+  m.set(tx + "," + ty, world.tick + Math.round(seconds * 20));
+}
+export function isIceBroken(world: World, tx: number, ty: number): boolean {
+  const m = brokenIceTiles.get(world);
+  if (!m) return false;
+  const until = m.get(tx + "," + ty);
+  return until !== undefined && world.tick < until;
+}
+/** ADR-725: blended season mean temperature (the value isWaterFrozen thresholds), or undefined when seasons are off. */
+export function seasonMeanTemp(world: World): number | undefined {
+  const env = gameplayDefs(world).environment;
+  const st = env.seasons;
+  if (!st) return undefined;
+  const si = seasonAt(world);
+  let mean = 0;
+  for (let i = 0; i < st.seasons.length; i++) mean += (si.weights[i] ?? 0) * st.seasons[i]!.meanTemp;
+  return mean;
+}
+/** ADR-725: "thin" while the mean sits within iceThinBandC below freezing — the freeze-over days of
+ *  late fall and the thaw days of early spring. Mid-winter cold is solid; above freezing is open water. */
+export function iceState(world: World): "open" | "thin" | "solid" {
+  const mean = seasonMeanTemp(world);
+  if (mean === undefined || mean >= FREEZING_C) return "open";
+  const band = gameplayDefs(world).environment.iceThinBandC ?? 3;
+  return mean >= FREEZING_C - band ? "thin" : "solid";
+}
+
 export function isFrozenWaterAt(world: World, tx: number, ty: number): boolean {
   const terrain = world.getResource(TerrainRes);
   if (!terrain) return false;
+  if (isIceBroken(world, tx, ty)) return false; // ADR-725: a broken-through hole is open water
   const id = terrain.tileAt(tx, ty);
   if (!isWaterId(id)) return false;
   const raw = terrain.rawHeightAt ? terrain.rawHeightAt(tx, ty) : terrain.heightAt(tx, ty);

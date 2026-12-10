@@ -12,6 +12,7 @@ import { isTameableAnimalKey } from "./tameable_defs.js";
 import { DEFAULT_TICK_HZ, Permissions, SeasonId, Transform, Weather, defineResource, entityIndex, seasonAt, type Entity, type World } from "@engine/core";
 import { PopulationSpawner, type BuildingGrid, type ChunkKey, type PhaseKey, type PopulationHost, type SpawnEntry, type PopulationViewpoint } from "@engine/world";
 import { Zombie } from "./components.js";
+import { applyGenetics, rollGenetics } from "./genetics.js";
 import { Anim, AnimState, Animal, BuildPiece, Carrion, GrazedTile, Grazing, PackMember, Tamed, Container, ContainerViewers, Dead, Health, LootBag, NoiseLevel, RopeLead, Survival } from "./components.js";
 import { gameplayDefs, isAuthority } from "./config.js";
 import { indexEntity } from "./spawn.js";
@@ -134,6 +135,10 @@ export function spawnAnimal(world: World, kind: number | string, x: number, y: n
   const e = world.create();
   world.add(e, Transform, { x, y }).add(e, Health, { hp: def.hp, max: def.hp }).add(e, Animal, { kind: k, homeX: x, homeY: y, goalX: x, goalY: y, thinkAt: world.tick })
     .add(e, AnimState, { anim: Anim.Idle, startTick: world.tick });
+  // ADR-719: wild genetics roll per spawn. Spawn HP stays species-exact (ADR-496's
+  // contract: only the old-mark scales HP, after spawn) — the health trait expresses
+  // itself in bred offspring (husbandry sets the newborn max) and in pet stats.
+  applyGenetics(world, e, rollGenetics(world, e));
   indexEntity(world, e); return e;
 }
 /** ADR-462: wild-animal drink/shade tuning (ai.json tuning.animalDrink; defaults when absent). */

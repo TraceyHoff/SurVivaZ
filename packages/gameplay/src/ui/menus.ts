@@ -22,6 +22,7 @@ import { containerDisplayName, titleCaseKey } from "../container_name.js";
 import { carriedBags } from "../stance.js";
 import type { ItemCount } from "../defs.js";
 import { countItem, hasBrushInHotbar, listSlots, readSlots, slotItem, slotsWeight } from "../inventory.js";
+import { QUALITY_NAMES } from "../quality.js";
 import { itemInfo, type NameLookup } from "../economy/provenance.js";
 import { BuyFromStallCmd, OpenStallCmd, CollectTillCmd, SetListingCmd, SetStallNameCmd, SetStallOpenCmd, StockStallCmd, UnstockStallCmd, listingRevision, stallListings, stallName, tillOf } from "../economy/stall.js";
 import { holdingTorch, stationInRange } from "../systems/crafting.js";
@@ -172,11 +173,13 @@ export function inventoryView(c: MenuCtx): InventorySlotView[] {
     const def = gameplayDefs(w).items.get(s.item); const maxDur = def?.maxDurability ?? 0;
     // ADR-474: a broken tool says so in its tooltip (and a dull one says it is dull) — the Repair button is in the details pane.
     const wearNote = maxDur > 0 && !def?.sips ? s.durability <= 0 ? "Broken — repair it" : s.durability < maxDur * 0.25 ? "Dull — one tier lower" : "" : "";
-    const tip = [`${name} ×${s.count}`, s.durability && !def?.sips && maxDur ? `Durability ${s.durability}/${maxDur}` : "", wearNote, foodTooltip(w, s.item, s.durability), itemDefKey(w, s.item) === KEY_ITEM ? keyTooltip(w, s.crafterId) : crafterName ? `Crafted by ${crafterName}` : ""].filter(Boolean).join("\n");
+    // ADR-714: quality shows in the name line ("Fine Iron Sword") and the tooltip.
+    const qName = s.quality > 0 ? QUALITY_NAMES[s.quality] ?? "" : "";
+    const tip = [`${qName ? `${qName} ` : ""}${name} ×${s.count}`, s.durability && !def?.sips && maxDur ? `Durability ${s.durability}/${maxDur}` : "", wearNote, foodTooltip(w, s.item, s.durability), itemDefKey(w, s.item) === KEY_ITEM ? keyTooltip(w, s.crafterId) : crafterName ? `Crafted by ${crafterName}` : ""].filter(Boolean).join("\n");
     const handy = def?.weapon || def?.tool || def?.ranged || def?.thrown;
     const eqv = equipped ??= equippedSlots(c); const equip = def?.wear && (def.category === ItemCategory.Clothing || def.category === ItemCategory.Armor) ? "wear" as const : handy ? "hand" as const : def?.wear ? "wear" as const : undefined;
     const fill = liquidFill(w, s.item, s.durability);
-    out.push({ slot: s.slot, item: s.item, icon: def?.spriteKey ?? "", name, count: s.count, durability: s.durability, crafterId: s.crafterId, crafterName, tooltip: tip, ...(ck ? { consume: ck } : {}), ...(equip ? { equip, equipped: eqv.has(s.slot) } : {}), ...(fill ? { fill } : {}) });
+    out.push({ slot: s.slot, item: s.item, icon: def?.spriteKey ?? "", name: qName ? `${qName} ${name}` : name, count: s.count, durability: s.durability, crafterId: s.crafterId, crafterName, tooltip: tip, ...(ck ? { consume: ck } : {}), ...(equip ? { equip, equipped: eqv.has(s.slot) } : {}), ...(fill ? { fill } : {}) });
   }
   return out;
 }

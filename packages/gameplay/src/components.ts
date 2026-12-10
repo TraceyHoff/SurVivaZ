@@ -59,6 +59,8 @@ export type InvSchema = {
   durability: { type: FieldType; length: number };
   /** Per-slot crafter provenance: persistent PlayerId (u32) of whoever crafted the item, 0 = gathered. Part of the stack key. */
   crafterId: { type: FieldType; length: number };
+  /** ADR-714: per-slot crafting quality (0 standard / 1 fine / 2 masterwork). Part of the stack key. */
+  quality: { type: FieldType; length: number };
 };
 /** Player pack slots (separate from the hotbar): gathered / crafted / looted items always land here, never on the hotbar. */
 export const PACK_SLOTS = 16;
@@ -75,7 +77,7 @@ export const CONTAINER_LEGACY_SLOTS = 24;
 export const CONTAINER_SLOTS = CONTAINER_MAX_SLOTS;
 export const Inventory = defineComponent("Inventory", {
   slotCount: { type: "u8", default: INVENTORY_SLOTS }, maxWeight: { type: "f32", default: 60 }, weight: "f32", spoilMul: { type: "f32", default: 1 },
-  items: { type: "u16", length: INVENTORY_SLOTS }, counts: { type: "u16", length: INVENTORY_SLOTS }, createdTick: { type: "u32", length: INVENTORY_SLOTS }, durability: { type: "u16", length: INVENTORY_SLOTS }, crafterId: { type: "u32", length: INVENTORY_SLOTS },
+  items: { type: "u16", length: INVENTORY_SLOTS }, counts: { type: "u16", length: INVENTORY_SLOTS }, createdTick: { type: "u32", length: INVENTORY_SLOTS }, durability: { type: "u16", length: INVENTORY_SLOTS }, crafterId: { type: "u32", length: INVENTORY_SLOTS }, quality: { type: "u8", length: INVENTORY_SLOTS },
 }, { networked: true, persistent: true }) as ComponentDef<InvSchema>;
 
 export const NO_SLOT = 255;
@@ -128,7 +130,7 @@ export const VehicleLock = defineComponent("VehicleLock", { keyId: "u32", owner:
 export const Fuel = defineComponent("Fuel", { burnUntilTick: "u32", lit: "u8" }, { networked: true, persistent: true });
 export const Container = defineComponent("Container", {
   slotCount: { type: "u8", default: 12 }, maxWeight: "f32", weight: "f32", spoilMul: { type: "f32", default: 1 },
-  items: { type: "u16", length: CONTAINER_SLOTS }, counts: { type: "u16", length: CONTAINER_SLOTS }, createdTick: { type: "u32", length: CONTAINER_SLOTS }, durability: { type: "u16", length: CONTAINER_SLOTS }, crafterId: { type: "u32", length: CONTAINER_SLOTS },
+  items: { type: "u16", length: CONTAINER_SLOTS }, counts: { type: "u16", length: CONTAINER_SLOTS }, createdTick: { type: "u32", length: CONTAINER_SLOTS }, durability: { type: "u16", length: CONTAINER_SLOTS }, crafterId: { type: "u32", length: CONTAINER_SLOTS }, quality: { type: "u8", length: CONTAINER_SLOTS },
 }, { networked: true, persistent: true }) as ComponentDef<InvSchema>;
 export const MAX_VIEWERS = 8;
 /** Who has the container open (server-only; net reads it for the "viewers" scope). */
@@ -208,6 +210,15 @@ export const Diseases = defineComponent("Diseases", {
   careTicks: "u32",
   /** ADR-280: tick rate used by the infection expiry clock; legacy saves default to the standard 20Hz. */
   infectionHz: { type: "u16", default: 20 },
+}, { networked: true, persistent: true });
+/** ADR-719: inherited trait multipliers (see genetics.ts). Values are multipliers around 1;
+ *  absent on legacy animals = neutral. Networked (panels/prediction) and persistent. */
+export const Genetics = defineComponent("Genetics", {
+  health: { type: "f32", default: 1 },
+  speed: { type: "f32", default: 1 },
+  damage: { type: "f32", default: 1 },
+  fertility: { type: "f32", default: 1 },
+  produce: { type: "f32", default: 1 },
 }, { networked: true, persistent: true });
 /** Task 15 animal skills: per-animal level/XP (farm animals; pets mirror Pet.level), unspent skill points, and a
  * bitmask of bought tree nodes (bit i = tree node i). Networked (panels read it on every peer) and persistent
@@ -335,7 +346,7 @@ export const VehicleState = defineComponent("VehicleState", { flags: "u8" }, { n
 export const VEHICLE_ENGINE_ON = 1, VEHICLE_HEADLIGHTS = 2;
 /** ADR-110 planted crop / sapling / bush (farming.ts). kind = farming.json plantables index + 1 (0 = tilled soil, nothing planted);
  *  growth 0..1, stage = render stage; waterUntilTick = watered boost end; fertilized 0/1; fertilizerUntilTick = dose expiry (ADR-287). Matures into a resource node. */
-export const Crop = defineComponent("Crop", { kind: "u8", stage: "u8", growth: "f32", waterUntilTick: "u32", fertilized: "u8", fertilizerUntilTick: "u32" }, { networked: true, persistent: true });
+export const Crop = defineComponent("Crop", { kind: "u8", stage: "u8", growth: "f32", waterUntilTick: "u32", fertilized: "u8", fertilizerUntilTick: "u32", /** ADR-715: soil health 0..100 (default full) + last planted kind, appended. */ soilHealth: { type: "u8", default: 100 }, lastKind: "u8" }, { networked: true, persistent: true });
 /** ADR-287: planted provenance survives maturity; never attached to wild flora. */
 export const GrownPlant = defineComponent("GrownPlant", { kind: "u8", waterUntilTick: "u32", fertilizerUntilTick: "u32" }, { networked: true, persistent: true });
 /** ADR-113 skill progression (skills/progression.ts): xp toward next level, unspent points, respec count, nodes = bitset of
@@ -378,7 +389,7 @@ export const PackMember = defineComponent("PackMember", { pack: "u16", prey: "u3
  *  ADR-535: zombies 0/1 — ambient zombies on/off, new worlds only (off also stops the horde director: hordes are zombies).
  *  ADR-580: creative 0/1 — Creative mode, new worlds only (default OFF, opt-in unlike zombies): human players
  *  craft/build without resource costs and take no vitals drain, exposure, injury or damage (ADR-581 waivers). */
-export const WorldRules = defineComponent("WorldRules", { hordes: "u8", hordeGraceDays: "f32", aiHumans: "u8", zombies: "u8", creative: "u8" }, { networked: true });
+export const WorldRules = defineComponent("WorldRules", { hordes: "u8", hordeGraceDays: "f32", aiHumans: "u8", zombies: "u8", creative: "u8", /** ADR-720: hardcore (permadeath character), appended. */ hardcore: "u8" }, { networked: true });
 export const enum HordePhase { Idle = 0, Warning = 1, Active = 2 }
 /** ADR-121 horde director status on the environment singleton: drives client toasts + audio (snapshot diffs).
  *  seq bumps per horde; kind 1 solo / 2 clan; alive/size members; x,y = target centroid; owner = clan id or PlayerId. */
@@ -682,4 +693,5 @@ export const GAMEPLAY_COMPONENTS = [
   PoweredRoom, // append-only (ADR-596 powered-tier interior temperature; networked; ADR-601: tempC saved via STRC v8)
   Working, // append-only (ADR-597/598 new placeables: machine-working flag; networked, derived — not persistent)
   UiShield, // append-only (ADR-691 menu-open shield; server-only)
+  Genetics, // append-only (ADR-719 breeding genetics)
 ] as const;

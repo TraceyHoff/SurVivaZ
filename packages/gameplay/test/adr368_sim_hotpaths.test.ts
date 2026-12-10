@@ -137,7 +137,7 @@ describe("ADR-368 crops: hoisted pass globals, setField growth", () => {
     G.water(w, 2.5, 2.5);
     w.set(crop, G.Crop, { growth: 1 });
     G.cropGrowthSystem(w);
-    expect(w.isAlive(crop)).toBe(false);
+    expect(w.isAlive(crop)).toBe(true); expect(w.get(crop, G.Crop)!.kind).toBe(0); // ADR-715: matured into a node; the tilled soil entity persists
     expect([...w.query([G.ResourceNode])].some((e) => d.resources.get(w.get(e, G.ResourceNode)!.kind)?.key === "crop_wheat")).toBe(true);
   });
 });

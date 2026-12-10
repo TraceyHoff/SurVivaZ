@@ -11,11 +11,11 @@ import { shaftAwareHeight, updateShaftOccupancy } from "../building/terrain-hatc
  * by edge walls/closed doors, solid cell pieces at the player's level and unwalkable terrain (per-axis slide).
  */
 import { roadSpeedMul, roadSurfaceAt } from "../roads.js";
-import { isFrozenWaterAt } from "../frozen.js"; // ADR-450: frozen still water is walkable land
+import { breakIce, iceState, isFrozenWaterAt } from "../frozen.js"; // ADR-450: frozen still water is walkable land
 import { riverCurrentAt } from "../river_current.js"; // ADR-490: forced rivers push swimmers downstream
 import { entityIndex, evaluate, defineResource, Transform, type Entity, type World } from "@engine/core";
 import { contractDisease, diseaseMoveMul, hasDisease } from "../diseases.js";
-import { Anim, AnimState, DamageCause, Health, LootBag, Buffs, Dead, Driver, EdgeSide, Inventory, Mount, PlayerIntent, Riding, RoadSurface, Stat, Survival, Wetness } from "../components.js";
+import { Anim, AnimState, DamageCause, Health, LootBag, Buffs, Dead, Driver, EdgeSide, Inventory, Mount, PlayerIntent, Riding, RoadSurface, Stat, Survival, Vehicle, Wetness } from "../components.js";
 import { fitsDoorway, fitsUnderCeiling, mountBodyRadius, mountOfRider, mountSpecies, MOUNT_TUNING } from "../mount_defs.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { skillMul } from "../skills/tree.js";
@@ -549,4 +549,32 @@ export function rideClearanceBlocked(world: World, species: number, x0: number, 
     if (ty1 !== ty0 && idx.edge(tx1, Math.max(ty0, ty1), level, EdgeSide.North)) return true;
   }
   return !fitsUnderCeiling(species) && !!idx.deck(tx1, ty1, level + 1) && !idx.deck(tx0, ty0, level + 1);
+}
+
+/**
+ * ADR-725: thin ice. While the ice is THIN (season-edge: the blended mean within iceThinBandC
+ * below freezing — see frozen.ts iceState), standing on frozen still water risks a break-through:
+ * characters/creatures roll 5%/s, vehicles 40%/s. A break opens the tile (frozen.breakIce,
+ * ~90 s to refreeze) — the victim is suddenly in open water: deep = swimming (with the ADR-708
+ * chill), shallow = wading — and the crack makes noise. Solid mid-winter ice never breaks.
+ * Runs on the 20-tick schedule; only movers standing on frozen tiles roll.
+ */
+export function thinIceSystem(world: World): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  if (iceState(world) !== "thin") return;
+  const check = (e: Entity, perSecond: number): void => {
+    const t = world.get(e, Transform); if (!t || t.z >= 0.5) return;
+    const tx = Math.floor(t.x), ty = Math.floor(t.y);
+    if (!isFrozenWaterAt(world, tx, ty)) return;
+    if (world.rngFor("ice.break", e).next() >= perSecond) return;
+    breakIce(world, tx, ty, 90);
+    makeNoise(world, e, gameplayDefs(world).noise.sprint);
+  };
+  for (const e of [...world.query([Transform, Survival])].sort((a, b) => a - b)) {
+    if (world.has(e, Dead)) continue;
+    check(e, 0.05);
+  }
+  if (world.isRegistered(Vehicle)) {
+    for (const e of [...world.query([Transform, Vehicle])].sort((a, b) => a - b)) check(e, 0.4);
+  }
 }

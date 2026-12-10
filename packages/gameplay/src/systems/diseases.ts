@@ -12,6 +12,7 @@ import { gameplayDefs, isAuthority, rangeSlack } from "../config.js";
 import { secondsToTicks, type GameDefs } from "../defs.js";
 import { ConsumeFail, ConsumeFailed, emit } from "../events.js";
 import { readSlots, slotItem, writeSlots } from "../inventory.js";
+import { shelterAt } from "../building/shelter.js";
 import { contractDisease, cureDisease, ensureDiseases, hasDisease, activeDiseases, nearLitCampfire, wearsMask, CARE_CURE_SECONDS, FLU_AFTER_SECONDS, careStatus, coldContractedTick, infectionTier, isBleedingStaunched } from "../diseases.js";
 import { wetIllnessTimeMul, wetnessStage } from "../exposure-stages.js";
 import { pendingReady } from "../ready.js";
@@ -43,10 +44,16 @@ function transmissionScan(world: World, defs: GameDefs, dt: number): void {
   const tun = defs.diseaseTuning.transmission;
   const idx = installSpatialIndex(world);
   const carriers = new Map<Entity, number[]>();
+  const carrierEnclosed = new Map<Entity, boolean>();
   for (const e of world.query([Diseases, Transform], [Dead])) {
     if (wearsMask(world, e) || pendingReady(world, e)) continue; // loading players neither spread nor catch
     const contagious = activeDiseases(world, e).map((d) => defs.diseaseIndex(d.key)).filter((i) => i >= 0 && defs.diseases[i]!.contagious);
-    if (contagious.length) carriers.set(e, contagious);
+    if (contagious.length) {
+      carriers.set(e, contagious);
+      // ADR-726: is the carrier breathing enclosed air? (checked once per carrier per scan)
+      const ct = world.get(e, Transform)!;
+      carrierEnclosed.set(e, shelterAt(world, ct.x, ct.y, ct.z).enclosed);
+    }
   }
   const contactThreshold = secondsToTicks(tun.contactSeconds, dt);
   for (const e of world.query([Diseases, Transform], [Dead])) {
@@ -54,13 +61,26 @@ function transmissionScan(world: World, defs: GameDefs, dt: number): void {
     if (wearsMask(world, e)) { world.setField(e, Diseases, "contactTicks", 0); continue; }
     const t = world.get(e, Transform)!;
     let exposed: number[] = [];
-    if (carriers.size) for (const c of idx.queryRadius(t.x, t.y, tun.radiusTiles)) if (c !== e) { const ds = carriers.get(c); if (ds) exposed.push(...ds); }
+    let rate = 1;
+    if (carriers.size) {
+      for (const c of idx.queryRadius(t.x, t.y, tun.radiusTiles)) if (c !== e) { const ds = carriers.get(c); if (ds) exposed.push(...ds); }
+      // ADR-726: shared enclosed air carries further and doses faster — a susceptible in a sealed
+      // room with an enclosed carrier accumulates at roomMul, out to roomRadiusTiles. (Shelter has
+      // no shared room id, so "same room" = both enclosed and close; walls between two small sealed
+      // rooms within that radius can rarely false-positive — accepted v1 approximation.)
+      if (!exposed.length && tun.roomRadiusTiles && tun.roomMul && shelterAt(world, t.x, t.y, t.z).enclosed) {
+        for (const c of idx.queryRadius(t.x, t.y, tun.roomRadiusTiles)) {
+          if (c === e || !carrierEnclosed.get(c)) continue;
+          const ds = carriers.get(c); if (ds) { exposed.push(...ds); rate = tun.roomMul; }
+        }
+      }
+    }
     if (!exposed.length) {
       const cur = world.getField(e, Diseases, "contactTicks") ?? 0;
       world.setField(e, Diseases, "contactTicks", Math.max(0, cur - 100)); // 5s of contact decays per scan without a carrier
       continue;
     }
-    const contact = (world.getField(e, Diseases, "contactTicks") ?? 0) + tun.scanEveryTicks;
+    const contact = (world.getField(e, Diseases, "contactTicks") ?? 0) + tun.scanEveryTicks * rate;
     if (contact < contactThreshold) { world.setField(e, Diseases, "contactTicks", contact); continue; }
     world.setField(e, Diseases, "contactTicks", 0);
     for (const di of new Set(exposed)) {

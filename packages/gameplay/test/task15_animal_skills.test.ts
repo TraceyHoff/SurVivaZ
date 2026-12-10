@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PlayerId, setTimeOfDay, Transform, type Entity, type World } from "@engine/core";
 import * as G from "../src/index.js";
+import { applyGenetics, NEUTRAL_GENETICS } from "../src/genetics.js";
 import { makeWorld, steps } from "./helpers.js";
 
 const pid = (w: World, e: Entity, id: number): void => { if (w.has(e, PlayerId)) w.set(e, PlayerId, { id }); else w.add(e, PlayerId, { id }); };
@@ -83,6 +84,7 @@ describe("animal skill trees (Task 15)", () => {
   it("a fresh pet starts with 1 point; leveling grants points at 6 / 11 / 16", () => {
     const { w, p, id } = setup();
     const a = G.spawnAnimal(w, "animal_dog_dachshund", 1, 0); tame(w, p, a, id("dog_biscuit"));
+    applyGenetics(w, a, { ...NEUTRAL_GENETICS }); // ADR-719: isolate node math from rolled genetics
     expect(w.get(a, G.AnimalSkills)).toMatchObject({ level: 1, points: 1, nodes: 0 });
     const to = (from: number, toLevel: number): number => { let s = 0; for (let l = from; l < toLevel; l++) s += G.petXpToNext(l); return s; };
     G.grantXp(w, a, to(1, 5)); expect(w.getField(a, G.Pet, "level")).toBe(5); expect(w.getField(a, G.AnimalSkills, "points")).toBe(1); // no grant at 5
@@ -114,6 +116,7 @@ describe("animal skill trees (Task 15)", () => {
   it("spending validates (owner, distance, prereq, points, already-owned) and applies stat multipliers", () => {
     const { w, p, id } = setup();
     const a = G.spawnAnimal(w, "animal_dog_dachshund", 1, 0); tame(w, p, a, id("dog_biscuit"));
+    applyGenetics(w, a, { ...NEUTRAL_GENETICS }); // ADR-719
     const other = G.spawnPlayer(w, { x: 1, y: 0, clientId: 8 }); pid(w, other, 8);
     expect(G.spendAnimalSkill(w, other, a, 0)).toBe(G.ANIMAL_SKILL_FAIL.NotOwner);
     expect(G.spendAnimalSkill(w, p, a, 1)).toBe(G.ANIMAL_SKILL_FAIL.MissingReq); // Bite II needs Bite I
@@ -138,6 +141,7 @@ describe("animal skill trees (Task 15)", () => {
     pens(w, p);
     const tr = trough(w); const milk = id("milk");
     const cow = tamedCow(w, p, 2, 0, { produceAt: w.tick });
+    applyGenetics(w, cow, { ...NEUTRAL_GENETICS }); // ADR-719: baseline yield assumes neutral traits
     G.husbandrySystem(w);
     expect(G.countItem(w, tr, milk)).toBe(1); // baseline: exactly 1 milk
     expect(w.getField(cow, G.AnimalSkills, "xp")).toBe(2); // produceXp

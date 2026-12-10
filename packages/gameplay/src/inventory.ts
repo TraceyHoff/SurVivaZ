@@ -31,20 +31,23 @@ export interface SlotView {
   durability(i: number): number;
   /** Crafter provenance (PlayerId, 0 = gathered); part of the stack key. */
   crafter(i: number): number;
-  put(i: number, item: number, count: number, created?: number, durability?: number, crafter?: number): void;
+  /** ADR-714: crafting quality (0/1/2); part of the stack key. */
+  quality(i: number): number;
+  put(i: number, item: number, count: number, created?: number, durability?: number, crafter?: number, quality?: number): void;
 }
 
 export class ScratchSlots implements SlotView {
   readonly addLimit: number;
-  constructor(readonly slotCount: number, readonly maxWeight: number, readonly items: number[], readonly counts: number[], readonly createds: number[], readonly durs: number[] = [], readonly now = 0, readonly crafters: number[] = [], addLimit?: number) { this.addLimit = addLimit ?? slotCount; }
+  constructor(readonly slotCount: number, readonly maxWeight: number, readonly items: number[], readonly counts: number[], readonly createds: number[], readonly durs: number[] = [], readonly now = 0, readonly crafters: number[] = [], readonly qualitys: number[] = [], addLimit?: number) { this.addLimit = addLimit ?? slotCount; }
   item(i: number): number { return this.items[i] ?? 0; }
   count(i: number): number { return this.counts[i] ?? 0; }
   created(i: number): number { return this.createds[i] ?? 0; }
   durability(i: number): number { return this.durs[i] ?? 0; }
   crafter(i: number): number { return this.crafters[i] ?? 0; }
+  quality(i: number): number { return this.qualitys[i] ?? 0; }
   /** Writes a whole slot tuple (item, count, createdTick, durability, crafterId). */
-  put(i: number, item: number, count: number, created = this.created(i), durability = this.durability(i), crafter = this.crafter(i)): void {
-    const on = count > 0; this.items[i] = on ? item : 0; this.counts[i] = on ? count : 0; this.createds[i] = on ? created : 0; this.durs[i] = on ? durability : 0; this.crafters[i] = on ? crafter : 0;
+  put(i: number, item: number, count: number, created = this.created(i), durability = this.durability(i), crafter = this.crafter(i), quality = this.quality(i)): void {
+    const on = count > 0; this.items[i] = on ? item : 0; this.counts[i] = on ? count : 0; this.createds[i] = on ? created : 0; this.durs[i] = on ? durability : 0; this.crafters[i] = on ? crafter : 0; this.qualitys[i] = on ? quality : 0;
   }
 }
 
@@ -57,7 +60,7 @@ export function slotsDef(world: World, e: Entity): ComponentDef<InvSchema> {
 export const hasSlots = (world: World, e: Entity): boolean => world.has(e, Inventory) || world.has(e, Container);
 
 /** ADR-212: plain-loop copy (Array.from(subarray) went through the iterator protocol: ~45 MB/s of garbage with bots). */
-function takeField(world: World, def: ComponentDef<InvSchema>, idx: number, f: "items" | "counts" | "createdTick" | "durability" | "crafterId", n: number): number[] {
+function takeField(world: World, def: ComponentDef<InvSchema>, idx: number, f: "items" | "counts" | "createdTick" | "durability" | "crafterId" | "quality", n: number): number[] {
   const st = world.store(def); const out = new Array<number>(n); for (let i = 0; i < n; i++) out[i] = st.readElement(idx, f, i) ?? 0; return out;
 }
 /** ADR-212 allocation-free slot count of the live arrays (0 when the entity has no Inventory / Container). */
@@ -69,13 +72,13 @@ const LIVE: { def: ComponentDef<InvSchema>; idx: number; n: number } = { def: In
 export function readSlots(world: World, e: Entity): ScratchSlots {
   const def = slotsDef(world, e); const st = world.store(def); const idx = entityIndex(e); const s = st.slot(idx);
   const n = Math.min(st.data.slotCount[s]!, def.schema.items.length);
-  const take = (f: "items" | "counts" | "createdTick" | "durability" | "crafterId"): number[] => takeField(world, def, idx, f, n);
-  return new ScratchSlots(n, st.data.maxWeight[s]! * (def === Inventory ? skillMul(world, e, "carry") : 1), take("items"), take("counts"), take("createdTick"), take("durability"), world.tick, take("crafterId"), def === Inventory ? Math.min(n, PACK_SLOTS) : n);
+  const take = (f: "items" | "counts" | "createdTick" | "durability" | "crafterId" | "quality"): number[] => takeField(world, def, idx, f, n);
+  return new ScratchSlots(n, st.data.maxWeight[s]! * (def === Inventory ? skillMul(world, e, "carry") : 1), take("items"), take("counts"), take("createdTick"), take("durability"), world.tick, take("crafterId"), take("quality"), def === Inventory ? Math.min(n, PACK_SLOTS) : n);
 }
 export function writeSlots(world: World, e: Entity, v: ScratchSlots, defs: GameDefs): void {
   const def = slotsDef(world, e); const st = world.store(def); const idx = entityIndex(e);
-  const items = world.getArray(e, def, "items")!, counts = world.getArray(e, def, "counts")!, created = world.getArray(e, def, "createdTick")!, dur = world.getArray(e, def, "durability")!, cr = world.getArray(e, def, "crafterId")!;
-  for (let i = 0; i < v.slotCount; i++) { items[i] = v.item(i); counts[i] = v.count(i); created[i] = v.created(i); dur[i] = v.durability(i); cr[i] = v.crafter(i); }
+  const items = world.getArray(e, def, "items")!, counts = world.getArray(e, def, "counts")!, created = world.getArray(e, def, "createdTick")!, dur = world.getArray(e, def, "durability")!, cr = world.getArray(e, def, "crafterId")!, qu = world.getArray(e, def, "quality")!;
+  for (let i = 0; i < v.slotCount; i++) { items[i] = v.item(i); counts[i] = v.count(i); created[i] = v.created(i); dur[i] = v.durability(i); cr[i] = v.crafter(i); qu[i] = v.quality(i); }
   st.data.weight[st.slot(idx)] = slotsWeight(v, defs);
   st.markChanged(idx);
 }
@@ -90,12 +93,12 @@ export function slotsCount(v: SlotView, item: number): number {
   let n = 0; for (let i = 0; i < v.slotCount; i++) if (v.item(i) === item) n += v.count(i); return n;
 }
 /** Max units of `item` that fit (slots and weight), capped at `count`. */
-export function slotsCanAdd(v: SlotView, item: number, count: number, defs: GameDefs, crafter = 0): number {
+export function slotsCanAdd(v: SlotView, item: number, count: number, defs: GameDefs, crafter = 0, quality = 0): number {
   const def = defs.items.get(item); if (!def || count <= 0) return 0;
   let space = 0;
   for (let i = 0; i < v.addLimit && space < count; i++) {
     const id = v.item(i);
-    if (id === item && v.crafter(i) === crafter) space += Math.max(0, def.maxStack - v.count(i));
+    if (id === item && v.crafter(i) === crafter && v.quality(i) === quality) space += Math.max(0, def.maxStack - v.count(i));
     else if (id === 0) space += def.maxStack;
   }
   let fit = Math.min(space, count);
@@ -106,30 +109,30 @@ export function slotsCanAdd(v: SlotView, item: number, count: number, defs: Game
   return fit;
 }
 /** Adds with an effective created tick (merged stacks average by count). */
-export function slotsAdd(v: SlotView, item: number, count: number, defs: GameDefs, created = 0, durability = defs.items.get(item)?.maxDurability ?? 0, crafter = 0): number {
+export function slotsAdd(v: SlotView, item: number, count: number, defs: GameDefs, created = 0, durability = defs.items.get(item)?.maxDurability ?? 0, crafter = 0, quality = 0): number {
   const def = defs.items.get(item); if (!def) return 0;
-  const total = slotsCanAdd(v, item, count, defs, crafter);
+  const total = slotsCanAdd(v, item, count, defs, crafter, quality);
   let left = total;
   for (let i = 0; i < v.addLimit && left > 0; i++) {
-    if (v.item(i) !== item || v.crafter(i) !== crafter) continue;
+    if (v.item(i) !== item || v.crafter(i) !== crafter || v.quality(i) !== quality) continue;
     const c0 = v.count(i); const n = Math.min(left, def.maxStack - c0);
-    if (n > 0) { v.put(i, item, c0 + n, Math.round((v.created(i) * c0 + created * n) / (c0 + n)), Math.min(v.durability(i), durability), crafter); left -= n; }
+    if (n > 0) { v.put(i, item, c0 + n, Math.round((v.created(i) * c0 + created * n) / (c0 + n)), Math.min(v.durability(i), durability), crafter, quality); left -= n; }
   }
   for (let i = 0; i < v.addLimit && left > 0; i++) {
     if (v.item(i) !== 0) continue;
-    const n = Math.min(left, def.maxStack); v.put(i, item, n, created, durability, crafter); left -= n;
+    const n = Math.min(left, def.maxStack); v.put(i, item, n, created, durability, crafter, quality); left -= n;
   }
   return total - left;
 }
 /** All-or-nothing; returns the removed (count, created) parts (highest slot first) or null. */
-export interface SlotPart { count: number; created: number; durability: number; crafter: number }
+export interface SlotPart { count: number; created: number; durability: number; crafter: number; quality: number }
 export function slotsTake(v: SlotView, item: number, count: number): SlotPart[] | null {
   if (count <= 0) return [];
   if (slotsCount(v, item) < count) return null;
   const parts: SlotPart[] = []; let left = count;
   for (let i = v.slotCount - 1; i >= 0 && left > 0; i--) {
     if (v.item(i) !== item) continue;
-    const n = Math.min(left, v.count(i)); parts.push({ count: n, created: v.created(i), durability: v.durability(i), crafter: v.crafter(i) }); v.put(i, item, v.count(i) - n); left -= n;
+    const n = Math.min(left, v.count(i)); parts.push({ count: n, created: v.created(i), durability: v.durability(i), crafter: v.crafter(i), quality: v.quality(i) }); v.put(i, item, v.count(i) - n); left -= n;
   }
   return parts;
 }
@@ -181,9 +184,9 @@ export function canAddItem(world: World, e: Entity, item: number, count: number)
   return slotsCanAdd(readSlots(world, e), item, count, gameplayDefs(world));
 }
 /** Adds up to `count` fresh units (created = now, crafterId = `crafter`, 0 = gathered); returns how many were added. */
-export function addItem(world: World, e: Entity, item: number, count: number, crafter = 0): number {
+export function addItem(world: World, e: Entity, item: number, count: number, crafter = 0, quality = 0): number {
   const defs = gameplayDefs(world); const v = readSlots(world, e);
-  const n = slotsAdd(v, item, count, defs, world.tick, undefined, crafter); if (n > 0) writeSlots(world, e, v, defs); return n;
+  const n = slotsAdd(v, item, count, defs, world.tick, undefined, crafter, quality); if (n > 0) writeSlots(world, e, v, defs); return n;
 }
 /** All-or-nothing. */
 export function removeItem(world: World, e: Entity, item: number, count: number): boolean {
@@ -201,9 +204,9 @@ export function transferItem(world: World, from: Entity, to: Entity, item: numbe
   // highest slot first, part by part (each part keeps its crafter); stops at the first part that doesn't fully fit
   for (let i = a.slotCount - 1; i >= 0 && left > 0; i--) {
     if (a.item(i) !== item) continue;
-    const want = Math.min(left, a.count(i)); const n = Math.min(want, slotsCanAdd(b, item, want, defs, a.crafter(i)));
+    const want = Math.min(left, a.count(i)); const n = Math.min(want, slotsCanAdd(b, item, want, defs, a.crafter(i), a.quality(i)));
     if (n <= 0) continue;
-    slotsAdd(b, item, n, defs, rebaseCreated(a.created(i), world.tick, fm, tm), a.durability(i), a.crafter(i));
+    slotsAdd(b, item, n, defs, rebaseCreated(a.created(i), world.tick, fm, tm), a.durability(i), a.crafter(i), a.quality(i));
     a.put(i, item, a.count(i) - n); left -= n; moved += n;
   }
   const n = moved; if (n <= 0) return 0;
@@ -214,10 +217,10 @@ export function transferItem(world: World, from: Entity, to: Entity, item: numbe
  * Atomically removes `take` and adds `give` (fresh). Returns false (and changes nothing) if any ingredient is
  * missing or any output does not fully fit after the removal.
  */
-export function exchangeItems(world: World, e: Entity, take: readonly ItemCount[], give: readonly ItemCount[], dryRun = false, crafter = 0): boolean {
+export function exchangeItems(world: World, e: Entity, take: readonly ItemCount[], give: readonly ItemCount[], dryRun = false, crafter = 0, quality = 0): boolean {
   const defs = gameplayDefs(world); const v = readSlots(world, e);
   for (const t of take) if (!slotsRemove(v, t.item, t.count)) return false;
-  for (const g of give) if (slotsAdd(v, g.item, g.count, defs, world.tick, undefined, crafter) !== g.count) return false;
+  for (const g of give) if (slotsAdd(v, g.item, g.count, defs, world.tick, undefined, crafter, quality) !== g.count) return false;
   if (!dryRun) writeSlots(world, e, v, defs);
   return true;
 }
@@ -278,10 +281,10 @@ export function freshness(defs: GameDefs, item: number, created: number, spoilMu
   return decayAt(created, (dt / sec) * spoilMul, tick);
 }
 /** Debug/UI view: non-empty slots. */
-export interface SlotTuple { slot: number; item: number; count: number; created: number; durability: number; crafterId: number }
+export interface SlotTuple { slot: number; item: number; count: number; created: number; durability: number; crafterId: number; quality: number }
 export function listSlots(world: World, e: Entity): SlotTuple[] {
   const L = liveSlotCount(world, e); if (!L) throw new Error("entity has no Inventory or Container"); const st = world.store(L.def); const { idx, n } = L; const out: SlotTuple[] = [];
-  for (let i = 0; i < n; i++) { const item = st.readElement(idx, "items", i) ?? 0; if (item !== 0) out.push({ slot: i, item, count: st.readElement(idx, "counts", i) ?? 0, created: st.readElement(idx, "createdTick", i) ?? 0, durability: st.readElement(idx, "durability", i) ?? 0, crafterId: st.readElement(idx, "crafterId", i) ?? 0 }); }
+  for (let i = 0; i < n; i++) { const item = st.readElement(idx, "items", i) ?? 0; if (item !== 0) out.push({ slot: i, item, count: st.readElement(idx, "counts", i) ?? 0, created: st.readElement(idx, "createdTick", i) ?? 0, durability: st.readElement(idx, "durability", i) ?? 0, crafterId: st.readElement(idx, "crafterId", i) ?? 0, quality: st.readElement(idx, "quality", i) ?? 0 }); }
   return out;
 }
 /** Low-level: rewrite every slot through fn (used by spoilage re-basing / conversion). */
@@ -299,9 +302,9 @@ export function moveSlotTuples(world: World, from: Entity, to: Entity, moves: re
   const fm = spoilMulOf(world, from), tm = spoilMulOf(world, to);
   for (const m of moves) {
     const item = a.item(m.slot); if (!item || a.count(m.slot) < m.count || (m.item !== undefined && m.item !== item) || m.count <= 0) return false;
-    const created = a.created(m.slot), dur = a.durability(m.slot), cr = a.crafter(m.slot);
+    const created = a.created(m.slot), dur = a.durability(m.slot), cr = a.crafter(m.slot), qu = a.quality(m.slot);
     a.put(m.slot, item, a.count(m.slot) - m.count);
-    if (slotsAdd(b, item, m.count, defs, rebaseCreated(created, world.tick, fm, tm), dur, cr) !== m.count) return false;
+    if (slotsAdd(b, item, m.count, defs, rebaseCreated(created, world.tick, fm, tm), dur, cr, qu) !== m.count) return false;
   }
   writeSlots(world, from, a, defs); writeSlots(world, to, b, defs); return true;
 }

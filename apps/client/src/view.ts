@@ -17,7 +17,7 @@ import { showRenderError, glInfo, BlackFrameCheck } from "./glcheck.js";
  * gameplay defs' sprite keys. Terrain is the net TileClient's TileMap, drawn directly.
  */
 import { CorrectionSampler, type CorrectionSource } from "./correction-sampler.js";
-import { World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAtDays, type SeasonInfo } from "@engine/core";
+import { World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAtDays, type SeasonInfo, timeOfDay } from "@engine/core";
 import { CHUNK_SIZE, tileToChunk, tileToLocal, renderTileHeight, type TileMap } from "@engine/world";
 import { assetFetch, assetJsonGz, cacheBustUrl, setDayFraction, setSeasonState, resolveOffHandSprite, CharArtMapper, parseCharArt, type CharArt } from "@engine/render";
 import { dayCount, sunFraction } from "./day-clock.js";
@@ -25,7 +25,7 @@ import { clanPieceTint, clanPieceTintPair } from "./clan-tint.js";
 import { pieceVariantOpts } from "./piece-variant.js";
 import { DoorView, doorArt } from "./door-view.js";
 import { loadManifest, buildPieceVisual, quarterTurn, type AssetRegistry } from "@engine/assets";
-import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, type AtlasSource, type VfxSpawn } from "@engine/render";
+import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
 import { countFraction, partitionPhase } from "./load-progress.js";
 import { isWarmupCandidate, warmupPageBudget, type WarmupResult } from "@engine/render";
 import { WebGpuRenderer, detectCapabilities, parseGlFlags, type GpuEntryLike, type RenderError } from "@engine/render";
@@ -106,9 +106,10 @@ import { createPaletteEncoder } from "./palette-parallel.js"; // ADR-649: palett
 import { LightPassageIndex, isLightRelevant } from "./light-passage.js"; // ADR-650: light-travel provider fed from the piece pass
 import { installGuideArt } from "./task364-art.js";
 import { installGuideMenuIcon } from "./guide-art.js";
-import { footprintAtlasSources, trackAtlasSources, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
+import { bloodAtlasSources, footprintAtlasSources, trackAtlasSources, BLOOD_SPRITE_KEY, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
+import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-721: sky-event light pools
 import { rodAtlasSources } from "./fishing-rod-art.js"; // ADR-493: the fishing rod's held sprite
-import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, snowCoverOf } from "./footprints.js"; // ADR-455
+import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, noteTrackAtPlayer, snowCoverOf } from "./footprints.js"; // ADR-455
 import { stumpKeys } from "./stumps.js";
 import { RoofTiler, rfxStandIn, roofWallMaterial } from "./roof-tiler.js";
 /** ADR-520: iso px past the screen edges that still count as on screen for vehicle page streaming (the largest sheets ~1000 px). */
@@ -639,6 +640,8 @@ export class IsoView {
         paintGroup("adr707", () => adr707AtlasSources({}, paintPool)),
         paintGroup("footprint", () => footprintAtlasSources({}, paintPool)),
         paintGroup("track", () => trackAtlasSources({}, paintPool)),
+        paintGroup("blood", () => bloodAtlasSources({}, paintPool)), // ADR-724
+        paintGroup("sky", () => skyGlowAtlasSources({}, paintPool)), // ADR-721
         paintGroup("rod", () => rodAtlasSources({}, paintPool)),
       ]);
     } finally {
@@ -1166,10 +1169,26 @@ export class IsoView {
       if (pt) {
         const ft = footprintTuning(defs?.environment);
         sampleFootprints(this.footprints, net, pt.x, pt.y, net.tick, ft, snowCoverOf(v));
+        noteTrackAtPlayer(this.footprints, player, pt.x, pt.y, net.tick); // ADR-724: stepping on a fresh track describes it
         if (this.footprintSpriteId === undefined) this.footprintSpriteId = this.rs(FOOTPRINT_SPRITE_KEY)?.id;
         if (this.trackSpriteId === undefined) this.trackSpriteId = this.rs(TRACK_SPRITE_KEY)?.id;
-        if (r.vfx && this.footprintSpriteId !== undefined) {
-          collectFootprintOverlays(this.footprints, { boot: this.footprintSpriteId, ...(this.trackSpriteId === undefined ? {} : { track: this.trackSpriteId }) }, net.tick, Math.max(1, Math.round(ft.fadeSeconds * 20)), this.footprintOverlays);
+        if (this.bloodSpriteId === undefined) this.bloodSpriteId = this.rs(BLOOD_SPRITE_KEY)?.id; // ADR-724
+        if (this.skyGlowSpriteId === undefined) this.skyGlowSpriteId = this.rs(SKY_GLOW_SPRITE_KEY)?.id; // ADR-721
+        if (r.vfx && (this.footprintSpriteId !== undefined || this.skyGlowSpriteId !== undefined)) {
+          if (this.footprintSpriteId !== undefined) {
+            collectFootprintOverlays(this.footprints, { boot: this.footprintSpriteId, ...(this.trackSpriteId === undefined ? {} : { track: this.trackSpriteId }), ...(this.bloodSpriteId === undefined ? {} : { blood: this.bloodSpriteId }) }, net.tick, Math.max(1, Math.round(ft.fadeSeconds * 20)), this.footprintOverlays);
+          } else this.footprintOverlays.length = 0;
+          // ADR-721: sky-event light pools drift/streak over the ground near the player
+          if (this.skyGlowSpriteId !== undefined) {
+            const tod = timeOfDay(net);
+            const pools = skyPoolsAt(tod.day + tod.t, this.skyPoolScratch);
+            for (const p of pools) {
+              const meteor = p.kind === "meteor";
+              const px = pt.x + (meteor ? p.dirX * (p.phase - 0.5) * 140 : p.dirX * 38);
+              const py = pt.y + (meteor ? p.dirY * (p.phase - 0.5) * 140 : p.dirY * 38);
+              this.footprintOverlays.push({ spriteId: this.skyGlowSpriteId, x: px, y: py, z: 0, anim: 0, lifetime: 1 / 20, scale: meteor ? 10 : 26, facing: 0, emissive: true, alpha: (meteor ? 0.4 : 0.13) * p.strength, flat: true });
+            }
+          }
           r.vfx.overlay = this.footprintOverlays;
         }
       }
@@ -1227,6 +1246,11 @@ export class IsoView {
   private footprintSpriteId: number | undefined;
   /** ADR-501: the animal-track sprite id (undefined until resolved, like footprintSpriteId). */
   private trackSpriteId: number | undefined;
+  /** ADR-724: the blood-drop sprite id (undefined until resolved, like trackSpriteId). */
+  private bloodSpriteId: number | undefined;
+  /** ADR-721: the sky-glow sprite id + scratch pool list (reused per frame). */
+  private skyGlowSpriteId: number | undefined;
+  private readonly skyPoolScratch: SkyPool[] = [];
   private syncRaid(net: World, e: Entity, ve: Entity): void {
     const v = this.view; const bp = net.get(e, GPiece); const t = v.get(ve, Transform); if (!bp || !t) return;
     this.raidPieces.push({ e, x: Math.floor(t.x) + 0.5, y: Math.floor(t.y) + 0.5, z: floorToTerrainZ(v.getField(ve, VPiece, "level") ?? 0, t.z), hp: bp.hp, tier: bp.tier });

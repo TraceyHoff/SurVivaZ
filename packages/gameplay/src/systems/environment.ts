@@ -13,7 +13,7 @@
 import { poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
 import { addModifier, dayNoise, defineResource, entityIndex, evaluate, ModOp, Season, seasonFromDays, timeOfDay, sunFractionOf, Transform, Weather, type Entity, type SeasonInfo, type TimeOfDayInfo, type World } from "@engine/core";
 import { CHUNK_SIZE, ClimateRes, climateAt, EmitterIndexRes, isWaterId, ALTITUDE_LAPSE_COLD_CAP, ALTITUDE_LAPSE_WARM_CAP, altitudeLapseEffect, type BaseClimate, type ClimateContext, type ClimateModel, type ClimateSample } from "@engine/world";
-import { Buffs, ChunkSurface, Exposure, Inventory, RoomHeat, Stat, Wetness } from "../components.js";
+import { Buffs, ChunkSurface, Exposure, Health, Inventory, RoomHeat, Stat, Wetness } from "../components.js";
 import { fillContainer } from "../food.js";
 import { listSlots } from "../inventory.js";
 import { gameplayDefs, isAuthority } from "../config.js";
@@ -26,6 +26,7 @@ import { dryWetness } from "../exposure-stages.js";
 import { inDeepWater, inWater } from "./movement.js";
 import { FREEZING_C, isWaterFrozen } from "../frozen.js"; // ADR-450: the constant lives in frozen.ts (cycle-free home)
 import { TerrainRes, snowRemainder } from "../world.js"; // ADR-466: snow remainder + chunk-centre water check
+import { isSpringAt } from "../river_current.js"; // ADR-723
 import { isUnderground, TERRAIN } from "../terrain_depth.js";
 import { wellDryCheck } from "../wells.js"; // ADR-471: well dry-drain on dry-day boundaries
 
@@ -113,6 +114,18 @@ function weatherPattern(world: World): WeatherPattern {
   let p = world.getResource(WeatherPatternRes);
   if (!p) world.setResource(WeatherPatternRes, (p = { pattern: 0, endsAtTick: 0, lastDay: -1 }));
   return p;
+}
+/**
+ * ADR-722: the spring snowmelt window — the first `patterns.meltDays` days of spring, when
+ * meltwater feeds basins and can seed the seasonal flood band on its own (see flood.ts and
+ * terrain.ts basinRainRecovery). False with seasons off or meltDays unset/zero.
+ */
+export function snowmeltActive(world: World): boolean {
+  const env = gameplayDefs(world).environment;
+  const meltDays = env.patterns?.meltDays ?? 0;
+  if (!(meltDays > 0)) return false;
+  const si = worldSeason(world, env);
+  return si.lengthDays > 0 && si.index === 3 && si.into < meltDays;
 }
 export function weatherPatternState(world: World): { pattern: number; endsAtTick: number } {
   const p = world.getResource(WeatherPatternRes);
@@ -481,6 +494,7 @@ export function exposureSystem(world: World, dt: number): void {
     // Task 33: standing in a water tile wets you (and your worn gear, which shares your wetness) even when
     // it is not raining. Drying afterwards follows the existing rules below (indoors / by a fire).
     const inWat = z < 0.5 && inWater(world, x, y); // z guard: standing on a deck over water is not immersion
+    const spring = inWat && isSpringAt(world, x, y); // ADR-723
     if (inWat) wet += WATER_WET_PER_SEC * dt;
     // ADR-312: rain / snow wets in proportion to rain exposure (a roof overhead blocks most of it).
     else if (wdef.wetnessPerSec > 0 && sh.rain > 0) wet += wdef.wetnessPerSec * w.intensity * sh.rain * (1 - waterproofOf(world, e)) * dt;
@@ -508,7 +522,8 @@ export function exposureSystem(world: World, dt: number): void {
       // ADR-708: immersion — water strips heat far faster than air, so standing in it chills felt
       // temperature directly (deep water full immersionChill, wading shallows half). In hot weather
       // the same term is the fastest way to cool down; in winter it makes a swim dangerous in minutes.
-      - (inWat ? (env.immersionChill ?? 10) * (inDeepWater(world, x, y) ? 1 : 0.5) : 0);
+      // ADR-723: in a hot spring the immersion term flips sign — the water warms the bather.
+      - (inWat ? (spring ? -(env.springHeat ?? 22) : (env.immersionChill ?? 10) * (inDeepWater(world, x, y) ? 1 : 0.5)) : 0);
     // Fully enclosed + roofed: protected from the elements and from death by them — felt never leaves the comfort
     // band, except for the room's own fire heat on top (a sealed room with a roaring fire can still overheat).
     // ADR-596: inside a powered-tier room the thermostat sets the base (warm in winter, cool in summer); unpowered it
@@ -516,6 +531,11 @@ export function exposureSystem(world: World, dt: number): void {
     if (enclosed) felt = Math.min(vt.comfortMax, Math.max(vt.comfortMin, poweredRoomTempAt(world, x, y, z) ?? felt)) + roomHeat;
     else felt += heat;
     ex.data.wetness[s] = wet; ex.data.feltTemp[s] = felt; ex.data.sheltered[s] = Math.round(sh.factor * 100); /* ADR-312: shelter percent 0..100 (HUD icon) */ ex.markChanged(idx);
+    // ADR-723: bathing in a hot spring slowly mends wounds (hp is authority state)
+    if (spring && isAuthority(world) && world.isRegistered(Health) && world.has(e, Health)) {
+      const hp = world.getField(e, Health, "hp") ?? 0; const max = world.getField(e, Health, "max") ?? 0;
+      if (hp > 0 && hp < max) world.setField(e, Health, "hp", Math.min(max, hp + (env.springHealPerSec ?? 0.5) * dt));
+    }
 
     // ADR-452: rain fills open water — a carried liquid container gains +1 sip per
     // rainFillSecondsPerSip of unsheltered rain (one deterministic roll per exposure tick, first

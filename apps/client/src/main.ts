@@ -1,4 +1,5 @@
 import { rfxFormsWithArt } from "./roof-menu.js";
+import { trackNoteQueue } from "./footprints.js"; // ADR-724
 import { markNavFocus } from "./back-history.js";
 import { HeapTrend, MEMORY_BUDGETS, memoryProfileFor } from "./memory-budget.js";
 import { debugCamera, mountLootLabels } from "./loot-labels.js";
@@ -55,7 +56,7 @@ import { structureDumpText, collectStructureDump, type StructureDumpPiece } from
 import { buildingFaceReport } from "./building-diag.js";
 import { InputSystem, AimResolver, DEFAULT_ACTIONS, DEFAULT_CONTEXTS, DEFAULT_PROFILES, DEFAULT_TOUCH_LAYOUTS } from "@engine/input";
 import { attachBrowserInput } from "@engine/input/browser";
-import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, MountEventEvt, gameplayNet, installDemoWorld, onGameplayRejected } from "@engine/server/protocol";
+import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, MountEventEvt, ChronicleEvt, gameplayNet, installDemoWorld, onGameplayRejected } from "@engine/server/protocol";
 import { terrainRejectText } from "./terrain-reject.js";
 import { inventoryOpRejectText } from "./inventory-reject.js";
 import { netIdOf, ChatChannel, type ChatDelivered } from "@engine/net";
@@ -207,6 +208,16 @@ let leaveCurrent: (() => Promise<void> | void) | undefined;
 /** Set by the active mode: Settings → "Delete my progress" (ADR-099); undefined hides the entry. */
 let deleteInfo: (() => { label: string; message: string; settingsOption: boolean; run: (o: { resetSettings: boolean }) => Promise<string> } | undefined) | undefined;
 let sessionInfo: (() => SessionInfo) | undefined;
+// ADR-727: chronicle state (seed + player keyed localStorage mirror).
+const chronicleEntries: { code: number; day: number; value: number }[] = [];
+const chronicleKey = (): string => `chronicle-${menuWorldSeed ?? world.seed ?? "world"}-${session.player && world.isRegistered(PlayerId) ? world.getField(session.player, PlayerId, "id") ?? 0 : 0}`;
+const chronicleRestore = (): void => {
+  chronicleEntries.length = 0;
+  try {
+    const raw = localStorage.getItem(chronicleKey());
+    if (raw) for (const e of JSON.parse(raw) as { code: number; day: number; value: number }[]) chronicleEntries.push(e);
+  } catch { /* fresh story */ }
+};
 let menuWorldSeed: number | undefined;
 /** ADR-144: the guide. `tutorialNewGame` is set when a NEW character enters (or ?tutorial=1). */
 /** ADR-153: death screen (mounted below, after the tutorial). */
@@ -230,7 +241,7 @@ function maybeStartTutorial(): void {
 function startMenus(): void {
   if (menus) return;
   maybeStartTutorial();
-  menus = new GameMenus({ root, input, tutorial: { active: () => tutorialProgress().active, replay: () => { tutorialProgress().start(true); tutorialUi?.update(); }, next: () => { tutorialProgress().next(); tutorialUi?.update(); }, skip: () => { tutorialProgress().skip(); tutorialUi?.update(); } }, audio: audio.mixer, fx: { get: () => fxLayer.settings(), set: (v) => { saveFx(v); fxLayer.apply(v); }, click: () => audio.ui("ui.click") }, worldRules: () => (world.isRegistered(WorldRules) && world.has(world.environment, WorldRules) ? worldRules(world) : undefined), onQuit: quitToMenu, session: () => sessionInfo?.(), deleteProgress: () => deleteInfo?.(), setQuality: (p) => iso?.renderer.setQualityPreset(p), qualityInfo: () => (iso && "quality" in iso.renderer ? (iso.renderer as { quality: { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } }).quality : undefined), gameplay: { ctx: menuCtx, send: sendIntent, social, clanTint: (t) => iso?.registry.clanPaletteForTint(t)?.primary, clanTint2: (t) => iso?.registry.clanPaletteForTint(t)?.secondary, onBuildSelect: (sel) => buildMode.select(sel), startPlacing: (sel) => buildMode.start(sel, { fromMenu: true }), startDemolish: () => buildMode.startDemolish(), roofForms: () => rfxFormsWithArt(iso?.registry), worldTools: worldToolsApi, renamePet, renameMount },
+  menus = new GameMenus({ root, input, tutorial: { active: () => tutorialProgress().active, replay: () => { tutorialProgress().start(true); tutorialUi?.update(); }, next: () => { tutorialProgress().next(); tutorialUi?.update(); }, skip: () => { tutorialProgress().skip(); tutorialUi?.update(); } }, audio: audio.mixer, fx: { get: () => fxLayer.settings(), set: (v) => { saveFx(v); fxLayer.apply(v); }, click: () => audio.ui("ui.click") }, worldRules: () => (world.isRegistered(WorldRules) && world.has(world.environment, WorldRules) ? worldRules(world) : undefined), chronicle: () => chronicleEntries, onQuit: quitToMenu, session: () => sessionInfo?.(), deleteProgress: () => deleteInfo?.(), setQuality: (p) => iso?.renderer.setQualityPreset(p), qualityInfo: () => (iso && "quality" in iso.renderer ? (iso.renderer as { quality: { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } }).quality : undefined), gameplay: { ctx: menuCtx, send: sendIntent, social, clanTint: (t) => iso?.registry.clanPaletteForTint(t)?.primary, clanTint2: (t) => iso?.registry.clanPaletteForTint(t)?.secondary, onBuildSelect: (sel) => buildMode.select(sel), startPlacing: (sel) => buildMode.start(sel, { fromMenu: true }), startDemolish: () => buildMode.startDemolish(), roofForms: () => rfxFormsWithArt(iso?.registry), worldTools: worldToolsApi, renamePet, renameMount },
     onChat: (text, channel, to) => { if (!session.client?.chat.send(channel as ChatChannel, text, to ? { to } : {})) menus?.pushChat("(not connected — message not sent)"); },
     onUiShield: (open) => { sendIntent(uiShieldIntent(open)); },
     mapBody: () => { const m = createWorldMap({ world: () => world, player: () => session.player, tiles: () => session.client?.tiles.tiles, send: sendIntent, seed: () => menuWorldSeed, members: () => { const c = session.client; if (!c) return []; return memberDotsFrom(c.groups.markers, c.groups.groups.values(), (id) => c.names.display(id)); } }); return [m.el]; } });
@@ -278,6 +289,17 @@ function wireChat(): void {
   c.onEvent(VehicleStationOpenedEvt, (e) => { if (e.vehicle) menus?.openCamper(e.vehicle); });
   // ADR-145 pet feedback (owner only): tamed / refused / shied / fed / level up -> toast + panel refresh
   c.onEvent(PetEventEvt, (e) => { const t = petEventText(world, e.pet as never, e.result, e.value); if (t) farm?.toast(t); if (e.result === 1 && e.pet) menus?.openPet(e.pet); else menus?.refresh(); });
+  // ADR-727: survival chronicle entries (owner only) — collected for the Guide's "Your story"
+  // section and mirrored to localStorage per (seed, player) so the story survives page reloads
+  // even before the server replays it.
+  c.onEvent(ChronicleEvt, (e) => {
+    const entry = { code: e.code, day: e.day, value: e.value };
+    if (!chronicleEntries.some((x) => x.code === entry.code && x.day === entry.day && x.value === entry.value)) {
+      chronicleEntries.push(entry);
+      chronicleEntries.sort((a, b) => a.day - b.day);
+      try { localStorage.setItem(chronicleKey(), JSON.stringify(chronicleEntries)); } catch { /* best effort */ }
+    }
+  });
   // Task 22 worker feedback (owner only): hired / job set / released -> toast + panel refresh
   // ADR-319 / ADR-320 mount feedback (owner only): taming progress, tamed, spooked, saddle changes, blocked actions -> toast + panel refresh
   c.onEvent(MountEventEvt, (e) => { const t = mountEventText(e.result, e.value); if (t) farm?.toast(t); if (e.result === 2 && e.mount) menus?.openMount(e.mount); else menus?.refresh(); });
@@ -789,6 +811,7 @@ const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number
 };
 /** Task 14: the second loading screen — same style as the first — over a world start, until it is loaded. */
 const enterWorld = async (start: () => Promise<unknown>): Promise<void> => {
+  chronicleRestore(); // ADR-727: reload the local mirror for this world
   if (!boot) { await start(); await signalReady(); return; }
   boot.showLoading("Loading world…");
   let started = false;
@@ -965,7 +988,9 @@ input.onDeviceChange(() => tutorialUi?.update());
 // ADR-153: death screen + Respawn (mouse / touch / keyboard / gamepad) and the death-bag compass; above the tutorial and menus.
 deathUi = mountDeathScreen(root, { world: () => world, player: () => session.player,
   respawn: () => { const c = session.client; if (!c?.connected) return false; try { return c.sendCommand(gameplayNet(RespawnCmd), {} as never) !== false; } catch { return false; } },
-  onDeath: () => { menus?.nav.closeAll(); buildMode.stop(); }, view: () => input.viewQuarter });
+  onDeath: () => { menus?.nav.closeAll(); buildMode.stop(); }, view: () => input.viewQuarter,
+  hardcore: () => world.isRegistered(WorldRules) && world.has(world.environment, WorldRules) ? worldRules(world).hardcore : false, // ADR-720
+  onLeave: () => quitToMenu() });
 // ADR-253: four 90° views (KBM [ / ], pad RB + D-pad ←/→ or LT + D-pad ←/→ in build mode, ⟲ / ⟳ HUD for mouse / touch)
 camRot = attachCameraRotate({ target: () => iso?.renderer, input, root, frameBoundary: true, spinTarget: () => canvas,
   pivot: () => iso?.rotationPivot(),
@@ -1072,6 +1097,6 @@ function wireUiSounds(a: AudioSystem): void {
   new MutationObserver((ms) => { for (const m of ms) { const el = m.target; if (el instanceof HTMLElement && el.id === "farm-toast" && el.textContent) { if (el.dataset["kind"] !== "levelup") a.ui("ui.notify"); return; } } })
     .observe(document.body, { childList: true, subtree: true });
 }
-function frame(now: number): void { requestAnimationFrame(frame); const dt = Math.min(now - last, 250); last = now; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
+function frame(now: number): void { requestAnimationFrame(frame); const dt = Math.min(now - last, 250); last = now; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n); } } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
 requestAnimationFrame(frame);
 export const buildPreview = () => buildMode.preview;

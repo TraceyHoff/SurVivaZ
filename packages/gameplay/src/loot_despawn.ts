@@ -15,7 +15,7 @@
 import type { Entity, World } from "@engine/core";
 import { Transform, Weather } from "@engine/core";
 import raw from "../data/pvp.json";
-import { Container, LootBag } from "./components.js";
+import { Container, ContainerViewers, LootBag } from "./components.js";
 import { gameplayDefs, isAuthority } from "./config.js";
 import { secondsToTicks } from "./defs.js";
 import { emit, ev } from "./events.js";
@@ -24,6 +24,9 @@ import { listSlots } from "./inventory.js";
 import { LootSource, type LootSourceId } from "./loot_labels.js";
 import { isRaining } from "./realism.js";
 import { shelterAt } from "./building/shelter.js";
+import { riverCurrentAt } from "./river_current.js";
+import { isWaterId } from "@engine/world";
+import { TerrainRes } from "./world.js";
 
 export interface DespawnTuning {
   droppedSeconds: number; deathBagSeconds: number; thrownSeconds: number; creatureLootSeconds: number; stallBagSeconds: number;
@@ -99,6 +102,27 @@ function rainFillPlacedBag(world: World, bag: Entity): void {
   }
 }
 /** postSim "gameplay.lootBags" (every 20 ticks): emptied bookkeeping, expiry, then the ground cap. */
+/**
+ * ADR-718: floating loot drifts. A bag resting on flowing water (ADR-490 river current —
+ * forced rivers and network channels; still water has no current and is skipped) is pushed
+ * downstream at 80% of the swimmer current, beaching when the next tile is not water. Bags
+ * being viewed stay put. Runs on a 10-tick cadence; bags are few, so the cost is negligible.
+ */
+export function lootBagDriftSystem(world: World): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  if (world.tick % 10 !== 0) return;
+  const terrain = world.getResource(TerrainRes); if (!terrain) return;
+  const step = gameplayDefs(world).movement.riverCurrentTilesPerSec * 0.8 * (10 / 20);
+  for (const b of [...world.query([LootBag, Transform])].sort((a, c) => a - c)) {
+    if (world.has(b, ContainerViewers) && (world.getField(b, ContainerViewers, "count") ?? 0) > 0) continue;
+    const t = world.get(b, Transform)!;
+    if (!isWaterId(terrain.tileAt(Math.floor(t.x), Math.floor(t.y)))) continue;
+    const cur = riverCurrentAt(world, t.x, t.y); if (!cur) continue;
+    const nx = t.x + cur.x * step, ny = t.y + cur.y * step;
+    if (!isWaterId(terrain.tileAt(Math.floor(nx), Math.floor(ny)))) continue; // beached
+    world.set(b, Transform, { x: nx, y: ny });
+  }
+}
 export function lootBagDespawnSystem(world: World): void {
   if (!isAuthority(world) || world.isReplaying) return;
   const now = world.tick; const live: { b: Entity; spawn: number; prot: boolean }[] = [];

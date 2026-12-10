@@ -9,6 +9,7 @@
 import { defineResource, entityIndex, Transform, type Entity, type World } from "@engine/core";
 import { installSpatialIndex } from "@engine/world";
 import { BuildPiece, CraftingStation, Crafter, Dead, Power, Equipment, Fuel, Worn, IntentAction, Inventory, PlayerIntent, WorkerOrder, Worker, WorkerJob } from "../components.js";
+import { craftQualityFor } from "../quality.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, StationKind, WearSlot, type RecipeDef } from "../defs.js";
 import { skillMul } from "../skills/tree.js";
@@ -159,7 +160,7 @@ export function craftingSystem(world: World, dt: number): void {
     const why = checkRecipe(world, e, r);
     clear();
     if (why) { fail(current, why); continue; }
-    exchangeItems(world, e, isCreativePlayer(world, e) ? [] : r.ingredients, [r.output], false, crafterIdFor(world, e, r.output.item)); // ADR-581: free in creative
+    exchangeItems(world, e, isCreativePlayer(world, e) ? [] : r.ingredients, [r.output], false, crafterIdFor(world, e, r.output.item), craftQualityFor(world, e, current)); // ADR-581: free in creative; ADR-714: quality roll
     if (world.getField(e, Worker, "job") === WorkerJob.Craft && world.has(e, WorkerOrder)) {
       const selected = Array.from(world.getArray(e, WorkerOrder, "selections") ?? []).filter(Boolean);
       const i = selected.indexOf(current); if (i >= 0) world.setField(e, WorkerOrder, "craftCursor", (i + 1) % selected.length);

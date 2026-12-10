@@ -20,6 +20,7 @@ import { defineCommand, PlayerId, Transform, type CommandDef, type CommandHandle
 import { Animal, AnimalSkills, Dead, Health, Pet, Tamed } from "./components.js";
 import { gameplayDefs } from "./config.js";
 import { animalDefs } from "./population.js";
+import { geneticsOf } from "./genetics.js";
 import type { AnimalSkillEffectType, AnimalSkillTree } from "./defs.js";
 
 export const ANIMAL_SKILL_FAIL = { None: 0, NotFound: 1, NotOwner: 2, TooFar: 3, NoTree: 4, NoPoints: 5, Owned: 6, MissingReq: 7 } as const;
@@ -77,22 +78,34 @@ export function reconcileAnimalSkills(world: World, e: Entity): void {
   world.set(e, AnimalSkills, { level, points: Math.max(0, total - spent) });
 }
 
-export interface AnimalSkillMods { produce: number; produceSpeed: number; fertility: number; damageMul: number; healthMul: number; speedMul: number }
+export interface AnimalSkillMods { produce: number; produceSpeed: number; fertility: number; damageMul: number; healthMul: number; speedMul: number;
+  /** ADR-719: genetics produce multiplier (NOT folded into `produce`, which is an integer
+   *  extra-unit count — consumers apply this via stochastic rounding to keep counts whole). */
+  geneticProduce: number }
 /** Summed effect of all bought nodes (multipliers are 1 + sum of fractions; produce is an extra-unit count). */
 export function animalSkillMods(world: World, e: Entity): AnimalSkillMods {
-  const mods: AnimalSkillMods = { produce: 0, produceSpeed: 0, fertility: 0, damageMul: 1, healthMul: 1, speedMul: 1 };
-  const tree = gameplayDefs(world).animalSkillTree(animalKindKey(world, e) ?? ""); if (!tree || !world.has(e, AnimalSkills)) return mods;
-  const bits = world.getField(e, AnimalSkills, "nodes") ?? 0;
-  tree.nodes.forEach((n, i) => {
-    if (!(bits & (1 << i))) return;
-    const v = n.effect.value;
-    if (n.effect.type === "produce") mods.produce += v;
-    else if (n.effect.type === "produceSpeed") mods.produceSpeed += v;
-    else if (n.effect.type === "fertility") mods.fertility += v;
-    else if (n.effect.type === "damage") mods.damageMul += v;
-    else if (n.effect.type === "health") mods.healthMul += v;
-    else if (n.effect.type === "speed") mods.speedMul += v;
-  });
+  const mods: AnimalSkillMods = { produce: 0, produceSpeed: 0, fertility: 0, damageMul: 1, healthMul: 1, speedMul: 1, geneticProduce: 1 };
+  const tree = gameplayDefs(world).animalSkillTree(animalKindKey(world, e) ?? "");
+  if (tree && world.has(e, AnimalSkills)) {
+    const bits = world.getField(e, AnimalSkills, "nodes") ?? 0;
+    tree.nodes.forEach((n, i) => {
+      if (!(bits & (1 << i))) return;
+      const v = n.effect.value;
+      if (n.effect.type === "produce") mods.produce += v;
+      else if (n.effect.type === "produceSpeed") mods.produceSpeed += v;
+      else if (n.effect.type === "fertility") mods.fertility += v;
+      else if (n.effect.type === "damage") mods.damageMul += v;
+      else if (n.effect.type === "health") mods.healthMul += v;
+      else if (n.effect.type === "speed") mods.speedMul += v;
+    });
+  }
+  // ADR-719: inherited traits fold in on top of bought nodes
+  const g = geneticsOf(world, e);
+  mods.healthMul *= g.health;
+  mods.speedMul *= g.speed;
+  mods.damageMul *= g.damage;
+  mods.fertility += g.fertility - 1;
+  mods.geneticProduce = g.produce;
   return mods;
 }
 /** Farm-animal XP: production and feeding award XP; level-ups grant points via reconcile (cap = tuning maxLevel). */

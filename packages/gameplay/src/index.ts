@@ -5,6 +5,8 @@
  */
 export * from "./components.js";
 export * from "./events.js";
+export * from "./chronicle.js";
+export * from "./quality.js";
 export * from "./defs.js";
 export * from "./config.js";
 export * from "./data.js";

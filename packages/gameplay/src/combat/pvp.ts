@@ -12,10 +12,11 @@
  */
 import { defineCommand, defineResource, PlayerId, Transform, type CommandHandlers, type Entity, type World } from "@engine/core";
 import raw from "../../data/pvp.json";
-import { Anim, AnimState, Burning, CombatTag, Container, ContainerViewers, Dead, Equipment, Health, Inventory, LootBag, NO_SLOT, Survival, WeaponState } from "../components.js";
+import { Anim, AnimState, Burning, CombatTag, Container, ContainerViewers, Dead, Equipment, Health, Inventory, LootBag, NO_SLOT, Survival, WeaponState, WorldRules } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks } from "../defs.js";
 import { emit, ev } from "../events.js";
+import { isAiHuman } from "../skills/xp.js";
 import { addItem, listSlots, moveSlotTuples } from "../inventory.js";
 import { bagSpawnTick, lootBagInit } from "../loot_despawn.js";
 import { LootSource, tagLootSource } from "../loot_labels.js";
@@ -110,12 +111,16 @@ export function deathBagSystem(world: World): void {
   for (const e of [...world.query([Dead, Inventory, Survival])].sort((a, b) => a - b)) if (world.getField(e, Dead, "tick") === world.tick) dropDeathBag(world, e);
 }
 /** postSim despawn: see loot_despawn.ts (ADR-238). */
-export { lootBagDespawnSystem } from "../loot_despawn.js";
+export { lootBagDespawnSystem, lootBagDriftSystem } from "../loot_despawn.js";
 
 // ---- respawn ------------------------------------------------------------------------------------------
-export type RespawnReject = "not_dead" | "too_soon" | undefined;
+export type RespawnReject = "not_dead" | "too_soon" | "hardcore" | undefined;
 export function canRespawn(world: World, e: Entity): RespawnReject {
   const at = world.getField(e, Dead, "tick"); if (at === undefined || !world.has(e, Survival)) return "not_dead";
+  // ADR-720: in a hardcore world a human player's death is permanent (the server forgets the
+  // character shortly after death - see server.hardcoreDeath). AI humans still respawn. (Reads
+  // the component directly: hordes.ts imports the combat module, so worldRules() would cycle.)
+  if (world.get(world.environment, WorldRules)?.hardcore === 1 && !isAiHuman(world, e)) return "hardcore";
   return world.tick < at + secondsToTicks(PVP.respawnSeconds, DT) ? "too_soon" : undefined;
 }
 export function respawnPlayer(world: World, e: Entity): RespawnReject {

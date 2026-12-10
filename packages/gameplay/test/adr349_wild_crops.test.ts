@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { setSeason } from "@engine/core";
+import { setSeason, Transform } from "@engine/core";
 import { CHUNK_SIZE, ProceduralGenerator } from "@engine/world";
 import * as G from "../src/index.js";
 import { collect, makeWorld, steps } from "./helpers.js";
@@ -188,14 +188,25 @@ describe("ADR-349: fruit trees and crops visible in the world", () => {
     const crop = [...w.query([G.Crop])][0]!;
     G.water(w, 11.5, 10.5);
     const grow = G.FARMING.plantables.find((x) => x.seed === "wheat_seeds")!.growSeconds;
-    for (let i = 0; i < grow && w.isAlive(crop); i++) G.cropGrowthSystem(w);
-    expect(w.isAlive(crop)).toBe(false);
+    for (let i = 0; i < grow * 2 && w.get(crop, G.Crop)!.kind > 0; i++) G.cropGrowthSystem(w); // ADR-715: soil factor (0.975 after one planting) needs a few extra passes
+    expect(w.isAlive(crop)).toBe(true); expect(w.get(crop, G.Crop)!.kind).toBe(0); // ADR-715: matured into a node; the tilled soil entity persists
     const node = [...w.query([G.ResourceNode])].find((n) => w.get(n, G.ResourceNode)!.kind === d.resourceId("crop_wheat"))!;
     expect(node).toBeDefined();
     G.setIntent(w, p, { action: G.IntentAction.Gather, target: node });
     steps(w, 40);
     expect(w.isAlive(node)).toBe(false); // oneShot harvest removes it
     expect(G.countItem(w, p, d.itemId("wheat"))).toBeGreaterThan(0);
-    expect(G.countItem(w, p, d.itemId("wheat_seeds"))).toBeGreaterThan(0);
+    // crop_wheat returns its seeds at chance 0.6 per harvest (data-pinned in the yields
+    // table) — a single draw can legitimately miss (and node-keyed gather streams can
+    // correlate), so verify the seed return across a batch of fresh nodes, the ADR-247
+    // pattern used by the Task 28/32 crop tests
+    w.set(p, Transform, { x: 3.5, y: 3 });
+    const seedsBefore = G.countItem(w, p, d.itemId("wheat_seeds"));
+    for (let i = 0; i < 12; i++) {
+      const n = G.spawnResourceNode(w, "crop_wheat", 3, 3);
+      for (let k = 0; k < 12 && w.isAlive(n); k++) { G.setIntent(w, p, { action: G.IntentAction.Gather, target: n }); steps(w, 30); }
+      if (w.isAlive(n)) w.destroy(n);
+    }
+    expect(G.countItem(w, p, d.itemId("wheat_seeds")) - seedsBefore).toBeGreaterThan(0);
   });
 });

@@ -5,7 +5,7 @@
  */
 import { CHUNK_SIZE, PREVIEW, ProceduralGenerator, SURVEY_STRIDES, computeSpawnPoints, northUpToWorld, sampleWorldSurvey, worldPreviewSvg, worldToSurveyPixel, randomWorldSeed, type WorldPreview } from "@engine/world";
 import { defaultDefs, mapAbandonedSites, type MapAbandonedSite } from "@engine/gameplay";
-import { reliefParallel, sitesParallel } from "./survey-parallel.js";
+import { reliefParallel, sitesParallel, surveyWorkersAvailable } from "./survey-parallel.js";
 import { loadStoredSurvey, storeSurvey } from "./survey-cache.js";
 import { parseWorldSeed } from "./world-seed.js";
 import { loadShowStructures, saveShowStructures } from "./map-prefs.js";
@@ -41,9 +41,9 @@ export function spawnPointName(index: number): string {
   return String(index + 1);
 }
 /** hostCap: desktop P2P host player cap incl. the host (mobile hosts are fixed at 6, see p2p.ts). */
-export interface Settings { bots: number; showHud: boolean; fullscreen: boolean; hostCap: number; /** ADR-121: new-world rules */ hordes: boolean; hordeGraceDays: number; /** Task 22: AI humans in multiplayer (new worlds) */ aiHumans?: boolean; /** ADR-535: ambient zombies in new worlds (default on; off also stops hordes) */ zombies?: boolean; /** ADR-580: Creative mode in new worlds (default OFF; free craft/build, no vitals drain or damage for human players) */ creative?: boolean; /** ADR-126: tool symbol near resource nodes */ toolHints: boolean; /** ADR-173: name tags over other players */ nameTags?: boolean; /** ADR-306: hidden-ledge drop arrows (on by default; off for a harder run) */ ledgeWarnings?: boolean; /** ADR-239/243: HUD temperature units (default F; C only with tempUnitChosen) */ tempUnit?: "C" | "F"; /** ADR-243: the player picked tempUnit themselves */ tempUnitChosen?: boolean }
+export interface Settings { bots: number; showHud: boolean; fullscreen: boolean; hostCap: number; /** ADR-121: new-world rules */ hordes: boolean; hordeGraceDays: number; /** Task 22: AI humans in multiplayer (new worlds) */ aiHumans?: boolean; /** ADR-535: ambient zombies in new worlds (default on; off also stops hordes) */ zombies?: boolean; /** ADR-580: Creative mode in new worlds (default OFF; free craft/build, no vitals drain or damage for human players) */ creative?: boolean; /** ADR-720: Hardcore mode in new worlds (default OFF; death deletes the character) */ hardcore?: boolean; /** ADR-126: tool symbol near resource nodes */ toolHints: boolean; /** ADR-173: name tags over other players */ nameTags?: boolean; /** ADR-306: hidden-ledge drop arrows (on by default; off for a harder run) */ ledgeWarnings?: boolean; /** ADR-239/243: HUD temperature units (default F; C only with tempUnitChosen) */ tempUnit?: "C" | "F"; /** ADR-243: the player picked tempUnit themselves */ tempUnitChosen?: boolean }
 /** ADR-121: the world rules a NEW local / hosted world is created with (an existing save keeps its own). */
-export function newWorldRules(s: Settings = loadSettings()): { hordes: boolean; hordeGraceDays: number; aiHumans: boolean; zombies: boolean; creative: boolean } { return { hordes: s.hordes !== false, hordeGraceDays: Math.max(0, Math.min(30, Number(s.hordeGraceDays) || 0)), aiHumans: s.aiHumans !== false, zombies: s.zombies !== false, creative: s.creative === true }; }
+export function newWorldRules(s: Settings = loadSettings()): { hordes: boolean; hordeGraceDays: number; aiHumans: boolean; zombies: boolean; creative: boolean; hardcore: boolean } { return { hordes: s.hordes !== false, hordeGraceDays: Math.max(0, Math.min(30, Number(s.hordeGraceDays) || 0)), aiHumans: s.aiHumans !== false, zombies: s.zombies !== false, creative: s.creative === true, hardcore: s.hardcore === true }; }
 const SETTINGS_KEY = "engine-settings";
 /** ADR-243: the HUD temperature unit a Settings object resolves to. °F is the default; °C only when the player picked it
  *  (`tempUnitChosen`). A bare `tempUnit: "C"` is the ADR-239 default that every Settings save wrote, not a choice -> °F. */
@@ -66,7 +66,7 @@ export function tempUnitControl(s: { tempUnit?: string; tempUnitChosen?: boolean
 }
 export function saveSettings(s: Settings): void { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as object), ...s })); } catch { /* private mode */ } }
 export function loadSettings(): Settings {
-  try { return { bots: 3, showHud: true, fullscreen: true, hostCap: 12, hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: false, toolHints: true, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings> }; } catch { return { bots: 3, showHud: true, fullscreen: true, hostCap: 12, hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: false, toolHints: true }; }
+  try { return { bots: 3, showHud: true, fullscreen: true, hostCap: 12, hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: false, hardcore: false, toolHints: true, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings> }; } catch { return { bots: 3, showHud: true, fullscreen: true, hostCap: 12, hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: false, hardcore: false, toolHints: true }; }
 }
 
 const CSS = (base: string): string => `@font-face{font-family:Fredoka;src:url(${base}art/ui/fonts/Fredoka.ttf) format("truetype");font-display:swap}
@@ -571,6 +571,14 @@ export class BootUI {
           // overlay (ADR-693) covers the wait either way.
           const cached = reliefCache.get(stride) ?? loadStoredSurvey(value, stride);
           if (cached) { reliefCache.set(stride, cached); withSurvey(cached); return; }
+          // No worker pool can exist (no Worker, or a single-core device): run the
+          // original synchronous sweep right here, exactly as before ADR-712 — the
+          // async path would only fall back to it after a promise hop.
+          if (!surveyWorkersAvailable()) {
+            const survey = sampleWorldSurvey(gen, stride);
+            reliefCache.set(stride, survey); storeSurvey(value, stride, survey);
+            withSurvey(survey); return;
+          }
           void reliefParallel(value, stride).then((p) => {
             if (run !== surveyRun) return; // a newer draw superseded this one
             const survey = p ?? sampleWorldSurvey(gen, stride);
@@ -690,6 +698,8 @@ export class BootUI {
         const l6b = document.createElement("label"); l6b.append("Zombies (new worlds)", zb);
         const cr = document.createElement("input"); cr.type = "checkbox"; cr.checked = s.creative === true; cr.dataset["setting"] = "creative"; // ADR-580
         const l6c = document.createElement("label"); l6c.append("Creative mode (new worlds)", cr);
+        const hc = document.createElement("input"); hc.type = "checkbox"; hc.checked = s.hardcore === true; hc.dataset["setting"] = "hardcore"; // ADR-720
+        const l6d = document.createElement("label"); l6d.append("Hardcore mode (new worlds) - death is permanent", hc);
         const tu = tempUnitControl(s); const l7 = tu.el; // ADR-243: near the top, gamepad/touch toggle
         // ADR-483: the in-game-only rows, brought to the start menu. Graphics/audio/FX live-apply
         // (same as in-game); the three toggles are plain engine-settings booleans saved on Save.
@@ -710,8 +720,8 @@ export class BootUI {
         const fxRows = opts.fx ? fxSettingsRows(opts.fx) : undefined;
         const audioRows = opts.audio ? audioSettingsRows(opts.audio) : undefined;
         const manage = document.createElement("button"); manage.className = "alt"; manage.textContent = "Delete progress…"; manage.dataset["action"] = "manage-saves"; manage.addEventListener("click", saves);
-        const save = (): void => { const qp = parsePreset(q.value) ?? DEFAULT_QUALITY_PRESET; savePreset(qp); localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as object), bots: Math.max(0, Math.min(12, Number(bots.value) || 0)), showHud: hud.checked, fullscreen: fs.checked, toolHints: th.checked, nameTags: nt.checked, ledgeWarnings: lw.checked, hordes: hz.checked, hordeGraceDays: Math.max(0, Math.min(30, Number(gd.value) || 0)), zombies: zb.checked, creative: cr.checked, aiHumans: ah.checked, hostCap: Math.max(2, Math.min(32, Math.round(Number(cap.value)) || 12)), ...tu.patch() })); main(); };
-        this.screen([["Save", save], ["Back", main, "alt"]], main, `<h2>Settings</h2>`, l7, l1, l1b, l2, l3, l4, l5, l6, l6b, l6c, l8, l9, l10, l11, ...(fxRows ? [fxRows] : []), ...(audioRows ? [audioRows] : []), manage);
+        const save = (): void => { const qp = parsePreset(q.value) ?? DEFAULT_QUALITY_PRESET; savePreset(qp); localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as object), bots: Math.max(0, Math.min(12, Number(bots.value) || 0)), showHud: hud.checked, fullscreen: fs.checked, toolHints: th.checked, nameTags: nt.checked, ledgeWarnings: lw.checked, hordes: hz.checked, hordeGraceDays: Math.max(0, Math.min(30, Number(gd.value) || 0)), zombies: zb.checked, creative: cr.checked, hardcore: hc.checked, aiHumans: ah.checked, hostCap: Math.max(2, Math.min(32, Math.round(Number(cap.value)) || 12)), ...tu.patch() })); main(); };
+        this.screen([["Save", save], ["Back", main, "alt"]], main, `<h2>Settings</h2>`, l7, l1, l1b, l2, l3, l4, l5, l6, l6b, l6c, l6d, l8, l9, l10, l11, ...(fxRows ? [fxRows] : []), ...(audioRows ? [audioRows] : []), manage);
       };
       // Delete progress (ADR-099, ADR-436): pick what to delete from this device, then hold to confirm.
       const slot = opts.slot ?? "1";

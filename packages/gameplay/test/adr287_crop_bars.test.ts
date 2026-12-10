@@ -19,7 +19,7 @@ describe("ADR-287 crop inspection bars", () => {
     const { w, p, c } = setup(); expect(inspect(w, p).growth).toBe(0);
     G.water(w, 11.5, 10.5); w.set(c, G.Crop, { growth: 0.4 }); expect(inspect(w, p).growth).toBeCloseTo(0.4);
     w.set(c, G.Crop, { growth: 0.99999 }); G.cropGrowthSystem(w);
-    expect(w.isAlive(c)).toBe(false); const done = inspect(w, p); expect(done.growth).toBe(1);
+    expect(w.isAlive(c)).toBe(true); expect(w.get(c, G.Crop)!.kind).toBe(0); const done = inspect(w, p); expect(done.growth).toBe(1); // ADR-715: soil persists at maturity
     expect(w.has(done.target, G.GrownPlant)).toBe(true); w.set(done.target, G.ResourceNode, { amount: 0 });
     expect(G.cropInspection(w, p)).toBeUndefined();
   });
@@ -35,7 +35,8 @@ describe("ADR-287 crop inspection bars", () => {
     const beforeBase = new Map(before);
     const after = captureState(w, schema, before); const delta = new BitWriter(); encodeDelta(delta, schema, after, beforeBase);
     const result = decodeDelta(new BitReader(delta.finish()), schema, decoded).state;
-    expect(result).toEqual(after); expect(result.get(500)).toBeUndefined();
+    expect(result).toEqual(after); // ADR-715: the soil entity survives maturity, so its replica entry stays (kind now 0)
+    expect(result.get(500)).toBeDefined(); expect((result.get(500)!.get(schema.indexOf(G.Crop, w)!) as unknown as number[])[0]).toBe(0);
     expect(result.get(501)!.has(schema.indexOf(G.GrownPlant, w)!)).toBe(true);
   });
   it("only shows while close: walking away hides the same plant and returning reveals it", () => {

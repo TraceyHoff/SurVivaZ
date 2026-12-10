@@ -1,5 +1,5 @@
-import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes } from "@engine/gameplay";
-import { MountEventEvt } from "./protocol.js";
+import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes, Dead, CraftCompleted, PiecePlaced, ItemConsumed, Died, Respawned, CHRONICLE, CHRONICLE_ONCE, worldDays, hasDisease, maxSkillLevelOf, worldSeason, VitalsState, isBedKey, type ChronicleEntry } from "@engine/gameplay";
+import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
 import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap } from "@engine/gameplay";
@@ -164,7 +164,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
   if (meta) { restoreDayClock(world, meta); restoreSeason(world, meta); }
   // ADR-121: horde rules belong to the save. ADR-258: explicit host AI policy overrides its saved default.
   // ADR-535: zombies likewise belong to the save (meta wins over launch options — new-world-only, like hordes).
-  setWorldRules(world, { ...o.worldRules, ...(meta?.hordes !== undefined ? { hordes: meta.hordes === 1 } : {}), ...(meta?.hordeGraceDays !== undefined ? { hordeGraceDays: meta.hordeGraceDays } : {}), ...(meta?.aiHumans !== undefined && o.worldRules?.aiHumans === undefined ? { aiHumans: meta.aiHumans === 1 } : {}), ...(meta?.zombies !== undefined ? { zombies: meta.zombies === 1 } : {}), ...(meta?.creative !== undefined ? { creative: meta.creative === 1 } : {}) }); // ADR-580: creative belongs to the save too (absent = off)
+  setWorldRules(world, { ...o.worldRules, ...(meta?.hordes !== undefined ? { hordes: meta.hordes === 1 } : {}), ...(meta?.hordeGraceDays !== undefined ? { hordeGraceDays: meta.hordeGraceDays } : {}), ...(meta?.aiHumans !== undefined && o.worldRules?.aiHumans === undefined ? { aiHumans: meta.aiHumans === 1 } : {}), ...(meta?.zombies !== undefined ? { zombies: meta.zombies === 1 } : {}), ...(meta?.creative !== undefined ? { creative: meta.creative === 1 } : {}), ...(meta?.hardcore !== undefined ? { hardcore: meta.hardcore === 1 } : {}) }); // ADR-580/720: creative + hardcore belong to the save too (absent = off)
   if (meta) { world.tick = meta.tick; if (meta.schemaHash !== world.getSchemaHash()) log(`persist: save schema ${meta.schemaHash.toString(16)} != build ${world.getSchemaHash().toString(16)}; chunks with changed persistent components load read-only`); }
   // Clan rank masks / goals / contributions (gameplay ClanState) persist as the world blob "gameplay.clans", written on change.
   { const b = o.store?.readBlob(CLAN_BLOB); if (b) { try { loadClanState(world, decodeClanState(b.bytes)); } catch (e) { log(`persist: clan state unreadable: ${String(e)}`); } } }
@@ -211,7 +211,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
     ...(intactStampTick > 0 ? { legacyChunk: { beforeTick: intactStampTick, mark: markLegacyAbandonedChunk } } : {}),
     storedChunk: markStoredChunk, // ADR-595: saved chunks never grow a new settlement building
     social: permissions,
-    extraMeta: () => { const r = worldRules(world); return { hordes: r.hordes ? 1 : 0, hordeGraceDays: r.hordeGraceDays, aiHumans: r.aiHumans ? 1 : 0, zombies: r.zombies ? 1 : 0, creative: r.creative ? 1 : 0, floorLevels: defs.building.levelHeight, floorStampTick, intactStampTick }; },
+    extraMeta: () => { const r = worldRules(world); return { hordes: r.hordes ? 1 : 0, hordeGraceDays: r.hordeGraceDays, aiHumans: r.aiHumans ? 1 : 0, zombies: r.zombies ? 1 : 0, creative: r.creative ? 1 : 0, hardcore: r.hardcore ? 1 : 0, floorLevels: defs.building.levelHeight, floorStampTick, intactStampTick }; },
     ...(o.catalog ? { appearance: { catalog: o.catalog } } : {}),
   }) : undefined;
   let localPlayerIds = 1; // no store: ids only need to be unique for this run
@@ -428,6 +428,115 @@ export function createGameServer(o: GameServerOptions): GameServer {
     pendingKicks.set(clientId, world.tick + DELETE_KICK_TICKS);
     log(`delete progress: client ${clientId} account ${p.account.slice(0, 8)}… player ${id} (party ${r.party ? "left" : "-"}, clan ${r.clan ? "left" : "-"}, ${r.stalls} stalls, ${r.structures} buildings unowned)`);
   }
+  // ADR-720: hardcore death — a human player's death is permanent. ~15 s after death (the death
+  // bag has long dropped and the death screen has been read), forget the character exactly like a
+  // progress deletion: record deleted, party/clan left, structures unowned (the base becomes a
+  // ruin others — or AI — can claim), connection dropped. Rejoining starts a fresh character.
+  const HARDCORE_FORGET_TICKS = 300; // 15 s at 20 Hz
+  world.addSystem("postSim", "server.hardcoreDeath", () => {
+    if (!worldRules(world).hardcore) return;
+    for (const [cid, p] of players) {
+      if (p.bot || deleting.has(p.account) || !world.has(p.entity, Dead)) continue;
+      const at = world.getField(p.entity, Dead, "tick") ?? world.tick;
+      if (world.tick < at + HARDCORE_FORGET_TICKS) continue;
+      log(`hardcore death: client ${cid} — character forgotten, world persists`);
+      deleteProgress(cid);
+    }
+  });
+  // ADR-727: survival chronicle — milestone entries per PlayerId, persisted as a "chronicle"
+  // store record, streamed to the owning client (join: full replay; then live). Rendered in
+  // the Guide as "Your story so far". Human players only; event-driven + a slow poll for
+  // day/season/illness/skill milestones (no per-tick work).
+  interface ChronState { list: ChronicleEntry[]; seen: Set<number>; joinDay: number; loaded: boolean; sentAll: boolean }
+  const chronicles = new Map<number, ChronState>();
+  const CHRON_NS = "chronicle";
+  const chronState = (pid: number): ChronState => {
+    let st = chronicles.get(pid); if (st) return st;
+    st = { list: [], seen: new Set(), joinDay: Math.floor(worldDays(world)), loaded: false, sentAll: false };
+    chronicles.set(pid, st); return st;
+  };
+  const chronSave = (pid: number, st: ChronState): void => {
+    void o.store?.write({ records: [{ ns: CHRON_NS, id: String(pid), format: 1, bytes: new TextEncoder().encode(JSON.stringify({ joinDay: st.joinDay, list: st.list })), tick: world.tick, ownerKind: 0, ownerId: 0, chunk: "" as const }] })
+      .catch((e) => log(`persist: chronicle save failed: ${String(e)}`));
+  };
+  const chronSend = (pid: number, entry: ChronicleEntry): void => {
+    for (const [cid, p] of players) {
+      if (p.bot || (world.getField(p.entity, PlayerId, "id") ?? 0) !== pid) continue;
+      net.emitEvent(ChronicleEvt, { code: entry.code, day: entry.day, value: entry.value }, { reliable: true, scope: { owner: cid } });
+      return;
+    }
+  };
+  const chronAdd = (pid: number, code: number, value = 0): void => {
+    if (!pid) return;
+    const st = chronState(pid);
+    if (CHRONICLE_ONCE.has(code) && st.seen.has(code)) return;
+    st.seen.add(code);
+    const entry: ChronicleEntry = { code, day: Math.floor(worldDays(world)), value };
+    st.list.push(entry); if (st.list.length > 96) st.list.splice(0, st.list.length - 96);
+    chronSave(pid, st); chronSend(pid, entry);
+  };
+  const pidOfEntity = (e: Entity): number => world.getField(e, PlayerId, "id") ?? 0;
+  const humanPid = (e: Entity): number => { // 0 for bots / non-players
+    for (const [, p] of players) if (p.entity === e) return p.bot ? 0 : pidOfEntity(e);
+    return 0;
+  };
+  world.events.on(CraftCompleted, (ev: { entity: Entity }) => { const pid = humanPid(ev.entity); if (pid) chronAdd(pid, CHRONICLE.FIRST_CRAFT); });
+  world.events.on(PiecePlaced, (ev: { type: number; builder: Entity }) => {
+    const pid = humanPid(ev.builder); if (!pid) return;
+    chronAdd(pid, CHRONICLE.FIRST_BUILD);
+    const key = gameplayDefs(world).pieces.get(ev.type)?.key;
+    if (key && isBedKey(key)) chronAdd(pid, CHRONICLE.FIRST_BED);
+  });
+  world.events.on(ItemConsumed, (ev: { entity: Entity; item: number }) => {
+    const pid = humanPid(ev.entity); if (!pid) return;
+    const key = gameplayDefs(world).items.get(ev.item)?.key;
+    if (key && gameplayDefs(world).vitals.hotMeals.items.includes(key)) chronAdd(pid, CHRONICLE.FIRST_MEAL);
+  });
+  world.events.on(PetEvent, (ev: { entity: Entity; result: number }) => { const pid = humanPid(ev.entity); if (pid && ev.result === 1) chronAdd(pid, CHRONICLE.FIRST_TAME); });
+  world.events.on(MountEvent, (ev: { entity: Entity; result: number }) => { const pid = humanPid(ev.entity); if (pid && ev.result === 2) chronAdd(pid, CHRONICLE.FIRST_MOUNT); });
+  world.events.on(Died, (ev: { entity: Entity; cause: number }) => {
+    const pid = humanPid(ev.entity);
+    if (pid) { chronAdd(pid, CHRONICLE.DEATH, ev.cause); return; }
+    const src = world.getField(ev.entity, VitalsState, "lastDamageSource") ?? 0;
+    if (src) { const kpid = humanPid(src as Entity); if (kpid) chronAdd(kpid, CHRONICLE.FIRST_KILL); }
+  });
+  world.events.on(Respawned, (ev: { entity: Entity }) => { const pid = humanPid(ev.entity); if (pid) chronAdd(pid, CHRONICLE.BACK_FROM_DEAD); });
+  world.addSystem("postSim", "server.chronicle", () => {
+    // Load + join replay (once per player per server run).
+    for (const [, p] of players) {
+      if (p.bot || !p.claimed) continue;
+      const pid = pidOfEntity(p.entity); if (!pid) continue;
+      const st = chronState(pid);
+      if (!st.loaded) {
+        st.loaded = true;
+        const rec = o.store?.listRecords(CHRON_NS).find((r) => r.id === String(pid));
+        if (rec) {
+          try {
+            const data = JSON.parse(new TextDecoder().decode(rec.bytes)) as { joinDay?: number; list?: ChronicleEntry[] };
+            if (typeof data.joinDay === "number") st.joinDay = data.joinDay;
+            for (const e of data.list ?? []) { st.list.push(e); st.seen.add(e.code); }
+          } catch { /* a corrupt record starts a fresh chronicle */ }
+        }
+      }
+      if (!st.sentAll) { st.sentAll = true; for (const e of st.list) chronSend(pid, e); }
+    }
+    if (world.tick % 100 !== 0) return;
+    const day = Math.floor(worldDays(world));
+    const season = worldSeason(world).index;
+    for (const [, p] of players) {
+      if (p.bot) continue;
+      const pid = pidOfEntity(p.entity); if (!pid) continue;
+      const st = chronState(pid);
+      if (day - st.joinDay >= 7) chronAdd(pid, CHRONICLE.DAY_7);
+      const defs = gameplayDefs(world);
+      for (const d of defs.diseases) if (hasDisease(world, p.entity, d.key)) { chronAdd(pid, CHRONICLE.FIRST_ILLNESS); break; }
+      const max = maxSkillLevelOf(world, p.entity) ?? 0;
+      if (max >= 30) chronAdd(pid, CHRONICLE.SKILL_30);
+      if (max >= 60) chronAdd(pid, CHRONICLE.SKILL_60);
+      if (season === 2) chronAdd(pid, CHRONICLE.FIRST_WINTER);
+      else if (st.seen.has(CHRONICLE.FIRST_WINTER)) chronAdd(pid, CHRONICLE.WINTER_SURVIVED);
+    }
+  });
   world.addSystem("postSim", "server.deleteProgress", () => {
     for (const [cid, t] of pendingKicks) if (world.tick >= t) leave(cid, "progress deleted");
     if (forgotten.size && world.tick % 100 === 0) sweepForgottenPlayers(world, forgotten);

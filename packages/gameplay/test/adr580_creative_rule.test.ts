@@ -19,18 +19,18 @@ describe("ADR-580 creative world rule", () => {
   it("defaults OFF and merges through setWorldRules without touching the other rules", () => {
     const w = makeWorld();
     expect(G.worldRules(w).creative).toBe(false);
-    G.setWorldRules(w, { creative: true });
-    expect(G.worldRules(w)).toEqual({ hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: true });
+    G.setWorldRules(w, { creative: true , hardcore: false });
+    expect(G.worldRules(w)).toEqual({ hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: true , hardcore: false });
     G.setWorldRules(w, { hordeGraceDays: 5 });
     expect(G.worldRules(w).creative).toBe(true); // an unrelated re-set keeps it
-    G.setWorldRules(w, { creative: false });
+    G.setWorldRules(w, { creative: false , hardcore: false });
     expect(G.worldRules(w).creative).toBe(false);
-    const born = makeWorld({ worldRules: { creative: true } });
+    const born = makeWorld({ worldRules: { creative: true , hardcore: false } });
     expect(G.worldRules(born).creative).toBe(true);
   });
 
   it("isCreativePlayer: human players only, creative worlds only", () => {
-    const cw = makeWorld({ worldRules: { creative: true } });
+    const cw = makeWorld({ worldRules: { creative: true , hardcore: false } });
     const human = player(cw, 1);
     const bot = player(cw, 2);
     G.setAiHumanPredicate(cw, (e) => e === bot); // the server registers this from its session table
