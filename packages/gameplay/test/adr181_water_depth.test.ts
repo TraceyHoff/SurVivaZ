@@ -30,7 +30,7 @@ describe("ADR-181 shallow vs deep water", () => {
     const w = world(); const land = dx(w, -5.5, R);
     expect(dx(w, 0.5, R) / land).toBeCloseTo(0.7, 2);
     expect(dx(w, 10.5, R) / land).toBeCloseTo(G.defaultDefs().movement.swimSpeedMul, 2);
-    expect(G.defaultDefs().movement.swimSpeedMul).toBeLessThan(0.4);
+    expect(G.defaultDefs().movement.swimSpeedMul).toBeLessThan(0.5); // ADR-709: raised 0.35 -> 0.45 (still well under wading)
     expect(dx(w, 10.5, R, true)).toBeCloseTo(dx(w, 10.5, R), 5);
     expect(dx(w, 0.5, R, true)).toBeGreaterThan(dx(w, 0.5, R) * 1.2);
   });

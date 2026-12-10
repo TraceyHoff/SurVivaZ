@@ -7,6 +7,7 @@
   "dayNightAmplitude": 8,
   "nightThreatMul": 2.0,
   "wetChill": 6,
+  "immersionChill": 10,
   "dryPerSec": 0.02,
   "heatDryMul": 3,
   "shelterTempBonus": 4,

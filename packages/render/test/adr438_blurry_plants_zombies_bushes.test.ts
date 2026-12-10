@@ -83,20 +83,22 @@ describe("ADR-438: blurry plants, zombies and berry bushes", () => {
     for (const k of ["nature_trees", "nature_mounts_horse_0", "nature_critters_a_24x24", "pets_dog_lab"]) expect(RESIDENT_PLANT_RE!.test(k), k).toBe(false);
   });
 
-  it("at the 128 MB phone budget the core atlases stay at 1x while the hot tier halves (packed 120 MB <= 128 MB)", async () => {
+  it("at the 128 MB phone budget the core atlases stay at 1x while the hot tier pays (packed <= 128 MB)", async () => {
     const list = residentList(); expect(list.length).toBe(77);
     const a = am(128); for (const k of WORLD) a.recentlyUsed.add(k);
     await a.fitBudget(list, 0, 0);
-    expect(a.downscale).toBe(0.5); // the hot tier still halves: the pin is paid for, not free
+    // ADR-710 re-pin: the character sheets are guaranteed at 1x at every budget now, and in this
+    // tight synthetic list the hot tier pays 0.25 for them (on the real registry plan the hot
+    // tier is unchanged — the guarantee is funded by slack there, see ADR-605/710).
+    expect(a.downscale).toBe(0.25);
     for (const k of CORE_KEYS) expect(effScale(a, list, k), `${k} stored scale`).toBe(1);
-    expect([...a.fitInfo.pinned].sort()).toEqual([...CORE_KEYS].sort());
+    expect([...a.fitInfo.pinned].sort()).toEqual([...CORE_KEYS, "characters", "characters_b", "characters_c", "furniture", "openings"].sort()); // core + ADR-710 char set + the winning ADR-512 base-piece tier (furniture/openings)
     // the real GPU cost of the winning plan stays inside the budget (packed layers, not the shelf estimate)
     expect((a.layers * a.layerBytes(list)) / MB).toBeLessThanOrEqual(128);
-    // the rest of the hot tier still pays the 0.5x (tiles / decor were halved before too: no new blur elsewhere)
-    expect(effScale(a, list, "tiles")).toBe(0.5);
-    expect(effScale(a, list, "decor")).toBe(0.5);
-    // characters keep their ADR-237 pin whenever the full pin set fits; they are not demoted by the core tier
-    expect(effScale(a, list, "characters")).toBeGreaterThanOrEqual(0.5);
+    expect(effScale(a, list, "tiles")).toBe(0.25);
+    expect(effScale(a, list, "decor")).toBe(0.25);
+    // characters are guaranteed full res at every budget (ADR-710), not just pinned when convenient
+    expect(effScale(a, list, "characters")).toBe(1);
   });
 
   it("at the 256 MB console budget the core atlases stay at 1x too", async () => {

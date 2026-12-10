@@ -23,7 +23,7 @@ import { EmitterKind, isRaining } from "../realism.js";
 import { shelterAt, roomOpennessAt, type Shelter } from "../building/shelter.js";
 import { waterproofOf } from "../combat/arms.js";
 import { dryWetness } from "../exposure-stages.js";
-import { inWater } from "./movement.js";
+import { inDeepWater, inWater } from "./movement.js";
 import { FREEZING_C, isWaterFrozen } from "../frozen.js"; // ADR-450: the constant lives in frozen.ts (cycle-free home)
 import { TerrainRes, snowRemainder } from "../world.js"; // ADR-466: snow remainder + chunk-centre water check
 import { isUnderground, TERRAIN } from "../terrain_depth.js";
@@ -480,7 +480,8 @@ export function exposureSystem(world: World, dt: number): void {
     let wet = ex.data.wetness[s]!;
     // Task 33: standing in a water tile wets you (and your worn gear, which shares your wetness) even when
     // it is not raining. Drying afterwards follows the existing rules below (indoors / by a fire).
-    if (inWater(world, x, y)) wet += WATER_WET_PER_SEC * dt;
+    const inWat = z < 0.5 && inWater(world, x, y); // z guard: standing on a deck over water is not immersion
+    if (inWat) wet += WATER_WET_PER_SEC * dt;
     // ADR-312: rain / snow wets in proportion to rain exposure (a roof overhead blocks most of it).
     else if (wdef.wetnessPerSec > 0 && sh.rain > 0) wet += wdef.wetnessPerSec * w.intensity * sh.rain * (1 - waterproofOf(world, e)) * dt;
     // ADR-465: wind dries you too when you are unsheltered from it (sh.wind > 0) — same shape as the
@@ -503,7 +504,11 @@ export function exposureSystem(world: World, dt: number): void {
       - env.wetChill * wet - env.windChillPerSpeed * Math.sqrt(Math.max(0, w.windSpeed)) * sh.wind // ADR-312: walls block the wind
       // ADR-472: wet x wind synergy — soaked in a gale loses extra heat on top of the additive wet
       // and wind terms (windWetSynergyMul of the wind term again, scaled by wetness; walls block it too).
-      - env.windChillPerSpeed * Math.sqrt(Math.max(0, w.windSpeed)) * wet * env.windWetSynergyMul * sh.wind;
+      - env.windChillPerSpeed * Math.sqrt(Math.max(0, w.windSpeed)) * wet * env.windWetSynergyMul * sh.wind
+      // ADR-708: immersion — water strips heat far faster than air, so standing in it chills felt
+      // temperature directly (deep water full immersionChill, wading shallows half). In hot weather
+      // the same term is the fastest way to cool down; in winter it makes a swim dangerous in minutes.
+      - (inWat ? (env.immersionChill ?? 10) * (inDeepWater(world, x, y) ? 1 : 0.5) : 0);
     // Fully enclosed + roofed: protected from the elements and from death by them — felt never leaves the comfort
     // band, except for the room's own fire heat on top (a sealed room with a roaring fire can still overheat).
     // ADR-596: inside a powered-tier room the thermostat sets the base (warm in winter, cool in summer); unpowered it

@@ -1912,8 +1912,12 @@ export class AtlasManager {
     const creatureGuaranteed = this.textureBudgetMB >= 256;
     // ADR-605: character + zombie sheets get the same by-construction guarantee at the same budget: measured on
     // the real registry they all planned at 0.25 through the tier contest (the player blurry when zoomed in).
+    // ADR-710: the char guarantee is unconditional — a phone whose capability probe lands at the 128/160 MB
+    // budget (capableMobile false / lowmem) fell outside ADR-605 and its zombie sheets planned through the
+    // tier contest again, reading blurry on screen. The char set is a dozen small sheets (~20 MB at 1x),
+    // unlike the 80-sheet creature set, so every budget can carry it; the creature guarantee stays >= 256.
     const charPin = list.map((a) => !a.cold && CHAR_PIN_RE.test(a.key));
-    const charGuaranteed = this.textureBudgetMB >= 256;
+    const charGuaranteed = true;
     let pin = 0; // 2 = creature + visible + core pins, 1 = ADR-251 visible + ADR-438 core pins, 5 = ADR-573 core + base + creature pins, 4 = ADR-512 base + core pins, 3 = ADR-438 core pins only, 0 = none
     const pinSet = (): boolean[] | null => pin === 2 ? pinned : pin === 1 ? visCorePin : pin === 5 ? creatureTierPin : pin === 4 ? baseCorePin : pin === 3 ? corePin : null;
     const scaleOf = (i: number, h: number, c: number): number => { const a = list[i]!; const p = (pinSet()?.[i] ?? false) || (creatureGuaranteed && creaturePin[i]!) || (charGuaranteed && charPin[i]!); return Math.min(caps[i]!, a.cold ? c : p ? 1 : h); };

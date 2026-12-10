@@ -26,13 +26,13 @@ const POOL_MIN_SLOTS_LOWMEM = 24, WEAR_1X_SLOTS_LOWMEM = 18, WEAR_FLOOR_SLOTS = 
   BIG_STREAM_SLOTS_LOWMEM = 1, WEAR_SMALL_PX = 672, WEAR_SPLIT_MIN = 4, STREAM_BUDGET_SHARE = 0.25,
   WEAR_BUDGET_SHARE = 0.3, STREAM_FLOOR_SLOTS = 4;
 
-describe("ADR-605 character guarantee (real boot registry)", () => {
-  it("plans every character + zombie sheet at 1.0 at the 256 MB phone budget", async () => {
+/** Replicates rebuild()'s planning for one budget against the real boot registry. */
+async function planAt(budgetMB: number): Promise<{ a: any; list: any[] }> {
     const { result } = await loadMergedPackManifest({ excludeWearShards: true });
     const registry = result.registry as any;
     const sources = sourcesFromManifest(registry, "http://x/art/pack/manifest.json");
     const gl = { canvas: undefined, getParameter: () => 4096, isContextLost: () => false, getError: () => 0 } as never;
-    const a = new AtlasManager(gl, { registerLoader: () => {} } as never, { textureBudgetMB: 256 }) as any;
+    const a = new AtlasManager(gl, { registerLoader: () => {} } as never, { textureBudgetMB: budgetMB }) as any;
     a.atlases = []; a.coldDownscale = 1; a.downscale = 1; a.sideShift = 2; a.pools = []; a.planningRebuild = true;
     setKtx2Transcoder(async () => { throw new Error("stub"); }); // phone installs the basis transcoder
     a.setCompressed({ etc2: true, astc: true, s3tc: false, bptc: false }); // Mali-G68-class phone caps
@@ -89,7 +89,12 @@ describe("ADR-605 character guarantee (real boot registry)", () => {
     const keep = keepVis + Math.max(wearFloor, Math.min(keepWear, wantWear, wearCap) / 2), reserve = keepVis + wearRes;
 
     a.planFit(list, reserve, keep, keepVis + wearFloor);
+    return { a, list };
+}
 
+describe("ADR-605 character guarantee (real boot registry)", () => {
+  it("plans every character + zombie sheet at 1.0 at the 256 MB phone budget", async () => {
+    const { a, list } = await planAt(256);
     const chars = list.filter((x) => CHAR_PIN_RE.test(x.key));
     expect(chars.length, "the real registry carries the character set").toBeGreaterThanOrEqual(9);
     for (const c of chars) expect(c.fitK, `character sheet ${c.key} must plan at full res`).toBe(1);
@@ -103,5 +108,17 @@ describe("ADR-605 character guarantee (real boot registry)", () => {
     // registry (0.25), and the plan stays inside the budget it was given.
     expect(a.downscale).toBeGreaterThanOrEqual(0.25);
     expect(a.residentBytes(list)).toBeLessThanOrEqual(256 * MB);
+  });
+
+  it("ADR-710: character + zombie sheets stay at 1.0 at the 160 and 128 MB budgets", async () => {
+    for (const budget of [160, 128]) {
+      const { a, list } = await planAt(budget);
+      const chars = list.filter((x) => CHAR_PIN_RE.test(x.key));
+      expect(chars.length, "the real registry carries the character set").toBeGreaterThanOrEqual(9);
+      for (const c of chars) expect(c.fitK, `${budget} MB: character sheet ${c.key} must plan at full res`).toBe(1);
+      for (const c of chars) expect(a.pinnedKeys.has(c.key), `${budget} MB: pinnedKeys reports ${c.key}`).toBe(true);
+      // The plan still closes inside the smaller budget (other families pay, never the char set).
+      expect(a.residentBytes(list), `${budget} MB: resident bytes inside budget`).toBeLessThanOrEqual(budget * MB);
+    }
   });
 });

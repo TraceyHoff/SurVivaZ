@@ -167,6 +167,9 @@ export interface SeasonsTuning {
 export interface EnvironmentTuning {
   readonly dayLengthSeconds: number; readonly startTimeOfDay: number; readonly baseTemp: number; readonly dayNightAmplitude: number;
   readonly nightThreatMul: number; readonly wetChill: number; readonly dryPerSec: number; readonly heatDryMul: number;
+  /** ADR-708: extra felt-temperature chill while standing in a water tile (deep water full, shallows
+   *  half) — immersion strips heat far faster than wet clothes. Absent = 10. */
+  readonly immersionChill?: number;
   readonly shelterTempBonus: number; readonly weather: readonly WeatherDef[];
   /** ADR-239 seasons (absent = seasons off). */
   readonly seasons?: SeasonsTuning;

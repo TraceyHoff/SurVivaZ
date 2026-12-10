@@ -382,7 +382,7 @@ export class IsoView {
       animRate: (e, st) => (st === 1 && this.characters.has(e) ? this.walkRate : undefined),
       animChain: (e, st, elapsed) => ((st === 3 || st >= 13) && this.characters.has(e) ? animChainFor(st, this.animCtx(e, elapsed)) : undefined), // ADR-241
       equipment: VEquip, heldSprite: (item) => this.heldSpriteOf(item), heldDye: (e, slot) => { const a = this.view.getArray(e as Entity, VSlotDye, "colors"); const c = a?.[slot] ?? 0; return c !== 0 ? c : undefined; }, offHand: VOffHand, offHandSprite: (item) => this.offHandSpriteOf(item),
-      ...(cat ? { appearance: { ...coreAppearanceBinding(cat), override: (_w: unknown, ve: number) => { const g = this.gearOf.get(ve) ?? null; return this.charArtOn(ve) ? { salt: (g?.salt ?? 0) + 7919, parts: g?.parts ?? [] } : g; }, mapLayers: <L extends { sprite: number; slot: string; layerName?: string }>(ve: number, ls: readonly L[]): L[] => this.charArtLayers(ve, ls) } } : {}) });
+      ...(cat ? { appearance: this.appearanceBinding() } : {}) });
   }
   /** ADR-370: boot warm-up result (first-view page-ins), read by main.ts for the load-cost breakdown. */
   warmupResult: WarmupResult | undefined;
@@ -402,6 +402,17 @@ export class IsoView {
   /** v2 hits by twin (`v2s_`+key) / slot alias, and v1 fallbacks (diagnostics). */
   get charArtStats(): { twin: number; alias: number; v1: number } { return this.charArtMapper?.stats ?? { twin: 0, alias: 0, v1: 0 }; }
   private charArtOn(ve: number): boolean { return this.charArt === "v2s-all" || (this.charArt === "v2s" && ve === this.focusVe); }
+  /** ADR-711: the paper-doll binding, built from the CURRENT cosmetics catalog. mergeWearShard
+   * REPLACES registry.cosmetics on every shard merge, so a binding built once at construction
+   * keeps resolving against the empty boot catalog and no customization layer ever draws in the
+   * world (the creator reads the live catalog, so it looked fine there). ensureWearShards rebinds
+   * after each load — a fresh binding object also resets the renderer's LayerCache, which is
+   * keyed by binding identity (sprites.ts), so already-synced looks re-resolve and dress. */
+  private appearanceBinding() {
+    const cat = noCosmetics ? undefined : this.registry.cosmetics;
+    if (!cat) return undefined as never;
+    return { ...coreAppearanceBinding(cat), override: (_w: unknown, ve: number) => { const g = this.gearOf.get(ve) ?? null; return this.charArtOn(ve) ? { salt: (g?.salt ?? 0) + 7919, parts: g?.parts ?? [] } : g; }, mapLayers: <L extends { sprite: number; slot: string; layerName?: string }>(ve: number, ls: readonly L[]): L[] => this.charArtLayers(ve, ls) };
+  }
   private charArtLayers<L extends { sprite: number; slot: string; layerName?: string }>(ve: number, ls: readonly L[]): L[] {
     if (!this.charArtOn(ve)) return [...ls];
     return (this.charArtMapper ??= new CharArtMapper(this.registry.ids.sprites)).map(ls);
@@ -514,6 +525,10 @@ export class IsoView {
         }
         setResizeSlicing(false);
         try { await this.renderer.atlas.setRegistry(this.registry, sources); } finally { setResizeSlicing(true); }
+        // ADR-711: the merges above replaced registry.cosmetics — rebind the paper-doll binding
+        // against the full catalog, or in-world characters keep resolving against the empty
+        // boot catalog and customization never shows.
+        const ab = this.appearanceBinding(); if (ab) this.renderer.bindGameplay({ appearance: ab });
       })().catch((e) => {
         // Keep the shards that did not land deferred so a later trigger retries only those.
         const loaded = this.registry.wearMerge?.loaded ?? [];

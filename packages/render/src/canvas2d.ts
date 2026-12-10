@@ -182,7 +182,7 @@ export class Canvas2DRenderer {
     const c = ctx ?? canvas.getContext("2d", { alpha: false }); if (!c) throw new Error("Canvas2D unavailable");
     this.ctx = c;
   }
-  bindGameplay(b: GameplayBindings): void { this.bindings = b; }
+  bindGameplay(b: GameplayBindings): void { this.bindings = { ...this.bindings, ...b }; } // merge, like IsoRenderer (ADR-711: the client rebinds single bindings, e.g. appearance after wear shards load)
   /** ADR-256: grazed grass lookup (world tile coords) + revision so gt blocks rebuild. */
   setGrazed(at: ((tx: number, ty: number) => boolean) | undefined, rev = 0): void { this.grazedAt = at; this.grazedRev = rev | 0; this.grazedTiles = undefined; }
   /** ADR-505: grazed tiles with per-chunk revisions — a graze re-bakes only the gt blocks over that chunk. */

@@ -41,13 +41,18 @@ describe("ADR-237: creatures, characters and zombies stay crisp on the mobile bu
     a.atlases = list.map((x: any) => ({ ...x, lazy: undefined })); a.retiered.add("tiles"); a.retiered.add("props"); // halved art already had its re-tier
     expect(a.needsRetier).toBe(false); // pinned sheets at x1 never ask for another re-tier
   });
-  it("when x1 sheets do not fit, the plan is exactly the old one (no extra blur elsewhere, never over budget for the pin)", async () => {
+  it("when x1 sheets do not fit at the halved tier, characters + zombies still hold x1 and the hot tier pays (never over budget)", async () => {
     const a = am(128); const p = planner(a); for (const k of used) a.recentlyUsed.add(k);
     const list = scene(); const half = list.reduce((t, x) => t + Math.floor(x.img.width / 2) * Math.floor(x.img.height / 2) * 4, 0);
     a.textureBudgetMB = Math.ceil(half / MB) + 1; // only everything-at-x0.5 fits
     await a.fitBudget(list, 0, 0);
-    expect(a.downscale).toBe(0.5); expect(a.fitInfo.pinned).toEqual([]);
-    expect(p.last().get("animals_medium")).toBe(504);
+    // ADR-710 re-pin: the char/zombie guarantee is unconditional, so instead of the old
+    // all-at-0.5 plan the hot tier drops to 0.25 and the two char sheets stay at x1. (Creature
+    // sheets keep the old behavior — their guarantee stays >= 256 MB.) On the real registry
+    // plan the guarantee costs the hot tier nothing (ADR-605/710).
+    expect(a.downscale).toBe(0.25); expect([...a.fitInfo.pinned].sort()).toEqual(["animals_medium", "characters", "zombies"]); // char guarantee + the winning drawn-creature tier
+    expect(p.last().get("animals_medium")).toBe(1008); // pinned by the winning tier, so it holds full width too
+    expect(p.last().get("characters")).toBe(1152); expect(p.last().get("zombies")).toBe(912);
   });
   it("before anything is drawn, the 62 small resident creature sheets are not pinned (they follow via re-tier once drawn)", async () => {
     const a = am(128); planner(a);
