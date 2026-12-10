@@ -54,6 +54,7 @@ import { paintTask421Atlases, paintTask422Atlases, paintTask479Atlases, task421S
 import { paintTask540Atlases, task540Specs } from "./task540-art.js";
 import { paintAdr608Atlases, adr608Specs } from "./adr608-art.js";
 import { paintAdr636Atlases, adr636Specs } from "./adr636-art.js";
+import { paintAdr702Atlases, adr702Specs } from "./adr702-art.js";
 import { FOOTPRINT_ATLAS_KEY, TRACK_ATLAS_KEY, footprintSpecs, paintFootprintPixels, paintTrackPixels, trackSpecs } from "./footprints-art.js";
 import { ROD_ATLAS_KEY, paintRodPixels, rodSpecs } from "./fishing-rod-art.js";
 import type { PaintedCacheEnv } from "./painted-cache.js";
@@ -97,6 +98,7 @@ export function paintedGroupDefs(): PaintedGroupDef[] {
     def("task540", task540Specs, paintTask540Atlases),
     def("adr608", adr608Specs, paintAdr608Atlases),
     def("adr636", adr636Specs, paintAdr636Atlases),
+    def("adr702", adr702Specs, paintAdr702Atlases),
     def("footprint", footprintSpecs, () => [{ key: FOOTPRINT_ATLAS_KEY, ...paintFootprintPixels() }]),
     def("track", trackSpecs, () => [{ key: TRACK_ATLAS_KEY, ...paintTrackPixels() }]),
     def("rod", rodSpecs, () => [{ key: ROD_ATLAS_KEY, ...paintRodPixels() }]),

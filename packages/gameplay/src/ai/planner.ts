@@ -144,7 +144,7 @@ interface Ix {
   animal: Map<number, number[]>; station: Map<StationKind, PieceDef>; reachable: Set<number>; tools: ItemDef[]; foods: number[]; useful: Set<number>;
 }
 const ixCache = new WeakMap<GameDefs, Ix>();
-const STATION_KEYS: Record<string, StationKind> = { campfire: StationKind.Campfire, workbench: StationKind.Workbench, furnace: StationKind.Furnace, anvil: StationKind.Anvil, dock: StationKind.Dock, shipyard: StationKind.Shipyard };
+const STATION_KEYS: Record<string, StationKind> = { campfire: StationKind.Campfire, workbench: StationKind.Workbench, furnace: StationKind.Furnace, anvil: StationKind.Anvil, dock: StationKind.Dock, shipyard: StationKind.Shipyard, tailor_bench: StationKind.TailorBench };
 export function plannerIndex(defs: GameDefs): Ix {
   let ix = ixCache.get(defs); if (ix) return ix;
   ix = { item: new Map(), piece: new Map(), recipes: new Map(), nodes: new Map(), animal: new Map(), station: new Map(), reachable: new Set(), tools: [], foods: [], useful: new Set() };

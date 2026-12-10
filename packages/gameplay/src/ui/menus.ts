@@ -188,7 +188,7 @@ export interface OwedView { item: number; name: string; count: number; crafterNa
 /** ADR-136: `station` = which list this is (0 = on your person / hand only); `elsewhere` = recipes hidden here, per station kind (hint text). */
 export interface CraftingView { station: number; stationName: string; recipes: RecipeView[]; queue: QueueJobView[]; owed: OwedView[]; maxCount: number; elsewhere: { station: number; name: string; count: number }[] }
 /** Display names per StationKind (0 hand … 5 garage, 6 dock, 7 shipyard). */
-export const STATION_NAMES: Readonly<Record<number, string>> = { 0: "By hand", 1: "Campfire / stove", 2: "Workbench", 3: "Furnace", 4: "Anvil / forge", 5: "Garage", 6: "Dock", 7: "Shipyard", 8: "Electrician's workstation" };
+export const STATION_NAMES: Readonly<Record<number, string>> = { 0: "By hand", 1: "Campfire / stove", 2: "Workbench", 3: "Furnace", 4: "Anvil / forge", 5: "Garage", 6: "Dock", 7: "Shipyard", 8: "Electrician's workstation", 9: "Tailor's bench" };
 /** ADR-629: the specific name of a station entity — its piece's own name ("Wood Stove", not the
  *  kind's shared "Campfire / stove") when the station is a placed piece (or attached to one),
  *  else the kind's generic name. Undefined when the entity is not a station at all. */

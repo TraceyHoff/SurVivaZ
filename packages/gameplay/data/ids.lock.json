@@ -1,5 +1,16 @@
 {
   "items": {
+    "sun_hat": 574,
+    "desert_robe": 575,
+    "desert_wraps": 576,
+    "souwester_hat": 577,
+    "oilskin_leggings": 578,
+    "oilskin_gloves": 579,
+    "balaclava": 580,
+    "snow_goggles": 581,
+    "mukluks": 582,
+    "arctic_parka": 583,
+    "arctic_trousers": 584,
     "wood": 1,
     "stone": 2,
     "fiber": 3,
@@ -672,6 +683,17 @@
     "sunken_cache": 95
   },
   "recipes": {
+    "sun_hat": 454,
+    "desert_robe": 455,
+    "desert_wraps": 456,
+    "souwester_hat": 457,
+    "oilskin_leggings": 458,
+    "oilskin_gloves": 459,
+    "balaclava": 460,
+    "snow_goggles": 461,
+    "mukluks": 462,
+    "arctic_parka": 463,
+    "arctic_trousers": 464,
     "stone_axe": 1,
     "stone_pickaxe": 2,
     "campfire_kit": 3,
@@ -1127,6 +1149,7 @@
     "unit_gate_powered_2": 453
   },
   "pieces": {
+    "tailor_bench": 257,
     "anvil": 1,
     "banner": 2,
     "bed": 3,

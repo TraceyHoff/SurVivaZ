@@ -5032,6 +5032,17 @@
     ,{"key": "boiled_waterskin", "name": "Boiled Waterskin", "category": "food", "maxStack": 1, "weight": 0.8, "food": {"hunger": 0, "thirst": 30, "health": 0}, "sips": 3, "durability": 3, "boiled": true}
     ,{"key": "well_waterskin", "name": "Well Waterskin", "category": "food", "maxStack": 1, "weight": 0.8, "food": {"hunger": 0, "thirst": 30, "health": 0}, "sips": 3, "durability": 3, "safeWater": true}
     ,{"key": "cloth_mask", "name": "Cloth Mask", "category": "clothing", "maxStack": 1, "weight": 0.1, "tier": 1, "wear": {"slot": "accessory", "insulation": 0.5}, "mask": true}
+    ,{"key": "sun_hat", "name": "Sun Hat", "category": "clothing", "maxStack": 1, "weight": 0.3, "tier": 1, "family": "sunhat", "wear": {"slot": "head", "insulation": 2, "waterproof": 0.1}}
+    ,{"key": "desert_robe", "name": "Desert Robe", "category": "clothing", "maxStack": 1, "weight": 0.7, "tier": 2, "family": "robe", "wear": {"slot": "torso", "insulation": 4, "waterproof": 0}}
+    ,{"key": "desert_wraps", "name": "Desert Leg Wraps", "category": "clothing", "maxStack": 1, "weight": 0.4, "tier": 1, "family": "wraps", "wear": {"slot": "legs", "insulation": 2.5, "waterproof": 0}}
+    ,{"key": "souwester_hat", "name": "Sou'wester Hat", "category": "clothing", "maxStack": 1, "weight": 0.3, "tier": 2, "family": "souwester", "wear": {"slot": "head", "insulation": 1, "waterproof": 1.0}}
+    ,{"key": "oilskin_leggings", "name": "Oilskin Leggings", "category": "clothing", "maxStack": 1, "weight": 0.7, "tier": 2, "family": "oilskin_legs", "wear": {"slot": "legs", "insulation": 1.5, "waterproof": 1.0}}
+    ,{"key": "oilskin_gloves", "name": "Oilskin Gloves", "category": "clothing", "maxStack": 1, "weight": 0.2, "tier": 2, "family": "oilskin_gloves", "wear": {"slot": "hands", "insulation": 1, "waterproof": 0.9}}
+    ,{"key": "balaclava", "name": "Balaclava", "category": "clothing", "maxStack": 1, "weight": 0.2, "tier": 2, "family": "balaclava", "wear": {"slot": "head", "insulation": 3, "waterproof": 0.3}}
+    ,{"key": "snow_goggles", "name": "Snow Goggles", "category": "clothing", "maxStack": 1, "weight": 0.1, "tier": 2, "family": "goggles", "wear": {"slot": "accessory", "insulation": 1, "waterproof": 0}}
+    ,{"key": "mukluks", "name": "Mukluks", "category": "clothing", "maxStack": 1, "weight": 0.9, "tier": 3, "family": "mukluks", "wear": {"slot": "feet", "insulation": 4, "waterproof": 0.6, "armor": 1}}
+    ,{"key": "arctic_parka", "name": "Arctic Parka", "category": "clothing", "maxStack": 1, "weight": 2.2, "tier": 4, "family": "parka", "wear": {"slot": "torso", "insulation": 10, "waterproof": 0.5, "armor": 2}}
+    ,{"key": "arctic_trousers", "name": "Arctic Trousers", "category": "clothing", "maxStack": 1, "weight": 1.4, "tier": 3, "family": "arctic_legs", "wear": {"slot": "legs", "insulation": 7, "waterproof": 0.4, "armor": 1}}
     ,{"key": "charcoal_tonic", "name": "Charcoal Tonic", "category": "food", "maxStack": 10, "weight": 0.3, "food": {"hunger": 0, "thirst": 10, "health": 2}, "cures": ["food_poisoning"]}
     ,{"key": "salt_brew", "name": "Salt Brew", "category": "food", "maxStack": 10, "weight": 0.3, "food": {"hunger": 0, "thirst": 15, "health": 2}, "cures": ["dysentery"]}
     ,{"key": "honey_tea", "name": "Honey Tea", "category": "food", "maxStack": 10, "weight": 0.3, "food": {"hunger": 0, "thirst": 15, "health": 5}, "cures": ["common_cold", "influenza"]}

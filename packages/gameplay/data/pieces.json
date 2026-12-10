@@ -323,6 +323,31 @@
       ]
     },
     {
+      "key": "tailor_bench",
+      "paintable": true,
+      "surface": { "height": 0.85 },
+      "placement": "free",
+      "layer": 2,
+      "tier": 1,
+      "hp": 300,
+      "ground": true,
+      "station": "tailor_bench",
+      "footprint": {
+        "w": 2,
+        "h": 1
+      },
+      "cost": [
+        {
+          "resource": "wood",
+          "amount": 10
+        },
+        {
+          "resource": "stone",
+          "amount": 2
+        }
+      ]
+    },
+    {
       "key": "furnace",
       "paintable": true,
       "placement": "free",

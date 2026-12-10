@@ -65,6 +65,9 @@ export const MANIFEST_INDEX: readonly ManifestFragmentRef[] = [
   // ADR-636: tier variants for the door / fence family / window fittings / barbed wire (atlases
   // painted at runtime by apps/client/src/adr636-art.ts; the fragment carries layout only).
   { name: "adr636", url: "pack/adr636/manifest.adr636.json", optional: true },
+  // ADR-702/703: Tailor's Bench + new clothing icons (atlases painted at runtime by
+  // apps/client/src/adr702-art.ts; the fragment carries layout only, no PNG files).
+  { name: "adr702", url: "pack/adr702/manifest.adr702.json", optional: true },
   // ADR-242: Art's PvP/clan drop (raid fx, clan banners/gates, nameplates, loot beams) and the stalls drop (stall art,
   // sale coins). Both repeat keys the building pack already serves; mergeManifests keeps building's (first wins).
   { name: "pvp_clan", url: "pvp_clan/manifest.fragment.json", optional: true, root: "", stream: true, dropClanPalettes: true },

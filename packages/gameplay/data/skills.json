@@ -2665,7 +2665,8 @@
    "requires": [],
    "effects": {
     "unlock": [
-     "piece:workbench"
+     "piece:workbench",
+     "piece:tailor_bench"
     ]
    },
    "desc": "Build a workbench and craft its recipes.",

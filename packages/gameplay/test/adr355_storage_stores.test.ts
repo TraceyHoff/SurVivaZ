@@ -53,7 +53,7 @@ const deposit = (w: World, p: Entity, t: Entity, k: string, n: number): void => 
 
 describe("ADR-355 storage stores: data", () => {
   it("adds five pieces (193 total) with the fixed art-slice keys, 12 slots, tier 1, furniture, never skill-gated", () => {
-    expect(d.pieces.size).toBe(250); // ADR-636: -2 (6 fittings retired, 4 tiered successors); ADR-597/598: +24 placeables; ADR-590: +26 electricity pieces; ADR-398: +3 roofs; ADR-420: +2 dock/shipyard; ADR-608: +4 powered gates/fences
+    expect(d.pieces.size).toBe(251); // ADR-702: +1 tailor's bench; ADR-636: -2 (6 fittings retired, 4 tiered successors); ADR-597/598: +24 placeables; ADR-590: +26 electricity pieces; ADR-398: +3 roofs; ADR-420: +2 dock/shipyard; ADR-608: +4 powered gates/fences
     for (const k of STORES) {
       expect((ids.pieces as Record<string, number>)[k]).toBeGreaterThan(188); // appended after shaft_hatch 188
       const def = piece(k);

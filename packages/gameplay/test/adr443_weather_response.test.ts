@@ -34,12 +34,13 @@ const wear = (w: World, p: Entity, key: string): void => {
   expect(slot, `${key} slot in the bag`).toBeGreaterThanOrEqual(0);
   expect(G.wearSlot(w, p, slot), `wear the ${key}`).toBe(true); G.refreshWorn(w, p);
 };
-/** A bot with a finished base (campfire + box + workbench + hut) so the winter fur goals can craft. */
+/** A bot with a finished base (campfire + box + workbench + tailor's bench + hut) so the winter fur goals can craft. */
 function withBase(): { w: World; p: Entity } {
   const { w, p } = fresh(); tools(w, p);
   expect(put(w, p, "campfire", BASE.x + 3.5, BASE.y + 0.5).ok).toBe(true);
   expect(put(w, p, "basic_storage_box", BASE.x + 3.5, BASE.y + 1.6).ok).toBe(true);
   expect(put(w, p, "workbench", BASE.x - 1.6, BASE.y - 0.7).ok).toBe(true);
+  expect(put(w, p, "tailor_bench", BASE.x - 1.6, BASE.y + 0.6).ok).toBe(true);
   steps(w, 25);
   return { w, p };
 }
@@ -156,29 +157,29 @@ describe("ADR-443 fur wear goals: dress warm in winter", () => {
     expect((coat.wear?.insulation ?? 0) + (hat.wear?.insulation ?? 0)).toBe(10);
     expect(G.effectiveInsulation(10, 0)).toBe(10); // dry fur holds the bar
   });
-  it("the fur chain is reachable in the planner index (fur <- hunt, pelt/leather/thread <- workbench)", () => {
+  it("the fur chain is reachable in the planner index (fur <- hunt, pelt/leather/thread <- tailor's bench)", () => {
     const ix = G.plannerIndex(d);
     for (const k of ["fur", "fur_pelt", "fur_coat", "fur_hat", "hide", "leather", "thread", "flax"]) expect(ix.reachable.has(iid(k)), k).toBe(true);
     expect(ix.animal.has(iid("fur"))).toBe(true);
   });
-  it("in winter with a workbench, a bot holding a fur coat plans to wear it", () => {
+  it("in winter with a finished base, a bot holding a fur coat plans to wear it", () => {
     const { w, p } = withBase(); wear(w, p, "fur_hat"); G.addItem(w, p, iid("fur_coat"), 1); G.addItem(w, p, iid("wood"), 30);
     const pl = plan(w, p, { winter: true });
     expect(pl.goal).toBe("wear:fur_coat");
     expect(pl.step?.k).toBe("wear");
   });
-  it("in winter with a workbench, a bot holding a fur hat plans to wear it", () => {
+  it("in winter with a finished base, a bot holding a fur hat plans to wear it", () => {
     const { w, p } = withBase(); wear(w, p, "fur_coat"); G.addItem(w, p, iid("fur_hat"), 1); G.addItem(w, p, iid("wood"), 30);
     const pl = plan(w, p, { winter: true });
     expect(pl.goal).toBe("wear:fur_hat");
     expect(pl.step?.k).toBe("wear");
   });
-  it("in winter a bot with the fur materials crafts the coat at the workbench (chain is satisfiable, not dead weight)", () => {
+  it("in winter a bot with the fur materials crafts the coat at the tailor's bench (chain is satisfiable, not dead weight)", () => {
     const { w, p } = withBase(); wear(w, p, "fur_hat");
     G.addItem(w, p, iid("fur_pelt"), 3); G.addItem(w, p, iid("leather"), 1); G.addItem(w, p, iid("thread"), 3); G.addItem(w, p, iid("wood"), 30);
     const pl = plan(w, p, { winter: true });
     expect(pl.goal).toBe("wear:fur_coat");
-    expect(pl.step).toMatchObject({ k: "craft", station: 2 }); // StationKind.Workbench
+    expect(pl.step).toMatchObject({ k: "craft", station: 9 }); // StationKind.TailorBench (ADR-702)
   });
   it("with no fur at all the winter plan works the chain instead of stalling (knife first, then carcass fur)", () => {
     const { w, p } = withBase(); G.addItem(w, p, iid("wood"), 30);

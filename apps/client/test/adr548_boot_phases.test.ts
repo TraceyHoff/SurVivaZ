@@ -11,6 +11,7 @@ import { paintTask421Atlases, paintTask422Atlases, paintTask479Atlases } from ".
 import { paintTask540Atlases } from "../src/task540-art.js";
 import { paintAdr608Atlases } from "../src/adr608-art.js";
 import { paintAdr636Atlases } from "../src/adr636-art.js";
+import { paintAdr702Atlases } from "../src/adr702-art.js";
 import { paintFootprintPixels, paintTrackPixels } from "../src/footprints-art.js";
 import { paintRodPixels } from "../src/fishing-rod-art.js";
 
@@ -24,7 +25,7 @@ import { paintRodPixels } from "../src/fishing-rod-art.js";
  * so the VM numbers are lower bounds — the phone split is what apportions paint vs encode).
  */
 
-const GROUPS = ["task34", "task256", "task355", "task361", "task410", "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "footprint", "track", "rod"] as const; // ADR-636: +adr636
+const GROUPS = ["task34", "task256", "task355", "task361", "task410", "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702", "footprint", "track", "rod"] as const; // ADR-636: +adr636 // ADR-702: +adr702
 
 describe("ADR-548 partitionPhase (painted split)", () => {
   it("one entry per painter group (+ icons) summing to the painted total, residual in painted.other", () => {
@@ -56,12 +57,12 @@ describe("ADR-548 view.ts / main.ts wiring (source pins)", () => {
   const viewSrc = readFileSync(new URL("../src/view.ts", import.meta.url), "utf8");
   const mainSrc = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
 
-  it("every painter group is timed through paintGroup (15 groups + icons), same start order — now under one Promise.all (ADR-551)", () => {
+  it("every painter group is timed through paintGroup (16 groups + icons), same start order — now under one Promise.all (ADR-551)", () => {
     const calls = [...viewSrc.matchAll(/paintGroup\("([a-z0-9]+)", \(\) => (\w+)AtlasSources\(\{\}, paintPool\)\)/g)].map((m) => [m[1], m[2]]);
     expect(calls.map(([g]) => g)).toEqual([...GROUPS]);
     expect(calls.map(([, fn]) => fn)).toEqual([
       "task34", "task256", "task355", "task361", "task410",
-      "task420", "task421", "task422", "task479", "task540", "adr608", "adr636",
+      "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702",
       "footprint", "track", "rod",
     ]);
     // ADR-551: the groups start together (one Promise.all) instead of one after another;
@@ -130,6 +131,7 @@ describe("ADR-548 per-group painter timings (VM, paint-only — indicative only)
       { name: "task540", ms: time(() => paintTask540Atlases()), atlases: paintTask540Atlases().length },
       { name: "adr608", ms: time(() => paintAdr608Atlases()), atlases: paintAdr608Atlases().length },
       { name: "adr636", ms: time(() => paintAdr636Atlases()), atlases: paintAdr636Atlases().length },
+      { name: "adr702", ms: time(() => paintAdr702Atlases()), atlases: paintAdr702Atlases().length },
       { name: "footprint", ms: time(() => paintFootprintPixels()), atlases: 1 },
       { name: "track", ms: time(() => paintTrackPixels()), atlases: 1 },
       { name: "rod", ms: time(() => paintRodPixels()), atlases: 1 },

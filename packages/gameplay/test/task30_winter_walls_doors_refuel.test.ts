@@ -51,7 +51,7 @@ describe("Task 30: fur armor set — already complete, pinned (not duplicated)",
       expect(it.wear?.slot, key).toBe(slot); expect(it.wear?.insulation, key).toBe(ins);
       total += ins;
       const r = [...d.recipes.values()].find((x) => x.output.item === it.id);
-      expect(r, `${key} recipe`).toBeDefined(); expect(r!.station).toBe(G.StationKind.Workbench);
+      expect(r, `${key} recipe`).toBeDefined(); expect(r!.station).toBe(G.StationKind.TailorBench); // ADR-702: fur set sewn at the tailor's bench
       expect(r!.ingredients.some((g) => d.items.get(g.item)?.key === "fur_pelt"), `${key} uses fur pelts`).toBe(true);
     }
     // cold damage is blocked at total worn insulation >= 10 (exposureSystem): the full set clears it twice over

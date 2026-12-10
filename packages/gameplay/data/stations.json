@@ -9,6 +9,7 @@
     "garage": 5,
     "dock": 6,
     "shipyard": 7,
-    "electrician": 8
+    "electrician": 8,
+    "tailor_bench": 9
   }
 }
