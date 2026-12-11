@@ -16,7 +16,7 @@ import * as G from "../src/index.js";
 import { worldgenBands } from "../src/world.js";
 import { makeWorld, steps, spawnLearned } from "./helpers.js";
 
-const SEED = 42;
+const SEED = 42; // ADR-742: baseline is pre-drainage terrain (drainage: false below)
 /** The 49-chunk grid the baseline was recorded on (seed 42, production bands, pre-change tree): 3,120 land nodes. */
 const GRID = { min: -3, max: 3 };
 /** fnv1a over the sorted (cx,cy,tx,ty,kind) tuples of every non-cache node in GRID — recorded before the generator change. */
@@ -25,11 +25,11 @@ const BASELINE_NODES = 3120;
 
 const genWithCaches = (chance = 0.02): ProceduralGenerator => {
   const defs = G.defaultDefs();
-  return new ProceduralGenerator({ seed: SEED, bands: worldgenBands(defs), sunkenCacheKind: defs.resourceId("sunken_cache"), sunkenCacheChance: chance });
+  return new ProceduralGenerator({ seed: SEED, drainage: false, bands: worldgenBands(defs), sunkenCacheKind: defs.resourceId("sunken_cache"), sunkenCacheChance: chance });
 };
 const genWithoutCaches = (): ProceduralGenerator => {
   const defs = G.defaultDefs();
-  return new ProceduralGenerator({ seed: SEED, bands: worldgenBands(defs) });
+  return new ProceduralGenerator({ seed: SEED, drainage: false, bands: worldgenBands(defs) });
 };
 const gridNodes = (gen: ProceduralGenerator): { cx: number; cy: number; tx: number; ty: number; kind: number }[] => {
   const out: { cx: number; cy: number; tx: number; ty: number; kind: number }[] = [];

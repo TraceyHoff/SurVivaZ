@@ -56,6 +56,8 @@ export interface NetTileInfo {
   level: number;
   /** Downstream unit direction for channel tiles (0, 0 for still sink water / delta / mud). */
   dx: number; dy: number;
+  /** ADR-742: the first tile of a lake outflow (the still water drains into the channel here). */
+  outlet?: true;
 }
 
 /** A massif as the planner sees it (centre + disc radius + slope sector — the generator maps
@@ -129,6 +131,8 @@ export interface RiverNetworkContext {
    *  >= 2 feeder rivers in and >= 1 outflow river out (see planRiverNetwork). Empty when
    *  the region has no huge lake. */
   hugeLakes?: { x: number; y: number; r: number }[];
+  /** ADR-742: natural drainage (world-gen v2). Absent = the ADR-533 v1 planner, byte-identical. */
+  drainage?: { starter?: boolean };
 }
 
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -345,6 +349,79 @@ function isSourceGround(ctx: RiverNetworkContext, channelAt: (x: number, y: numb
   return ctx.heightAt(x, y) >= minH;
 }
 
+/** ADR-742: tallest single fall the profile builds (levels). */
+export const DRAIN_MAX_FALL = 12;
+export const DRAIN_MIN_FALL = 3;
+/** ADR-742: chance a 1-level rapid run (>= 3 tiles left) turns its next stretch into a fall + plunge pool. */
+export const DRAIN_FALL_CHANCE = 0.6;
+
+/**
+ * ADR-742: natural stream profile. The ADR-533 walk drops >= 1 level on EVERY tile until it hits its floor,
+ * so a stream is a uniform 1-level staircase at its head and dead flat after. This re-profiles the same
+ * centreline: (1) follow the ground — the level holds through flats (pools / glides) and drops where the
+ * pre-network ground drops (B[i] = max(end, min(B[i-1], ground[i]))); (2) the mouth tile keeps the walk's level
+ * (so confluence and mouth rules are untouched — a high shore becomes a waterfall mouth); (3) no single drop
+ * exceeds DRAIN_MAX_FALL (backward cap); (4) 1-level rapid runs are partly gathered into falls of
+ * DRAIN_MIN_FALL..DRAIN_MAX_FALL levels, each followed by a plunge pool as long as the fall is tall (the pool sits
+ * below the old staircase, so it never rises above the ground). Every step only lowers B or keeps it, so the
+ * result is non-increasing, never above the ground, never below the walk's end level, and starts/ends where the
+ * walk did. `guaranteeFall` (the starter creek) converts the first eligible run unconditionally.
+ */
+export function profileChannelLevels(levels: readonly number[], ground: readonly number[], rng: Rng, guaranteeFall = false): number[] {
+  const n = levels.length; if (n < 2) return levels.slice();
+  const end = levels[n - 1]!;
+  const P = new Array<number>(n);
+  P[0] = levels[0]!;
+  for (let i = 1; i < n - 1; i++) P[i] = Math.max(end, Math.min(P[i - 1]!, ground[i]!));
+  P[n - 1] = end;
+  // cap single drops at DRAIN_MAX_FALL by holding the downstream tile up — at most 1 level above its ground (the
+  // ADR-533 perch limit; the ADR-666 bank floor raises the banks beside it). The source keeps its level (an outflow
+  // leaves at its lake's surface). A cliff taller than that stays one drop; the renderer splits it into <= 12-level
+  // face segments (drainTiles planDrainCell).
+  for (let i = 1; i < n - 1; i++) P[i] = Math.max(P[i]!, Math.min(P[i - 1]! - DRAIN_MAX_FALL, ground[i]! + 1));
+  // gather drop runs (consecutive tiles that each drop >= 1 — a 1-level rapid staircase or a cascade of small
+  // falls down a steep flank) into falls of DRAIN_MIN_FALL..DRAIN_MAX_FALL, each followed by a plunge pool over the
+  // tiles whose drop it absorbed; the rest of the run stays rapids.
+  let forced = !guaranteeFall;
+  let i = 1;
+  while (i < n) {
+    if (P[i - 1]! - P[i]! < 1) { i++; continue; }
+    let b = i; while (b + 1 < n && P[b]! - P[b + 1]! >= 1) b++;
+    let pos = i;
+    while (pos <= b && P[pos - 1]! - P[b]! >= DRAIN_MIN_FALL && b - pos + 1 >= 2) {
+      if (!forced || rng.next() < DRAIN_FALL_CHANCE) {
+        forced = true;
+        const avail = Math.min(DRAIN_MAX_FALL, P[pos - 1]! - P[b]!);
+        const want = DRAIN_MIN_FALL + Math.floor(rng.next() * (avail - DRAIN_MIN_FALL + 1));
+        const top = P[pos - 1]!;
+        let q = pos; while (q < b && top - P[q]! < want) q++; // absorb tiles until the fall is tall enough
+        // never taller than the cap: if the last absorbed tile drops past it, the pool stops short of that tile (it only
+        // ever lowers tiles, so it never perches) and the cliff below the pool stays its own drop
+        let lvl = P[q]!, last = q; if (top - lvl > DRAIN_MAX_FALL) { lvl = top - DRAIN_MAX_FALL; last = q - 1; }
+        for (let j = pos; j <= Math.min(last, n - 2); j++) P[j] = lvl; // lvl <= P[q] <= P[j]: the pool never rises above the run it replaces
+        pos = q + 1;
+      } else pos += 2 + Math.floor(rng.next() * 3);
+    }
+    i = b + 1;
+  }
+  // guaranteeFall and the ground offered no run to consolidate (gentle steps with flats between): cut the shortest
+  // stretch that loses >= DRAIN_MIN_FALL down to its lower level — a fall into a short gorge. Lowering only, so the
+  // water never perches; the banks beside the cut keep their ground and the ADR-742 ceiling grades them.
+  if (guaranteeFall) {
+    let has = false; for (let k = 1; k < n; k++) if (P[k - 1]! - P[k]! >= DRAIN_MIN_FALL) { has = true; break; }
+    if (!has) {
+      let bi = -1, bj = -1;
+      for (let a = 0; a < n - 1; a++) for (let b = a + 1; b < n && b - a <= DRAIN_MAX_FALL; b++) {
+        if (P[a]! - P[b]! < DRAIN_MIN_FALL) continue;
+        if (bi < 0 || b - a < bj - bi || (b - a === bj - bi && a > bi)) { bi = a; bj = b; }
+        break;
+      }
+      if (bi >= 0) for (let k = bi + 1; k < bj; k++) P[k] = P[bj]!;
+    }
+  }
+  return P;
+}
+
 /**
  * ADR-533: plan one region's network. Mains first (one spring per massif, then snowmelt),
  * then tributaries that join a main (guaranteed confluences — a tributary source is placed
@@ -358,7 +435,15 @@ function isSourceGround(ctx: RiverNetworkContext, channelAt: (x: number, y: numb
  * assigned in a second pass: a channel widens by 1 downstream of each tributary that joins
  * it (cap 3 tiles).
  */
-export function planRiverNetwork(ctx: RiverNetworkContext): RiverNetwork {
+/** ADR-742: the starter creek stays inside this Chebyshev radius of the origin — inside ADR-619's 160-tile fade window,
+ *  where heights never consult the region shore grid (building it cost 1.7-2.2 s at world creation). */
+export const DRAIN_CREEK_ZONE = 150;
+export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
+  // ADR-742: for the starter creek the ground outside DRAIN_CREEK_ZONE reads as an impassable wall, so no source,
+  // walk or ring scan ever samples there (the walk follows the lowest ground and never climbs into it).
+  const ctx: RiverNetworkContext = ctxIn.drainage?.starter
+    ? { ...ctxIn, heightAt: (x, y) => Math.max(Math.abs(x), Math.abs(y)) > DRAIN_CREEK_ZONE ? 999 : ctxIn.heightAt(x, y) }
+    : ctxIn;
   const heightAt = (x: number, y: number): number => ctx.heightAt(x, y);
   const rng = new Rng(fnv1a(`river:${ctx.rx},${ctx.ry}`, ctx.seed >>> 0));
   const tiles = new Map<string, NetTileInfo>();
@@ -479,10 +564,12 @@ export function planRiverNetwork(ctx: RiverNetworkContext): RiverNetwork {
   /** Turn a finished walk into a channel record (sink or delta as needed). Widths come later. */
   function finishChannel(kind: "spring" | "snowmelt" | "tributary" | "outflow", source: { x: number; y: number }, w: ReturnType<typeof walkStream>): RiverChannel | undefined {
     if (w.path.length < 2) return undefined; // a spring with nowhere to go — no ditch
-    const centreline = w.path.map((p, i) => ({ ...p, level: w.levels[i]! }));
+    // ADR-742: natural profile (pools, rapids, falls) — levels only; the course is the walk's.
+    const lv = ctx.drainage ? profileChannelLevels(w.levels, w.path.map((p) => heightAt(p.x, p.y)), new Rng(fnv1a(`drain:${source.x},${source.y}`, ctx.seed >>> 0)), !!ctx.drainage.starter) : w.levels;
+    const centreline = w.path.map((p, i) => ({ ...p, level: lv[i]! }));
     const end = w.boxedIn ? { ...w.path[w.path.length - 1]! } : w.end;
     const endKind = w.boxedIn ? "sink" : w.endKind;
-    const endLevel = w.boxedIn ? w.levels[w.levels.length - 1]! : w.endLevel;
+    const endLevel = w.boxedIn ? lv[lv.length - 1]! : w.endLevel;
     const ch: RiverChannel = {
       source: { ...source, kind }, centreline, tiles: [],
       end, endKind, endLevel,
@@ -525,6 +612,8 @@ export function planRiverNetwork(ctx: RiverNetworkContext): RiverNetwork {
     return ch;
   }
 
+  // ADR-742: region zero under drainage gets ONLY the starter creek (below); every other region the full plan.
+  if (!ctx.drainage?.starter) {
   // ---- mains: one spring per massif, then snowmelt on high open ground ----
   // Sources prefer room to descend (nearest water at least height - 3 away — the walk then
   // reaches a boat-enterable mouth); a source with no room still builds, as a waterfall mouth.
@@ -603,7 +692,7 @@ export function planRiverNetwork(ctx: RiverNetworkContext): RiverNetwork {
     // mains and basins, so they are the ones that fail. Each candidate is tried in turn
     // until one walks to the lake.
     const cands: { x: number; y: number; h: number }[] = [];
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 64; i++) {
       const a = rng.next() * Math.PI * 2;
       const d = lake.r + 8 + rng.next() * 102;
       const x = Math.round(lake.x + Math.cos(a) * d), y = Math.round(lake.y + Math.sin(a) * d);
@@ -912,6 +1001,31 @@ export function planRiverNetwork(ctx: RiverNetworkContext): RiverNetwork {
     if (pick) buildMain(pick.x, pick.y, "spring");
   }
 
+  } else {
+    // ---- ADR-742: starter creek — one spring 40..140 tiles from spawn that reaches water with a >= 3 fall ----
+    // Region zero had no network (ADR-533 kept it byte-identical), so a new world's only fall was the ADR-386
+    // spillway (seed 1234: none). Candidates are the highest of 64 seeded samples (inner-zone ground tops out near 7, so any spring at 4+ qualifies); each is walked like a main
+    // and kept only when it reaches water (no sink pond beside spawn) with a fall of DRAIN_MIN_FALL+ levels.
+    const cands: { x: number; y: number; h: number }[] = [];
+    for (let i = 0; i < 64; i++) {
+      const a = rng.next() * Math.PI * 2, d = 40 + rng.next() * 100;
+      const x = Math.round(ctx.ox + Math.cos(a) * d), y = Math.round(ctx.oy + Math.sin(a) * d);
+      if (!isSourceGround(ctx, channelAt, x, y, DRAIN_MIN_FALL + 1)) continue;
+      cands.push({ x, y, h: heightAt(x, y) });
+    }
+    cands.sort((a, b) => b.h - a.h || a.x - b.x || a.y - b.y);
+    for (const c of cands.slice(0, 12)) {
+      const before = channels.length;
+      const ch = buildMain(c.x, c.y, "spring");
+      if (!ch) continue;
+      const cl = ch.centreline; let maxDrop = 0;
+      for (let i = 1; i < cl.length; i++) maxDrop = Math.max(maxDrop, cl[i - 1]!.level - cl[i]!.level);
+      if (ch.endKind === "water" && maxDrop >= DRAIN_MIN_FALL && channels.length === before + 1) break;
+      // reject: forget this attempt entirely (no ditch, no sink beside spawn)
+      for (const ex of channels.splice(before)) for (const t of ex.centreline) painted.delete(keyOf(t.x, t.y));
+    }
+  }
+
   // ---- widths (second pass) + painting ----
   // Two passes: every centreline first, then widenings/sinks/deltas. A centreline is a
   // channel's course — its realised height MUST be the channel's level (the tests assert
@@ -942,6 +1056,8 @@ export function planRiverNetwork(ctx: RiverNetworkContext): RiverNetwork {
       paintCentre(ch, t.x, t.y, t.level, dx, dy);
       ch.tiles.push({ x: t.x, y: t.y, level: t.level, dx, dy });
     }
+    // ADR-742: mark a lake outflow's first tile as the outlet (drainage v2 only; v1 records stay byte-identical).
+    if (ctx.drainage && ch.source.kind === "outflow") { const o = tiles.get(keyOf(ch.centreline[0]!.x, ch.centreline[0]!.y)); if (o && o.kind === "channel") o.outlet = true; }
   }
   for (let ci = 0; ci < channels.length; ci++) {
     const ch = channels[ci]!;

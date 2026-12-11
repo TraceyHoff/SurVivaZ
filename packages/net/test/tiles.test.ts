@@ -94,4 +94,12 @@ describe("tile replication", () => {
     expect(got.getHeight(0, 0)).toBe(-100); expect(got.getHeight(4, 0)).toBe(100);
     expect(got.getHeight(5, 0)).toBe(flowWaterRaw(-100)); expect(got.getHeight(6, 0)).toBe(flowWaterRaw(100));
   });
+  it("ADR-743: Full sections carry chunk flow bytes (absent flow stays absent)", async () => {
+    const x = await setup(1, 0);
+    const c = x.tiles.getChunkByKey("1,1")!; c.flow = new Uint8Array(1024); c.flow[5] = 1 | 8; c.flow[700] = 32 | 3;
+    x.step(6);
+    const got = x.cs[0]!.tiles.tiles.getChunkByKey("1,1")!;
+    expect(got.flow?.[5]).toBe(9); expect(got.flow?.[700]).toBe(35); expect(got.flow?.[6]).toBe(0);
+    expect(x.cs[0]!.tiles.tiles.getChunkByKey("0,0")?.flow).toBeUndefined();
+  });
 });

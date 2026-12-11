@@ -6,7 +6,7 @@
  *
  * Wire (reliable):
  *  Tiles (s->c): u32 tick, then sections `bit more=1, u2 kind, chunkKey (zigzag varuint cx, cy)`, ended by bit 0:
- *    0 Full:  varuint version, tile runs, height runs   (runs: varuint nRuns, nRuns x (varuint len, varuint value);
+ *    0 Full:  varuint version, tile runs, height runs, bit hasFlow + flow runs (ADR-743)   (runs: varuint nRuns, nRuns x (varuint len, varuint value);
  *             tile values are plain varuints, height values are zigzag varints — ADR-411, heights are signed i16)
  *    1 Hit:   varuint version                           (client restores its cached copy)
  *    2 Delta: varuint n, n bytes core encodeTileDelta (u32 version, u16 count, count x (u16 index, u16 tile))
@@ -80,6 +80,7 @@ export class TileSync {
   private full(c: Chunk): Blob {
     const f = this.fullCache.get(c.key); if (f && f.version === c.version) return f.blob;
     const w = new BitWriter(); w.writeVarUint(c.version); runs(w, c.tiles); runs(w, c.height);
+    w.writeBool(!!c.flow); if (c.flow) runs(w, c.flow); // ADR-743: seed-derived flow bytes (1 bit when the chunk has none)
     const blob = { bytes: w.finish(), bits: w.bitLength }; this.fullCache.set(c.key, { version: c.version, blob }); this.stats.fullBytesEncoded += blob.bytes.length;
     return blob;
   }
@@ -201,6 +202,7 @@ export class TileClient {
         applyTileDelta(c, bytes); this.stats.deltas++; this.emit(key, "delta", c); continue;
       }
       const c = new Chunk(cx, cy); const ver = r.readVarUint(); readRuns(r, c.tiles); readRuns(r, c.height); c.version = ver;
+      if (r.readBool()) { c.flow = new Uint8Array(c.tiles.length); readRuns(r, c.flow); } // ADR-743
       this.cache.delete(key); this.tiles.unloadChunk(cx, cy); this.tiles.insertChunk(c); this.stats.fulls++; this.emit(key, "full", c);
     }
   }

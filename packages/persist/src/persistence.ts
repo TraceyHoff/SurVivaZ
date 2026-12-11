@@ -316,6 +316,7 @@ export class WorldPersistence {
         const up = migrateChunkBytes(this.world, rec.bytes, this.opts.migrations ?? DEFAULT_MIGRATIONS);
         if (up) { this.stats.migratedChunks++; this.opts.log?.(`persist: ${rec.key}: schema-migrated (added fields zero-filled)`); }
         const d = decodeChunk(up ?? rec.bytes, { world: this.world, ...(this.opts.buildings ? { buildings: this.opts.buildings } : {}) });
+        if (gen.chunkFlow) d.chunk.flow = gen.chunkFlow(cx, cy, d.chunk); // ADR-743: flow is seed-derived, never stored
         for (const e of d.entities) { this.fresh.add(e); this.persisted.add(e); }
         // ADR-245: legacy 12-tone skinTone rows (skinScheme 0) -> the 18-tone palette; re-saved on the next autosave
         let skins = 0; for (const e of d.entities) if (migrateSkinTone(this.world, e)) skins++;

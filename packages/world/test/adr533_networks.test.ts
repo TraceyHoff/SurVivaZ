@@ -220,8 +220,9 @@ describe("ADR-533 river networks", () => {
   }, 300_000);
 
   it.each(SEEDS)("seed %i: region zero is byte-identical with rivers on vs off", (seed) => {
-    const on = new ProceduralGenerator({ seed });
-    const off = new ProceduralGenerator({ seed, rivers: false });
+    // ADR-742: drainage worlds plan a starter creek in region zero; this pins the pre-741 (drainage: false) rule.
+    const on = new ProceduralGenerator({ seed, drainage: false });
+    const off = new ProceduralGenerator({ seed, rivers: false, drainage: false });
     expect(on.riversInRegion(0, 0).channels.length, `seed ${seed} region zero has no network`).toBe(0);
     // The starter river and every other region-zero tile: same tile, height and sample.
     for (let cy = -2; cy <= 2; cy++) for (let cx = -2; cx <= 2; cx++) {

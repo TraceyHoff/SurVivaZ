@@ -18,8 +18,10 @@ describe("ADR-249 ground cover", () => {
   });
   it("shallow water always touches land or other shallows; deep water never borders land", () => {
     const land = (t: number): boolean => t !== 1 && t !== 8;
+    // ADR-742: ADR-533 network channels (now also region zero's starter creek) are flow water cut through land by design.
+    const net = g.riversInRegion(0, 0).tiles;
     for (let y = -150; y < 150; y++) for (let x = -150; x < 150; x++) {
-      if (g.tileAt(x, y) !== 1) continue;
+      if (g.tileAt(x, y) !== 1 || net.get(`${x},${y}`)?.kind === "channel") continue;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) expect(land(g.tileAt(x + dx, y + dy)), `deep water at ${x},${y} borders land`).toBe(false);
     }
   });

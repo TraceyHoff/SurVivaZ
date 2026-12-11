@@ -1,5 +1,5 @@
 import { fnv1a, Rng } from "@engine/core";
-import { Chunk, CHUNK_SIZE, type ChunkKey } from "./chunk.js";
+import { Chunk, CHUNK_SIZE, encodeFlowDir, FLOW_DELTA, FLOW_OUTLET, type ChunkKey } from "./chunk.js";
 import type { BaseClimate, BaseClimateSource } from "./climate.js";
 
 /** A resource node to spawn in a freshly generated chunk (gameplay maps kind -> ResourceNode etc). */
@@ -14,6 +14,8 @@ export interface AsyncChunkProvider {
 }
 export interface ChunkProvider {
   load(cx: number, cy: number): GeneratedChunk | undefined;
+  /** ADR-743: seed-derived flow bytes for a chunk (re-attached to stored chunks on load; flow is never persisted). */
+  chunkFlow?(cx: number, cy: number, chunk: Chunk): Uint8Array | undefined;
   /** Optional persistence of an unloaded chunk (encoded with encodeChunk). */
   save?(key: ChunkKey, bytes: Uint8Array): void;
 }
@@ -22,7 +24,7 @@ export { hash2, valueNoise } from "./noise.js";
 import { hash2, valueNoise } from "./noise.js";
 import { isForcedWater, forcedFlatWaterDist, waterFeatureAt, waterFeatureLayout, riverPoint, REGION_FEATURE_SCALE, scaleElevatedLakeOptions, elevatedLakeDist, ELEVATED_LAKE_DEFAULTS, GREAT_LAKE_MIN_DIST, GREAT_LAKE_MAX_DIST, islandAt, type ElevatedLakeOptions, type Spillway, type WaterFeatureLayout } from "./waterFeatures.js";
 import { planRiverNetwork, EMPTY_RIVER_NETWORK, type NetTileInfo, type RiverNetwork, type RiverNetworkContext } from "./riverNetwork.js";
-import { flowWaterRaw, waterDepthAt, WaterDepth, WATER_TILE } from "./waterDepth.js";
+import { flowWaterRaw, isWaterId, waterDepthAt, WaterDepth, WATER_TILE } from "./waterDepth.js";
 
 /** ADR-423: the map triples. One region is now 1536x1536 tiles (was 512x512): the guaranteed-feature
  *  repeat period — the distance between one region's lake/river/pond set and the next — is 3x.
@@ -455,7 +457,17 @@ export interface ProceduralOptions {
    *  reach Chebyshev 160 of the origin), so the inner zone stays byte-identical and the
    *  region-zero starter layout is untouched. */
   benches?: false | Partial<BenchOptions>;
+  /** ADR-742: natural drainage (world-gen v2): stream profiles with pools, rapids and 3–12 level falls, graded
+   *  (visible) river banks, a starter creek in region zero, outlet marks. Default ON (new worlds). false = the
+   *  v1 generator, byte-identical — the server passes it for saves made before the DRAINAGE_GEN stamp, so an
+   *  existing world never grows seams between old and new chunks. */
+  drainage?: false;
 }
+/** ADR-742: world-gen drainage version written to the save meta (`drainGen`); a save without it is v1. */
+export const DRAINAGE_GEN = 1;
+/** ADR-742: graded-bank reach (tiles) — dry ground within this Chebyshev distance of river water is capped at
+ *  water level + distance, so a channel sits in a stepped V instead of a slot hidden behind its near bank. */
+export const DRAIN_BANK_REACH = 3;
 /** ADR-249 ground cover. shallow: water (1) within `shallowBand` noise of the shore -> 8. forest: forest-band dirt (4)
  *  at least `forestMargin` noise inside the band where a canopy field > `canopy` -> 7 (edges stay dirt / farmable).
  *  snow: rock (5) at noise >= `snowLine` whose base temperature (band temp + large-scale variation) <= `snowTemp` °C -> 6. */
@@ -1053,7 +1065,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    * a re-entrant lookup during planning sees the in-progress region instead of recomputing.
    */
   riversInRegion(rx: number, ry: number): RiverNetwork {
-    if (rx === 0 && ry === 0) return EMPTY_RIVER_NETWORK;
+    if (rx === 0 && ry === 0 && this.opts.drainage === false) return EMPTY_RIVER_NETWORK; // ADR-742: v2 region zero = starter creek
     if (this.opts.rivers === false) return EMPTY_RIVER_NETWORK;
     const key = `${rx},${ry}`;
     const hit = this.regionRivers.get(key); if (hit) return hit;
@@ -1134,7 +1146,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (!reg) return EMPTY_RIVER_NETWORK;
     const layout = reg.layout;
     const regionSeed = reg.seed;
-    const scale = REGION_FEATURE_SCALE;
+    const scale = rx === 0 && ry === 0 ? 1 : REGION_FEATURE_SCALE; // ADR-742: region zero's layout is unscaled
     const rim = this.elevated ? this.elevated.rimWidth * scale : 0;
     const isLowWater = (lx: number, ly: number): boolean => {
       if (islandAt(layout, lx, ly)) return false;
@@ -1185,6 +1197,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
         })(),
         riverWidth: layout.river.width,
       },
+      ...(this.opts.drainage === false ? {} : { drainage: { starter: rx === 0 && ry === 0 } }),
     };
     return planRiverNetwork(ctx);
   }
@@ -1199,7 +1212,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   private riverNetAt(tx: number, ty: number): NetTileInfo | undefined {
     if (this.opts.rivers === false) return undefined;
     const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
-    if (rx === 0 && ry === 0) return undefined;
+    if (rx === 0 && ry === 0 && this.opts.drainage === false) return undefined;
     const net = this.riversInRegion(rx, ry);
     if (!net.bbox || tx < net.bbox.x0 || tx > net.bbox.x1 || ty < net.bbox.y0 || ty > net.bbox.y1) return undefined;
     return net.tiles.get(`${tx},${ty}`);
@@ -1211,6 +1224,47 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (!info || info.kind !== "channel") return undefined;
     if (info.dx === 0 && info.dy === 0) return undefined;
     return { x: info.dx, y: info.dy };
+  }
+  /**
+   * ADR-743: per-chunk flow bytes (render-only data; FLOW_* layout in chunk.ts). Pure in (seed, chunk), so a stored
+   * chunk gets the same bytes on load as a freshly generated one, and the server streams them with the Full tile
+   * section. Sources: ADR-533 network channels (incl. the ADR-742 starter creek; outlet + delta marks), the ADR-255 /
+   * ADR-423 forced sine river (meander derivative, +u downstream — the ADR-490 convention), and ADR-386 spillways
+   * (tile order). Still water and dug channels carry 0 (the renderer derives a dug channel's flow from its levels).
+   * undefined when the chunk has no flow at all (the common case: one byte on the wire).
+   */
+  chunkFlow(cx: number, cy: number, chunk?: Chunk): Uint8Array | undefined {
+    if (!this.water) return undefined;
+    // most chunks hold no water at all: one scan of the tile ids, no network or layout lookups (deltas are fans in
+    // the water they feed, so a dry chunk's delta edge tiles are left unmarked — the renderer only needs them beside water)
+    if (chunk) { let any = false; for (let i = 0; i < chunk.tiles.length; i++) if (isWaterId(chunk.tiles[i]!)) { any = true; break; } if (!any) return undefined; }
+    let out: Uint8Array | undefined;
+    const put = (i: number, v: number): void => { (out ??= new Uint8Array(CHUNK_SIZE * CHUNK_SIZE))[i] = v; };
+    for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+      const tx = cx * CHUNK_SIZE + lx, ty = cy * CHUNK_SIZE + ly, i = ly * CHUNK_SIZE + lx;
+      const water = chunk ? isWaterId(chunk.tiles[i]!) : true;
+      const net = this.riverNetAt(tx, ty);
+      if (net) {
+        if (net.kind === "delta") { put(i, FLOW_DELTA); continue; }
+        if (net.kind === "channel" && water) { const v = encodeFlowDir(net.dx, net.dy); if (v) { put(i, v | (net.outlet ? FLOW_OUTLET : 0)); continue; } }
+      }
+      if (!water) continue;
+      const reg = this.layoutFor(tx, ty); if (!reg) continue;
+      const sp = reg.layout.spillway;
+      if (sp && spillLevelAt(reg.layout, reg.lx, reg.ly) !== undefined) {
+        const k = sp.tiles.findIndex((t) => t.x === reg.lx && t.y === reg.ly);
+        if (k >= 0) { const nx = sp.tiles[k + 1] ?? sp.end; const v = encodeFlowDir(nx.x - reg.lx, nx.y - reg.ly); if (v) put(i, v); }
+        continue;
+      }
+      if (waterFeatureAt(reg.seed, reg.lx, reg.ly, reg.layout) === "river" && isForcedWater(reg.seed, reg.lx, reg.ly, reg.layout)) {
+        const r = reg.layout.river; const px = reg.lx + 0.5, py = reg.ly + 0.5; // same math as gameplay riverCurrentAt
+        const u = px * Math.cos(r.angle) + py * Math.sin(r.angle);
+        const slope = (r.amp / r.period) * Math.cos(u / r.period + r.phase);
+        const v = encodeFlowDir(Math.cos(r.angle) - Math.sin(r.angle) * slope, Math.sin(r.angle) + Math.cos(r.angle) * slope);
+        if (v) put(i, v);
+      }
+    }
+    return out;
   }
   /** ADR-530 fix-up: true when (tx, ty) is within 10 tiles of a massif disc (Chebyshev distance
    *  to the centre <= radius + 10). Benches are suppressed there (see heightFromNoise): the
@@ -2246,6 +2300,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // can never recurse into the layout it is building).
     if (includeMassifs && includeBenches && includeCanyons && includeRivers) {
       natural = this.riverBankFloor(tx, ty, natural);
+      if (this.opts.drainage !== false) natural = this.riverBankCeiling(tx, ty, natural);
       if (natural < 0) natural = this.dryBelowSeaFloor(tx, ty, natural);
     }
     return natural;
@@ -2259,7 +2314,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   private riverBankFloor(tx: number, ty: number, h: number): number {
     if (this.opts.rivers === false) return h;
     const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
-    if (rx === 0 && ry === 0) return h;
+    if (rx === 0 && ry === 0 && this.opts.drainage === false) return h;
     const net = this.riversInRegion(rx, ry);
     if (!net.bbox || tx < net.bbox.x0 - 1 || tx > net.bbox.x1 + 1 || ty < net.bbox.y0 - 1 || ty > net.bbox.y1 + 1) return h;
     const key = `${rx},${ry}`; let rb = this.regionRiverBanks.get(key);
@@ -2283,6 +2338,60 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // Water tiles beside the channel (the lake / sea it runs into) keep their beds: only dry ground is floored.
     if (this.flatBiomeWaterAt(tx, ty) || this.forcedWater(tx, ty)) return h;
     return floor;
+  }
+  /** ADR-742: per region, the graded-bank ceiling of every dry tile within DRAIN_BANK_REACH of river water —
+   *  min over river tiles of (water level + Chebyshev distance). River water = ADR-533 channel / sink-pond tiles,
+   *  plus the ADR-255 sine river in region zero (surface 0). Derived once per (memoised) network; cap 16. */
+  private readonly regionBankCeil = new Map<string, { net: RiverNetwork; ceil: Map<number, number> }>();
+  private lastBankCeil: { rx: number; ry: number; rc: { net: RiverNetwork; ceil: Map<number, number> } } | undefined;
+  private riverBankCeiling(tx: number, ty: number, h: number): number {
+    if (this.opts.rivers === false || !this.water) return h;
+    const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
+    const net = this.riversInRegion(rx, ry);
+    const key = `${rx},${ry}`;
+    // hot path (every final height): a one-entry cache skips the string key + map lookup within the same region
+    const lc = this.lastBankCeil; let rc = lc && lc.rx === rx && lc.ry === ry && lc.rc.net === net ? lc.rc : this.regionBankCeil.get(key);
+    if (!rc || rc.net !== net) {
+      const ceil = new Map<number, number>(); const R = DRAIN_BANK_REACH;
+      const water = new Set<number>();
+      const src: [number, number, number][] = [];
+      for (const [k, info] of net.tiles) {
+        if (info.kind !== "channel" && info.kind !== "sinkWater") continue;
+        const c = k.indexOf(","), x = Number(k.slice(0, c)), y = Number(k.slice(c + 1));
+        src.push([x, y, info.level]); water.add(bankKey(x, y));
+      }
+      if (rx === 0 && ry === 0) { // the starter sine river: tiles along its sampled centreline
+        const reg = this.layoutFor(0, 0);
+        if (reg) {
+          const L = reg.layout, rr = Math.ceil(L.river.width) + 2;
+          for (let u = -L.river.halfLen - 2; u <= L.river.halfLen + 2; u += 0.5) {
+            const pt = riverPoint(L, u), cx = Math.round(pt.x), cy = Math.round(pt.y);
+            for (let dy = -rr; dy <= rr; dy++) for (let dx = -rr; dx <= rr; dx++) {
+              const x = cx + dx, y = cy + dy, b = bankKey(x, y); if (water.has(b)) continue;
+              if (waterFeatureAt(reg.seed, x, y, L) === "river" && isForcedWater(reg.seed, x, y, L)) { water.add(b); src.push([x, y, 0]); }
+            }
+          }
+        }
+      }
+      for (const [x, y, lvl] of src) for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dy)); if (!d) continue;
+        const b = bankKey(x + dx, y + dy); if (water.has(b)) continue;
+        const v = lvl + d; const cur = ceil.get(b); if (cur === undefined || v < cur) ceil.set(b, v);
+      }
+      rc = { net, ceil };
+      if (this.regionBankCeil.size >= REGION_CACHE_CAP) this.regionBankCeil.delete(this.regionBankCeil.keys().next().value!);
+      this.regionBankCeil.set(key, rc);
+    }
+    this.lastBankCeil = { rx, ry, rc };
+    const b = bankKey(tx, ty); const c0 = rc.ceil.get(b);
+    if (c0 === undefined || h <= c0) return h;
+    // Never below the ADR-666 bank floor: beside a fall, a pool tile's reach would otherwise pull the upper
+    // channel's own banks under its water (seen at the seed-42 starter creek mouth).
+    const fl = this.regionRiverBanks.get(key)?.banks.get(b);
+    const c = Math.max(c0, fl ?? -Infinity);
+    if (h <= c) return h;
+    if (this.flatBiomeWaterAt(tx, ty) || this.forcedWater(tx, ty)) return h; // water beds keep theirs
+    return c;
   }
   /** ADR-666: dry ground below sea level never sits under the flat water beside it. Natural water draws at the
    *  flat 0 surface (ADR-182) whatever its bed, so land at -h next to it drew the water as an h-level wall above
@@ -2396,7 +2505,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       }
     }
     if (this.forcedWater(tx, ty)) {
-      return this.surface(tx, ty, 0, this.waterBand, true);
+      return this.shallowBesideDelta(tx, ty, this.surface(tx, ty, 0, this.waterBand, true));
     }
     // ADR-531: altitude bands need the tile height; land bands compute it lazily (the water band
     // never bands, so tileAt stays cheap on water).
@@ -2417,7 +2526,14 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
         if (hh < 0 && (prof.d <= prof.floorHalf || prof.profile < 0)) return 1;
       }
     }
-    return this.surface(tx, ty, n, band, false, h, this.seaThresholdAt(tx, ty));
+    return this.shallowBesideDelta(tx, ty, this.surface(tx, ty, n, band, false, h, this.seaThresholdAt(tx, ty)));
+  }
+  /** ADR-742: an ADR-533 delta fan is sand inside the lake it feeds; deep water touching it reads as shallow (ADR-249:
+   *  deep water never borders land). Only deep tiles pay the four bbox-gated network lookups. */
+  private shallowBesideDelta(tx: number, ty: number, t: number): number {
+    if (t !== 1 || this.opts.drainage === false || this.opts.cover === false) return t;
+    for (const [dx, dy] of NEIGH4) if (this.riverNetAt(tx + dx, ty + dy)?.kind === "delta") return 8;
+    return t;
   }
   /** Final ground tile: band tile, then ADR-246 mud, then ADR-249 cover. `forced` = ADR-255 water feature. */
   private surface(tx: number, ty: number, n: number, band: NonNullable<ProceduralOptions["bands"]>[number], forced = false,
@@ -2519,6 +2635,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       this.trySinkReed(reedRng, reedChance, tx, ty, net?.kind === "sinkMud", i, nodes, occupied);
     }
     if (this.opts.guaranteeNodes !== false) this.placeGuaranteedNodes(cx, cy, nodes, occupied);
+    c.flow = this.chunkFlow(cx, cy, c); // ADR-743
     c.dirty = false; return { chunk: c, nodes };
   }
 

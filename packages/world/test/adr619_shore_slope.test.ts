@@ -84,7 +84,10 @@ describe("ADR-619 shore slope", () => {
     // Inside Chebyshev 160 of spawn the blend's fade is 0, so heights equal the raw field
     // ADR-530 shipped. Pin the spawn tile's long-standing height (7 since the ADR-530 field):
     // if a future change moves it, this pin forces a deliberate look.
-    expect(g.heightAt(0, 0)).toBe(7);
+    // ADR-742: drainage worlds grade the sine river's banks (spawn tile sits 2 tiles from the water -> 2);
+    // pre-741 worlds (drainage: false) keep the old 7.
+    expect(g.heightAt(0, 0)).toBe(2);
+    expect(new ProceduralGenerator({ seed: 42, drainage: false }).heightAt(0, 0)).toBe(7);
     expect(g.heightAt(24, -40)).toBeGreaterThanOrEqual(0);
   }, 60000);
 });

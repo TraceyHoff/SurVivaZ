@@ -8,7 +8,7 @@ import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSig
 import { parseChunkKey } from "@engine/world";
 /** Authoritative game server: world + gameplay + streaming chunks + persistence + NetServer sessions. */
 import { ChannelRegistry, CommandRejected, DEFAULT_TICK_HZ, FixedLoop, installCommandHandlers, cosmeticsHashes, type CosmeticCatalogLike, Membership, Owner, PlayerId, Season, SEASON_COUNT, TimeOfDay, Transform, World, type Entity, type PermissionsRes } from "@engine/core";
-import { CHUNK_SIZE, ChunkManager, DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, ProceduralGenerator, computeSpawnPoints, chunkKeyOf, type BuildingGrid, type PopulationSpawner } from "@engine/world";
+import { CHUNK_SIZE, ChunkManager, DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, ProceduralGenerator, DRAINAGE_GEN, computeSpawnPoints, chunkKeyOf, type BuildingGrid, type PopulationSpawner } from "@engine/world";
 import { computeAiSpawnPoints, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, addTemporarySafeSpawnPoint, GAMEPLAY_COMMANDS, ARMS_COMMANDS, DISEASE_COMMANDS, HOTBAR_COMMANDS, RECLAIM_COMMANDS, MOVE_COMMANDS, stampAbandonedChunk, drainAbandonedStamps, ARMS_EVENT_RELIABILITY, Exploded, Reloaded, VehicleStationOpened, installPartyCommands, PartyInvitePending, installClanCommands, ClanInvitePending, ClanStatus, syncSocialMembership, clanState, encodeClanState, decodeClanState, loadClanState, queueCommand, edgeCommands, spawnPlayer, spawnResourceNode, isSunkenCacheNode, setSpawnPoints, spawnPoints as worldSpawnPoints, pickSpawnPoint, spawnPointAt, gameplayDefs, worldgenBands, computeWildCropTopUp, setIntent, IntentAction, nearestMeleeTarget, ResourceNode, PlayerIntent, registerGameplayCommands, installEconomy, installPopulation, installCustomization,
   appearanceServerHooks, applyReplication, installStallBuyHook, installViewBonus, setHitValidator, installPvp, PVP, installBedRespawn, installCraftQueue, installExpressionCommands, installVehicleCommands, installVehicleCraftCommands, installVehicleGuard, requestEmote, CraftQueue, CraftQueuesRes, playerNames, stallListing, listingRevision, stallOf, tillOf, StallHeader, StallOwnerKind, installMapMarkerCommands, MapMarker } from "@engine/gameplay";
 import { AppearanceServer, ChatServer, NameSync, NetServer, StallResult, StallServer, TileSync, validateHit, type ClientSession, type ServerTransport, type StallHooks } from "@engine/net";
@@ -178,7 +178,10 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // worldgen.json); without them the pass is off.
   // ADR-533: sink-pond reeds — the generator scatters reed beds on sink-mud tiles only (its own rng
   // stream, same pattern). The kind comes from the gameplay defs; without it the pass is off.
-  const generator = new ProceduralGenerator({ seed, bands: worldgenBands(defs), sunkenCacheKind: defs.resourceId("sunken_cache"), sunkenCacheChance: defs.worldgen.sunkenCacheChance, sinkReedKind: defs.resourceId("reed_bed") });
+  // ADR-742: natural drainage is world-gen v2. A save made before the drainGen stamp keeps the v1 generator, so
+  // its unvisited chunks match the visited ones (no seams); a new world gets DRAINAGE_GEN and the stamp.
+  const drainGen = !meta ? DRAINAGE_GEN : (meta.drainGen ?? 0);
+  const generator = new ProceduralGenerator({ seed, bands: worldgenBands(defs), sunkenCacheKind: defs.resourceId("sunken_cache"), sunkenCacheChance: defs.worldgen.sunkenCacheChance, sinkReedKind: defs.resourceId("reed_bed"), ...(drainGen >= 1 ? {} : { drainage: false as const }) });
   // ADR-665: gameplay reads of generated terrain (AI off-screen travel, network-river currents) share THIS generator —
   // regions the player's streaming / ADR-546 precompute warmed — and never build a cold region mid-tick (a 1536-tile
   // region build is ~1 s on a desktop core, seconds on a phone, and froze the singleplayer worker server).
@@ -211,7 +214,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
     ...(intactStampTick > 0 ? { legacyChunk: { beforeTick: intactStampTick, mark: markLegacyAbandonedChunk } } : {}),
     storedChunk: markStoredChunk, // ADR-595: saved chunks never grow a new settlement building
     social: permissions,
-    extraMeta: () => { const r = worldRules(world); return { hordes: r.hordes ? 1 : 0, hordeGraceDays: r.hordeGraceDays, aiHumans: r.aiHumans ? 1 : 0, zombies: r.zombies ? 1 : 0, creative: r.creative ? 1 : 0, hardcore: r.hardcore ? 1 : 0, floorLevels: defs.building.levelHeight, floorStampTick, intactStampTick }; },
+    extraMeta: () => { const r = worldRules(world); return { hordes: r.hordes ? 1 : 0, hordeGraceDays: r.hordeGraceDays, aiHumans: r.aiHumans ? 1 : 0, zombies: r.zombies ? 1 : 0, creative: r.creative ? 1 : 0, hardcore: r.hardcore ? 1 : 0, floorLevels: defs.building.levelHeight, floorStampTick, intactStampTick, drainGen }; },
     ...(o.catalog ? { appearance: { catalog: o.catalog } } : {}),
   }) : undefined;
   let localPlayerIds = 1; // no store: ids only need to be unique for this run

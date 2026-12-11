@@ -33,7 +33,7 @@ const BASE: Record<number, { wild: number; fruit: number; berry: number; total: 
 
 function countNodes(seed: number): Map<string, number> {
   const defs = G.defaultDefs();
-  const g = new ProceduralGenerator({ seed, bands: G.worldgenBands(defs) });
+  const g = new ProceduralGenerator({ seed, drainage: false, bands: G.worldgenBands(defs) }); // ADR-742: counts pinned on pre-drainage terrain
   const counts = new Map<string, number>();
   for (let cy = -2; cy <= 2; cy++) for (let cx = -2; cx <= 2; cx++)
     for (const n of g.load(cx, cy).nodes) {

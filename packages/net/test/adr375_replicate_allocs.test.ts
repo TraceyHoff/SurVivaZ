@@ -86,7 +86,9 @@ describe("ADR-375 replicate byte-identical output", () => {
   it("scripted 2-client run hashes identically to the pre-375 baseline", () => {
     const { hash } = runScripted();
     console.log("ADR-375 golden hash:", hash);
-    expect(hash).toBe("0e5064c6c59ecb774f362dc91f7e8770db138ded6809dd3f9b8cd59d64586222");
+    // ADR-743 bumped PROTOCOL_VERSION 8 -> 9 (the u16 in every packet header). With the header at 8 this run still
+    // hashes to the pre-742 golden 0e5064c6…586222, so replicate output itself is unchanged.
+    expect(hash).toBe("b5ce4efbcd56b1b4b3d8aa6a441ce08e791365fcace0cde4948d382fe0898acf");
   });
   it("nearest-first under a tiny budget, tail not starved", () => {
     const w: World = makeWorld(); const rng = new Rng(7);

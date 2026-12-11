@@ -7,12 +7,27 @@ export const CHUNK_AREA = CHUNK_SIZE * CHUNK_SIZE;
 export type ChunkKey = string;
 
 /** Tile ids are u16 numeric ids into a tile registry (0 = empty). */
+/** ADR-743 flow byte: bits 0-2 downstream direction (0 none, 1 +x, 2 +y, 3 -x, 4 -y), bit 3 diagonal (the other axis
+ *  carries >= 40% of the vector: the renderer blends the _x / _y surface orientations), bit 4 delta sand, bit 5 lake
+ *  outlet (first tile of an outflow). Bits 6-7 reserved (0). */
+export const FLOW_DIR_MASK = 7, FLOW_DIAGONAL = 8, FLOW_DELTA = 16, FLOW_OUTLET = 32;
+/** World axis delta for a FLOW_DIR_MASK value (index 0 = none). */
+export const FLOW_DIR_DELTA: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]];
+/** Encode a downstream vector as a flow byte (dominant axis, ties to x; 0 for a zero vector). */
+export function encodeFlowDir(dx: number, dy: number): number {
+  const ax = Math.abs(dx), ay = Math.abs(dy); if (ax === 0 && ay === 0) return 0;
+  const dir = ax >= ay ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 4);
+  return dir | (Math.min(ax, ay) >= 0.4 * Math.max(ax, ay) ? FLOW_DIAGONAL : 0);
+}
 export class Chunk {
   readonly tiles = new Uint16Array(CHUNK_AREA);
   /** Terrain height level per tile. ADR-263: signed so a shovel can dig below level 0.
    *  ADR-411: Int16 (was Int8) — absolute terrain levels now span -100..100 (ADR-529: was -300..326;
    *  absolute bounds, not generated ground 0..26 + shovel 100), which does not fit a byte. The codec is v2 for the same reason (see chunkCodec.ts). */
   readonly height = new Int16Array(CHUNK_AREA);
+  /** ADR-743: per-tile flow bytes (FLOW_* below) or undefined (no flowing water). Render-only and derived from the
+   *  seed (ProceduralGenerator.chunkFlow) — not persisted, not part of `version`; streamed with the Full section. */
+  flow: Uint8Array | undefined;
   /** ADR-263: height edits since the last drain (heights have no delta stream; TileSync resends the chunk in full). */
   heightEdited = false;
   /** Set when tiles change; cleared by whoever persists/streams the chunk. */
