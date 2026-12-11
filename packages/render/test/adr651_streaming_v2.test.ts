@@ -52,16 +52,17 @@ describe("ADR-651 deferred classification (real boot registry)", () => {
     for (const k of ["cz_block_hair_0", "cz_crouch_top_1", "cz_wr_top_0", "door_swing_tiers_a", "door_tiers", "door_swing_openings", "adr636_door_swing_t2", "adr636_fence_gate_swing_t1", "adr636_door_a", "furniture", "zombie_dog", "gt_ground"]) expect(isDeferredSheet(k), k).toBe(false);
   });
 
-  it("the deferred set is the measured census: 98 ride + 6 zombie + 5 fence-gate swing + 1 door swing sheet (ADR-663: the painted door swings are Art's door_swing_tiers_a/b now), disjoint from every other pool set", async () => {
+  it("the deferred set is the measured census: 96 ride + 6 zombie + 5 fence-gate swing + 1 door swing sheet (ADR-663: the painted door swings are Art's door_swing_tiers_a/b now), disjoint from every other pool set", async () => {
     const reg = await bootRegistry(); const sources = sourcesFromManifest(reg, "http://x/art/pack/manifest.json");
     const p = atlasPoolSets(reg, sources, { ...ALL_ON, deferLate: true });
     const ride = [...p.deferredKeys].filter((k) => k.startsWith("cz_ride_"));
     const zomb = [...p.deferredKeys].filter((k) => k.startsWith("zombies"));
     const swing = [...p.deferredKeys].filter((k) => k.startsWith("adr636_"));
-    // 98 ride sheets defer; the 99th (cz_ride_body_0) is a body page and stays on the ADR-553
+    // 96 ride sheets defer (ADR-728: the orphaned cz_ride_face_3/_6 declarations were removed,
+    // -2 from the census); cz_ride_body_0 is a body page and stays on the ADR-553
     // body path, which already pages it on demand.
-    expect(ride.length).toBe(98); expect(zomb.length).toBe(6); expect(swing.length).toBe(5); expect(p.deferredKeys.has("door_swing_tiers_b")).toBe(true); expect(p.deferredKeys.has("door_swing_tiers_a")).toBe(false);
-    expect(p.deferredKeys.size).toBe(110); // ADR-658: 114 -> 113; ADR-663: -4 painted door swings, +door_swing_tiers_b -> 110
+    expect(ride.length).toBe(96); expect(zomb.length).toBe(6); expect(swing.length).toBe(5); expect(p.deferredKeys.has("door_swing_tiers_b")).toBe(true); expect(p.deferredKeys.has("door_swing_tiers_a")).toBe(false);
+    expect(p.deferredKeys.size).toBe(108); // ADR-658: 114 -> 113; ADR-663: -4 painted door swings, +door_swing_tiers_b -> 110; ADR-728: -2 orphaned ride-face atlases -> 108
     expect(p.bodyPages.has("cz_ride_body_0")).toBe(true);
     expect(p.deferredKeys.has("cz_ride_body_0")).toBe(false);
     for (const other of [p.lazyKeys, p.legacy, p.retired, p.vehKeys, p.bldKeys, p.streamKeys, p.bodyKeys, p.bodyPages])
