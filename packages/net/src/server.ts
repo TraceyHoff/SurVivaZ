@@ -272,6 +272,12 @@ export class NetServer {
   private replRestEs: EntityState[] = [];
   /** ADR-500: per-tick scratch for deferNetId entities (see replicate): length-reset, then assigned after the pass. */
   private deferredNetIds: Entity[] = [];
+  /** ADR-734: captureState delta out-arrays (reset per replicate; filled by captureState). */
+  private capChanged: number[] = [];
+  private capDeleted: number[] = [];
+  /** ADR-734: per-client scratch for despawns collected by the fused linger pass. */
+  private replDespawns: number[] = [];
+  private readonly capDelta = { changed: this.capChanged, deleted: this.capDeleted };
   private prioScore = new Float64Array(0);
   private prioSorted = new Float64Array(0);
   /** Reused prioritize() output: only the first `ids.length` entries are valid; the buffer is overwritten on the next call. */
@@ -713,7 +719,8 @@ export class NetServer {
     }
     for (const e of deferred) if (!w.has(e, NetId)) this.netIds.assign(e);
     this.positions.record();
-    const cur = captureState(w, this.schema, this.prevState, this.excluded);
+    this.capChanged.length = 0; this.capDeleted.length = 0;
+    const cur = captureState(w, this.schema, this.prevState, this.excluded, this.capDelta);
     this.prevState = cur;
     const owned = this.ownedBy(w);
     const tf = w.store(Transform);
@@ -722,7 +729,7 @@ export class NetServer {
     for (let k = 0; k < ns.size; k++) { const e = ns.dense[k]!; if (!tf.has(entityIndex(e)) || this.globals.has(e)) globals.push(ns.data.id[k]!); }
     const grid = this.interest;
     const viewsOf = new Map<number, readonly Viewpoint[]>(); this.lastViews = viewsOf;
-    if (this.statics) this.statics.update(cur);
+    if (this.statics) this.statics.update(cur, this.capChanged, this.capDeleted);
     if (grid) {
       grid.sync();
       for (const s of this.byConn.values()) {
@@ -782,17 +789,38 @@ export class NetServer {
       const seq = ++this.stampSeq;
       const base = s.lastAckTick >= 0 ? s.views.get(s.lastAckTick) : undefined;
       if (!base) s.fullSnapshots++;
-      const view = new Map<number, EntityState>(); // what the client will hold once it decodes this snapshot
+      // ADR-734: copy-on-write view (what the client will hold once it decodes this snapshot).
+      // Starts as the acked baseline; the first write that actually changes an entry clones
+      // it, so unchanged carries (old === es, throttled/deferred keeps) cost a Map.get, and a
+      // tick with no effective change stores the baseline Map itself — the tick history then
+      // shares Maps instead of retaining a fresh full copy per tick. Stored views are only
+      // ever read after their tick (as baselines), never mutated, so sharing is safe.
+      let viewMap: Map<number, EntityState> | undefined;
+      const vset = (id: number, es: EntityState): void => {
+        if (viewMap) { viewMap.set(id, es); return; }
+        if (base && base.get(id) === es) return;
+        viewMap = base ? new Map(base) : new Map<number, EntityState>();
+        viewMap.set(id, es);
+      };
+      const vdel = (id: number): void => {
+        if (viewMap) { viewMap.delete(id); return; }
+        if (!base || !base.has(id)) return;
+        viewMap = new Map(base); viewMap.delete(id);
+      };
       // ADR-375: reuse the server-level scratch lists (length-reset, then filled by consider() below).
       // They hold no references past this client iteration: the view Map keeps the EntityStates, not the lists.
       const must = this.replMust, mustEs = this.replMustEs, rest = this.replRest, restEs = this.replRestEs;
+      // ADR-734: when the linger pass runs it also collects this client's despawns (same
+      // base-order, written at the same point below), saving a second full baseline scan.
+      const despawns = this.replDespawns; despawns.length = 0;
+      let despawnsFused = false;
       must.length = 0; mustEs.length = 0; rest.length = 0; restEs.length = 0;
       const consider = (id: number, isMust: boolean): void => {
         if (stamp[id] === seq) return; const es0 = curArr[id]; if (!es0) return; stamp[id] = seq;
         let es = es0;
         if (scoped) { const e = this.netIds.entityOf(id); if (e !== undefined) es = this.filterFor(e, es0, s.clientId); }
         const old = base?.get(id);
-        if (old === es) { view.set(id, es); return; }
+        if (old === es) { vset(id, es); return; }
         if (isMust) { must.push(id); mustEs.push(es); } else { rest.push(id); restEs.push(es); }
       };
       for (const e of owned.get(s.clientId) ?? []) { const id = this.netIds.netIdOf(e); if (id !== undefined) consider(id, true); }
@@ -828,16 +856,18 @@ export class NetServer {
         }
         // entity-level leave hysteresis: held entities just outside the AOI chunks linger instead of despawning
         if (base && this.opts.interestLinger !== false) {
+          despawnsFused = true;
           const lo = this.opts.interestLinger ?? {}; const extra = lo.leaveChunks ?? 1; const minT = lo.minTicks ?? Math.round(this.tickHz * 2);
           const vps = viewsOf.get(s.clientId) ?? []; const R0 = grid.grid.radius + grid.grid.hysteresis + extra;
           for (const id of base.keys()) {
             if (stamp[id] === seq) { s.linger.delete(id); continue; }
-            if (!curArr[id]) { s.linger.delete(id); continue; }
+            if (!curArr[id]) { s.linger.delete(id); despawns.push(id); continue; }
             const x = this.posX[id]!, y = this.posY[id]!; let keep = false;
             if (x === x) { const cx = Math.floor(x / CHUNK), cy = Math.floor(y / CHUNK);
               for (const v of vps) { const r = (v.r ?? grid.grid.radius) - grid.grid.radius + R0; if (Math.abs(cx - Math.floor(v.x / CHUNK)) <= r && Math.abs(cy - Math.floor(v.y / CHUNK)) <= r) { keep = true; break; } } }
             let until = s.linger.get(id); if (until === undefined) s.linger.set(id, (until = tick + minT));
             if (keep || tick < until) { consider(id, false); s.stats.lingered++; } // expired: entry kept until the despawn is acked (cleanup below), so a lagging ack can't restart it
+            else despawns.push(id);
           }
           for (const id of s.linger.keys()) if (!base.has(id)) s.linger.delete(id);
         }
@@ -847,10 +877,11 @@ export class NetServer {
       writeHeader(bw, MsgType.Snapshot);
       bw.writeBits(tick, 32); bw.writeBits(base ? s.lastAckTick : NONE_U32, 32);
       bw.writeBits(s.lastProcessedSeq < 0 ? NONE_U32 : s.lastProcessedSeq, 32);
-      if (base) for (const id of base.keys()) if (stamp[id] !== seq || curArr[id] === undefined) writeDespawn(bw, id);
+      if (despawnsFused) { for (const id of despawns) { writeDespawn(bw, id); vdel(id); } }
+      else if (base) for (const id of base.keys()) if (stamp[id] !== seq || curArr[id] === undefined) { writeDespawn(bw, id); vdel(id); }
       for (let i = 0; i < must.length; i++) {
         const id = must[i]!, es = mustEs[i]!; const r = record(id, es, base?.get(id));
-        if (r) bw.appendWriter(r.w); view.set(id, es);
+        if (r) bw.appendWriter(r.w); vset(id, es);
       }
       if (rest.length > 1 && bw.byteLength < this.budgetBytes) {
         const order = this.prioritize(rest, s, owned.get(s.clientId) ?? [], tick, Math.min(rest.length, (this.budgetBytes >> 2) + 64));
@@ -874,23 +905,23 @@ export class NetServer {
           const x = this.posX[id]; const near2 = thr.nearTiles * thr.nearTiles;
           if (x !== undefined && !Number.isNaN(x)) {
             let far = true; for (let k = 0; k < vx.length; k++) { const dx = x - vx[k]!, dy = this.posY[id]! - vy![k]!; if (dx * dx + dy * dy <= near2) { far = false; break; } }
-            if (far) { view.set(id, old); s.stats.throttled++; continue; }
+            if (far) { vset(id, old); s.stats.throttled++; continue; }
           }
         }
         const r = record(id, es, old);
-        if (!r) { view.set(id, es); continue; }
+        if (!r) { vset(id, es); continue; }
         if (bw.bitLength + r.bits > budgetBits) {
           // defer this and everything after it: the client keeps its baseline value / does not get the spawn yet
-          for (let j = i; j < rest.length; j++) { const o = base?.get(rest[j]!); if (o) view.set(rest[j]!, o); }
+          for (let j = i; j < rest.length; j++) { const o = base?.get(rest[j]!); if (o) vset(rest[j]!, o); }
           s.stats.deferred += rest.length - i;
           break;
         }
-        bw.appendWriter(r.w); view.set(id, es);
+        bw.appendWriter(r.w); vset(id, es);
         if (id >= s.lastSent.length) { const g = new Int32Array(Math.max(id + 1, s.lastSent.length * 2)); g.set(s.lastSent); s.lastSent = g; }
         s.lastSent[id] = tick + 1;
       }
       writeEnd(bw);
-      s.views.set(tick, view);
+      s.views.set(tick, viewMap ?? base ?? new Map<number, EntityState>());
       for (const t of s.views.keys()) if (t < s.lastAckTick || t <= tick - this.historySize) s.views.delete(t);
       const bytes = bw.finish(); s.lastSnapshotBytes = bytes.length; s.stats.bytesSent += bytes.length;
       this.opts.transport.send(s.conn!, bytes, "unreliable");

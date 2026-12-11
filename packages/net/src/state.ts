@@ -87,12 +87,15 @@ function nextStampGen(): { gen: number; dirty: Uint16Array; touched: Uint16Array
  * ADR-376: the returned map IS `prev`, updated in place — no fresh N-entry Map per tick, and no
  * per-entity Map.get / Set.has for clean entities (generation-stamped Uint16Arrays indexed by
  * entity index / netId replace the two Sets). Callers must NOT retain `prev` as a snapshot:
- * copy it (`new Map(prev)`) first if the old contents are needed. `prev` must be a Map
+ * copy it (`new Map(prev)`) first if the old contents are needed. ADR-734: the optional
+ * `delta` out-param (arrays owned and reset by the caller) collects the netIds whose stored
+ * state object changed this call (spawns included; first capture = all) and the netIds
+ * deleted, so downstream consumers (the static registry) can be change-driven too. `prev` must be a Map
  * previously returned by captureState (or undefined); a non-Map ReadonlyMap is copied, not
  * mutated. EntityState objects stay immutable and structurally shared exactly as before, so
  * the snapshot bytes for the same inputs are unchanged (protocol still v8).
  */
-export function captureState(world: World, schema: NetSchema, prev: WorldState | undefined, exclude?: ReadonlySet<number>): Map<number, EntityState> {
+export function captureState(world: World, schema: NetSchema, prev: WorldState | undefined, exclude?: ReadonlySet<number>, delta?: { changed: number[]; deleted: number[] }): Map<number, EntityState> {
   const ns = world.store(NetId);
   const { gen, dirty, touched } = nextStampGen();
   let seen = seenMarks!;
@@ -130,11 +133,13 @@ export function captureState(world: World, schema: NetSchema, prev: WorldState |
       if (v !== prevV) same = false;
       es.set(ci, v);
     }
-    out.set(netId, same && old!.size === es.size ? old! : es);
+    const stored = same && old!.size === es.size ? old! : es;
+    out.set(netId, stored);
+    if (delta && stored !== old) delta.changed.push(netId);
   }
   // Entities that left: `out` is bigger than the live set, so scan its keys once and drop the
   // ones not stamped live this tick. No-leave ticks skip the scan entirely (size check).
-  if (out.size > live) for (const id of out.keys()) if (seen[id] !== gen) out.delete(id);
+  if (out.size > live) for (const id of out.keys()) if (seen[id] !== gen) { out.delete(id); delta?.deleted.push(id); }
   return out;
 }
 /** Structural equality, so an entity whose dirty bit was set without a real change keeps its old object. */

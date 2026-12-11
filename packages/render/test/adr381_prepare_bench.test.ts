@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 import { defineComponent, PrevTransform, Transform, World } from "@engine/core";
 import { AssetRegistry, loadManifest, mergeManifests } from "@engine/assets";
 import { PACK_DIR, readManifestJson } from "@engine/assets/node";
-import { BuildingGrid, DEFAULT_ISO, loadBuildPieces } from "@engine/world";
+import { BuildingGrid, ChunkedSpatialIndex, DEFAULT_ISO, loadBuildPieces } from "@engine/world";
 import { SpriteBatch, cutawayRegion, INSTANCE_FLOATS, type PrepareContext } from "../src/sprites.js";
 import { DeckNeighbors } from "../src/building/deckFaces.js";
 import { PieceCoverIndex } from "../src/building/modular.js";
@@ -152,10 +152,10 @@ function buildWorld(withSprites: number, withPieces: number): { world: World; pl
   return { world, player };
 }
 
-function prepareCtx(world: World, atlas: AtlasManager, now: number): PrepareContext {
+function prepareCtx(world: World, atlas: AtlasManager, now: number, spatial?: { index: ChunkedSpatialIndex }): PrepareContext {
   return {
     world, alpha: 0.5, rect: RECT, atlas, depthMin: DEPTH.min, depthRange: DEPTH.range,
-    tickHz: 20, style: DEFAULT_STYLE, bindings: { buildPiece: VPiece }, now, zoom: 1,
+    tickHz: 20, style: DEFAULT_STYLE, bindings: { buildPiece: VPiece }, now, zoom: 1, ...(spatial ? { spatial } : {}),
   };
 }
 
@@ -211,4 +211,37 @@ describe.skipIf(!PERF)("ADR-381 prepare bench", () => {
     expect(res.mixedOutdoor!).toBeLessThan(50);
     expect(res.mixedIndoor!).toBeLessThan(50);
   }, 300_000);
+});
+
+describe("ADR-735 spatial culling equivalence", () => {
+  const rowsOf = (b: SpriteBatch): string[] => {
+    const rows: string[] = [];
+    for (let j = 0; j < b.visible; j++) rows.push([...b.inst.subarray(j * INSTANCE_FLOATS, (j + 1) * INSTANCE_FLOATS)].join(","));
+    return rows.sort();
+  };
+  const runScene = (indoor: boolean, spatial: boolean): { visible: number; rows: string[] } => {
+    const { world, player } = buildWorld(600, 200);
+    world.set(player, Transform, { x: indoor ? 13.5 : 60, y: indoor ? 13.5 : 60, z: 0, facing: 0 });
+    world.set(player, PrevTransform, { x: indoor ? 13.5 : 60, y: indoor ? 13.5 : 60, z: 0, facing: 0 });
+    const batch = makeBatch();
+    batch.focusEntity = player;
+    const atlas = stubAtlas();
+    let sp: { index: ChunkedSpatialIndex } | undefined;
+    if (spatial) {
+      const index = new ChunkedSpatialIndex();
+      for (const e of world.query([Transform, Sprite])) { const t = world.get(e, Transform)!; index.insert(e, t.x, t.y); }
+      sp = { index };
+    }
+    let now = 100;
+    for (let i = 0; i < 10; i++) { now += 1 / 60; batch.prepare(prepareCtx(world, atlas, now, sp)); }
+    return { visible: batch.visible, rows: rowsOf(batch) };
+  };
+  it("spatial path emits the identical instance set as the full scan (outdoor + indoor)", () => {
+    for (const indoor of [false, true]) {
+      const full = runScene(indoor, false);
+      const culled = runScene(indoor, true);
+      expect(culled.visible).toBe(full.visible);
+      expect(culled.rows).toEqual(full.rows);
+    }
+  });
 });

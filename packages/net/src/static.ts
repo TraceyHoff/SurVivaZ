@@ -65,10 +65,15 @@ export class StaticServer {
 
   isStatic(es: EntityState): boolean { for (const ci of this.classCis) if (es.has(ci)) return true; return false; }
 
-  /** Fold this tick's captured state into the chunk store. O(static entities) id scan + O(changes) work. */
-  update(cur: WorldState): void {
+  /**
+   * Fold this tick's captured state into the chunk store.
+   * ADR-734: when the caller passes captureState's delta (changed/deleted netIds), only those
+   * ids are visited — O(changes), no full scan of the captured state. Without a delta the
+   * legacy full scan runs (same result; `ids` ends up exactly the static ids either way,
+   * maintained incrementally by upsert/remove instead of rebuilt from `seen`).
+   */
+  update(cur: WorldState, changed?: readonly number[], deleted?: readonly number[]): void {
     this.changes.clear(); this.deltaBlobs.clear();
-    const seen = this.seenIds; seen.clear();
     const tci = this.transformCi;
     const note = (key: ChunkKey, id: number, old: EntityState | undefined): Chunk => {
       let c = this.chunks.get(key); if (!c) { c = { version: 0, ents: new Map() }; this.chunks.set(key, c); }
@@ -76,26 +81,36 @@ export class StaticServer {
       if (!ch.old.has(id)) ch.old.set(id, old);
       return c;
     };
-    for (const [id, es] of cur) {
-      if (!this.isStatic(es)) continue;
-      const t = tci === undefined ? undefined : es.get(tci); if (!t) continue; // needs a position
-      seen.add(id);
+    const remove = (id: number): void => {
+      const key = this.where.get(id); if (key === undefined) return;
+      const c = this.chunks.get(key)!; note(key, id, c.ents.get(id)); c.ents.delete(id); this.where.delete(id); this.ids.delete(id);
+    };
+    const upsert = (id: number, es: EntityState): void => {
+      this.ids.add(id);
+      const t = tci === undefined ? undefined : es.get(tci); if (!t) { remove(id); return; } // needs a position
       const sp = this.schema.specs[tci!]!; const xi = this.xi, yi = this.yi; const key = chunkKeyOf(fromWire(sp[xi]!, t[xi]!), fromWire(sp[yi]!, t[yi]!)); const prevKey = this.where.get(id);
       if (prevKey === key) {
         const c = this.chunks.get(key)!; const old = c.ents.get(id)!;
-        if (old === es) continue;
+        if (old === es) return;
         note(key, id, old); c.ents.set(id, es);
       } else {
         if (prevKey !== undefined) { const pc = this.chunks.get(prevKey)!; note(prevKey, id, pc.ents.get(id)); pc.ents.delete(id); }
         note(key, id, undefined).ents.set(id, es); this.where.set(id, key);
       }
-    }
-    for (const [id, key] of this.where) {
-      if (seen.has(id)) continue;
-      const c = this.chunks.get(key)!; note(key, id, c.ents.get(id)); c.ents.delete(id); this.where.delete(id);
+    };
+    if (changed && deleted) {
+      for (const id of changed) { const es = cur.get(id); if (es && this.isStatic(es)) upsert(id, es); else remove(id); }
+      for (const id of deleted) remove(id);
+    } else {
+      const seen = this.seenIds; seen.clear();
+      for (const [id, es] of cur) {
+        if (!this.isStatic(es)) continue;
+        const t = tci === undefined ? undefined : es.get(tci); if (!t) continue; // needs a position
+        seen.add(id); upsert(id, es);
+      }
+      for (const id of [...this.where.keys()]) if (!seen.has(id)) remove(id);
     }
     for (const key of this.changes.keys()) this.chunks.get(key)!.version++;
-    this.ids.clear(); for (const id of seen) this.ids.add(id);
   }
 
   private delta(key: ChunkKey): Blob {

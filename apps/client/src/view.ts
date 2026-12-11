@@ -18,7 +18,7 @@ import { showRenderError, glInfo, BlackFrameCheck } from "./glcheck.js";
  */
 import { CorrectionSampler, type CorrectionSource } from "./correction-sampler.js";
 import { World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAtDays, type SeasonInfo, timeOfDay } from "@engine/core";
-import { CHUNK_SIZE, tileToChunk, tileToLocal, renderTileHeight, type TileMap } from "@engine/world";
+import { CHUNK_SIZE, ChunkedSpatialIndex, tileToChunk, tileToLocal, renderTileHeight, type TileMap } from "@engine/world";
 import { assetFetch, assetJsonGz, cacheBustUrl, setDayFraction, setSeasonState, resolveOffHandSprite, CharArtMapper, parseCharArt, type CharArt } from "@engine/render";
 import { dayCount, sunFraction } from "./day-clock.js";
 import { clanPieceTint, clanPieceTintPair } from "./clan-tint.js";
@@ -345,6 +345,10 @@ export function applyVehicleRiderPlacements(net: World, view: World, map: Map<En
 }
 export class IsoView {
   readonly view = new World({ seed: 1 });
+  /** ADR-735: chunked spatial index over the view world's Sprite entities, fed from the
+   * view world's own change bits by syncSpatialIndex() each frame. */
+  private readonly spatialIndex = new ChunkedSpatialIndex();
+  private spatialOn = false;
   private map = new Map<Entity, Entity>();
   /** ADR-397: continuous roofs (Art's rfx scheme): per-level region picks, cached until a roof on that level changes. */
   private roofs = new RoofTiler({ roofSpriteId: (key) => { const id = this.sid(key); if (id === undefined) return undefined; const sp = this.registry.sprite(id); return sp.building && (sp.building.piece ?? sp.key).startsWith("roof") ? id : undefined; } });
@@ -369,6 +373,17 @@ export class IsoView {
   private lastFace = new Map<Entity, number>();
   private constructor(readonly renderer: IsoRenderer, readonly registry: AssetRegistry, private readonly ov: ViewOverrides, readonly lights: LightTable) {
     IsoRenderer.registerComponents(this.view);
+    // ADR-735: hand the renderer the spatial index so SpriteBatch.prepare() visits only
+    // visible chunks (+ the prefetch ring) instead of every sprite entity every frame.
+    // Feeding it from the view world's change bits covers every sprite-bearing subsystem
+    // (mirror, vehicles, mounts, ladders, ghost, VFX) with no per-system hooks — nothing
+    // else in the client or render packages consumes those bits. ?nospatial=1 restores
+    // the full-scan path for A/B diagnosis on device.
+    // (Canvas2DRenderer — the Xbox fallback — has no setSpatialIndex and does its own
+    // gather; it is detected by capability, not by class.)
+    const canSpatial = typeof (renderer as { setSpatialIndex?: unknown }).setSpatialIndex === "function";
+    this.spatialOn = canSpatial && !(new URLSearchParams(globalThis.location?.search ?? "").get("nospatial"));
+    if (this.spatialOn) renderer.setSpatialIndex(this.spatialIndex);
     for (const c of [VAnim, VPiece, VWet, VTemp, VFuel, VEquip, VOffHand, VBurn, VSlotDye]) this.view.register(c);
     useRaidBurning(renderer.burning, registry); // ADR-242: pvp_clan raid flames when served
     const cat = noCosmetics ? undefined : registry.cosmetics;
@@ -936,6 +951,30 @@ export class IsoView {
     if (r === undefined) { r = resolveSprite(key, (k) => this.registry.spriteForPiece(k) !== undefined)?.key ?? key; this.pkCache.set(key, r); }
     return r;
   }
+  /**
+   * ADR-735: fold this frame's view-world sprite/transform changes into the spatial index.
+   * Removals first (destroyed entities appear in removed() for every component they had),
+   * then position inserts for anything whose Transform or Sprite changed — insert() is
+   * idempotent and cheap when the entity stayed in its cell. clearChanges() is safe here:
+   * this is the only consumer of the view world's change bits / removal lists.
+   */
+  private syncSpatialIndex(): void {
+    if (!this.spatialOn) return;
+    const v = this.view, idx = this.spatialIndex;
+    const sp = v.store(Sprite), tf = v.store(Transform);
+    for (const e of v.removed(Sprite)) idx.remove(e);
+    for (const e of v.removed(Transform)) idx.remove(e);
+    for (const i of tf.changedIndices()) {
+      if (!sp.has(i)) continue;
+      const s = tf.slot(i); idx.insert(tf.dense[s]!, tf.data.x[s]!, tf.data.y[s]!);
+    }
+    for (const i of sp.changedIndices()) {
+      if (!tf.has(i)) continue;
+      const s = tf.slot(i); idx.insert(tf.dense[s]!, tf.data.x[s]!, tf.data.y[s]!);
+    }
+    v.clearChanges();
+  }
+
   /** Mirror `net` into the view World and draw. */
   /** `dayFrac`: the shared smoothed day clock (day-clock.ts, server-tick driven); falls back to net's tick-derived time. */
   render(net: World, tiles: TileMap | undefined, player: Entity | undefined, alpha: number, dayFrac?: number): void {
@@ -1193,6 +1232,7 @@ export class IsoView {
         }
       }
     }
+    this.syncSpatialIndex();
     try { r.render(v, alpha); } catch (e) { showRenderError("Renderer exception", `${e instanceof Error ? e.stack ?? e.message : String(e)}\n${glInfo(r.gl)}`); return; }
     // all-black self-check over the first frames (daytime only, where black means a broken pass)
     // ADR-148: async readback (no pipeline stall during startup); the default framebuffer is read right after the frame
