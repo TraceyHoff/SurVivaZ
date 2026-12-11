@@ -47,6 +47,13 @@ function gatherTotal(w: World, p: Entity, kind: string, item: string): number {
     G.gatherSystem(w, 1 / 20); w.destroy(n);
     sum += G.countItem(w, p, it);
     G.removeItem(w, p, it, G.countItem(w, p, it));
+    // ADR-740: fruit trees now also drop 2-3 logs every swing. Left in the bag, those logs
+    // (and fiber) fill the 200 weight budget within a few hundred swings, so later apples
+    // no longer fit and the cropYield ratio collapsed toward 1. Empty the whole bag after
+    // each swing so the measured first yield is limited only by the skill, as before.
+    for (const extra of ["wood", "fiber", "sticks", "apple_sapling", "wheat_seeds", "blueberry_seeds"]) {
+      const c = G.countItem(w, p, id(extra)); if (c) G.removeItem(w, p, id(extra), c);
+    }
   }
   return sum;
 }

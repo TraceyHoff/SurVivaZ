@@ -67,7 +67,7 @@ describe("ADR-270: world seed before character creation", () => {
     // ADR-588/589: the Spawn point and Structures buttons are stops too, in DOM order.
     // ADR-676: the Spawn button's label is the point's number.
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Spawn point: 1"));
-    press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Structures: shown"));
+    // ADR-739: the seed page's Structures toggle is gone; Spawn point leads straight to Create.
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Create world"));
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Back"));
     press("GamepadB"); expect(document.querySelector("[data-role=world-seed]")).toBeNull(); expect(button("Singleplayer")).toBeDefined();

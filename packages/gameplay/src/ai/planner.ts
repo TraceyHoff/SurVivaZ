@@ -419,7 +419,13 @@ class Resolver {
     try {
       const rs = this.ix.recipes.get(item) ?? []; const nodes = this.ix.nodes.get(item) ?? [];
       const r = rs.find((x) => x.ingredients.every((g) => this.ix.reachable.has(g.item)) && (x.station === StationKind.None || this.ix.reachable.has(-1) || this.stationReachable(x.station)));
-      if (nodes.length && (!r || nodes.some((nd) => nd.requiredTool === ToolKind.None || (this.tool.get(nd.requiredTool) ?? 0) >= nd.minTier))) { this.gatherLeaf(item, nodes); return false; }
+      // ADR-740 follow-up: a recipe whose ingredients are all already held (bag or base storage) beats a
+      // gather trip. ADR-740 made fruit trees wood sources, so this hired bot chopped a nearby orange tree
+      // early and never wandered past the dry shrub the pre-740 bot later picked sticks from. With the
+      // shrub unknown, the sticks leaf had no known node, hired workers do not prospect, and the bot stood
+      // on 3 sticks (the twig door needs 4) beside 80 wood it could have split into sticks.
+      const craftNow = !!r && r.ingredients.every((g) => (this.avail.get(g.item) ?? 0) >= g.count);
+      if (!craftNow && nodes.length && (!r || nodes.some((nd) => nd.requiredTool === ToolKind.None || (this.tool.get(nd.requiredTool) ?? 0) >= nd.minTier))) { this.gatherLeaf(item, nodes); return false; }
       if (r) {
         const crafts = Math.ceil(missing / r.output.count); let ok = true;
         for (const g of r.ingredients) ok = this.obtain(g.item, g.count * crafts) && ok;

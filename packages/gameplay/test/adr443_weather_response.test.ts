@@ -187,7 +187,11 @@ describe("ADR-443 fur wear goals: dress warm in winter", () => {
     expect(pl.goal).toBe("wear:fur_hat");
     // fur comes from animal_carcass nodes (knife tier 1), thread from flax: the planner's leaves are the
     // stone-knife ingredients (flint / sticks / fiber) plus flax — a concrete next step, not a stall.
-    for (const k of ["flint", "sticks", "fiber", "flax"]) expect(pl.leaves, k).toContain(iid(k));
+    for (const k of ["flint", "fiber", "flax"]) expect(pl.leaves, k).toContain(iid(k));
+    // CI fix after ADR-740: the bot holds 30 wood, so the planner now splits wood into sticks (a held-ingredient
+    // craft beats a gather trip) instead of listing sticks as a gather leaf. Either is a concrete next step.
+    const craftsSticks = pl.step?.k === "craft" && d.recipes.get(pl.step.recipe)?.output.item === iid("sticks");
+    expect(pl.leaves.includes(iid("sticks")) || craftsSticks, "sticks").toBe(true);
   });
   it("with a knife in hand the winter plan gathers fur from carcasses directly", () => {
     const { w, p } = withBase(); G.addItem(w, p, iid("stone_knife"), 1); G.addItem(w, p, iid("wood"), 30);
