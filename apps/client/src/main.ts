@@ -1,6 +1,6 @@
 import { rfxFormsWithArt } from "./roof-menu.js";
 import { trackNoteQueue } from "./footprints.js"; // ADR-724
-import { discoveryText, freshDiscoveries, markDiscovered, siteDistance, siteKey } from "./discovery.js"; // ADR-731
+import { discoveryFeed, discoveryText, siteDistance } from "./discovery.js"; // ADR-731/732
 import { markNavFocus } from "./back-history.js";
 import { HeapTrend, MEMORY_BUDGETS, memoryProfileFor } from "./memory-budget.js";
 import { debugCamera, mountLootLabels } from "./loot-labels.js";
@@ -1089,9 +1089,10 @@ const checkDiscoveries = (): void => {
   const p = session.player; if (p === undefined || !world.has(p, Transform)) return;
   const seed = menuWorldSeed ?? world.seed; if (seed === undefined) return;
   const t = world.get(p, Transform)!;
-  const fresh = freshDiscoveries(seed, t.x, t.y);
+  // ADR-732: poll the async feed (worker-pool enumeration, cached per window) —
+  // never enumerate synchronously on the render thread (multi-second freezes).
+  const fresh = discoveryFeed.poll(seed, t.x, t.y);
   if (!fresh.length) return;
-  for (const site of fresh) markDiscovered(seed, siteKey(site));
   fresh.sort((a, b) => siteDistance(a, t.x, t.y) - siteDistance(b, t.x, t.y));
   farm?.toast(discoveryText(fresh[0]!.kind)); // nearest only: a town cluster discovers quietly beyond the first
 };

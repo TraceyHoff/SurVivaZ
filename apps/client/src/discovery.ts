@@ -7,6 +7,7 @@
  */
 import { ABANDONED_KIND_KEYS, mapAbandonedSites, type MapAbandonedSite } from "@engine/gameplay";
 import { CHUNK_SIZE, ProceduralGenerator } from "@engine/world";
+import { sitesParallel } from "./survey-parallel.js"; // ADR-732: worker-pool enumeration (ADR-712 machinery)
 
 /** Tiles from a site's footprint edge that count as having got close (the building is well in view). */
 export const RUIN_DISCOVERY_RADIUS = 20;
@@ -86,3 +87,57 @@ export function freshDiscoveries(seed: number, px: number, py: number): MapAband
   const set = discoveredRuinsFor(seed);
   return sitesAround(seed, px, py).filter((s) => !set.has(siteKey(s)) && siteDistance(s, px, py) <= RUIN_DISCOVERY_RADIUS);
 }
+
+/**
+ * ADR-732: asynchronous discovery feed. ADR-731 enumerated the 5x5-chunk window
+ * synchronously on the render thread twice a second with a cold ProceduralGenerator;
+ * a single call into heavy terrain measured 4.2 s on a desktop CPU (region layouts
+ * are built lazily by sampleAt) — on a phone that is a repeated multi-second freeze
+ * while exploring, i.e. the reported "horrible frame rate everywhere". The feed
+ * enumerates each window ONCE through the ADR-712 survey worker pool (falling back
+ * to the synchronous path only when no worker pool exists, and only once per
+ * window), caches the sites per window, and lets the caller poll cheaply: the
+ * per-poll work is a distance filter over the cached window's sites.
+ */
+export type EnumerateWindow = (seed: number, cx0: number, cx1: number, cy0: number, cy1: number) => Promise<MapAbandonedSite[] | undefined>;
+
+export class DiscoveryFeed {
+  private cache = new Map<string, MapAbandonedSite[]>();
+  private inflight = new Set<string>();
+
+  constructor(
+    private enumerate: EnumerateWindow,
+    private syncFallback: (seed: number, px: number, py: number) => MapAbandonedSite[] = sitesAround,
+  ) {}
+
+  /**
+   * Poll from the frame loop (~2x/s). Returns the sites this poll newly discovered
+   * (already marked in the discovery store). Starts the window's enumeration in
+   * the background when the player first enters a window; returns [] until it lands.
+   */
+  poll(seed: number, px: number, py: number): MapAbandonedSite[] {
+    const ccx = Math.floor(px / CHUNK_SIZE), ccy = Math.floor(py / CHUNK_SIZE);
+    const key = `${seed}:${ccx},${ccy}`;
+    let sites = this.cache.get(key);
+    if (!sites) {
+      if (!this.inflight.has(key)) {
+        this.inflight.add(key);
+        void this.enumerate(seed, ccx - 2, ccx + 2, ccy - 2, ccy + 2).then(
+          (found) => {
+            this.inflight.delete(key);
+            this.cache.set(key, found ?? this.syncFallback(seed, px, py));
+          },
+          () => { this.inflight.delete(key); this.cache.set(key, this.syncFallback(seed, px, py)); },
+        );
+      }
+      return [];
+    }
+    const known = discoveredRuinsFor(seed);
+    const fresh = sites.filter((s) => !known.has(siteKey(s)) && siteDistance(s, px, py) <= RUIN_DISCOVERY_RADIUS);
+    for (const s of fresh) markDiscovered(seed, siteKey(s));
+    return fresh;
+  }
+}
+
+/** The shared feed used by the frame loop: worker-pool enumeration, sync fallback. */
+export const discoveryFeed = new DiscoveryFeed((seed, cx0, cx1, cy0, cy1) => sitesParallel(seed, cx0, cx1, cy0, cy1));
