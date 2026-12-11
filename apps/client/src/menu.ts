@@ -8,7 +8,6 @@ import { defaultDefs } from "@engine/gameplay";
 import { reliefParallel, surveyWorkersAvailable } from "./survey-parallel.js";
 import { loadStoredSurvey, storeSurvey } from "./survey-cache.js";
 import { parseWorldSeed } from "./world-seed.js";
-import { loadShowStructures, saveShowStructures } from "./map-prefs.js";
 import { localizeTemps, saveTempUnit } from "./hud-temp.js";
 import { deleteConfirm, deleteLocalProgress, listLocalSaves, type LocalSaveKind } from "./delete-progress.js";
 import { BUILD_HASH } from "./error-log.js";
@@ -409,7 +408,7 @@ export class BootUI {
         const label = document.createElement("label"); label.textContent = "World seed (0–4294967295)"; label.htmlFor = seed.id;
         const chosen = document.createElement("p"); chosen.dataset["role"] = "chosen-seed"; chosen.setAttribute("aria-live", "polite");
         const preview = document.createElement("img"); preview.className = "world-preview"; preview.dataset["role"] = "world-preview";
-        preview.alt = "Seeded world survey map: blue water, green lowlands, shaded hills and cliffs, ringed dots marking the spawn points, amber diamonds marking abandoned structures";
+        preview.alt = "Seeded world survey map: blue water, green lowlands, shaded hills and cliffs, ringed dots marking the spawn points";
         preview.style.touchAction = "none";
         // ADR-693: the Map Loading overlay covers the preview from the moment a survey (re)draw
         // starts until the map is COMPLETE (relief + structure enumeration), so a half-painted
@@ -439,8 +438,6 @@ export class BootUI {
         let selectedSpawn = 0;
         let lastSpawnPx: { px: number; py: number }[] = [];
         let repaintSurvey: () => void = () => {}; // ADR-731: re-renders the current survey SVG (spawn selection changes)
-        // ADR-588: abandoned-structure markers can be hidden (shared with the in-game map).
-        let showStructures = loadShowStructures();
         // ADR-676: each point's label is its number in the cycle order (spawnPointName
         // reads the index, not the position). computeSpawnPoints returns the twelve in
         // compass order, so the numbered cycle walks around the map.
@@ -467,13 +464,7 @@ export class BootUI {
         // survey does the same). The label is the point's number (ADR-676).
         const spawnBtn = mpButton("", "survey-spawn", () => selectSpawn((selectedSpawn + 1) % (surveyGen?.spawns.length ?? 12)));
         const refreshSpawnBtn = (): void => { spawnBtn.textContent = `Spawn point: ${spawnName(selectedSpawn)}`; };
-        // ADR-588: the shared Structures preference (the in-game map's discovered-marker
-        // toggle). ADR-731: the survey itself never draws structure markers, at any setting.
-        const structuresBtn = mpButton("", "survey-structures", () => {
-          showStructures = !showStructures; saveShowStructures(showStructures); refreshStructuresBtn();
-        });
-        const refreshStructuresBtn = (): void => { structuresBtn.textContent = showStructures ? "Structures: shown" : "Structures: hidden"; };
-        refreshSpawnBtn(); refreshStructuresBtn();
+        refreshSpawnBtn();
         function selectSpawn(i: number): void {
           selectedSpawn = i; refreshSpawnBtn();
           note.textContent = surveyNote(SURVEY_STRIDES[strideIdx]!);
@@ -570,7 +561,7 @@ export class BootUI {
         const random = mpButton("Random", "random-seed", () => { generated = randomWorldSeed(); seed.value = String(generated); update(); });
         seed.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); next(); } });
         const footer = document.createElement("div"); footer.className = "sticky-footer"; footer.dataset["role"] = "sticky-footer";
-        this.screen([["Create world", next], ["Back", back, "alt"]], back, "<h2>New world</h2>", label, mpRow(seed, random), previewWrap, mpRow(zoomOut, zoomIn), mpRow(spawnBtn, structuresBtn), note, chosen, footer);
+        this.screen([["Create world", next], ["Back", back, "alt"]], back, "<h2>New world</h2>", label, mpRow(seed, random), previewWrap, mpRow(zoomOut, zoomIn), mpRow(spawnBtn), note, chosen, footer);
         this.root.dataset["page"] = "world-seed";
         this.cleanup = () => { clearTimeout(previewTimer); clearTimeout(surveyTimer); surveyRun++; delete this.root.dataset["page"]; };
       };

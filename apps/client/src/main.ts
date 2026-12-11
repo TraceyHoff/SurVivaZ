@@ -1018,7 +1018,7 @@ vehicleCtl = mountVehicleControls(root, { world: () => world, player: () => sess
   toast: (t) => farm?.toast(t), onDrivingChange: () => { const c = browserInput.controls; if (c && !buildMode.active) c.layout = gameplayTouchLayout(); } });
 mountCtl = mountMountControls(root, { world: () => world, player: () => session.player, send: (i) => sendIntent(i), input, toast: (t) => farm?.toast(t), openMenu: (m) => menus?.openMount(m) }); // ADR-319
 ropeCtl = mountRopeControls({ world: () => world, player: () => session.player, send: (i) => sendIntent(i), input, toast: (t) => farm?.toast(t) }); // ADR-351
-worldTools = mountWorldTools(root, { world: () => world, player: () => session.player, camera: () => iso?.renderer.camera, send: (i) => sendIntent(i), hidden: () => !!menus?.nav.isOpen || buildMode.active || !!vehicleCtl?.driving, sound: (k) => audio.mixer.play(k),
+worldTools = mountWorldTools(root, { world: () => world, player: () => session.player, camera: () => iso?.renderer.camera, tiles: () => session.client?.tiles.tiles, send: (i) => sendIntent(i), hidden: () => !!menus?.nav.isOpen || buildMode.active || !!vehicleCtl?.driving, sound: (k) => audio.mixer.play(k),
   input, device: promptDevice, canvas,
   openModal: (id, el, onClose) => menus ? menus.nav.open(id, el, onClose) : (root.append(el), { close: () => el.remove() }),
   onControl: (x, y) => { const r = canvas.getBoundingClientRect(); return !!browserInput.controls?.geometry().some((g) => g.visible && Math.hypot(g.x - (x - r.left), g.y - (y - r.top)) <= g.r + 8); } });

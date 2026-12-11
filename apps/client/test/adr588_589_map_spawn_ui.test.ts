@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // ADR-588/589 UI wiring: the in-game map's Structures toggle + discovered-only filter, the
-// seed page's Spawn point button / Structures toggle, the yellow selected ring in the
+// seed page's Spawn point button, the yellow selected ring in the
 // survey SVG, and the MenuChoice carrying the chosen spawnIndex into world creation.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TileMap } from "@engine/world";
@@ -86,12 +86,4 @@ describe("ADR-589 seed-page spawn choice", () => {
     await expect(choice).resolves.toMatchObject({ kind: "singleplayer", seed: 424242, spawnIndex: 1, spawnName: spawnPointName(1) });
   }, 60_000);
 
-  it("the seed page's Structures toggle flips, persists, and is shared with the map default", async () => {
-    await openSeedPage();
-    const btn = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.dataset["action"] === "survey-structures")!;
-    expect(btn.textContent).toBe("Structures: shown");
-    btn.click();
-    expect(btn.textContent).toBe("Structures: hidden");
-    expect(loadShowStructures()).toBe(false);
-  });
 });

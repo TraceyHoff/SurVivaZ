@@ -22,7 +22,7 @@
 import { setAttr, setDisabled } from "./dom-diff.js";
 import { iconImg } from "./game-icons.js";
 import { Transform, type Entity, type World } from "@engine/core";
-import { worldToScreen, DEFAULT_ISO, type IsoConfig } from "@engine/world";
+import { worldToScreen, renderTileHeight, tileToChunk, tileToLocal, CHUNK_SIZE, DEFAULT_ISO, type IsoConfig, type TileMap } from "@engine/world";
 import {
   Sign, HordeStatus, HordePhase, PlaceRoadCmd, PlaceSignCmd, SetSignTextCmd, SIGNS, ROADS, countItem, gameplayDefs,
   signText, signDef, homesteads, classifySettlements, settlementNear, TerrainCmd, TerrainRampCmd, TERRAIN, holdingShovel, type MenuIntent,
@@ -30,12 +30,27 @@ import {
 import { RoadTool, lineTiles, type RoadDevice, type RoadLine, type Tile } from "./road-tool.js";
 import { buildSignEditor } from "./sign-editor.js";
 
-export interface CameraLike { x: number; y: number; viewW: number; viewH: number; dpr: number; readonly drawZoom: number; cssToWorld(x: number, y: number): { x: number; y: number };
+export interface CameraLike { x: number; y: number; viewW: number; viewH: number; dpr: number; readonly drawZoom: number; cssToWorld(x: number, y: number, z?: number): { x: number; y: number };
   /** ADR-253: the renderer camera's projection (carries the view rotation); absent = DEFAULT_ISO (q0). */ readonly iso?: IsoConfig }
 /** ADR-253: the projection a CameraLike draws with (its view-rotated IsoConfig, else the default q0 projection). */
+/**
+ * ADR-738: the z (terrain level) at which a tile's top face is actually drawn — land at its own
+ * level, water at its surface level (renderTileHeight, the same projection the renderer uses).
+ * The shovel marker and the aim pick must work at this height: projecting at z=0 instead drifts
+ * the marker (and the pick) onto a neighbouring tile wherever heights differ — classically a
+ * shore tile beside datum-level water, where the box looked like it sat on land while the dig
+ * command (correctly) targeted the water tile it was really on.
+ */
+export function tileSurfaceZ(tiles: TileMap | undefined, tx: number, ty: number): number {
+  if (!tiles) return 0; const c = tiles.getChunk(tileToChunk(tx), tileToChunk(ty)); if (!c) return 0;
+  const i = tileToLocal(ty) * CHUNK_SIZE + tileToLocal(tx);
+  return renderTileHeight((c.tiles as Uint16Array | undefined)?.[i] ?? 0, c.height[i] ?? 0);
+}
 export const camIso = (cam: { readonly iso?: IsoConfig }): IsoConfig => cam.iso ?? DEFAULT_ISO;
 export interface WorldToolsDeps {
   world(): World; player(): Entity | undefined; camera(): CameraLike | undefined; send(i: MenuIntent): boolean;
+  /** ADR-738: the replicated tile map, for height-accurate aim picks and target markers. */
+  tiles?(): TileMap | undefined;
   hidden(): boolean; sound?(key: string): void; canvas?: HTMLElement;
   /** @engine/input system: RoadTool / PlaceSign / Road.* actions and the "Road" context. Without it G / N keydown are used. */
   input?: { pressed(a: string): boolean; vector(a: string): readonly [number, number]; push(c: string): void; pop(c?: string): void };
@@ -128,8 +143,8 @@ font:600 12px Fredoka,system-ui,sans-serif;color:#3B2433;background:#F6EAD2;bord
 #road-cursor::before{content:"";position:absolute;left:-14px;top:-8px;width:28px;height:16px;border:2px solid #fff;border-radius:3px;transform:scaleY(.6) rotate(45deg) scaleY(1.4);box-shadow:0 0 0 2px #3B2433}
 #horde-toast{position:absolute;left:50%;top:calc(26% + var(--sat,0px));transform:translateX(-50%);z-index:6;font:700 15px Fredoka,system-ui,sans-serif;color:#FFE0D8;background:rgba(110,20,20,.88);border:2px solid #3B2433;border-radius:12px;padding:6px 14px;transition:opacity .4s;pointer-events:none}`;
 
-export function isoToCss(cam: CameraLike, wx: number, wy: number): { x: number; y: number } {
-  const s = worldToScreen(wx, wy, 0, camIso(cam)); const z = cam.drawZoom;
+export function isoToCss(cam: CameraLike, wx: number, wy: number, wz = 0): { x: number; y: number } {
+  const s = worldToScreen(wx, wy, wz, camIso(cam)); const z = cam.drawZoom;
   return { x: (s.sx - cam.x) * z + cam.viewW / cam.dpr / 2, y: (s.sy - cam.y) * z + cam.viewH / cam.dpr / 2 };
 }
 /** Horde HUD state machine (pure, tested): returns the cue for a HordeStatus change. */
@@ -187,7 +202,20 @@ export function mountWorldTools(root: HTMLElement, d: WorldToolsDeps): WorldTool
   let pointer = { x: innerWidth / 2, y: innerHeight / 2 }; let dragId: number | undefined;
   let prevHorde: { phase: number; seq: number } | undefined; let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const device = (): RoadDevice => d.device?.() ?? "keyboardMouse";
-  const tileAt = (x: number, y: number): Tile | undefined => { const c = d.camera(); if (!c) return undefined; const w = c.cssToWorld(x, y); return { x: Math.floor(w.x), y: Math.floor(w.y) }; };
+  const surfaceZAt = (tx: number, ty: number): number => tileSurfaceZ(d.tiles?.(), tx, ty);
+  const tileAt = (x: number, y: number): Tile | undefined => {
+    const c = d.camera(); if (!c) return undefined;
+    const w0 = c.cssToWorld(x, y, 0); let t: Tile = { x: Math.floor(w0.x), y: Math.floor(w0.y) };
+    // ADR-738: unprojecting onto the z=0 plane picks the tile BEHIND a raised tile (or in front
+    // of a lowered one) the pointer is visually over. Refine against the picked tile's drawn
+    // surface height until the pick is stable — shores converge in a single pass.
+    for (let i = 0; i < 3; i++) {
+      const z = surfaceZAt(t.x, t.y); if (z === 0) break;
+      const w = c.cssToWorld(x, y, z); const nx = Math.floor(w.x), ny = Math.floor(w.y);
+      if (nx === t.x && ny === t.y) break; t = { x: nx, y: ny };
+    }
+    return t;
+  };
   const aimTile = (): Tile | undefined => tileAt(pointer.x, pointer.y);
   const playerTile = (): Tile | undefined => { const p = d.player(); const t = p !== undefined ? d.world().get(p, Transform) : undefined; return t ? { x: Math.floor(t.x), y: Math.floor(t.y) } : undefined; };
   let ctxOn = false;
@@ -275,7 +303,8 @@ export function mountWorldTools(root: HTMLElement, d: WorldToolsDeps): WorldTool
     if (i.pressed("Road.Confirm")) confirmRoad();
   };
   const diamond = (cam: CameraLike, t: Tile, cls: string): SVGPolygonElement => {
-    const pts = [[t.x, t.y], [t.x + 1, t.y], [t.x + 1, t.y + 1], [t.x, t.y + 1]].map(([x, y]) => { const c = isoToCss(cam, x!, y!); return `${c.x.toFixed(1)},${c.y.toFixed(1)}`; }).join(" ");
+    const z = surfaceZAt(t.x, t.y); // ADR-738: hug the tile's drawn top face, not the z=0 plane
+    const pts = [[t.x, t.y], [t.x + 1, t.y], [t.x + 1, t.y + 1], [t.x, t.y + 1]].map(([x, y]) => { const c = isoToCss(cam, x!, y!, z); return `${c.x.toFixed(1)},${c.y.toFixed(1)}`; }).join(" ");
     const p = document.createElementNS(SVGNS, "polygon"); p.setAttribute("points", pts); if (cls) p.setAttribute("class", cls); return p;
   };
   let raf = 0, slow = 0; let placeLabel = "";
