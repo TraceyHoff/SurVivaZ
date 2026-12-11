@@ -215,8 +215,9 @@ describe.skipIf(!PERF)("ADR-381 prepare bench", () => {
 
 describe("ADR-735 spatial culling equivalence", () => {
   const rowsOf = (b: SpriteBatch): string[] => {
+    const inst = (b as unknown as { inst: Float32Array }).inst; // private; the bench stubs reach it the same way
     const rows: string[] = [];
-    for (let j = 0; j < b.visible; j++) rows.push([...b.inst.subarray(j * INSTANCE_FLOATS, (j + 1) * INSTANCE_FLOATS)].join(","));
+    for (let j = 0; j < b.visible; j++) rows.push([...inst.subarray(j * INSTANCE_FLOATS, (j + 1) * INSTANCE_FLOATS)].join(","));
     return rows.sort();
   };
   const runScene = (indoor: boolean, spatial: boolean): { visible: number; rows: string[] } => {
