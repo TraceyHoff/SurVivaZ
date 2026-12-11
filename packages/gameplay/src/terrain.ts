@@ -196,9 +196,16 @@ function computeDrySet(b: BasinState): void {
   b.drySet.clear();
   const excess = capacityAt(b, b.surface) - b.volume;
   if (excess > 0) {
-    // reverse join order: the water retreats toward where it entered, so the pool
-    // stays connected to the inflow instead of stranding at the far end.
-    const top = [...b.beds.entries()].filter(([, bed]) => bed === b.surface).map(([k]) => k).reverse();
+    // ADR-736: only SOURCE tiles may film-dry. The top layer of the joined profile can
+    // be a joined tile — in the worst case the sill/outlet tile itself (the unique tile
+    // at the surface level of a lake draining through a 1-deep channel into a deep pit).
+    // Drying it removes the sill from the profile (syncBasins drops non-source beds),
+    // the split check then never sees the sill, and the lake drains straight past it.
+    // A source tile's bed stays in the profile when it dries (syncBasins keeps source
+    // beds and marks them `dried`), so the source's own shore film is safe to fudge.
+    // Reverse order: the water retreats toward where it entered, so the pool stays
+    // connected to the inflow instead of stranding at the far end.
+    const top = [...b.sources].filter((k) => b.beds.get(k) === b.surface).reverse();
     if (excess * 2 > top.length) {
       for (const k of top.slice(0, Math.min(excess, top.length))) b.drySet.add(k);
       if (b.drySet.size) b.dirty = true;
@@ -320,6 +327,11 @@ function refreshBasinLevel(st: FlowState, id: number, b: BasinState): void {
   b.dirty = true;
   while (b.surface > target) {
     const stepLevel = b.surface - 1;
+    // ADR-736: the wet set changes at this step only if some member bed sits exactly at the
+    // current surface (those are the tiles that dry). No bed there => connectivity is
+    // unchanged, no split is possible, and the O(basin) component walk is skipped — a
+    // multi-level descent now pays one walk per bed level actually crossed, not per level.
+    if (!b.hist.has(b.surface)) { b.surface = stepLevel; continue; }
     const comps = wetComponents(b, stepLevel);
     if (!comps.length) { b.surface = target; break; }
     const anySource = comps.some((c) => c.sources.size > 0);
@@ -605,12 +617,17 @@ export function terrainFlowStep(world: World): number {
 /** ADR-733: re-stamp basin members toward the shared level (wet set = beds at or below it), sliced per step. */
 function syncBasins(world: World, t: Terrain, st: FlowState): boolean {
   const setTile = t.setTile, setRawHeight = t.setRawHeight; if (!setTile || !setRawHeight) return false;
-  let budget = 192; // tile changes per step across all basins (bounds chunk-rebuild churn)
+  // ADR-736: the budget is a safety valve for enormous basins, sized so a typical basin
+  // re-stamps COHERENTLY in one step (the ADR-733 192/step slice swept a visible scan line
+  // across the lake and kept chunk rebuilds churning for the whole drain). Keys are ordered
+  // shallow -> deep: shores dry first, and if the valve ever does cut, the tiles left at the
+  // old surface are the deepest (least visible) ones.
+  let budget = 3072; // tile changes per step across all basins (bounds chunk-rebuild churn)
   let wroteDig = false;
   for (const [id, b] of st.basins) {
     if (budget <= 0) break;
     if (!b.dirty && !b.syncKeys) continue;
-    if (!b.syncKeys) { b.syncKeys = [...b.beds.keys()]; b.syncCursor = 0; }
+    if (!b.syncKeys) { b.syncKeys = [...b.beds.entries()].sort((a, z) => z[1] - a[1]).map(([k]) => k); b.syncCursor = 0; }
     while (b.syncCursor < b.syncKeys.length) {
       const k = b.syncKeys[b.syncCursor++]; if (k === undefined) continue; const bed = b.beds.get(k); if (bed === undefined) continue;
       const [x, y] = untkey(k);

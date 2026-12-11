@@ -377,12 +377,17 @@ export class IsoView {
     // visible chunks (+ the prefetch ring) instead of every sprite entity every frame.
     // Feeding it from the view world's change bits covers every sprite-bearing subsystem
     // (mirror, vehicles, mounts, ladders, ghost, VFX) with no per-system hooks — nothing
-    // else in the client or render packages consumes those bits. ?nospatial=1 restores
-    // the full-scan path for A/B diagnosis on device.
+    // else in the client or render packages consumes those bits. The full-scan path is
+    // the default; ?spatial=1 enables the index for A/B diagnosis on device (ADR-737).
     // (Canvas2DRenderer — the Xbox fallback — has no setSpatialIndex and does its own
     // gather; it is detected by capability, not by class.)
     const canSpatial = typeof (renderer as { setSpatialIndex?: unknown }).setSpatialIndex === "function";
-    this.spatialOn = canSpatial && !(new URLSearchParams(globalThis.location?.search ?? "").get("nospatial"));
+    // ADR-737: spatial culling is OPT-IN (?spatial=1) until its on-device cost is
+    // understood. Playtest verdict 2026-12-11: with ADR-735 live the game was "much
+    // more choppy" on the user's phone, and ?nospatial=1 (the full-scan path) was
+    // "much much less choppy" — the headless bench win did not survive contact with
+    // a real device, so the proven full-scan path is the default again.
+    this.spatialOn = canSpatial && new URLSearchParams(globalThis.location?.search ?? "").get("spatial") === "1";
     if (this.spatialOn) renderer.setSpatialIndex(this.spatialIndex);
     for (const c of [VAnim, VPiece, VWet, VTemp, VFuel, VEquip, VOffHand, VBurn, VSlotDye]) this.view.register(c);
     useRaidBurning(renderer.burning, registry); // ADR-242: pvp_clan raid flames when served

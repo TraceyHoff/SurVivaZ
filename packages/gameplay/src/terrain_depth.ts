@@ -23,12 +23,15 @@ export const TERRAIN = {
   /** Reach (tiles from the body centre to the target tile centre). */ reach: 3,
   /** Dug this many levels below ground (or more) = underground. */ undergroundDepth: 3,
   /** Underground air temperature (60°F). */ undergroundTempC: (60 - 32) * 5 / 9,
-  /** Flow step period (ticks) and max tiles flooded per step (bounded cost). */ flowEveryTicks: 8, flowPerStep: 64,
+  /** Flow step period (ticks) and max tiles flooded per step (bounded cost). ADR-736: 4 ticks —
+   * steps land twice as often at half the per-step volume, so flow reads as motion, not pulses. */ flowEveryTicks: 4, flowPerStep: 64,
   /** Re-seed the flow frontier from dug tiles every this many ticks (after a restart / chunk reload). */ reseedEveryTicks: 200,
   /** ADR-700: rain-recovery volume per ledger cadence is basinDryUnits / 2 (ADR-733: it now adds true
    *  volume back to a managed basin instead of un-drying single tiles). */ basinDryUnits: 24,
   /** ADR-733: volume units per flow step that may cross each outlet (breach) tile of a managed basin —
-   *  one dug tile trickles (this x1), a breach w tiles wide flows ~w times faster. */ breachUnitsPerStep: 6,
+   *  one dug tile trickles (this x1), a breach w tiles wide flows ~w times faster. ADR-736: 12/step at
+   *  the 4-tick cadence = 60 units/s per tile (x4 the ADR-733 rate): a 1,200-unit lake drains through a
+   *  1-wide breach in ~20 s instead of ~80 s of visible pulsing. */ breachUnitsPerStep: 12,
   /** ADR-700 slice D: flow steps of water pressure needed to push through a vegetation (soft-blocked) tile. */ flowResistSteps: 3,
   /** Tile id for freshly dug / piled earth (render TileId.Dirt). */ earthTile: 4,
 } as const;
