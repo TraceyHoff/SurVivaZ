@@ -23,6 +23,7 @@ import { CHUNK_SIZE, ProceduralGenerator, northUpToWorld, worldToNorthUp, type T
 import { iconImg } from "./game-icons.js";
 import { ExploredStore, type ChunkLike } from "./explored-map.js";
 import { loadMapView, loadShowMembers, loadShowStructures, saveMapView, saveShowMembers, saveShowStructures } from "./map-prefs.js";
+import { discoveredRuinsFor, siteKey } from "./discovery.js"; // ADR-731
 
 export interface WorldMapSource {
   world(): World | undefined;
@@ -62,7 +63,9 @@ export function memberDotsFrom(markers: ReadonlyMap<number, MemberMarkerLike>, g
  * structure markers now follow the same rule: a ruin in a dark, unexplored area stays
  * hidden until the player has been there. No tile source = nothing discovered.
  * ADR-689: `explored` (the remembered-terrain predicate) also counts — a ruin the player
- * discovered earlier stays marked after its chunk leaves the streamed set. */
+ * discovered earlier stays marked after its chunk leaves the streamed set.
+ * ADR-731: superseded when the caller passes the discovery set — markers then follow
+ * proximity discovery only (see discovery.ts). */
 /** ADR-705: RGBA pixels of one chunk at FULL 32x32 per-tile detail (the far-zoom map image).
  *  Every tile contributes its own pixel — nothing is quadrant-sampled away. */
 export function chunkDetailPixels(tileAt: (lx: number, ly: number) => number): Uint8ClampedArray<ArrayBuffer> {
@@ -76,8 +79,11 @@ export function chunkDetailPixels(tileAt: (lx: number, ly: number) => number): U
   return px;
 }
 
-export function discoveredRuins<T extends { originX: number; originY: number; width: number; height: number }>(sites: readonly T[], tiles: TileMap | undefined, explored?: (x: number, y: number) => boolean): T[] {
+export function discoveredRuins<T extends { originX: number; originY: number; width: number; height: number }>(sites: readonly T[], tiles: TileMap | undefined, explored?: (x: number, y: number) => boolean, discovered?: ReadonlySet<string>): T[] {
   if (!tiles) return [];
+  // ADR-731: with a discovery set, only ruins the player has actually discovered by
+  // approaching them are marked — exploration of the centre tile alone no longer reveals one.
+  if (discovered) return sites.filter((s) => discovered.has(siteKey(s)));
   return sites.filter((s) => { const cx = Math.floor(s.originX + s.width / 2), cy = Math.floor(s.originY + s.height / 2); return !!tiles.getTile(cx, cy) || (explored ? explored(cx, cy) : false); });
 }
 /** Pin colour by MarkerVisibility (0 private, 1 party, 2 clan). */
@@ -214,8 +220,9 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
   canvas.addEventListener("wheel", (e) => { e.preventDefault(); state.scale = Math.min(MAP_MAX_SCALE, Math.max(MAP_MIN_SCALE, state.scale * (e.deltaY < 0 ? 1.25 : 0.8))); draw(); }, { passive: false });
   // ADR-586: abandoned-structure sites for the visible chunk range, enumerated from the world
   // seed with the same plans and gates the server stamper applies (mapAbandonedSites), so the
-  // diamonds name the ruins that actually stand in the world. ADR-588: the draw filters them
-  // to discovered tiles (discoveredRuins) and the Structures toggle hides them entirely.
+  // diamonds name the ruins that actually stand in the world. ADR-588: the Structures toggle
+  // hides them entirely. ADR-731: the draw filters them to ruins the player has discovered
+  // by approaching them (discoveredRuins + discovery.ts).
   // Memoised per (seed, chunk range): panning inside a range is free, and the generator is
   // built once per seed.
   let ruinCache: { seed: number; key: string; gen: ProceduralGenerator; sites: MapAbandonedSite[] } | undefined;
@@ -265,7 +272,8 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       const getChunk = (tiles as { getChunk?: (cx: number, cy: number) => { version?: number } | undefined }).getChunk;
       if (getChunk) for (let cy = Math.floor(ty0 / 32); cy <= Math.floor(ty1 / 32); cy++) for (let cx = Math.floor(tx0 / 32); cx <= Math.floor(tx1 / 32); cx++) tv += getChunk.call(tiles, cx, cy)?.version ?? 0;
     }
-    const ruins = discoveredRuins(ruinSites(), tiles, (x, y) => explored.coversTile(x, y));
+    const mapSeed = src.seed?.();
+    const ruins = discoveredRuins(ruinSites(), tiles, (x, y) => explored.coversTile(x, y), mapSeed !== undefined ? discoveredRuinsFor(mapSeed) : undefined);
     // ADR-668: member dots join the signature (position to 0.1 tile, hp, resolved name), so a
     // 2 Hz marker update — or a name arriving — repaints, and a steady group does not.
     const members = showMembers ? (src.members?.() ?? []) : [];

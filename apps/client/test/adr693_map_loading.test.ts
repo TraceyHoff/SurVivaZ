@@ -22,11 +22,9 @@ it("ADR-693: the Map Loading animation covers the survey until the map is comple
   const input = document.querySelector<HTMLInputElement>("[data-role=world-seed]")!;
   input.value = "424242"; input.dispatchEvent(new Event("input"));
   expect(overlay.hidden).toBe(false);
-  vi.advanceTimersByTime(100); // relief draws behind the overlay; enumeration still running at the widest stride
+  vi.advanceTimersByTime(100); // relief draws; ADR-731: relief + spawn rings are the
+  // complete map (no ruin enumeration follows), so the overlay lifts with the draw.
   expect(img.dataset["seed"]).toBe("424242");
-  expect(overlay.hidden).toBe(false);
-  // Hiding structures completes the map (relief only) — the overlay lifts.
-  click("Structures: shown");
   expect(overlay.hidden).toBe(true);
   expect(img.getAttribute("aria-busy")).toBe("false");
 });

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // ADR-585/586: the world-generation survey map — zoom buttons step the stride ladder (the
-// note's extent follows), and the rendered SVG carries the spawn-point rings and the
-// abandoned-structure diamonds for the seed.
+// note's extent follows), and the rendered SVG carries the spawn-point rings.
+// ADR-731: the survey no longer carries abandoned-structure diamonds at all — ruin
+// placements are discovered in the world, never revealed on this screen.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BootUI } from "../src/menu.js";
 
@@ -37,22 +38,23 @@ describe("ADR-585 world-generation survey map", () => {
     expect(zoomIn.disabled).toBe(true);
   });
 
-  it("the survey SVG gains spawn rings immediately and ruin diamonds as the enumeration fills in", async () => {
+  it("the survey SVG gains spawn rings immediately and never any ruin diamonds (ADR-731)", async () => {
     await openSeedPage();
     const img = document.querySelector<HTMLImageElement>("[data-role=world-preview]")!;
+    const note = document.querySelector(".preview-note")!;
     const svg = () => decodeURIComponent(img.src);
-    // Poll with real timers: the seed debounce (100 ms) draws relief + spawn rings first;
-    // the ruin enumeration then fills in over the next frames.
+    // Poll with real timers: the seed debounce (100 ms) draws relief + spawn rings.
     const deadline = Date.now() + 40_000; // ADR-672: the first draw also samples the seed's spawn disc — heavier than the old fixed-layout lookup
     let sawRings = false;
     while (Date.now() < deadline) {
-      if (img.src.includes("data:image/svg+xml")) {
-        if (svg().includes("<circle")) sawRings = true;
-        if (sawRings && svg().includes("#ffb347")) break;
-      }
+      if (img.src.includes("data:image/svg+xml") && svg().includes("<circle")) { sawRings = true; break; }
       await new Promise((r) => setTimeout(r, 100));
     }
     expect(sawRings).toBe(true);
-    expect(svg()).toContain("#ffb347"); // at least one abandoned-structure diamond on the survey
+    // Give any (removed) enumeration ample time to have filled in, then re-check: no
+    // amber diamond ever appears, and the note carries no structure legend.
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(svg()).not.toContain("#ffb347");
+    expect(note.textContent).not.toContain("◆");
   }, 60_000);
 });

@@ -36,9 +36,11 @@ describe("ADR-425: map size display in the map-generation window", () => {
     // The survey is one window on an endless world: no fixed edge.
     expect(note.textContent).toMatch(/streams on beyond/i);
     expect(note.textContent).toMatch(/no fixed edge/i);
-    // ADR-585/586 legends: spawn points and abandoned structures are marked on the survey.
+    // ADR-585 legend: spawn points are marked on the survey. ADR-731: abandoned
+    // structures are NOT — their placements are discovered in the world, so the note
+    // carries no structure legend.
     expect(note.textContent).toMatch(/spawn point/i);
-    expect(note.textContent).toMatch(/abandoned structure/i);
+    expect(note.textContent).not.toMatch(/abandoned structure/i);
   });
 
   it("note follows the seed's framed survey and the preview still renders for a fixed seed", async () => {

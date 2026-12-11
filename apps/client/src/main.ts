@@ -1,5 +1,6 @@
 import { rfxFormsWithArt } from "./roof-menu.js";
 import { trackNoteQueue } from "./footprints.js"; // ADR-724
+import { discoveryText, freshDiscoveries, markDiscovered, siteDistance, siteKey } from "./discovery.js"; // ADR-731
 import { markNavFocus } from "./back-history.js";
 import { HeapTrend, MEMORY_BUDGETS, memoryProfileFor } from "./memory-budget.js";
 import { debugCamera, mountLootLabels } from "./loot-labels.js";
@@ -1080,6 +1081,20 @@ const replicaTerrainRes = replicaTerrain(() => session.client?.tiles.tiles);
 if (params.get("hud") !== "0" && settings.showHud) mountHud(() => world, () => session.player, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi } : {}), ...seasonOv, heightAt: (x, y) => replicaTerrainRes.heightAt(x, y) }, () => menus?.toggle("character"));
 
 let last = performance.now();
+let frameNo = 0;
+// ADR-731: approaching an abandoned building discovers it — toast naming the type, and
+// the in-game map gains its marker. Checked twice a second from the frame loop; the
+// enumeration window is the 5x5 chunks around the player.
+const checkDiscoveries = (): void => {
+  const p = session.player; if (p === undefined || !world.has(p, Transform)) return;
+  const seed = menuWorldSeed ?? world.seed; if (seed === undefined) return;
+  const t = world.get(p, Transform)!;
+  const fresh = freshDiscoveries(seed, t.x, t.y);
+  if (!fresh.length) return;
+  for (const site of fresh) markDiscovered(seed, siteKey(site));
+  fresh.sort((a, b) => siteDistance(a, t.x, t.y) - siteDistance(b, t.x, t.y));
+  farm?.toast(discoveryText(fresh[0]!.kind)); // nearest only: a town cluster discovers quietly beyond the first
+};
 function audioFrame(w: World, dayFrac: number | undefined): void {
   try {
     audio.mixer.pollGamepadUnlock(navigator.getGamepads?.() as never);
@@ -1097,6 +1112,6 @@ function wireUiSounds(a: AudioSystem): void {
   new MutationObserver((ms) => { for (const m of ms) { const el = m.target; if (el instanceof HTMLElement && el.id === "farm-toast" && el.textContent) { if (el.dataset["kind"] !== "levelup") a.ui("ui.notify"); return; } } })
     .observe(document.body, { childList: true, subtree: true });
 }
-function frame(now: number): void { requestAnimationFrame(frame); const dt = Math.min(now - last, 250); last = now; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n); } } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
+function frame(now: number): void { requestAnimationFrame(frame); const dt = Math.min(now - last, 250); last = now; frameNo++; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n); } if (frameNo % 30 === 0) checkDiscoveries(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
 requestAnimationFrame(frame);
 export const buildPreview = () => buildMode.preview;
