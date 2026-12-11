@@ -25,8 +25,10 @@ export const TERRAIN = {
   /** Underground air temperature (60°F). */ undergroundTempC: (60 - 32) * 5 / 9,
   /** Flow step period (ticks) and max tiles flooded per step (bounded cost). */ flowEveryTicks: 8, flowPerStep: 64,
   /** Re-seed the flow frontier from dug tiles every this many ticks (after a restart / chunk reload). */ reseedEveryTicks: 200,
-  /** ADR-700: volume units of net outflow that dry one natural-basin margin tile (a filled channel tile
-   *  charges surface - bed + 1 units, so ~12 flat channel tiles shrink a lake by one shoreline tile). */ basinDryUnits: 24,
+  /** ADR-700: rain-recovery volume per ledger cadence is basinDryUnits / 2 (ADR-733: it now adds true
+   *  volume back to a managed basin instead of un-drying single tiles). */ basinDryUnits: 24,
+  /** ADR-733: volume units per flow step that may cross each outlet (breach) tile of a managed basin —
+   *  one dug tile trickles (this x1), a breach w tiles wide flows ~w times faster. */ breachUnitsPerStep: 6,
   /** ADR-700 slice D: flow steps of water pressure needed to push through a vegetation (soft-blocked) tile. */ flowResistSteps: 3,
   /** Tile id for freshly dug / piled earth (render TileId.Dirt). */ earthTile: 4,
 } as const;

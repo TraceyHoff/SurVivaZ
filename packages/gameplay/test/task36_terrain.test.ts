@@ -146,7 +146,10 @@ describe("ADR-263 flowing water", () => {
   });
 
   it("ADR-411/700: a deep pit floods up to the lake surface and fills with exactly one Soil", () => {
-    const w=makeWorld(); const map=field(w,0); map.setTile(0,0,WATER_TILE);
+    const w=makeWorld(); const map=field(w,0);
+    // ADR-733: a real lake (half the field, bed -50) — its volume dwarfs the pit's, so the
+    // pit floods at the lake surface and the lake level does not measurably drop.
+    for (let y = -16; y <= 47; y++) for (let x = -16; x <= 0; x++) { map.setTile(x, y, WATER_TILE); map.ensureChunk(Math.floor(x / 32), Math.floor(y / 32)).setHeight(((x % 32) + 32) % 32, ((y % 32) + 32) % 32, -50); }
     G.setTerrainDig(w,1,0,-100); expect(G.isUnderground(w,1,0)).toBe(true);
     // ADR-700: the pit becomes water at the source surface (0); its dig re-bases to 0 (no longer a pit in the field)
     expect(G.terrainFlowStep(w)).toBe(1); expect(hAt(w,1,0)).toBe(0); expect(G.terrainDigAt(w,1,0)).toBe(0);
@@ -163,7 +166,9 @@ describe("ADR-263 flowing water", () => {
   });
 
   it("an isolated pit stays dry; a channel dug uphill of the water does not fill; raising water fills it in", () => {
-    const w = makeWorld(); const map = field(w, 0); map.setTile(0, 0, WATER_TILE);
+    const w = makeWorld(); const map = field(w, 0);
+    // ADR-733: lake column with bed -2 (24 units) — the 2-unit channel fills at its surface.
+    for (const y of [-4, -3, -2, -1, 0, 2, 3, 4]) { map.setTile(0, y, WATER_TILE); map.ensureChunk(0, 0).setHeight(0, ((y % 32) + 32) % 32, -2); }
     const t = w.resource(G.TerrainRes);
     G.setTerrainDig(w, 10, 10, -3); // pit away from water
     G.setTerrainDig(w, 0, 1, 0); map.ensureChunk(0, 0).setHeight(0, 1, 2); // high bank next to the lake…

@@ -22,7 +22,8 @@ const run = (w: World, n = 12): void => { for (let i = 0; i < n; i++) G.terrainF
 describe("ADR-700 channel water equalizes to the source level", () => {
   it("a stepped channel (beds -1, -2, -3) fills at one level: the lake surface", () => {
     const w = makeWorld(); const map = field(w, 0);
-    for (let y = -2; y <= 2; y++) map.setTile(0, y, 1); // lake column, surface 0
+    // lake 3 wide with bed -3 (60 units: enough to fill the channel at full level)
+    for (let y = -2; y <= 2; y++) for (let x = -1; x <= 1; x++) { map.setTile(x, y, 1); map.ensureChunk(Math.floor(x / 32), Math.floor(y / 32)).setHeight(((x % 32) + 32) % 32, ((y % 32) + 32) % 32, -3); }
     G.setTerrainDig(w, 1, 0, -1); G.setTerrainDig(w, 2, 0, -2); G.setTerrainDig(w, 3, 0, -3);
     run(w);
     for (const x of [1, 2, 3]) { expect(surf(w, x, 0)).toBe(0); expect(w.resource(G.TerrainRes).heightAt(x, 0)).toBe(0); }
@@ -49,17 +50,16 @@ describe("ADR-700 channel water equalizes to the source level", () => {
     expect(surf(w, 1, 0)).toBe(0); expect(surf(w, 2, 0)).toBe(0); // risen to the lake level, propagating one step at a time
   });
 
-  it("increment 2: a 12-tile channel draws one shoreline tile out of the pond (volume ledger)", () => {
+  it("increment 2 (ADR-733): a 12-tile channel holds the pond's exact volume — the pond drains dry", () => {
     const w = makeWorld(); const map = field(w, 0); const t = w.resource(G.TerrainRes);
-    // pond 5x5 at x 0..4, y 0..4; one margin tile (0,0) has a higher bed (1) = the shallowest shore
+    // pond 5x5 at x 0..4, y 0..4 (film-deep: 1 unit per tile = 24 units; (0,0) bed 1 holds 0)
     for (let y = 0; y <= 4; y++) for (let x = 0; x <= 4; x++) map.setTile(x, y, 1);
     map.ensureChunk(0, 0).setHeight(0, 0, 1);
     for (let x = 5; x <= 16; x++) G.setTerrainDig(w, x, 2, -1); // 12 flat channel tiles, 2 units each = 24
     run(w, 20);
     for (let x = 5; x <= 16; x++) expect(surf(w, x, 2)).toBe(0); // channel filled at pond level
-    expect(t.tileAt(0, 0)).toBe(G.TERRAIN.earthTile); // the shallowest margin dried first
     let water = 0; for (let y = 0; y <= 4; y++) for (let x = 0; x <= 4; x++) if (t.tileAt(x, y) === 1) water++;
-    expect(water).toBe(24); // exactly one tile of pond lost
+    expect(water).toBe(0); // volume is conserved: the pond gave everything it had, no more
   });
 
   it("increment 2: a short channel does not visibly lower a lake (below the drying threshold)", () => {
@@ -101,7 +101,7 @@ describe("ADR-700 channel water equalizes to the source level", () => {
 
   it("slice B: released water spills onto undug low ground beyond the channel, at one level", () => {
     const w = makeWorld(); const map = field(w, 0); const t = w.resource(G.TerrainRes);
-    for (let y = -2; y <= 2; y++) map.setTile(0, y, 1); // lake, surface 0
+    for (let y = -2; y <= 2; y++) for (let x = -4; x <= 0; x++) { map.setTile(x, y, 1); map.ensureChunk(Math.floor(x / 32), Math.floor(y / 32)).setHeight(((x % 32) + 32) % 32, ((y % 32) + 32) % 32, -2); } // lake, surface 0, bed -2
     G.setTerrainDig(w, 1, 0, -1); G.setTerrainDig(w, 2, 0, -1); // dug cut through the bank
     for (const x of [3, 4]) map.ensureChunk(0, 0).setHeight(x, 0, -2); // undug dip beyond (dig stays 0)
     run(w, 8);
@@ -127,16 +127,16 @@ describe("ADR-700 channel water equalizes to the source level", () => {
     for (let x = 6; x <= 16; x++) map.ensureChunk(0, 0).setHeight(x, 2, -1); // 11 undug dip tiles (2 units each)
     run(w, 30);
     for (let x = 6; x <= 16; x++) expect(surf(w, x, 2)).toBe(0);
-    expect(t.tileAt(0, 0)).toBe(G.TERRAIN.earthTile); // 24 units total -> one margin dried
+    expect(t.tileAt(0, 0)).toBe(G.TERRAIN.earthTile); // 24 units total -> the pond drained into the dip
   });
 
-  it("slice C: rain pays the ledger back and the dried shoreline refloods", () => {
+  it("slice C (ADR-733): rain refills the drained pond; the high bank stays dry", () => {
     const w = makeWorld(); const map = field(w, 0); const t = w.resource(G.TerrainRes);
     for (let y = 0; y <= 4; y++) for (let x = 0; x <= 4; x++) map.setTile(x, y, 1);
     map.ensureChunk(0, 0).setHeight(0, 0, 1);
     for (let x = 5; x <= 16; x++) G.setTerrainDig(w, x, 2, -1);
     run(w, 20);
-    expect(t.tileAt(0, 0)).toBe(G.TERRAIN.earthTile); // drained by the channel
+    expect(t.tileAt(2, 2)).toBe(G.TERRAIN.earthTile); // pond drained dry by the channel
     // pin rain before each system call (the weather director re-rolls env weather during steps);
     // 10 x 50 ticks = several ledger cadences of recovery
     for (let i = 0; i < 10; i++) {
@@ -144,7 +144,9 @@ describe("ADR-700 channel water equalizes to the source level", () => {
       G.terrainFlowSystem(w);
       steps(w, 50);
     }
-    expect(t.tileAt(0, 0)).toBe(1); // shore recovered
+    expect(t.tileAt(2, 2)).toBe(1); // pond refilled to its old level
+    expect(t.tileAt(0, 0)).toBe(G.TERRAIN.earthTile); // bed 1 bank: above the recovered level, stays dry
+    expect(surf(w, 10, 2)).toBe(0); // channel still at pond level
   });
 
   it("water never rises on its own: an isolated flowed tile keeps its level", () => {
