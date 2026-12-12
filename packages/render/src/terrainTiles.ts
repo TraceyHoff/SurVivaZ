@@ -286,7 +286,7 @@ export class TileTerrain {
       if (all) { e.ids.forEach((id) => atlas.releaseSprite(id)); this.sets.delete(w); } else e.ready = ready(e.ids);
     }
     let mask = 0; for (const [w, e] of this.sets) if (e.ready) mask |= 1 << w; this.readyMask = mask;
-    // ADR-747: the transition overlay sprites (resident gt_sx_ground page, ADR-246) are retained while overlays can show, released otherwise.
+    // ADR-747: the transition overlay page (gt_sx_ground, residency "stream") is retained while overlays can show, released otherwise.
     if (this.sxOn && this.sxOvOn) {
       if (!this.sxOvIds.length) { const id = g.id("gt_sx_dry_1_q0"); if (id >= 0) { atlas.retainSprite(id); this.sxOvIds = [id]; } }
       this.sxOvReady = this.sxOvIds.length > 0 && ready(this.sxOvIds);

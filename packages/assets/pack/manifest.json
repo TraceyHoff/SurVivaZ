@@ -1229,7 +1229,8 @@
           "ktx2": "atlases/gt_sx_ground@2x.ktx2"
         }
       ],
-      "ktx2": "atlases/gt_sx_ground.ktx2"
+      "ktx2": "atlases/gt_sx_ground.ktx2",
+      "residency": "stream"
     },
     {
       "key": "gt_sx_water",
@@ -1245,7 +1246,8 @@
           "ktx2": "atlases/gt_sx_water@2x.ktx2"
         }
       ],
-      "ktx2": "atlases/gt_sx_water.ktx2"
+      "ktx2": "atlases/gt_sx_water.ktx2",
+      "residency": "stream"
     }
   ],
   "sprites": [
