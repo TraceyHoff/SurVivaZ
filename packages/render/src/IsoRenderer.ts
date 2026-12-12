@@ -224,7 +224,7 @@ export class IsoRenderer implements Renderer {
   /** roof_chimney smoke attach point -> campfire_smoke particles (building/chimney.ts). */
   readonly chimneySmoke = new ChimneySmoke();
   style: StyleConfig;
-  stats: FrameStats = newStats();
+  stats: FrameStats = newStats(); private prevTiles = 0; // ADR-749: last frame's ground tile count
   /** ADR-381: per-phase render CPU (last frame, ms) — reused record, attached to stats each frame for ?diag=1. */
   readonly phaseTimer = new PhaseTimer();
   lighting: DayLighting = computeDayLighting(0.5, undefined, newDayLighting());
@@ -586,7 +586,7 @@ export class IsoRenderer implements Renderer {
     this.lastNow = t0; this.time += dt * (this.timeScale > 0 ? Math.min(1, this.timeScale) : 1);
     if (!this.freezeClock && this.quality.feed(dt * 1000) && this.lastCss[0] > 0) this.applyQuality();
     this.vfx.maxActive = Math.round(2048 * this.quality.tier.particles);
-    const stats = (this.stats = newStats());
+    this.prevTiles = this.stats.tiles; const stats = (this.stats = newStats());
     const pt = this.phaseTimer; pt.start(t0); // ADR-381: per-phase CPU for ?diag=1 (see gl/util.ts PhaseTimer)
     this.frameCount++; this.totalFrames++; const probe = this.frameCount === 1 || this.frameCount === 60; const diag = this.diagState;
     const pass = (name: string): void => { if (probe) { const e = gl.getError(); if (diag.enabled || e !== gl.NO_ERROR) diag.passErrors[name] = glErrorName(e); } };
@@ -638,7 +638,7 @@ export class IsoRenderer implements Renderer {
     SU[0] = sv.fall; SU[1] = sv.winter; SU[2] = sv.snow; SU[3] = sv.ice;
     this.terrain.season = SU; this.tiles.season = SU; this.tiles.groundSeason = sv.art; // ADR-246: gt_ ground art season
     { const T = this.tiles; T.sxOn = !!sv.sx; T.sxYday = sv.yday ?? 0; T.sxL = sv.L ?? 0; T.sxEpoch = sv.epoch ?? -1; T.sxWinFrom = sv.winFrom ?? -1; T.sxWinTo = sv.winTo ?? -1; T.sxWater = sv.waterArt ?? sv.art; T.sxOvOn = !!sv.sx && sxChanging(sv.yday!, sv.L!); // ADR-747
-      if (sv.sx) sxParticleRates(sv.yday!, sv.L!, this.weatherFx.season); else sxParticleRates(0, 0, this.weatherFx.season); }
+      if (sv.sx && this.prevTiles > 0) sxParticleRates(sv.yday!, sv.L!, this.weatherFx.season); else sxParticleRates(0, 0, this.weatherFx.season); } // ADR-749: no transition particles before the first ground frame
     this.syncGrazedBinding(world); // ADR-256: single-world demos (client uses IsoView.setGrazed from the net world)
     this.sprites.season = sv; this.sprites.seasonSnowCap = Math.max(sv.snow * 1.15, sf.snow * 0.9);
     this.terrain.surfaceStyle = { puddles: su.puddles, wetDarken: su.wetDarken, skyRefl: su.skyReflection };
@@ -855,9 +855,13 @@ export class IsoRenderer implements Renderer {
     }
     if (!this.watchdog.due(this.totalFrames)) return;
     const pts = SAMPLE_POINTS.map(([x, y]) => [Math.min(this.w - 1, Math.floor(x * this.w)), Math.min(this.h - 1, Math.floor(y * this.h))] as [number, number]);
-    if (rb.start([{ fbo: this.sceneFbo, pts }, { fbo: null, pts }])) this.watchAt = { frame: this.totalFrames, instances: stats.sprites + stats.staticInstances + stats.tiles };
+    if (rb.start([{ fbo: this.sceneFbo, pts }, { fbo: null, pts }])) this.watchAt = { frame: this.totalFrames, instances: this.solidInstances(stats) };
   }
   private watchRb: AsyncReadback | undefined; private watchAt: { frame: number; instances: number } | undefined;
+
+  /** ADR-749: instances the empty-scene diag / watchdog may expect to see: transient vfx (weather, season particles) can sit over an
+   *  empty boot or menu frame without anything else drawn, so they never count (a phone was dropped to safe mode by 3-4 petals). */
+  private solidInstances(stats: FrameStats): number { return Math.max(0, stats.sprites + stats.staticInstances + stats.tiles - this.vfx.active.length); }
 
   /** Frame-1/60 readback: a few pixels of the scene FBO, lightmap and final output; empty scene with draws -> onError + one safe retry. */
   private probe(stats: FrameStats, bg: readonly number[]): void {
@@ -869,7 +873,7 @@ export class IsoRenderer implements Renderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); return out;
     };
     const lw = (this.lights as unknown as { w: number; h: number });
-    const instances = stats.sprites + stats.staticInstances + stats.tiles;
+    const instances = this.solidInstances(stats);
     const clear: Rgba = [Math.round(Math.min(1, bg[0]!) * 255), Math.round(Math.min(1, bg[1]!) * 255), Math.round(Math.min(1, bg[2]!) * 255), 255];
     const scene = read(this.sceneFbo, this.w, this.h);
     const r: DiagReadback = { frame: this.frameCount, scene, light: read(this.lights.fbo, lw.w, lw.h), output: read(null, this.w, this.h), clear, instances, drawCalls: stats.drawCalls, empty: isEmptyScene(scene, clear) };

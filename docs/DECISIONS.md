@@ -17316,3 +17316,12 @@ Tracey asked that every fruit and crop be preservable. Art & Assets audited the 
 - **Art:** resident atlas `items_preserve` (14 cells at 32 px + @2x page, PNG + KTX2, 48,056 B), 14 `category: item` sprites keyed by item key, 14 generated `[data-icon]` rules in gameplay-panels.css (gen_icon_css.py lists the atlas). Pack sprite ids 7039..7052 appended to the ids lock.
 - **Pins that moved:** world schema hash in adr360/adr371 (it tracks item count), ADR-470 grouped-food count 109, guide recipe count 469, the economy test's "produced by the rack" set, and both ids.lock.json files.
 - **Tests:** packages/assets/test/preserve_item_icons.test.ts (atlas, frames, CSS, pixels, crop coverage) and packages/gameplay/test/adr748_preserves.test.ts (drives the real rack processor for every rule, the real campfire craft queue, and the freshness maths: preserved goods are fresh after an hour where the raw crop has rotted).
+
+
+## ADR-749: Empty-scene diag no longer counts transient particles (phones were dropped into safe mode at the menu)
+
+A real Galaxy A16 on 10e43146 logged "[E-B1F5] scene FBO empty on frame 60 ... 4 instances / 3 draws ... retrying in safe mode" at the main menu. The boot / menu frame had no ground and no entities, only a few fx_sx_petal particles (the default boot day sits in the spring → summer window). The frame-1/60 probe and the blank-frame watchdog count every sprite instance, so 3–4 petals on an otherwise empty frame read as "instances were submitted but nothing shows". The same also fired on the ADR-747 harness (default boot, 3 of 3 runs, 0 with the day pinned outside a window; base never did).
+
+- **Particles wait for ground:** the transition particle rates stay 0 until the previous frame drew ground tiles (`IsoRenderer.prevTiles`), so no petals, leaves or flurries spawn over an empty boot frame.
+- **Diag rule hardened:** the probe and the watchdog use `solidInstances` = sprites + static instances + tiles minus the live vfx count. Transient vfx (weather snow, haze, season particles) can no longer be the only evidence that something should be visible, whether over an empty boot frame or over a menu backdrop. A genuine blank frame with ground, buildings or characters still trips both.
+- **Verification:** default boot on the Mali-spoof WebGL2 harness: 0 empty-scene errors and no safe-mode retry (was 2 errors and a retry, 3 of 3).
