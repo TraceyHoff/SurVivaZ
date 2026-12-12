@@ -549,6 +549,19 @@ async function scaleList(list: AtlasRT[], k: number): Promise<void> {
   }));
 }
 
+/** ADR-751: replace a decoded image by a dims-only stub, closing it when it is an ImageBitmap. */
+export function releaseImage(im: ImageLike): ImageLike {
+  const stub = { width: im.width, height: im.height } as ImageLike;
+  const c = (im as { close?: () => void }).close; if (typeof c === "function") { try { c.call(im); } catch { /* already closed */ } }
+  return stub;
+}
+/** ADR-751: drop an uploaded resident atlas's CPU images (colour, emissive, sway / tint masks); the sheen mask stays. */
+export function releaseAtlasImages(a: { img: ImageLike | null; emis: ImageLike | null; masks: Partial<Record<MaskName, ImageLike>> }): void {
+  if (a.img) a.img = releaseImage(a.img);
+  if (a.emis) a.emis = releaseImage(a.emis);
+  for (const m of Object.keys(a.masks) as MaskName[]) if (m !== "sheen" && a.masks[m]) a.masks[m] = releaseImage(a.masks[m]!);
+}
+
 /** Resize a mask to the chosen page size (masks share the 1x layout; sampled by the same UVs). null when impossible. */
 async function fitToPage(img: ImageLike, w: number, h: number): Promise<ImageLike | null> {
   if (img.width === w && img.height === h) return img;
@@ -727,6 +740,8 @@ export async function decodeImageBlob(blob: Blob, scale?: { w: number; h: number
 
 export class AtlasManager {
   readonly layerSize: number;
+  /** ADR-751: close resident CPU images after upload (tests that inspect listAtlases() pixels turn this off). */
+  releaseSources = true;
   tex: WebGLTexture | null = null;
   /** Wearable pool colour array (compressed when KTX2 is usable); sampled for layers >= poolFirst (shader uPoolFirst). */
   poolTex: WebGLTexture | null = null; poolFirst = 1 << 20;
@@ -1638,6 +1653,11 @@ export class AtlasManager {
     }
     if (this.oomFlag) { this.oomFlag = false; const msg = `atlas arrays still out of GPU memory at the minimum downscale x${this.downscale}`; this.uploadErrors.push(msg); this.onFault?.("atlas", msg); }
     ph.upload += now() - upT0;
+    // ADR-751: the resident pages are on the GPU now; drop the CPU copies (close the decoded ImageBitmaps) instead of
+    // holding them in this.atlases until the next rebuild and leaving them to GC. Xbox Edge measured ~1 GB of unclosed
+    // decoded bitmaps across the boot rebuilds. Every rebuild decodes fresh from blobs, so nothing reads them again;
+    // the sheen mask stays (dripPoint reads its pixels lazily). Dims stay as {width, height} stubs.
+    if (this.releaseSources) for (const a of list) releaseAtlasImages(a);
     list.push(...lazyList);
     // sprite runtime tables (ADR-380: buildSpriteTables — Map lookups, byte-identical to the old list.find loop)
     // ADR-554: cached across rebuilds with an unchanged registry (same object + same atlas-id list)

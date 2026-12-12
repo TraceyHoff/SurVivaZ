@@ -17335,3 +17335,35 @@ Follow-up to ADR-747. At day 28.5 on the Mali-spoof WebGL2 harness, the transiti
 - **Particles:** transition particles get `WeatherFx.seasonScale = 0.5` on the mobile class (hard caps 11 leaves, 20 flurries, 7 drips, 10 petals).
 - **Pinned pages:** the two pinned ground pages (ADR-747 residency) were kept. They cost texture memory, not frame time.
 - **Tests:** adr747_season_transitions (sxFoldRows layout; day-28.5 rows at most 1.05× a settled day, with every overlay still drawn), adr656 golden.
+
+## ADR-751: Xbox Edge boot memory (lazy ECS sparse arrays, closed atlas bitmaps, one console boot rebuild, idle survey workers)
+
+Tracey reported that the game "crashes constantly on xbox edge browser due to renderer errors, running out of memory" and "doesn't even make it into the game". Xbox Edge takes the WebGL2 path (chooseRenderer picks WebGL2 when it exists; the console caps come from the UA / SraKmd adapter, ADR-407), inside a tab whose whole budget is about 1 GB. The repro harness (share/xbox_crash/tools/xbox_boot.mjs) runs headless Chrome with the Xbox Edge UA, the SraKmd adapter string, 1920x1080, a gamepad shim, a 512 MB V8 old-space cap, and the real menu flow (Singleplayer, Create world, name, Enter world, pad walk). It samples renderer and GPU process RSS, JS and worker heaps, live canvases and ImageBitmaps, and takes memory-infra dumps and heap snapshots. The JS heap cap was never the limit (main heap peaked at about 300 MB). Native memory was:
+
+- **ECS sparse arrays:** every ComponentStore allocated `new Int32Array(maxEntities).fill(-1)`, 1 MB per store at 262144 entities, in every world. The local server worker held 136 MB of them (about 136 stores across its worlds) and the client replica 39 MB. That made up most of the 365 MB partition_alloc/array_buffer seen at the character creator.
+- **Unclosed decoded bitmaps:** each atlas rebuild decodes every resident atlas into ImageBitmaps, uploads them, and kept them in `this.atlases` until the next rebuild replaced the list. They were never closed, so their pixels waited for GC: 1,196 of 1,500 bitmaps on a console boot were freed only by GC, and the renderer's malloc reached 486 MB at the creator.
+- **Three full rebuilds per console boot:** the boot setRegistry, ensureWearShards (a second full setRegistry at the menu, which fetches and decodes all ~273 resident atlases again just to add the lazy wear atlases), and the entry re-tier.
+- **Idle survey workers:** four survey workers (separate JS isolates, ~49 MB of heap together) stayed alive for the whole session.
+
+Changes:
+
+- **Lazy sparse (core/component.ts):** `sparse` starts at `SPARSE_INITIAL` (1024) entries and doubles on demand up to maxEntities. Every lookup is bounds-checked, and an index past the grown range reads as absent (-1). An index beyond maxEntities throws a RangeError, as the world's own entity limit already did.
+- **Release after upload (atlasManager.rebuild):** once the resident arrays are uploaded (after the OOM re-upload loop), `releaseAtlasImages` closes the colour, emissive, sway and tint-mask images and leaves `{width, height}` stubs. Planning and diagnostics read only dims, and the next rebuild decodes fresh from blobs. The sheen mask is kept because dripPoint reads its pixels lazily. `AtlasManager.releaseSources` (default true) switches this off. Lazy page-ins already closed their own bitmaps.
+- **Console wear shards at boot (client/view.ts):** on console hosts the deferred wear shards (ADR-555) are merged before the boot setRegistry, so the menu-time ensureWearShards finds nothing deferred. That leaves one boot rebuild plus the entry re-tier. Phones and desktop keep ADR-555's deferral. If a shard fails to load it stays deferred, and ensureWearShards retries it as before.
+- **Survey pool idle teardown (client/survey-parallel.ts):** the pool terminates its workers after `SURVEY_IDLE_MS` (20 s) without jobs. The next survey (a new seed, the discovery feed) recreates them lazily.
+
+Measured on the harness: 3 runs per side, run back to back, old = 3a40ae35. Box load was high, so times are noisy.
+
+- **GL console (the Xbox path):**
+  - Renderer RSS peak (median): 1796 to 1372 MB.
+  - Renderer + GPU process peak: 2886 to 2432 MB.
+  - Main JS heap peak: 307 to 230 MB.
+  - Unclosed live bitmap peak: 260 to 141 MB.
+- **Canvas2D at 1920x1080:**
+  - Renderer RSS peak: 1321 to 1115 MB.
+  - Renderer + GPU: 1929 to 1747 MB.
+- **At the creator:** partition_alloc/array_buffer dropped from 365 to 153 MB.
+
+The headless GPU process is SwiftShader, which keeps texture storage in system malloc, so its RSS is not the Xbox's D3D11 figure. The game's own accounting (`vramStats.totalMB`) is unchanged by this ADR. Graphics, atlas scales and the compass are untouched. All 12 runs reached the world with 0 console errors.
+
+Tests: core adr751_sparse_growth, render adr751_release_images, client adr751_survey_idle.

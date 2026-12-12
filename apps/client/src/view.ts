@@ -85,6 +85,7 @@ import { Burning, Driver, weaponClassOf, Stance, StanceMode, netIdEntity, bedSpo
 import { animChainFor, bedFit, type AnimChainCtx } from "@engine/render";
 import { floorToTerrainZ, worldToScreen } from "@engine/world";
 import { RaidFx, useRaidBurning, type RaidPiece } from "./raid-fx.js";
+import { isConsoleHost } from "./memory-budget.js";
 import { MANIFEST_INDEX, withCharArtFragment, loadMergedManifestWith, loadWearShard, type ManifestFragmentRef, type ManifestShardRef, type WearShardIO } from "./manifest-index.js";
 import { task34AtlasSources, TASK34_ATLAS_KEYS } from "./task34-art.js";
 import { task256AtlasSources, TASK256_ATLAS_KEYS } from "./task256-art.js";
@@ -610,6 +611,7 @@ export class IsoView {
     onStage("manifest", 0);
     const packBase = `${base}art/pack/`;
     const { registry, deferredWearShards, wearIO } = await loadMergedManifest(`${base}art/`);
+    let bootWearShards = deferredWearShards;
     onStage("atlases", 0);
     const sources = sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false });
     phase("manifest", t0); t0 = performance.now();
@@ -744,6 +746,24 @@ export class IsoView {
     // residual — paper-doll loop, watcher setup — lands in painted.other). The groups sum to the
     // parent (up to ~1 ms of rounding per group); main.ts renders them via the parent marker.
     for (const e of partitionPhase("painted", phases[phases.length - 1]!.ms, paintedGroups)) phases.push(e);
+    // ADR-751: consoles load the wear shards BEFORE the boot rebuild. Deferred (ADR-555), they cost a second full
+    // rebuild at the menu — every resident atlas fetched and decoded again just to add the lazy wear atlases — and on
+    // Xbox Edge that second decode wave landed on top of the first one's memory during boot. One rebuild instead.
+    if (bootWearShards.length && !noCosmetics && ((renderer.capabilities as { console?: boolean }).console || isConsoleHost())) {
+      try {
+        await Promise.all(bootWearShards.map((s) => loadWearShard(registry, s.category, wearIO)));
+        for (const [k, src] of sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false })) {
+          if (sources.has(k)) continue;
+          if (/(^|\/)customization\//.test(registry.atlases.get(k)?.image ?? "")) delete src.pages;
+          sources.set(k, src);
+        }
+        bootWearShards = [];
+      } catch (e) {
+        const loaded = registry.wearMerge?.loaded ?? [];
+        bootWearShards = bootWearShards.filter((s) => !loaded.includes(s.category)); // the rest stay deferred (ensureWearShards retries)
+        console.warn("[view] console boot wear shards failed; deferring", e);
+      }
+    }
     setResizeSlicing(false);
     applyTierSeed(renderer.atlas as unknown as TierSeedAtlas); // ADR-662: plan the boot from the last entry's drawn set
     try { await renderer.atlas.setRegistry(registry, sources); } finally { setResizeSlicing(true); stopWatch(); }
@@ -813,7 +833,7 @@ export class IsoView {
     onStage("ready", 0);
     const view = new IsoView(renderer, registry, ov, lights); view.lightIndex = lightIndex; view.base = base; view.warmupResult = warmupResult ?? undefined; view.bootPhases = phases; view.paintedAtlasBytes = paintedAtlasBytes; view.registryNote = registryNote;
     // ADR-555: the boot manifest excluded the wear shards — the view owns the lazy load from here.
-    view.deferredWearShards = deferredWearShards; view.wearIO = wearIO; view.wearArtPackBase = packBase; view.wearDisabled = noCosmetics;
+    view.deferredWearShards = bootWearShards; view.wearIO = wearIO; view.wearArtPackBase = packBase; view.wearDisabled = noCosmetics;
     return view;
   }
 

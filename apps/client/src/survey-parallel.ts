@@ -54,6 +54,10 @@ interface Job {
 interface Pending extends Job { timer: ReturnType<typeof setTimeout>; slot: Slot }
 
 const JOB_TIMEOUT_MS = 120_000;
+/** ADR-751: an idle pool is torn down after this long (each survey worker is its own JS isolate with generator caches,
+ *  ~12 MB of heap apiece, and four of them used to live for the whole session — memory the Xbox Edge tab cannot spare).
+ *  The next survey (discovery feed, a new seed) recreates them lazily. */
+export const SURVEY_IDLE_MS = 20_000;
 
 class SurveyPool {
   private slots: Slot[] = [];
@@ -62,7 +66,16 @@ class SurveyPool {
   private nextId = 1;
   private createFailed = false;
 
-  constructor(private readonly size: number, private readonly createWorker: () => SurveyWorkerLike) {}
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  constructor(private readonly size: number, private readonly createWorker: () => SurveyWorkerLike, private readonly idleMs = SURVEY_IDLE_MS) {}
+  /** Live worker count (tests / diag). */
+  get workers(): number { return this.slots.length; }
+  private armIdle(): void {
+    if (this.idleTimer !== undefined) { clearTimeout(this.idleTimer); this.idleTimer = undefined; }
+    if (this.pending.size || this.queue.length || !this.slots.length || !(this.idleMs >= 0)) return;
+    this.idleTimer = setTimeout(() => { this.idleTimer = undefined; if (this.pending.size || this.queue.length) return; for (const s of this.slots.splice(0)) { try { s.worker.terminate(); } catch { /* gone */ } } }, this.idleMs);
+    (this.idleTimer as { unref?: () => void }).unref?.();
+  }
 
   private removeSlot(slot: Slot): void {
     const i = this.slots.indexOf(slot);
@@ -116,11 +129,13 @@ class SurveyPool {
       this.pending.set(id, { ...job, timer, slot });
       try { slot.worker.postMessage({ ...job.req, id }); } catch (err) { this.fail(id, err instanceof Error ? err : new Error(String(err))); }
     }
+    this.armIdle();
   }
 
   run(req: Job["req"]): Promise<SurveyWorkerResponse> {
     return new Promise((resolve, reject) => {
       if (this.createFailed) { reject(new Error("survey worker unavailable")); return; }
+      if (this.idleTimer !== undefined) { clearTimeout(this.idleTimer); this.idleTimer = undefined; }
       this.queue.push({ req, resolve, reject });
       this.pump();
     });
@@ -130,7 +145,7 @@ class SurveyPool {
 let pool: SurveyPool | undefined;
 let poolTried = false;
 
-export interface SurveyParallelOpts { createWorker?: () => SurveyWorkerLike; size?: number }
+export interface SurveyParallelOpts { createWorker?: () => SurveyWorkerLike; size?: number; /** ADR-751 tests: idle teardown delay */ idleMs?: number }
 
 /** Synchronous availability check (mirrors getPool's gate): callers that need the
  *  pre-ADR-712 synchronous behaviour when no pool can exist use this to pick the
@@ -142,7 +157,7 @@ export function surveyWorkersAvailable(): boolean {
 }
 
 function getPool(opts: SurveyParallelOpts = {}): SurveyPool | undefined {
-  if (opts.createWorker) return new SurveyPool(opts.size ?? 2, opts.createWorker); // tests: isolated pool
+  if (opts.createWorker) return new SurveyPool(opts.size ?? 2, opts.createWorker, opts.idleMs); // tests: isolated pool
   if (poolTried) return pool;
   poolTried = true;
   const hasWorker = typeof (globalThis as { Worker?: unknown }).Worker !== "undefined";
