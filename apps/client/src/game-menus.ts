@@ -25,6 +25,12 @@ import { DEFAULT_QUALITY_PRESET, loadPreset, parsePreset, savePreset, QUALITY_PR
 export const CHAT_CHAN_NAMES: Readonly<Record<number, string>> = { 0: "global", 1: "local", 2: "party", 3: "clan", 4: "trade", 5: "whisper", 6: "system" };
 /** Contextual panels are absent from pause: world Interact opens furniture/stalls; the health cluster opens character. */
 export const CONTEXT_ONLY_MENUS: ReadonlySet<string> = new Set(["station", "camper", "character", "wardrobe", "trade", "mount"]);
+/** ADR-762: the unified game window ("hub") — one window, opened from the bag button, hosting these
+ * menus as tabs. They no longer appear in the pause menu or on the menu bar; their hotkeys and the
+ * bag button open the hub on the matching tab. AI Humans ("worker") also leaves the pause menu: it
+ * is managed at the Crew Station (ADR-763) or by walking up to an AI human. */
+export const HUB_MENUS: readonly string[] = ["inventory", "crafting", "build", "skills", "party", "clan", "pet", "map"];
+export const PAUSE_HIDDEN_MENUS: ReadonlySet<string> = new Set([...HUB_MENUS, "worker"]);
 export interface MenuDef { id: string; title: string; icon: string; hotkeys: string[]; bar?: boolean; text: string }
 export const GAME_MENUS: readonly MenuDef[] = [
   { id: "inventory", title: "Inventory", icon: "ic_backpack.png", hotkeys: ["KeyI", "Tab"], bar: true, text: "Your items and equipment." },
@@ -59,7 +65,19 @@ padding:12px 14px;display:flex;flex-direction:column;gap:10px;font:600 15px Fred
 .gm-panel label{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:15px}
 .gm-panel :focus-visible,.gm-panel button:focus{outline:3px solid #FFD45A;outline-offset:2px}
 .gm-panel .hint{font-size:12px;color:#61402E}
-#game-menubar{position:absolute;top:calc(6px + var(--sat,0px));right:calc(6px + var(--sar,0px));z-index:12;display:flex;gap:6px;pointer-events:auto}
+/* ADR-762: the unified game window — a wide panel, icon+label tab rail on the left, the active
+   tab's content on the right; on narrow screens the rail becomes a horizontal icon strip on top. */
+.gm-panel.gm-hub{max-width:min(920px,96vw);width:min(920px,96vw)}
+.gm-hub-wrap{display:flex;gap:12px;min-height:0;flex:1}
+.gm-hub-rail{display:flex;flex-direction:column;gap:6px;flex:0 0 158px}
+.gm-hub-rail button{display:flex;align-items:center;gap:8px;justify-content:flex-start;padding:6px 10px;position:relative}
+.gm-hub-rail button[aria-pressed="true"]{background:#5A9A4A;box-shadow:0 3px 0 #2D5A2E}
+.gm-hub-rail button[aria-pressed="false"]{background:#C98A4B;box-shadow:0 3px 0 #74432C}
+.gm-hub-rail button img{flex:0 0 auto}
+.gm-hub-rail button[data-badge]::after{content:attr(data-badge);position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 3px;box-sizing:border-box;border-radius:8px;background:#D9412B;color:#fff;font:700 11px/16px system-ui,sans-serif;pointer-events:none}
+.gm-hub-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+@media (max-width:700px){.gm-hub-wrap{flex-direction:column}.gm-hub-rail{flex-direction:row;flex-wrap:wrap;flex:0 0 auto}.gm-hub-rail button{flex:1 1 30%;justify-content:center}.gm-hub-rail button .gm-hub-label{display:none}}
+#game-menubar{position:absolute;top:calc(6px + var(--sat,0px) + var(--mmh,0px));right:calc(6px + var(--sar,0px));z-index:12;display:flex;gap:6px;pointer-events:auto}
 #game-menubar button{width:44px;height:44px;border-radius:12px;border:2px solid #3B2433;background:rgba(246,234,210,.9);font:20px system-ui,sans-serif;padding:0;touch-action:manipulation;cursor:pointer}
 #game-menubar button:focus-visible{outline:3px solid #FFD45A}
 #game-menubar .gm-more{display:none}
@@ -117,21 +135,25 @@ export class GameMenus {
   readonly nav: UINav; readonly bar: HTMLElement | undefined; private chatLog: { text: string; chan: string }[] = []; private chatChannel = 1; private whisperTo = 0; private statusLine = ""; private uiShieldOpen = false;
   /** ADR-691: pause menu, guide, or world map anywhere on the stack = the player is reading. */
   private syncUiShield(): void {
-    const open = this.nav.isOpenId("pause") || this.nav.isOpenId("guide") || this.nav.isOpenId("map");
+    const open = this.nav.isOpenId("pause") || this.nav.isOpenId("guide") || this.nav.isOpenId("map") || (this.nav.isOpenId("hub") && this.hubTab === "map");
     if (open === this.uiShieldOpen) return;
     this.uiShieldOpen = open; this.o.onUiShield?.(open);
   }
   constructor(private readonly o: GameMenusOptions) {
     if (!document.getElementById("gm-style")) { const st = document.createElement("style"); st.id = "gm-style"; st.textContent = CSS; document.head.append(st); }
     const hotkeys: Record<string, () => void> = {};
-    for (const m of GAME_MENUS) for (const k of m.hotkeys) hotkeys[k] = () => this.toggle(m.id);
-    this.nav = new UINav({ root: o.root, onPause: () => this.pause(), onStackChange: () => this.syncUiShield(), onPage: (d, kind) => { if (this.nav.top === "inventory" && pageContainer(d)) this.refresh(); else if (this.nav.top === "skills") { pageSkillCategory(d); this.refresh(); } else cycleTabs(this.nav, d, kind ?? "tab"); }, ...(o.input ? { input: o.input } : {}), hotkeys, ...(o.getGamepads ? { getGamepads: o.getGamepads } : {}), ...(o.pollGamepads !== undefined ? { pollGamepads: o.pollGamepads } : {}) });
+    for (const m of GAME_MENUS) for (const k of m.hotkeys) hotkeys[k] = () => this.toggle(m.id); // ADR-762: toggle() routes hub menus to the hub
+    // ADR-762: onPage keys off eff (the active hub tab when the top modal is the hub), not top.
+    this.nav = new UINav({ root: o.root, onPause: () => this.pause(), onStackChange: () => this.syncUiShield(), onPage: (d, kind) => { const top = this.nav.top; const eff = top === "hub" ? this.hubTab : top; if (eff === "inventory" && pageContainer(d)) this.refresh(); else if (eff === "skills") { pageSkillCategory(d); this.refresh(); } else cycleTabs(this.nav, d, kind ?? "tab"); }, ...(o.input ? { input: o.input } : {}), hotkeys, ...(o.getGamepads ? { getGamepads: o.getGamepads } : {}), ...(o.pollGamepads !== undefined ? { pollGamepads: o.pollGamepads } : {}) });
     if (o.showMenuBar !== false) {
       const bar = document.createElement("nav"); bar.id = "game-menubar"; bar.setAttribute("aria-label", "Game menus");
       const add = (id: string, icon: string, title: string, fn: () => void): void => { const b = document.createElement("button"); b.type = "button"; b.dataset["open"] = id; b.dataset["tip"] = title; b.setAttribute("aria-label", title); if (isIconFile(icon)) b.append(iconImg(icon, 24, title)); else b.textContent = icon; b.addEventListener("pointerdown", (e) => e.stopPropagation()); b.addEventListener("click", (e) => { e.stopPropagation(); fn(); }); bar.append(b); };
-      for (const m of GAME_MENUS) if (m.bar) { add(m.id, m.icon, m.title, () => { bar.dataset["expanded"] = "false"; this.toggle(m.id); }); if (!PRIMARY_BAR_MENUS.has(m.id)) bar.lastElementChild!.classList.add("gm-secondary"); }
-      add("more", "⋯", "More menus", () => { const on = bar.dataset["expanded"] !== "true"; bar.dataset["expanded"] = String(on); (bar.querySelector('[data-open="more"]') as HTMLElement).setAttribute("aria-expanded", String(on)); });
-      const more = bar.lastElementChild as HTMLElement; more.classList.add("gm-more"); more.setAttribute("aria-expanded", "false"); bar.insertBefore(more, bar.firstChild);
+      // ADR-762: the bar keeps the bag (opens the unified window), Chat, and Menu — every other
+      // menu lives inside the hub now, so the old per-menu buttons and the "More" fold are gone.
+      const inv = GAME_MENUS.find((m) => m.id === "inventory")!;
+      add("inventory", inv.icon, "Game window", () => this.toggle("inventory"));
+      const chat = GAME_MENUS.find((m) => m.id === "chat")!;
+      add("chat", chat.icon, chat.title, () => this.toggle("chat"));
       add("pause", "☰", "Menu", () => this.pause());
       o.root.append(bar); this.bar = bar;
     }
@@ -168,15 +190,21 @@ export class GameMenus {
 
   /** ADR-172: unread / pending count on a menu-bar button (chat lines, party / clan invites); mirrored on ⋯ when it is a collapsed secondary button. 0 clears. */
   setBadge(id: string, n: number): void {
-    if (n > 0) this.badges.set(id, n); else this.badges.delete(id); const bar = this.bar; if (!bar) return;
+    if (n > 0) this.badges.set(id, n); else this.badges.delete(id);
+    // ADR-762: a hub tab's badge shows on its rail button (when the hub is open) and as a dot on
+    // the bag button, so invites stay visible from the HUD now the per-menu bar buttons are gone.
+    const rail = this.o.root.querySelector<HTMLElement>(`[data-hub-tab="${id}"]`);
+    if (rail) { if (n > 0) rail.dataset["badge"] = n > 9 ? "9+" : String(n); else delete rail.dataset["badge"]; }
+    const bar = this.bar; if (!bar) return;
     const b = bar.querySelector<HTMLElement>(`[data-open="${id}"]`); if (b) { if (n > 0) b.dataset["badge"] = n > 9 ? "9+" : String(n); else delete b.dataset["badge"]; }
-    const sec = [...this.badges.keys()].filter((k) => !PRIMARY_BAR_MENUS.has(k)).length; const more = bar.querySelector<HTMLElement>('[data-open="more"]');
-    if (more) { if (sec) more.dataset["badge"] = "•"; else delete more.dataset["badge"]; }
+    const bag = bar.querySelector<HTMLElement>('[data-open="inventory"]');
+    if (bag) { if ([...this.badges.keys()].some((k) => HUB_MENUS.includes(k))) bag.dataset["badge"] = "•"; else delete bag.dataset["badge"]; }
   }
   badge(id: string): number { return this.badges.get(id) ?? 0; }
   private badges = new Map<string, number>();
   build(id: string): HTMLElement {
     if (id === "chat" && this.badges.has("chat")) this.setBadge("chat", 0);
+    if (id === "hub") return this.hubPanel();
     if (id === "pause") return this.pausePanel();
     if (id === "guide") return this.guidePanel();
     if (id === "settings") return this.settingsPanel();
@@ -192,7 +220,7 @@ export class GameMenus {
   }
   private gameplayNodes(id: GameplayPanel): Node[] {
     const status = this.para(this.statusLine); status.dataset["role"] = "status"; status.setAttribute("aria-live", "polite");
-    return [status, ...gameplayBody(id, { ...this.o.gameplay!, stall: () => this.stallTarget ?? this.o.gameplay!.stall?.(), camper: () => this.camperTarget, station: () => this.stationTarget, pet: () => this.petTarget, selectPet: (e) => this.selectPet(e), mount: () => this.mountTarget, openSaddlebag: (m) => this.openStorage(m), worker: () => this.workerTarget, selectWorker: (e) => this.selectWorker(e) }, { para: (t) => this.para(t), rerender: () => this.refresh(), status: (t) => { this.statusLine = t; }, close: () => this.nav.closeAll() })];
+    return [status, ...gameplayBody(id, { ...this.o.gameplay!, stall: () => this.stallTarget ?? this.o.gameplay!.stall?.(), camper: () => this.camperTarget, station: () => this.stationTarget, pet: () => this.petTarget, selectPet: (e) => this.selectPet(e), mount: () => this.mountTarget, openSaddlebag: (m) => this.openStorage(m), worker: () => this.workerTarget, selectWorker: (e) => this.selectWorker(e), crewStation: () => this.crewStationMode }, { para: (t) => this.para(t), rerender: () => this.refresh(), status: (t) => { this.statusLine = t; }, close: () => this.nav.closeAll() })];
   }
   /** Re-render the open gameplay panel from live world state by diffing (only changed nodes are touched, focus kept).
    *  No-op when no gameplay panel is open. Returns the number of DOM mutations. */
@@ -211,7 +239,16 @@ export class GameMenus {
     const close = p.querySelector<HTMLElement>('[data-role=close]'); if (close) close.setAttribute("aria-label", `Close ${title}`);
   }
   refresh(): number {
-    const id = this.nav.top; if (!id || !this.o.gameplay || !(GAMEPLAY_PANELS as readonly string[]).includes(id)) return 0;
+    const id = this.nav.top; if (!id || !this.o.gameplay) return 0;
+    if (id === "hub") { // ADR-762: morph the hub's active tab content in place
+      const tab = this.hubTab; if (!(GAMEPLAY_PANELS as readonly string[]).includes(tab)) return 0;
+      const body = this.o.root.querySelector<HTMLElement>('[data-menu="hub"] [data-role="hub-body"]'); if (!body) return 0;
+      const next = body.cloneNode(false) as HTMLElement; next.append(...this.gameplayNodes(tab as GameplayPanel));
+      const n = morph(body, next);
+      if (tab === "inventory") this.applyHubTitle(this.panelTitle("inventory", "Inventory"));
+      return n;
+    }
+    if (!(GAMEPLAY_PANELS as readonly string[]).includes(id)) return 0;
     const body = this.o.root.querySelector<HTMLElement>(`[data-menu="${id}"] [data-role=body]`); if (!body) return 0;
     const next = body.cloneNode(false) as HTMLElement; next.append(...this.gameplayNodes(id as GameplayPanel));
     const n = morph(body, next);
@@ -255,11 +292,20 @@ export class GameMenus {
   mountTarget: number | undefined;
   /** Task 22: open the worker panel on an AI human (Interact next to it); no bag to open, unlike pets. */
   openWorker(worker: number | undefined): void {
+    this.crewStationMode = false;
     this.selectWorker(worker);
     if (this.nav.top === "worker") this.refresh(); else this.nav.open("worker", this.build("worker"));
   }
   selectWorker(worker: number | undefined): void { this.workerTarget = worker; }
   workerTarget: number | undefined;
+  /** ADR-763: the worker panel is showing the Crew Station roster (opened at a crew_board piece). */
+  crewStationMode = false;
+  /** ADR-763: open the crew roster at a Crew Station: the worker panel with no single worker picked. */
+  openCrewStation(): void {
+    this.crewStationMode = true;
+    this.selectWorker(undefined);
+    if (this.nav.top === "worker") this.refresh(); else this.nav.open("worker", this.build("worker"));
+  }
   /** Closing the pet panel closes the pet's bag on the server (so it stops replicating and the pack panel is normal again). */
   private closePetBag(): void { const c = this.o.gameplay?.ctx(); const v = c?.world.isRegistered(Viewing) ? c.world.getField(c.player, Viewing, "container") : undefined;
     if (v !== undefined && c!.world.isRegistered(Pet) && c!.world.has(v as never, Pet)) this.o.gameplay?.send(closeContainerIntent()); this.petOpenAt = { pet: -1, t: 0 }; }
@@ -272,8 +318,82 @@ export class GameMenus {
     this.chatLog.push({ text: line, chan: (channel === undefined ? undefined : CHAT_CHAN_NAMES[channel]) ?? "system" }); if (this.chatLog.length > 200) this.chatLog.splice(0, this.chatLog.length - 200);
     const log = this.o.root.querySelector<HTMLElement>("[data-menu=chat] [data-role=chat-log]"); if (log) { const lp = this.para(line); lp.dataset["chan"] = this.chatLog.at(-1)!.chan; log.append(lp); log.scrollTop = log.scrollHeight; }
   }
-  toggle(id: string): void { if (id === "trade") this.stallTarget = undefined; this.nav.toggle(id, () => this.build(id), id === "pet" ? () => this.closePetBag() : undefined); }
-  open(id: string): void { this.nav.open(id, this.build(id)); }
+  toggle(id: string): void {
+    if (HUB_MENUS.includes(id)) { // ADR-762: hub menus toggle the unified window on their tab
+      if (this.nav.top === "hub" && this.hubTab === id) this.nav.close();
+      else this.openHub(id);
+      return;
+    }
+    if (id === "trade") this.stallTarget = undefined; this.nav.toggle(id, () => this.build(id), id === "pet" ? () => this.closePetBag() : undefined);
+  }
+  open(id: string): void { if (HUB_MENUS.includes(id)) { this.openHub(id); return; } this.nav.open(id, this.build(id)); }
+  /** ADR-762: the unified game window's active tab. */
+  hubTab = "inventory";
+  /** Open the unified window on a tab (or switch to it when already open). */
+  openHub(tab: string): void {
+    this.hubTab = HUB_MENUS.includes(tab) ? tab : "inventory";
+    if (this.nav.top === "hub") this.setHubTab(this.hubTab);
+    else this.nav.open("hub", this.build("hub"), () => this.closePetBag());
+  }
+  private applyHubTitle(title: string): void {
+    const p = this.o.root.querySelector<HTMLElement>('[data-menu="hub"] .gm-panel'); if (!p) return;
+    p.setAttribute("aria-label", title);
+    const h2 = p.querySelector("header h2"); if (h2) h2.textContent = title;
+  }
+  /** Switch the hub's tab: rebuild the rail states, title, and content in place. */
+  private setHubTab(tab: string): void {
+    this.hubTab = tab;
+    const root = this.o.root;
+    root.querySelectorAll<HTMLElement>("[data-hub-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset["hubTab"] === tab)));
+    const m = GAME_MENUS.find((d) => d.id === tab);
+    this.applyHubTitle(tab === "inventory" ? this.panelTitle("inventory", "Inventory") : (m?.title ?? "Game"));
+    const body = root.querySelector<HTMLElement>('[data-menu="hub"] [data-role="hub-body"]'); if (!body) return;
+    body.replaceChildren(...this.hubTabNodes(tab));
+    this.syncUiShield();
+  }
+  private hubTabNodes(tab: string): Node[] {
+    if (tab === "map") return this.o.mapBody ? this.o.mapBody() : [this.para("The world map is unavailable here.")];
+    if (this.o.gameplay && (GAMEPLAY_PANELS as readonly string[]).includes(tab)) return this.gameplayNodes(tab as GameplayPanel);
+    const m = GAME_MENUS.find((d) => d.id === tab);
+    return [this.para(m?.text ?? "")];
+  }
+  /** ADR-762: the unified game window — tab rail + the active tab's content, one modal. */
+  private hubPanel(): HTMLElement {
+    const modal = document.createElement("div"); modal.className = "gm-modal"; modal.dataset["menu"] = "hub";
+    modal.addEventListener("pointerdown", (e) => { if (e.target === modal) this.nav.close(); });
+    const p = document.createElement("div"); p.className = "gm-panel gm-hub";
+    const tab = this.hubTab;
+    const m0 = GAME_MENUS.find((d) => d.id === tab);
+    p.setAttribute("aria-label", tab === "inventory" ? this.panelTitle("inventory", "Inventory") : (m0?.title ?? "Game"));
+    const h = document.createElement("header");
+    const h2 = document.createElement("h2"); h2.textContent = tab === "inventory" ? this.panelTitle("inventory", "Inventory") : (m0?.title ?? "Game");
+    const x = document.createElement("button"); x.type = "button"; x.className = "alt"; x.dataset["role"] = "close"; x.setAttribute("aria-label", "Close"); x.dataset["tip"] = "Close (B)"; x.textContent = "✕";
+    x.addEventListener("pointerdown", (e) => e.stopPropagation()); x.addEventListener("click", () => this.nav.close());
+    h.append(h2, x);
+    const wrap = document.createElement("div"); wrap.className = "gm-hub-wrap";
+    const rail = document.createElement("div"); rail.className = "gm-hub-rail"; rail.dataset["tabs"] = "tab"; rail.setAttribute("aria-label", "Game window sections");
+    for (const id of HUB_MENUS) {
+      const m = GAME_MENUS.find((d) => d.id === id)!;
+      const b = document.createElement("button"); b.type = "button"; b.dataset["hubTab"] = id; b.dataset["key"] = id;
+      b.setAttribute("aria-pressed", String(id === tab)); b.setAttribute("aria-label", m.title); b.dataset["tip"] = m.title;
+      if (isIconFile(m.icon)) b.append(iconImg(m.icon, 24, m.title));
+      const label = document.createElement("span"); label.className = "gm-hub-label"; label.textContent = m.title; b.append(label);
+      const badge = this.badges.get(id); if (badge) b.dataset["badge"] = badge > 9 ? "9+" : String(badge);
+      b.addEventListener("pointerdown", (e) => e.stopPropagation());
+      b.addEventListener("click", () => this.setHubTab(id));
+      rail.append(b);
+    }
+    const body = document.createElement("div"); body.className = "gm-hub-body"; body.dataset["role"] = "hub-body";
+    body.append(...this.hubTabNodes(tab));
+    // ADR-762: opening the hub lands pad/keyboard focus in the section's content (UINav focuses
+    // [autofocus] first), not on the rail or the close button — the rail stays one D-pad step away.
+    body.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled])")?.setAttribute("autofocus", "");
+    wrap.append(rail, body);
+    const hint = document.createElement("div"); hint.className = "hint"; hint.textContent = "Tap a section · LB/RB switches sections · Esc back · D-pad + A, B back";
+    p.append(h, wrap, hint);
+    modal.append(p);
+    return modal;
+  }
   pause(): void { if (this.nav.top === "pause") return; this.nav.open("pause", this.build("pause")); }
   /** ADR-363: the guide opens stacked over the pause menu (Esc / ✕ / B closes back to pause; the pause
    *  menu stays in the stack, so singleplayer pause — main.ts keys it on isOpenId("pause") — is preserved). */
@@ -294,7 +414,7 @@ export class GameMenus {
   private pausePanel(): HTMLElement {
     const items: [string, () => void, (string | undefined)?, (string | undefined)?][] = [["Resume", () => this.nav.close()]];
     if (this.o.session?.()) items.push(["Session", () => this.open("session")]); // ADR-236: multiplayer status / room code / leave live here, not over the game
-    for (const m of GAME_MENUS) if (!CONTEXT_ONLY_MENUS.has(m.id)) items.push([m.title, () => this.open(m.id), undefined, m.id === "guide" ? GUIDE_BOOK_ICON_FILE : undefined]); // station / camper open by walking up to one
+    for (const m of GAME_MENUS) if (!CONTEXT_ONLY_MENUS.has(m.id) && !PAUSE_HIDDEN_MENUS.has(m.id)) items.push([m.title, () => this.open(m.id), undefined, m.id === "guide" ? GUIDE_BOOK_ICON_FILE : undefined]); // ADR-762: hub menus + AI Humans live in the game window / at the Crew Station, not in Pause
     const tut = this.o.tutorial;
     if (tut?.active()) items.push(["Dismiss this tip", () => { this.nav.closeAll(); tut.next(); }], ["Turn off tips", () => { this.nav.closeAll(); tut.skip(); }, "alt"]);
     else if (tut) items.push(["Play the guide again", () => { this.nav.closeAll(); tut.replay(); }, undefined, GUIDE_BOOK_ICON_FILE]);
@@ -313,6 +433,8 @@ export class GameMenus {
     const l6 = document.createElement("label"); l6.append("Show player names", nt);
     const lw = document.createElement("input"); lw.type = "checkbox"; lw.checked = s.ledgeWarnings !== false; lw.dataset["key"] = "ledge-warnings"; // ADR-306
     const l8 = document.createElement("label"); l8.append("Hidden ledge warnings", lw);
+    const mm = document.createElement("input"); mm.type = "checkbox"; mm.checked = s.minimap !== false; mm.dataset["key"] = "minimap"; // ADR-764
+    const l9 = document.createElement("label"); l9.append("Show minimap", mm);
     const tu = tempUnitControl(s); const l7 = tu.el; // ADR-239/243: °F / °C toggle, first row
     const q = document.createElement("select");
     const qi = this.o.qualityInfo?.(); // ADR-116: Auto shows what it picked; the detected device tier is listed below
@@ -326,7 +448,7 @@ export class GameMenus {
     // ADR-535: hordes read as effectively off when zombies are off — the director forces it (see hordes.ts).
     // ADR-539: predator packs run instead of hordes whenever hordes are off (zombies off or hordes off).
     l4.textContent = wr ? `This world: zombies ${wr.zombies ? "ON" : "OFF"} · zombie hordes ${wr.hordes && wr.zombies ? `ON (after ${wr.hordeGraceDays} in-game days)` : "OFF"} · predator packs ${!wr.zombies || !wr.hordes ? "ON" : "OFF"} · AI humans ${wr.aiHumans ? "ON" : "OFF"}${wr.creative ? " · CREATIVE" : ""}${wr.hardcore ? " · HARDCORE" : ""}` : ""; // ADR-580: creative shown when on
-    return this.panel("settings", "Settings", [l7, l1, l2, l5, l6, l8, l3, ...(wr ? [l4] : []), ...(this.o.fx ? [fxSettingsRows(this.o.fx)] : []), ...(this.o.audio ? [audioSettingsRows(this.o.audio)] : [])], [...(this.o.tutorial ? [["Play the guide again", () => { this.nav.closeAll(); this.o.tutorial!.replay(); }, "alt", GUIDE_BOOK_ICON_FILE] as [string, () => void, string, string]] : []), ...(del ? [[del.label, () => this.open("delete-progress"), "alt"] as [string, () => void, string]] : []), ["🐞 Error log", () => this.open("error-log"), "alt"],["Save", () => { saveSettings({ ...loadSettings(), showHud: hud.checked, fullscreen: fs.checked, toolHints: th.checked, nameTags: nt.checked, ledgeWarnings: lw.checked, ...tu.patch() }); const qp = parsePreset(q.value) ?? DEFAULT_QUALITY_PRESET; savePreset(qp); this.o.setQuality?.(qp); this.nav.close(); }], ["Back", () => this.nav.close(), "alt"]]);
+    return this.panel("settings", "Settings", [l7, l1, l2, l5, l6, l8, l9, l3, ...(wr ? [l4] : []), ...(this.o.fx ? [fxSettingsRows(this.o.fx)] : []), ...(this.o.audio ? [audioSettingsRows(this.o.audio)] : [])], [...(this.o.tutorial ? [["Play the guide again", () => { this.nav.closeAll(); this.o.tutorial!.replay(); }, "alt", GUIDE_BOOK_ICON_FILE] as [string, () => void, string, string]] : []), ...(del ? [[del.label, () => this.open("delete-progress"), "alt"] as [string, () => void, string]] : []), ["🐞 Error log", () => this.open("error-log"), "alt"],["Save", () => { saveSettings({ ...loadSettings(), showHud: hud.checked, fullscreen: fs.checked, toolHints: th.checked, nameTags: nt.checked, ledgeWarnings: lw.checked, minimap: mm.checked, ...tu.patch() }); const qp = parsePreset(q.value) ?? DEFAULT_QUALITY_PRESET; savePreset(qp); this.o.setQuality?.(qp); this.nav.close(); }], ["Back", () => this.nav.close(), "alt"]]);
   }
   private deletePanel(): HTMLElement {
     const d = this.o.deleteProgress?.();
@@ -361,7 +483,15 @@ export class GameMenus {
 /** ADR-139: gamepad menu actions from the gamepad profile; modifier combos win over plain Select. */
 /** ADR-200: LB/RB (kind "tab") and LT/RT (kind "page") step the top modal's `[data-tabs=tab|page]` button group (pressed = current), keeping pad focus on it. */
 export function cycleTabs(nav: UINav, d: number, kind: "tab" | "page"): boolean {
-  const m = nav.stack_top(); const g = m?.querySelector<HTMLElement>(`[data-tabs=${kind}]`) ?? (kind === "tab" ? m?.querySelector<HTMLElement>("[data-tabs]") : null); if (!g) return false;
+  const m = nav.stack_top();
+  // ADR-762: the hub carries two tab groups at once (its section rail + the open section's own
+  // groups, e.g. build categories). Shoulders cycle the group the player is actually in: the
+  // one holding focus first, then the hub body's group, and only then the modal's first group.
+  const ae = m?.ownerDocument?.activeElement as HTMLElement | null | undefined;
+  const focused = ae && m?.contains(ae) ? ae.closest<HTMLElement>("[data-tabs]") : null;
+  let g = focused && (kind === "page" ? focused.dataset["tabs"] === "page" : focused.dataset["tabs"] !== "page") ? focused : null;
+  g ??= m?.querySelector<HTMLElement>(`[data-role="hub-body"] [data-tabs=${kind}]`) ?? m?.querySelector<HTMLElement>(`[data-tabs=${kind}]`) ?? (kind === "tab" ? m?.querySelector<HTMLElement>("[data-tabs]") : null) ?? null;
+  if (!g) return false;
   const bs = Array.from(g.querySelectorAll<HTMLButtonElement>("button")).filter((b) => !b.disabled); if (bs.length < 2) return false;
   const i = Math.max(0, bs.findIndex((b) => b.getAttribute("aria-pressed") === "true" || !b.classList.contains("alt")));
   const key = bs[(i + d + bs.length) % bs.length]!.dataset["key"]; bs[(i + d + bs.length) % bs.length]!.click();

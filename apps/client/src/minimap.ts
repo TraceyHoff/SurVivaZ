@@ -1,0 +1,86 @@
+/**
+ * ADR-764: the HUD minimap — a small live map in the top-right corner (the pause button tucks
+ * below it via the --mmh offset on #game-menubar). It paints the streamed tiles around the
+ * player with the world map's own TILE_COLORS, north up, the player as a facing arrow at the
+ * centre. Unexplored / unstreamed ground stays dark. Toggle: Settings → Minimap (default on),
+ * read live so flipping it applies without a reload. Redraws at 5 Hz and only when the view
+ * actually changed (player tile, facing, or tile source), so it costs nothing while standing
+ * still.
+ */
+import { Transform, type Entity, type World } from "@engine/core";
+import { TILE_COLORS } from "@engine/render";
+import type { TileMap } from "@engine/world";
+import { loadSettings } from "./menu.js";
+
+export const MINIMAP_SPAN = 56; // tiles across the minimap
+export const MINIMAP_CSS_PX = 150;
+const DARK: [number, number, number] = [26, 21, 16]; // unexplored ground
+
+const hexCache = new Map<string, [number, number, number]>();
+function rgb(hex: string): [number, number, number] {
+  let c = hexCache.get(hex);
+  if (!c) { c = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]; hexCache.set(hex, c); }
+  return c;
+}
+
+/** Pure raster: `size`×`size` RGBA pixels of the tile field centred on (cx, cy), spanning
+ * MINIMAP_SPAN tiles. Exported for tests. */
+export function minimapPixels(tileAt: (x: number, y: number) => number, cx: number, cy: number, size: number): Uint8ClampedArray<ArrayBuffer> {
+  const px = new Uint8ClampedArray(size * size * 4) as Uint8ClampedArray<ArrayBuffer>;
+  const half = MINIMAP_SPAN / 2;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const wx = Math.floor(cx - half + (x / size) * MINIMAP_SPAN);
+    const wy = Math.floor(cy - half + (y / size) * MINIMAP_SPAN);
+    const id = tileAt(wx, wy);
+    const [r, g, b] = id ? rgb(TILE_COLORS[id % TILE_COLORS.length]!) : DARK;
+    const i = (y * size + x) * 4;
+    px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255;
+  }
+  return px;
+}
+
+export interface MinimapHandle { destroy(): void; el: HTMLElement }
+
+export function mountMinimap(world: () => World, player: () => Entity | undefined, tiles: () => TileMap | undefined, doc: Document = document): MinimapHandle {
+  const wrap = doc.createElement("div");
+  wrap.id = "game-minimap";
+  wrap.setAttribute("aria-hidden", "true");
+  wrap.style.cssText = `position:fixed;top:calc(6px + var(--sat,0px));right:calc(6px + var(--sar,0px));z-index:11;width:${MINIMAP_CSS_PX}px;height:${MINIMAP_CSS_PX}px;border-radius:14px;border:2px solid #3B2433;background:#1a1510;box-shadow:0 4px 14px rgba(0,0,0,.35);overflow:hidden;pointer-events:none`;
+  const dpr = Math.min(2, doc.defaultView?.devicePixelRatio || 1);
+  const size = Math.round(MINIMAP_CSS_PX * dpr);
+  const canvas = doc.createElement("canvas");
+  canvas.width = size; canvas.height = size;
+  canvas.style.cssText = "width:100%;height:100%;display:block";
+  const north = doc.createElement("span");
+  north.textContent = "N";
+  north.style.cssText = "position:absolute;top:2px;left:50%;transform:translateX(-50%);font:700 11px Fredoka,system-ui,sans-serif;color:#FFFAF0;text-shadow:0 1px 3px #000,0 0 6px #000";
+  wrap.append(canvas, north);
+  doc.body.append(wrap);
+  const ctx = canvas.getContext("2d");
+  let lastSig = "";
+  let lastTiles: TileMap | undefined;
+  const draw = (): void => {
+    const on = loadSettings().minimap !== false;
+    wrap.style.display = on ? "" : "none";
+    doc.documentElement.style.setProperty("--mmh", on ? `${MINIMAP_CSS_PX + 8}px` : "0px");
+    if (!on || !ctx) return;
+    const w = world(); const p = player(); const tm = tiles();
+    if (p === undefined || !tm || !w.has(p, Transform)) return;
+    const t = w.get(p, Transform)!;
+    const sig = `${Math.round(t.x * 2)}:${Math.round(t.y * 2)}:${Math.round(t.facing * 8)}:${tm === lastTiles ? 1 : 0}`;
+    lastTiles = tm;
+    if (sig === lastSig) return;
+    lastSig = sig;
+    const img = new ImageData(minimapPixels((x, y) => tm.getTile(x, y) ?? 0, t.x, t.y, size), size, size);
+    ctx.putImageData(img, 0, 0);
+    // player arrow at the centre, rotated to facing (0 = east, north up)
+    const c = size / 2, r = Math.max(6, size * 0.055);
+    ctx.save(); ctx.translate(c, c); ctx.rotate(t.facing);
+    ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(-r * 0.75, r * 0.62); ctx.lineTo(-r * 0.75, -r * 0.62); ctx.closePath();
+    ctx.fillStyle = "#FFFAF0"; ctx.fill(); ctx.lineWidth = Math.max(1.5, dpr); ctx.strokeStyle = "#3B2433"; ctx.stroke();
+    ctx.restore();
+  };
+  draw();
+  const timer = setInterval(draw, 200);
+  return { el: wrap, destroy(): void { clearInterval(timer); wrap.remove(); doc.documentElement.style.setProperty("--mmh", "0px"); } };
+}

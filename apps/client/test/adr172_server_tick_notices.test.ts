@@ -18,9 +18,11 @@ describe("ADR-172: replica timers use the server tick; chat / invite notices", (
     const m = new GameMenus({ root } as never);
     m.pushChat("[Local] Eve: hi", 1, true); m.pushChat("[Local] me: yo", 1, false); m.pushChat("[Local] Eve: again", 1, true);
     expect(root.querySelector<HTMLElement>('[data-open="chat"]')?.dataset["badge"]).toBe("2");
-    expect(root.querySelector<HTMLElement>('[data-open="more"]')?.dataset["badge"]).toBe("•");
+    expect(root.querySelector<HTMLElement>('[data-open="inventory"]')?.dataset["badge"]).toBeUndefined(); // ADR-762: the bag dot is for hub tabs, not chat
     m.open("chat"); expect(root.querySelector<HTMLElement>('[data-open="chat"]')?.dataset["badge"]).toBeUndefined();
-    m.setBadge("party", 1); expect(root.querySelector<HTMLElement>('[data-open="party"]')?.dataset["badge"]).toBe("1");
-    m.setBadge("party", 0); expect(root.querySelector<HTMLElement>('[data-open="party"]')?.dataset["badge"]).toBeUndefined();
+    m.setBadge("party", 1); expect(root.querySelector<HTMLElement>('[data-open="inventory"]')?.dataset["badge"]).toBe("•"); // a hub tab's badge dots the bag button
+    m.openHub("party"); expect(root.querySelector<HTMLElement>('[data-hub-tab="party"]')?.dataset["badge"]).toBe("1");
+    m.setBadge("party", 0); expect(root.querySelector<HTMLElement>('[data-hub-tab="party"]')?.dataset["badge"]).toBeUndefined();
+    expect(root.querySelector<HTMLElement>('[data-open="inventory"]')?.dataset["badge"]).toBeUndefined();
   });
 });

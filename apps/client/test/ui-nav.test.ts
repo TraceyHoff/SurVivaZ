@@ -56,12 +56,12 @@ describe("focus navigation", () => {
     key("ArrowDown"); expect(active()).toBe("Resume");
     key("Tab", "Tab", { shiftKey: true }); key("Tab", "Tab", { shiftKey: true }); expect(document.activeElement).toBe(f.at(-1));
     key("Tab"); expect(document.activeElement).toBe(f[0]);
-    key("ArrowDown"); key("ArrowDown"); expect(active()).toContain("Inventory");
-    key("Enter"); expect(menus.nav.top).toBe("inventory");
+    key("ArrowDown"); key("ArrowDown"); expect(active()).toContain("Chat");
+    key("Enter"); expect(menus.nav.top).toBe("chat");
     key("Escape"); expect(menus.nav.top).toBe("pause"); key("Escape"); expect(menus.nav.isOpen).toBe(false); expect(ctx).toEqual([]);
   });
   test("keyboard hotkeys toggle menus; typing in chat doesn't trigger them", () => {
-    key("i", "KeyI"); expect(menus.nav.top).toBe("inventory"); key("i", "KeyI"); expect(menus.nav.isOpen).toBe(false);
+    key("i", "KeyI"); expect(menus.nav.top).toBe("hub"); expect(menus.hubTab).toBe("inventory"); key("i", "KeyI"); expect(menus.nav.isOpen).toBe(false); // ADR-762: I opens the unified window on its Inventory tab
     key("Enter"); expect(menus.nav.top).toBe("chat");
     const input = document.querySelector<HTMLInputElement>("[data-role=chat-input]")!; expect(document.activeElement).toBe(input);
     input.value = "hi"; key("c", "KeyC"); expect(menus.nav.top).toBe("chat");
@@ -89,22 +89,23 @@ describe("focus navigation", () => {
   test("gamepad: Start pauses, D-pad/stick move, A confirms, B backs out, Start resumes", () => {
     poll((p) => { p.buttons[PAD.START]!.pressed = true; }); expect(menus.nav.top).toBe("pause");
     poll((p) => { p.buttons[PAD.DOWN]!.pressed = true; }); expect(active()).toBe("Resume");
-    poll((p) => { p.axes[1] = 0.9; }); expect(active()).toContain("Inventory");
-    poll((p) => { p.buttons[PAD.A]!.pressed = true; }); expect(menus.nav.top).toBe("inventory");
+    poll((p) => { p.axes[1] = 0.9; }); expect(active()).toContain("Chat");
+    poll((p) => { p.buttons[PAD.A]!.pressed = true; }); expect(menus.nav.top).toBe("chat");
     poll((p) => { p.buttons[PAD.B]!.pressed = true; }); expect(menus.nav.top).toBe("pause");
     poll((p) => { p.buttons[PAD.START]!.pressed = true; }); expect(menus.nav.isOpen).toBe(false);
     poll((p) => { p.buttons[PAD.SELECT]!.pressed = true; }); expect(menus.nav.isOpen).toBe(false); // ADR-139: Select = inventory (gameplay action), not pause
   });
-  test("touch: menu bar opens each menu; every pause entry is reachable; Quit to main menu", () => {
+  test("touch: the bar opens the game window, chat and pause; the hub rail reaches every menu; Quit to main menu", () => {
     const bar = document.getElementById("game-menubar")!;
-    for (const b of Array.from(bar.querySelectorAll<HTMLButtonElement>("button"))) { if (b.dataset["open"] === "more") continue; b.click(); expect(menus.nav.top).toBe(b.dataset["open"]); menus.nav.closeAll(); }
-    // ADR-133: secondary menus fold behind "More" on phones; More toggles them and opening a menu folds them again
-    const more = bar.querySelector<HTMLButtonElement>('[data-open="more"]')!; expect(bar.firstElementChild).toBe(more);
-    expect(bar.querySelector('[data-open="inventory"]')!.classList.contains("gm-secondary")).toBe(false); expect(bar.querySelector('[data-open="skills"]')!.classList.contains("gm-secondary")).toBe(true);
-    more.click(); expect(bar.dataset["expanded"]).toBe("true"); expect(more.getAttribute("aria-expanded")).toBe("true");
-    bar.querySelector<HTMLButtonElement>('[data-open="skills"]')!.click(); expect(bar.dataset["expanded"]).toBe("false"); menus.nav.closeAll();
+    // ADR-762: the bar is bag + Chat + Menu now; every other menu is a tab inside the game window
+    expect(Array.from(bar.querySelectorAll<HTMLButtonElement>("button")).map((b) => b.dataset["open"])).toEqual(["inventory", "chat", "pause"]);
+    bar.querySelector<HTMLButtonElement>('[data-open="inventory"]')!.click(); expect(menus.nav.top).toBe("hub"); expect(menus.hubTab).toBe("inventory");
+    for (const t of ["crafting", "build", "skills", "party", "clan", "pet", "map"]) { document.querySelector<HTMLButtonElement>(`[data-hub-tab="${t}"]`)!.click(); expect(menus.hubTab).toBe(t); }
+    menus.nav.closeAll();
+    bar.querySelector<HTMLButtonElement>('[data-open="chat"]')!.click(); expect(menus.nav.top).toBe("chat"); menus.nav.closeAll();
     menus.pause(); const labels = menus.nav.focusables().map((e) => e.textContent ?? "");
-    for (const m of ["Inventory", "Crafting", "Build", "Party", "Clan", "Chat", "Settings", "Quit to main menu"]) expect(labels.some((l) => l.includes(m))).toBe(true);
+    for (const m of ["Chat", "Settings", "Guide", "Quit to main menu"]) expect(labels.some((l) => l.includes(m))).toBe(true);
+    for (const m of ["Inventory", "Crafting", "Build", "Party", "Clan", "AI Humans"]) expect(labels.some((l) => l.includes(m))).toBe(false);
     Array.from(document.querySelectorAll<HTMLButtonElement>("[data-modal=pause] button")).find((b) => b.textContent === "Quit to main menu")!.click();
     expect(quit).toHaveBeenCalledTimes(1); expect(menus.nav.isOpen).toBe(false); expect(ctx).toEqual([]);
   });

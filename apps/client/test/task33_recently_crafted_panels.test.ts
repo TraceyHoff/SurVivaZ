@@ -25,14 +25,14 @@ describe("Task 33: Recently Crafted panels", () => {
     const { w, me, sent, menus } = setup();
     menus.open("crafting");
     expect(document.querySelector("[data-role=recent-crafts]")).toBeNull();
-    expect(q("[data-menu=crafting]").textContent).not.toContain("Recently Crafted");
+    expect(q("[data-menu=hub]").textContent).not.toContain("Recently Crafted");
     menus.nav.closeAll();
     // Craft a stone axe, then reopen: the section lists it and clicking queues it again.
     G.addItem(w, me, id("wood"), 10); G.addItem(w, me, id("stone"), 4); G.addItem(w, me, id("fiber"), 4);
     expect(G.enqueueCraft(w, me, axe, 1)).toBe(0); steps(w, 45);
     expect(G.countItem(w, me, id("stone_axe"))).toBe(1);
     menus.open("crafting");
-    expect(q("[data-menu=crafting]").textContent).toContain("Recently Crafted");
+    expect(q("[data-menu=hub]").textContent).toContain("Recently Crafted");
     const recent = q("[data-role=recent-crafts]");
     expect(recent.querySelector(`[data-key=recent-recipe-${axe}]`)).toBeTruthy();
     (recent.querySelector(`[data-key=recent-recipe-${axe}]`) as HTMLElement).click();
@@ -63,7 +63,7 @@ describe("Task 33: Recently Crafted panels", () => {
     G.placePiece(w, me, sn, { pay: false });
     expect(G.recentBuilds(w, me)).toEqual([wall]);
     menus.open("build");
-    expect(q("[data-menu=build]").textContent).toContain("Recently Crafted");
+    expect(q("[data-menu=hub]").textContent).toContain("Recently Crafted");
     const recent = q("[data-role=recent-builds]");
     const b = recent.querySelector(`[data-key=recent-piece-${wall}]`) as HTMLElement;
     expect(b).toBeTruthy();

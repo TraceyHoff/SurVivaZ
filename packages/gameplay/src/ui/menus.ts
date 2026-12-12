@@ -557,6 +557,8 @@ export const STALL_INTERACT_RANGE = 2.5;
 export type InteractPanel =
   | { panel: "trade"; stall: Entity }
   | { panel: "wardrobe" }
+  /** ADR-763: Use on a Crew Station opens the crew roster (the worker panel in station mode). */
+  | { panel: "crew" }
   | { panel: "station"; station: Entity; kind: number }
   | { panel: "pet"; pet: Entity }
   | { panel: "worker"; worker: Entity }
@@ -581,6 +583,7 @@ export function interactPanel(c: MenuCtx): InteractPanel | undefined {
   const door = nearestDoor(c);
   const flag = nearestClaimFlag(c);
   const wardrobe = nearestWardrobePiece(c);
+  const crew = nearestCrewStation(c);
   const st = nearestStation(c); const pet = nearestPet(c.world, c.player); const worker = nearestWorker(c.world, c.player);
   const bag = nearestLootBag(c);
   const storage = nearestStoragePiece(c);
@@ -596,6 +599,7 @@ export function interactPanel(c: MenuCtx): InteractPanel | undefined {
   if (storage && front(storage.entity)) cands.push({ d: storage.d, pri: 2, pick: { panel: "storage", piece: storage.entity } });
   if (power && front(power.entity)) cands.push({ d: power.d, pri: 2.5, pick: { panel: "power", piece: power.entity, on: (w.getField(power.entity, Power, "on") ?? 1) !== 0 } });
   if (wardrobe && front(wardrobe.entity)) cands.push({ d: wardrobe.d, pri: 3, pick: { panel: "wardrobe" } });
+  if (crew && front(crew.entity)) cands.push({ d: crew.d, pri: 3, pick: { panel: "crew" } });
   if (pet && front(pet.entity) && !(nearestOpenable(c, pet.d) < pet.d)) cands.push({ d: pet.d, pri: 4, pick: { panel: "pet", pet: pet.entity } });
   if (worker && front(worker.entity) && !(nearestOpenable(c, worker.d) < worker.d)) cands.push({ d: worker.d, pri: 5, pick: { panel: "worker", worker: worker.entity } });
   if (st && front(st.station)) cands.push({ d: stationDistance(c, st.station), pri: 6, pick: { panel: "station", ...st } });
@@ -744,6 +748,18 @@ export function nearestClaimFlag(c: MenuCtx, r = gameplayDefs(c.world).building.
   return best;
 }
 /** Nearest wardrobe / mirror piece within cosmetics.wardrobeRange, with its distance (so a closer door can win). */
+/** ADR-763: nearest Crew Station piece within interact range (mirrors the wardrobe pick). */
+export function nearestCrewStation(c: MenuCtx, r = 3): { entity: Entity; d: number } | undefined {
+  const w = c.world; const me = w.get(c.player, Transform); if (!me || !w.isRegistered(BuildPiece)) return undefined;
+  const defs = gameplayDefs(w); let best: { entity: Entity; d: number } | undefined;
+  for (const e of w.query([BuildPiece, Transform])) {
+    if (w.has(e, Dead)) continue;
+    const def = defs.pieces.get(w.getField(e, BuildPiece, "type") ?? 0); if (!def?.features.crewStation) continue;
+    const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y);
+    if (d <= r && (!best || d < best.d)) best = { entity: e, d };
+  }
+  return best;
+}
 export function nearestWardrobePiece(c: MenuCtx, r = COSMETICS.wardrobeRange): { entity: Entity; d: number } | undefined {
   const w = c.world; const me = w.get(c.player, Transform); if (!me || !w.isRegistered(BuildPiece)) return undefined;
   const defs = gameplayDefs(w); let best: { entity: Entity; d: number } | undefined;

@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { installPermissions, Membership, PlayerId, World } from "@engine/core";
 import * as G from "@engine/gameplay";
-import { GameMenus, GAME_MENUS as MENUS } from "../src/game-menus.js";
+import { GameMenus, GAME_MENUS as MENUS, HUB_MENUS } from "../src/game-menus.js";
 import { PAD } from "../src/ui-nav.js";
 
 type Pad = { buttons: { pressed: boolean; value?: number }[]; axes: number[] };
@@ -35,7 +35,7 @@ describe("ADR-200 modal registration + generic pad surfaces", () => {
     const ids = [...MENUS.map((m) => m.id), "pause"]; expect(ids.length).toBeGreaterThan(10);
     for (const mid of ids) {
       if (mid === "pause") menus.pause(); else menus.open(mid);
-      expect(menus.nav.top, mid).toBe(mid);
+      expect(menus.nav.top, mid).toBe((HUB_MENUS as readonly string[]).includes(mid) ? "hub" : mid); // ADR-762: hub sections share the one hub modal
       const top = menus.nav.stack_top()!; expect(top.isConnected, mid).toBe(true);
       expect(top.contains(document.activeElement), `${mid} focus inside`).toBe(true);
       expect(top.querySelector("[data-role=pad-hints]")?.textContent, mid).toContain("Back");
@@ -56,7 +56,7 @@ describe("ADR-200 modal registration + generic pad surfaces", () => {
   });
   test("LB/RB cycle the build category tabs; B closes", () => {
     const { menus, press } = setup(); menus.open("build");
-    const cur = (): string | undefined => Array.from(document.querySelectorAll<HTMLButtonElement>("[data-tabs=tab] button")).find((b) => b.getAttribute("aria-pressed") === "true" || !b.classList.contains("alt"))?.textContent ?? undefined;
+    const cur = (): string | undefined => Array.from(document.querySelectorAll<HTMLButtonElement>("[data-role=build-cats] button")).find((b) => b.getAttribute("aria-pressed") === "true" || !b.classList.contains("alt"))?.textContent ?? undefined; // ADR-762: scoped to the build categories — the hub rail is a second tab group now
     const a = cur(); press(PAD.RB); const b = cur(); expect(b).not.toBe(a); press(PAD.LB); expect(cur()).toBe(a);
     press(PAD.B); expect(menus.nav.isOpen).toBe(false); menus.destroy();
   });

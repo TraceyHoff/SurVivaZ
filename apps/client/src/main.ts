@@ -70,6 +70,7 @@ import type { SessionInfo } from "./game-menus.js";
 import { IsoView, groundZ } from "./view.js";
 import { mountFx, saveFx } from "./fx/index.js";
 import { mountHud } from "./hud.js";
+import { mountMinimap } from "./minimap.js";
 import { mountGatherFx } from "./gather-fx.js";
 import { panelIcon } from "./gameplay-panels.js";
 import { mountHotbar, hotbarCells, hotbarCycle } from "./hotbar.js";
@@ -452,7 +453,7 @@ function onUiFrame(): void {
   if (vehicleCtl?.update()) return; // ADR-170: enter / exit (Interact), engine + headlights while driving
   if (ropeCtl?.update()) return; // ADR-351: attach the rope to a leadable animal in reach (Interact, rope equipped)
   if (mountCtl?.update()) return; // ADR-319: get on / off (Interact), mount panel (Mount.Menu)
-  if (input.pressed("Interact") && !(session.player !== undefined && stanceMode(world, session.player) >= StanceMode.Carry && stanceMode(world, session.player) !== StanceMode.Aim)) { /* ADR-244: carrying → Interact drops; asleep → wakes */ const c = menuCtx(); const t = c && interactPanel(c); if (t?.panel === "trade") menus?.openStall(t.stall); else if (t?.panel === "station") menus?.openStation(t.station, t.kind); else if (t?.panel === "pet") menus?.openPet(t.pet); else if (t?.panel === "worker") menus?.openWorker(t.worker); else if (t?.panel === "loot") menus?.openLoot(t.bag); else if (t?.panel === "storage") menus?.openStorage(t.piece); else if (t?.panel === "lootLocked") farm?.toast("That death bag belongs to another player for 60 seconds"); else if (t?.panel === "wardrobe") menus?.open("wardrobe"); else if (t?.panel === "door") sendIntent(toggleDoorIntent(t.piece)); else if (t?.panel === "power") sendIntent(powerToggleIntent(t.piece, !t.on)); /* ADR-590: Use flips the switch, never a panel */ else if (t?.panel === "claim") toggleClaimView(t.piece); else if (t) menus?.open("character"); }
+  if (input.pressed("Interact") && !(session.player !== undefined && stanceMode(world, session.player) >= StanceMode.Carry && stanceMode(world, session.player) !== StanceMode.Aim)) { /* ADR-244: carrying → Interact drops; asleep → wakes */ const c = menuCtx(); const t = c && interactPanel(c); if (t?.panel === "trade") menus?.openStall(t.stall); else if (t?.panel === "station") menus?.openStation(t.station, t.kind); else if (t?.panel === "pet") menus?.openPet(t.pet); else if (t?.panel === "worker") menus?.openWorker(t.worker); else if (t?.panel === "crew") menus?.openCrewStation(); else if (t?.panel === "loot") menus?.openLoot(t.bag); else if (t?.panel === "storage") menus?.openStorage(t.piece); else if (t?.panel === "lootLocked") farm?.toast("That death bag belongs to another player for 60 seconds"); else if (t?.panel === "wardrobe") menus?.open("wardrobe"); else if (t?.panel === "door") sendIntent(toggleDoorIntent(t.piece)); else if (t?.panel === "power") sendIntent(powerToggleIntent(t.piece, !t.on)); /* ADR-590: Use flips the switch, never a panel */ else if (t?.panel === "claim") toggleClaimView(t.piece); else if (t) menus?.open("character"); }
 }
 /** ADR-160: a loot bag the server opened for us (primary click / tap fallback) shows in the inventory panel once. */
 let lootShown: number | undefined;
@@ -1099,6 +1100,7 @@ mountToolHint(root, { world: () => world, player: () => session.player, camera: 
 // water collision match the server; nearWater / "Drink water" read it too. Declared before the HUD mount (ADR-674)
 // so the altitude row can read the same lookup.
 const replicaTerrainRes = replicaTerrain(() => session.client?.tiles.tiles);
+if (params.get("hud") !== "0") mountMinimap(() => world, () => session.player, () => session.client?.tiles.tiles);
 if (params.get("hud") !== "0" && settings.showHud) mountHud(() => world, () => session.player, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi } : {}), ...seasonOv, heightAt: (x, y) => replicaTerrainRes.heightAt(x, y) }, () => menus?.toggle("character"));
 
 let last = performance.now();

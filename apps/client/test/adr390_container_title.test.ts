@@ -79,9 +79,9 @@ describe("ADR-390 container window title", () => {
       document.body.innerHTML = `<div id="game-root"><canvas id="game"></canvas></div>`;
       const { menus } = setup(c.build);
       menus.open("inventory");
-      const h2 = q('[data-menu="inventory"] .gm-panel header h2');
+      const h2 = q('[data-menu="hub"] .gm-panel header h2');
       expect(h2.textContent, c.name).toBe(c.name);
-      expect(q('[data-menu="inventory"] .gm-panel').getAttribute("aria-label")).toBe(c.name);
+      expect(q('[data-menu="hub"] .gm-panel').getAttribute("aria-label")).toBe(c.name);
       expect(q('[data-role=container-side]').getAttribute("aria-label")).toBe(c.name);
       expect(q('[data-role=container-side] [data-role=section]').textContent ?? "").toContain(c.name);
       menus.destroy();
@@ -94,13 +94,13 @@ describe("ADR-390 container window title", () => {
       return b;
     });
     menus.open("inventory");
-    expect(q('[data-menu="inventory"] .gm-panel header h2').textContent).toBe("Storage");
+    expect(q('[data-menu="hub"] .gm-panel header h2').textContent).toBe("Storage");
     // Replace the nameless box with a named chest at the same spot.
     for (const e of [...w.query([G.Container, Transform])]) if (e !== me) w.destroy(e);
     const type = d.pieceId("large_chest"); const pc = w.create();
     w.add(pc, Transform, { x: 1, y: 0 }).add(pc, G.BuildPiece, { type }).add(pc, G.Container, { slotCount: 24 });
     menus.refresh();
-    expect(q('[data-menu="inventory"] .gm-panel header h2').textContent).toBe("Large Chest");
+    expect(q('[data-menu="hub"] .gm-panel header h2').textContent).toBe("Large Chest");
     menus.destroy();
   });
 });

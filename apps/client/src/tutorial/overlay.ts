@@ -7,7 +7,7 @@
 import { actionCombos, combosText, menuHotkeyCombos, type BindingSource, type Combo, type TutDevice } from "./labels.js";
 import glyphAtlas from "../../../../assets/ui/input/atlas/input_glyphs.json";
 import { iconUrl, isIconFile } from "../game-icons.js";
-import { GAME_MENUS, PRIMARY_BAR_MENUS } from "../game-menus.js";
+import { GAME_MENUS, HUB_MENUS } from "../game-menus.js";
 import type { Probe, StepText, TutorialProgress } from "./steps.js";
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -61,7 +61,7 @@ export function menuCombos(src: BindingSource, d: TutDevice, id: string): { html
   const m = GAME_MENUS.find((x) => x.id === id); const name = m ? m.title : id;
   const bound: Record<string, string> = { inventory: "ToggleInventory", crafting: "ToggleCrafting", chat: "OpenChat", social: "OpenSocial", build: "ToggleBuild", character: "ToggleCharacter" };
   if (d === "touch") {
-    const bar = id === "character" ? "the health stats (top left)" : m?.bar ? (PRIMARY_BAR_MENUS.has(id) ? `the ${name} button` : `the ${name} button (under ⋯ More)`) : `☰ Menu, then ${name}`;
+    const bar = id === "character" ? "the health stats (top left)" : HUB_MENUS.includes(id) ? `the bag button, then the ${name} tab` : `☰ Menu, then ${name}`; // ADR-762: hub menus open from the bag button
     return { html: `${m && isIconFile(m.icon) ? `<img class="tut-icon" src="${esc(iconUrl(m.icon))}" alt="" width="18" height="18"> ` : ""}${esc(bar)}`, text: bar };
   }
   const b = bound[id]; const cs = b ? actionCombos(src, d, b) : [];

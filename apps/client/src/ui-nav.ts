@@ -218,13 +218,15 @@ export class UINav {
   }
   private pause(): void { this.o.onPause?.(); }
 
+  /** ADR-762: the unified window's active tab, read from its rail (the pressed tab button). */
+  private hubTabIs(tab: string): boolean { return this.stack_top()?.querySelector('[data-hub-tab][aria-pressed="true"]')?.getAttribute("data-hub-tab") === tab; }
   /** ADR-213: one logical pad control from either source (Gamepad API poll or Edge keyboard emulation). */
   private padAction(c: PadControl, src: PadSource): void {
     traceAction(`${src} ${c} -> ${this.top ?? "(no modal)"}`);
     if (c === "START") { if (this.top === "pause") this.close(); else this.pause(); return; }
     if (!this.isOpen) return; // Select / D-pad / A... belong to gameplay with no modal open (ADR-139)
     const d = DIR_OF[c]; if (d) { this.move(d); return; }
-    if (c === "SELECT") { if (this.top === "inventory") this.close(); return; }
+    if (c === "SELECT") { if (this.top === "inventory" || (this.top === "hub" && this.hubTabIs("inventory"))) this.close(); return; } // ADR-762: Select toggles the game window on its Inventory tab
     if (c === "A") { this.activate(true); return; }
     if (c === "B") { this.close(); return; }
     if (c === "LB" || c === "RB" || c === "LT" || c === "RT" || c === "X" || c === "Y") { if (!this.padShortcut(c) && c !== "X" && c !== "Y") this.o.onPage?.(c === "LB" || c === "LT" ? -1 : 1, c === "LB" || c === "RB" ? "tab" : "page"); this.hints(); }
@@ -304,7 +306,7 @@ export class UINav {
     const select = press("SELECT", raw(PAD.SELECT)), a = press("A", raw(PAD.A)), bb = press("B", raw(PAD.B));
     const sc = PAD_SHORTCUTS.filter((n) => press(n, raw(PAD[n])));
     if (!this.isOpen) { this.held = dir; return; } // Select is the inventory action in gameplay (ADR-139), not pause
-    if (select && this.top === "inventory") { this.padAction("SELECT", "api"); return; }
+    if (select && (this.top === "inventory" || (this.top === "hub" && this.hubTabIs("inventory")))) { this.padAction("SELECT", "api"); return; }
     if (dir !== this.held) { this.held = dir; if (dir) { if (dirOwned) this.padAction(DIRC!, "api"); else traceAction(`api ${DIRC} dropped (key owns it)`); this.nextAt = v + 400; } }
     else if (dir && v >= this.nextAt) { if (dirOwned) this.move(dir); this.nextAt = v + 110; }
     if (a) { this.padAction("A", "api"); return; }

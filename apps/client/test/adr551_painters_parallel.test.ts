@@ -159,15 +159,15 @@ const directVariantHashes = (): Map<string, { w: number; h: number; hash: string
 };
 
 describe("ADR-551 (a) structural: >1 painter group in flight at once", () => {
-  it("paintPaintedGroups runs the 17 groups concurrently (max in flight > 1); the same groups awaited one by one max at 1", async () => {
+  it("paintPaintedGroups runs the 18 groups concurrently (max in flight > 1); the same groups awaited one by one max at 1", async () => {
     const { env } = fakeEnv();
     const counter = fakeWorkerCounter();
     const pool = fakePool(counter, { size: 4 });
     const groups = await paintPaintedGroups(env, pool);
     pool.terminate();
     expect([...groups.keys()].sort()).toEqual([...PAINTED_GROUP_NAMES].sort());
-    expect(allSourceKeys(groups)).toHaveLength(73);
-    expect(counter.paints).toBe(17); // every group painted once (cold cache)
+    expect(allSourceKeys(groups)).toHaveLength(74);
+    expect(counter.paints).toBe(18); // every group painted once (cold cache)
     expect(counter.max).toBeGreaterThan(1);
     expect(counter.max).toBeLessThanOrEqual(4); // the pool cap is honoured
 
@@ -183,9 +183,9 @@ describe("ADR-551 (a) structural: >1 painter group in flight at once", () => {
       seqGroups.set(name, await paintPaintedGroup(paintedGroupDef(name), seq.env, seqPool));
     }
     seqPool.terminate();
-    expect(allSourceKeys(seqGroups)).toHaveLength(73);
+    expect(allSourceKeys(seqGroups)).toHaveLength(74);
     expect(seqCounter.max).toBe(1);
-    expect(seqCounter.paints).toBe(17);
+    expect(seqCounter.paints).toBe(18);
   }, 120000);
 
   it("per-atlas encodes overlap inside a group (task361: 16 atlases, max encode in flight > 1)", async () => {
@@ -198,18 +198,18 @@ describe("ADR-551 (a) structural: >1 painter group in flight at once", () => {
 });
 
 describe("ADR-551 (b) pixel-identity: worker path vs direct paint", () => {
-  it("SHA-256 of every variant's pixels is identical via the worker path and via direct paint (77 variants, 73 atlases)", async () => {
+  it("SHA-256 of every variant's pixels is identical via the worker path and via direct paint (78 variants, 74 atlases)", async () => {
     const f = fakeEnv();
     const counter = fakeWorkerCounter();
     const pool = fakePool(counter, { size: 4 });
     const groups = await paintPaintedGroups(f.env, pool);
     pool.terminate();
-    expect(allSourceKeys(groups)).toHaveLength(73);
+    expect(allSourceKeys(groups)).toHaveLength(74);
     // The worker-path pixels are the ones the fake encode received (cold cache:
     // every variant missed and was encoded exactly once).
-    expect(f.encodes).toBe(77); // 73 atlases + 4 task410 @2x pages
+    expect(f.encodes).toBe(78); // 74 atlases + 4 task410 @2x pages
     const direct = directVariantHashes();
-    expect(direct.size).toBe(77);
+    expect(direct.size).toBe(78);
     for (const [key, d] of direct) {
       const got = [...f.encoded.values()].find((e) => e.hash === d.hash && e.w === d.w && e.h === d.h);
       expect(got, `variant ${key} differs between worker path and direct paint`).toBeDefined();
@@ -238,9 +238,9 @@ describe("ADR-551 (c) ADR-550 interaction: cache hit still skips paint", () => {
     const counter = fakeWorkerCounter();
     const pool = fakePool(counter, { size: 4 });
     const cold = await paintPaintedGroups(f.env, pool);
-    expect(counter.paints).toBe(17);
+    expect(counter.paints).toBe(18);
     const putsAfterCold = f.caches.painted().puts;
-    expect(putsAfterCold).toBe(77); // every variant stored once
+    expect(putsAfterCold).toBe(78); // every variant stored once
     const coldBytes = new Map<string, number[]>();
     for (const sources of cold.values()) {
       for (const [key, src] of sources) {
@@ -249,7 +249,7 @@ describe("ADR-551 (c) ADR-550 interaction: cache hit still skips paint", () => {
     }
 
     const warm = await paintPaintedGroups(f.env, pool);
-    expect(counter.paints).toBe(17); // no new paints — the pool was never asked
+    expect(counter.paints).toBe(18); // no new paints — the pool was never asked
     expect(f.caches.painted().puts).toBe(putsAfterCold); // no re-puts either
     for (const sources of warm.values()) {
       for (const [key, src] of sources) {
@@ -263,7 +263,7 @@ describe("ADR-551 (c) ADR-550 interaction: cache hit still skips paint", () => {
     expect(await f.caches.painted().delete(cougarKey)).toBe(true);
     const afterEvict = await paintPaintedGroups(f.env, pool);
     pool.terminate();
-    expect(counter.paints).toBe(18); // exactly one more paint: task540
+    expect(counter.paints).toBe(19); // exactly one more paint: task540
     expect(f.caches.painted().puts).toBe(putsAfterCold + 1);
     for (const sources of afterEvict.values()) {
       for (const [key, src] of sources) {
@@ -287,9 +287,9 @@ describe("ADR-551 worker failure falls back to main-thread paint", () => {
     const pool = fakePool(counter, { mode: "error-reply" });
     const groups = await paintPaintedGroups(f.env, pool);
     pool.terminate();
-    expect(allSourceKeys(groups)).toHaveLength(73);
-    expect(counter.paints).toBe(17); // the pool WAS asked (and failed) for every group
-    expect(f.encodes).toBe(77); // ...and the main-thread fallback encoded them all
+    expect(allSourceKeys(groups)).toHaveLength(74);
+    expect(counter.paints).toBe(18); // the pool WAS asked (and failed) for every group
+    expect(f.encodes).toBe(78); // ...and the main-thread fallback encoded them all
 
     // Construction throws (CSP / bad worker URL): the pool rejects everything
     // queued, the orchestrator paints on the main thread.
@@ -300,7 +300,7 @@ describe("ADR-551 worker failure falls back to main-thread paint", () => {
     })!;
     const groups2 = await paintPaintedGroups(g.env, throwing);
     throwing.terminate();
-    expect(allSourceKeys(groups2)).toHaveLength(73);
+    expect(allSourceKeys(groups2)).toHaveLength(74);
   }, 120000);
 
   it("a wedged worker times out (pool-level: no full paint needed) and a later job still works on a fresh worker", async () => {
@@ -321,7 +321,7 @@ describe("ADR-551 worker failure falls back to main-thread paint", () => {
     expect(createPaintWorkerPool()).toBeUndefined(); // this VM has no Worker global
     const f = fakeEnv();
     const groups = await paintPaintedGroups(f.env, undefined);
-    expect(allSourceKeys(groups)).toHaveLength(73);
+    expect(allSourceKeys(groups)).toHaveLength(74);
   }, 120000);
 
   it("pool size clamps to 2–4 workers", () => {

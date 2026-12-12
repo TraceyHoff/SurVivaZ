@@ -5,6 +5,7 @@ import { installPermissions, Membership, PlayerId, World, type Entity } from "@e
 import * as G from "@engine/gameplay";
 import { GameMenus } from "../src/game-menus.js";
 import { GAMEPLAY_PANELS, iconKeysFromCss, petTitle } from "../src/gameplay-panels.js";
+import { HUB_MENUS } from "../src/game-menus.js";
 import { morph } from "../src/ui-diff.js";
 
 const key = (k: string, code = k): void => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: k, code, bubbles: true, cancelable: true })); };
@@ -26,7 +27,7 @@ describe("gameplay panels (ADR-095 shell)", () => {
   test("every panel renders real data and every control is a focusable button reachable by Tab", () => {
     const { w, me, menus } = setup(); G.addItem(w, me, id("wood"), 5, 7);
     for (const p of GAMEPLAY_PANELS) {
-      menus.open(p); const modal = q(`[data-menu=${p}]`);
+      menus.open(p); const modal = q((HUB_MENUS as readonly string[]).includes(p) ? "[data-menu=hub]" : `[data-menu=${p}]`); // ADR-762: hub sections render inside the one hub window
       expect(modal.textContent).not.toContain("placeholder");
       const controls = Array.from(modal.querySelectorAll<HTMLElement>("button,input")).filter((b) => !(b as HTMLButtonElement).disabled);
       const seen = new Set<Element>(); for (let i = 0; i < controls.length + 2; i++) { seen.add(document.activeElement!); key("Tab"); }
@@ -89,7 +90,13 @@ describe("gameplay panels (ADR-095 shell)", () => {
   });
   test("pause menu lists no context-only menus (crafting station / camper open from the world)", () => {
     const { menus } = setup(); menus.pause(); const txt = q("[data-menu=pause]").textContent!;
-    expect(txt).not.toContain("Crafting Station"); expect(txt).not.toContain("Camper Station"); expect(txt).toContain("Crafting"); menus.destroy();
+    expect(txt).not.toContain("Crafting Station"); expect(txt).not.toContain("Camper Station"); menus.destroy();
+  });
+  test("ADR-762: pause keeps only Resume/Chat/Settings/Guide/Quit — the hub sections and AI Humans live elsewhere", () => {
+    const { menus } = setup(); menus.pause(); const txt = q("[data-menu=pause]").textContent!;
+    for (const t of ["Resume", "Chat", "Settings", "Guide", "Quit"]) expect(txt).toContain(t);
+    for (const t of ["Inventory", "Crafting", "Building", "Skills", "Party", "Clan", "Pets", "World Map", "AI Humans"]) expect(txt).not.toContain(t);
+    menus.destroy();
   });
   test("chat has a single close control (header ✕), no duplicate footer Close", () => {
     const { menus } = setup(); menus.open("chat"); const b = Array.from(q("[data-menu=chat]").querySelectorAll("button")).filter((x) => /close/i.test(x.textContent! + (x.getAttribute("aria-label") ?? "")));

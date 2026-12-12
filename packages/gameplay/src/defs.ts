@@ -279,6 +279,8 @@ export interface PieceFeatures {
   readonly windsock?: boolean; readonly clanTint?: boolean; readonly clanLock?: boolean; readonly breachAt?: number; readonly sightBonus?: number;
   /** Mirror / wardrobe: players in range may re-edit their look (data/cosmetics.json wardrobeRange). */
   readonly wardrobe?: boolean;
+  /** ADR-763: Crew Station — Interact opens the crew roster (manage / give orders to hired AI humans). */
+  readonly crewStation?: boolean;
   /** ADR-112 wall mount: Edge piece hung on one face (rot & 2) of an existing wall; supported by (and destroyed with) it. */
   readonly mount?: boolean;
   /** Terrain face traversal, independent of a wall mounted at this edge. */

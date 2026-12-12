@@ -27,7 +27,7 @@ import { hasDisease, iconForItem, ROADS, clanTintIndex,
   mountView, mountRideIntent, mountDismountIntent, mountFeedIntent, mountSaddleIntent, mountUnsaddleIntent, mountRepairIntent, mountHarnessIntent, mountUnharnessIntent, mountHitchIntent, mountUnhitchIntent, MOUNT_SPECIES,
   petView, petsOf, petOfferIntent, petCommandIntent, petGuardIntent, animalSkillIntent, animalSkillView, petStatusLabel, dropItemIntent, placeItemIntent, splitStackIntent, moveSlotIntent, containerToSlotIntent, slotToContainerIntent, defaultSplit, HOTBAR_SIZE, PACK_SLOTS, HOTBAR_OFFSET, PET_HELP, petName, petSpecies, Pet, Animal, BuildPiece, Tamed,
   ropeLeadIntent, ropeEquipped, powerPieceOf, powerReadout, powerToggleIntent,
-  workerView, WORKER_JOBS, WORKER_JOB_LABELS, WORKER_JOB_HELP, WORKER_HELP, hireWorkerIntent, dismissWorkerIntent,
+  workerView, WORKER_JOBS, WORKER_JOB_LABELS, WORKER_JOB_HELP, WORKER_HELP, hireWorkerIntent, dismissWorkerIntent, Worker, Dead,
   treeShortName, treeIndex, readSlots, SPRITE_FALLBACKS, characterSheetView, dyeView, dyeIntent, wetnessStage,
   recentBuildsView, recentCraftsView,
 } from "@engine/gameplay";
@@ -61,6 +61,8 @@ export interface GameplaySource {
   stall?(): Entity | undefined;
   /** Owner-scoped clan roster + online directory (net events gameplay.clanRoster / clanRosterMember / onlinePlayer). */
   social?: SocialDirectory;
+  /** ADR-763: the worker panel was opened at a Crew Station (roster mode). */
+  crewStation?(): boolean;
   /** Camper whose station panel is open (set from the vehicleStationOpened event, GameMenus.openCamper). */
   camper?(): Entity | undefined;
   /** ADR-136: station whose crafting panel is open (Interact near a workbench / forge / campfire …, GameMenus.openStation). */
@@ -640,7 +642,7 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
         const defs = gameplayDefs(c.world);
         const rank = (p: (typeof v)[number]): number => {
           const d = defs.pieces.get(p.id)!;
-          return d.features.planter ? 0 : d.features.wardrobe ? 1 : d.container ? 2 : 3;
+          return d.features.planter ? 0 : d.features.wardrobe || d.features.crewStation ? 1 : d.container ? 2 : 3;
         };
         v.sort((a, b) => rank(a) - rank(b));
       }
@@ -1173,10 +1175,48 @@ function petBody(c: MenuCtx, src: GameplaySource, kit: PanelKit, btn: Btn, send:
 }
 
 /** Task 22 worker panel: hire an AI human for their wanted item, or manage a hired worker's job. */
+/** ADR-763: the Crew Station roster — every AI human the viewer has hired, nearest first, with
+ *  job and distance. Manage opens the usual per-worker panel (assignment, job orders, release).
+ *  Orders validate at 40 tiles server-side (hire / set job / release), so farther crew are listed
+ *  but their Manage button is disabled with the reason. */
+function crewRoster(c: MenuCtx, src: GameplaySource, kit: PanelKit, btn: Btn): Node[] {
+  const w = c.world; const out: Node[] = [heading("Your crew")];
+  const me = w.get(c.player, Transform);
+  const mine: { v: NonNullable<ReturnType<typeof workerView>>; d: number }[] = [];
+  for (const e of w.query([Worker, Transform], [Dead])) {
+    const v = workerView(w, c.player, e, c.names);
+    if (!v?.owned) continue;
+    const t = w.get(e, Transform)!;
+    mine.push({ v, d: me ? Math.hypot(t.x - me.x, t.y - me.y) : 0 });
+  }
+  mine.sort((a, b) => a.d - b.d || a.v.name.localeCompare(b.v.name));
+  if (!mine.length) {
+    out.push(kit.para("No AI humans work for you yet. Hire one by walking up to them with the item they want — then the whole crew can be managed from a station like this one."));
+    out.push(heading("How hiring works"), ...WORKER_HELP.map((t) => kit.para(t)));
+    return out;
+  }
+  const g = grid(); g.dataset["role"] = "crew-roster";
+  for (const { v, d } of mine) {
+    const far = d > 40;
+    g.append(btn(`${v.name} · ${WORKER_JOB_LABELS[v.job] ?? "No job"} · ${Math.round(d)} tiles away`, `crew-manage-${v.entity}`, () => { src.selectWorker?.(v.entity); kit.rerender(); },
+      { disabled: far, title: far ? "Too far to give orders from here (orders reach 40 tiles)" : (v.assignment || "Manage this crew member") }));
+  }
+  out.push(g);
+  out.push(kit.para("Pick a crew member to see their assignment, change their job, or release them. Orders reach 40 tiles, so a station in your base covers the crew that works there."));
+  return out;
+}
+/** ADR-763: back-to-roster row shown over a crew member's page when the panel came from a station. */
+function crewBackRow(src: GameplaySource, kit: PanelKit, btn: Btn): HTMLElement {
+  const g = grid(); g.dataset["role"] = "crew-back";
+  g.append(btn("← All crew", "crew-back", () => { src.selectWorker?.(undefined); kit.rerender(); }, { alt: true }));
+  return g;
+}
 function workerBody(c: MenuCtx, src: GameplaySource, kit: PanelKit, btn: Btn, send: (i: MenuIntent, ok: string) => void): Node[] {
   const w = c.world; const out: Node[] = [];
+  const station = src.crewStation?.() ?? false;
   const target = src.worker?.(); const v = target !== undefined ? workerView(w, c.player, target, c.names) : undefined;
   if (!v) {
+    if (station) return crewRoster(c, src, kit, btn);
     out.push(kit.para("Walk up to an AI human and press Interact to talk about work."));
     out.push(heading("How hiring works"), ...WORKER_HELP.map((t) => kit.para(t)));
     return out;
@@ -1198,7 +1238,8 @@ function workerBody(c: MenuCtx, src: GameplaySource, kit: PanelKit, btn: Btn, se
   if (v.owned) {
     head.append(el("p", { "data-role": "worker-job" }, `Job: ${WORKER_JOB_LABELS[v.job] ?? "—"}`), kit.para(v.assignment));
     const details = workerJobMenu(c, src, kit, btn, v);
-    if (details) return [head, ...details];
+    if (details) return station ? [crewBackRow(src, kit, btn), head, ...details] : [head, ...details];
+    if (station) out.push(crewBackRow(src, kit, btn));
     out.push(head);
     const g = grid(); g.dataset["role"] = "worker-jobs";
     for (const job of WORKER_JOBS) g.append(btn(WORKER_JOB_LABELS[job]!, `worker-job-${job}`, () => { beginWorkerJob(c.world, workerView(c.world, c.player, v.entity, c.names) ?? v, job); kit.rerender(); focusKey("worker-detail-back"); }, { pressed: v.job === job, role: "toggle", title: WORKER_JOB_HELP[job] ?? "" }));

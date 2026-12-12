@@ -24,7 +24,7 @@ describe("ADR-144 binding labels (from the real profiles)", () => {
   });
   test("touch", () => {
     expect(actionCombos(src, "touch", "Interact").length).toBeGreaterThan(0);
-    expect(menuCombos(src, "touch", "skills").text).toMatch(/Skills button \(under ⋯ More\)/);
+    expect(menuCombos(src, "touch", "skills").text).toMatch(/bag button, then the Skills tab/); // ADR-762
     expect(menuCombos(src, "touch", "inventory").text).toMatch(/button/);
   });
   test("rebinding changes the text (labels are not hardcoded)", () => {
