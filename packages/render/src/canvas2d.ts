@@ -528,7 +528,7 @@ export class Canvas2DRenderer {
   /** Draws the visible gt blocks (iso order); blocks not baked yet fall back to flat diamonds. Returns false = no gt art. */
   private drawGroundArt(tm: TileMap, reg: AssetRegistry, cx: number, cy: number, R: number, s: number, ox: number, oy: number, stats: FrameStats): boolean {
     const ga = this.groundArtEnabled ? this.groundArtOf(reg) : null; if (!ga) return false;
-    const g = this.ctx, B = GT_BLOCK, season = Math.max(0, Math.min(3, this.sv.art | 0)); // ADR-747: spring art too (the clamp predated ADR-260) this.gFrame++; this.groundStats = { blocks: 0, built: 0, cached: this.gBlocks.size };
+    const g = this.ctx, B = GT_BLOCK, season = Math.max(0, Math.min(3, this.sv.art | 0)); this.gFrame++; this.groundStats = { blocks: 0, built: 0, cached: this.gBlocks.size }; // ADR-747: spring art too (the clamp predated ADR-260)
     const vx0 = -ox / s, vx1 = (this.w - ox) / s, vy0 = -oy / s, vy1 = (this.h - oy) / s; let budget = GT_BUILDS_PER_FRAME;
     const q = this.camera.view; const cv0 = toView(cx, cy, q); cx = cv0.u; cy = cv0.v; // ADR-253: view indices
     const bx0 = Math.floor((cx - R) / B), bx1 = Math.floor((cx + R) / B), by0 = Math.floor((cy - R) / B), by1 = Math.floor((cy + R) / B);
