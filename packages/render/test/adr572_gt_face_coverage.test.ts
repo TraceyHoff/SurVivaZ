@@ -57,12 +57,14 @@ class RecCtx {
   private pts: [number, number][] = [];
   private rec(op: string, extra: Record<string, unknown> = {}): void { this.log.push({ op, ...extra }); }
   save(): void {} restore(): void {} translate(): void {} scale(): void {} transform(): void {} setTransform(): void {}
-  clip(): void {} closePath(): void {} clearRect(): void {} fillRect(): void {} putImageData(): void {}
-  beginPath(): void { this.pts = []; }
+  lastClip: [number, number][] | null = null; // ADR-760: warped draws clip to a dest triangle
+  clip(): void { this.lastClip = [...this.pts]; }
+  closePath(): void {} clearRect(): void {} fillRect(): void {} putImageData(): void {}
+  beginPath(): void { this.pts = []; this.lastClip = null; }
   moveTo(x: number, y: number): void { this.pts.push([x, y]); }
   lineTo(x: number, y: number): void { this.pts.push([x, y]); }
   fill(): void { this.rec("fill", { style: this.fillStyle, pts: this.pts }); this.pts = []; }
-  drawImage(img: unknown, ...a: number[]): void { this.rec("drawImage", { img, a }); }
+  drawImage(img: unknown, ...a: number[]): void { this.rec("drawImage", { img, a, clip: this.lastClip }); }
   createImageData(w: number, h: number): { width: number; height: number; data: Uint8ClampedArray } { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; }
   getImageData(_x: number, _y: number, w: number, h: number): { width: number; height: number; data: Uint8ClampedArray } { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; }
 }
@@ -225,9 +227,13 @@ async function gtPolys(map: TileMap, q: number, cu: number, cv: number, bx: numb
       for (const e of cvx.ctx.log) {
         if (e.op === "fill") polys.push((e.pts as [number, number][]).map(([x, y]) => [x + dxT, y + dyT] as Pt));
         else if (e.op === "drawImage") {
-          const a = e.a as number[]; // drawImage args after img: (sx, sy, sw, sh, dx, dy, dw, dh); dest + anchor (34,18) = diamond centre
-          const cx = a[4]! + 34 + dxT, cy = a[5]! + 18 + dyT;
-          polys.push([[cx, cy - 16], [cx + 32, cy], [cx, cy + 16], [cx - 32, cy]]);
+          const a = e.a as number[];
+          // ADR-760: a warped draw (drawImage(img, 0, 0) under a clip) covers exactly its clip triangle.
+          if (a.length === 2 && e.clip) polys.push((e.clip as [number, number][]).map(([x, y]) => [x + dxT, y + dyT] as Pt));
+          else { // drawImage args after img: (sx, sy, sw, sh, dx, dy, dw, dh); dest + anchor (34,18) = diamond centre
+            const cx = a[4]! + 34 + dxT, cy = a[5]! + 18 + dyT;
+            polys.push([[cx, cy - 16], [cx + 32, cy], [cx, cy + 16], [cx - 32, cy]]);
+          }
         }
       }
     };

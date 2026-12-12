@@ -48,6 +48,17 @@ export interface C2DGroundGeom {
   fillFaces: { poly: C2DVec[]; side: C2DSide; low: number }[];
   /** Lowest neighbour height among the drawn faces (the centre height when there are none). */
   minLow: number;
+  /**
+   * ADR-759: ledge lips, per top corner [T, R, B, L] — the mesh's ADR-254 rule: a corner sitting
+   * on a >= 1-level drop (either edge neighbour meeting at that corner, water inset applied) that
+   * is not itself a dropped (slope) corner. The mesh darkens those top-face vertices toward
+   * LEDGE_LIP_SHADE so far-side ledges stay readable; Canvas2D had no equivalent, so on the
+   * console fallback a ledge whose face is turned away showed no dark line at all (user report
+   * 2026-12-12). Callers shade the corner (drawC2DLedgeLips).
+   */
+  lips: [boolean, boolean, boolean, boolean];
+  /** The flat top diamond (all four corners at full z) — the gt art's footprint, for lip shading. */
+  topFlat: [C2DVec, C2DVec, C2DVec, C2DVec];
 }
 
 /** Cliff-face shade by side (tilemap.ts cliffShade: +u 0.62, +v 0.8, far sides CLIFF_HIDDEN_SHADE 0.28). */
@@ -141,7 +152,43 @@ export function c2dGroundGeometry(z: number, low: (dx: number, dy: number) => nu
     const [c0, c1] = edgeCorners[s]!;
     slopeFaces.push({ poly: [corner(c0, z), corner(c1, z), corner(c1, n), corner(c0, n)], side: s as C2DSide, low: n });
   }
-  return { top, faces, slopeFaces, fillFaces, minLow: faces.reduce((m, f) => Math.min(m, f.low), z) };
+  // ADR-759: ledge lips (mesh ADR-254 rule, view axes): a corner lips when either edge neighbour
+  // meeting at it drops by >= 1 (water inset already in low()) and the corner itself is not dropped.
+  const dropAt = (dx: number, dy: number): boolean => { const v = low(dx, dy); return v !== undefined && v <= z - 1; };
+  const lips: [boolean, boolean, boolean, boolean] = [
+    (dropAt(-1, 0) || dropAt(0, -1)) && shape.cornerDrops[0] === 0,
+    (dropAt(1, 0) || dropAt(0, -1)) && shape.cornerDrops[1] === 0,
+    (dropAt(1, 0) || dropAt(0, 1)) && shape.cornerDrops[2] === 0,
+    (dropAt(-1, 0) || dropAt(0, 1)) && shape.cornerDrops[3] === 0,
+  ];
+  const topFlat: [C2DVec, C2DVec, C2DVec, C2DVec] = [corner(0, z), corner(1, z), corner(2, z), corner(3, z)];
+  return { top, faces, slopeFaces, fillFaces, minLow: faces.reduce((m, f) => Math.min(m, f.low), z), lips, topFlat };
+}
+
+/** ADR-759: ledge-lip strength — mirrors tilemap.ts LEDGE_LIP_SHADE (the lip corner's colour is scaled to this). */
+export const C2D_LEDGE_LIP_SHADE = 0.72;
+
+/**
+ * ADR-759: shade the ledge-lip corners of a ground top face: for each lip corner, a black
+ * gradient from (1 - C2D_LEDGE_LIP_SHADE) alpha at the corner to 0 at the opposite corner,
+ * matching the mesh's per-vertex darkening. Falls back to a flat corner triangle at the
+ * gradient's average alpha when the context has no gradients (test stubs).
+ */
+export function drawC2DLedgeLips(g: CanvasRenderingContext2D, top: readonly C2DVec[], lips: readonly boolean[], ox: number, oy: number): void {
+  const alpha = 1 - C2D_LEDGE_LIP_SHADE;
+  for (let ci = 0; ci < 4; ci++) {
+    if (!lips[ci]) continue;
+    const c = top[ci]!, o = top[(ci + 2) & 3]!;
+    if (typeof g.createLinearGradient === "function") {
+      const grad = g.createLinearGradient(ox + c[0], oy + c[1], ox + o[0], oy + o[1]);
+      grad.addColorStop(0, `rgba(0,0,0,${alpha})`); grad.addColorStop(1, "rgba(0,0,0,0)");
+      fillC2DPoly(g, top, ox, oy, grad as unknown as string);
+    } else {
+      const a = top[(ci + 3) & 3]!, b = top[(ci + 1) & 3]!;
+      const mid = (p: C2DVec, q: C2DVec): C2DVec => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      fillC2DPoly(g, [c, mid(c, b), [(c[0] + o[0]) / 2, (c[1] + o[1]) / 2], mid(c, a)], ox, oy, `rgba(0,0,0,${(alpha * 0.7).toFixed(3)})`);
+    }
+  }
 }
 
 /** Fill one polygon (tile-local coords + origin) in a flat colour. */
@@ -165,6 +212,7 @@ export function drawC2DGroundCell(g: CanvasRenderingContext2D, geom: C2DGroundGe
   for (const f of geom.faces) if (f.side === 1 || f.side === 3) fillC2DPoly(g, f.poly, cx, cy, cliffStyle(f.side));
   fillC2DPoly(g, geom.top, cx, cy, topStyle);
   for (const f of geom.faces) if (f.side === 0 || f.side === 2) fillC2DPoly(g, f.poly, cx, cy, cliffStyle(f.side));
+  drawC2DLedgeLips(g, geom.top, geom.lips, cx, cy); // ADR-759: mesh ledge lips (ADR-254)
 }
 
 /**
@@ -176,6 +224,24 @@ export function drawC2DGroundCell(g: CanvasRenderingContext2D, geom: C2DGroundGe
  */
 export const C2D_GT_Z_CLAMP = 32;
 export const c2dClampHeight = (z: number): number => Math.max(-C2D_GT_Z_CLAMP, Math.min(C2D_GT_Z_CLAMP, z));
+
+/**
+ * ADR-758: per-block height datum for the gt bake. The ADR-414 clamp assumed worldgen relief
+ * stayed within +/-32 of datum 0 — false since the +/-100 height widening (ADR-529-532): a
+ * plateau at z = 100..104 clamped every tile to 32, so its internal steps, slopes and faces all
+ * vanished and high (or deep) terrain read as flat ground on the console fallback while the
+ * drop-off indicator (real heights) disagreed. The bake now shifts a block's heights by a datum
+ * so the block's own span sits inside the clamp window: datum 0 whenever the span already fits
+ * (the common case — output is bit-identical to ADR-414), else the smallest shift that brings
+ * the out-of-range end to the clamp edge. Only a single block whose own relief exceeds 64
+ * levels still compresses, and only at its far tail. The caller draws the baked canvas
+ * datum * zStep px lower, so shifted heights land at their true screen positions.
+ */
+export function c2dGtDatum(zHi: number, zLo: number): number {
+  if (zHi > C2D_GT_Z_CLAMP) return zHi - C2D_GT_Z_CLAMP;
+  if (zLo < -C2D_GT_Z_CLAMP) return zLo + C2D_GT_Z_CLAMP;
+  return 0;
+}
 
 /** Vertical canvas padding (px) for a gt block whose clamped heights span [zLo, zHi]: the canvas is drawn topPad px above the block origin so z = 0 stays exactly where the flat block put it. */
 export function c2dGtPads(zHi: number, zLo: number): { topPad: number; botPad: number } {

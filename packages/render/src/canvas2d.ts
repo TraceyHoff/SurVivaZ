@@ -19,7 +19,7 @@ import { GrazedTiles } from "./grazedTiles.js";
 import { fireAnimTime, hearthParticles, pieceFireFrame, isFireAnim, type HearthParticle } from "./fire-anim.js";
 import { previewLayers2D, tintPixels, type PreviewLayer2D } from "./character/preview2d.js";
 import { worldToScreen, toView, fromView, viewRect, DEFAULT_ISO, CHUNK_SIZE, floorToTerrainZ, terrainZToFloor, renderTileHeight, isWaterId, waterShoreTint, VIEW_COS, VIEW_SIN, type TileMap, type Chunk } from "@engine/world";
-import { C2D_GT_Z_CLAMP, c2dClampHeight, c2dCliffShade, c2dGroundGeometry, c2dGtPads, c2dNeighbourLow, c2dTileHeight, drawC2DGroundCell, fillC2DPoly, offsetC2DPoly, type C2DGroundGeom, type C2DSide } from "./canvasGroundHeight.js";
+import { C2D_GT_Z_CLAMP, c2dClampHeight, c2dCliffShade, c2dGroundGeometry, c2dGtDatum, c2dGtPads, c2dNeighbourLow, c2dTileHeight, drawC2DGroundCell, drawC2DLedgeLips, fillC2DPoly, offsetC2DPoly, type C2DGroundGeom, type C2DSide } from "./canvasGroundHeight.js";
 import { allWaterfallArtKeys, planWaterfallArt, tileSurfaceHeight, WATERFALL_ANIM } from "./waterfallTiles.js";
 import { planDrainArt, drainArtResident, drainFlowAt, worldToViewDelta, DRAIN_DECAL_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
 import type { AssetRegistry } from "@engine/assets";
@@ -131,6 +131,31 @@ export function spriteIsDirectional(reg: AssetRegistry, sid: number): boolean {
  *  headroom; streamed one-off pages (ride/crouch doll pages, vehicle previews) evict LRU and reload from the
  *  cached PNG on next use, the same tradeoff as the WebGL2 cold-page eviction. */
 export const CANVAS2D_IMAGES_MAX = 256;
+
+/**
+ * ADR-760: draw a ground frame warped onto a sloped tile's tilted top. The diamond's corners
+ * (T/R/B/L, frame-local around the anchor) drop by `drops` px; the quad warp is the standard
+ * two-affine-triangle split (T,R,B) + (T,B,L), each clipped to its dest triangle. Bake-time
+ * only (gtBlock), so the per-frame cost is zero — the console path's slopes finally tilt like
+ * the mesh instead of reading as flat diamonds.
+ */
+function drawWarpedFrame(g: CanvasRenderingContext2D, img: CanvasImageSource, f: { x: number; y: number; w: number; h: number; anchorX: number; anchorY: number }, dx: number, dy: number, drops: [number, number, number, number]): void {
+  const src: [number, number][] = [[f.x + f.anchorX, f.y + f.anchorY - 16], [f.x + f.anchorX + 32, f.y + f.anchorY], [f.x + f.anchorX, f.y + f.anchorY + 16], [f.x + f.anchorX - 32, f.y + f.anchorY]];
+  const dst: [number, number][] = [[dx, dy - 16 + drops[0]!], [dx + 32, dy + drops[1]!], [dx, dy + 16 + drops[2]!], [dx - 32, dy + drops[3]!]];
+  for (const tri of [[0, 1, 2], [0, 2, 3]] as const) {
+    const s0 = src[tri[0]]!, s1 = src[tri[1]]!, s2 = src[tri[2]]!, d0 = dst[tri[0]]!, d1 = dst[tri[1]]!, d2 = dst[tri[2]]!;
+    const denom = (s1[0] - s0[0]) * (s2[1] - s0[1]) - (s2[0] - s0[0]) * (s1[1] - s0[1]); if (!denom) continue;
+    const a11 = ((d1[0] - d0[0]) * (s2[1] - s0[1]) - (d2[0] - d0[0]) * (s1[1] - s0[1])) / denom;
+    const a12 = ((d2[0] - d0[0]) * (s1[0] - s0[0]) - (d1[0] - d0[0]) * (s2[0] - s0[0])) / denom;
+    const a21 = ((d1[1] - d0[1]) * (s2[1] - s0[1]) - (d2[1] - d0[1]) * (s1[1] - s0[1])) / denom;
+    const a22 = ((d2[1] - d0[1]) * (s1[0] - s0[0]) - (d1[1] - d0[1]) * (s2[0] - s0[0])) / denom;
+    const e = d0[0] - a11 * s0[0] - a12 * s0[1], fo = d0[1] - a21 * s0[0] - a22 * s0[1];
+    g.save(); g.beginPath(); g.moveTo(d0[0], d0[1]); g.lineTo(d1[0], d1[1]); g.lineTo(d2[0], d2[1]); g.closePath(); g.clip();
+    g.setTransform(a11, a21, a12, a22, e, fo);
+    g.drawImage(img, 0, 0);
+    g.restore();
+  }
+}
 
 export class Canvas2DRenderer {
   /** ADR-263 (Task 36): 0..1 underground darkness around the camera focus. */
@@ -484,7 +509,7 @@ export class Canvas2DRenderer {
   private gArt: GroundArt | null = null; private gArtReg: AssetRegistry | undefined;
   /** ADR-389: cached "any waterfall sprite is in the pack"; undefined = not scanned yet. */
   private waterfallArtOn: boolean | undefined;
-  private gBlocks = new Map<string, { cv: HTMLCanvasElement; stamp: string; used: number; topPad: number }>(); private gFrame = 0;
+  private gBlocks = new Map<string, { cv: HTMLCanvasElement; stamp: string; used: number; topPad: number; datum: number }>(); private gFrame = 0;
   /** false = flat legacy diamonds (tests / diag). */ groundArtEnabled = true;
   /** ADR-256: world-tile grazed lookup; undefined = ungrazed. */ grazedAt: ((tx: number, ty: number) => boolean) | undefined;
   /** ADR-256: bumped when the grazed set changes so gt blocks rebuild. */ grazedRev = 0;
@@ -495,7 +520,7 @@ export class Canvas2DRenderer {
     return this.gArt;
   }
   /** One baked block (null = an art page is still loading or no DOM). Back-to-front so skirts sit under front cells. */
-  private gtBlock(tm: TileMap, reg: AssetRegistry, ga: GroundArt, bx: number, by: number, season: number, build: boolean, q = 0): { cv: HTMLCanvasElement; topPad: number } | null {
+  private gtBlock(tm: TileMap, reg: AssetRegistry, ga: GroundArt, bx: number, by: number, season: number, build: boolean, q = 0): { cv: HTMLCanvasElement; topPad: number; datum: number } | null {
     // ADR-253: (bx, by) and the cells below are VIEW indices (U, V) of quarter q; tile (x, y) sits at view point toView(x, y)
     // (C2D centres tile (x, y) on the point (x, y)), so view index -> world tile = fromView. q = 0 is unchanged.
     const B = GT_BLOCK, x0 = bx * B, y0 = by * B; let st = `${season}:g${this.grazedRev | 0}`; // ADR-256
@@ -506,27 +531,39 @@ export class Canvas2DRenderer {
     const ca = fromView(x0 - 1, y0 - 1, q), cb = fromView(x0 + B, y0 + B, q); // world tile bounds of the block (+1 ring)
     const wx0 = Math.min(ca.x, cb.x), wx1 = Math.max(ca.x, cb.x), wy0 = Math.min(ca.y, cb.y), wy1 = Math.max(ca.y, cb.y);
     for (let cy = Math.floor(wy0 / CHUNK_SIZE); cy <= Math.floor(wy1 / CHUNK_SIZE); cy++) for (let cx = Math.floor(wx0 / CHUNK_SIZE); cx <= Math.floor(wx1 / CHUNK_SIZE); cx++) { const n = tm.getChunk(cx, cy); st += n ? `,${n.version}` : ",x"; if (this.grazedTiles) st += `g${this.grazedTiles.chunkRev(cx, cy)}`; }
-    const k = `${q}:${bx},${by}`; const hit = this.gBlocks.get(k); if (hit && hit.stamp === st) { hit.used = this.gFrame; return { cv: hit.cv, topPad: hit.topPad }; }
-    if (!build || typeof document === "undefined") return hit ? { cv: hit.cv, topPad: hit.topPad } : null; // stale block until rebuilt (no flash)
+    const k = `${q}:${bx},${by}`; const hit = this.gBlocks.get(k); if (hit && hit.stamp === st) { hit.used = this.gFrame; return { cv: hit.cv, topPad: hit.topPad, datum: hit.datum }; }
+    if (!build || typeof document === "undefined") return hit ? { cv: hit.cv, topPad: hit.topPad, datum: hit.datum } : null; // stale block until rebuilt (no flash)
     const at = q === 0 ? (a: number, b: number): number => tm.getTile(a, b) : (a: number, b: number): number => { const w = fromView(a, b, q); return tm.getTile(w.x, w.y); };
     const tintAt = (a: number, b: number): number => waterShoreTint(at, a, b);
-    // ADR-414: per-cell clamped heights + geometry (view-space neighbours), and the canvas pads.
-    const lowAt = (vx: number, vy: number): number | undefined => { const w2 = q === 0 ? { x: vx, y: vy } : fromView(vx, vy, q); const h = c2dNeighbourLow(tm, w2.x, w2.y); return h === undefined ? undefined : c2dClampHeight(h); };
+    // ADR-414: per-cell heights + geometry (view-space neighbours), and the canvas pads.
+    // ADR-758: heights are baked relative to a per-block datum (c2dGtDatum) so terrain beyond
+    // the old absolute +/-32 clamp keeps its relief; the clamp still bounds each block's span.
+    const rawLowAt = (vx: number, vy: number): number | undefined => { const w2 = q === 0 ? { x: vx, y: vy } : fromView(vx, vy, q); return c2dNeighbourLow(tm, w2.x, w2.y); };
     interface GtCell { x: number; y: number; lx: number; d: number; t: number; wx: number; wy: number; z: number; geom: C2DGroundGeom }
-    const cells: GtCell[] = []; let zHi = 0, zLo = 0;
+    const rawCells: { x: number; y: number; lx: number; d: number; t: number; wx: number; wy: number; zRaw: number }[] = [];
+    let zHiRaw = 0, zLoRaw = 0;
     for (let d = 0; d <= 2 * (B - 1); d++) for (let lx = Math.max(0, d - B + 1); lx <= Math.min(B - 1, d); lx++) {
       const x = x0 + lx, y = y0 + d - lx; const id = at(x, y); if (!id || isWaterId(id)) continue;
       const w = q === 0 ? { x, y } : fromView(x, y, q);
       const zRaw = c2dTileHeight(tm, w.x, w.y); if (zRaw === undefined) continue;
-      const z = c2dClampHeight(zRaw);
-      const geom = c2dGroundGeometry(z, (dx, dy) => lowAt(x + dx, y + dy));
-      cells.push({ x, y, lx, d, t: id, wx: w.x, wy: w.y, z, geom });
+      rawCells.push({ x, y, lx, d, t: id, wx: w.x, wy: w.y, zRaw });
+      zHiRaw = Math.max(zHiRaw, zRaw); zLoRaw = Math.min(zLoRaw, zRaw);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) { const lo = rawLowAt(x + dx, y + dy); if (lo !== undefined) zLoRaw = Math.min(zLoRaw, lo); }
+    }
+    const datum = c2dGtDatum(zHiRaw, zLoRaw);
+    const lowAt = (vx: number, vy: number): number | undefined => { const h = rawLowAt(vx, vy); return h === undefined ? undefined : c2dClampHeight(h - datum); };
+    const cells: GtCell[] = []; let zHi = 0, zLo = 0;
+    for (const rc of rawCells) {
+      const z = c2dClampHeight(rc.zRaw - datum);
+      const geom = c2dGroundGeometry(z, (dx, dy) => lowAt(rc.x + dx, rc.y + dy));
+      cells.push({ ...rc, z, geom });
       zHi = Math.max(zHi, z); zLo = Math.min(zLo, z, geom.minLow);
     }
     const { topPad, botPad } = c2dGtPads(zHi, zLo);
     const L: GroundLayer[] = [];
-    type GtOp = { img: CanvasImageSource; f: { x: number; y: number; w: number; h: number; anchorX: number; anchorY: number }; dx: number; dy: number; br: number | undefined }
-      | { poly: [number, number][]; style: string };
+    type GtOp = { img: CanvasImageSource; f: { x: number; y: number; w: number; h: number; anchorX: number; anchorY: number }; dx: number; dy: number; br: number | undefined; drops: [number, number, number, number] | undefined }
+      | { poly: [number, number][]; style: string }
+      | { ltop: [number, number][]; lips: [boolean, boolean, boolean, boolean] };
     const ops: GtOp[] = [];
     const zOf = new Map<string, GtCell>(cells.map((c) => [`${c.x},${c.y}`, c]));
     for (let d = 0; d <= 2 * (B - 1); d++) for (let lx = Math.max(0, d - B + 1); lx <= Math.min(B - 1, d); lx++) {
@@ -553,6 +590,12 @@ export class Canvas2DRenderer {
       // sides need none: their strip is covered by the tiles behind, as the oracle measures 0.)
       if (cell) for (const f of cell.geom.slopeFaces) if (f.side === 0 || f.side === 2)
         ops.push({ poly: offsetC2DPoly(f.poly, dx, d * 16 + GT_OY + topPad), style: this.cliffColor(cell.t, cell.wx, cell.wy, c2dCliffShade(f.side)) });
+      // ADR-760: a sloped cell's art is warped onto its tilted top at bake time (two affine
+      // triangles) — the flat diamond it used to draw is why slopes read as flat ground on the
+      // console path while the mesh tilts the same texture. Drops are the geom's per-corner
+      // y offsets of the tilted top vs the flat diamond (0 or +16 px).
+      const drops: [number, number, number, number] | undefined = cell && cell.geom.top.some((p, i) => p[1] !== cell.geom.topFlat[i]![1])
+        ? [0, 1, 2, 3].map((i) => cell.geom.top[i]![1] - cell.geom.topFlat[i]![1]) as [number, number, number, number] : undefined;
       const wt = w ?? { x, y }; const isW = isWaterId(at(x, y));
       const ts = sx ? (isW ? Math.max(0, Math.min(3, sv.waterArt ?? season)) : sxBaseSeason(yq, sv.L!, wt.x, wt.y)) : season;
       groundLayers(at, x, y, ts, tintAt, L, w ? groundHash(w.x, w.y) : undefined, grazed);
@@ -562,19 +605,23 @@ export class Canvas2DRenderer {
         // brightness ramp the WebGL2 shader applies (0.80 deep -> 1.06 shallow). The old skip left the console
         // fallback path (Canvas2D) with only the flat drawWater gradient underneath, so water showed no tiles.
         const id = ga.id(l.key); if (id < 0) continue; let f; try { f = reg.dirFrame(id, "idle", 0, 0); } catch { continue; }
-        const img = this.image(f.atlas.key); if (!img) return hit ? { cv: hit.cv, topPad: hit.topPad } : null;
+        const img = this.image(f.atlas.key); if (!img) return hit ? { cv: hit.cv, topPad: hit.topPad, datum: hit.datum } : null;
         const br = l.kind === GroundLayerKind.Water ? 0.80 + 0.26 * tintAt(x, y) : undefined;
-        ops.push({ img, f, dx, dy, br });
+        ops.push({ img, f, dx, dy, br, drops });
       }
+      // ADR-759: ledge lips over the cell art (the mesh's ADR-254 top-vertex darkening, which the
+      // flat art otherwise loses — far-side ledges showed no dark line on the console path).
+      if (cell && cell.geom.lips.some(Boolean)) ops.push({ ltop: offsetC2DPoly(cell.geom.topFlat, dx, d * 16 + GT_OY + topPad), lips: cell.geom.lips });
     }
     const cv = hit?.cv ?? document.createElement("canvas"); cv.width = GT_W; cv.height = GT_H + topPad + botPad; const g = cv.getContext("2d"); if (!g) return null;
     g.clearRect(0, 0, GT_W, GT_H + topPad + botPad);
     for (const o of ops) {
       if ("poly" in o) { g.filter = "none"; fillC2DPoly(g, o.poly, 0, 0, o.style); }
-      else { g.filter = o.br !== undefined ? `brightness(${o.br.toFixed(3)})` : "none"; g.drawImage(o.img, o.f.x, o.f.y, o.f.w, o.f.h, o.dx - o.f.anchorX, o.dy - o.f.anchorY, o.f.w, o.f.h); }
+      else if ("ltop" in o) { g.filter = "none"; drawC2DLedgeLips(g, o.ltop, o.lips, 0, 0); }
+      else { g.filter = o.br !== undefined ? `brightness(${o.br.toFixed(3)})` : "none"; if (o.drops) drawWarpedFrame(g, o.img, o.f, o.dx, o.dy, o.drops); else g.drawImage(o.img, o.f.x, o.f.y, o.f.w, o.f.h, o.dx - o.f.anchorX, o.dy - o.f.anchorY, o.f.w, o.f.h); }
     }
     g.filter = "none";
-    this.gBlocks.set(k, { cv, stamp: st, used: this.gFrame, topPad }); this.groundStats.built++; return { cv, topPad };
+    this.gBlocks.set(k, { cv, stamp: st, used: this.gFrame, topPad, datum }); this.groundStats.built++; return { cv, topPad, datum };
   }
   /** Draws the visible gt blocks (iso order); blocks not baked yet fall back to flat diamonds. Returns false = no gt art. */
   private drawGroundArt(tm: TileMap, reg: AssetRegistry, cx: number, cy: number, R: number, s: number, ox: number, oy: number, stats: FrameStats): boolean {
@@ -585,11 +632,11 @@ export class Canvas2DRenderer {
     const bx0 = Math.floor((cx - R) / B), bx1 = Math.floor((cx + R) / B), by0 = Math.floor((cy - R) / B), by1 = Math.floor((cy + R) / B);
     for (let d = bx0 + by0; d <= bx1 + by1; d++) for (let bx = Math.max(bx0, d - by1); bx <= Math.min(bx1, d - by0); bx++) {
       const by = d - bx; const sx = (bx - by) * B * 32 - GT_OX, sy = (bx + by) * B * 16 - GT_OY; // block canvas origin (world px)
-      if (sx > vx1 || sx + GT_W < vx0 || sy - C2D_GT_Z_CLAMP * 16 > vy1 || sy + GT_H + C2D_GT_Z_CLAMP * 16 < vy0) continue;
+      if (sx > vx1 || sx + GT_W < vx0 || sy - (C2D_GT_Z_CLAMP + 250) * 16 > vy1 || sy + GT_H + (C2D_GT_Z_CLAMP + 250) * 16 < vy0) continue; // ADR-758: pre-cull band covers the +/-250 world height range; baked blocks cull exactly below
       { const w0 = fromView(bx * B, by * B, q), w1 = fromView(bx * B + B - 1, by * B + B - 1, q); // any chunk under the block
         if (!tm.getChunk(Math.floor(w0.x / CHUNK_SIZE), Math.floor(w0.y / CHUNK_SIZE)) && !tm.getChunk(Math.floor(w1.x / CHUNK_SIZE), Math.floor(w1.y / CHUNK_SIZE))) continue; }
       const nb = this.groundStats.built; const blk = this.gtBlock(tm, reg, ga, bx, by, season, budget > 0, q); if (this.groundStats.built > nb) budget--;
-      if (blk) { g.drawImage(blk.cv, sx, sy - blk.topPad); stats.drawCalls++; this.groundStats.blocks++; stats.tiles += B * B; continue; }
+      if (blk) { const dyTop = sy - blk.topPad + blk.datum * 16; if (dyTop > vy1 || dyTop + blk.cv.height < vy0) continue; g.drawImage(blk.cv, sx, dyTop); stats.drawCalls++; this.groundStats.blocks++; stats.tiles += B * B; continue; }
       this.flatTiles(tm, bx * B, by * B, B, stats, q); // still loading / over budget: flat diamonds
     }
     const cap = Math.max(48, this.groundStats.blocks + 24); // LRU: drop the least recently drawn blocks

@@ -116,7 +116,6 @@ void loadAssetContentHashes(new URL(`${import.meta.env.BASE_URL}art/`, location.
 const wq = params.get("weather"); const wi = wq ? WEATHERS.indexOf(wq) : -1;
 const sq = params.get("season"); const si = sq ? (SEASONS.indexOf(sq === "autumn" ? "fall" : sq) >= 0 ? SEASONS.indexOf(sq === "autumn" ? "fall" : sq) : Number.isFinite(Number(sq)) ? Number(sq) : -1) : -1;
 const seasonOv = si >= 0 ? { season: si } : {};
-const sdayOv = num("sday") !== undefined ? { sday: num("sday")! } : {}; // ADR-747: ?sday= year-day pin (view only)
 const serverParam = params.get("server");
 /** Main menu unless a URL param already picks the mode (?offline=1, ?server=, ?menu=0: tests/screenshots). */
 /** ?creator=shot&seed=N[&facing=0..7][&body=|sex=][&freeze=1][&timeout=ms]: deterministic creator capture (no menu / world); sets window.__creatorReady (ADR-124, ADR-130). */
@@ -140,8 +139,24 @@ const onStage = (id: string, f: number, label?: string): void => { const v = loa
 onStage("renderer", 0);
 const glLevel = effectiveLevel(location.search);
 const wantIso = glLevel !== "debug" && typeof WebGL2RenderingContext !== "undefined";
-const isoReady: Promise<void> = wantIso ? (async () => {
-  const v = await IsoView.create(canvas, import.meta.env.BASE_URL, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi, intensity: num("intensity") ?? 1 } : {}), ...seasonOv, ...sdayOv }, onStage);
+/**
+ * ADR-761: with the menu in play, the renderer build is DEFERRED until the player's first
+ * interaction (pointer / key / gamepad-connected) or their menu choice, whichever comes first.
+ * It used to start at page load, so by the time the main menu appeared on Xbox the tab already
+ * held the full decoded atlas set (~1.3 GB peak on the ADR-751 harness) — and the first
+ * controller press there (which flips Edge's controller mode and re-surfaces the page) tipped
+ * the tab into "out of memory", while entering with the mouse first (build long settled, boot
+ * DOM gone) worked. Now the menu itself is light: the press that used to crash merely STARTS
+ * the build in the background, exactly as it ran during boot before. Every session path still
+ * awaits isoReady, so a world is never entered before the renderer lands; non-menu entries
+ * (?menu=0, ?server=, ?offline=1, creator shots) start the build immediately as before.
+ */
+let isoStarted = false; let isoResolve: () => void = () => {};
+const isoReady: Promise<void> = new Promise<void>((res) => { isoResolve = res; });
+const startIso = (): void => {
+  if (isoStarted) return; isoStarted = true;
+  void (wantIso ? (async () => {
+  const v = await IsoView.create(canvas, import.meta.env.BASE_URL, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi, intensity: num("intensity") ?? 1 } : {}), ...seasonOv }, onStage);
   const onResize = (): void => v.resize(innerWidth, innerHeight, devicePixelRatio || 1); addEventListener("resize", onResize);
   // Task 19: rotating the phone must reflow without a reload. Rotation fires resize on most browsers, but
   // orientationchange covers ones that fire it first / report stale metrics on resize alone; onResize is cheap
@@ -156,14 +171,16 @@ const isoReady: Promise<void> = wantIso ? (async () => {
   // keep the sprite renderer: retry once at safe quality (still full art) before the Canvas2D debug view
   if (glLevel !== "safe" && retryIsoAtSafe()) { boot?.fail("Graphics hiccup — reloading at safe quality…"); return; }
   boot?.progress(loadProgress.value, "3D renderer unavailable — using the simple view");
-  console.warn("IsoRenderer unavailable, using debug renderer", e); showRenderError("3D renderer unavailable — showing debug view", e instanceof Error ? e.message + ((e as { info?: unknown }).info ? `\n${JSON.stringify((e as { info?: unknown }).info).slice(0, 300)}` : "") : String(e)); fallback(); }) : Promise.resolve(fallback());
+  console.warn("IsoRenderer unavailable, using debug renderer", e); showRenderError("3D renderer unavailable — showing debug view", e instanceof Error ? e.message + ((e as { info?: unknown }).info ? `\n${JSON.stringify((e as { info?: unknown }).info).slice(0, 300)}` : "") : String(e)); fallback(); }) : Promise.resolve(fallback())).then(() => isoResolve());
+};
+if (!useMenu) startIso();
+else { const kick = (): void => startIso(); addEventListener("pointerdown", kick, { once: true }); addEventListener("keydown", kick, { once: true }); addEventListener("gamepadconnected", kick, { once: true }); }
 function fallback(): void {
   // a WebGL context may already own #game: draw Canvas2D on an overlay (input stays bound to #game)
   const c = document.createElement("canvas"); c.id = "game-debug"; c.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none";
   mountUi(c); debugCanvas = c; ctx = c.getContext("2d");
   (window as { __view?: unknown }).__view = { ready: true, renderer: "debug" };
 }
-void isoReady;
 
 // Input (@engine/input, see packages/input/README.md): keyboard/mouse, gamepad and touch -> one InputFrame per tick.
 const input = new InputSystem(performance, { actions: DEFAULT_ACTIONS, contexts: DEFAULT_CONTEXTS, profiles: DEFAULT_PROFILES });
@@ -830,7 +847,9 @@ if (creatorShot) {
   runCreatorShot(creatorShot).catch((e: unknown) => { (window as { __creatorReady?: unknown }).__creatorReady = { ok: false, seed: creatorShot.seed, error: String(e) }; });
 } else if (boot) {
   void (async () => {
-    await isoReady; const bootMs = performance.now() - bootT0; loadCost.record("boot", bootMs);
+    // ADR-761: the menu no longer waits for the renderer build (see startIso) — the boot-cost
+    // records land whenever it resolves, and the menu shows as soon as the boot screen finishes.
+    void isoReady.then(() => { const bootMs = performance.now() - bootT0; loadCost.record("boot", bootMs);
     // ADR-380: split the boot bucket into the sub-phases IsoView.create timed (renderer / manifest / painted /
     // registry.* / warmup / variants / lighting). The remainder ("other": module start, BootUI, menu setup) is
     // whatever the timed phases do not cover — it must stay >= 0, so a clock-skew negative is dropped, never shown.
@@ -846,7 +865,7 @@ if (creatorShot) {
     // ADR-548: cold-atlas bytes + body-page count (registry note, not ms) and the painted PNG total
     // (blob.size sum) — both ride the same ?diag=1 + __survivazLoadCost() path as the warm-up note.
     if (iso?.registryNote) loadCost.note(iso.registryNote);
-    if (iso?.paintedAtlasBytes?.length) { const total = iso.paintedAtlasBytes.reduce((s, a) => s + a.bytes, 0); loadCost.note(`painted PNG: ${(total / 1048576).toFixed(1)} MB in ${iso.paintedAtlasBytes.length} atlases`); }
+    if (iso?.paintedAtlasBytes?.length) { const total = iso.paintedAtlasBytes.reduce((s, a) => s + a.bytes, 0); loadCost.note(`painted PNG: ${(total / 1048576).toFixed(1)} MB in ${iso.paintedAtlasBytes.length} atlases`); } });
     loadProgress.complete(); await boot.finish("Ready");
     let notice: string | undefined, page: string | null = null;
     try { notice = sessionStorage.getItem(P2P_NOTICE_KEY) ?? undefined; sessionStorage.removeItem(P2P_NOTICE_KEY); page = sessionStorage.getItem(MENU_PAGE_KEY); sessionStorage.removeItem(MENU_PAGE_KEY); } catch { /* ignore */ }
@@ -867,6 +886,7 @@ if (creatorShot) {
       fx: { get: () => fxLayer.settings(), set: (v) => { saveFx(v); fxLayer.apply(v); }, click: () => audio.ui("ui.click") },
       setQuality: (p) => iso?.renderer.setQualityPreset(p),
       qualityInfo: () => (iso && "quality" in iso.renderer ? (iso.renderer as { quality: { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } }).quality : undefined) });
+    startIso(); // ADR-761: a menu choice always starts the build (session paths below await isoReady)
     if (choice.kind === "singleplayer" || choice.kind === "host") menuWorldSeed = choice.seed ?? menuWorldSeed;
     const kind: CharacterSaveKind = choice.kind === "singleplayer" ? "singleplayer" : choice.kind === "host" ? "hosted" : "remote";
     const before = loadCharacter(kind, SLOT); tutorialNewGame = !before;
