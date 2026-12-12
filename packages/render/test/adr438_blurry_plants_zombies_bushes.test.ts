@@ -84,7 +84,7 @@ describe("ADR-438: blurry plants, zombies and berry bushes", () => {
   });
 
   it("at the 128 MB phone budget the core atlases stay at 1x while the hot tier pays (packed <= 128 MB)", async () => {
-    const list = residentList(); expect(list.length).toBe(77);
+    const list = residentList(); expect(list.length).toBe(78); // ADR-744 (+4 gt_drain pages) and ADR-746 (-3 gt_*_p2 pages)
     const a = am(128); for (const k of WORLD) a.recentlyUsed.add(k);
     await a.fitBudget(list, 0, 0);
     // ADR-710 re-pin: the character sheets are guaranteed at 1x at every budget now, and in this

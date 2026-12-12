@@ -105,10 +105,10 @@ function buildTerrainRows(map: TileMap): number[][] {
     enableVertexAttribArray: () => {}, vertexAttribPointer: () => {}, vertexAttribDivisor: () => {},
     deleteVertexArray: () => {},
   };
-  const ground = { id: (_k: string): number => 1 };
+  const ground = { id: (k: string): number => (k.startsWith("gt_drain") ? -1 : 1) }; // ADR-744: drain art absent here
   const terrain = Object.assign(Object.create(TileTerrain.prototype), { gl, builds: 0, grazedRev: 0, ground: () => ground });
   const atlas = {
-    registry: { ids: { sprites: { tryId: () => 1 } } },
+    registry: { ids: { sprites: { tryId: (k: string) => (k.startsWith("gt_drain") ? undefined : 1) } } }, // the ADR-389 sheet path (ADR-744 gt_drain art absent; see adr744_drain_art.test.ts)
     animEntries: (_id: number) => ({ first: 0, count: 1, fps: 0, ax: 34, ay: 18 }), version: 0,
   } as never;
   terrain.build(map, map.getChunk(0, 0), atlas, undefined, 1, 0);

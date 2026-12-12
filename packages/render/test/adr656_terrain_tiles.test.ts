@@ -1,7 +1,8 @@
 /**
  * ADR-656 (textured terrain tiles): TileTerrain's CPU half (tileUniforms + tileDraws, the chunk instance rows) is what
  * draw() / drawOverlays() submit; their GL call streams (legacy and gt art, inline and deferred overlays, a build
- * frame and a cached frame) are pinned to a golden recorded from the pre-split code.
+ * frame and a cached frame) are pinned to a golden recorded from the pre-split code (ADR-744 re-recorded it: shader
+ * modes 5-7 and the gt_drain overlays on the fixture water; the land/water rows are unchanged).
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";

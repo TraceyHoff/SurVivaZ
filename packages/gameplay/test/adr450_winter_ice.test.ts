@@ -1,7 +1,7 @@
 /**
  * ADR-450: winter ice — still water freezes below 32 °F (blended season mean < 0 °C) and becomes
- * walkable, thawing in spring. No slip physics; walk speed is unchanged (1.0×). Flow water (rivers,
- * dug channels, waterfalls) never freezes. Boats / fishing on frozen lakes are out of scope (a boat
+ * walkable, thawing in spring. No slip physics; walk speed is unchanged (1.0×). ADR-745: flow water (rivers,
+ * dug channels, waterfalls) now freezes with it (it never froze before ADR-745). Boats / fishing on frozen lakes are out of scope (a boat
  * on frozen water reads as beached — see the collision note in REPORT.md).
  */
 import { describe, it, expect } from "vitest";
@@ -26,7 +26,7 @@ const makeWorld = (): World => {
   // A 5x5 block of flow water at (30..34, 1..5): the centre (32, 3) is deep flow water.
   for (let x = 30; x <= 34; x++) for (let y = 1; y <= 5; y++) map.setTile(x, y, 1);
   const terrain = G.terrainFromTileMap(map);
-  for (let x = 30; x <= 34; x++) for (let y = 1; y <= 5; y++) terrain.setRawHeight!(x, y, flowWaterRaw(3)); // flow encoding: this water never freezes
+  for (let x = 30; x <= 34; x++) for (let y = 1; y <= 5; y++) terrain.setRawHeight!(x, y, flowWaterRaw(3)); // flow encoding (ADR-745: freezes with the still water)
   w.setResource(G.TerrainRes, terrain);
   return w;
 };
@@ -49,14 +49,14 @@ describe("ADR-450 winter ice", () => {
     // cache must follow the season, not go stale across a setSeason.
   });
 
-  it("isFrozenWaterAt: frozen still water only — not land, not flow water, not summer water", () => {
+  it("isFrozenWaterAt: frozen water — still and (ADR-745) flowing; not land, not summer water", () => {
     const w = makeWorld();
     expect(G.isFrozenWaterAt(w, 23, 3)).toBe(false); // summer: liquid
     winter(w);
     expect(G.isFrozenWaterAt(w, 23, 3)).toBe(true); // deep still water, frozen
     expect(G.isFrozenWaterAt(w, 20, 3)).toBe(true); // shallow still water freezes too
     expect(G.isFrozenWaterAt(w, 10, 3)).toBe(false); // land never freezes
-    expect(G.isFrozenWaterAt(w, 30, 3)).toBe(false); // flow water never freezes
+    expect(G.isFrozenWaterAt(w, 30, 3)).toBe(true); // ADR-745: flow water (rivers, channels, falls) freezes too
   });
 
   it("movementBlocked: deep water blocks in summer, is walkable when frozen", () => {
@@ -104,11 +104,13 @@ describe("ADR-450 winter ice", () => {
     void steps;
   });
 
-  it("flow water still blocks movement when frozen (it never freezes)", () => {
+  it("ADR-745: frozen flow water is walkable ice; it blocks again in summer", () => {
     const w = makeWorld();
+    expect(G.movementBlocked(w, 31.5, 3.5, 32.5, 3.5, 0, false)).toBe(true); // summer: into deep flow water
+    expect(G.waterDepth(w, FLOW.x, FLOW.y)).toBe(WaterDepth.Deep);
     winter(w);
-    expect(G.movementBlocked(w, 31.5, 3.5, 32.5, 3.5, 0, false)).toBe(true); // into deep flow water
-    expect(G.waterDepth(w, FLOW.x, FLOW.y)).toBe(WaterDepth.Deep); // still deep water, just not frozen
-    expect(G.isFrozenWaterAt(w, 32, 3)).toBe(false);
+    expect(G.isFrozenWaterAt(w, 32, 3)).toBe(true);
+    expect(G.movementBlocked(w, 31.5, 3.5, 32.5, 3.5, 0, false)).toBe(false); // walk onto the frozen river
+    expect(G.waterDepth(w, FLOW.x, FLOW.y)).toBe(WaterDepth.None); // read as land: no swim, no current drift
   });
 });

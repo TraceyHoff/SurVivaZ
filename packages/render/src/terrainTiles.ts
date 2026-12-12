@@ -21,14 +21,17 @@ import { terrainDropEdges, DROP_EDGE_GLSL } from "./dropEdges.js";
 import { TERRAIN_TILE_TABLE_GLSL, TERRAIN_TILE_VERTEX_COUNT } from "./terrainTileTriangulation.js";
 import { createProgram, GLSL_COMMON, type FrameStats, type Program } from "./gl/util.js";
 import { WATERFALL_MIN_DROP, NO_TILE_HEIGHT } from "./tilemap.js";
-import { planWaterfallArt, waterfallArtResident, isWaterfallSheetAt, VIEW_PLUS_X, VIEW_PLUS_Y, WATERFALL_OVERLAY_MODE } from "./waterfallTiles.js";
+import { planWaterfallArt, waterfallArtResident, isWaterfallSheetAt, tileSurfaceHeight, VIEW_PLUS_X, VIEW_PLUS_Y, WATERFALL_OVERLAY_MODE, type WaterfallDir } from "./waterfallTiles.js";
 import type { AtlasManager } from "./assets/atlasManager.js";
 import type { Rect } from "./camera.js";
 import { TileId, TERRAIN_SPRITES, isWaterTile } from "./ids.js";
 import { GroundArt, GroundLayerKind, groundHash, groundLayers, groundMaterial, groundSideKey, groundSideLevels, groundSlopeKey, type GroundLayer } from "./groundArt.js";
 import type { SurfaceState, SurfaceProvider } from "./tilemap.js";
+import { planDrainArt, drainArtResident, drainFlowAt, worldToViewDelta, DRAIN_SURF_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
+import type { DrainDir } from "./drainTiles.js";
 
 const FLOATS = 16;
+const DRAIN_DIR_DELTA_V: Record<DrainDir, readonly [number, number]> = { px: [1, 0], py: [0, 1], nx: [-1, 0], ny: [0, -1] };
 const VS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
 layout(location=0) in vec4 aA; // x, y, z, entry
@@ -47,6 +50,7 @@ void main() {
   int entry = int(aA.w + 0.5) + int(mod(floor(uTime * aB.y + aB.w), float(frames)));
   ivec2 tc = ivec2((entry % 1024) * 2, entry / 1024);
   vec4 uvr = texelFetch(uFrames, tc, 0); vec4 dim = texelFetch(uFrames, tc + ivec2(1, 0), 0);
+  if (int(aC.w + 0.5) == 5) dim.xy = vec2(68.0, 52.0); // ADR-744: flow surface rows keep the water cell's geometry (rect = the tileable surface)
   // ADR-418: the instance is 30 vertices (10 triangles, terrainTileTriangulation.ts): the diamond is
   // triangulated exactly like the mesh top face (N,E,S),(N,S,W), so its corners sit on the mesh; the
   // frame corners keep the bilinear drop so the skirt hangs as before. tv.z is 0 for a frame corner
@@ -115,9 +119,11 @@ vec3 crispUv(vec3 uv, vec2 w) {
 }
 void main() {
   vec2 uv = clamp(crispUv(vec3(vUv.xy, vUv.z), fwidth(vUv.xy)).xy, vRect.xy, vRect.zw);
+  vec2 spB = vec2((vView.x - vView.y) * 32.0, (vView.x + vView.y) * 16.0); // ADR-744: derivatives before any discard (WGSL twin)
+  vec2 dSpX = dFdx(spB), dSpY = dFdy(spB), dLx = dFdx(vLocal), dLy = dFdy(vLocal);
   vec4 t = texture(uAtlas, vec3(uv, vUv.z));
   int artEarly = int(vArt.z + 0.5);
-  if (t.a < (artEarly == 4 ? 0.01 : 0.5)) discard;
+  if (artEarly != 5 && t.a < (artEarly == 4 || artEarly == 7 ? 0.01 : 0.5)) discard;
   // ADR-249: per-pixel ground-plane depth. The clamp (skirt = front-corner key) is not linear over the frame quad, so the
   // per-vertex key interpolated to ~0.35 tile behind the true ground plane mid-diamond: the vertex-colour mesh won the
   // depth test almost everywhere (hid gt water/land art; only small triangles near the front corners showed).
@@ -132,10 +138,26 @@ void main() {
   // ADR-389: waterfall fall sheets are full-frame art (mode 3) — no diamond / skirt discard, no ground overlays.
   // Mode 4 is a lip / pool impact overlay: keep the diamond, write source alpha, and let the dest/source
   // water underneath show through (the pool is not a full-diamond refill).
-  if (art != 3) { if (!inDiamond && q.y > 0.0) { bool right = q.x > 0.0; if (right ? (mask & 1) == 0 : (mask & 2) == 0) discard; } }
+  if (art != 3 && art != 6) { if (!inDiamond && q.y > 0.0) { bool right = q.x > 0.0; if (right ? (mask & 1) == 0 : (mask & 2) == 0) discard; } }
   vec3 c = t.rgb;
   if (art == 3) { oColor = vec4(c, 1.0); oEmissive = vec4(0.0); return; }
   if (art == 4) { oColor = vec4(c, t.a); oEmissive = vec4(0.0); return; }
+  // ADR-744 drainage: 5 = flow surface (128x64 tileable, view-space screen px scrolled along the flow), 6 = vertical
+  // face scrolled downward in its 16 px period (silhouette from the unscrolled sample), 7 = wet-soil darkening mask.
+  if (art == 5) {
+    vec2 sp = vec2((vView.x - vView.y) * 32.0, (vView.x + vView.y) * 16.0) - vCorn.xy * uTime;
+    vec2 span = (vRect.zw - vRect.xy) / vec2(128.0, 64.0);
+    vec4 sc = textureGrad(uAtlas, vec3(vRect.xy + mod(sp, vec2(128.0, 64.0)) * span, float(vLayer)), dSpX * span, dSpY * span);
+    if (!inDiamond || sc.a < 0.01) discard; // a blended streak overlay on the water / ice cell
+    oColor = vec4(sc.rgb, sc.a); oEmissive = vec4(0.0); return;
+  }
+  if (art == 6) {
+    float ea = vCorn.x * vLocal.x + vCorn.y; float yy = ea + mod(vLocal.y - ea - uTime * vCorn.z, 16.0);
+    vec2 span = (vRect.zw - vRect.xy) / vInfo.xy;
+    vec4 sc = textureGrad(uAtlas, vec3(vRect.xy + vec2(vLocal.x, yy) * span, float(vLayer)), dLx * span, dLy * span);
+    oColor = vec4(sc.a > 0.5 ? sc.rgb : c, 1.0); oEmissive = vec4(0.0); return;
+  }
+  if (art == 7) { oColor = vec4(0.11, 0.09, 0.06, t.a * 0.42); oEmissive = vec4(0.0); return; }
   if (vInfo.w > 0.5) { // ADR-184: smooth per-pixel shore->deep gradient (bilinear corner tints; continuous across tiles)
     vec2 f = clamp(vView - vOrg, 0.0, 1.0); // view-space cell + view-ordered corner tints
     float k = mix(mix(vCorn.x, vCorn.y, f.x), mix(vCorn.w, vCorn.z, f.x), f.y); k = smoothstep(0.0, 1.0, k);
@@ -296,6 +318,15 @@ export class TileTerrain {
     return this.heldSeason >= 0 ? 1 + this.heldSeason : 0;
   }
 
+  /** ADR-745 winter freeze hook: frozen water at a world tile (season 2 = winter). Set by the renderer owner. */
+  drainFrozenAt: ((tx: number, ty: number) => boolean) | undefined;
+  private drainFrozen(_map: TileMap, tx: number, ty: number, season: number): boolean { return season === 2 && (this.drainFrozenAt ? this.drainFrozenAt(tx, ty) : true); }
+  /** ADR-744: a water face of >= 3 levels in world dir d (drawn with gt_drain_fall_* instead of ADR-389 sheets). */
+  private drainTallFace(map: TileMap, tx: number, ty: number, d: string): boolean {
+    const [dx, dy] = d === "px" ? [1, 0] : d === "py" ? [0, 1] : d === "nx" ? [-1, 0] : [0, -1];
+    if (!isWaterTile(map.getTile(tx, ty)) || !isWaterTile(map.getTile(tx + dx!, ty + dy!))) return false;
+    const hb = tileSurfaceHeight(map, tx + dx!, ty + dy!); return hb > NO_TILE_HEIGHT && tileSurfaceHeight(map, tx, ty) - hb >= 3;
+  }
   /** ADR-506: reused per-build height ring (see build). */
   private hGrid: Float32Array | undefined; private tGrid: Uint16Array | undefined; private instD: InstRows | undefined; private instO: InstRows | undefined;
   private build(map: TileMap, c: Chunk, atlas: AtlasManager, old: TileChunk | undefined, art: number, q = 0): TileChunk {
@@ -335,6 +366,19 @@ export class TileTerrain {
     const ox = c.cx * CHUNK_SIZE, oy = c.cy * CHUNK_SIZE;
     const wfArt = !!(art && g && waterfallArtResident((k) => g.id(k) >= 0));
     const dirX = VIEW_PLUS_X[q]!, dirY = VIEW_PLUS_Y[q]!;
+    // ADR-744: drainage art (flow surfaces, falls, shore pieces, wet banks) once Art's gt_drain pages are in the pack.
+    const drainOn = !!(art && g && drainArtResident((k) => g.id(k) >= 0));
+    const OPPW: Record<string, WaterfallDir> = { px: "nx", py: "ny", nx: "px", ny: "py" };
+    const viewToWorldDir = (d: DrainDir): WaterfallDir => d === "px" ? dirX : d === "py" ? dirY : d === "nx" ? OPPW[dirX]! : OPPW[dirY]!;
+    const drainIn: DrainArtInput | undefined = drainOn ? {
+      isWater: (X, Y) => isWaterTile(tileAt(X, Y)),
+      level: (X, Y) => hAt(X, Y),
+      flow: (X, Y) => { const f = drainFlowAt(map, wx(X, Y), wy(X, Y)); if (!f) return undefined; const [vx, vy] = worldToViewDelta(f.x, f.y, q); return { x: vx, y: vy }; },
+      frozen: (X, Y) => this.drainFrozen(map, wx(X, Y), wy(X, Y), sx ? this.sxWater : art - 1), // ADR-747: the global water season (the ice the gt_water layer shows)
+      has: (k) => g!.id(k) >= 0,
+      waterfallSheet: (X, Y, d) => { if (!wfArt) return false; const [vx, vy] = DRAIN_DIR_DELTA_V[d]; return hAt(X, Y) - hAt(X + vx, Y + vy) <= 2.01 && isWaterfallSheetAt(map, wx(X, Y), wy(X, Y), viewToWorldDir(d)); },
+    } : undefined;
+    const dIns: DrainArtInstance[] = [];
     for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       const i = ly * CHUNK_SIZE + lx; const id = c.tiles[i]!; if (id === 0) continue;
       const tx = ox + lx, ty = oy + ly; const water = isWaterTile(id); // world tile
@@ -358,6 +402,8 @@ export class TileTerrain {
       const hideY = water && pv > NO_TILE_HEIGHT && (dropY >= WATERFALL_MIN_DROP || (wfArt && isWaterfallSheetAt(map, tx, ty, dirY)));
       const slopeU = !!shape && shape.slopeSides.includes(0), slopeV = !!shape && shape.slopeSides.includes(2);
       const mask = (pu < z && !hideX && !slopeU ? 1 : 0) | (pv < z && !hideY && !slopeV ? 2 : 0) | (shape?.cornerMask ?? 0);
+      if (drainIn) { planDrainArt(drainIn, x, y, dIns); dIns.sort((a, b) => a.layer - b.layer); } else dIns.length = 0;
+      const surf = dIns.length && dIns[0]!.mode === DRAIN_SURF_MODE ? dIns[0] : undefined;
       if (art && g) { // ADR-246: gt_ layers (base, edges by priority, shore/bank | water or ice, leaves)
         const grazed = this.grazedAt ? (X: number, Y: number): boolean => this.grazedAt!(wx(X, Y), wy(X, Y)) : undefined;
         const mat = water ? undefined : groundMaterial(id);
@@ -376,6 +422,8 @@ export class TileTerrain {
           const e = EI(g.id(key)); if (!e) continue; const wl = l.kind === GroundLayerKind.Water;
           const mode = l.kind === GroundLayerKind.Ice || l.kind === GroundLayerKind.Leaves ? 2 : 1;
           const ice = l.kind === GroundLayerKind.Ice;
+          const es = (wl || ice) && surf ? EI(g.id(surf.key)) : null;
+          if (es) overlays.put(x + 0.5, y + 0.5, z, es.first, es.count, es.fps, mask, e.ax, e.ay, 0, DRAIN_SURF_MODE, surf!.d[0], surf!.d[1], 0, 0); // ADR-744: flow streaks blended over the water / ice cell (its geometry)
           if (wl) data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 1, mode, cT(x, y), cT(x + 1, y), cT(x + 1, y + 1), cT(x, y + 1));
           else if (ice) data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, -1, mode, 0, 0, 0, 0);
           else data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 0, mode, drops[0]!, drops[1]!, drops[2]!, drops[3]!);
@@ -400,11 +448,20 @@ export class TileTerrain {
         // the opaque pass so their foot foam stacks with the pool; lips/pools go to the blended pass.
         if (water) {
           for (const inst of planWaterfallArt(map, tx, ty, (k) => g.id(k) >= 0, q)) {
+            if (drainOn && this.drainTallFace(map, tx, ty, inst.dir)) continue; // ADR-744: gt_drain_fall_* draws >= 3-level faces
             const ev = EI(g.id(inst.key)); if (!ev) continue;
             const ov = inst.mode === WATERFALL_OVERLAY_MODE;
             (ov ? overlays : data).put(x + 0.5, y + 0.5, inst.z, ev.first, ev.count, ev.fps, inst.mask, ev.ax, ev.ay, 0, inst.mode, 0, 0, 0, 0); if (!ov) n++;
             minZ = Math.min(minZ, inst.z);
           }
+        }
+        // ADR-744: drainage faces (opaque, scrolled) and decals (blended); fall bases / mist sit on the dest cell.
+        for (const di of dIns) {
+          if (di.mode === DRAIN_SURF_MODE) continue;
+          const ev = EI(g.id(di.key)); if (!ev) continue;
+          (di.mode === DRAIN_VTILE_MODE ? data : overlays).put(di.x + 0.5, di.y + 0.5, di.z, ev.first, ev.count, ev.fps, di.mask, ev.ax, ev.ay, 0, di.mode, di.d[0], di.d[1], di.d[2], di.d[3]);
+          if (di.mode === DRAIN_VTILE_MODE) n++;
+          minZ = Math.min(minZ, di.z - 1);
         }
         if (n) { minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); continue; }
       }

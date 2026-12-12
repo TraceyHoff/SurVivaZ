@@ -25,6 +25,7 @@ import { LootSource, type LootSourceId } from "./loot_labels.js";
 import { isRaining } from "./realism.js";
 import { shelterAt } from "./building/shelter.js";
 import { riverCurrentAt } from "./river_current.js";
+import { isFrozenWaterAt } from "./frozen.js";
 import { isWaterId } from "@engine/world";
 import { TerrainRes } from "./world.js";
 
@@ -117,6 +118,7 @@ export function lootBagDriftSystem(world: World): void {
     if (world.has(b, ContainerViewers) && (world.getField(b, ContainerViewers, "count") ?? 0) > 0) continue;
     const t = world.get(b, Transform)!;
     if (!isWaterId(terrain.tileAt(Math.floor(t.x), Math.floor(t.y)))) continue;
+    if (isFrozenWaterAt(world, Math.floor(t.x), Math.floor(t.y))) continue; // ADR-745: a frozen river holds the bag
     const cur = riverCurrentAt(world, t.x, t.y); if (!cur) continue;
     const nx = t.x + cur.x * step, ny = t.y + cur.y * step;
     if (!isWaterId(terrain.tileAt(Math.floor(nx), Math.floor(ny)))) continue; // beached

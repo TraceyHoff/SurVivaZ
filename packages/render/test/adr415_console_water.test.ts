@@ -71,7 +71,10 @@ describe("ADR-415 WebGL2 path (control): water tiles are emitted", () => {
     expect(deep[0]![10]).toBe(1); // water flag
     expect(deep[0]![11]).toBe(1); // gt art mode
     expect(deep[0]!.slice(12).every((v) => v >= 0 && v <= 0.2)).toBe(true); // deep: low corner tints
-    const shore = rowsAt(up, 10, 16); expect(shore).toHaveLength(1);
+    const shoreAll = rowsAt(up, 10, 16);
+    // ADR-744: the still-water shore cell also carries a gt_drain lap edge (blended overlay, mode 4)
+    expect(shoreAll.filter((r) => r[11] === 4).length).toBeGreaterThan(0);
+    const shore = shoreAll.filter((r) => r[11] !== 4); expect(shore).toHaveLength(1);
     expect(shore[0]![10]).toBe(1); expect(shore[0]![11]).toBe(1);
     expect(Math.min(...shore[0]!.slice(12))).toBeGreaterThan(0.85); // shore: high corner tints
     const shallow = rowsAt(up, 25, 11); expect(shallow).toHaveLength(1);

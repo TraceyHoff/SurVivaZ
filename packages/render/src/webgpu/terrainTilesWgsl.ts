@@ -60,7 +60,8 @@ struct V {
   let frames = max(1, i32(a.aB.x + 0.5));
   let entry = i32(a.aA.w + 0.5) + i32(gmod(floor(uTime * a.aB.y + a.aB.w), f32(frames)));
   let tc = vec2i((entry % 1024) * 2, entry / 1024);
-  let uvr = textureLoad(uFrames, tc, 0); let dim = textureLoad(uFrames, tc + vec2i(1, 0), 0);
+  let uvr = textureLoad(uFrames, tc, 0); var dim = textureLoad(uFrames, tc + vec2i(1, 0), 0);
+  if (i32(a.aC.w + 0.5) == 5) { dim = vec4f(68.0, 52.0, dim.z, dim.w); } // ADR-744: flow surface rows keep the water cell's geometry
   // ADR-418: 30 vertices (10 triangles); the diamond is triangulated like the mesh top face
   let tv = ADR418_T[vi];
   // ADR-389: mask bit 8 = flipX
@@ -113,8 +114,10 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f, @builtin(
   let vUv = vec3f(v.vUvRaw.xy, f32(v.vLayer)); // flat int array layer
   let uv = clamp(crispUv(vec3f(vUv.xy, vUv.z), fwidth(vUv.xy)).xy, v.vRect.xy, v.vRect.zw);
   let t = textureSample(uAtlas, sAtlas, uv, v.vLayer);
+  let spB = vec2f((v.vView.x - v.vView.y) * 32.0, (v.vView.x + v.vView.y) * 16.0); // ADR-744: derivatives taken in uniform control flow (before any discard)
+  let dSpX = dpdx(spB); let dSpY = dpdy(spB); let dLx = dpdx(v.vLocal); let dLy = dpdy(v.vLocal);
   let artEarly = i32(v.vArt.z + 0.5);
-  if (t.a < select(0.5, 0.01, artEarly == 4)) { discard; }
+  if (artEarly != 5 && t.a < select(0.5, 0.01, artEarly == 4 || artEarly == 7)) { discard; }
   // ADR-249: per-pixel ground-plane depth
   { let hp = v.vArt.y - v.vLocal.y; let key = v.vKey - max(hp, -uIso.y) / uIso.y;
     o.depth = 0.5 + 0.5 * (1.0 - 2.0 * clamp((key - uDepth.x) * uDepth.y, 0.0, 1.0) * 0.999); }
@@ -124,10 +127,26 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f, @builtin(
   let inDiamond = abs(q.x) / uIso.x + abs(q.y) / uIso.y <= 1.02;
   let mask = i32(v.vInfo.z + 0.5);
   let art = i32(v.vArt.z + 0.5);
-  if (art != 3) { if (!inDiamond && q.y > 0.0) { let right = q.x > 0.0; if (select((mask & 2) == 0, (mask & 1) == 0, right)) { discard; } } }
+  if (art != 3 && art != 6) { if (!inDiamond && q.y > 0.0) { let right = q.x > 0.0; if (select((mask & 2) == 0, (mask & 1) == 0, right)) { discard; } } }
   var c = t.rgb;
   if (art == 3) { o.color = vec4f(c, 1.0); return o; }
   if (art == 4) { o.color = vec4f(c, t.a); return o; }
+  // ADR-744 drainage modes 5 / 6 / 7 (GLSL twin; textureSampleGrad needs no uniform control flow)
+  if (art == 5) {
+    let sp = vec2f((v.vView.x - v.vView.y) * 32.0, (v.vView.x + v.vView.y) * 16.0) - v.vCorn.xy * uTime;
+    let span = (v.vRect.zw - v.vRect.xy) / vec2f(128.0, 64.0);
+    let wr = vec2f(gmod(sp.x, 128.0), gmod(sp.y, 64.0));
+    let sc = textureSampleGrad(uAtlas, sAtlas, v.vRect.xy + wr * span, v.vLayer, dSpX * span, dSpY * span);
+    if (!inDiamond || sc.a < 0.01) { discard; } // a blended streak overlay on the water / ice cell
+    o.color = vec4f(sc.rgb, sc.a); return o;
+  }
+  if (art == 6) {
+    let ea = v.vCorn.x * v.vLocal.x + v.vCorn.y; let yy = ea + gmod(v.vLocal.y - ea - uTime * v.vCorn.z, 16.0);
+    let span = (v.vRect.zw - v.vRect.xy) / v.vInfo.xy;
+    let sc = textureSampleGrad(uAtlas, sAtlas, v.vRect.xy + vec2f(v.vLocal.x, yy) * span, v.vLayer, dLx * span, dLy * span);
+    o.color = vec4f(select(c, sc.rgb, sc.a > 0.5), 1.0); return o;
+  }
+  if (art == 7) { o.color = vec4f(0.11, 0.09, 0.06, t.a * 0.42); return o; }
   if (v.vInfo.w > 0.5) { // ADR-184: smooth per-pixel shore->deep gradient
     let f = clamp(v.vView - v.vOrg, vec2f(0.0), vec2f(1.0));
     var k = mix(mix(v.vCorn.x, v.vCorn.y, f.x), mix(v.vCorn.w, v.vCorn.z, f.x), f.y); k = smoothstep(0.0, 1.0, k);

@@ -3,7 +3,7 @@ python3 ground_pack.py            renders missing tiles into $GROUND_CACHE (pool
 python3 ground_pack.py --manifest-only   rewrites only the manifest entries (no render, no page PNGs; keeps ktx2 fields).
 Residency: resident (ADR-246 follow-up: the engine keeps gt_ pages hot at 1x; RESIDENT_GROUND_RE). Every sprite carries a
 placeholder: bases -> legacy tile_*, fall/winter/spring overlays -> their summer twin; spring pages themselves are packed by artpass_spring_ground.py, summer edges -> the invader base,
-summer shore/bank -> gt_water_shallow, fall leaf decals -> gt_water.
+fall leaf decals -> gt_water.
 Cells: 64x48 art (64x32 diamond; bases carry no skirt: side faces are separate gt_side_* sprites, 16 px = one level) padded 2 px -> 68x52 (1x) / 136x104 (@2x); anchor keeps the diamond centre
 (0.5, 18/52). Pages are per season (gt_<season>_p<N>), 15x19 cells -> <=1020x988 (1x), <=2040x1976 (@2x). Re-runnable."""
 import os, sys, json
@@ -60,11 +60,7 @@ def plan():
         for m in MASKS:
             k0 = f'gt_{NAME.get(inv, inv)}_edge_{m}'
             for se in SEAS: S.append((k0 + TW[se], se, [f'ov|{inv}|{se}|{m}'], 1, k0 if se != 'summer' else f'gt_{NAME.get(inv, inv)}'))
-    for style, nm in (('sand', 'shore'), ('bank', 'bank')):
-        for m in MASKS:
-            for se in SEAS:
-                fr = [f'sh|{style}|{se}|{m}|0'] if se == 'winter' else [f'sh|{style}|{se}|{m}|{f}' for f in range(4)]
-                S.append((f'gt_{nm}_{m}{TW[se]}', se, fr, 4 if len(fr) > 1 else 1, f'gt_{nm}_{m}' if se != 'summer' else 'gt_water_shallow'))
+    # ADR-746: no gt_shore_* / gt_bank_* (Task 21 stopped drawing them; drainage edges are gt_drain_edge_*)
     for mat in MATS:   # cliff side faces (one height level; base frames carry no skirt any more)
         k0 = f'gt_side_{NAME.get(mat, mat)}'
         for se in SEAS: S.append((k0 + TW[se], se, [f'side|{mat}|{se}'], 1, k0 if se != 'summer' else f'gt_{NAME.get(mat, mat)}'))

@@ -72,7 +72,7 @@ describe("ADR-449: vehicle pool stays crisp under memory pressure", () => {
     const list = residentList();
     const a = am(256); for (const k of WORLD) a.recentlyUsed.add(k);
     await a.fitBudget(list, KEEP, KEEP, KEEP);
-    expect(a.layers).toBe(7); // ADR-605: the character guarantee packs the resident set one layer larger in this harness
+    expect(a.layers).toBe(6); // ADR-746: the shore/bank page cut gives back the layer ADR-605 added in this harness
     a.pools = [];
     a.planPool(pages, 6, list, "veh", true);
     const pool = a.pools[0];
@@ -81,8 +81,8 @@ describe("ADR-449: vehicle pool stays crisp under memory pressure", () => {
     // same 256 MB room fits all 6 slots at 1x (it was 5: the old model charged every side array on every layer)
     // ADR-605: the character guarantee packs the resident set one layer larger in this harness, so the pool
     // holds 5 slots — still at 1x, which is the guarantee this test exists to pin (fewer slots, never blur).
-    expect(pool.layers).toBe(5);
-    expect(pool.lru.capacity).toBe(5);
+    expect(pool.layers).toBe(6); // ADR-746: with the shore/bank page cut all 6 slots fit at 1x again
+    expect(pool.lru.capacity).toBe(6);
   });
 
   it("with room the veh pool still plans all 6 slots at 1x (no behaviour change when it fits)", async () => {

@@ -65,7 +65,7 @@ describe("ADR-573: creature pin tier", () => {
     // character guarantee re-priced the contest in this synthetic 85 MB-reserve harness. On the
     // rebuild-faithful adr584/605 harness those sheets already sat at the hot scale before ADR-605
     // (0.25 both before and after; furniture/openings rise to 1.0), so the production plan pays nothing.
-    const HOT_RIDERS = ["buildings_twig", "decor", "defenses", "defenses_glow"];
+    const HOT_RIDERS = ["buildings_twig", "defenses", "defenses_glow"]; // ADR-746: decor back at 1.0 (shore/bank page cut)
     for (const k of BASELINE_PINNED) {
       const x = list.find((y: any) => y.key === k)!;
       if (HOT_RIDERS.includes(k)) { expect(x.fitK, `${k} fitK`).toBe(0.5); expect(a.pinnedKeys.has(k), `${k} pinned`).toBe(false); }

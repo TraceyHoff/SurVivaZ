@@ -17260,6 +17260,32 @@ Stage 2 of the drainage plan. The renderer needs each water tile's downstream di
 - **Load:** generator.load attaches it. Persistence re-attaches it to stored chunks through the optional `ChunkProvider.chunkFlow`. Flow is never persisted and is not part of the chunk version, so there is no codec bump and no migration.
 - **Wire:** the Full section appends `bit hasFlow` plus RLE runs, which costs 1 bit for chunks without flow. PROTOCOL_VERSION goes from 8 to 9. ADR-375's golden hash was re-pinned; the old hash is reproduced exactly with the header at 8. Tests: adr742_drainage.test.ts (flow bytes) and net tiles.test.ts (round trip).
 
+## ADR-744: Drainage art and the flow shader pass (WebGL2, WebGPU, Canvas2D)
+
+Stage 3 of the drainage plan. The Art & Assets delivery (230 cells on gt_drain_flow, gt_drain_edge, gt_drain_fall and gt_drain_feature; 1x and @2x indexed PNG plus KTX2, 651,144 B) is merged into the pack: manifest, ids.lock (+136 ids), ground_pack.py's gt_ retain list, and GroundArt's per-season keep-alive (drainKeepAliveKeys).
+
+- **Planner.** `planDrainArt` (packages/render/src/drainArt.ts) is a pure function over view-space accessors (isWater, level, flow, frozen, has). It returns keyed instances with a mode, a mask, four params and a draw layer. Flow comes from the ADR-743 chunk byte, or for flow-encoded water without one (dug channels) from the lowest lower water neighbour (`drainFlowAt`), rotated into view space (`worldToViewDelta`).
+- **Surface (mode 5).** Water cells with a flow direction get gt_drain_flow_{calm|riffle|rapid}_{x|y} streaks (mostly transparent art) as a blended overlay row over their gt_water instance, clipped to the cell diamond. Calm is a channel with water on both sides across the flow, riffle a 1-2 wide stream, rapid a cell with a face. The vertex shader keeps the water cell's 68x52 geometry; the fragment shader samples the wrapped 128x64 tile at view-screen px minus scroll·uTime with textureGrad (WGSL: textureSampleGrad; derivatives are taken at the top of the shader, before any discard, as WGSL uniformity requires), so the streaks scroll with no seams at 7 / 11 / 18 px/s.
+- **Falls (mode 6).** Faces of 3+ levels draw gt_drain_fall_lip (decal), up to 12 stacked gt_drain_fall_mid faces on the camera-facing view +x / +y sides (scrolled down 40 px/s inside the face's sloped top edge), and gt_drain_fall_base plus mist on the destination. 1-level steps draw step_lip + step_face (24 px/s). ADR-389 sheets keep drops of 2 and cascades; for 3+ drops they are skipped in both renderers.
+- **Decals (mode 4) and wet banks (mode 7).** Banks along flowing water, laps along still water, mouth foam, outlets and confluence seams are blended overlays. Land within 1.5 levels of open water darkens with gt_drain_wet_<edge> (a grey mask drawn as rgba(0.11, 0.09, 0.06, a·0.42)).
+- **Canvas2D (Xbox).** `drawDrainArt` draws falls (static faces), lips, bases, mist, mouths, outlets and seams as sprites after the waterfall art. The scrolled surface, banks/laps and wet masks are WebGL2 / WebGPU only: they need the shader scroll and would add hundreds of drawImage calls per frame on the console browser.
+- **Parity.** GLSL and WGSL carry the same modes 5/6/7 (TERRAIN_TILES_GLSL / TERRAIN_TILES_WGSL). Tests: render/test/adr744_drain_art.test.ts (planner, WebGL rows vs Canvas2D draws for 3/7/20-level falls, winter, shader twins). Re-pinned: ADR-415 (shore cells carry a lap decal), ADR-569 (stubs without drain art), ADR-656 golden (shader text and gt_drain overlays), dirframes (rect frames are 1-direction dirFrames).
+
+## ADR-745: Winter freeze of rivers and falls
+
+Stage 4. ADR-450 froze still water only; rivers, dug channels, spillways and falls stayed open, which read wrong next to frozen lakes and the winter ice art.
+
+- `isFrozenWaterAt` no longer excludes flow water: every water tile freezes on the same season predicate (`isWaterFrozen`, blended season mean below 0 °C), and thaws with it. ADR-725 thin ice and broken holes apply to rivers too.
+- Frozen water reads as land (`waterDepth` None), so walkers, animals and zombies cross it, swimmers stop swimming, and the river current (ADR-490 driftDownstream, boat drift) stops. Floating loot (ADR-718) no longer drifts on a frozen tile. Water mills already stop while `isWaterFrozen` (power/grid.ts).
+- Rendering: in winter (art season 2) the planner picks gt_drain_ice_{stream|rapid} (blended over the gt_ice cell), gt_drain_icefall_* (no scroll), ice rims, and drops mist, foam, seams and wet banks. `drainFrozenAt` on TileTerrain and Canvas2DRenderer is an optional per-tile override (default: all water).
+- Tests: gameplay/test/adr745_winter_freeze.test.ts (walkable frozen river, loot held until the thaw); adr450_winter_ice.test.ts updated (flow water freezes and is walkable).
+
+## ADR-746: Remove the unused gt_shore / gt_bank ground art
+
+Task 21 stopped drawing gt_shore_* / gt_bank_* (they painted a water wedge over the land), and the gt_drain edges now cover shorelines. The 368 sprites (1,152 cells, 4-frame animated) still filled most of each season's p1 page and all of p2, and GroundArt kept them resident.
+
+- `repack_gt.py` (one-off) dropped the sprites, moved the remaining p1/p2 cells (55, 50, 53, 55 per season) into one 15x4 p1 page per season and deleted gt_summer_p2, gt_fall_p2 and gt_spring_p2. Every kept cell is pixel-identical (2,710 1x/@2x cells compared). ground_pack.py no longer plans them; GroundArt no longer keeps them alive. Sprite ids stay locked.
+- Pack files for those pages went from 5,809,342 B to 686,039 B. Resident atlases: 77 before the drain art, 78 after (+4 drain, −3 p2); resident frames in the ADR-554 harness 8,796 → 7,600, with 2 fewer demotions. Re-pinned: ADR-438, ADR-449 (the vehicle pool fits all 6 slots at 1x again), ADR-554, ADR-573 (decor back at 1.0).
 
 ## ADR-747: Gradual season transitions (per-tile hashed schedule, stage art, ground overlays, transition particles)
 

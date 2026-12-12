@@ -20,7 +20,8 @@ import { fireAnimTime, hearthParticles, pieceFireFrame, isFireAnim, type HearthP
 import { previewLayers2D, tintPixels, type PreviewLayer2D } from "./character/preview2d.js";
 import { worldToScreen, toView, fromView, viewRect, DEFAULT_ISO, CHUNK_SIZE, floorToTerrainZ, terrainZToFloor, renderTileHeight, isWaterId, waterShoreTint, VIEW_COS, VIEW_SIN, type TileMap, type Chunk } from "@engine/world";
 import { C2D_GT_Z_CLAMP, c2dClampHeight, c2dCliffShade, c2dGroundGeometry, c2dGtPads, c2dNeighbourLow, c2dTileHeight, drawC2DGroundCell, fillC2DPoly, offsetC2DPoly, type C2DGroundGeom, type C2DSide } from "./canvasGroundHeight.js";
-import { allWaterfallArtKeys, planWaterfallArt, WATERFALL_ANIM } from "./waterfallTiles.js";
+import { allWaterfallArtKeys, planWaterfallArt, tileSurfaceHeight, WATERFALL_ANIM } from "./waterfallTiles.js";
+import { planDrainArt, drainArtResident, drainFlowAt, worldToViewDelta, DRAIN_DECAL_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
 import type { AssetRegistry } from "@engine/assets";
 import { IsoCamera } from "./camera.js";
 import { Sprite, LightSource, Occluder, SpriteAlpha, TintNeutral } from "./components.js";
@@ -417,7 +418,11 @@ export class Canvas2DRenderer {
     const has = (k: string): boolean => reg.ids.sprites.tryId(k) !== undefined;
     const g = this.ctx, iso = this.camera.iso, q = (iso.view ?? 0) & 3;
     const insts: ReturnType<typeof planWaterfallArt> = [];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) insts.push(...planWaterfallArt(tm, x0 + i, y0 + j, has, q));
+    const drain = this.drainArtOn(has);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) for (const w of planWaterfallArt(tm, x0 + i, y0 + j, has, q)) {
+      if (drain && this.drainTallFace(tm, x0 + i, y0 + j, w.dir)) continue; // ADR-744: gt_drain_fall_* draws >= 3-level faces
+      insts.push(w);
+    }
     insts.sort((a, b) => (a.role === "pool" ? 0 : a.role === "lip" ? 1 : 2) - (b.role === "pool" ? 0 : b.role === "lip" ? 1 : 2));
     for (const inst of insts) {
       const id = reg.ids.sprites.tryId(inst.key); if (id === undefined) continue;
@@ -428,6 +433,52 @@ export class Canvas2DRenderer {
       g.drawImage(img, f.x, f.y, f.w, f.h, -f.anchorX, -f.anchorY, f.w, f.h); g.restore();
     }
   }
+
+  /** ADR-744: drainage art on Canvas2D (Xbox): falls (static faces), lips, fall bases, mist, mouths, outlets and seams as
+   *  plain sprites after the waterfall art. Flow surfaces, shore pieces and wet banks are WebGL2 / WebGPU only (they
+   *  need the shader scroll and would add hundreds of drawImage calls per frame on the console browser). */
+  private drawDrainArt(tm: TileMap, x0: number, y0: number, n: number, time: number): void {
+    const reg = this.registry; if (!reg) return;
+    const has = (k: string): boolean => reg.ids.sprites.tryId(k) !== undefined;
+    if (!this.drainArtOn(has)) return;
+    const g = this.ctx, iso = this.camera.iso, q = (iso.view ?? 0) & 3;
+    // view cell <-> world tile for quarter q (TileTerrain's mapping)
+    const wx = (X: number, Y: number): number => (q === 0 ? X : q === 1 ? Y : q === 2 ? -X - 1 : -Y - 1);
+    const wy = (X: number, Y: number): number => (q === 0 ? Y : q === 1 ? -X - 1 : q === 2 ? -Y - 1 : X);
+    const vx = (tx: number, ty: number): number => (q === 0 ? tx : q === 1 ? -ty - 1 : q === 2 ? -tx - 1 : ty);
+    const vy = (tx: number, ty: number): number => (q === 0 ? ty : q === 1 ? tx : q === 2 ? -ty - 1 : -tx - 1);
+    const winter = (this.sv.art | 0) === 2; // ADR-745: season index of the gt art (2 = winter)
+    const input: DrainArtInput = {
+      isWater: (X, Y) => isWaterId(tm.getTile(wx(X, Y), wy(X, Y))),
+      level: (X, Y) => tileSurfaceHeight(tm, wx(X, Y), wy(X, Y)),
+      flow: (X, Y) => { const f = drainFlowAt(tm, wx(X, Y), wy(X, Y)); if (!f) return undefined; const [a, b] = worldToViewDelta(f.x, f.y, q); return { x: a, y: b }; },
+      frozen: (X, Y) => winter && (this.drainFrozenAt ? this.drainFrozenAt(wx(X, Y), wy(X, Y)) : true),
+      has,
+    };
+    const all: DrainArtInstance[] = []; const one: DrainArtInstance[] = [];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const tx = x0 + i, ty = y0 + j; if (!isWaterId(tm.getTile(tx, ty))) continue;
+      for (const d of planDrainArt(input, vx(tx, ty), vy(tx, ty), one)) if ((d.mode === DRAIN_DECAL_MODE && d.layer >= 2) || d.mode === DRAIN_VTILE_MODE) all.push(d);
+    }
+    all.sort((a, b) => a.layer - b.layer);
+    for (const d of all) {
+      const id = reg.ids.sprites.tryId(d.key); if (id === undefined) continue;
+      let f; try { f = reg.dirFrame(id, "idle", 0, time); } catch { continue; }
+      const img = this.image(f.atlas.key); if (!img) continue;
+      const p = worldToScreen(wx(d.x, d.y) + 0.5, wy(d.x, d.y) + 0.5, d.z, iso);
+      g.drawImage(img, f.x, f.y, f.w, f.h, p.sx - f.anchorX, p.sy - f.anchorY, f.w, f.h);
+    }
+  }
+  /** ADR-744: cached drain-art residency (reset with the registry). */
+  private drainOn: boolean | undefined;
+  private drainArtOn(has: (k: string) => boolean): boolean { return (this.drainOn ??= drainArtResident(has)); }
+  private drainTallFace(tm: TileMap, tx: number, ty: number, d: string): boolean {
+    const [dx, dy] = d === "px" ? [1, 0] : d === "py" ? [0, 1] : d === "nx" ? [-1, 0] : [0, -1];
+    if (!isWaterId(tm.getTile(tx, ty)) || !isWaterId(tm.getTile(tx + dx!, ty + dy!))) return false;
+    return tileSurfaceHeight(tm, tx, ty) - tileSurfaceHeight(tm, tx + dx!, ty + dy!) >= 3;
+  }
+  /** ADR-745: frozen-water test for the drainage art in winter (default: all water). */
+  drainFrozenAt: ((tx: number, ty: number) => boolean) | undefined;
 
   // ---- ADR-246 gt_ ground art: cached B x B tile blocks (all layers baked once per season / chunk edit) ----
   private gArt: GroundArt | null = null; private gArtReg: AssetRegistry | undefined;
@@ -440,7 +491,7 @@ export class Canvas2DRenderer {
   /** ADR-505: per-chunk grazed revisions folded into each gt block's stamp (undefined = legacy global grazedRev). */ grazedTiles: GrazedTiles | undefined;
   /** gt blocks drawn / built this frame (diag). */ groundStats = { blocks: 0, built: 0, cached: 0 };
   private groundArtOf(reg: AssetRegistry): GroundArt | null {
-    if (this.gArtReg !== reg) { this.gArtReg = reg; const g = new GroundArt(reg); this.gArt = g.available ? g : null; this.gBlocks.clear(); this.waterfallArtOn = undefined; }
+    if (this.gArtReg !== reg) { this.gArtReg = reg; const g = new GroundArt(reg); this.gArt = g.available ? g : null; this.gBlocks.clear(); this.waterfallArtOn = undefined; this.drainOn = undefined; }
     return this.gArt;
   }
   /** One baked block (null = an art page is still loading or no DOM). Back-to-front so skirts sit under front cells. */
@@ -791,6 +842,7 @@ export class Canvas2DRenderer {
       this.flatTiles(tm, vc.u - R, vc.v - R, 2 * R, stats, vq);
     }
     if (tm) this.drawWaterfallArt(tm, Math.floor(c.x) - R, Math.floor(c.y) - R, 2 * R + 1, time); // ADR-389: art hook after ground (no-op without frames)
+    if (tm) this.drawDrainArt(tm, Math.floor(c.x) - R, Math.floor(c.y) - R, 2 * R + 1, time); // ADR-744
     // sprites: gather, sort by iso depth (screen y of the foot), draw
     const reg = this.registry; const items: { e: Entity; sx: number; sy: number; depth: number; ord: number; front: boolean; pc?: C2DPiece; wx?: number; wy?: number }[] = [];
     this.updateCutaway(world); // ADR-417: indoor cutaway region from last frame's cover (also sets indoor)

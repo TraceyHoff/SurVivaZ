@@ -9,7 +9,7 @@
  * keeping the constant here is the only cycle-free home.
  */
 import { Season, seasonAt, type World } from "@engine/core";
-import { isFlowWater, isWaterId } from "@engine/world";
+import { isWaterId } from "@engine/world";
 import { gameplayDefs } from "./config.js";
 import { TerrainRes } from "./world.js";
 
@@ -50,10 +50,10 @@ export function isWaterFrozen(world: World): boolean {
 }
 
 /**
- * True when the tile (tx, ty) is still water that is frozen right now. "Still" = a water tile that is
- * not flow water — rivers, shovel-dug channels and waterfalls never freeze (their raw height carries
- * the flow encoding; isFlowWater). Without a rawHeightAt accessor the tile cannot be proven to flow,
- * so it is treated as still (the terrainFromTileMap and chunk terrains both provide rawHeightAt).
+ * True when the water tile (tx, ty) is frozen right now. ADR-745 (winter freeze): every water tile —
+ * still or flowing (rivers, shovel-dug channels, spillways and waterfalls) — freezes on the season
+ * predicate (isWaterFrozen). ADR-450 had excluded flow water; drainage rivers made that read wrong
+ * (open rivers cutting across frozen lakes, falls pouring onto ice).
  */
 // ADR-725: broken-through tiles stay open water until they refreeze (session state, not persisted).
 const brokenIceTiles = new WeakMap<World, Map<string, number>>();
@@ -94,7 +94,7 @@ export function isFrozenWaterAt(world: World, tx: number, ty: number): boolean {
   if (isIceBroken(world, tx, ty)) return false; // ADR-725: a broken-through hole is open water
   const id = terrain.tileAt(tx, ty);
   if (!isWaterId(id)) return false;
-  const raw = terrain.rawHeightAt ? terrain.rawHeightAt(tx, ty) : terrain.heightAt(tx, ty);
-  if (isFlowWater(id, raw)) return false;
+  // ADR-745: flowing water (rivers, dug channels, spillways, waterfalls) freezes with the still water —
+  // the same season predicate, so rivers and falls are walkable ice and mills stop together (power/grid.ts).
   return isWaterFrozen(world);
 }

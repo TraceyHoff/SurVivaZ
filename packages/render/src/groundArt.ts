@@ -73,7 +73,7 @@ export function groundLayers(tileAt: (x: number, y: number) => number, x: number
     const inv = GROUND_PRIORITY[p]!; let m = 0; for (let d = 0; d < 8; d++) if (nm[d] === inv) m |= BLOB_DIRS[d]![2];
     m = blobReduce(m); if (m) out.push({ key: `gt_${inv}_edge_${m}${suf}`, kind: GroundLayerKind.Edge });
   }
-  // Task 21: NO shore/bank overlay. The gt_shore_*/gt_bank_* sprites paint a blue water wedge over the
+  // Task 21: NO shore/bank overlay (ADR-746 removed the art). The gt_shore_*/gt_bank_* sprites painted a blue water wedge over the
   // water-facing half of the land cell (verified against the packed art), so every shoreline showed a line of
   // water on top of the shore/sand. Water must stop at water tiles: the transition is already marked by the
   // vertex-colour mesh cliff on the drop (tilemap.ts emits a cliff face on every side whose neighbour is lower,
@@ -98,10 +98,9 @@ export class GroundArt {
     for (let s = 0; s < GROUND_SEASON_SUFFIX.length; s++) {
       const by = new Map<string, number>();
       const add = (k: string): void => { const id = this.id(k); if (id < 0) return; let a: string; try { a = reg.sprite(id).atlas.key; } catch { return; } if (!by.has(a)) by.set(a, id); };
-      // every key the season can draw (bases, a full edge/shore sample, water/ice/leaves)
+      // every key the season can draw (bases, a full edge sample, water/ice/leaves); ADR-746: gt_shore/gt_bank art removed
       for (const m of GROUND_PRIORITY) for (const v of GROUND_VARIANTS) add(`gt_${m}${v}${GROUND_SEASON_SUFFIX[s]}`);
       for (const m of GROUND_PRIORITY) for (let k = 1; k < 256; k++) if (blobReduce(k) === k) { add(`gt_${m}_edge_${k}${GROUND_SEASON_SUFFIX[s]}`); }
-      for (let k = 1; k < 256; k++) if (blobReduce(k) === k) { add(`gt_shore_${k}${GROUND_SEASON_SUFFIX[s]}`); add(`gt_bank_${k}${GROUND_SEASON_SUFFIX[s]}`); }
       for (const m of GROUND_PRIORITY) { add(groundSideKey(m, s, 0)); add(groundSideKey(m, s, 1)); } // ADR-251 height-drop faces
       for (const m of GROUND_PRIORITY) for (let d = 0; d < 4; d++) { add(groundSlopeKey(m, s, "ramp", d)); add(groundSlopeKey(m, s, "wedge", d)); } // ADR-409: slope art pages, once ADR-410 paints them (no-op until then)
       if (s === 2) for (const v of GROUND_VARIANTS) add(`gt_ice${v}`); else { const ws = s === 3 ? "_spring" : ""; add(`gt_water${ws}`); add(`gt_water_shallow${ws}`); }
