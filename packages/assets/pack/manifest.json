@@ -1170,10 +1170,10 @@
     {
       "key": "gt_sx_ground",
       "image": "atlases/gt_sx_ground.png",
-      "frameW": 772,
-      "frameH": 184,
-      "columns": 1,
-      "rows": 1,
+      "frameW": 68,
+      "frameH": 52,
+      "columns": 11,
+      "rows": 8,
       "pages": [
         {
           "scale": 2,
@@ -46691,23 +46691,7 @@
             0
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 47,
-                "y": 35,
-                "w": 36,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.416667,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -46723,26 +46707,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            1
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 122,
-                "y": 130,
-                "w": 62,
-                "h": 25
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.6
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -46758,26 +46726,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            2
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 492,
-                "y": 130,
-                "w": 62,
-                "h": 24
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.541667
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -46793,26 +46745,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            3
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 724,
-                "y": 1,
-                "w": 44,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.431818,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -46828,26 +46764,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            4
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 1,
-                "y": 35,
-                "w": 44,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.386364,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -46863,26 +46783,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            5
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 567,
-                "y": 100,
-                "w": 62,
-                "h": 26
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.538462
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -46898,26 +46802,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            6
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 250,
-                "y": 100,
-                "w": 62,
-                "h": 27
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.592593
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -46933,26 +46821,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            7
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 559,
-                "y": 1,
-                "w": 55,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.490909,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -46968,26 +46840,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            8
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 300,
-                "y": 158,
-                "w": 45,
-                "h": 21
-              },
-              "anchor": {
-                "x": 0.333333,
-                "y": 0.428571
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47003,26 +46859,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            9
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 212,
-                "y": 100,
-                "w": 36,
-                "h": 28
-              },
-              "anchor": {
-                "x": 0.388889,
-                "y": 0.535714
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47038,26 +46878,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            10
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 401,
-                "y": 158,
-                "w": 26,
-                "h": 20
-              },
-              "anchor": {
-                "x": 0.115385,
-                "y": 0.75
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47073,26 +46897,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            11
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 176,
-                "y": 158,
-                "w": 44,
-                "h": 22
-              },
-              "anchor": {
-                "x": 0.318182,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47108,26 +46916,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            12
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 121,
-                "y": 158,
-                "w": 53,
-                "h": 22
-              },
-              "anchor": {
-                "x": 0.415094,
-                "y": 0.409091
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47143,26 +46935,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            13
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 120,
-                "y": 100,
-                "w": 44,
-                "h": 28
-              },
-              "anchor": {
-                "x": 0.522727,
-                "y": 0.535714
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47178,26 +46954,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            14
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 410,
-                "y": 130,
-                "w": 39,
-                "h": 25
-              },
-              "anchor": {
-                "x": 0.410256,
-                "y": 0.56
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47213,26 +46973,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            15
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 1,
-                "y": 130,
-                "w": 52,
-                "h": 26
-              },
-              "anchor": {
-                "x": 0.403846,
-                "y": 0.461538
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47248,26 +46992,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            16
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 380,
-                "y": 1,
-                "w": 58,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.465517,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47283,26 +47011,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            17
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 1,
-                "y": 69,
-                "w": 62,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.517241
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47318,26 +47030,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            18
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 541,
-                "y": 69,
-                "w": 62,
-                "h": 28
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.535714
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47353,26 +47049,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            19
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 673,
-                "y": 1,
-                "w": 49,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.387755,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47388,26 +47068,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            20
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 64,
-                "y": 100,
-                "w": 54,
-                "h": 28
-              },
-              "anchor": {
-                "x": 0.425926,
-                "y": 0.535714
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47423,26 +47087,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            21
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 267,
-                "y": 158,
-                "w": 31,
-                "h": 22
-              },
-              "anchor": {
-                "x": 0.387097,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47458,26 +47106,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            22
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 535,
-                "y": 100,
-                "w": 30,
-                "h": 27
-              },
-              "anchor": {
-                "x": 0.566667,
-                "y": 0.444444
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47493,26 +47125,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            23
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 222,
-                "y": 158,
-                "w": 43,
-                "h": 22
-              },
-              "anchor": {
-                "x": 0.488372,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47528,26 +47144,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            24
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 605,
-                "y": 69,
-                "w": 62,
-                "h": 28
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.535714
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47563,26 +47163,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            25
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 501,
-                "y": 69,
-                "w": 38,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.448276
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47598,26 +47182,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            26
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 660,
-                "y": 35,
-                "w": 51,
-                "h": 30
-              },
-              "anchor": {
-                "x": 0.568627,
-                "y": 0.533333
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47633,26 +47201,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            27
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 690,
-                "y": 100,
-                "w": 54,
-                "h": 26
-              },
-              "anchor": {
-                "x": 0.425926,
-                "y": 0.423077
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47668,26 +47220,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            28
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 65,
-                "y": 69,
-                "w": 62,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.551724
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47703,26 +47239,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            29
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 276,
-                "y": 35,
-                "w": 56,
-                "h": 31
-              },
-              "anchor": {
-                "x": 0.446429,
-                "y": 0.483871
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47738,26 +47258,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            30
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 334,
-                "y": 35,
-                "w": 55,
-                "h": 31
-              },
-              "anchor": {
-                "x": 0.563636,
-                "y": 0.516129
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47773,26 +47277,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            31
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 85,
-                "y": 35,
-                "w": 62,
-                "h": 31
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.483871
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47808,26 +47296,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            32
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 306,
-                "y": 130,
-                "w": 51,
-                "h": 25
-              },
-              "anchor": {
-                "x": 0.431373,
-                "y": 0.56
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47843,26 +47315,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            33
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 556,
-                "y": 130,
-                "w": 52,
-                "h": 24
-              },
-              "anchor": {
-                "x": 0.461538,
-                "y": 0.541667
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47878,26 +47334,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            34
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 631,
-                "y": 100,
-                "w": 57,
-                "h": 26
-              },
-              "anchor": {
-                "x": 0.473684,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47913,26 +47353,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            35
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 439,
-                "y": 100,
-                "w": 51,
-                "h": 27
-              },
-              "anchor": {
-                "x": 0.490196,
-                "y": 0.481481
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47948,26 +47372,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            36
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 318,
-                "y": 69,
-                "w": 55,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.472727,
-                "y": 0.551724
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -47983,26 +47391,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            37
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 603,
-                "y": 35,
-                "w": 55,
-                "h": 30
-              },
-              "anchor": {
-                "x": 0.436364,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48018,26 +47410,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            38
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 1,
-                "y": 100,
-                "w": 61,
-                "h": 28
-              },
-              "anchor": {
-                "x": 0.508197,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48053,26 +47429,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            39
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 213,
-                "y": 35,
-                "w": 61,
-                "h": 31
-              },
-              "anchor": {
-                "x": 0.491803,
-                "y": 0.483871
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48088,26 +47448,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            40
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 193,
-                "y": 69,
-                "w": 61,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.508197,
-                "y": 0.551724
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48123,26 +47467,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            41
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 256,
-                "y": 69,
-                "w": 60,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.483333,
-                "y": 0.448276
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48158,26 +47486,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            42
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 149,
-                "y": 35,
-                "w": 62,
-                "h": 31
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.516129
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48193,26 +47505,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            43
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 257,
-                "y": 1,
-                "w": 60,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.483333,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48228,26 +47524,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            44
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 1,
-                "y": 1,
-                "w": 62,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48263,26 +47543,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            45
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 65,
-                "y": 1,
-                "w": 62,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48298,26 +47562,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            46
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 129,
-                "y": 1,
-                "w": 62,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48333,26 +47581,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            47
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 193,
-                "y": 1,
-                "w": 62,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48368,26 +47600,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            48
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 319,
-                "y": 1,
-                "w": 59,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.474576,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48403,26 +47619,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            49
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 475,
-                "y": 35,
-                "w": 62,
-                "h": 30
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.533333
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48438,26 +47638,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            50
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 539,
-                "y": 35,
-                "w": 62,
-                "h": 30
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.466667
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48473,26 +47657,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            51
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 500,
-                "y": 1,
-                "w": 57,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.54386,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48508,26 +47676,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            52
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 440,
-                "y": 1,
-                "w": 58,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.465517,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48543,26 +47695,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            53
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 669,
-                "y": 69,
-                "w": 62,
-                "h": 28
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.571429
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48578,26 +47714,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            54
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 129,
-                "y": 69,
-                "w": 62,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.448276
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48613,26 +47733,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            55
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 616,
-                "y": 1,
-                "w": 55,
-                "h": 32
-              },
-              "anchor": {
-                "x": 0.563636,
-                "y": 0.5
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48648,26 +47752,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            56
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 250,
-                "y": 130,
-                "w": 54,
-                "h": 25
-              },
-              "anchor": {
-                "x": 0.462963,
-                "y": 0.64
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48683,26 +47771,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            57
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 314,
-                "y": 100,
-                "w": 61,
-                "h": 27
-              },
-              "anchor": {
-                "x": 0.491803,
-                "y": 0.555556
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48718,26 +47790,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            58
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 377,
-                "y": 100,
-                "w": 60,
-                "h": 27
-              },
-              "anchor": {
-                "x": 0.516667,
-                "y": 0.444444
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48753,26 +47809,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            59
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 733,
-                "y": 130,
-                "w": 31,
-                "h": 23
-              },
-              "anchor": {
-                "x": 0.645161,
-                "y": 0.304348
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48788,26 +47828,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            60
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 96,
-                "y": 130,
-                "w": 24,
-                "h": 26
-              },
-              "anchor": {
-                "x": 0.875,
-                "y": 0.615385
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48823,26 +47847,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            61
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 746,
-                "y": 158,
-                "w": 18,
-                "h": 10
-              },
-              "anchor": {
-                "x": -0.722222,
-                "y": 0.1
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48858,26 +47866,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            62
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 625,
-                "y": 158,
-                "w": 49,
-                "h": 16
-              },
-              "anchor": {
-                "x": 0.632653,
-                "y": 0.75
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48893,26 +47885,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            63
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 720,
-                "y": 158,
-                "w": 24,
-                "h": 12
-              },
-              "anchor": {
-                "x": 0.041667,
-                "y": -0.333333
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48928,26 +47904,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            64
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 492,
-                "y": 100,
-                "w": 41,
-                "h": 27
-              },
-              "anchor": {
-                "x": 0.682927,
-                "y": 0.592593
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48963,26 +47923,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            65
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 488,
-                "y": 158,
-                "w": 60,
-                "h": 17
-              },
-              "anchor": {
-                "x": 0.483333,
-                "y": 0.176471
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -48998,26 +47942,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            66
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 347,
-                "y": 158,
-                "w": 52,
-                "h": 20
-              },
-              "anchor": {
-                "x": 0.596154,
-                "y": 0.7
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49033,26 +47961,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            67
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 441,
-                "y": 35,
-                "w": 32,
-                "h": 31
-              },
-              "anchor": {
-                "x": 0.15625,
-                "y": 0.483871
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49068,26 +47980,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            68
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 429,
-                "y": 158,
-                "w": 21,
-                "h": 19
-              },
-              "anchor": {
-                "x": 0.619048,
-                "y": 0.684211
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49103,26 +47999,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            69
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 591,
-                "y": 158,
-                "w": 32,
-                "h": 17
-              },
-              "anchor": {
-                "x": 0.375,
-                "y": 0.470588
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49138,26 +48018,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            70
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 55,
-                "y": 130,
-                "w": 39,
-                "h": 26
-              },
-              "anchor": {
-                "x": 0.538462,
-                "y": 0.576923
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49173,26 +48037,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            71
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 685,
-                "y": 130,
-                "w": 46,
-                "h": 23
-              },
-              "anchor": {
-                "x": 0.391304,
-                "y": 0.652174
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49208,26 +48056,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            72
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 661,
-                "y": 130,
-                "w": 22,
-                "h": 24
-              },
-              "anchor": {
-                "x": 0.681818,
-                "y": 0.666667
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49243,26 +48075,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            73
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 713,
-                "y": 35,
-                "w": 40,
-                "h": 30
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.6
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49278,26 +48094,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            74
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 418,
-                "y": 69,
-                "w": 40,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.55,
-                "y": 0.62069
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49313,26 +48113,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            75
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 610,
-                "y": 130,
-                "w": 49,
-                "h": 24
-              },
-              "anchor": {
-                "x": 0.428571,
-                "y": 0.666667
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49348,26 +48132,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            76
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 63,
-                "y": 158,
-                "w": 56,
-                "h": 22
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.636364
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49383,26 +48151,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            77
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 375,
-                "y": 69,
-                "w": 41,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.487805,
-                "y": 0.62069
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49418,26 +48170,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            78
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 460,
-                "y": 69,
-                "w": 39,
-                "h": 29
-              },
-              "anchor": {
-                "x": 0.564103,
-                "y": 0.62069
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49453,26 +48189,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            79
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 359,
-                "y": 130,
-                "w": 49,
-                "h": 25
-              },
-              "anchor": {
-                "x": 0.428571,
-                "y": 0.68
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49488,26 +48208,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            80
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 451,
-                "y": 130,
-                "w": 39,
-                "h": 25
-              },
-              "anchor": {
-                "x": 0.461538,
-                "y": 0.4
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49523,26 +48227,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            81
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 550,
-                "y": 158,
-                "w": 39,
-                "h": 17
-              },
-              "anchor": {
-                "x": 0.564103,
-                "y": 0.529412
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49558,26 +48246,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            82
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 676,
-                "y": 158,
-                "w": 42,
-                "h": 16
-              },
-              "anchor": {
-                "x": 0.738095,
-                "y": 0.375
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49593,26 +48265,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            83
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 452,
-                "y": 158,
-                "w": 34,
-                "h": 18
-              },
-              "anchor": {
-                "x": 0.794118,
-                "y": 0.277778
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49628,26 +48284,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            84
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 166,
-                "y": 100,
-                "w": 44,
-                "h": 28
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.428571
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49663,26 +48303,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            85
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 1,
-                "y": 158,
-                "w": 60,
-                "h": 22
-              },
-              "anchor": {
-                "x": 0.516667,
-                "y": 0.590909
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49698,26 +48322,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            86
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 186,
-                "y": 130,
-                "w": 62,
-                "h": 25
-              },
-              "anchor": {
-                "x": 0.5,
-                "y": 0.6
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },
@@ -49733,26 +48341,10 @@
       "animations": {
         "idle": {
           "frames": [
-            0
+            87
           ],
           "fps": 1,
-          "directions": 1,
-          "dirFrames": [
-            {
-              "atlas": "gt_sx_ground",
-              "frame": 0,
-              "rect": {
-                "x": 391,
-                "y": 35,
-                "w": 48,
-                "h": 31
-              },
-              "anchor": {
-                "x": 0.5625,
-                "y": 0.516129
-              }
-            }
-          ]
+          "directions": 1
         }
       }
     },

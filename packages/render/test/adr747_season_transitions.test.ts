@@ -10,7 +10,7 @@ import { sxOverlays, sxOverlayKey, sxBaseSeason, sxResourceStage, SX_STAGES, SxF
 import { CHUNK_SIZE, DEFAULT_ISO, TileMap, Chunk } from "@engine/world";
 import { SpriteBatch } from "../src/sprites.js";
 import { SeasonArt, seasonVisualOf, seasonClassOf, SUMMER_VISUAL, type SeasonVisual } from "../src/season.js";
-import { TileTerrain } from "../src/terrainTiles.js";
+import { TileTerrain, sxFoldRows, sxFoldHost, SX_FOLD_BIT } from "../src/terrainTiles.js";
 import { TileId } from "../src/ids.js";
 import { isoZDepthFactor } from "../src/depth.js";
 import { recordingGl } from "./webgpu/spriteGlRecorder.js";
@@ -128,5 +128,35 @@ describe("ADR-747 residency", () => {
     expect(mode(27)).toBe(2); expect(held()).toEqual([110, 111, 120, 121, 900]); expect(pin).toEqual(["fall", "winter"]);
     expect(t.readyMask).toBe(0b0110);
     expect(mode(35)).toBe(3); expect(held()).toEqual([120, 121, 900]); expect(pin).toEqual(["winter", ""]);
+  });
+});
+
+describe("ADR-750 folded transition overlays", () => {
+  const cellAtlas = (): any => { const a: any = tileAtlas(); a.animEntries = (id: number) => ({ first: id * 3, count: 1, fps: 0, contiguous: true, w: 68, h: 52, ax: 34, ay: 18 }); return a; };
+  function rowsAt(yday: number): { rows: Float32Array[]; seen: Map<number, string> } {
+    const { t, seen } = tiles(); const map = grassMap(); const atlas = cellAtlas(); const v = vis(yday);
+    Object.assign(t, { sxOn: true, sxYday: v.yday, sxL: v.L, sxEpoch: v.epoch, sxWinFrom: v.winFrom, sxWinTo: v.winTo, sxWater: v.waterArt, readyMask: 0b1111, sxOvReady: true });
+    t.groundSeason = v.art; t.draw(map, atlas, VIEW, DEPTH, RECT, 1, { drawCalls: 0 } as never, TILE_SURFACE, TILE_PER_CHUNK, TILE_STYLE);
+    const rows: Float32Array[] = []; for (const mp of (t as any).views) for (const c of mp.values()) if (c.rows) rows.push(c.rows.subarray(0, c.count * 16));
+    return { rows, seen };
+  }
+  it("sxFoldRows: two overlays ride on the host row, the rest go three per mode-2 row", () => {
+    const d = { a: new Float32Array(64), n: 16, put(...v: number[]) { this.a.set([v[0]!, v[1]!, v[2]!, v[3]!, v[4]!, v[5]!, v[6]!, 0, v[7]!, v[8]!, v[9]!, v[10]!, v[11]!, v[12]!, v[13]!, v[14]!], this.n); this.n += 16; } };
+    expect(sxFoldRows(d, [10, 11, 12, 13, 14], 0, 1.5, 2.5, 3, 1)).toBe(1);
+    expect([d.a[5], d.a[7], d.a[6]! & SX_FOLD_BIT]).toEqual([11, 12, SX_FOLD_BIT]);
+    expect([d.a[16 + 3], d.a[16 + 5], d.a[16 + 7], d.a[16 + 6]! & SX_FOLD_BIT, d.a[16 + 11], d.a[16 + 8], d.a[16 + 9]]).toEqual([12, 14, 15, SX_FOLD_BIT, 2, 34, 18]);
+    expect(sxFoldHost({ count: 1, w: 68, h: 52, ax: 34, ay: 18 }, 8)).toBe(false); // flipped rows never host
+  });
+  it("a day-28.5 window adds (almost) no instance rows over a settled day: overlays are folded, every one still drawn", () => {
+    const settled = rowsAt(50.5).rows.reduce((s, r) => s + r.length / 16, 0);
+    const { rows, seen } = rowsAt(28.5); let n = 0, folded = 0; const keys = new Set<string>();
+    const keyOf = (entry: number): string => seen.get(entry / 3) ?? "?";
+    for (const r of rows) for (let o = 0; o < r.length; o += 16) { n++;
+      if ((r[o + 6]! & SX_FOLD_BIT) !== 0) { folded++; for (const f of [r[o + 5]!, r[o + 7]!]) if (f > 0) keys.add(keyOf(f - 1)); }
+      if (r[o + 11] === 2 && keyOf(r[o + 3]!).startsWith("gt_sx_")) keys.add(keyOf(r[o + 3]!)); }
+    expect(folded).toBeGreaterThan(100);
+    expect([...keys].every((k) => k.startsWith("gt_sx_"))).toBe(true);
+    expect([...keys].some((k) => k.startsWith("gt_sx_snow_"))).toBe(true); expect([...keys].some((k) => k.startsWith("gt_sx_leaf_3"))).toBe(true);
+    expect(n).toBeLessThanOrEqual(Math.ceil(settled * 1.05));
   });
 });

@@ -38,6 +38,8 @@ export class WeatherFx {
   seasonCounts(): { leafTurn: number; flurry: number; drip: number; petal: number } { this.prune(); return { leafTurn: this.live.leafTurn!.length, flurry: this.live.flurry!.length, drip: this.live.drip!.length, petal: this.live.petal!.length }; }
   /** 0..1 quality scale on rates and caps (QualityTier.particles). */
   scale = 1;
+  /** ADR-750: extra scale on the transition particles only (the renderer sets 0.5 on the phone class: hard cap 11 leaves / 20 flurries). */
+  seasonScale = 1;
   /** Live instance counts (diag / tests). */
   counts(): { snow: number; blizzard: number; haze: number } { this.prune(); return { snow: this.live.snow!.length, blizzard: this.live.blizzard!.length, haze: this.live.haze!.length }; }
   private prune(): void { for (const k in this.live) { const a = this.live[k]!; let w = 0; for (const v of a) if (!v.dead) a[w++] = v; a.length = w; } }
@@ -67,7 +69,7 @@ export class WeatherFx {
       const k = SEASON_FX[name]; const level = name === "flurry" ? this.season.flurry * (1 - Math.min(1, ws.snow * 2)) : this.season[name]; const live = this.live[name]!;
       if (level <= 0.02) { this.acc[name] = 0; continue; }
       const id = idOf(k.key); if (id === undefined) continue;
-      const cap = Math.round(k.cap * this.scale * level); this.acc[name]! += k.rate * this.scale * level * area * Math.min(0.1, dt);
+      const ss = this.scale * this.seasonScale; const cap = Math.round(k.cap * ss * level); this.acc[name]! += k.rate * ss * level * area * Math.min(0.1, dt);
       while (this.acc[name]! >= 1) {
         this.acc[name]! -= 1; if (live.length >= cap) { this.acc[name] = 0; break; }
         const x = view.x0 + rnd() * (view.x1 - view.x0), y = view.y0 + rnd() * (view.y1 - view.y0);

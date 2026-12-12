@@ -661,7 +661,7 @@ export class IsoRenderer implements Renderer {
     // ADR-246: Art's weather sprites (snowflakes, blizzard gusts, heat haze) from the ADR-239 weather
     { const r = this.rect, hw0 = this.iso.tileW / 2, hh0 = this.iso.tileH / 2; const t = (sx: number, sy: number): [number, number] => { const w = screenToWorld(sx, sy, 0, this.iso); return [w.x, w.y]; };
       const a = t(r.x0, r.y0), b = t(r.x1, r.y0), c = t(r.x0, r.y1), d = t(r.x1, r.y1); const reg = this.atlas.registry;
-      const wv = Math.min(2, wSpeed / Math.max(0.1, style.wind.refSpeed)); this.weatherFx.scale = this.quality.tier.particles;
+      const wv = Math.min(2, wSpeed / Math.max(0.1, style.wind.refSpeed)); this.weatherFx.scale = this.quality.tier.particles; this.weatherFx.seasonScale = this.capabilities.mobile ? 0.5 : 1; // ADR-750
       this.weatherFx.update(this.vfx, (k) => reg?.ids.sprites.tryId(k), wr.kind, ws, day.daylight, { x: Math.cos(wDir) * wv, y: Math.sin(wDir) * wv },
         { x0: Math.min(a[0], b[0], c[0], d[0]), x1: Math.max(a[0], b[0], c[0], d[0]), y0: Math.min(a[1], b[1], c[1], d[1]), y1: Math.max(a[1], b[1], c[1], d[1]), tiles: ((r.x1 - r.x0) * (r.y1 - r.y0)) / (2 * hw0 * hh0) }, dt); }
 

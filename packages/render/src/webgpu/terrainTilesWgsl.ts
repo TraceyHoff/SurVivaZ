@@ -52,6 +52,7 @@ struct V {
   @location(0) vView: vec2f, @location(1) vUvRaw: vec3f, @location(2) @interpolate(flat) vLayer: i32, @location(3) @interpolate(flat) vRect: vec4f,
   @location(4) vLocal: vec2f, @location(5) vWorld: vec2f, @location(6) @interpolate(flat) vInfo: vec4f, @location(7) @interpolate(flat) vCorn: vec4f,
   @location(8) @interpolate(flat) vOrg: vec2f, @location(9) @interpolate(flat) vArt: vec3f, @location(10) @interpolate(flat) vKey: f32,
+  @location(11) @interpolate(flat) vOv1: vec4f, @location(12) @interpolate(flat) vOv2: vec4f, @location(13) @interpolate(flat) vOvL: f32, // ADR-750
 };
 
 @vertex fn vs(a: VIn, @builtin(vertex_index) vi: u32) -> V {
@@ -61,6 +62,11 @@ struct V {
   let entry = i32(a.aA.w + 0.5) + i32(gmod(floor(uTime * a.aB.y + a.aB.w), f32(frames)));
   let tc = vec2i((entry % 1024) * 2, entry / 1024);
   let uvr = textureLoad(uFrames, tc, 0); var dim = textureLoad(uFrames, tc + vec2i(1, 0), 0);
+  // ADR-750: mask bit 256 = up to two folded gt_sx_ overlays (aB.y / aB.w = entry + 1)
+  o.vOv1 = vec4f(-1.0); o.vOv2 = vec4f(-1.0); o.vOvL = 0.0;
+  if ((i32(a.aB.z + 0.5) & 256) != 0) { let o1 = i32(a.aB.y + 0.5) - 1; let o2 = i32(a.aB.w + 0.5) - 1;
+    if (o1 >= 0) { let c1 = vec2i((o1 % 1024) * 2, o1 / 1024); o.vOv1 = textureLoad(uFrames, c1, 0); o.vOvL = textureLoad(uFrames, c1 + vec2i(1, 0), 0).z; }
+    if (o2 >= 0) { let c2 = vec2i((o2 % 1024) * 2, o2 / 1024); o.vOv2 = textureLoad(uFrames, c2, 0); } }
   if (i32(a.aC.w + 0.5) == 5) { dim = vec4f(68.0, 52.0, dim.z, dim.w); } // ADR-744: flow surface rows keep the water cell's geometry
   // ADR-418: 30 vertices (10 triangles); the diamond is triangulated like the mesh top face
   let tv = ADR418_T[vi];
@@ -106,6 +112,12 @@ fn crispUv(uv: vec3f, w: vec2f) -> vec3f {
   var p = uv.xy * sz; let d = w * sz; if (max(d.x, d.y) >= 1.0) { return uv; }
   let fr = fract(p) - 0.5; p = floor(p) + 0.5 + clamp(fr / max(d, vec2f(1e-4)), vec2f(-0.5), vec2f(0.5)); return vec3f(p / sz, uv.z);
 }
+// ADR-750: one folded overlay sample (GLSL sxOv twin; textureSampleGrad needs no uniform control flow)
+fn sxOv(r: vec4f, fr: vec2f, dfx: vec2f, dfy: vec2f, layer: f32) -> vec4f {
+  if (r.x < 0.0) { return vec4f(0.0); } let span = r.zw - r.xy;
+  let uv = clamp(crispUv(vec3f(r.xy + fr * span, layer), (abs(dfx) + abs(dfy)) * span).xy, r.xy, r.zw);
+  return textureSampleGrad(uAtlas, sAtlas, uv, i32(layer + 0.5), dfx * span, dfy * span);
+}
 struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f, @builtin(frag_depth) depth: f32 };
 @fragment fn fs(v: V) -> FOut {
   var o: FOut;
@@ -117,7 +129,10 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f, @builtin(
   let spB = vec2f((v.vView.x - v.vView.y) * 32.0, (v.vView.x + v.vView.y) * 16.0); // ADR-744: derivatives taken in uniform control flow (before any discard)
   let dSpX = dpdx(spB); let dSpY = dpdy(spB); let dLx = dpdx(v.vLocal); let dLy = dpdy(v.vLocal);
   let artEarly = i32(v.vArt.z + 0.5);
-  if (artEarly != 5 && t.a < select(0.5, 0.01, artEarly == 4 || artEarly == 7)) { discard; }
+  var ovc = vec4f(0.0); // ADR-750: folded transition overlays, topmost first
+  if ((i32(v.vInfo.z + 0.5) & 256) != 0) { let fr = clamp(v.vLocal / v.vInfo.xy, vec2f(0.0), vec2f(1.0)); let dfx = dLx / v.vInfo.xy; let dfy = dLy / v.vInfo.xy;
+    ovc = sxOv(v.vOv2, fr, dfx, dfy, v.vOvL); if (ovc.a < 0.5) { ovc = sxOv(v.vOv1, fr, dfx, dfy, v.vOvL); } }
+  if (artEarly != 5 && ovc.a < 0.5 && t.a < select(0.5, 0.01, artEarly == 4 || artEarly == 7)) { discard; }
   // ADR-249: per-pixel ground-plane depth
   { let hp = v.vArt.y - v.vLocal.y; let key = v.vKey - max(hp, -uIso.y) / uIso.y;
     o.depth = 0.5 + 0.5 * (1.0 - 2.0 * clamp((key - uDepth.x) * uDepth.y, 0.0, 1.0) * 0.999); }
@@ -128,6 +143,7 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f, @builtin(
   let mask = i32(v.vInfo.z + 0.5);
   let art = i32(v.vArt.z + 0.5);
   if (art != 3 && art != 6) { if (!inDiamond && q.y > 0.0) { let right = q.x > 0.0; if (select((mask & 2) == 0, (mask & 1) == 0, right)) { discard; } } }
+  if (ovc.a >= 0.5) { o.color = vec4f(ovc.rgb, 1.0); return o; } // ADR-750: raw overlay colour
   var c = t.rgb;
   if (art == 3) { o.color = vec4f(c, 1.0); return o; }
   if (art == 4) { o.color = vec4f(c, t.a); return o; }

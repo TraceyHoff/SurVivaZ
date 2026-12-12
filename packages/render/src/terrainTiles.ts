@@ -31,6 +31,25 @@ import { planDrainArt, drainArtResident, drainFlowAt, worldToViewDelta, DRAIN_SU
 import type { DrainDir } from "./drainTiles.js";
 
 const FLOATS = 16;
+/** ADR-750: mask bit marking a row that carries folded transition overlays in aB.y / aB.w (entry + 1). */
+export const SX_FOLD_BIT = 256;
+/** ADR-750: a row can host (or be) a folded overlay when it is one 68x52 gt cell anchored at (34, 18), unflipped, single-frame. */
+export function sxFoldHost(e: { count: number; w: number; h: number; ax: number; ay: number }, mask: number): boolean {
+  return e.count === 1 && e.w === 68 && e.h === 52 && Math.abs(e.ax - 34) < 0.01 && Math.abs(e.ay - 18) < 0.01 && (mask & 8) === 0;
+}
+/** ADR-750: writes overlay entries (list order, last on top): two onto the host row (float offset, -1 = none), the rest
+ *  as mode-2 rows of three (own entry + two folded). Returns the number of rows added. */
+export function sxFoldRows(data: { a: Float32Array; n: number; put(x: number, y: number, z: number, first: number, count: number, fps: number, mask: number, ax: number, ay: number, water: number, mode: number, d0: number, d1: number, d2: number, d3: number): void },
+  ents: readonly number[], host: number, x: number, y: number, z: number, mask: number): number {
+  let i = 0, rows = 0; const m = mask & ~8;
+  if (host >= 0 && ents.length) { const a = data.a; a[host + 5] = ents[0]! + 1; a[host + 7] = ents.length > 1 ? ents[1]! + 1 : 0; a[host + 6] = a[host + 6]! | SX_FOLD_BIT; i = Math.min(2, ents.length); }
+  while (i < ents.length) {
+    const fold = i + 1 < ents.length; data.put(x, y, z, ents[i]!, 1, 0, fold ? m | SX_FOLD_BIT : m, 34, 18, 0, 2, 0, 0, 0, 0); rows++;
+    if (fold) { const a = data.a, o = data.n - FLOATS; a[o + 5] = ents[i + 1]! + 1; a[o + 7] = i + 2 < ents.length ? ents[i + 2]! + 1 : 0; }
+    i += 3;
+  }
+  return rows;
+}
 const DRAIN_DIR_DELTA_V: Record<DrainDir, readonly [number, number]> = { px: [1, 0], py: [0, 1], nx: [-1, 0], ny: [0, -1] };
 const VS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
@@ -45,11 +64,18 @@ uniform vec2 uRot; // ADR-253 view rotation (cos, sin): instances are view-space
 ${TERRAIN_TILE_TABLE_GLSL}
 out vec2 vView;
 out vec3 vUvRaw; flat out int vLayer; flat out vec4 vRect; out vec2 vLocal; out vec2 vWorld; flat out vec4 vInfo; flat out vec4 vCorn; flat out vec2 vOrg; flat out vec3 vArt; flat out float vKey; // vInfo: w, h, skirtMask, water; vArt: anchor px, art mode
+flat out vec4 vOv1; flat out vec4 vOv2; flat out float vOvL; // ADR-750: folded transition overlay uv rects + their page layer
 void main() {
   int frames = max(1, int(aB.x + 0.5));
   int entry = int(aA.w + 0.5) + int(mod(floor(uTime * aB.y + aB.w), float(frames)));
   ivec2 tc = ivec2((entry % 1024) * 2, entry / 1024);
   vec4 uvr = texelFetch(uFrames, tc, 0); vec4 dim = texelFetch(uFrames, tc + ivec2(1, 0), 0);
+  // ADR-750: mask bit 256 = up to two gt_sx_ transition overlays folded into this row (aB.y / aB.w = entry + 1, 0 = none;
+  // the host is a single-frame 68x52 gt cell, so its own entry above is unaffected). Same cell geometry as the overlay grid.
+  vOv1 = vec4(-1.0); vOv2 = vec4(-1.0); vOvL = 0.0;
+  if ((int(aB.z + 0.5) & 256) != 0) { int o1 = int(aB.y + 0.5) - 1, o2 = int(aB.w + 0.5) - 1;
+    if (o1 >= 0) { ivec2 c1 = ivec2((o1 % 1024) * 2, o1 / 1024); vOv1 = texelFetch(uFrames, c1, 0); vOvL = texelFetch(uFrames, c1 + ivec2(1, 0), 0).z; }
+    if (o2 >= 0) { ivec2 c2 = ivec2((o2 % 1024) * 2, o2 / 1024); vOv2 = texelFetch(uFrames, c2, 0); } }
   if (int(aC.w + 0.5) == 5) dim.xy = vec2(68.0, 52.0); // ADR-744: flow surface rows keep the water cell's geometry (rect = the tileable surface)
   // ADR-418: the instance is 30 vertices (10 triangles, terrainTileTriangulation.ts): the diamond is
   // triangulated exactly like the mesh top face (N,E,S),(N,S,W), so its corners sit on the mesh; the
@@ -99,6 +125,7 @@ void main() {
 const FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
 in vec2 vView; in vec3 vUvRaw; flat in int vLayer; flat in vec4 vRect; in vec2 vLocal; in vec2 vWorld; flat in vec4 vInfo; flat in vec4 vCorn; flat in vec2 vOrg; flat in vec3 vArt; flat in float vKey;
+flat in vec4 vOv1; flat in vec4 vOv2; flat in float vOvL;
 uniform vec2 uDepth;
 uniform highp sampler2DArray uAtlas;
 #define vUv vec3(vUvRaw.xy, float(vLayer)) // flat int array layer (no interpolated layer index)
@@ -117,13 +144,22 @@ vec3 crispUv(vec3 uv, vec2 w) {
   vec2 p = uv.xy * sz, d = w * sz; if (max(d.x, d.y) >= 1.0) return uv;
   vec2 f = fract(p) - 0.5; p = floor(p) + 0.5 + clamp(f / max(d, vec2(1e-4)), -0.5, 0.5); return vec3(p / sz, uv.z);
 }
+// ADR-750: one folded overlay sample (explicit gradients: callable after the host's discard decision, WGSL twin)
+vec4 sxOv(vec4 r, vec2 fr, vec2 dfx, vec2 dfy) {
+  if (r.x < 0.0) return vec4(0.0); vec2 span = r.zw - r.xy;
+  vec2 uv = clamp(crispUv(vec3(r.xy + fr * span, vOvL), (abs(dfx) + abs(dfy)) * span).xy, r.xy, r.zw);
+  return textureGrad(uAtlas, vec3(uv, vOvL), dfx * span, dfy * span);
+}
 void main() {
   vec2 uv = clamp(crispUv(vec3(vUv.xy, vUv.z), fwidth(vUv.xy)).xy, vRect.xy, vRect.zw);
   vec2 spB = vec2((vView.x - vView.y) * 32.0, (vView.x + vView.y) * 16.0); // ADR-744: derivatives before any discard (WGSL twin)
   vec2 dSpX = dFdx(spB), dSpY = dFdy(spB), dLx = dFdx(vLocal), dLy = dFdy(vLocal);
   vec4 t = texture(uAtlas, vec3(uv, vUv.z));
   int artEarly = int(vArt.z + 0.5);
-  if (artEarly != 5 && t.a < (artEarly == 4 || artEarly == 7 ? 0.01 : 0.5)) discard;
+  vec4 ovc = vec4(0.0); // ADR-750: folded transition overlays, topmost first (they sit over this row's art)
+  if ((int(vInfo.z + 0.5) & 256) != 0) { vec2 fr = clamp(vLocal / vInfo.xy, 0.0, 1.0), dfx = dLx / vInfo.xy, dfy = dLy / vInfo.xy;
+    ovc = sxOv(vOv2, fr, dfx, dfy); if (ovc.a < 0.5) ovc = sxOv(vOv1, fr, dfx, dfy); }
+  if (artEarly != 5 && ovc.a < 0.5 && t.a < (artEarly == 4 || artEarly == 7 ? 0.01 : 0.5)) discard;
   // ADR-249: per-pixel ground-plane depth. The clamp (skirt = front-corner key) is not linear over the frame quad, so the
   // per-vertex key interpolated to ~0.35 tile behind the true ground plane mid-diamond: the vertex-colour mesh won the
   // depth test almost everywhere (hid gt water/land art; only small triangles near the front corners showed).
@@ -139,6 +175,7 @@ void main() {
   // Mode 4 is a lip / pool impact overlay: keep the diamond, write source alpha, and let the dest/source
   // water underneath show through (the pool is not a full-diamond refill).
   if (art != 3 && art != 6) { if (!inDiamond && q.y > 0.0) { bool right = q.x > 0.0; if (right ? (mask & 1) == 0 : (mask & 2) == 0) discard; } }
+  if (ovc.a >= 0.5) { oColor = vec4(ovc.rgb, 1.0); oEmissive = vec4(0.0); return; } // ADR-750: raw overlay colour, as the old mode-2 rows
   vec3 c = t.rgb;
   if (art == 3) { oColor = vec4(c, 1.0); oEmissive = vec4(0.0); return; }
   if (art == 4) { oColor = vec4(c, t.a); oEmissive = vec4(0.0); return; }
@@ -341,7 +378,7 @@ export class TileTerrain {
     const EI = (id: number): ReturnType<AtlasManager["animEntries"]> => { if (id < 0) return null; if (!eid.has(id)) eid.set(id, atlas.animEntries(id)); return eid.get(id)!; };
     const g = art ? this.ground(atlas) : null; const L: GroundLayer[] = []; const SL: { level: number; mask: number }[] = [];
     // ADR-747: per-tile base season + overlays, evaluated at the epoch's mid-hour so every chunk built in one epoch agrees.
-    const sxKey = this.sxKey(art), sx = sxKey !== 0 && !!g; const OV: number[] = [];
+    const sxKey = this.sxKey(art), sx = sxKey !== 0 && !!g; const OV: number[] = [], OE: number[] = [];
     const yq = sx && this.sxEpoch >= 0 ? (this.sxEpoch + 0.5) / 24 : this.sxYday, todq = yq - Math.floor(yq), sxL = this.sxL, rmask = this.readyMask;
     // ADR-253: everything below sees the view-space grid of quarter q (X, Y); wx / wy map a view cell to its world tile.
     const wx = (X: number, Y: number): number => (q === 0 ? X : q === 1 ? Y : q === 2 ? -X - 1 : -Y - 1);
@@ -410,7 +447,7 @@ export class TileTerrain {
         // ADR-747: land takes its own base season (when its pages are resident); water keeps the global season until
         // the drainage freeze rule lands, so the ice the renderer shows always matches gameplay's frozen predicate.
         let ts = art - 1; if (sx) { const b = water ? this.sxWater : sxBaseSeason(yq, sxL, tx, ty); if (rmask & (1 << b)) ts = b; }
-        groundLayers(tileAt, x, y, ts, tintAt, L, groundHash(tx, ty), grazed); let n = 0;
+        groundLayers(tileAt, x, y, ts, tintAt, L, groundHash(tx, ty), grazed); let n = 0, host = -1;
         for (const l of L) {
           let key = l.key;
           // ADR-409: slope art (ADR-410) for the base layer when it ships; until then the flat base
@@ -426,14 +463,19 @@ export class TileTerrain {
           if (es) overlays.put(x + 0.5, y + 0.5, z, es.first, es.count, es.fps, mask, e.ax, e.ay, 0, DRAIN_SURF_MODE, surf!.d[0], surf!.d[1], 0, 0); // ADR-744: flow streaks blended over the water / ice cell (its geometry)
           if (wl) data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 1, mode, cT(x, y), cT(x + 1, y), cT(x + 1, y + 1), cT(x, y + 1));
           else if (ice) data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, -1, mode, 0, 0, 0, 0);
-          else data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 0, mode, drops[0]!, drops[1]!, drops[2]!, drops[3]!);
+          else { data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 0, mode, drops[0]!, drops[1]!, drops[2]!, drops[3]!);
+            host = sxFoldHost(e, mask) ? data.n - FLOATS : -1; } // ADR-750: the tile's last land row can carry its overlays
           n++;
         }
         // ADR-747: transition overlays (dry, leaf, frost, snow, slush, puddle, sprout, petal) over base + edges, in list
         // order, as gt decals (mode 2: binary-alpha art, no procedural snow / puddles on top), owned by their tile.
-        if (sx && n && mat && this.sxOvReady) { const k = sxOverlays(yq, sxL, tx, ty, ts, todq, OV);
+        // ADR-750: folded - up to two ride on the tile's last land row (no extra instance), the rest go three per mode-2
+        // row (own entry + two folded); the old one-row-per-overlay stack doubled the ground pass in a window.
+        if (sx && n && mat && this.sxOvReady) { const k = sxOverlays(yq, sxL, tx, ty, ts, todq, OV); OE.length = 0;
           for (let o = 0; o < k; o++) { const e = EI(g.id(sxOverlayKey(OV[o]!, tx, ty))); if (!e) continue;
-            data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 0, 2, 0, 0, 0, 0); n++; } }
+            if (sxFoldHost(e, 0)) OE.push(e.first);
+            else { data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 0, 2, 0, 0, 0, 0); n++; host = -1; } }
+          n += sxFoldRows(data, OE, host, x + 0.5, y + 0.5, z, mask); }
         // ADR-251: gt_side faces where a +x / +y neighbour is lower, one per level of drop (left half +y, right half +x;
         // the shader's skirt rule keeps the half whose mask bit is set). Drawn over the polygon-offset mesh cliff, which
         // stays the fallback (no gt_side art, void neighbours, drops deeper than GROUND_SIDE_MAX_LEVELS).
