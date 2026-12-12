@@ -23,7 +23,7 @@ import { GUIDE_BOOK_ICON_FILE } from "./guide-art.js";
 import { navPad, PadEdges, padKeyEdge, traceAction, type PadControl } from "./pad-input.js";
 const isTyping = (t: EventTarget | null): boolean => t instanceof HTMLInputElement && t.type !== "checkbox" && t.type !== "range";
 import { EasedBar, zombiePose } from "./load-progress.js";
-import { TIPS, TIP_BG, TIP_COLOR, TIP_PAD_X, TIP_PAD_Y, TIP_RADIUS, nextTip } from "./tips.js";
+import { TIPS, TIP_BG, TIP_COLOR, TIP_PAD_X, TIP_PAD_Y, TIP_RADIUS, nextTip, randomTipIndex } from "./tips.js";
 import { installKeyboardViewport } from "./keyboard-viewport.js";
 interface Branding { title: string; tagline: string; logo: string; bg: "" | "flat" | "parallax"; plates: boolean; icons: boolean; loading: boolean; loadingAnim: boolean }
 declare const __BRANDING__: Branding | undefined;
@@ -191,6 +191,20 @@ function mpSection(title: string, help: string, ...body: HTMLElement[]): HTMLEle
   s.append(...body); return s;
 }
 
+/** ADR-754: map a tap on the survey <img> to survey pixels. The image is a square shown with
+ * object-fit: contain inside a wide box, so it is pillarboxed: taps must be mapped through the
+ * centred content rect, not linearly across the whole box (the old mapping compressed taps
+ * toward the centre and left the edge rings effectively untappable). Returns the CSS px-per-
+ * survey-pixel scale too, so the caller can size the tap target in finger units. */
+export function surveyTapPixel(rect: { left: number; top: number; width: number; height: number }, clientX: number, clientY: number): { px: number; py: number; scale: number } | undefined {
+  const scale = Math.min(rect.width / PREVIEW.width, rect.height / PREVIEW.height);
+  if (!(scale > 0)) return undefined;
+  const ox = rect.left + (rect.width - PREVIEW.width * scale) / 2, oy = rect.top + (rect.height - PREVIEW.height * scale) / 2;
+  const px = (clientX - ox) / scale, py = (clientY - oy) / scale;
+  if (px < 0 || py < 0 || px >= PREVIEW.width || py >= PREVIEW.height) return undefined;
+  return { px, py, scale };
+}
+
 export class BootUI {
   readonly root = document.createElement("div");
   private fill = document.createElement("div");
@@ -201,7 +215,7 @@ export class BootUI {
   private tip = document.createElement("p");
   /** ADR-669: the one-line "tap for another tip" hint under the tip, shown only while tips are on. */
   private tipHint = document.createElement("div");
-  private tipIdx = 0;
+  private tipIdx = randomTipIndex(); // ADR-753: a different tip starts each loading screen
   private tipPadTimer = 0; private tipPadGen = 0;
   private tipKey: ((e: KeyboardEvent) => void) | undefined;
   private hideGen = 0;
@@ -232,7 +246,7 @@ export class BootUI {
     track.setAttribute("role", "progressbar"); track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); this.track = track;
     this.lbl.className = "lbl"; this.lbl.setAttribute("aria-live", "polite");
     this.pct.className = "pct"; this.pct.dataset["role"] = "load-pct"; this.pct.textContent = "0%";
-    this.tip.className = "tip"; this.tip.dataset["role"] = "tip"; this.tip.textContent = localizeTemps(TIPS[0]!);
+    this.tip.className = "tip"; this.tip.dataset["role"] = "tip"; this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!);
     this.tip.addEventListener("pointerdown", () => this.advanceTip()); // ADR-669: tap/click for the next tip
     this.tipHint.className = "tip-hint"; this.tipHint.dataset["role"] = "tip-hint"; this.tipHint.textContent = "Tap the tip — or press A — for another tip";
     this.body.append(this.lane, this.lbl, this.pct, this.tip, this.tipHint);
@@ -540,9 +554,9 @@ export class BootUI {
           const t = tapCand; tapCand = undefined;
           if (!t || t.pinched || e.pointerId !== t.id || lastSpawnPx.length === 0) return;
           const r = preview.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return;
-          const px = (e.clientX - r.left) * PREVIEW.width / r.width, py = (e.clientY - r.top) * PREVIEW.height / r.height;
-          let best = -1, bestD = 7; // survey pixels: the ring radius is 3.4, so 7 is a forgiving tap target
-          lastSpawnPx.forEach((m, i) => { const d = Math.hypot(m.px - px, m.py - py); if (d < bestD) { bestD = d; best = i; } });
+          const tap = surveyTapPixel(r, e.clientX, e.clientY); if (!tap) return; // ADR-754: pillarbox-aware (see surveyTapPixel)
+          let best = -1, bestD = Math.max(9, 22 / tap.scale); // ~22 CSS px finger target (the ring radius is 3.4 survey px)
+          lastSpawnPx.forEach((m, i) => { const d = Math.hypot(m.px - tap.px, m.py - tap.py); if (d < bestD) { bestD = d; best = i; } });
           if (best >= 0) selectSpawn(best);
         });
         preview.addEventListener("pointercancel", () => { tapCand = undefined; });

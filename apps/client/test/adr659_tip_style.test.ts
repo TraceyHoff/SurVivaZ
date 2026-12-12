@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { BootUI } from "../src/menu.js";
 import { TIPS, TIP_BG, TIP_COLOR, TIP_PAD_X, TIP_PAD_Y, TIP_RADIUS } from "../src/tips.js";
 
-beforeEach(() => { document.head.innerHTML = ""; document.body.innerHTML = `<div id="game-root"><canvas id="game"></canvas></div>`; localStorage.clear(); vi.useFakeTimers(); });
+beforeEach(() => { document.head.innerHTML = ""; document.body.innerHTML = `<div id="game-root"><canvas id="game"></canvas></div>`; localStorage.clear(); vi.useFakeTimers(); vi.spyOn(Math, "random").mockReturnValue(0); }); // ADR-753: pin the random start tip to TIPS[0]
 afterEach(() => { vi.useRealTimers(); });
 
 describe("ADR-659: bright red tips on a black panel", () => {

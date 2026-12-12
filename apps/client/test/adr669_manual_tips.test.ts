@@ -10,7 +10,7 @@ import { TIPS } from "../src/tips.js";
 const tip = (ui: BootUI): HTMLElement => ui.root.querySelector<HTMLElement>("[data-role=tip]")!;
 
 describe("ADR-669/675: manual tip cycling, no auto-rotation (fake timers)", () => {
-  beforeEach(() => { document.head.innerHTML = ""; document.body.innerHTML = `<div id="game-root"><canvas id="game"></canvas></div>`; localStorage.clear(); vi.useFakeTimers(); });
+  beforeEach(() => { document.head.innerHTML = ""; document.body.innerHTML = `<div id="game-root"><canvas id="game"></canvas></div>`; localStorage.clear(); vi.useFakeTimers(); vi.spyOn(Math, "random").mockReturnValue(0); }); // ADR-753: start tip is random; pin it to TIPS[0] here
   afterEach(() => { vi.useRealTimers(); });
 
   test("time passing never changes the tip when nobody touches anything", () => {
@@ -60,6 +60,7 @@ describe("ADR-669: gamepad A advances the tip (real timers)", () => {
   let pressed = false;
   beforeEach(() => {
     document.head.innerHTML = ""; document.body.innerHTML = `<div id="game-root"><canvas id="game"></canvas></div>`; localStorage.clear();
+    vi.spyOn(Math, "random").mockReturnValue(0); // ADR-753: pin the random start tip to TIPS[0]
     pressed = false;
     const pad = { index: 0, id: "adr669-test-pad", connected: true, mapping: "standard", axes: [0, 0, 0, 0],
       buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 0 ? pressed : false, touched: false, value: 0 })) };

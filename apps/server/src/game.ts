@@ -9,7 +9,7 @@ import { parseChunkKey } from "@engine/world";
 /** Authoritative game server: world + gameplay + streaming chunks + persistence + NetServer sessions. */
 import { ChannelRegistry, CommandRejected, DEFAULT_TICK_HZ, FixedLoop, installCommandHandlers, cosmeticsHashes, type CosmeticCatalogLike, Membership, Owner, PlayerId, Season, SEASON_COUNT, TimeOfDay, Transform, World, type Entity, type PermissionsRes } from "@engine/core";
 import { CHUNK_SIZE, ChunkManager, DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, ProceduralGenerator, DRAINAGE_GEN, computeSpawnPoints, chunkKeyOf, type BuildingGrid, type PopulationSpawner } from "@engine/world";
-import { computeAiSpawnPoints, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, addTemporarySafeSpawnPoint, GAMEPLAY_COMMANDS, ARMS_COMMANDS, DISEASE_COMMANDS, HOTBAR_COMMANDS, RECLAIM_COMMANDS, MOVE_COMMANDS, stampAbandonedChunk, drainAbandonedStamps, ARMS_EVENT_RELIABILITY, Exploded, Reloaded, VehicleStationOpened, installPartyCommands, PartyInvitePending, installClanCommands, ClanInvitePending, ClanStatus, syncSocialMembership, clanState, encodeClanState, decodeClanState, loadClanState, queueCommand, edgeCommands, spawnPlayer, spawnResourceNode, isSunkenCacheNode, setSpawnPoints, spawnPoints as worldSpawnPoints, pickSpawnPoint, spawnPointAt, gameplayDefs, worldgenBands, computeWildCropTopUp, setIntent, IntentAction, nearestMeleeTarget, ResourceNode, PlayerIntent, registerGameplayCommands, installEconomy, installPopulation, installCustomization,
+import { computeAiSpawnPoints, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, addTemporarySafeSpawnPoint, GAMEPLAY_COMMANDS, ARMS_COMMANDS, DISEASE_COMMANDS, HOTBAR_COMMANDS, RECLAIM_COMMANDS, MOVE_COMMANDS, stampAbandonedChunk, drainAbandonedStamps, ARMS_EVENT_RELIABILITY, Exploded, Reloaded, VehicleStationOpened, installPartyCommands, PartyInvitePending, installClanCommands, ClanInvitePending, ClanStatus, syncSocialMembership, clanState, encodeClanState, decodeClanState, loadClanState, queueCommand, edgeCommands, spawnPlayer, spawnResourceNode, isSunkenCacheNode, setSpawnPoints, spawnPoints as worldSpawnPoints, pickSpawnPoint, spawnPointAt, gameplayDefs, worldgenBands, computeWildCropTopUp, setIntent, IntentAction, nearestAttackTarget, ResourceNode, PlayerIntent, registerGameplayCommands, installEconomy, installPopulation, installCustomization,
   appearanceServerHooks, applyReplication, installStallBuyHook, installViewBonus, setHitValidator, installPvp, PVP, installBedRespawn, installCraftQueue, installExpressionCommands, installVehicleCommands, installVehicleCraftCommands, installVehicleGuard, requestEmote, CraftQueue, CraftQueuesRes, playerNames, stallListing, listingRevision, stallOf, tillOf, StallHeader, StallOwnerKind, installMapMarkerCommands, MapMarker } from "@engine/gameplay";
 import { AppearanceServer, ChatServer, NameSync, NetServer, StallResult, StallServer, TileSync, validateHit, type ClientSession, type ServerTransport, type StallHooks } from "@engine/net";
 import { createAgentStore, type AgentIdentityStore } from "./agents.js";
@@ -270,9 +270,13 @@ export function createGameServer(o: GameServerOptions): GameServer {
       if (cmd?.edges && players.get(clientId)?.entity === e) for (const c of edgeCommands(cmd.edges, w, e)) queueCommand(w, e, handlers.registry, handlers.registry.make(c.def, c.values as never));
       if (cmd && (cmd.buttons & (Act.Gather | Act.Attack)) && players.get(clientId)?.entity === e && !stanceBlocksActions(w, e)) { // ADR-244: no attack / gather while carrying or asleep
         // Hand/interact is never combat. Only the dedicated primary/attack control may strike.
-        const foe = (cmd.buttons & Act.Attack) && !(cmd.buttons & Act.Gather) ? nearestMeleeTarget(w, e) : undefined;
+        // ADR-755: the attack picker is aim-aware and ranged-capable (nearestAttackTarget), and an
+        // attack press that finds no target is a whiff — it must NOT fall through to gathering
+        // (that turned attacks pressed mid-chase into grass-picking). The gather branch runs only
+        // for the hand/interact button itself.
+        const foe = (cmd.buttons & Act.Attack) && !(cmd.buttons & Act.Gather) ? nearestAttackTarget(w, e, { x: cmd.aimX ?? 0, y: cmd.aimY ?? 0, ...(cmd.aimMode !== undefined ? { mode: cmd.aimMode } : {}) }) : undefined;
         if (foe !== undefined) setIntent(w, e, { action: IntentAction.Attack, target: foe });
-        else {
+        else if (cmd.buttons & Act.Gather) {
           // ADR-160: bare-handed loot: a loot bag in reach that is closer than any node opens instead of gathering
           const target = nearestNode(e); const nt = target !== undefined ? w.get(target, Transform) : undefined; const et = w.get(e, Transform);
           const bag = handLootTarget(w, e, nt && et ? Math.hypot(nt.x - et.x, nt.y - et.y) : Infinity);

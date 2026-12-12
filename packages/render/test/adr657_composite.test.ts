@@ -1,6 +1,7 @@
 /**
  * ADR-657 (composite): CompositePass's CPU half (compositeUniforms) is exactly what draw() binds; its GL call streams
  * (minimal and fully-featured params, safe mode) are pinned to a golden recorded from the pre-split code.
+ * ADR-756: the golden gains exactly two calls (uVis / uVisRadius, at their no-op defaults) — verified by regeneration.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -41,7 +42,7 @@ describe("ADR-657 WebGPU composite pass (fake device)", () => {
     expect([...f.subarray(24, 28)]).toEqual([U.bands, U.bandMix, U.nightMin, U.sat].map(Math.fround));
     expect([...f.subarray(28, 32)]).toEqual([U.contrast, U.bloomStrength, 16, 32].map(Math.fround));
     expect([...f.subarray(40, 44)]).toEqual([100, 900, 412, -914]);
-    expect([...f.subarray(44, 52)]).toEqual([12, -7, 3, 0, 1, 1, 0, 0]);
+    expect([...f.subarray(44, 52)]).toEqual([12, -7, 3, 0, 1, 1, 0, 2.6].map(Math.fround)); // ADR-756: slots 50/51 = uVis / uVisRadius (defaults 0 / 2.6)
     expect([...f.subarray(52, 52 + 64)]).toEqual([...U.heat!].map(Math.fround));
     const m = packCompositeUniforms(compositeUniforms(compositeParams(false)), false);
     expect(m[49]).toBe(0); expect(m[48]).toBe(0); expect([...m.subarray(52)].every((x) => x === 0)).toBe(true);

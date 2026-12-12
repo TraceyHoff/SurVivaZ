@@ -24,7 +24,7 @@ export function packCompositeUniforms(U: CompositeUniforms, glRows: boolean, out
   v3(0, U.ambient, U.fog); v3(4, U.fogColor, U.haze); v3(8, U.nightTint, U.storm); v3(12, U.lift, U.time); v3(16, U.gain, U.night); v3(20, U.flashColor, U.wind);
   out.set([U.bands, U.bandMix, U.nightMin, U.sat, U.contrast, U.bloomStrength, U.lutSizeA, U.lutSizeB, U.lutMix, U.lutStrength, U.flash, U.cloudAlpha,
     U.cloudScale, U.shimmer, U.shimmerScale, U.shimmerSpeed, U.origin[0], U.origin[1], U.size[0], U.size[1], U.cloudOffset[0], U.cloudOffset[1], U.heatCount, U.transparent,
-    U.hasShimmerTex, glRows ? 1 : 0, 0, 0], 24);
+    U.hasShimmerTex, glRows ? 1 : 0, U.vis, U.visRadius], 24); // ADR-756: d.z / d.w
   out.fill(0, 52);
   if (U.heat) out.set(U.heat.subarray(0, Math.min(U.heat.length, MAX_HEAT * 4)), 52);
   return out;

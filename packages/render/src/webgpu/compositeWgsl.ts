@@ -6,7 +6,7 @@
  *   a4 = (uGain, uNight)        a5 = (uFlashColor, uWind)  b0 = (uBands, uBandMix, uNightMin, uSat)
  *   b1 = (uContrast, uBloomStrength, uLutSizeA, uLutSizeB) b2 = (uLutMix, uLutStrength, uFlash, uCloudAlpha)
  *   b3 = (uCloudScale, uShimmer, uShimmerScale, uShimmerSpeed)   w = (uWorldOrigin, uWorldSize)
- *   c  = (uCloudOffset, uHeatCount, uTransparent)          d = (uHasShimmerTex, glRows, 0, 0)    heat[16] = uHeat
+ *   c  = (uCloudOffset, uHeatCount, uTransparent)          d = (uHasShimmerTex, glRows, uVis, uVisRadius)    heat[16] = uHeat
  *
  * Screen-space inputs (scene, emissive, light, bloom) are sampled at the GL uv when they hold GL row order
  * (d.y = 1: parity harness, textures read back from GL) and at (u, 1 - v) when WebGPU rendered them natively;
@@ -98,6 +98,11 @@ fn scr(uv: vec2f) -> vec2f { return select(vec2f(uv.x, 1.0 - uv.y), uv, u.d.y > 
   let fogAmt = clamp(u.a0.w * (0.45 + 0.75 * n), 0.0, 0.92);
   let fogCol = u.a1.xyz * (0.3 + 0.7 * clamp(dot(u.a0.xyz, vec3f(0.33)), 0.0, 1.0)) + light * 0.06;
   col = mix(col, fogCol, fogAmt);
+  if (u.d.z > 0.0) { // ADR-756: weather closes in (u.d.z = uVis strength, u.d.w = uVisRadius in half-heights)
+    let ts = textureDimensions(uScene);
+    let vd = (vUv - vec2f(0.5)) * vec2f(f32(ts.x) / max(1.0, f32(ts.y)), 1.0);
+    col = mix(col, fogCol, clamp(u.d.z * smoothstep(u.d.w * 0.55, u.d.w, length(vd) * 2.0), 0.0, 0.97));
+  }
   col += vec3f(1.0, 0.6, 0.35) * u.a1.w * 0.05;
   col += u.a5.xyz * u.b2.z * (0.35 + 0.65 * scene);
   if (u.b1.y > 0.0) { col += bloomTexel * u.b1.y; }

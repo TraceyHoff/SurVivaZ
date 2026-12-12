@@ -10,6 +10,9 @@
 import { entityIndex, NetId, Transform, Weather, type Entity, type World } from "@engine/core";
 import { Anim, AnimState, BuildPiece, Dead, Equipment, Gatherer, GrownPlant, IntentAction, Inventory, NO_SLOT, NodeRegrow, PieceLink, PlayerIntent, ResourceNode, Road, Survival, Crop, WorkerTarget } from "../components.js";
 import { spawnResourceNode } from "../spawn.js";
+import { drainNewlyWet, waterSurfaceAt } from "../terrain.js"; // ADR-757
+import { untkey } from "../terrain_depth.js";
+import { installSpatialIndex } from "@engine/world";
 import { ChunkNodes, swapChunkNode } from "../world.js";
 import { populationTile, PopulationTiles } from "../population.js";
 import { TerrainRes } from "../world.js";
@@ -101,10 +104,23 @@ export function respawnSystem(world: World, dt = 1 / 20): void {
     const r = world.get(g, NodeRegrow)!; if (world.tick < r.respawnAtTick) continue;
     const def = defs.resources.get(r.kind); if (!def) { world.destroy(g); continue; }
     const t = world.get(g, Transform)!;
-    let spot = findRegrowSpot(world, t.x, t.y, world.rngFor("regrow", world.getField(g, NetId, "id") ?? g));
+    // ADR-757: never regrow into water. If the marker's tile is under water now (a flood lake
+    // that stayed, a basin that refilled), the search re-anchors on the nearest dry shore tile;
+    // if the whole neighbourhood is a new lake, the node is gone for good. A chosen spot that
+    // sits under flow water (which lives on land tiles the spot search cannot see) is rejected
+    // the same way, so a node never comes back inside a lake it was harvested out of.
+    let anchor = { x: t.x, y: t.y };
+    if (nodeSubmerged(world, t.x, t.y)) {
+      const shore = nearestDryTile(world, t.x, t.y, 32);
+      if (!shore) { world.destroy(g); continue; }
+      anchor = shore;
+    }
+    let spot = findRegrowSpot(world, anchor.x, anchor.y, world.rngFor("regrow", world.getField(g, NetId, "id") ?? g));
+    if (spot && nodeSubmerged(world, spot.x, spot.y)) spot = undefined;
     if (!spot) {
       if (r.tries + 1 < cfg.maxTries) { world.set(g, NodeRegrow, { ...r, tries: r.tries + 1, respawnAtTick: world.tick + secondsToTicks(cfg.retrySeconds, dt) }); continue; }
-      spot = { x: t.x, y: t.y };
+      spot = { x: Math.floor(anchor.x) + 0.5, y: Math.floor(anchor.y) + 0.5 };
+      if (!nodeDryLand(world, spot.x, spot.y)) { world.destroy(g); continue; } // not real dry land: the node is lost
     }
     // ADR-469: a wild tree regrows through its sapling stages (cropGrowthSystem grows it), not as an instant
     // full-size tree. Species with no sapling (generic `tree`, `resin_tree`) keep instant regrow.
@@ -112,6 +128,66 @@ export function respawnSystem(world: World, dt = 1 / 20): void {
     const n = saplingKind ? spawnCrop(world, spot.x, spot.y, saplingKind) : spawnResourceNode(world, def.id, spot.x, spot.y);
     swapChunkNode(world, g, n); world.destroy(g);
     emit(world, NodeRespawned, { node: n, kind: def.id });
+  }
+}
+
+/** ADR-757: is the tile under (x, y) water-covered right now (natural or flow water)? */
+export function nodeSubmerged(world: World, x: number, y: number): boolean {
+  const t = world.getResource(TerrainRes); if (!t) return false;
+  return waterSurfaceAt(t, Math.floor(x), Math.floor(y)) !== undefined;
+}
+
+/** ADR-757: a tile a node may stand on: real, loaded land with no water over it. Void /
+ * ungenerated tiles (id 0, or outside the loaded terrain) do not count as dry land — a shore
+ * search must never anchor a respawn out in unmapped space. */
+export function nodeDryLand(world: World, x: number, y: number): boolean {
+  const t = world.getResource(TerrainRes); if (!t) return false;
+  const tx = Math.floor(x), ty = Math.floor(y);
+  if (t.loaded && !t.loaded(tx, ty)) return false;
+  if (t.tileAt(tx, ty) === 0) return false;
+  return waterSurfaceAt(t, tx, ty) === undefined;
+}
+
+/** ADR-757: the centre of the nearest dry tile to (x, y) within `maxR` tiles (Chebyshev rings,
+ * fixed scan order, so the choice is deterministic), or undefined when it is all water. */
+export function nearestDryTile(world: World, x: number, y: number, maxR: number): { x: number; y: number } | undefined {
+  const cx = Math.floor(x), cy = Math.floor(y);
+  for (let r = 1; r <= maxR; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      if (nodeDryLand(world, cx + dx + 0.5, cy + dy + 0.5)) return { x: cx + dx + 0.5, y: cy + dy + 0.5 };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * ADR-757: flood water destroys what it covers. terrainFlow and the weather flood note every
+ * tile that turns water-covered (noteNewlyWet); on the flow cadence this system removes every
+ * resource node standing on one — trees, sticks, bushes, fruit trees, rocks — through the
+ * ordinary depletion path, so it respawns later on the normal timer (and the respawn rule
+ * above keeps it out of any lake that stays). One-shot nodes (sunken caches) are treasure,
+ * not flora: the water leaves them be.
+ */
+export function floodNodeSystem(world: World, dt = 1 / 20): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const wet = drainNewlyWet(world); if (!wet || wet.size === 0) return;
+  const defs = gameplayDefs(world); const dep = defs.depletion; const rn = world.store(ResourceNode);
+  const idx = installSpatialIndex(world);
+  const hit: Entity[] = [];
+  for (const k of wet) {
+    const [tx, ty] = untkey(k);
+    for (const e of idx.queryRadius(tx + 0.5, ty + 0.5, 0.75)) {
+      if (!world.has(e, ResourceNode) || !world.has(e, Transform)) continue;
+      const t = world.get(e, Transform)!;
+      if (Math.floor(t.x) === tx && Math.floor(t.y) === ty && !hit.includes(e)) hit.push(e);
+    }
+  }
+  for (const node of hit) {
+    if (!world.isAlive(node) || !world.has(node, ResourceNode)) continue;
+    const s = rn.slot(entityIndex(node)); const def = defs.resources.get(rn.data.kind[s]!);
+    if (!def || def.oneShot) continue;
+    depleteNode(world, node, def.id, world.tick + secondsToTicks(def.respawnSeconds * dep.respawnMul, dt), 0);
   }
 }
 

@@ -132,3 +132,5 @@ export const TIPS: readonly string[] = [
 ] as const;
 /** Next tip index, wrapping around (pure, so the rotation is testable without a timer). */
 export const nextTip = (i: number): number => (i + 1) % TIPS.length;
+/** ADR-753: a random starting tip index, so each loading screen opens on a different tip. */
+export const randomTipIndex = (rng: () => number = Math.random): number => Math.min(TIPS.length - 1, Math.max(0, Math.floor(rng() * TIPS.length)));

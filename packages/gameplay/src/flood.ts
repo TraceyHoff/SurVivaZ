@@ -37,7 +37,7 @@ import { isAuthority } from "./config.js";
 import { secondsToTicks, WeatherKind } from "./defs.js";
 import { WeatherChanged } from "./events.js";
 import { snowmeltActive, worldSeason } from "./systems/environment.js";
-import { terrainTileBlocked, TERRAIN, waterSurfaceAt } from "./terrain.js";
+import { noteNewlyWet, terrainTileBlocked, TERRAIN, waterSurfaceAt } from "./terrain.js";
 import { terrainDigAt, tkey, untkey } from "./terrain_depth.js";
 import { ensureChunkSurface, TerrainRes, type Terrain } from "./world.js";
 import floodRaw from "../data/flood.json";
@@ -120,6 +120,7 @@ function floodTile(world: World, t: Terrain, tx: number, ty: number, dist: numbe
   const setTile = t.setTile; if (!setTile) return 0;
   const origTile = t.tileAt(tx, ty);
   setTile(tx, ty, WATER_TILE); // natural water: the raw height (the bed) is left alone, so it renders flat at surface 0 and freezes
+  noteNewlyWet(world, tx, ty); // ADR-757: flood water destroys the resource nodes it covers
   const drainTick = kind === FLOOD_KIND_STORM
     ? world.tick + secondsToTicks(FLOOD.drainAfterSeconds, DT) + (FLOOD.maxDistance - dist) * secondsToTicks(FLOOD.drainStepSeconds, DT)
     : FLOOD_DRAIN_NEVER; // seasonal: summer sets it

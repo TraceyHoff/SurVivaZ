@@ -33,7 +33,7 @@ import { SpriteFlag, TileId } from "./ids.js";
 import { GroundArt, groundHash, groundLayers, GroundLayerKind, type GroundLayer } from "./groundArt.js";
 import { STATE_ANIMS, type AtlasSource } from "./assets/atlasManager.js";
 import { applySkyEvents, computeDayLighting, dimForWeather, undergroundInto } from "./timeOfDay.js";
-import { precipDrops, weatherTargets, type WeatherLevels } from "./weather.js";
+import { precipDrops, visibilityFromWeather, weatherTargets, type WeatherLevels } from "./weather.js";
 import { SEASON_GROUND, SeasonArt, seasonGroundRgb, seasonSpritePixels, seasonVisual, SUMMER_VISUAL, type SeasonVisual } from "./season.js";
 import { readDayFraction, readDayNumber, readWeather, readWind } from "./env.js";
 import { VfxLayer } from "./vfx.js";
@@ -605,6 +605,15 @@ export class Canvas2DRenderer {
     if (w <= 0 || h <= 0) return;
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (wt.fog > 0.02) { g.fillStyle = `rgba(203,212,220,${(wt.fog * 0.32).toFixed(3)})`; g.fillRect(0, 0, w, h); }
+    // ADR-756: the same shortened sight as the WebGL2 composite — a radial veil that reaches
+    // full fog at visibilityFromWeather's radius (in half-heights from the screen centre).
+    const vis = visibilityFromWeather(wt);
+    if (vis.strength > 0) {
+      const R = vis.radius * h / 2;
+      const grad = g.createRadialGradient(w / 2, h / 2, R * 0.55, w / 2, h / 2, Math.max(R, R * 0.55 + 1));
+      grad.addColorStop(0, "rgba(203,212,220,0)"); grad.addColorStop(1, `rgba(203,212,220,${(vis.strength * 0.97).toFixed(3)})`);
+      g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    }
     if (wt.rain > 0.01) {
       const drops = precipDrops("rain", wt.rain, w, h, time, wt.wind, 260);
       g.strokeStyle = "rgb(174,194,224)"; g.lineWidth = 1;

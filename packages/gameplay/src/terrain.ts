@@ -126,6 +126,20 @@ function flow(world: World): FlowState {
   return f;
 }
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/**
+ * ADR-757: tiles that turned water-covered since the last drain (flow spread, basin fill,
+ * weather floods). The node system (gathering.ts floodNodeSystem) drains this on the flow
+ * cadence and destroys the resource nodes the water went over.
+ */
+const newlyWetTiles = new WeakMap<World, Set<number>>();
+export function noteNewlyWet(world: World, tx: number, ty: number): void {
+  let s = newlyWetTiles.get(world); if (!s) newlyWetTiles.set(world, (s = new Set()));
+  s.add(tkey(tx, ty));
+}
+export function drainNewlyWet(world: World): ReadonlySet<number> | undefined {
+  const s = newlyWetTiles.get(world); if (s) newlyWetTiles.delete(world); return s;
+}
+
 function wake(world: World, tx: number, ty: number): void { const f = flow(world).frontier; f.add(tkey(tx, ty)); for (const [dx, dy] of N4) f.add(tkey(tx + dx, ty + dy)); }
 
 const raw = (t: Terrain, x: number, y: number): number => t.rawHeightAt?.(x, y) ?? t.heightAt(x, y);
@@ -593,6 +607,7 @@ export function terrainFlowStep(world: World): number {
   const rebase = (x: number, y: number, surface: number): void => { setDigBulk(world, x, y, surface - gen(x, y)); indexDirty = true; };
   for (const [x, y, s, bed, basinId, srcKey] of flooded) {
     rebase(x, y, s); t.setTile(x, y, WATER_TILE); t.setRawHeight(x, y, flowWaterRaw(s));
+    noteNewlyWet(world, x, y); // ADR-757: the water just went over this tile
     for (const [dx, dy] of N4) st.frontier.add(tkey(x + dx, y + dy));
     if (basinId >= 0) {
       const b = st.basins.get(basinId)!;
@@ -651,6 +666,7 @@ function syncBasins(world: World, t: Terrain, st: FlowState): boolean {
       } else if (bed <= b.surface) { // should be wet, at the shared level
         const wantRaw = isSource && b.surface >= 0 ? bed : flowWaterRaw(b.surface);
         if (!isWaterId(cid) || raw(t, x, y) !== wantRaw) {
+          if (!isWaterId(cid)) noteNewlyWet(world, x, y); // ADR-757: a dry tile joins the water
           if (!isSource && !isWaterId(cid)) { const g = terrainLevel(cid, raw(t, x, y)) - terrainDigAt(world, x, y); setDigBulk(world, x, y, b.surface - g); wroteDig = true; }
           if (isSource) b.dried.delete(k);
           setTile(x, y, WATER_TILE); setRawHeight(x, y, wantRaw);

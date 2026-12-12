@@ -77,6 +77,21 @@ export function precipDrops(mode: "rain" | "snow", level: number, w: number, h: 
   return out;
 }
 
+/**
+ * ADR-756: how far the player can see in this weather. Fog closes sight the most; a storm
+ * nearly as much; driving snow / a blizzard next; heavy rain least. `strength` is the fog
+ * blend at the edge of vision (0 = clear, no limit), `radius` is where sight ends, in
+ * half-screen-heights from the screen centre (the camera centres the player): 2.6 in clear
+ * weather (off-screen), 0.75 in full fog. The composite passes (GLSL + WGSL) and the Canvas2D
+ * fallback all consume this one mapping, so every renderer shortens sight the same way.
+ */
+export function visibilityFromWeather(ws: WeatherLevels): { strength: number; radius: number } {
+  const s = Math.max(ws.fog, ws.storm * 0.9, ws.snow * 0.75, ws.rain * 0.6);
+  if (s <= 0.02) return { strength: 0, radius: 2.6 };
+  const c = Math.min(1, s);
+  return { strength: c, radius: 2.6 - 1.85 * c };
+}
+
 export class WeatherState implements WeatherLevels {
   rain = 0; snow = 0; fog = 0; wind = 0; storm = 0;
   /** Seconds to reach ~63% of the way. */

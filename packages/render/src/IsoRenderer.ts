@@ -43,7 +43,7 @@ import type { TerrainFrameArgs } from "./webgpu/terrainParity.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass } from "./composite.js";
-import { WeatherPass, WeatherState, weatherDraws, weatherTargets, type WeatherDraw } from "./weather.js";
+import { WeatherPass, WeatherState, visibilityFromWeather, weatherDraws, weatherTargets, type WeatherDraw } from "./weather.js";
 import type { WeatherFrame } from "./webgpu/postPass.js";
 import { applySkyEvents, computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
 import { isoZDepthFactor } from "./depth.js";
@@ -803,8 +803,10 @@ export class IsoRenderer implements Renderer {
       if (la && lb) { lutA = la; lutB = lb; lutMix = kf.t; } else if (la || lb) { lutA = (la ?? lb)!; } }
     const night = Math.max(0, Math.min(1, Math.max(day.glow, 1 - (amb[0] + amb[1] + amb[2]) / 1.6)));
     if (bloomOn) pass("bloom");
+    const visNow = visibilityFromWeather(ws); // ADR-756: fog / storm / snow / rain shorten sight
     const cp: CompositeParams | null = diag.safe ? null : {
       ambient: amb, fog: this.settings.fog ? ws.fog : 0, haze: day.haze, storm: ws.storm, night, wind: ws.wind, time: this.time,
+      vis: this.settings.fog ? visNow.strength : 0, visRadius: visNow.radius,
       origin: [rect.x0, rect.y1], size: [rect.x1 - rect.x0, rect.y0 - rect.y1], style,
       fogColor: kf ? this.mixFog(kf.fog, day.fog) : day.fog,
       bloom: bloomOn ? this.bloom.output : null, bloomStrength: style.bloom.strength * (1 + (style.bloom.nightBoost - 1) * night),

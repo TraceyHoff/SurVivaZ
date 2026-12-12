@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { Transform, World, type Entity } from "@engine/core";
 import * as G from "@engine/gameplay";
 import { chunkKeyOf } from "@engine/world";
@@ -54,6 +54,7 @@ describe("Task 14: world-ready condition", () => {
 
 describe("Task 14: second loading screen", () => {
   test("BootUI shows a tip on the first screen and showLoading restores the loading layout", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0); // ADR-753: start tip is random; pin it to TIPS[0]
     const ui = new BootUI("/");
     expect(ui.root.dataset["boot"]).toBe("loading");
     const tip = ui.root.querySelector<HTMLElement>("[data-role=tip]")!;

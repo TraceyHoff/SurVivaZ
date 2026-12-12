@@ -7,7 +7,7 @@
 import { blockMul, stanceMode, wake } from "../stance.js";
 import { QUALITY_DAMAGE_MUL, slotQuality } from "../quality.js";
 import { StanceMode } from "../components.js";
-import { entityIndex, NetId, Transform, type Entity, type World } from "@engine/core";
+import { AimMode, entityIndex, NetId, Transform, type Entity, type World } from "@engine/core";
 import { Anim, AnimState, Attacker, BuildPiece, DamageCause, Dead, Equipment, Health, HitReact, IntentAction, Inventory, NO_SLOT, PlayerIntent, Survival, VitalsState, Zombie } from "../components.js";
 import { gameplayDefs, isAuthority, rangeSlack } from "../config.js";
 import { secondsToTicks, type WeaponDef } from "../defs.js";
@@ -20,7 +20,7 @@ import { spendStamina } from "../systems/vitals.js";
 import { checkHit, tagCombat } from "./pvp.js";
 import { contractDisease } from "../diseases.js";
 import { installSpatialIndex } from "@engine/world";
-import { Animal, Mount, Pet, Riding } from "../components.js";
+import { Animal, Driver, Mount, Pet, Riding } from "../components.js";
 import { mountOfRider, MOUNT_TUNING } from "../mount_defs.js";
 import { dropZombieLoot } from "../population.js";
 import { damageMulFor } from "../skills/tree.js";
@@ -55,8 +55,71 @@ export function nearestMeleeTarget(world: World, e: Entity): Entity | undefined 
   const reach = heldWeapon(world, e).range + 0.4 + rangeSlack(world, e);
   let best: Entity | undefined; let bd = Infinity;
   for (const o of installSpatialIndex(world).queryRadius(t.x, t.y, reach)) {
-    if (o === e || !world.isAlive(o) || !world.has(o, Health) || world.has(o, Dead) || !(world.has(o, Zombie) || world.has(o, Animal)) || world.has(o, Pet) || (world.isRegistered(Mount) && world.has(o, Mount))) continue; // ADR-319: tamed mounts are not auto-targeted
+    if (!autoTargetable(world, e, o)) continue;
     const d = distance(world, e, o); if (d <= reach && d < bd) { bd = d; best = o; }
+  }
+  return best;
+}
+
+/** ADR-755: may the attack button auto-target this entity? Live zombies / animals only — players,
+ * structures, pets (ADR-145) and tamed mounts (ADR-319) stay explicit, never swung at by accident. */
+const autoTargetable = (world: World, e: Entity, o: Entity): boolean =>
+  o !== e && world.isAlive(o) && world.has(o, Health) && !world.has(o, Dead) && (world.has(o, Zombie) || world.has(o, Animal)) && !world.has(o, Pet) && !(world.isRegistered(Mount) && world.has(o, Mount));
+
+/**
+ * ADR-755: extra distance (tiles) beyond the swing reach at which a melee target can be ACQUIRED,
+ * and how far combatSystem will step the attacker in to land the blow. Chasing prey at a run, the
+ * press almost never coincides with a tick where the gap is already inside the swing reach, so
+ * attacks while moving whiffed even at touching distance; the target is now acquired a step early
+ * and the swing lunges the shortfall.
+ */
+export const ATTACK_STEP = 1.0;
+
+/** ADR-755: the held item's ranged def when the held item is an unbroken ranged weapon. */
+function heldRanged(world: World, e: Entity): { range: number } | undefined {
+  const slot = world.getField(e, Equipment, "mainHandSlot");
+  if (slot === undefined || slot === NO_SLOT || !world.has(e, Inventory)) return undefined;
+  if (isBrokenSlot(world, e, slot, gameplayDefs(world))) return undefined;
+  return gameplayDefs(world).items.get(slotItem(world, e, slot).item)?.ranged ?? undefined;
+}
+
+/**
+ * ADR-755: the attack button's target picker (the server's applyInput uses this for humans;
+ * nearestMeleeTarget above stays the strict in-reach picker other callers rely on).
+ *  - Melee weapon: the nearest auto-targetable creature within swing reach + ATTACK_STEP
+ *    (combatSystem steps in for the shortfall).
+ *  - Ranged weapon: creatures out to the weapon's ranged reach, chosen by the player's aim —
+ *    a world-point aim (mouse) picks the creature nearest the aim point (within 4 tiles of it);
+ *    a direction aim (stick / touch) picks the nearest creature inside the ±60° facing cone
+ *    (the ADR-521 cone). Point-blank creatures are always eligible by nearness: at arm's length
+ *    a ranged weapon melees (resolveAttack), so the closest thing is the right target there.
+ */
+export function nearestAttackTarget(world: World, e: Entity, aim?: { x: number; y: number; mode?: number }): Entity | undefined {
+  const t = world.get(e, Transform); if (!t) return undefined;
+  const slack = rangeSlack(world, e);
+  const meleeReach = heldWeapon(world, e).range + 0.4 + slack;
+  const ranged = heldRanged(world, e);
+  if (!ranged) {
+    const reach = meleeReach + ATTACK_STEP;
+    let best: Entity | undefined; let bd = Infinity;
+    for (const o of installSpatialIndex(world).queryRadius(t.x, t.y, reach)) {
+      if (!autoTargetable(world, e, o)) continue;
+      const d = distance(world, e, o); if (d <= reach && d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+  const reach = ranged.range + slack;
+  const worldPoint = aim !== undefined && aim.mode === AimMode.WorldPoint;
+  const dir = worldPoint ? undefined : aim && (Math.abs(aim.x) > 1e-6 || Math.abs(aim.y) > 1e-6) ? { x: aim.x, y: aim.y } : { x: Math.cos(t.facing ?? 0), y: Math.sin(t.facing ?? 0) };
+  const dl = dir ? Math.hypot(dir.x, dir.y) || 1 : 1;
+  let best: Entity | undefined; let bs = Infinity;
+  for (const o of installSpatialIndex(world).queryRadius(t.x, t.y, reach)) {
+    if (!autoTargetable(world, e, o)) continue;
+    const oT = world.get(o, Transform)!; const dx = oT.x - t.x, dy = oT.y - t.y; const d = Math.hypot(dx, dy); if (d > reach) continue;
+    if (d <= meleeReach + ATTACK_STEP) { if (d < bs) { bs = d; best = o; } continue; } // point-blank: nearest wins
+    if (worldPoint) { const ad = Math.hypot(oT.x - aim!.x, oT.y - aim!.y); if (ad <= 4 && ad + 3 < bs) { bs = ad + 3; best = o; } continue; }
+    if (dir && d > 1e-6 && (dx * dir.x + dy * dir.y) / (d * dl) < 0.5) continue; // outside the ±60° cone
+    if (d + 3 < bs) { bs = d + 3; best = o; }
   }
   return best;
 }
@@ -157,10 +220,19 @@ export function combatSystem(world: World, dt: number): void {
     if (world.tick < world.getField(e, Attacker, "cooldownUntilTick")!) continue;
     if (!world.isAlive(target) || !(world.has(target, Health) || world.has(target, BuildPiece)) || world.has(target, Dead)) continue;
     const w = heldWeapon(world, e); const slack = rangeSlack(world, e); const piece = world.has(target, BuildPiece);
-    const melee = w.range + (piece ? 0.6 : 0.4) + slack; const dist = distance(world, e, target);
+    const melee = w.range + (piece ? 0.6 : 0.4) + slack; let dist = distance(world, e, target);
     const mode = resolveAttack(world, e, dist, melee, slack, dt);
     const reach = mode.kind === "melee" ? melee : mode.reach;
-    if (dist > reach) continue;
+    if (dist > reach) {
+      // ADR-755: melee step-in — a target acquired within ATTACK_STEP beyond the swing reach is
+      // still hit: the attacker lunges the shortfall. Melee mode only (never a ranged / thrown /
+      // explosive shot), and never from a vehicle seat or a mount's back (the seat does the moving).
+      if (mode.kind !== "melee" || dist > reach + ATTACK_STEP || world.has(e, Driver) || (world.isRegistered(Riding) && world.has(e, Riding))) continue;
+      const a = world.get(e, Transform)!, b = world.get(target, Transform)!;
+      const k = (dist - reach + 0.05) / dist;
+      world.set(e, Transform, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+      dist = reach - 0.05;
+    }
     const stamina = mode.kind === "ranged" ? mode.staminaCost : w.staminaCost;
     if (world.has(e, Survival) && !spendStamina(world, e, stamina, dt)) continue;
     world.setField(e, Attacker, "cooldownUntilTick", world.tick + secondsToTicks(mode.kind === "ranged" ? mode.cooldownSeconds : w.cooldownSeconds, dt));
