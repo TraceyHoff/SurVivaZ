@@ -33,7 +33,7 @@ describe("facing-split vehicle art (dirFrames, Art 62e55cf/64a18d2)", () => {
         expect(r.entry).toBe(at.base + ref.frame); expect(r.ax).toBeCloseTo(ref.anchorX, 5); expect(r.ay).toBeCloseTo(ref.anchorY, 5); n++;
         if (!a.dirFrames) expect(ref.atlas.id).toBe(reg.frame(s.id, a.name, f, 0).atlas.id);
       } }
-    expect(n).toBeGreaterThan(split.length * 8 - 1);
+    expect(n).toBeGreaterThan(split.filter((s) => s.animList[0]!.directions === 8).length * 8 - 1); // ADR-747: packed 1-way gt_sx_ overlay rects also carry dirFrames
   });
 
   it("streams and refcounts the facing's page, never the legacy full-size page", () => {

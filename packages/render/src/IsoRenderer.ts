@@ -16,7 +16,7 @@ import { reportRenderError } from "./report.js";
  */
 import { buildSceneTarget, type SceneDepth } from "./gl/sceneTarget.js";
 import { formatSceneDiag, type SceneDiag } from "./sceneDiag.js";
-import { AssetManager, entityIndex, Transform, type World } from "@engine/core";
+import { AssetManager, entityIndex, Transform, sxParticleRates, sxChanging, type World } from "@engine/core";
 import { computeSun, newSunState, type SunState } from "./sun.js";
 import { DEFAULT_ISO, screenToWorld, terrainZToFloor, tileToChunk, toView, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig, type TileMap } from "@engine/world";
 import { IsoCamera, type Rect } from "./camera.js";
@@ -637,6 +637,8 @@ export class IsoRenderer implements Renderer {
     const sv = seasonVisual(world); const SU = this.seasonU;
     SU[0] = sv.fall; SU[1] = sv.winter; SU[2] = sv.snow; SU[3] = sv.ice;
     this.terrain.season = SU; this.tiles.season = SU; this.tiles.groundSeason = sv.art; // ADR-246: gt_ ground art season
+    { const T = this.tiles; T.sxOn = !!sv.sx; T.sxYday = sv.yday ?? 0; T.sxL = sv.L ?? 0; T.sxEpoch = sv.epoch ?? -1; T.sxWinFrom = sv.winFrom ?? -1; T.sxWinTo = sv.winTo ?? -1; T.sxWater = sv.waterArt ?? sv.art; T.sxOvOn = !!sv.sx && sxChanging(sv.yday!, sv.L!); // ADR-747
+      if (sv.sx) sxParticleRates(sv.yday!, sv.L!, this.weatherFx.season); else sxParticleRates(0, 0, this.weatherFx.season); }
     this.syncGrazedBinding(world); // ADR-256: single-world demos (client uses IsoView.setGrazed from the net world)
     this.sprites.season = sv; this.sprites.seasonSnowCap = Math.max(sv.snow * 1.15, sf.snow * 0.9);
     this.terrain.surfaceStyle = { puddles: su.puddles, wetDarken: su.wetDarken, skyRefl: su.skyReflection };

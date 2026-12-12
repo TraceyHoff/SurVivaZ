@@ -2094,7 +2094,9 @@ export class AtlasManager {
   private packMemo = new Map<string, { layers: number; planLayers: number; totalFrames: number; at: { layer: number; x: number; y: number; base: number }[] }>();
   /** ADR-251: season whose gt_<season>_p* pages are pinned at 1x (TileTerrain sets the drawn one; the others may halve). */
   groundPinSeason: "summer" | "fall" | "winter" | "spring" = "summer";
-  private groundPinOk(key: string): boolean { const m = /^gt_(summer|fall|winter|spring)_/.exec(key); return !m || m[1] === this.groundPinSeason; }
+  /** ADR-747: the other season of a transition window (both gt sets pinned at 1x while the window is open). */
+  groundPinSeason2: "summer" | "fall" | "winter" | "spring" | undefined = undefined;
+  private groundPinOk(key: string): boolean { const m = /^gt_(summer|fall|winter|spring)_/.exec(key); return !m || m[1] === this.groundPinSeason || m[1] === this.groundPinSeason2; }
   /** MaxRects placement of `order` (in that order) across layers: best short side fit, rects padded by a 2px gutter and
    *  rounded to 4px. Pure: returns the placement, pack() applies it. */
   private maxRects(order: AtlasRT[]): { at: Map<AtlasRT, { layer: number; x: number; y: number }>; layers: number } {

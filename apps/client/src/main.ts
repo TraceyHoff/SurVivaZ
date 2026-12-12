@@ -116,6 +116,7 @@ void loadAssetContentHashes(new URL(`${import.meta.env.BASE_URL}art/`, location.
 const wq = params.get("weather"); const wi = wq ? WEATHERS.indexOf(wq) : -1;
 const sq = params.get("season"); const si = sq ? (SEASONS.indexOf(sq === "autumn" ? "fall" : sq) >= 0 ? SEASONS.indexOf(sq === "autumn" ? "fall" : sq) : Number.isFinite(Number(sq)) ? Number(sq) : -1) : -1;
 const seasonOv = si >= 0 ? { season: si } : {};
+const sdayOv = num("sday") !== undefined ? { sday: num("sday")! } : {}; // ADR-747: ?sday= year-day pin (view only)
 const serverParam = params.get("server");
 /** Main menu unless a URL param already picks the mode (?offline=1, ?server=, ?menu=0: tests/screenshots). */
 /** ?creator=shot&seed=N[&facing=0..7][&body=|sex=][&freeze=1][&timeout=ms]: deterministic creator capture (no menu / world); sets window.__creatorReady (ADR-124, ADR-130). */
@@ -140,7 +141,7 @@ onStage("renderer", 0);
 const glLevel = effectiveLevel(location.search);
 const wantIso = glLevel !== "debug" && typeof WebGL2RenderingContext !== "undefined";
 const isoReady: Promise<void> = wantIso ? (async () => {
-  const v = await IsoView.create(canvas, import.meta.env.BASE_URL, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi, intensity: num("intensity") ?? 1 } : {}), ...seasonOv }, onStage);
+  const v = await IsoView.create(canvas, import.meta.env.BASE_URL, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi, intensity: num("intensity") ?? 1 } : {}), ...seasonOv, ...sdayOv }, onStage);
   const onResize = (): void => v.resize(innerWidth, innerHeight, devicePixelRatio || 1); addEventListener("resize", onResize);
   // Task 19: rotating the phone must reflow without a reload. Rotation fires resize on most browsers, but
   // orientationchange covers ones that fire it first / report stale metrics on resize alone; onResize is cheap

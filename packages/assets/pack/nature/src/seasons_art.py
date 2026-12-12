@@ -29,7 +29,7 @@ def load(p): return json.load(open(p))
 def hx(s): s = s.lstrip('#'); return np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)], np.float32)
 
 MAIN = load(R + 'manifest.json')
-SEASON_ATLAS = lambda k: k.startswith('season_')
+SEASON_ATLAS = lambda k: k.startswith('season_') and not k.startswith('season_x_')  # ADR-747: keep the transition pages on re-run
 MAIN['atlases'] = [a for a in MAIN['atlases'] if not SEASON_ATLAS(a['key'])]          # re-runnable
 MAIN['sprites'] = [s for s in MAIN['sprites'] if not SEASON_ATLAS(s['atlas'])]
 AT = {a['key']: a for a in MAIN['atlases']}; SP = {s['key']: s for s in MAIN['sprites']}

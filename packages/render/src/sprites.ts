@@ -13,7 +13,7 @@
  */
 import { fireAnimTime } from "./fire-anim.js";
 import { SEASON_SPRITE_GLSL, SEASON_FOLIAGE, SEASON_SNOWCAP, SEASON_GROUND, SEASON_ROOFSNOW, SUMMER_VISUAL, SeasonArt, type SeasonVisual } from "./season.js";
-import { AnimState as CoreAnimState, entityIndex, lerpAngle, PrevTransform, Transform, type ComponentDef, type World } from "@engine/core";
+import { AnimState as CoreAnimState, entityIndex, lerpAngle, PrevTransform, Transform, sxResourceStage, SxFamily, type ComponentDef, type World } from "@engine/core";
 import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, fromView, viewRect, chunkKey, floorToTerrainZ, terrainZToFloor, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig } from "@engine/world";
 import { createProgram, GLSL_COMMON, type FrameStats, type Program } from "./gl/util.js";
 import { SUN_LOW_MIN_CASTER } from "./sun.js";
@@ -818,11 +818,20 @@ export class SpriteBatch {
   private pickSid = new Int32Array(0); private pickFlags = new Int32Array(0); private pickStamp = new Int32Array(0); private pickEpoch = 0; private pickKey = -1;
   private pickOut = { sid: 0, flags: 0 };
   /** `<key>_<season>` art when the registry has it (no procedural pass), else the sprite + its season class flags. */
-  seasonPick(atlas: AtlasManager, sid: number): { sid: number; flags: number } {
+  seasonPick(atlas: AtlasManager, sid: number, wx?: number, wy?: number): { sid: number; flags: number } {
     const out = (this.pickOut ??= { sid: 0, flags: 0 }); // lazy: tests Object.create this class without field initializers
     const reg = atlas.registry; if (!reg) { out.sid = sid; out.flags = 0; return out; }
     if (this.seasonArtReg !== reg) { this.seasonArt = new SeasonArt(reg); this.seasonArtReg = reg; this.pickKey = -1; }
-    const vis = this.season; const key = vis.art * 2 + (vis.fall + vis.winter + vis.spring > 0 ? 1 : 0); // numeric epoch key: no per-call string
+    const vis = this.season;
+    // ADR-747: staged resources (trees, bushes, grass, flowers, pine) pick per tile from the transition schedule; the
+    // (sid, stage) -> sprite map is cached in SeasonArt, the stage itself is a few float ops (no allocation).
+    if (wx !== undefined && wy !== undefined && vis.sx) {
+      const fam = this.seasonArt!.family(sid);
+      if (fam !== SxFamily.None) {
+        const st = sxResourceStage(fam, vis.yday!, vis.L!, Math.floor(wx), Math.floor(wy)); const id = this.seasonArt!.stageSprite(sid, st);
+        out.sid = id; out.flags = id !== sid ? 0 : fam === SxFamily.Pine ? this.seasonArt!.flags(sid) : 0; return out;
+      }
+    } const key = vis.art * 2 + (vis.fall + vis.winter + vis.spring > 0 ? 1 : 0); // numeric epoch key: no per-call string
     if (key !== this.pickKey) { this.pickKey = key; this.pickEpoch = (this.pickEpoch ?? 0) + 1; }
     this.pickSid ??= new Int32Array(0); this.pickFlags ??= new Int32Array(0); this.pickStamp ??= new Int32Array(0);
     if (sid >= this.pickSid.length) { const n = Math.max(1024, sid + 1); const a = new Int32Array(n); a.set(this.pickSid); this.pickSid = a; const b = new Int32Array(n); b.set(this.pickFlags); this.pickFlags = b; const c = new Int32Array(n); c.set(this.pickStamp); this.pickStamp = c; }
@@ -1176,7 +1185,7 @@ export class SpriteBatch {
       const i = entityIndex(sp.dense[k]!); const ts = tr.slot(i); if (ts < 0) return;
       const x = tx[ts]!, y = ty[ts]!, z = tz[ts]!;
       const vu = vc * x - vs * y, vv = vs * x + vc * y;
-      const sid = this.seasonPick(atlas, sp.data.spriteId[k]!).sid;
+      const sid = this.seasonPick(atlas, sp.data.spriteId[k]!, x, y).sid;
       if (!atlas.isStreamSprite(sid)) return;
       ringPrefetch(i, sid, (vu - vv) * hw, (vu + vv) * hh - z * zs, hasFocus ? (x - fwx) * (x - fwx) + (y - fwy) * (y - fwy) : Infinity);
     };
@@ -1210,12 +1219,12 @@ export class SpriteBatch {
       if (eq && eq.slot(i) >= 0) return -1;
       if (oh && oh.slot(i) >= 0) return -1;
       if (hitOf && hitOf(e) > 0) return -1;
-      const picked = this.seasonPick(atlas, sp.data.spriteId[k]!).sid;
+      const picked = this.seasonPick(atlas, sp.data.spriteId[k]!, x, y).sid; // ADR-747: per-tile stage
       if (atlas.isStreamSprite(picked)) return -1;
       const sg = this.nodeSig, ss = sh.slot(i), sn = this.season;
       sg[0] = i; sg[1] = sp.data.spriteId[k]!; sg[2] = sp.data.frameId[k]!; sg[3] = sp.data.flags[k]!;
       sg[4] = sp.data.tint[k]!; sg[5] = sp.data.scale[k]!; sg[6] = x; sg[7] = y; sg[8] = z; sg[9] = f;
-      sg[10] = sn.spring; sg[11] = sn.summer; sg[12] = sn.fall; sg[13] = sn.winter; sg[14] = sn.art;
+      sg[10] = sn.spring; sg[11] = sn.summer; sg[12] = sn.fall; sg[13] = sn.winter; sg[14] = sn.art + 4 * picked; // ADR-747: the picked stage sprite is part of the row
       sg[15] = vq; sg[16] = atlas.layoutVersion;
       sg[17] = ss >= 0 ? sh.data.alpha[ss]! : -1; sg[18] = ss >= 0 ? sh.data.length[ss]! : 0; sg[19] = blobW;
       return picked;
@@ -1282,7 +1291,7 @@ export class SpriteBatch {
       const vu = vc * x - vs * y, vv = vs * x + vc * y; f += vFace; // ADR-253: view position + art facing
       const sx = (vu - vv) * hw, sy = (vu + vv) * hh - z * zs;
       let sid = sp.data.spriteId[k]!;
-      const spk = this.seasonPick(atlas, sid); const seasonGr = spk.sid === sid && this.season.fall + this.season.winter > 0.002 ? SEASON_GROUND : 0; sid = spk.sid; const seasonFl = spk.flags; // ADR-239 (ADR-246: flat decals w/o season art get the ground pass)
+      const spk = this.seasonPick(atlas, sid, x, y); const seasonGr = spk.sid === sid && this.season.fall + this.season.winter > 0.002 ? SEASON_GROUND : 0; sid = spk.sid; const seasonFl = spk.flags; // ADR-239 (ADR-246: flat decals w/o season art get the ground pass)
       // manifest "stream" sheets: page in inside view + margin (animals: wider, they walk into view), keep resident inside
       // margin x STREAM_KEEP_FACTOR (hysteresis); outside both the page times out (AtlasManager.unloadIdleStream)
       const sprio = hasFocus ? (x - fwx) * (x - fwx) + (y - fwy) * (y - fwy) : Infinity;

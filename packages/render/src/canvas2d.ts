@@ -14,7 +14,7 @@ import { reportRenderError } from "./report.js";
  * Presents the subset of the IsoRenderer surface the client uses (camera, capabilities, atlas.setRegistry, bindGameplay,
  * loadLook, resize, render, tilemap, setFocusEntity, diagReport) so IsoView can drive either one.
  */
-import { Transform, PrevTransform, entityIndex, getAppearance, type World, type Entity } from "@engine/core";
+import { Transform, PrevTransform, entityIndex, getAppearance, sxResourceStage, SxFamily, sxBaseSeason, sxOverlays, sxOverlayKey, sxParticleRates, type World, type Entity } from "@engine/core";
 import { GrazedTiles } from "./grazedTiles.js";
 import { fireAnimTime, hearthParticles, pieceFireFrame, isFireAnim, type HearthParticle } from "./fire-anim.js";
 import { previewLayers2D, tintPixels, type PreviewLayer2D } from "./character/preview2d.js";
@@ -448,6 +448,10 @@ export class Canvas2DRenderer {
     // ADR-253: (bx, by) and the cells below are VIEW indices (U, V) of quarter q; tile (x, y) sits at view point toView(x, y)
     // (C2D centres tile (x, y) on the point (x, y)), so view index -> world tile = fromView. q = 0 is unchanged.
     const B = GT_BLOCK, x0 = bx * B, y0 = by * B; let st = `${season}:g${this.grazedRev | 0}`; // ADR-256
+    // ADR-747: per-tile base season + transition overlays at the epoch's mid-hour (same schedule as WebGL2); the block
+    // stamp carries the epoch, so blocks rebake once per game-hour inside a transition (GT_BUILDS_PER_FRAME budget).
+    const sv = this.sv, sx = !!sv.sx; const yq = sx ? (sv.epoch! >= 0 ? (sv.epoch! + 0.5) / 24 : sv.yday!) : 0, todq = yq - Math.floor(yq); const OV: number[] = [];
+    if (sx) st += `:x${sv.epoch}:${sv.waterArt}`;
     const ca = fromView(x0 - 1, y0 - 1, q), cb = fromView(x0 + B, y0 + B, q); // world tile bounds of the block (+1 ring)
     const wx0 = Math.min(ca.x, cb.x), wx1 = Math.max(ca.x, cb.x), wy0 = Math.min(ca.y, cb.y), wy1 = Math.max(ca.y, cb.y);
     for (let cy = Math.floor(wy0 / CHUNK_SIZE); cy <= Math.floor(wy1 / CHUNK_SIZE); cy++) for (let cx = Math.floor(wx0 / CHUNK_SIZE); cx <= Math.floor(wx1 / CHUNK_SIZE); cx++) { const n = tm.getChunk(cx, cy); st += n ? `,${n.version}` : ",x"; if (this.grazedTiles) st += `g${this.grazedTiles.chunkRev(cx, cy)}`; }
@@ -498,7 +502,10 @@ export class Canvas2DRenderer {
       // sides need none: their strip is covered by the tiles behind, as the oracle measures 0.)
       if (cell) for (const f of cell.geom.slopeFaces) if (f.side === 0 || f.side === 2)
         ops.push({ poly: offsetC2DPoly(f.poly, dx, d * 16 + GT_OY + topPad), style: this.cliffColor(cell.t, cell.wx, cell.wy, c2dCliffShade(f.side)) });
-      groundLayers(at, x, y, season, tintAt, L, w ? groundHash(w.x, w.y) : undefined, grazed);
+      const wt = w ?? { x, y }; const isW = isWaterId(at(x, y));
+      const ts = sx ? (isW ? Math.max(0, Math.min(3, sv.waterArt ?? season)) : sxBaseSeason(yq, sv.L!, wt.x, wt.y)) : season;
+      groundLayers(at, x, y, ts, tintAt, L, w ? groundHash(w.x, w.y) : undefined, grazed);
+      if (sx && !isW && L.length) { const n = sxOverlays(yq, sv.L!, wt.x, wt.y, ts, todq, OV); for (let o = 0; o < n; o++) L.push({ key: sxOverlayKey(OV[o]!, wt.x, wt.y), kind: GroundLayerKind.Leaves }); }
       for (const l of L) {
         // ADR-415: water tiles draw their gt_water art here (baked colour, ADR-251) with the same deep->shallow
         // brightness ramp the WebGL2 shader applies (0.80 deep -> 1.06 shallow). The old skip left the console
@@ -521,7 +528,7 @@ export class Canvas2DRenderer {
   /** Draws the visible gt blocks (iso order); blocks not baked yet fall back to flat diamonds. Returns false = no gt art. */
   private drawGroundArt(tm: TileMap, reg: AssetRegistry, cx: number, cy: number, R: number, s: number, ox: number, oy: number, stats: FrameStats): boolean {
     const ga = this.groundArtEnabled ? this.groundArtOf(reg) : null; if (!ga) return false;
-    const g = this.ctx, B = GT_BLOCK, season = Math.max(0, Math.min(2, this.sv.art | 0)); this.gFrame++; this.groundStats = { blocks: 0, built: 0, cached: this.gBlocks.size };
+    const g = this.ctx, B = GT_BLOCK, season = Math.max(0, Math.min(3, this.sv.art | 0)); // ADR-747: spring art too (the clamp predated ADR-260) this.gFrame++; this.groundStats = { blocks: 0, built: 0, cached: this.gBlocks.size };
     const vx0 = -ox / s, vx1 = (this.w - ox) / s, vy0 = -oy / s, vy1 = (this.h - oy) / s; let budget = GT_BUILDS_PER_FRAME;
     const q = this.camera.view; const cv0 = toView(cx, cy, q); cx = cv0.u; cy = cv0.v; // ADR-253: view indices
     const bx0 = Math.floor((cx - R) / B), bx1 = Math.floor((cx + R) / B), by0 = Math.floor((cy - R) / B), by1 = Math.floor((cy + R) / B);
@@ -568,6 +575,7 @@ export class Canvas2DRenderer {
   private wvfx = new VfxLayer(); readonly weatherFx = new WeatherFx();
   private drawWeatherFx(world: World, reg: AssetRegistry, kind: number, wt: { snow: number; wind: number }, daylight: number, time: number, s: number, ox: number, oy: number, stats: FrameStats): void {
     const dt = Math.max(0, Math.min(0.1, time - this.wvfx.now)); this.wvfx.update(time); this.weatherFx.scale = 0.5;
+    sxParticleRates(this.sv.sx ? this.sv.yday! : 0, this.sv.sx ? this.sv.L! : 0, this.weatherFx.season); // ADR-747
     const w = readWind(world); const wv = Math.min(2, (w.speed > 0 ? w.speed : DEFAULT_STYLE.wind.defaultSpeed * (1 + 3 * wt.wind)) / Math.max(0.1, DEFAULT_STYLE.wind.refSpeed)); const dir = w.speed > 0 ? w.dir : DEFAULT_STYLE.wind.defaultDir;
     const iso = this.camera.iso, hw = iso.tileW / 2, hh = iso.tileH / 2; const sx0 = -ox / s, sx1 = (this.w - ox) / s, sy0 = -oy / s, sy1 = (this.h - oy) / s;
     const t = (a: number, b: number): [number, number] => { const w = fromView((a / hw + b / hh) / 2, (b / hh - a / hw) / 2, iso.view ?? 0); return [w.x, w.y]; }; const A = t(sx0, sy0), B = t(sx1, sy0), C = t(sx0, sy1), D = t(sx1, sy1);
@@ -602,8 +610,11 @@ export class Canvas2DRenderer {
   private seasonCache = new Map<string, HTMLCanvasElement | null>(); private seasonBuilds = 0;
   /** Frames recoloured per frame at most (the rest draw plain until the next frame): no hitch when the season turns. */
   static SEASON_BUILDS_PER_FRAME = 24; static SEASON_CACHE_MAX = 900;
-  private seasonPick(reg: AssetRegistry, sid: number): { sid: number; flags: number } {
+  private seasonPick(reg: AssetRegistry, sid: number, wx?: number, wy?: number): { sid: number; flags: number } {
     if (this.seasonArtReg !== reg) { this.seasonArt = new SeasonArt(reg); this.seasonArtReg = reg; }
+    const sv = this.sv; // ADR-747: staged resources pick per tile (same schedule as WebGL2)
+    if (wx !== undefined && wy !== undefined && sv.sx && this.seasonArt!.family(sid) !== SxFamily.None)
+      return this.seasonArt!.resolveStage(sid, sxResourceStage(this.seasonArt!.family(sid), sv.yday!, sv.L!, Math.floor(wx), Math.floor(wy)));
     return this.seasonArt!.resolve(sid, this.sv);
   }
   /** Recoloured copy of one frame (fall palette / bare winter / snow caps) or null (summer, budget, tainted image). */
@@ -781,7 +792,7 @@ export class Canvas2DRenderer {
     }
     if (tm) this.drawWaterfallArt(tm, Math.floor(c.x) - R, Math.floor(c.y) - R, 2 * R + 1, time); // ADR-389: art hook after ground (no-op without frames)
     // sprites: gather, sort by iso depth (screen y of the foot), draw
-    const reg = this.registry; const items: { e: Entity; sx: number; sy: number; depth: number; ord: number; front: boolean; pc?: C2DPiece }[] = [];
+    const reg = this.registry; const items: { e: Entity; sx: number; sy: number; depth: number; ord: number; front: boolean; pc?: C2DPiece; wx?: number; wy?: number }[] = [];
     this.updateCutaway(world); // ADR-417: indoor cutaway region from last frame's cover (also sets indoor)
     const occ = this.occContext(world, reg, time); // ADR-417: focus occlusion context for this frame
     const zf = isoZDepthFactor(iso); // ADR-417: continuous depth key (WebGL: key = u + v + z * zFactor)
@@ -794,7 +805,7 @@ export class Canvas2DRenderer {
       if (this.cut && e !== this.focus && lvl !== this.cutPlayerLevel && this.cut.has(tileKey(Math.floor(x), Math.floor(y)))) continue;
       const bed = this.bindings.bedFit?.(e) ? BED_SORT_EPS : 0; // ADR-244 (c): a lying sleeper sorts just after its bed (as WebGL)
       const vp = vq ? toView(x, y, vq) : null; // ADR-253: depth along the view axes
-      items.push({ e, sx: p.sx, sy: p.sy, depth: lvl * LEVEL_DEPTH + flatSortDepth(vp ? vp.u + vp.v : x + y, flat) + bed, ord: 1e15 + e, front: !!occ && (vp ? vp.u + vp.v : x + y) + z * zf > occ.fk + 0.05 });
+      items.push({ e, sx: p.sx, sy: p.sy, depth: lvl * LEVEL_DEPTH + flatSortDepth(vp ? vp.u + vp.v : x + y, flat) + bed, ord: 1e15 + e, front: !!occ && (vp ? vp.u + vp.v : x + y) + z * zf > occ.fk + 0.05, wx: x, wy: y });
     }
     if (reg) for (const pc of this.gatherPieces(world, reg)) items.push({ e: pc.e, sx: pc.sx, sy: pc.sy, depth: pc.depth, ord: pc.ord, front: false, pc });
     items.sort((a, b) => (a.depth - b.depth) || (a.ord - b.ord)); // ADR-197: total order (no equal-key coin flips) // Flat ground decals (roads) first: always under feet and entities
@@ -886,7 +897,7 @@ export class Canvas2DRenderer {
           stats.sprites++; continue;
         }
       }
-      const flatS = (sp.flags & SpriteFlag.Flat) !== 0; const spk = this.seasonPick(reg!, sp.spriteId); // ADR-239: <key>_<season> art first
+      const flatS = (sp.flags & SpriteFlag.Flat) !== 0; const spk = this.seasonPick(reg!, sp.spriteId, it.wx, it.wy); // ADR-239: <key>_<season> art first (ADR-747: per-tile stage)
       let f; try { f = reg!.dirFrame(spk.sid, anim, facing, tAnim); } catch { try { f = reg!.dirFrame(sp.spriteId, anim, facing, tAnim); } catch { continue; } }
       let img: CanvasImageSource | null = this.image(f.atlas.key); if (!img) continue;
       if ((vq & 1) && !spriteIsDirectional(reg!, spk.sid)) f = { ...f, flipX: !f.flipX }; // ADR-253 fallback: mirror single-facing art

@@ -9,7 +9,7 @@
  *   accepted as an alias of fall) win over procedural tinting when the registry has them; procedural otherwise.
  * GLSL + CPU (Canvas2D) recolours share the same maths so WebGL2 and the 2D fallback match.
  */
-import { Season, SEASON_NAMES, seasonAt, type SeasonInfo, type World } from "@engine/core";
+import { Season, SEASON_NAMES, seasonAt, sxEpoch, sxFamilyOf, sxSnowProgress, sxWindow, SX_STAGES, SxFamily, SxStage, type SeasonInfo, type World } from "@engine/core";
 
 /** Instance flag bits (sprite shader; above SpriteFlag u8 + CRISP 1024). */
 export const SEASON_FOLIAGE = 2048, SEASON_SNOWCAP = 4096;
@@ -34,12 +34,27 @@ export interface SeasonVisual {
   /** ground snow floor 0..1 (winter snowpack; weather snow adds on top) */ snow: number;
   /** water ice cover 0..1 */ ice: number;
   /** dominant season (0 summer, 1 fall, 2 winter, 3 spring) — picks `<key>_<season>` art */ art: number;
+  /** ADR-747 gradual transitions: per-tile schedule on (yday, L) — false = the legacy global swap (seasons off, ?season= override). */
+  sx?: boolean;
+  /** year day 0..4L (0 = summer start), season length in days, time of day 0..1 (frost burn-off) */ yday?: number; L?: number; tod?: number;
+  /** stage epoch (core sxEpoch): per-tile outputs only change when it does */ epoch?: number;
+  /** residency window: both seasons' gt pages stay resident (-1 = outside every window) */ winFrom?: number; winTo?: number;
+  /** the legacy global swap (blend >= 0.5) water still follows, so the drawn ice matches gameplay's frozen predicate */ waterArt?: number;
 }
 export const SUMMER_VISUAL: SeasonVisual = Object.freeze({ summer: 1, fall: 0, winter: 0, spring: 0, snow: 0, ice: 0, art: 0 });
 export function seasonVisualOf(s: SeasonInfo | undefined): SeasonVisual {
   if (!s) return SUMMER_VISUAL;
   const [su, fa, wi, sp] = s.weights; const w = wi ?? 0;
   const art = s.blend >= 0.5 ? s.next : s.index;
+  const L = s.lengthDays;
+  if (L >= 2) { // ADR-747: the real clock (the ?season= override reports lengthDays 1 and keeps the legacy global swap)
+    const yday = s.index * L + s.into, tod = s.into - Math.floor(s.into), win = sxWindow(yday, L), snow = sxSnowProgress(yday, L);
+    // Twins without stage art (buildings, rocks, roads) still swap globally, but into / out of winter at half snow cover,
+    // when the ramped roof snow (seasonSnowCap from `snow`) already covers most of what the winter art paints.
+    let tw = art; if (win && (win.to === 2 || win.from === 2)) tw = snow >= 0.5 ? 2 : win.to === 2 ? win.from : win.to;
+    return { summer: su ?? 0, fall: fa ?? 0, winter: w, spring: sp ?? 0, snow: 0.82 * snow, ice: smooth(0.3, 0.9, w), art: tw,
+      sx: true, yday, L, tod, epoch: sxEpoch(yday, L), winFrom: win ? win.from : -1, winTo: win ? win.to : -1, waterArt: art };
+  }
   return { summer: su ?? 0, fall: fa ?? 0, winter: w, spring: sp ?? 0, snow: 0.82 * smooth(0.15, 0.85, w), ice: smooth(0.3, 0.9, w), art };
 }
 export function seasonVisual(world: World): SeasonVisual { return seasonVisualOf(readSeason(world)); }
@@ -51,6 +66,7 @@ export interface SeasonClassRule { re: RegExp; flags: number }
 export const SEASON_CLASS_RULES: SeasonClassRule[] = [
   { re: /^(icon_|held_|item_|fx_|tile_|char|body_|hair|wear|ui_|floor|foundation|stairs|road|path)/, flags: 0 },
   { re: /(_fall|_autumn|_winter|_summer|_spring)$/, flags: 0 }, // explicit season art: no procedural pass
+  { re: /_(turn|bare|thaw|leafout|frost)$/, flags: 0 }, // ADR-747: in-between stage art (season_x_*): no procedural pass
   { re: /^(tree_pine|pine_)/, flags: SEASON_SNOWCAP },
   { re: /^(tree_stump)/, flags: SEASON_SNOWCAP },
   { re: /^(tree|oak_tree|birch|willow|bush|berry_bush|blueberry_bush|fiber_grass|flowers|reeds|hedge|shrub|fern|grass_)/, flags: SEASON_FOLIAGE | SEASON_SNOWCAP },
@@ -89,6 +105,28 @@ export class SeasonArt {
       this.vars.set(sid, v);
     }
     return v[season] ?? -1;
+  }
+  private fam = new Map<number, number>(); private stages = new Map<number, Int32Array>();
+  /** ADR-747: resource family of a sprite (core sxFamilyOf on its key; None for everything without stage art). */
+  family(sid: number): number { let f = this.fam.get(sid); if (f === undefined) { f = sxFamilyOf(this.keyOf(sid)); this.fam.set(sid, f); } return f; }
+  /** ADR-747: sprite for stage index st (core SxStage): 0 = the sprite itself, 1..3 its season twin, 4.. the
+   *  `<key>_<stage>` art. Missing art falls back to the season the stage leaves (turn -> summer, bare / frost -> fall,
+   *  thaw -> winter, leafout -> spring) and then to the sprite itself. Cached per (sid, stage). */
+  stageSprite(sid: number, st: number): number {
+    let v = this.stages.get(sid);
+    if (!v) { v = new Int32Array(SX_STAGES.length).fill(-2); this.stages.set(sid, v); }
+    let id = v[st]!; if (id !== -2) return id;
+    if (st === SxStage.Summer) id = sid;
+    else if (st <= SxStage.Spring) { id = this.variant(sid, st); if (id < 0) id = sid; }
+    else { const k = this.keyOf(sid); const t = k ? this.reg.ids.sprites.tryId(k + SX_STAGES[st]) : undefined;
+      id = t !== undefined ? t : this.stageSprite(sid, st === SxStage.Turn ? SxStage.Summer : st === SxStage.Thaw ? SxStage.Winter : st === SxStage.Leafout ? SxStage.Spring : SxStage.Fall); }
+    v[st] = id; return id;
+  }
+  /** ADR-747: draw sprite + flags for a staged resource: stage art and twins draw unflagged; the summer base keeps only
+   *  its snow-cap bit (pine), so an unswitched deciduous tree is never tinted by the global fall weight. */
+  resolveStage(sid: number, st: number): { sid: number; flags: number } {
+    const id = this.stageSprite(sid, st);
+    return id !== sid ? { sid: id, flags: 0 } : { sid, flags: this.family(sid) === SxFamily.Pine ? this.flags(sid) : 0 };
   }
   /** Sprite to draw + class flags for the current season: the variant (no procedural flags) when it exists. */
   resolve(sid: number, vis: SeasonVisual): { sid: number; flags: number } {

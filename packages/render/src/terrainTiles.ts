@@ -16,6 +16,7 @@
 import type { GrazedTiles } from "./grazedTiles.js";
 import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, viewRect, renderTileHeight, waterShoreTint, waterCornerTint, classifyGroundShape, groundSlopeArt, SHAPE_EDGE_TO_UV, type TileMap, type Chunk, type IsoConfig } from "@engine/world";
 import { SEASON_GROUND_GLSL } from "./season.js";
+import { sxBaseSeason, sxOverlays, sxOverlayKey } from "@engine/core";
 import { terrainDropEdges, DROP_EDGE_GLSL } from "./dropEdges.js";
 import { TERRAIN_TILE_TABLE_GLSL, TERRAIN_TILE_VERTEX_COUNT } from "./terrainTileTriangulation.js";
 import { createProgram, GLSL_COMMON, type FrameStats, type Program } from "./gl/util.js";
@@ -176,7 +177,7 @@ void main() {
 
 export { VS as TERRAIN_TILES_VS, FS as TERRAIN_TILES_FS };
 
-interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number; rows?: Float32Array }
+interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number; rows?: Float32Array; /** ADR-747 transition key the rows were built for */ sx?: number }
 /** ADR-656: one visible textured-tile chunk as draw() submits it: the instance rows GL holds (16 floats each: `count`
  *  opaque rows, then `overlayCount` blended impact-overlay rows), the chunk's surface uniforms, and whether the
  *  overlays were drawn inline (blended right after the chunk) or queued for drawOverlays() (ADR-507). */
@@ -228,7 +229,17 @@ export class TileTerrain {
   /** ADR-505: per-chunk grazed revisions (set with IsoRenderer.setGrazedTiles); undefined = legacy global grazedRev only. */
   grazedTiles: GrazedTiles | undefined;
   private gart: GroundArt | null = null; private gartReg: unknown = null;
-  private held: readonly number[] = []; private heldSeason = -1; private pend: readonly number[] = []; private pendSeason = -1;
+  /** ADR-747: retained gt page sets per season (both seasons of a transition window stay resident) + the ready mask. */
+  private sets = new Map<number, { ids: readonly number[]; ready: boolean }>(); private heldSeason = -1; readyMask = 0;
+  /** ADR-747 gradual transitions (IsoRenderer sets them per frame from SeasonVisual): per-tile base season + overlays
+   *  on the core schedule. sxOn false = the legacy single-season build. winFrom/winTo = residency window (-1 = none). */
+  sxOn = false; sxYday = 0; sxL = 0; sxEpoch = -1; sxWinFrom = -1; sxWinTo = -1; /** global water season (legacy swap) */ sxWater = 0;
+  /** Epoch-only chunk rebuilds allowed per frame (rows stay valid art until rebuilt; one game-hour steps). */
+  sxRebuildsPerFrame = 1; sxRebuilds = 0; private sxBudget = 0;
+  /** The transition key a chunk is built for: epoch + which seasons are resident (0 = legacy build). */
+  private sxKey(art: number): number { return this.sxOn && art ? this.sxEpoch * 128 + (this.sxOvReady ? 64 : 0) + this.readyMask * 4 + (this.sxWater & 3) : 0; }
+  /** ADR-747: overlays can show (core sxChanging span): the gt_sx_ground page stays retained only then. */
+  sxOvOn = false; private sxOvIds: number[] = []; private sxOvReady = false;
   /** ADR-253: build the two adjacent view quarters' chunks in idle frames (one chunk per frame without other builds). */
   prewarm = true;
   /** Ground art mode the chunks are built for: 0 legacy, 1 + season = gt (diag / tests). */
@@ -253,22 +264,36 @@ export class TileTerrain {
   /** ADR-246: the gt_ set for this atlas's registry (null = not shipped). */
   ground(atlas: AtlasManager): GroundArt | null {
     const reg = atlas.registry; if (!reg) return null;
-    if (this.gartReg !== reg) { this.gartReg = reg; const g = new GroundArt(reg); this.gart = g.available ? g : null; this.held.forEach((id) => atlas.releaseSprite(id)); this.pend.forEach((id) => atlas.releaseSprite(id)); this.held = []; this.pend = []; this.heldSeason = this.pendSeason = -1; }
+    if (this.gartReg !== reg) { this.gartReg = reg; const g = new GroundArt(reg); this.gart = g.available ? g : null; for (const e of this.sets.values()) e.ids.forEach((id) => atlas.releaseSprite(id)); this.sets.clear(); this.heldSeason = -1; this.readyMask = 0; this.sxOvIds = []; this.sxOvReady = false; }
     return this.gart;
   }
   /** Keeps the current season's gt pages retained (requested; never idle-evicted) and returns the art mode to build
    *  with: 1 + season once every page is resident, else 0 (legacy tile_* art while streaming). */
   private groundMode(atlas: AtlasManager): number {
     const g = this.groundArt ? this.ground(atlas) : null; if (!g) return 0;
-    const s = Math.max(0, Math.min(3, this.groundSeason | 0)); atlas.groundPinSeason = (["summer", "fall", "winter", "spring"] as const)[s]!; // ADR-251: pinned at 1x on the next rebuild
-    if (s === this.heldSeason && this.pendSeason >= 0) { this.pend.forEach((id) => atlas.releaseSprite(id)); this.pend = []; this.pendSeason = -1; }
-    if (s !== this.pendSeason && s !== this.heldSeason) { this.pend.forEach((id) => atlas.releaseSprite(id)); this.pend = g.pageSprites(s); this.pend.forEach((id) => atlas.retainSprite(id)); this.pendSeason = s; }
+    const NAMES = ["summer", "fall", "winter", "spring"] as const;
+    const s = Math.max(0, Math.min(3, this.groundSeason | 0));
+    // ADR-747: inside a transition window both seasons' pages stay retained (and pinned at 1x on the phone class);
+    // outside, only the drawn season's, exactly as before.
+    const w0 = this.sxOn ? this.sxWinFrom : -1, w1 = this.sxOn ? this.sxWinTo : -1;
+    const other = w0 >= 0 ? (s === w0 ? w1 : s === w1 ? w0 : -1) : -1;
+    atlas.groundPinSeason = NAMES[s]!; atlas.groundPinSeason2 = other >= 0 ? NAMES[other]! : undefined; // ADR-251: pinned at 1x on the next rebuild
+    const want = other >= 0 ? [s, other] : [s];
+    for (const w of want) if (!this.sets.has(w)) { const ids = g.pageSprites(w); ids.forEach((id) => atlas.retainSprite(id)); this.sets.set(w, { ids, ready: false }); }
     const ready = (ids: readonly number[]): boolean => { let ok = true; for (const id of ids) if (atlas.pageInfo(id).state !== "resident") { atlas.streamNear(id, true); ok = false; } return ok; };
-    if (this.pendSeason === s && ready(this.pend)) { // swap: the new season's pages are all resident
-      this.held.forEach((id) => atlas.releaseSprite(id)); this.held = this.pend; this.heldSeason = s; this.pend = []; this.pendSeason = -1;
+    let all = true; for (const w of want) { const e = this.sets.get(w)!; e.ready = ready(e.ids); all &&= e.ready; }
+    for (const [w, e] of this.sets) if (!want.includes(w)) { // previous season's art until every wanted set is resident (no hole)
+      if (all) { e.ids.forEach((id) => atlas.releaseSprite(id)); this.sets.delete(w); } else e.ready = ready(e.ids);
     }
-    if (this.heldSeason >= 0 && ready(this.held)) return 1 + this.heldSeason; // previous season's art until the swap
-    return 0;
+    let mask = 0; for (const [w, e] of this.sets) if (e.ready) mask |= 1 << w; this.readyMask = mask;
+    // ADR-747: the transition overlay sprites (resident gt_sx_ground page, ADR-246) are retained while overlays can show, released otherwise.
+    if (this.sxOn && this.sxOvOn) {
+      if (!this.sxOvIds.length) { const id = g.id("gt_sx_dry_1_q0"); if (id >= 0) { atlas.retainSprite(id); this.sxOvIds = [id]; } }
+      this.sxOvReady = this.sxOvIds.length > 0 && ready(this.sxOvIds);
+    } else { this.sxOvIds.forEach((id) => atlas.releaseSprite(id)); this.sxOvIds = []; this.sxOvReady = false; }
+    if (mask & (1 << s)) this.heldSeason = s;
+    else if (this.heldSeason < 0 || !(mask & (1 << this.heldSeason))) { this.heldSeason = -1; for (let k = 0; k < 4; k++) if (mask & (1 << k)) { this.heldSeason = k; break; } }
+    return this.heldSeason >= 0 ? 1 + this.heldSeason : 0;
   }
 
   /** ADR-506: reused per-build height ring (see build). */
@@ -284,6 +309,9 @@ export class TileTerrain {
     const eid = new Map<number, ReturnType<AtlasManager["animEntries"]>>();
     const EI = (id: number): ReturnType<AtlasManager["animEntries"]> => { if (id < 0) return null; if (!eid.has(id)) eid.set(id, atlas.animEntries(id)); return eid.get(id)!; };
     const g = art ? this.ground(atlas) : null; const L: GroundLayer[] = []; const SL: { level: number; mask: number }[] = [];
+    // ADR-747: per-tile base season + overlays, evaluated at the epoch's mid-hour so every chunk built in one epoch agrees.
+    const sxKey = this.sxKey(art), sx = sxKey !== 0 && !!g; const OV: number[] = [];
+    const yq = sx && this.sxEpoch >= 0 ? (this.sxEpoch + 0.5) / 24 : this.sxYday, todq = yq - Math.floor(yq), sxL = this.sxL, rmask = this.readyMask;
     // ADR-253: everything below sees the view-space grid of quarter q (X, Y); wx / wy map a view cell to its world tile.
     const wx = (X: number, Y: number): number => (q === 0 ? X : q === 1 ? Y : q === 2 ? -X - 1 : -Y - 1);
     const wy = (X: number, Y: number): number => (q === 0 ? Y : q === 1 ? -X - 1 : q === 2 ? -Y - 1 : X);
@@ -333,14 +361,17 @@ export class TileTerrain {
       if (art && g) { // ADR-246: gt_ layers (base, edges by priority, shore/bank | water or ice, leaves)
         const grazed = this.grazedAt ? (X: number, Y: number): boolean => this.grazedAt!(wx(X, Y), wy(X, Y)) : undefined;
         const mat = water ? undefined : groundMaterial(id);
-        groundLayers(tileAt, x, y, art - 1, tintAt, L, groundHash(tx, ty), grazed); let n = 0;
+        // ADR-747: land takes its own base season (when its pages are resident); water keeps the global season until
+        // the drainage freeze rule lands, so the ice the renderer shows always matches gameplay's frozen predicate.
+        let ts = art - 1; if (sx) { const b = water ? this.sxWater : sxBaseSeason(yq, sxL, tx, ty); if (rmask & (1 << b)) ts = b; }
+        groundLayers(tileAt, x, y, ts, tintAt, L, groundHash(tx, ty), grazed); let n = 0;
         for (const l of L) {
           let key = l.key;
           // ADR-409: slope art (ADR-410) for the base layer when it ships; until then the flat base
           // stays and the vertex shader tilts it geometrically, so nothing is ever invisible.
           if (l.kind === GroundLayerKind.Base && shape && mat && mat !== "water") {
             const sa = groundSlopeArt(shape);
-            if (sa) { const sk = groundSlopeKey(mat, art - 1, sa.kind, sa.dir); if (g.id(sk) >= 0) key = sk; }
+            if (sa) { const sk = groundSlopeKey(mat, ts, sa.kind, sa.dir); if (g.id(sk) >= 0) key = sk; }
           }
           const e = EI(g.id(key)); if (!e) continue; const wl = l.kind === GroundLayerKind.Water;
           const mode = l.kind === GroundLayerKind.Ice || l.kind === GroundLayerKind.Leaves ? 2 : 1;
@@ -350,12 +381,17 @@ export class TileTerrain {
           else data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 0, mode, drops[0]!, drops[1]!, drops[2]!, drops[3]!);
           n++;
         }
+        // ADR-747: transition overlays (dry, leaf, frost, snow, slush, puddle, sprout, petal) over base + edges, in list
+        // order, as gt decals (mode 2: binary-alpha art, no procedural snow / puddles on top), owned by their tile.
+        if (sx && n && mat && this.sxOvReady) { const k = sxOverlays(yq, sxL, tx, ty, ts, todq, OV);
+          for (let o = 0; o < k; o++) { const e = EI(g.id(sxOverlayKey(OV[o]!, tx, ty))); if (!e) continue;
+            data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 0, 2, 0, 0, 0, 0); n++; } }
         // ADR-251: gt_side faces where a +x / +y neighbour is lower, one per level of drop (left half +y, right half +x;
         // the shader's skirt rule keeps the half whose mask bit is set). Drawn over the polygon-offset mesh cliff, which
         // stays the fallback (no gt_side art, void neighbours, drops deeper than GROUND_SIDE_MAX_LEVELS).
         // ADR-409: a slope side draws no side face — the tilted top already meets the low neighbour.
         if (n && mat && mat !== "water" && mask) for (const sl of groundSideLevels(z, slopeU ? z : pu, slopeV ? z : pv, SL)) {
-          const e = EI(g.id(groundSideKey(mat, art - 1, sl.level))); if (!e) break;
+          const e = EI(g.id(groundSideKey(mat, ts, sl.level))); if (!e) break;
           data.put(x + 0.5, y + 0.5, z - sl.level, e.first, e.count, e.fps, sl.mask, e.ax, e.ay, 0, 1, 0, 0, 0, 0); n++;
           minZ = Math.min(minZ, z - sl.level);
         }
@@ -399,11 +435,15 @@ export class TileTerrain {
       for (let a = 0; a < 4; a++) { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, stride, opaque * stride + a * 16); gl.vertexAttribDivisor(a, 1); }
     } else if (overlayVao) { gl.deleteVertexArray(overlayVao); overlayVao = undefined; }
     gl.bindVertexArray(null);
-    return { vao, vbo, count: opaque, stamp: this.stamp(map, c), cx: c.cx, cy: c.cy, minZ, maxZ, atlasVersion: atlas.version, art, rows, ...(overlayVao ? { overlayVao, overlayCount } : {}) };
+    return { vao, vbo, count: opaque, stamp: this.stamp(map, c), cx: c.cx, cy: c.cy, minZ, maxZ, atlasVersion: atlas.version, art, rows, sx: sxKey, ...(overlayVao ? { overlayVao, overlayCount } : {}) };
   }
 
   private fresh(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): t is TileChunk {
-    return !!t && t.stamp === this.stamp(map, c) && t.atlasVersion === atlas.version && t.art === art;
+    return !!t && t.stamp === this.stamp(map, c) && t.atlasVersion === atlas.version && t.art === art && (t.sx ?? 0) === this.sxKey(art);
+  }
+  /** ADR-747: stale only because the transition epoch moved (rows still valid art): rebuilt within the per-frame budget. */
+  private sxStaleOnly(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): boolean {
+    return !!t && t.art === art && t.atlasVersion === atlas.version && (t.sx ?? 0) !== this.sxKey(art) && t.stamp === this.stamp(map, c);
   }
 
   /** ADR-267: synchronously prepare the destination quarter before any of it is presented. */
@@ -430,7 +470,7 @@ export class TileTerrain {
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     for (let i = 0; i < Q.length; i += 3) {
       const t = Q[i] as TileChunk, wet = Q[i + 1] as number, snow = Q[i + 2] as number;
-      gl.uniform1f(u.uWet ?? null, wet); gl.uniform1f(u.uSnow ?? null, snow); gl.uniform1f(u.uArtSnow ?? null, gtSnow(this.overlayArt, snow, this.season[2]));
+      gl.uniform1f(u.uWet ?? null, wet); gl.uniform1f(u.uSnow ?? null, snow); gl.uniform1f(u.uArtSnow ?? null, gtSnow(this.overlayArt, snow, this.sxOn ? 0 : this.season[2]));
       gl.bindVertexArray(t.overlayVao!); gl.drawArraysInstanced(gl.TRIANGLES, 0, TERRAIN_TILE_VERTEX_COUNT, t.overlayCount!); stats.drawCalls++;
     }
     gl.disable(gl.BLEND); gl.bindVertexArray(null); Q.length = 0;
@@ -457,12 +497,16 @@ export class TileTerrain {
       const syMin = (x0 + y0) * hh - 16 * this.iso.zStep, syMax = (x0 + y0 + 2 * S) * hh + 2 * hh;
       if (sxMax < rect.x0 || sxMin > rect.x1 || syMax < rect.y0 || syMin > rect.y1) continue;
       let t = cur.get(c);
-      if (!this.fresh(map, c, atlas, t, art)) { t = this.build(map, c, atlas, t, art, q); cur.set(c, t); }
+      if (!this.fresh(map, c, atlas, t, art)) {
+        if (this.sxStaleOnly(map, c, atlas, t, art) && this.sxBudget <= 0) { /* ADR-747: draw last epoch's rows; rebuilt in a later frame */ }
+        else { if (this.sxStaleOnly(map, c, atlas, t, art)) { this.sxBudget--; this.sxRebuilds++; } t = this.build(map, c, atlas, t, art, q); cur.set(c, t); }
+      }
+      if (!t) continue;
       if (!warm && this.prewarm && (!this.fresh(map, c, atlas, this.views[(q + 1) & 3]!.get(c), art) || !this.fresh(map, c, atlas, this.views[(q + 3) & 3]!.get(c), art))) warm = c;
       if (!t.count && !t.overlayCount) continue;
       const sf = perChunk?.(c.key) ?? surface;
       const ov = t.overlayCount && t.overlayVao ? (this.deferOverlays ? "deferred" : "inline") : "none";
-      each(t, { key: c.key, rows: t.rows, count: t.count, overlayCount: ov === "none" ? 0 : t.overlayCount!, wet: sf.wet, snow: sf.snow, artSnow: gtSnow(art, sf.snow, this.season[2]), overlays: ov });
+      each(t, { key: c.key, rows: t.rows, count: t.count, overlayCount: ov === "none" ? 0 : t.overlayCount!, wet: sf.wet, snow: sf.snow, artSnow: gtSnow(art, sf.snow, this.sxOn ? 0 : this.season[2]), overlays: ov }); // ADR-747: overlays carry the seasonal snow
     }
     return warm;
   }
@@ -520,7 +564,7 @@ export class TileTerrain {
     gl.uniform3f(u.uSkyRefl ?? null, U.skyRefl[0], U.skyRefl[1], U.skyRefl[2]);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas.tex); gl.uniform1i(u.uAtlas ?? null, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlas.frameTex); gl.uniform1i(u.uFrames ?? null, 1);
-    const art = this.groundMode(atlas); this.artMode = art; this.builds = 0;
+    const art = this.groundMode(atlas); this.artMode = art; this.builds = 0; this.sxBudget = this.sxRebuildsPerFrame;
     this.overlayQueue.length = 0; this.overlayArt = art;
     const q = (this.iso.view ?? 0) & 3; gl.uniform2f(u.uRot ?? null, U.rot[0], U.rot[1]);
     const warm = this.visit(map, atlas, rect, art, surface, perChunk, activeKeys, (t, d) => {

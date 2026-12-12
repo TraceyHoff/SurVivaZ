@@ -1128,6 +1128,124 @@
       "masksKtx2": {
         "sway": "atlases/season_huge_spring_sway.ktx2"
       }
+    },
+    {
+      "key": "season_x_tall",
+      "image": "atlases/season_x_tall.png",
+      "frameW": 100,
+      "frameH": 132,
+      "columns": 5,
+      "rows": 2,
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/season_x_tall@2x.png",
+          "ktx2": "atlases/season_x_tall@2x.ktx2"
+        }
+      ],
+      "residency": "stream",
+      "ktx2": "atlases/season_x_tall.ktx2",
+      "masks": {
+        "sway": "atlases/season_x_tall_sway.png"
+      },
+      "masksKtx2": {
+        "sway": "atlases/season_x_tall_sway.ktx2"
+      }
+    },
+    {
+      "key": "season_x_huge",
+      "image": "atlases/season_x_huge.png",
+      "frameW": 132,
+      "frameH": 164,
+      "columns": 4,
+      "rows": 1,
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/season_x_huge@2x.png",
+          "ktx2": "atlases/season_x_huge@2x.ktx2"
+        }
+      ],
+      "residency": "stream",
+      "ktx2": "atlases/season_x_huge.ktx2",
+      "masks": {
+        "sway": "atlases/season_x_huge_sway.png"
+      },
+      "masksKtx2": {
+        "sway": "atlases/season_x_huge_sway.ktx2"
+      }
+    },
+    {
+      "key": "season_x_res",
+      "image": "atlases/season_x_res.png",
+      "frameW": 68,
+      "frameH": 68,
+      "columns": 10,
+      "rows": 2,
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/season_x_res@2x.png",
+          "ktx2": "atlases/season_x_res@2x.ktx2"
+        }
+      ],
+      "residency": "stream",
+      "ktx2": "atlases/season_x_res.ktx2",
+      "masks": {
+        "sway": "atlases/season_x_res_sway.png"
+      },
+      "masksKtx2": {
+        "sway": "atlases/season_x_res_sway.ktx2"
+      }
+    },
+    {
+      "key": "season_x_fx",
+      "image": "atlases/season_x_fx.png",
+      "frameW": 20,
+      "frameH": 24,
+      "columns": 11,
+      "rows": 2,
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/season_x_fx@2x.png",
+          "ktx2": "atlases/season_x_fx@2x.ktx2"
+        }
+      ],
+      "residency": "stream",
+      "ktx2": "atlases/season_x_fx.ktx2"
+    },
+    {
+      "key": "gt_sx_ground",
+      "image": "atlases/gt_sx_ground.png",
+      "frameW": 772,
+      "frameH": 184,
+      "columns": 1,
+      "rows": 1,
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/gt_sx_ground@2x.png",
+          "ktx2": "atlases/gt_sx_ground@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/gt_sx_ground.ktx2"
+    },
+    {
+      "key": "gt_sx_water",
+      "image": "atlases/gt_sx_water.png",
+      "frameW": 452,
+      "frameH": 96,
+      "columns": 1,
+      "rows": 1,
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/gt_sx_water@2x.png",
+          "ktx2": "atlases/gt_sx_water@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/gt_sx_water.ktx2"
     }
   ],
   "sprites": [
@@ -53185,6 +53303,4730 @@
             49
           ],
           "fps": 1
+        }
+      }
+    },
+    {
+      "key": "tree_turn",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 2.2,
+        "freq": 0.35,
+        "stiffness": 0.6
+      },
+      "placeholder": "tree"
+    },
+    {
+      "key": "tree_bare",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 2.2,
+        "freq": 0.35,
+        "stiffness": 0.6
+      },
+      "placeholder": "tree"
+    },
+    {
+      "key": "tree_thaw",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 2.2,
+        "freq": 0.35,
+        "stiffness": 0.6
+      },
+      "placeholder": "tree"
+    },
+    {
+      "key": "tree_leafout",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 2.2,
+        "freq": 0.35,
+        "stiffness": 0.6
+      },
+      "placeholder": "tree"
+    },
+    {
+      "key": "tree_apple_turn",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 2.0,
+        "freq": 0.33,
+        "stiffness": 0.62
+      },
+      "placeholder": "tree_apple"
+    },
+    {
+      "key": "tree_apple_bare",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 2.0,
+        "freq": 0.33,
+        "stiffness": 0.62
+      },
+      "placeholder": "tree_apple"
+    },
+    {
+      "key": "tree_apple_thaw",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 2.0,
+        "freq": 0.33,
+        "stiffness": 0.62
+      },
+      "placeholder": "tree_apple"
+    },
+    {
+      "key": "tree_apple_leafout",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 2.0,
+        "freq": 0.33,
+        "stiffness": 0.62
+      },
+      "placeholder": "tree_apple"
+    },
+    {
+      "key": "tree_pine_frost",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            8
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.4,
+        "freq": 0.28,
+        "stiffness": 0.78
+      },
+      "placeholder": "tree_pine"
+    },
+    {
+      "key": "tree_pine_thaw",
+      "category": "resource",
+      "atlas": "season_x_tall",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.9072727272727273
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            9
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.4,
+        "freq": 0.28,
+        "stiffness": 0.78
+      },
+      "placeholder": "tree_pine"
+    },
+    {
+      "key": "oak_tree_turn",
+      "category": "resource",
+      "atlas": "season_x_huge",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.926829268292683
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.6,
+        "freq": 0.25,
+        "stiffness": 0.7
+      },
+      "placeholder": "oak_tree"
+    },
+    {
+      "key": "oak_tree_bare",
+      "category": "resource",
+      "atlas": "season_x_huge",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.926829268292683
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.6,
+        "freq": 0.25,
+        "stiffness": 0.7
+      },
+      "placeholder": "oak_tree"
+    },
+    {
+      "key": "oak_tree_thaw",
+      "category": "resource",
+      "atlas": "season_x_huge",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.926829268292683
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.6,
+        "freq": 0.25,
+        "stiffness": 0.7
+      },
+      "placeholder": "oak_tree"
+    },
+    {
+      "key": "oak_tree_leafout",
+      "category": "resource",
+      "atlas": "season_x_huge",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.926829268292683
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.6,
+        "freq": 0.25,
+        "stiffness": 0.7
+      },
+      "placeholder": "oak_tree"
+    },
+    {
+      "key": "bush_turn",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.9,
+        "freq": 0.5,
+        "stiffness": 0.7
+      },
+      "placeholder": "bush"
+    },
+    {
+      "key": "berry_bush_turn",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        },
+        "depleted": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.9,
+        "freq": 0.5,
+        "stiffness": 0.7
+      },
+      "placeholder": "berry_bush"
+    },
+    {
+      "key": "fiber_grass_turn",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.8,
+        "freq": 0.85,
+        "stiffness": 0.28
+      },
+      "placeholder": "fiber_grass"
+    },
+    {
+      "key": "flowers_turn",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.2,
+        "freq": 0.95,
+        "stiffness": 0.38
+      },
+      "placeholder": "flowers"
+    },
+    {
+      "key": "bush_bare",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.9,
+        "freq": 0.5,
+        "stiffness": 0.7
+      },
+      "placeholder": "bush"
+    },
+    {
+      "key": "berry_bush_bare",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        },
+        "depleted": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.9,
+        "freq": 0.5,
+        "stiffness": 0.7
+      },
+      "placeholder": "berry_bush"
+    },
+    {
+      "key": "fiber_grass_bare",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            8
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.8,
+        "freq": 0.85,
+        "stiffness": 0.28
+      },
+      "placeholder": "fiber_grass"
+    },
+    {
+      "key": "flowers_bare",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            9
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.2,
+        "freq": 0.95,
+        "stiffness": 0.38
+      },
+      "placeholder": "flowers"
+    },
+    {
+      "key": "bush_thaw",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            10
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.9,
+        "freq": 0.5,
+        "stiffness": 0.7
+      },
+      "placeholder": "bush"
+    },
+    {
+      "key": "berry_bush_thaw",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            11
+          ],
+          "fps": 1
+        },
+        "depleted": {
+          "frames": [
+            12
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.9,
+        "freq": 0.5,
+        "stiffness": 0.7
+      },
+      "placeholder": "berry_bush"
+    },
+    {
+      "key": "fiber_grass_thaw",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            13
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.8,
+        "freq": 0.85,
+        "stiffness": 0.28
+      },
+      "placeholder": "fiber_grass"
+    },
+    {
+      "key": "flowers_thaw",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            14
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.2,
+        "freq": 0.95,
+        "stiffness": 0.38
+      },
+      "placeholder": "flowers"
+    },
+    {
+      "key": "bush_leafout",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            15
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.9,
+        "freq": 0.5,
+        "stiffness": 0.7
+      },
+      "placeholder": "bush"
+    },
+    {
+      "key": "berry_bush_leafout",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            16
+          ],
+          "fps": 1
+        },
+        "depleted": {
+          "frames": [
+            17
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.9,
+        "freq": 0.5,
+        "stiffness": 0.7
+      },
+      "placeholder": "berry_bush"
+    },
+    {
+      "key": "fiber_grass_leafout",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            18
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.8,
+        "freq": 0.85,
+        "stiffness": 0.28
+      },
+      "placeholder": "fiber_grass"
+    },
+    {
+      "key": "flowers_leafout",
+      "category": "resource",
+      "atlas": "season_x_res",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8529411764705882
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            19
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.2,
+        "freq": 0.95,
+        "stiffness": 0.38
+      },
+      "placeholder": "flowers"
+    },
+    {
+      "key": "fx_sx_leaf_turn",
+      "category": "vfx",
+      "atlas": "season_x_fx",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "fps": 10,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "fx_sx_petal",
+      "category": "vfx",
+      "atlas": "season_x_fx",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "fps": 8,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "fx_sx_flurry",
+      "category": "vfx",
+      "atlas": "season_x_fx",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            12,
+            13,
+            14,
+            15
+          ],
+          "fps": 6,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "fx_sx_drip",
+      "category": "vfx",
+      "atlas": "season_x_fx",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            16,
+            17,
+            18,
+            19,
+            20,
+            21
+          ],
+          "fps": 8,
+          "loop": false
+        }
+      }
+    },
+    {
+      "key": "gt_sx_dry_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 47,
+                "y": 35,
+                "w": 36,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.416667,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_dry_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 122,
+                "y": 130,
+                "w": 62,
+                "h": 25
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.6
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_dry_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 492,
+                "y": 130,
+                "w": 62,
+                "h": 24
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.541667
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_dry_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 724,
+                "y": 1,
+                "w": 44,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.431818,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_dry_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 1,
+                "y": 35,
+                "w": 44,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.386364,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_dry_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 567,
+                "y": 100,
+                "w": 62,
+                "h": 26
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.538462
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_dry_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 250,
+                "y": 100,
+                "w": 62,
+                "h": 27
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.592593
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_dry_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 559,
+                "y": 1,
+                "w": 55,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.490909,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 300,
+                "y": 158,
+                "w": 45,
+                "h": 21
+              },
+              "anchor": {
+                "x": 0.333333,
+                "y": 0.428571
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 212,
+                "y": 100,
+                "w": 36,
+                "h": 28
+              },
+              "anchor": {
+                "x": 0.388889,
+                "y": 0.535714
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 401,
+                "y": 158,
+                "w": 26,
+                "h": 20
+              },
+              "anchor": {
+                "x": 0.115385,
+                "y": 0.75
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 176,
+                "y": 158,
+                "w": 44,
+                "h": 22
+              },
+              "anchor": {
+                "x": 0.318182,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 121,
+                "y": 158,
+                "w": 53,
+                "h": 22
+              },
+              "anchor": {
+                "x": 0.415094,
+                "y": 0.409091
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 120,
+                "y": 100,
+                "w": 44,
+                "h": 28
+              },
+              "anchor": {
+                "x": 0.522727,
+                "y": 0.535714
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 410,
+                "y": 130,
+                "w": 39,
+                "h": 25
+              },
+              "anchor": {
+                "x": 0.410256,
+                "y": 0.56
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 1,
+                "y": 130,
+                "w": 52,
+                "h": 26
+              },
+              "anchor": {
+                "x": 0.403846,
+                "y": 0.461538
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_3_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 380,
+                "y": 1,
+                "w": 58,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.465517,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_3_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 1,
+                "y": 69,
+                "w": 62,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.517241
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_3_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 541,
+                "y": 69,
+                "w": 62,
+                "h": 28
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.535714
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_leaf_3_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 673,
+                "y": 1,
+                "w": 49,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.387755,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 64,
+                "y": 100,
+                "w": 54,
+                "h": 28
+              },
+              "anchor": {
+                "x": 0.425926,
+                "y": 0.535714
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 267,
+                "y": 158,
+                "w": 31,
+                "h": 22
+              },
+              "anchor": {
+                "x": 0.387097,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 535,
+                "y": 100,
+                "w": 30,
+                "h": 27
+              },
+              "anchor": {
+                "x": 0.566667,
+                "y": 0.444444
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 222,
+                "y": 158,
+                "w": 43,
+                "h": 22
+              },
+              "anchor": {
+                "x": 0.488372,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 605,
+                "y": 69,
+                "w": 62,
+                "h": 28
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.535714
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 501,
+                "y": 69,
+                "w": 38,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.448276
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 660,
+                "y": 35,
+                "w": 51,
+                "h": 30
+              },
+              "anchor": {
+                "x": 0.568627,
+                "y": 0.533333
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 690,
+                "y": 100,
+                "w": 54,
+                "h": 26
+              },
+              "anchor": {
+                "x": 0.425926,
+                "y": 0.423077
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_3_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 65,
+                "y": 69,
+                "w": 62,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.551724
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_3_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 276,
+                "y": 35,
+                "w": 56,
+                "h": 31
+              },
+              "anchor": {
+                "x": 0.446429,
+                "y": 0.483871
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_3_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 334,
+                "y": 35,
+                "w": 55,
+                "h": 31
+              },
+              "anchor": {
+                "x": 0.563636,
+                "y": 0.516129
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_frost_3_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 85,
+                "y": 35,
+                "w": 62,
+                "h": 31
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.483871
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 306,
+                "y": 130,
+                "w": 51,
+                "h": 25
+              },
+              "anchor": {
+                "x": 0.431373,
+                "y": 0.56
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 556,
+                "y": 130,
+                "w": 52,
+                "h": 24
+              },
+              "anchor": {
+                "x": 0.461538,
+                "y": 0.541667
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 631,
+                "y": 100,
+                "w": 57,
+                "h": 26
+              },
+              "anchor": {
+                "x": 0.473684,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 439,
+                "y": 100,
+                "w": 51,
+                "h": 27
+              },
+              "anchor": {
+                "x": 0.490196,
+                "y": 0.481481
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 318,
+                "y": 69,
+                "w": 55,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.472727,
+                "y": 0.551724
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 603,
+                "y": 35,
+                "w": 55,
+                "h": 30
+              },
+              "anchor": {
+                "x": 0.436364,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 1,
+                "y": 100,
+                "w": 61,
+                "h": 28
+              },
+              "anchor": {
+                "x": 0.508197,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 213,
+                "y": 35,
+                "w": 61,
+                "h": 31
+              },
+              "anchor": {
+                "x": 0.491803,
+                "y": 0.483871
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_3_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 193,
+                "y": 69,
+                "w": 61,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.508197,
+                "y": 0.551724
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_3_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 256,
+                "y": 69,
+                "w": 60,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.483333,
+                "y": 0.448276
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_3_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 149,
+                "y": 35,
+                "w": 62,
+                "h": 31
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.516129
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_3_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 257,
+                "y": 1,
+                "w": 60,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.483333,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_4_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 1,
+                "y": 1,
+                "w": 62,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_4_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 65,
+                "y": 1,
+                "w": 62,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_4_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 129,
+                "y": 1,
+                "w": 62,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_snow_4_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 193,
+                "y": 1,
+                "w": 62,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 319,
+                "y": 1,
+                "w": 59,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.474576,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 475,
+                "y": 35,
+                "w": 62,
+                "h": 30
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.533333
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 539,
+                "y": 35,
+                "w": 62,
+                "h": 30
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.466667
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 500,
+                "y": 1,
+                "w": 57,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.54386,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 440,
+                "y": 1,
+                "w": 58,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.465517,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 669,
+                "y": 69,
+                "w": 62,
+                "h": 28
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.571429
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 129,
+                "y": 69,
+                "w": 62,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.448276
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 616,
+                "y": 1,
+                "w": 55,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.563636,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_3_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 250,
+                "y": 130,
+                "w": 54,
+                "h": 25
+              },
+              "anchor": {
+                "x": 0.462963,
+                "y": 0.64
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_3_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 314,
+                "y": 100,
+                "w": 61,
+                "h": 27
+              },
+              "anchor": {
+                "x": 0.491803,
+                "y": 0.555556
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_3_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 377,
+                "y": 100,
+                "w": 60,
+                "h": 27
+              },
+              "anchor": {
+                "x": 0.516667,
+                "y": 0.444444
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_slush_3_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 733,
+                "y": 130,
+                "w": 31,
+                "h": 23
+              },
+              "anchor": {
+                "x": 0.645161,
+                "y": 0.304348
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_puddle_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 96,
+                "y": 130,
+                "w": 24,
+                "h": 26
+              },
+              "anchor": {
+                "x": 0.875,
+                "y": 0.615385
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_puddle_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 746,
+                "y": 158,
+                "w": 18,
+                "h": 10
+              },
+              "anchor": {
+                "x": -0.722222,
+                "y": 0.1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_puddle_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 625,
+                "y": 158,
+                "w": 49,
+                "h": 16
+              },
+              "anchor": {
+                "x": 0.632653,
+                "y": 0.75
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_puddle_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 720,
+                "y": 158,
+                "w": 24,
+                "h": 12
+              },
+              "anchor": {
+                "x": 0.041667,
+                "y": -0.333333
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_puddle_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 492,
+                "y": 100,
+                "w": 41,
+                "h": 27
+              },
+              "anchor": {
+                "x": 0.682927,
+                "y": 0.592593
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_puddle_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 488,
+                "y": 158,
+                "w": 60,
+                "h": 17
+              },
+              "anchor": {
+                "x": 0.483333,
+                "y": 0.176471
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_puddle_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 347,
+                "y": 158,
+                "w": 52,
+                "h": 20
+              },
+              "anchor": {
+                "x": 0.596154,
+                "y": 0.7
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_puddle_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 441,
+                "y": 35,
+                "w": 32,
+                "h": 31
+              },
+              "anchor": {
+                "x": 0.15625,
+                "y": 0.483871
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 429,
+                "y": 158,
+                "w": 21,
+                "h": 19
+              },
+              "anchor": {
+                "x": 0.619048,
+                "y": 0.684211
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 591,
+                "y": 158,
+                "w": 32,
+                "h": 17
+              },
+              "anchor": {
+                "x": 0.375,
+                "y": 0.470588
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 55,
+                "y": 130,
+                "w": 39,
+                "h": 26
+              },
+              "anchor": {
+                "x": 0.538462,
+                "y": 0.576923
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 685,
+                "y": 130,
+                "w": 46,
+                "h": 23
+              },
+              "anchor": {
+                "x": 0.391304,
+                "y": 0.652174
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 661,
+                "y": 130,
+                "w": 22,
+                "h": 24
+              },
+              "anchor": {
+                "x": 0.681818,
+                "y": 0.666667
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 713,
+                "y": 35,
+                "w": 40,
+                "h": 30
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.6
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 418,
+                "y": 69,
+                "w": 40,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.55,
+                "y": 0.62069
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 610,
+                "y": 130,
+                "w": 49,
+                "h": 24
+              },
+              "anchor": {
+                "x": 0.428571,
+                "y": 0.666667
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_3_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 63,
+                "y": 158,
+                "w": 56,
+                "h": 22
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.636364
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_3_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 375,
+                "y": 69,
+                "w": 41,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.487805,
+                "y": 0.62069
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_3_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 460,
+                "y": 69,
+                "w": 39,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.564103,
+                "y": 0.62069
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_sprout_3_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 359,
+                "y": 130,
+                "w": 49,
+                "h": 25
+              },
+              "anchor": {
+                "x": 0.428571,
+                "y": 0.68
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_petal_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 451,
+                "y": 130,
+                "w": 39,
+                "h": 25
+              },
+              "anchor": {
+                "x": 0.461538,
+                "y": 0.4
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_petal_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 550,
+                "y": 158,
+                "w": 39,
+                "h": 17
+              },
+              "anchor": {
+                "x": 0.564103,
+                "y": 0.529412
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_petal_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 676,
+                "y": 158,
+                "w": 42,
+                "h": 16
+              },
+              "anchor": {
+                "x": 0.738095,
+                "y": 0.375
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_petal_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 452,
+                "y": 158,
+                "w": 34,
+                "h": 18
+              },
+              "anchor": {
+                "x": 0.794118,
+                "y": 0.277778
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_petal_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 166,
+                "y": 100,
+                "w": 44,
+                "h": 28
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.428571
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_petal_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 1,
+                "y": 158,
+                "w": 60,
+                "h": 22
+              },
+              "anchor": {
+                "x": 0.516667,
+                "y": 0.590909
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_petal_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 186,
+                "y": 130,
+                "w": 62,
+                "h": 25
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.6
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_petal_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_ground",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_ground",
+              "frame": 0,
+              "rect": {
+                "x": 391,
+                "y": 35,
+                "w": 48,
+                "h": 31
+              },
+              "anchor": {
+                "x": 0.5625,
+                "y": 0.516129
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 211,
+                "y": 35,
+                "w": 44,
+                "h": 30
+              },
+              "anchor": {
+                "x": 0.340909,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 65,
+                "y": 68,
+                "w": 43,
+                "h": 26
+              },
+              "anchor": {
+                "x": 0.674419,
+                "y": 0.576923
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 355,
+                "y": 35,
+                "w": 59,
+                "h": 28
+              },
+              "anchor": {
+                "x": 0.508475,
+                "y": 0.535714
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 52,
+                "y": 35,
+                "w": 54,
+                "h": 30
+              },
+              "anchor": {
+                "x": 0.462963,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 257,
+                "y": 1,
+                "w": 59,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.491525,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 1,
+                "y": 68,
+                "w": 62,
+                "h": 26
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.576923
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 378,
+                "y": 1,
+                "w": 62,
+                "h": 31
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.516129
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 318,
+                "y": 1,
+                "w": 58,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.465517,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_3_q0",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 1,
+                "y": 1,
+                "w": 62,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_3_q1",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 65,
+                "y": 1,
+                "w": 62,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_3_q2",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 129,
+                "y": 1,
+                "w": 62,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_skim_3_q3",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 193,
+                "y": 1,
+                "w": 62,
+                "h": 32
+              },
+              "anchor": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_1_q0",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 291,
+                "y": 68,
+                "w": 25,
+                "h": 24
+              },
+              "anchor": {
+                "x": 0.04,
+                "y": 0.625
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_1_q1",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 373,
+                "y": 68,
+                "w": 51,
+                "h": 14
+              },
+              "anchor": {
+                "x": 0.411765,
+                "y": 0.428571
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_1_q2",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 426,
+                "y": 68,
+                "w": 24,
+                "h": 10
+              },
+              "anchor": {
+                "x": 1.291667,
+                "y": 0.1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_1_q3",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 310,
+                "y": 35,
+                "w": 43,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.534884,
+                "y": 0.448276
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_2_q0",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 257,
+                "y": 35,
+                "w": 51,
+                "h": 29
+              },
+              "anchor": {
+                "x": 0.490196,
+                "y": 0.551724
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_2_q1",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 318,
+                "y": 68,
+                "w": 53,
+                "h": 22
+              },
+              "anchor": {
+                "x": 0.415094,
+                "y": 0.590909
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_2_q2",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 229,
+                "y": 68,
+                "w": 60,
+                "h": 24
+              },
+              "anchor": {
+                "x": 0.516667,
+                "y": 0.5
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_2_q3",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 162,
+                "y": 35,
+                "w": 47,
+                "h": 30
+              },
+              "anchor": {
+                "x": 0.531915,
+                "y": 0.466667
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_3_q0",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 108,
+                "y": 35,
+                "w": 52,
+                "h": 30
+              },
+              "anchor": {
+                "x": 0.480769,
+                "y": 0.533333
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_3_q1",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 173,
+                "y": 68,
+                "w": 54,
+                "h": 25
+              },
+              "anchor": {
+                "x": 0.425926,
+                "y": 0.6
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_3_q2",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 110,
+                "y": 68,
+                "w": 61,
+                "h": 25
+              },
+              "anchor": {
+                "x": 0.508197,
+                "y": 0.52
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "gt_sx_crack_3_q3",
+      "category": "tile",
+      "atlas": "gt_sx_water",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "placeholder": null,
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1,
+          "directions": 1,
+          "dirFrames": [
+            {
+              "atlas": "gt_sx_water",
+              "frame": 0,
+              "rect": {
+                "x": 1,
+                "y": 35,
+                "w": 49,
+                "h": 31
+              },
+              "anchor": {
+                "x": 0.530612,
+                "y": 0.483871
+              }
+            }
+          ]
         }
       }
     }
