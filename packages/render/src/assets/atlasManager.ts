@@ -549,12 +549,22 @@ async function scaleList(list: AtlasRT[], k: number): Promise<void> {
   }));
 }
 
-/** ADR-751: replace a decoded image by a dims-only stub, closing it when it is an ImageBitmap. */
+/** ADR-751: replace a decoded image by a dims-only stub, closing it when it is an ImageBitmap.
+ *  ADR-752: a canvas (trimGridAtlas repack pages, OffscreenCanvas / HTMLCanvasElement) is shrunk to 0x0, which frees its
+ *  backing store at once — the repack canvases (~100-150 MB on the console boot) used to live until GC. */
 export function releaseImage(im: ImageLike): ImageLike {
   const stub = { width: im.width, height: im.height } as ImageLike;
-  const c = (im as { close?: () => void }).close; if (typeof c === "function") { try { c.call(im); } catch { /* already closed */ } }
+  freeImage(im);
   return stub;
 }
+/** ADR-752: free an image's pixels now (ImageBitmap.close / canvas 0x0); no-op on dims-only stubs. */
+export function freeImage(im: ImageLike | null | undefined): void {
+  if (!im) return;
+  const c = (im as { close?: () => void }).close; if (typeof c === "function") { try { c.call(im); } catch { /* already closed */ } return; }
+  if (typeof (im as { getContext?: unknown }).getContext === "function") { try { (im as { width: number }).width = 0; (im as { height: number }).height = 0; } catch { /* read-only */ } }
+}
+/** ADR-752: `next` replaces the fresh decode `prev` (fitToPage / trim output): free `prev` unless it is still the same image. */
+function replaced<T extends ImageLike | null>(prev: ImageLike | null, next: T): T { if (prev && prev !== next) freeImage(prev); return next; }
 /** ADR-751: drop an uploaded resident atlas's CPU images (colour, emissive, sway / tint masks); the sheen mask stays. */
 export function releaseAtlasImages(a: { img: ImageLike | null; emis: ImageLike | null; masks: Partial<Record<MaskName, ImageLike>> }): void {
   if (a.img) a.img = releaseImage(a.img);
@@ -1452,12 +1462,14 @@ export class AtlasManager {
           let em = emis ? await decodeImageBlob(emis.blob) : null;
           const mk: AtlasRT["masks"] = {}; for (const m of Object.keys(maskBlobs) as MaskName[]) mk[m] = await decodeImageBlob(maskBlobs[m]!.blob);
           const fitT0 = now();
-          if (em) em = await fitToPage(em, img.width, img.height);
-          for (const m of Object.keys(mk) as MaskName[]) { const f = await fitToPage(mk[m]!, img.width, img.height); if (f) mk[m] = f; else { delete mk[m]; delete maskUrls[m]; } }
+          // ADR-752: these are fresh decodes owned by this rebuild: the pre-fit / pre-trim images are freed as soon as
+          // their replacement exists (they used to wait for GC, ~1 page of RGBA each through the whole boot)
+          if (em) em = replaced(em, await fitToPage(em, img.width, img.height));
+          for (const m of Object.keys(mk) as MaskName[]) { const f = await fitToPage(mk[m]!, img.width, img.height); if (f) mk[m] = replaced(mk[m]!, f); else { freeImage(mk[m]); delete mk[m]; delete maskUrls[m]; } }
           fitToPageMs += now() - fitT0;
           if (trimEligible) {
             const t = trimGridAtlas(img, em, mk as Record<string, ImageLike>, a.columns, a.rows, a.frameW, a.frameH);
-            if (t) { img = t.img; em = t.emis; for (const m of Object.keys(mk) as MaskName[]) mk[m] = t.masks[m]!; rt.trim = t.plan.frames; }
+            if (t) { img = replaced(img, t.img); em = replaced(em, t.emis); for (const m of Object.keys(mk) as MaskName[]) mk[m] = replaced(mk[m]!, t.masks[m]!); rt.trim = t.plan.frames; }
             p.legacy = true; // a trimmed page is resized by the fit pass if demoted, as today
           }
           rt.img = img; rt.emis = em; rt.masks = mk; p.decoded = true;
@@ -1615,8 +1627,8 @@ export class AtlasManager {
             rt.emis = p.emis ? await decodeOpt(p.emis) : null;
             for (const m of Object.keys(p.masks) as MaskName[]) { const im = await decodeOpt(p.masks[m]!); if (im) rt.masks[m] = im; else { delete rt.masks[m]; delete rt.maskUrls[m]; } }
             const fitT0 = now();
-            if (rt.emis) rt.emis = await fitToPage(rt.emis, img.width, img.height);
-            for (const m of Object.keys(rt.masks) as MaskName[]) { const f = await fitToPage(rt.masks[m]!, img.width, img.height); if (f) rt.masks[m] = f; else { delete rt.masks[m]; delete rt.maskUrls[m]; } }
+            if (rt.emis) rt.emis = replaced(rt.emis, await fitToPage(rt.emis, img.width, img.height)); // ADR-752: fresh decodes
+            for (const m of Object.keys(rt.masks) as MaskName[]) { const f = await fitToPage(rt.masks[m]!, img.width, img.height); if (f) rt.masks[m] = replaced(rt.masks[m]!, f); else { freeImage(rt.masks[m]); delete rt.masks[m]; delete rt.maskUrls[m]; } }
             fitToPageMs2 += now() - fitT0;
           }));
           ph.fetchDecode += now() - decT0;

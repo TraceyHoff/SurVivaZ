@@ -65,6 +65,7 @@ function unionOpaque(images: { im: ImageLike; colour: boolean }[], W: number, H:
     if (im.width !== W || im.height !== H) return null;
     const c = canvas2d(W, H); if (!c) return null;
     c.ctx.drawImage(im as CanvasImageSource, 0, 0); datas.push({ d: c.ctx.getImageData(0, 0, W, H).data, colour });
+    c.canvas.width = 0; c.canvas.height = 0; // ADR-752: the pixels were copied out; free the scratch canvas now
   }
   return (x0, y0, x1, y1) => {
     let mx = Infinity, my = Infinity, Mx = -1, My = -1;
@@ -97,7 +98,8 @@ const cache = new WeakMap<object, TrimResult | null>();
  * not save texels or no 2D canvas is available. Cached per colour image object (the AssetManager keeps it across rebuilds).
  */
 export function trimGridAtlas(img: ImageLike, emis: ImageLike | null, masks: Record<string, ImageLike>, cols: number, rows: number, fw: number, fh: number): TrimResult | null {
-  if (cache.has(img as object)) { const r = cache.get(img as object)!; if (!r || (r.emis === null) === (emis === null)) return r; }
+  // ADR-752: a result whose page was released after upload (canvas shrunk to 0x0) is recomputed, never handed out
+  if (cache.has(img as object)) { const r = cache.get(img as object)!; if (!r || ((r.emis === null) === (emis === null) && r.img.width > 0)) return r; }
   let out: TrimResult | null = null;
   try {
     const W = img.width, H = img.height;

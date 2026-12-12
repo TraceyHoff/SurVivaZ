@@ -17367,3 +17367,31 @@ Measured on the harness: 3 runs per side, run back to back, old = 3a40ae35. Box 
 The headless GPU process is SwiftShader, which keeps texture storage in system malloc, so its RSS is not the Xbox's D3D11 figure. The game's own accounting (`vramStats.totalMB`) is unchanged by this ADR. Graphics, atlas scales and the compass are untouched. All 12 runs reached the world with 0 console errors.
 
 Tests: core adr751_sparse_growth, render adr751_release_images, client adr751_survey_idle.
+
+## ADR-752: console atlas VRAM over budget (finding) and freeing boot canvas pages
+
+Follow-up to ADR-751 (Xbox Edge boot memory). The GL console path reports `vramStats.totalMB` 434.7 MB against its 256 MB atlas budget (resident 121.6 + reserved pools 313, `withinBudget=false`). The renderer peak is still about 1.35 GB in emulation.
+
+**Why the pools overshoot (finding, not changed here).** planPool and poolLayerCost charge a streamed-pool layer at the compressed (ASTC/ETC) cost whenever the device has a KTX2 target. planOwn only compresses the tail when every lazy tail atlas has a KTX2 twin. 23 stream sheets have none: pvp_swing_a/b, pvp_fx, pvp_fx_tall, pvp_projectiles, pvp_trails, pvp_loot, pvp_loot_beam, clan_territory, clan_emblems, clan_emblems_outline, raid_cracks, raid_cracks_large, raid_fx, raid_fire, raid_rubble, raid_fx_big, nameplate_icons, nameplates, nameplate_tags, chat_bubbles, stall_icons and stall_badges. ADR-392 and ADR-510 keep twins deleted on purpose, because the lossy pages failed the quality gate. So the bld, veh, stream and deferred pools are allocated as RGBA8 (16 MB per 2048 layer plus side layers) while the planner budgeted about 4 MB per layer. That accounts for the whole overshoot: 15 tail layers, 313 MB reserved.
+
+No lossless fix fits 256 MB:
+- Charging the real RGBA8 cost makes the planner meet the budget by blurring. Vehicles fall to 0.5x through the one-layer branch, and fitBudget lowers the resident tiers.
+- Compressing the tail is the lossy change ADR-510 rejected.
+- Growing the pool array on demand needs a copy, so for a moment it holds the old and new arrays together. That raises the peak this work is trying to cut.
+- Allocating the veh and roof pools lazily in a second pool texture needs a GLSL and WGSL sampler split. It also only delays the cost: the array returns to about 435 MB once a vehicle and a roof are on screen.
+
+These options are left for Tracey to choose.
+
+**Change: free canvas pages and replaced decodes right away (lossless).**
+- `releaseImage` / new `freeImage` (atlasManager): an ImageBitmap is closed (as before). A canvas (the trimGridAtlas repack pages, OffscreenCanvas or HTMLCanvasElement) is shrunk to 0x0, which frees its backing store at once. Before, the repack canvases of every resident trimmed atlas waited for GC after release.
+- Blob decode paths in rebuild: the pre-fit emissive and mask decodes, and the pre-trim colour, emissive and mask decodes, are freed as soon as their fitToPage or trim replacement exists. These are fresh per-rebuild decodes, so nothing else holds them.
+- trimGridAtlas: a cached result whose page was released (width 0) is recomputed and never handed out. unionOpaque shrinks its scratch canvases once the pixels are copied out.
+
+**Measured (harness, Xbox Edge UA plus SraKmd, 1920x1080, WALK=1, medians of 3).**
+- GL console peaks: canvases 157 → 107 MB, renderer 1332 → 1354 MB (within noise), GPU 1229 → 1147 MB, renderer + GPU 2404 → 2389 MB. Base 3a40ae35: renderer 1796, renderer + GPU 2886.
+- C2D: unchanged (1173 / 1822).
+- All runs reached the world with 0 console errors. GL walked 46 to 64 tiles and C2D 81 to 83.
+
+The rest of the renderer peak is the entry re-tier rebuild's own decoded working set (about 100 MB of trimmed pages plus about 110 MB of bitmaps, held until its upload). Graphics, atlas scales and the compass are untouched.
+
+Tests: render adr752_release_canvas.
