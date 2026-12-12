@@ -17,7 +17,7 @@ import { showRenderError, glInfo, BlackFrameCheck } from "./glcheck.js";
  * gameplay defs' sprite keys. Terrain is the net TileClient's TileMap, drawn directly.
  */
 import { CorrectionSampler, type CorrectionSource } from "./correction-sampler.js";
-import { World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAtDays, type SeasonInfo, timeOfDay } from "@engine/core";
+import { World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAtDays, seasonFromDays, Season, type SeasonInfo, timeOfDay } from "@engine/core";
 import { CHUNK_SIZE, ChunkedSpatialIndex, tileToChunk, tileToLocal, renderTileHeight, type TileMap } from "@engine/world";
 import { assetFetch, assetJsonGz, cacheBustUrl, setDayFraction, setSeasonState, resolveOffHandSprite, CharArtMapper, parseCharArt, type CharArt } from "@engine/render";
 import { dayCount, sunFraction } from "./day-clock.js";
@@ -85,6 +85,7 @@ import { Burning, Driver, weaponClassOf, Stance, StanceMode, netIdEntity, bedSpo
 import { animChainFor, bedFit, type AnimChainCtx } from "@engine/render";
 import { floorToTerrainZ, worldToScreen } from "@engine/world";
 import { RaidFx, useRaidBurning, type RaidPiece } from "./raid-fx.js";
+import { isConsoleHost } from "./memory-budget.js";
 import { MANIFEST_INDEX, withCharArtFragment, loadMergedManifestWith, loadWearShard, type ManifestFragmentRef, type ManifestShardRef, type WearShardIO } from "./manifest-index.js";
 import { task34AtlasSources, TASK34_ATLAS_KEYS } from "./task34-art.js";
 import { task256AtlasSources, TASK256_ATLAS_KEYS } from "./task256-art.js";
@@ -98,8 +99,8 @@ import { task479AtlasSources, installSailboatMenuIcons, TASK479_ATLAS_KEYS } fro
 import { task540AtlasSources, TASK540_ATLAS_KEYS } from "./task540-art.js"; // ADR-540: cougar + wolverine
 import { adr608AtlasSources, installAdr608MenuIcons, ADR608_ATLAS_KEYS } from "./adr608-art.js"; // ADR-608: powered gates + tall / wide electric fences
 import { adr702AtlasSources, installAdr702MenuIcons } from "./adr702-art.js"; // ADR-702/703: Tailor's Bench + new clothing icons
-import { adr763AtlasSources, installAdr763MenuIcons } from "./adr763-art.js"; // ADR-763: Crew Station roster board
 import { adr707AtlasSources, installAdr707MenuIcons } from "./adr707-art.js"; // ADR-707: large water tanks
+import { adr763AtlasSources, installAdr763MenuIcons } from "./adr763-art.js"; // ADR-763: Crew Station roster board
 import { adr636AtlasSources, installAdr636MenuIcons, ADR636_ATLAS_KEYS } from "./adr636-art.js"; // ADR-636: tier-variant fittings
 import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale painted-PNG hashes after boot
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
@@ -296,9 +297,12 @@ export const CAMERA_FALLBACK = { x: 16, y: 16, z: 0 };
 const CAMERA_GRACE_FRAMES = 300;
 export interface ViewStatus { localServer: string; snapshots: number; error?: string }
 export interface ViewOverrides { hours?: number; weather?: number; intensity?: number;
-  /** ADR-239 `?season=`: 0 summer, 1 fall, 2 winter, 3 spring; a fraction blends toward the next season (1.5 = half fall/winter). */ season?: number }
+  /** ADR-239 `?season=`: 0 summer, 1 fall, 2 winter, 3 spring; a fraction blends toward the next season (1.5 = half fall/winter). */ season?: number;
+  /** ADR-747 `?sday=`: pin the year day (0 = summer start, fractional; 60-day year at lengthDays 15) on the real season clock, so
+   *  the gradual transition schedule draws exactly as the replicated clock would on that day (QA / screenshots). */ sday?: number }
 /** ADR-239: the season to draw: the override, else the replicated Season at the client's server-tick day count. */
-export function viewSeason(net: World, days: number, ov?: number): SeasonInfo {
+export function viewSeason(net: World, days: number, ov?: number, sday?: number): SeasonInfo {
+  if (sday !== undefined && Number.isFinite(sday) && net.isRegistered(Season) && net.has(net.environment, Season)) { const s = net.env(Season); return seasonFromDays(sday, s.lengthDays, s.blendDays); }
   if (ov === undefined || !Number.isFinite(ov)) return seasonAtDays(net, days);
   const p = ((ov % 4) + 4) % 4, index = Math.floor(p), next = (index + 1) % 4, blend = p - index;
   const weights: [number, number, number, number] = [0, 0, 0, 0]; weights[index] = 1 - blend; weights[next] = weights[next]! + blend;
@@ -608,6 +612,7 @@ export class IsoView {
     onStage("manifest", 0);
     const packBase = `${base}art/pack/`;
     const { registry, deferredWearShards, wearIO } = await loadMergedManifest(`${base}art/`);
+    let bootWearShards = deferredWearShards;
     onStage("atlases", 0);
     const sources = sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false });
     phase("manifest", t0); t0 = performance.now();
@@ -689,8 +694,8 @@ export class IsoView {
     installAdr608MenuIcons();
     installAdr636MenuIcons();
     installAdr702MenuIcons(); // ADR-702: tailor bench build-menu icon
-    installAdr707MenuIcons(); // ADR-707: water tank build-menu icons
-    installAdr763MenuIcons(); // ADR-763: crew board build-menu icon
+    installAdr707MenuIcons();
+    installAdr763MenuIcons(); // ADR-763: crew board build-menu icon // ADR-707: water tank build-menu icons
     // ADR-421: the three boat kits have no atlas cell or CSS rule either — paint them at runtime from
     // the boats' own world art. Safe no-op without a canvas.
     installBoatMenuIcons();
@@ -744,6 +749,24 @@ export class IsoView {
     // residual — paper-doll loop, watcher setup — lands in painted.other). The groups sum to the
     // parent (up to ~1 ms of rounding per group); main.ts renders them via the parent marker.
     for (const e of partitionPhase("painted", phases[phases.length - 1]!.ms, paintedGroups)) phases.push(e);
+    // ADR-751: consoles load the wear shards BEFORE the boot rebuild. Deferred (ADR-555), they cost a second full
+    // rebuild at the menu — every resident atlas fetched and decoded again just to add the lazy wear atlases — and on
+    // Xbox Edge that second decode wave landed on top of the first one's memory during boot. One rebuild instead.
+    if (bootWearShards.length && !noCosmetics && ((renderer.capabilities as { console?: boolean }).console || isConsoleHost())) {
+      try {
+        await Promise.all(bootWearShards.map((s) => loadWearShard(registry, s.category, wearIO)));
+        for (const [k, src] of sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false })) {
+          if (sources.has(k)) continue;
+          if (/(^|\/)customization\//.test(registry.atlases.get(k)?.image ?? "")) delete src.pages;
+          sources.set(k, src);
+        }
+        bootWearShards = [];
+      } catch (e) {
+        const loaded = registry.wearMerge?.loaded ?? [];
+        bootWearShards = bootWearShards.filter((s) => !loaded.includes(s.category)); // the rest stay deferred (ensureWearShards retries)
+        console.warn("[view] console boot wear shards failed; deferring", e);
+      }
+    }
     setResizeSlicing(false);
     applyTierSeed(renderer.atlas as unknown as TierSeedAtlas); // ADR-662: plan the boot from the last entry's drawn set
     try { await renderer.atlas.setRegistry(registry, sources); } finally { setResizeSlicing(true); stopWatch(); }
@@ -813,7 +836,7 @@ export class IsoView {
     onStage("ready", 0);
     const view = new IsoView(renderer, registry, ov, lights); view.lightIndex = lightIndex; view.base = base; view.warmupResult = warmupResult ?? undefined; view.bootPhases = phases; view.paintedAtlasBytes = paintedAtlasBytes; view.registryNote = registryNote;
     // ADR-555: the boot manifest excluded the wear shards — the view owns the lazy load from here.
-    view.deferredWearShards = deferredWearShards; view.wearIO = wearIO; view.wearArtPackBase = packBase; view.wearDisabled = noCosmetics;
+    view.deferredWearShards = bootWearShards; view.wearIO = wearIO; view.wearArtPackBase = packBase; view.wearDisabled = noCosmetics;
     return view;
   }
 
@@ -993,7 +1016,7 @@ export class IsoView {
     // ADR-115: never re-derive time from the view's own tick (that desynced peers); draw the shared server-tick clock.
     const frac = this.ov.hours !== undefined ? this.ov.hours / 24 : dayFrac;
     td.epochTick = frac !== undefined ? Math.round(v.tick - frac * td.dayLengthTicks) : nt.epochTick;
-    { const len = td.dayLengthTicks, days = dayFrac !== undefined ? dayCount() : (net.tick - nt.epochTick) / len; setSeasonState(v, viewSeason(net, days, this.ov.season));
+    { const len = td.dayLengthTicks, days = dayFrac !== undefined ? dayCount() : (net.tick - nt.epochTick) / len; setSeasonState(v, viewSeason(net, days, this.ov.season, this.ov.sday));
       // ADR-283: lighting reads the seasonal sun fraction (sunrise 0.25 / sunset 0.75); the wall clock stays on the HUD.
       setDayFraction(v, frac !== undefined ? sunFraction(net, frac, days, this.ov.season) : undefined); }
     const w = v.env(Weather), nw = net.env(Weather) as unknown as Record<string, number>;

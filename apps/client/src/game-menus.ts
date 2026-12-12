@@ -333,7 +333,14 @@ export class GameMenus {
   openHub(tab: string): void {
     this.hubTab = HUB_MENUS.includes(tab) ? tab : "inventory";
     if (this.nav.top === "hub") this.setHubTab(this.hubTab);
-    else this.nav.open("hub", this.build("hub"), () => this.closePetBag());
+    else {
+      this.nav.open("hub", this.build("hub"), () => this.closePetBag());
+      // ADR-762: land pad/keyboard focus in the section's content, not on the rail or the close
+      // button (a plain focus() call, so the panels' focus handlers — slot selection, hint
+      // rebuilds — run exactly as if the player had stepped there with the D-pad).
+      this.nav.stack_top()?.querySelector<HTMLElement>('[data-role="hub-body"] button:not([disabled]), [data-role="hub-body"] input:not([disabled])')?.focus();
+      this.nav.hints(); // the focus may have re-rendered the section (slot selection) — rebuild the pad hints from the settled DOM
+    }
   }
   private applyHubTitle(title: string): void {
     const p = this.o.root.querySelector<HTMLElement>('[data-menu="hub"] .gm-panel'); if (!p) return;
@@ -387,7 +394,7 @@ export class GameMenus {
     body.append(...this.hubTabNodes(tab));
     // ADR-762: opening the hub lands pad/keyboard focus in the section's content (UINav focuses
     // [autofocus] first), not on the rail or the close button — the rail stays one D-pad step away.
-    body.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled])")?.setAttribute("autofocus", "");
+    // (focus lands in the body via openHub's post-open focus — see there)
     wrap.append(rail, body);
     const hint = document.createElement("div"); hint.className = "hint"; hint.textContent = "Tap a section · LB/RB switches sections · Esc back · D-pad + A, B back";
     p.append(h, wrap, hint);
