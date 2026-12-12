@@ -175,7 +175,17 @@ const startIso = (): void => {
   console.warn("IsoRenderer unavailable, using debug renderer", e); showRenderError("3D renderer unavailable — showing debug view", e instanceof Error ? e.message + ((e as { info?: unknown }).info ? `\n${JSON.stringify((e as { info?: unknown }).info).slice(0, 300)}` : "") : String(e)); fallback(); }) : Promise.resolve(fallback())).then(() => isoResolve());
 };
 if (!useMenu) startIso();
-else { const kick = (): void => startIso(); addEventListener("pointerdown", kick, { once: true }); addEventListener("keydown", kick, { once: true }); addEventListener("gamepadconnected", kick, { once: true }); }
+else {
+  const kick = (): void => startIso(); addEventListener("pointerdown", kick, { once: true }); addEventListener("keydown", kick, { once: true }); addEventListener("gamepadconnected", kick, { once: true });
+  // ADR-767: warm the build once the menu has painted and the main thread goes idle, so on Xbox
+  // the atlas set is built and settled BEFORE the first controller press instead of starting on
+  // that press and starving pad input for ~a minute (user report 2026-12-12). ADR-761's crash
+  // came from the build peak landing ON Edge's controller-mode flip; a settled build is the
+  // state the mouse-first path always worked from. The interaction kicks above still win when
+  // the player is faster than the idle slot, and every session path still awaits isoReady.
+  const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+  if (ric) ric(() => startIso(), { timeout: 5000 }); else setTimeout(startIso, 2500);
+}
 function fallback(): void {
   // a WebGL context may already own #game: draw Canvas2D on an overlay (input stays bound to #game)
   const c = document.createElement("canvas"); c.id = "game-debug"; c.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none";

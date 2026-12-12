@@ -176,11 +176,19 @@ export const C2D_LEDGE_LIP_SHADE = 0.72;
  */
 export function drawC2DLedgeLips(g: CanvasRenderingContext2D, top: readonly C2DVec[], lips: readonly boolean[], ox: number, oy: number): void {
   const alpha = 1 - C2D_LEDGE_LIP_SHADE;
+  // ADR-766: the gradient runs from the lipped corner to the diamond CENTRE, not the opposite
+  // corner. The mesh shades a lipped vertex by interpolation across the two triangles that
+  // share it, so the darkening reaches zero at the quad's diagonal (through the centre) and
+  // never touches the far half; the old corner-to-opposite-corner gradient was still at half
+  // strength at the centre and darkened the whole diamond, stamping a hard dark triangle on
+  // every sloped tile of the console path (user photo 2026-12-12: a lattice of dark triangles
+  // on flat-looking downhill grass; the phone's mesh shows only the soft corner shade).
+  const centre: C2DVec = [(top[0]![0] + top[2]![0]) / 2, (top[0]![1] + top[2]![1]) / 2];
   for (let ci = 0; ci < 4; ci++) {
     if (!lips[ci]) continue;
     const c = top[ci]!, o = top[(ci + 2) & 3]!;
     if (typeof g.createLinearGradient === "function") {
-      const grad = g.createLinearGradient(ox + c[0], oy + c[1], ox + o[0], oy + o[1]);
+      const grad = g.createLinearGradient(ox + c[0], oy + c[1], ox + centre[0], oy + centre[1]);
       grad.addColorStop(0, `rgba(0,0,0,${alpha})`); grad.addColorStop(1, "rgba(0,0,0,0)");
       fillC2DPoly(g, top, ox, oy, grad as unknown as string);
     } else {
