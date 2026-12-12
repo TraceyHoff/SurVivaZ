@@ -11,6 +11,15 @@
     {"ins": [{"items": ["raw_prime_cut"], "count": 1}], "outs": [{"item": "cured_prime_cut", "count": 1}], "seconds": 120},
     {"ins": [{"items": ["fish"], "count": 1}], "outs": [{"item": "dried_fish", "count": 1}], "seconds": 90},
     {"ins": [{"items": ["apple", "pear", "peach", "cherry", "orange", "berries", "blueberry", "raspberry", "blackberry", "strawberry"], "count": 2}], "outs": [{"item": "dried_fruit", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["mushroom", "truffle"], "count": 2}], "outs": [{"item": "dried_mushroom", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["tomato"], "count": 2}], "outs": [{"item": "dried_tomato", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["pumpkin", "squash"], "count": 2}], "outs": [{"item": "dried_squash", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["coconut"], "count": 2}], "outs": [{"item": "dried_coconut", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["beans"], "count": 2}], "outs": [{"item": "dried_beans", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["potato"], "count": 2}], "outs": [{"item": "dried_potato", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["garlic"], "count": 2}], "outs": [{"item": "dried_garlic", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["herbs", "yarrow", "aloe"], "count": 2}], "outs": [{"item": "dried_herbs", "count": 1}], "seconds": 120},
+    {"ins": [{"items": ["ginseng"], "count": 2}], "outs": [{"item": "dried_ginseng", "count": 1}], "seconds": 120},
     {"ins": [{"items": ["wet_wood"], "count": 1}], "outs": [{"item": "wood", "count": 1}], "seconds": 60}
    ]
   },

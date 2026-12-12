@@ -354,6 +354,23 @@
     }
    ],
    "ktx2": "atlases/items_build_rfx.ktx2"
+  },
+  {
+   "key": "items_preserve",
+   "image": "atlases/items_preserve.png",
+   "frameW": 32,
+   "frameH": 32,
+   "columns": 7,
+   "rows": 2,
+   "residency": "resident",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/items_preserve@2x.png",
+     "ktx2": "atlases/items_preserve@2x.ktx2"
+    }
+   ],
+   "ktx2": "atlases/items_preserve.ktx2"
   }
  ],
  "sprites": [
@@ -20938,6 +20955,244 @@
     "idle": {
      "frames": [
       32
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_mushroom",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      0
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_tomato",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      1
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_squash",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      2
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_coconut",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      3
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_beans",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      4
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_potato",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      5
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_garlic",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      6
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_herbs",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      7
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "dried_ginseng",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      8
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "pickled_carrot",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      9
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "pickled_beet",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      10
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "sauerkraut",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      11
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "pickled_onion",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      12
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "pickled_pepper",
+   "category": "item",
+   "atlas": "items_preserve",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      13
      ],
      "fps": 1
     }

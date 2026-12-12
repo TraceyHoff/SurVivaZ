@@ -5055,7 +5055,7 @@
     ,{"key": "pepper_seeds", "name": "Pepper Seeds", "category": "resource", "maxStack": 50, "weight": 0.01}
     ,{"key": "beetroot", "name": "Beetroot", "category": "food", "maxStack": 20, "weight": 0.15, "food": {"hunger": 9, "thirst": 3, "health": 0}, "spoilSeconds": 1800}
     ,{"key": "beetroot_seeds", "name": "Beetroot Seeds", "category": "resource", "maxStack": 50, "weight": 0.01}
-    ,{"key": "rice", "name": "Rice", "category": "food", "maxStack": 20, "weight": 0.1, "food": {"hunger": 10, "thirst": 0, "health": 0}, "spoilSeconds": 1800}
+    ,{"key": "rice", "name": "Rice", "category": "food", "maxStack": 20, "weight": 0.1, "food": {"hunger": 10, "thirst": 0, "health": 0}}
     ,{"key": "rice_seeds", "name": "Rice Seeds", "category": "resource", "maxStack": 50, "weight": 0.01}
     ,{"key": "truffle", "name": "Truffle", "category": "food", "maxStack": 20, "weight": 0.1, "food": {"hunger": 15, "thirst": 0, "health": 2}, "spoilSeconds": 1800}
     ,{"key": "salad", "name": "Salad", "category": "food", "maxStack": 10, "weight": 0.3, "food": {"hunger": 18, "thirst": 6, "health": 1}, "spoilSeconds": 1800}
@@ -5122,6 +5122,20 @@
     {"key": "unit_fence_powered_tall", "name": "Tall Electric Fence (x2)", "category": "placeable", "maxStack": 5, "weight": 7},
     {"key": "unit_fence_powered_wide", "name": "Wide Electric Fence Panel", "category": "placeable", "maxStack": 3, "weight": 12},
     {"key": "dried_fish", "name": "Dried Fish", "category": "food", "maxStack": 20, "weight": 0.1, "food": {"hunger": 18, "thirst": -6, "health": 1}, "spoilSeconds": 10800},
-    {"key": "dried_fruit", "name": "Dried Fruit", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 14, "thirst": -2, "health": 1}, "spoilSeconds": 14400}
+    {"key": "dried_fruit", "name": "Dried Fruit", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 14, "thirst": -2, "health": 1}, "spoilSeconds": 14400},
+    {"key": "dried_mushroom", "name": "Dried Mushrooms", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 9, "thirst": -2, "health": 1}, "spoilSeconds": 14400},
+    {"key": "dried_tomato", "name": "Dried Tomatoes", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 9, "thirst": -2, "health": 1}, "spoilSeconds": 14400},
+    {"key": "dried_squash", "name": "Dried Squash", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 14, "thirst": -2, "health": 1}, "spoilSeconds": 14400},
+    {"key": "dried_coconut", "name": "Dried Coconut", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 12, "thirst": -2, "health": 1}, "spoilSeconds": 14400},
+    {"key": "dried_beans", "name": "Dried Beans", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 12, "thirst": -2, "health": 0}, "spoilSeconds": 14400},
+    {"key": "dried_potato", "name": "Dried Potato", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 10, "thirst": -2, "health": 0}, "spoilSeconds": 14400},
+    {"key": "dried_garlic", "name": "Dried Garlic", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 4, "thirst": -2, "health": 3}, "spoilSeconds": 14400},
+    {"key": "dried_herbs", "name": "Dried Herbs", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 0, "thirst": -2, "health": 8}, "spoilSeconds": 14400},
+    {"key": "dried_ginseng", "name": "Dried Ginseng", "category": "food", "maxStack": 20, "weight": 0.05, "food": {"hunger": 2, "thirst": -2, "health": 12}, "spoilSeconds": 14400},
+    {"key": "pickled_carrot", "name": "Pickled Carrots", "category": "food", "maxStack": 20, "weight": 0.2, "food": {"hunger": 14, "thirst": 0, "health": 1}, "spoilSeconds": 14400},
+    {"key": "pickled_beet", "name": "Pickled Beets", "category": "food", "maxStack": 20, "weight": 0.2, "food": {"hunger": 15, "thirst": 0, "health": 2}, "spoilSeconds": 14400},
+    {"key": "sauerkraut", "name": "Sauerkraut", "category": "food", "maxStack": 20, "weight": 0.2, "food": {"hunger": 12, "thirst": 2, "health": 3}, "spoilSeconds": 14400},
+    {"key": "pickled_onion", "name": "Pickled Onions", "category": "food", "maxStack": 20, "weight": 0.2, "food": {"hunger": 8, "thirst": 0, "health": 1}, "spoilSeconds": 14400},
+    {"key": "pickled_pepper", "name": "Pickled Peppers", "category": "food", "maxStack": 20, "weight": 0.2, "food": {"hunger": 10, "thirst": 0, "health": 1}, "spoilSeconds": 14400}
   ]
 }

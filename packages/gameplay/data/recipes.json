@@ -373,6 +373,13 @@
     {"key": "snow_goggles", "station": "tailor_bench", "seconds": 4, "ingredients": [{"item": "leather", "count": 1}, {"item": "glass", "count": 1}], "output": {"item": "snow_goggles", "count": 1}, "skill": {"key": "tailoring", "level": 1}},
     {"key": "mukluks", "station": "tailor_bench", "seconds": 5, "ingredients": [{"item": "fur_pelt", "count": 2}, {"item": "leather", "count": 1}, {"item": "thread", "count": 2}], "output": {"item": "mukluks", "count": 1}, "skill": {"key": "tailoring", "level": 2}},
     {"key": "arctic_parka", "station": "tailor_bench", "seconds": 8, "ingredients": [{"item": "fur_pelt", "count": 4}, {"item": "wool_cloth", "count": 2}, {"item": "thread", "count": 4}], "output": {"item": "arctic_parka", "count": 1}, "skill": {"key": "tailoring", "level": 3}},
-    {"key": "arctic_trousers", "station": "tailor_bench", "seconds": 6, "ingredients": [{"item": "fur_pelt", "count": 3}, {"item": "wool_cloth", "count": 1}, {"item": "thread", "count": 3}], "output": {"item": "arctic_trousers", "count": 1}, "skill": {"key": "tailoring", "level": 2}}
+    {"key": "arctic_trousers", "station": "tailor_bench", "seconds": 6, "ingredients": [{"item": "fur_pelt", "count": 3}, {"item": "wool_cloth", "count": 1}, {"item": "thread", "count": 3}], "output": {"item": "arctic_trousers", "count": 1}, "skill": {"key": "tailoring", "level": 2}},
+    {"key": "pickled_carrot", "station": "campfire", "seconds": 4, "ingredients": [{"item": "carrot", "count": 2}, {"item": "salt", "count": 1}], "output": {"item": "pickled_carrot", "count": 2}},
+    {"key": "pickled_beet", "station": "campfire", "seconds": 4, "ingredients": [{"item": "beetroot", "count": 2}, {"item": "salt", "count": 1}], "output": {"item": "pickled_beet", "count": 2}},
+    {"key": "sauerkraut_cabbage", "station": "campfire", "seconds": 4, "ingredients": [{"item": "cabbage", "count": 2}, {"item": "salt", "count": 1}], "output": {"item": "sauerkraut", "count": 2}},
+    {"key": "sauerkraut_lettuce", "station": "campfire", "seconds": 4, "ingredients": [{"item": "lettuce", "count": 2}, {"item": "salt", "count": 1}], "output": {"item": "sauerkraut", "count": 2}},
+    {"key": "pickled_onion_onion", "station": "campfire", "seconds": 4, "ingredients": [{"item": "onion", "count": 2}, {"item": "salt", "count": 1}], "output": {"item": "pickled_onion", "count": 2}},
+    {"key": "pickled_onion_wild_onion", "station": "campfire", "seconds": 4, "ingredients": [{"item": "wild_onion", "count": 2}, {"item": "salt", "count": 1}], "output": {"item": "pickled_onion", "count": 2}},
+    {"key": "pickled_pepper", "station": "campfire", "seconds": 4, "ingredients": [{"item": "pepper", "count": 2}, {"item": "salt", "count": 1}], "output": {"item": "pickled_pepper", "count": 2}}
   ]
 }

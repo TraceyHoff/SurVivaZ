@@ -7023,7 +7023,21 @@
     "gt_drain_wet_se_o": 7035,
     "gt_drain_wet_sw": 7036,
     "gt_drain_wet_sw_o": 7037,
-    "gt_drain_wet_w": 7038
+    "gt_drain_wet_w": 7038,
+    "dried_beans": 7039,
+    "dried_coconut": 7040,
+    "dried_garlic": 7041,
+    "dried_ginseng": 7042,
+    "dried_herbs": 7043,
+    "dried_mushroom": 7044,
+    "dried_potato": 7045,
+    "dried_squash": 7046,
+    "dried_tomato": 7047,
+    "pickled_beet": 7048,
+    "pickled_carrot": 7049,
+    "pickled_onion": 7050,
+    "pickled_pepper": 7051,
+    "sauerkraut": 7052
   },
   "sounds": {
     "amb_rain": 1,
