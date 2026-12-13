@@ -3,10 +3,13 @@
  * ADR-764: the HUD minimap — the pure raster paints TILE_COLORS around the centre tile with
  * unexplored ground dark; the mount honours the Settings toggle live (element hidden, menubar
  * offset var cleared) and defaults ON.
+ * ADR-769: the wrap mounts inside the UI root (#game-root) so fullscreen renders it in game,
+ * and it shows only while a world is up (player + streamed tiles) — never on the boot menu.
  */
 import { beforeEach, describe, expect, test } from "vitest";
-import { World } from "@engine/core";
+import { Transform, World } from "@engine/core";
 import { TILE_COLORS } from "@engine/render";
+import type { TileMap } from "@engine/world";
 import { minimapPixels, mountMinimap, MINIMAP_SPAN } from "../src/minimap.js";
 import { loadSettings, saveSettings } from "../src/menu.js";
 
@@ -27,18 +30,29 @@ describe("ADR-764 minimap", () => {
     expect(MINIMAP_SPAN).toBe(56);
   });
 
-  test("mount: visible by default, hides + clears the menubar offset when the setting is off", () => {
+  test("mount: hidden at the menu, visible in a world inside the UI root, setting off hides it", () => {
     expect(loadSettings().minimap).toBe(true);
     const w = new World({ seed: 1, maxEntities: 16 });
-    const h = mountMinimap(() => w, () => undefined, () => undefined);
-    expect(document.getElementById("game-minimap")).toBe(h.el);
+    // at the boot menu there is no player and no streamed tiles: no map, no menubar offset
+    const menu = mountMinimap(() => w, () => undefined, () => undefined);
+    expect(document.getElementById("game-minimap")).toBe(menu.el);
+    expect(menu.el.style.display).toBe("none");
+    expect(document.documentElement.style.getPropertyValue("--mmh")).toBe("0px");
+    // ADR-769: the wrap lives inside #game-root — fullscreen targets that element, so an
+    // element outside it would never render in game.
+    expect(document.getElementById("game-root")?.contains(menu.el)).toBe(true);
+    menu.destroy();
+    // in a world (player + streamed tiles): the map shows and the menubar tucks below it
+    const p = w.create(); w.add(p, Transform, { x: 10, y: 10, z: 0 });
+    const tiles = { getTile: () => 3 } as unknown as TileMap;
+    const h = mountMinimap(() => w, () => p, () => tiles);
     expect(h.el.style.display).toBe("");
     expect(document.documentElement.style.getPropertyValue("--mmh")).toBe("158px");
     saveSettings({ ...loadSettings(), minimap: false });
     // the draw loop re-reads the setting live (200 ms tick) — force the same read path via a fresh mount
     h.destroy();
     expect(document.documentElement.style.getPropertyValue("--mmh")).toBe("0px");
-    const h2 = mountMinimap(() => w, () => undefined, () => undefined);
+    const h2 = mountMinimap(() => w, () => p, () => tiles);
     expect(h2.el.style.display).toBe("none");
     expect(document.documentElement.style.getPropertyValue("--mmh")).toBe("0px");
     h2.destroy();

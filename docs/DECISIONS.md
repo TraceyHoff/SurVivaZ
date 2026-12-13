@@ -17456,3 +17456,15 @@ User report 2026-12-12 (TV photo): the console renderer's ground showed a lattic
 
 ## ADR-767: Menu-idle renderer warm-up (Xbox controller wait)
 User report 2026-12-12: on Xbox, enabling game controls took about a minute before the controller responded. ADR-761 defers the renderer build to the first interaction, so on the console the heavy atlas build started on the very press that enabled the pad and starved input until it finished. The menu now also arms an idle warm-up (requestIdleCallback with a 5 s timeout, setTimeout 2500 fallback where idle callbacks are missing): the build runs once the menu has painted and settled — the state the mouse-first path always worked from, and clear of the controller-mode flip whose memory peak ADR-761 was avoiding. startIso stays idempotent, so the first real interaction still builds immediately if the idle slot never fired. Tests: adr767 (source pin: the menu branch arms the idle warm-up alongside the interaction kicks).
+
+## ADR-768: The hub body carries the standard panel body role (icons inside the hub's buttons)
+
+The ADR-762 hub hosted the panel content in a body with data-role="hub-body", but gameplay-panels.css keys every panel content rule — the item icons inside the slot / recipe / build buttons, the grids, the detail panes — on [data-role=body] (90 selectors). Inside the hub none of them matched, so crafting and inventory buttons rendered as bare text buttons with no icon to show what you are about to make. The hub body now carries data-role="body" like every standalone panel (its .gm-hub-body class keeps the hub's own layout), and the hub's internal lookups (refresh morph target, open-focus, tab cycling) find it by that class. One mechanism, no duplicated CSS: the hub's buttons now render exactly the standalone panels' designed look, icon included.
+
+## ADR-769: Minimap mounts inside the UI root and shows only in a world
+
+ADR-764 mounted the minimap wrap on document.body, outside #game-root. Fullscreen targets #game-root, and an element outside that subtree is not rendered in fullscreen — so the map showed on the boot menu (not fullscreen) and never in game, while its --mmh offset still pushed the menu bar down under an empty gap. The wrap now mounts via mountUi inside the UI root (position absolute against it) and its visibility is gated on a live world (player + streamed tiles): hidden at the menu, shown in game, and --mmh follows the same condition so the top-right buttons only tuck below the map while the map is actually on screen. The Settings toggle still applies live.
+
+## ADR-770: Top-right cluster reads as one unit
+
+With the minimap actually on screen in game, the menu-bar row beneath it shares the card's design language: same 14px corner radius and border weight, a soft drop shadow to match the map card, and the existing 8px tuck gap via --mmh. No layout moves — the polish is that the map card and its button row now look like one designed cluster instead of loose buttons floating under a gap.

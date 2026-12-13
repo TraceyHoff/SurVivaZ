@@ -6,11 +6,16 @@
  * read live so flipping it applies without a reload. Redraws at 5 Hz and only when the view
  * actually changed (player tile, facing, or tile source), so it costs nothing while standing
  * still.
+ * ADR-769: the wrap mounts inside the UI root (#game-root) — fullscreen targets that element,
+ * so a body-level element never rendered in game (the map showed on the boot menu only);
+ * visibility is also gated on a live world (player + streamed tiles), so the menu stays
+ * clean and --mmh is applied only while the map is actually on screen.
  */
 import { Transform, type Entity, type World } from "@engine/core";
 import { TILE_COLORS } from "@engine/render";
 import type { TileMap } from "@engine/world";
 import { loadSettings } from "./menu.js";
+import { mountUi } from "./ui-root.js";
 
 export const MINIMAP_SPAN = 56; // tiles across the minimap
 export const MINIMAP_CSS_PX = 150;
@@ -45,7 +50,7 @@ export function mountMinimap(world: () => World, player: () => Entity | undefine
   const wrap = doc.createElement("div");
   wrap.id = "game-minimap";
   wrap.setAttribute("aria-hidden", "true");
-  wrap.style.cssText = `position:fixed;top:calc(6px + var(--sat,0px));right:calc(6px + var(--sar,0px));z-index:11;width:${MINIMAP_CSS_PX}px;height:${MINIMAP_CSS_PX}px;border-radius:14px;border:2px solid #3B2433;background:#1a1510;box-shadow:0 4px 14px rgba(0,0,0,.35);overflow:hidden;pointer-events:none`;
+  wrap.style.cssText = `position:absolute;top:calc(6px + var(--sat,0px));right:calc(6px + var(--sar,0px));z-index:11;width:${MINIMAP_CSS_PX}px;height:${MINIMAP_CSS_PX}px;border-radius:14px;border:2px solid #3B2433;background:#1a1510;box-shadow:0 4px 14px rgba(0,0,0,.35);overflow:hidden;pointer-events:none`;
   const dpr = Math.min(2, doc.defaultView?.devicePixelRatio || 1);
   const size = Math.round(MINIMAP_CSS_PX * dpr);
   const canvas = doc.createElement("canvas");
@@ -55,17 +60,20 @@ export function mountMinimap(world: () => World, player: () => Entity | undefine
   north.textContent = "N";
   north.style.cssText = "position:absolute;top:2px;left:50%;transform:translateX(-50%);font:700 11px Fredoka,system-ui,sans-serif;color:#FFFAF0;text-shadow:0 1px 3px #000,0 0 6px #000";
   wrap.append(canvas, north);
-  doc.body.append(wrap);
+  mountUi(wrap, doc); // ADR-769: inside #game-root, so fullscreen renders it (see ui-root.ts)
   const ctx = canvas.getContext("2d");
   let lastSig = "";
   let lastTiles: TileMap | undefined;
   const draw = (): void => {
-    const on = loadSettings().minimap !== false;
-    wrap.style.display = on ? "" : "none";
-    doc.documentElement.style.setProperty("--mmh", on ? `${MINIMAP_CSS_PX + 8}px` : "0px");
-    if (!on || !ctx) return;
     const w = world(); const p = player(); const tm = tiles();
-    if (p === undefined || !tm || !w.has(p, Transform)) return;
+    // ADR-769: the map belongs to the game, not the boot menu — it shows only while a world
+    // is up (player + streamed tiles); the menubar offset follows the same condition, so the
+    // top-right buttons never float under an empty gap.
+    const show = loadSettings().minimap !== false && p !== undefined && tm !== undefined;
+    wrap.style.display = show ? "" : "none";
+    doc.documentElement.style.setProperty("--mmh", show ? `${MINIMAP_CSS_PX + 8}px` : "0px");
+    if (!show || !ctx) return;
+    if (!w.has(p, Transform)) return;
     const t = w.get(p, Transform)!;
     const sig = `${Math.round(t.x * 2)}:${Math.round(t.y * 2)}:${Math.round(t.facing * 8)}:${tm === lastTiles ? 1 : 0}`;
     lastTiles = tm;

@@ -77,8 +77,11 @@ padding:12px 14px;display:flex;flex-direction:column;gap:10px;font:600 15px Fred
 .gm-hub-rail button[data-badge]::after{content:attr(data-badge);position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 3px;box-sizing:border-box;border-radius:8px;background:#D9412B;color:#fff;font:700 11px/16px system-ui,sans-serif;pointer-events:none}
 .gm-hub-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 @media (max-width:700px){.gm-hub-wrap{flex-direction:column}.gm-hub-rail{flex-direction:row;flex-wrap:wrap;flex:0 0 auto}.gm-hub-rail button{flex:1 1 30%;justify-content:center}.gm-hub-rail button .gm-hub-label{display:none}}
+/* ADR-770: the top-right cluster reads as one designed unit — the menubar row tucks directly
+   under the minimap card (--mmh, set only while the map is actually on screen) sharing its
+   corner radius, border weight and soft shadow. */
 #game-menubar{position:absolute;top:calc(6px + var(--sat,0px) + var(--mmh,0px));right:calc(6px + var(--sar,0px));z-index:12;display:flex;gap:6px;pointer-events:auto}
-#game-menubar button{width:44px;height:44px;border-radius:12px;border:2px solid #3B2433;background:rgba(246,234,210,.9);font:20px system-ui,sans-serif;padding:0;touch-action:manipulation;cursor:pointer}
+#game-menubar button{width:44px;height:44px;border-radius:14px;border:2px solid #3B2433;background:rgba(246,234,210,.92);box-shadow:0 2px 8px rgba(0,0,0,.30);font:20px system-ui,sans-serif;padding:0;touch-action:manipulation;cursor:pointer}
 #game-menubar button:focus-visible{outline:3px solid #FFD45A}
 #game-menubar .gm-more{display:none}
 #game-menubar button[data-badge]{position:relative}#game-menubar button[data-badge]::after{content:attr(data-badge);position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 3px;box-sizing:border-box;border-radius:8px;background:#D9412B;color:#fff;font:700 11px/16px system-ui,sans-serif;pointer-events:none}
@@ -242,7 +245,7 @@ export class GameMenus {
     const id = this.nav.top; if (!id || !this.o.gameplay) return 0;
     if (id === "hub") { // ADR-762: morph the hub's active tab content in place
       const tab = this.hubTab; if (!(GAMEPLAY_PANELS as readonly string[]).includes(tab)) return 0;
-      const body = this.o.root.querySelector<HTMLElement>('[data-menu="hub"] [data-role="hub-body"]'); if (!body) return 0;
+      const body = this.o.root.querySelector<HTMLElement>('[data-menu="hub"] .gm-hub-body'); if (!body) return 0;
       const next = body.cloneNode(false) as HTMLElement; next.append(...this.gameplayNodes(tab as GameplayPanel));
       const n = morph(body, next);
       if (tab === "inventory") this.applyHubTitle(this.panelTitle("inventory", "Inventory"));
@@ -338,7 +341,7 @@ export class GameMenus {
       // ADR-762: land pad/keyboard focus in the section's content, not on the rail or the close
       // button (a plain focus() call, so the panels' focus handlers — slot selection, hint
       // rebuilds — run exactly as if the player had stepped there with the D-pad).
-      this.nav.stack_top()?.querySelector<HTMLElement>('[data-role="hub-body"] button:not([disabled]), [data-role="hub-body"] input:not([disabled])')?.focus();
+      this.nav.stack_top()?.querySelector<HTMLElement>('.gm-hub-body button:not([disabled]), .gm-hub-body input:not([disabled])')?.focus();
       this.nav.hints(); // the focus may have re-rendered the section (slot selection) — rebuild the pad hints from the settled DOM
     }
   }
@@ -354,7 +357,7 @@ export class GameMenus {
     root.querySelectorAll<HTMLElement>("[data-hub-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset["hubTab"] === tab)));
     const m = GAME_MENUS.find((d) => d.id === tab);
     this.applyHubTitle(tab === "inventory" ? this.panelTitle("inventory", "Inventory") : (m?.title ?? "Game"));
-    const body = root.querySelector<HTMLElement>('[data-menu="hub"] [data-role="hub-body"]'); if (!body) return;
+    const body = root.querySelector<HTMLElement>('[data-menu="hub"] .gm-hub-body'); if (!body) return;
     body.replaceChildren(...this.hubTabNodes(tab));
     this.syncUiShield();
   }
@@ -390,7 +393,11 @@ export class GameMenus {
       b.addEventListener("click", () => this.setHubTab(id));
       rail.append(b);
     }
-    const body = document.createElement("div"); body.className = "gm-hub-body"; body.dataset["role"] = "hub-body";
+    // ADR-768: the body carries the standard panel role "body" (the .gm-hub-body class keeps the
+    // hub layout) — gameplay-panels.css keys every panel content rule (item icons inside the
+    // slot / recipe / build buttons, grids, detail panes) on [data-role=body], so a hub-only
+    // role left the hub's buttons bare. Hub code finds this element by its class instead.
+    const body = document.createElement("div"); body.className = "gm-hub-body"; body.dataset["role"] = "body";
     body.append(...this.hubTabNodes(tab));
     // ADR-762: opening the hub lands pad/keyboard focus in the section's content (UINav focuses
     // [autofocus] first), not on the rail or the close button — the rail stays one D-pad step away.
@@ -497,7 +504,7 @@ export function cycleTabs(nav: UINav, d: number, kind: "tab" | "page"): boolean 
   const ae = m?.ownerDocument?.activeElement as HTMLElement | null | undefined;
   const focused = ae && m?.contains(ae) ? ae.closest<HTMLElement>("[data-tabs]") : null;
   let g = focused && (kind === "page" ? focused.dataset["tabs"] === "page" : focused.dataset["tabs"] !== "page") ? focused : null;
-  g ??= m?.querySelector<HTMLElement>(`[data-role="hub-body"] [data-tabs=${kind}]`) ?? m?.querySelector<HTMLElement>(`[data-tabs=${kind}]`) ?? (kind === "tab" ? m?.querySelector<HTMLElement>("[data-tabs]") : null) ?? null;
+  g ??= m?.querySelector<HTMLElement>(`.gm-hub-body [data-tabs=${kind}]`) ?? m?.querySelector<HTMLElement>(`[data-tabs=${kind}]`) ?? (kind === "tab" ? m?.querySelector<HTMLElement>("[data-tabs]") : null) ?? null;
   if (!g) return false;
   const bs = Array.from(g.querySelectorAll<HTMLButtonElement>("button")).filter((b) => !b.disabled); if (bs.length < 2) return false;
   const i = Math.max(0, bs.findIndex((b) => b.getAttribute("aria-pressed") === "true" || !b.classList.contains("alt")));

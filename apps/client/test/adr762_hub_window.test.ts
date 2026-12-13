@@ -58,6 +58,17 @@ describe("ADR-762 unified game window", () => {
     expect(root.querySelector('[data-menu="hub"]')).toBeFalsy();
   });
 
+  test("the hub body carries the standard panel body role, so the panel stylesheet's icons apply", () => {
+    const { menus, root } = make();
+    menus.openHub("crafting");
+    const body = root.querySelector('[data-menu="hub"] .gm-hub-body');
+    expect(body).toBeTruthy();
+    // ADR-768: gameplay-panels.css keys the item-icon and layout rules (icons inside the
+    // slot / recipe / build buttons) on [data-role=body]; the hub body must carry that role —
+    // its .gm-hub-body class (asserted by the selector above) keeps the hub layout.
+    expect(body?.getAttribute("data-role")).toBe("body");
+  });
+
   test("a hub tab badge shows on the rail and as a dot on the bag button", () => {
     const { menus, root } = make();
     menus.setBadge("party", 2);
