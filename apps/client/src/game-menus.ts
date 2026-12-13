@@ -77,6 +77,12 @@ padding:12px 14px;display:flex;flex-direction:column;gap:10px;font:600 15px Fred
 .gm-hub-rail button img{flex:0 0 auto}
 .gm-hub-rail button[data-badge]::after{content:attr(data-badge);position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 3px;box-sizing:border-box;border-radius:8px;background:#D9412B;color:#fff;font:700 11px/16px system-ui,sans-serif;pointer-events:none}
 .gm-hub-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+/* ADR-772: hub body children keep their natural height and the body scrolls (the standalone
+   panels' behaviour). Without this, the rows whose own overflow is not visible-by-default —
+   the build category / tier tab strips and the piece grid — are the only shrinkable children
+   in the column and get crushed to slivers whenever a tab's content is taller than the body,
+   while the details section (overflow visible) keeps its full height. */
+.gm-hub-body>*{flex-shrink:0}
 @media (max-width:700px){.gm-hub-wrap{flex-direction:column}.gm-hub-rail{flex-direction:row;flex-wrap:wrap;flex:0 0 auto}.gm-hub-rail button{flex:1 1 30%;justify-content:center}.gm-hub-rail button .gm-hub-label{display:none}}
 /* ADR-770: the top-right cluster reads as one designed unit — the menubar row tucks directly
    under the minimap card (--mmh, set only while the map is actually on screen) sharing its

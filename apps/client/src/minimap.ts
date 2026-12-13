@@ -10,6 +10,10 @@
  * so a body-level element never rendered in game (the map showed on the boot menu only);
  * visibility is also gated on a live world (player + streamed tiles), so the menu stays
  * clean and --mmh is applied only while the map is actually on screen.
+ * ADR-773: the repaint signature includes a hash of the viewed tiles themselves (loaded-chunk
+ * count + probe tiles across the view), not just the player's position — tiles stream into
+ * the same TileMap after the first paint, and a position-only signature left the map black
+ * until the player moved.
  */
 import { Transform, type Entity, type World } from "@engine/core";
 import { TILE_COLORS } from "@engine/render";
@@ -44,6 +48,19 @@ export function minimapPixels(tileAt: (x: number, y: number) => number, cx: numb
   return px;
 }
 
+/** ADR-773: a cheap fingerprint of what the minimap would paint around (cx, cy): the number
+ * of loaded chunks plus a 5×5 probe grid of tile ids across the view (probes sit 14 tiles
+ * apart, closer than a 32-tile chunk, so a chunk arriving anywhere in view flips a probe).
+ * Folds in-place tile edits too (dug channels, floods). Exported for tests. */
+export function minimapViewHash(tm: TileMap, cx: number, cy: number): number {
+  let h = tm.chunkCount | 0;
+  const bx = Math.floor(cx), by = Math.floor(cy);
+  for (const oy of [-28, -14, 0, 14, 28]) for (const ox of [-28, -14, 0, 14, 28]) {
+    h = (Math.imul(h, 31) + (tm.getTile(bx + ox, by + oy) ?? 0)) | 0;
+  }
+  return h;
+}
+
 export interface MinimapHandle { destroy(): void; el: HTMLElement }
 
 export function mountMinimap(world: () => World, player: () => Entity | undefined, tiles: () => TileMap | undefined, doc: Document = document): MinimapHandle {
@@ -75,7 +92,7 @@ export function mountMinimap(world: () => World, player: () => Entity | undefine
     if (!show || !ctx) return;
     if (!w.has(p, Transform)) return;
     const t = w.get(p, Transform)!;
-    const sig = `${Math.round(t.x * 2)}:${Math.round(t.y * 2)}:${Math.round(t.facing * 8)}:${tm === lastTiles ? 1 : 0}`;
+    const sig = `${Math.round(t.x * 2)}:${Math.round(t.y * 2)}:${Math.round(t.facing * 8)}:${tm === lastTiles ? 1 : 0}:${minimapViewHash(tm, t.x, t.y)}`;
     lastTiles = tm;
     if (sig === lastSig) return;
     lastSig = sig;
