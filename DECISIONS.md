@@ -66,3 +66,36 @@ wiring, craftability) + defs + adr755 + adr362 + adr151 + adr360 + adr371 green 
 merged tree; full gameplay suite solo: 3,205 passed, remaining failures are the known
 pre-existing local-staleness set (adr234 farming audit, task28/task32, and the adr748
 drying-rack behaviour tests whose code files are not in this checkout).
+
+## ADR-775: Code-painted art for the ADR-774 weapons (held sprites + icons)
+
+User ask (2026-12-12, with ADR-774): all artwork, icons and animations made in code and
+matching the game's graphic design. The binary `held` atlas is full (120/120), so the art
+is runtime-painted, the task34/task493 route: new module apps/client/src/adr774-art.ts,
+two painted atlases (held_weapons_a: the eight melee families x five tiers; held_weapons_b:
+blowguns + the ten tier fills), a layout-only pack fragment (pack/adr774), and the group
+registered in all three painter registries (view.ts paint list, painted-groups.ts,
+painted-parallel.ts) plus the manifest index and the vite serve allowlist.
+Conventions measured from the shipped art, not assumed: held cells are authored UPRIGHT
+(butt down, tip up, handle over the (0.5, 0.75) anchor, identical across all 8 facings) —
+emitHeld pivots and rotates the cell on the character's hand anchor, and the shipped
+spear/club/sword cells are exactly that. Palettes sampled from the shipped pixels (wood
+164,100,58; bronze 232,177,140 / 169,88,62; iron 214,227,232 / 161,178,191 / 116,127,146;
+steel/alloy continue the brightening ladder). Silhouettes are per family in a shared
+weapon-space pen (u along, v across) that also draws the 128px icons in the shipped icons'
+diagonal pose; icons install as [data-icon] overrides (the ADR-357 route) for all 64
+items — ammo (darts/arrows/bolts) is icon-only, never held. Attack animation stays the
+procedural rig swing every weapon uses.
+Two painter bugs caught by rendering the cells to maps during the build: (1) Px.ellipseRot
+clips long rotated beams to a band around their centre (its shape window uses the unrotated
+radii) — a pike shaft rendered as its 1px sheen line with fat bands where short beams
+overlapped; Pen.beam now stamps discs along the segment (outline pass, then fill), which
+has correct windows at any angle. (2) A pommel's outline pass bled 1px into the next
+atlas row — cells are now painted standalone and blitted into the atlas.
+Pins moved: adr551 painter counts 18 groups / 74 atlases / 78 variants -> 19 / 76 / 80
+(eviction repaint 19 -> 20). Gate: adr775 suite (geometry, per-cell paint + facing
+identity, reach-ordered silhouettes, tier/family distinctness, fragment agreement, icon
+coverage) + adr551 + pack + adr548/549/406 green; contact-sheet eyeball of all 64 icons
+and the held cells done at build time (families read distinctly; the user is the final
+visual check in game). Phone checks owed: new weapons show their own held art and icons
+at play zoom; nothing else's art changed.

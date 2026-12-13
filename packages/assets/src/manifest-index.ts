@@ -78,6 +78,9 @@ export const MANIFEST_INDEX: readonly ManifestFragmentRef[] = [
   // ADR-721: sky-glow pool decal (atlas painted at runtime by
   // apps/client/src/sky-art.ts; the fragment carries layout only, no PNG files).
   { name: "adr721", url: "pack/adr721/manifest.adr721.json", optional: true },
+  // ADR-775: held sprites for the ADR-774 weapon expansion (atlases painted at runtime by
+  // apps/client/src/adr774-art.ts; the fragment carries layout only, no PNG files).
+  { name: "adr774", url: "pack/adr774/manifest.adr774.json", optional: true },
   // ADR-242: Art's PvP/clan drop (raid fx, clan banners/gates, nameplates, loot beams) and the stalls drop (stall art,
   // sale coins). Both repeat keys the building pack already serves; mergeManifests keeps building's (first wins).
   { name: "pvp_clan", url: "pvp_clan/manifest.fragment.json", optional: true, root: "", stream: true, dropClanPalettes: true },

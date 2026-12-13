@@ -111,6 +111,7 @@ import { installGuideMenuIcon } from "./guide-art.js";
 import { bloodAtlasSources, footprintAtlasSources, trackAtlasSources, BLOOD_SPRITE_KEY, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
 import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-721: sky-event light pools
 import { rodAtlasSources } from "./fishing-rod-art.js"; // ADR-493: the fishing rod's held sprite
+import { weaponAtlasSources, installWeaponMenuIcons } from "./adr774-art.js"; // ADR-775: ADR-774 weapon held sprites + icons
 import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, noteTrackAtPlayer, snowCoverOf } from "./footprints.js"; // ADR-455
 import { stumpKeys } from "./stumps.js";
 import { RoofTiler, rfxStandIn, roofWallMaterial } from "./roof-tiler.js";
@@ -670,6 +671,7 @@ export class IsoView {
         paintGroup("blood", () => bloodAtlasSources({}, paintPool)), // ADR-724
         paintGroup("sky", () => skyGlowAtlasSources({}, paintPool)), // ADR-721
         paintGroup("rod", () => rodAtlasSources({}, paintPool)),
+        paintGroup("adr774", () => weaponAtlasSources({}, paintPool)), // ADR-775
       ]);
     } finally {
       paintPool?.terminate();
@@ -693,6 +695,9 @@ export class IsoView {
     // cells — paint them at runtime from the pieces' own world art. Safe no-op without a canvas.
     installAdr608MenuIcons();
     installAdr636MenuIcons();
+    // ADR-775: the 64 ADR-774 weapons/ammo have no shipped icon cells — paint their icons at
+    // runtime in the shipped icons' diagonal pose. Safe no-op without a canvas.
+    installWeaponMenuIcons();
     installAdr702MenuIcons(); // ADR-702: tailor bench build-menu icon
     installAdr707MenuIcons();
     installAdr763MenuIcons(); // ADR-763: crew board build-menu icon // ADR-707: water tank build-menu icons
