@@ -27,7 +27,9 @@ export const DOOR_HINT_KIND = -1;
 export const CLAIM_HINT_KIND = -2;
 /** ADR-590: the hand over a switchable powered piece (Use flips its switch; the pill shows its status). */
 export const POWER_HINT_KIND = -3;
-export type InteractPick = { station: Entity; kind: number } | { door: Entity } | { claim: Entity } | { power: Entity } | "other" | undefined;
+/** ADR-771: the hand over a paintable piece while the paint brush is held (Use opens the Paint panel). */
+export const PAINT_HINT_KIND = -4;
+export type InteractPick = { station: Entity; kind: number } | { door: Entity } | { claim: Entity } | { power: Entity } | { paint: Entity } | "other" | undefined;
 export interface HintHold { station?: Entity; kind: number; lostAt: number }
 
 /** Pure hysteresis step (tested). `near(e)`: the held target is still within range + exitSlack. */
@@ -36,6 +38,7 @@ export function holdStation(prev: HintHold, pick: InteractPick, near: (e: Entity
   if (pick && "door" in pick) return { station: pick.door, kind: DOOR_HINT_KIND, lostAt: 0 };
   if (pick && "claim" in pick) return { station: pick.claim, kind: CLAIM_HINT_KIND, lostAt: 0 };
   if (pick && "power" in pick) return { station: pick.power, kind: POWER_HINT_KIND, lostAt: 0 };
+  if (pick && "paint" in pick) return { station: pick.paint, kind: PAINT_HINT_KIND, lostAt: 0 };
   if (pick) return { station: pick.station, kind: pick.kind, lostAt: 0 };
   if (prev.station === undefined) return prev;
   if (!near(prev.station)) return { kind: 0, lostAt: 0 };
@@ -104,7 +107,7 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
       const dev = d.device(); const size = dev === "touch" ? 44 : 34; draw(size);
       setData(el, "kind", String(shown.kind)); setData(el, "device", dev);
       const pr = shown.kind === POWER_HINT_KIND ? powerReadout(w, shown.station) : undefined; // ADR-596: readout card + action pill
-      const name = shown.kind === DOOR_HINT_KIND ? "Door" : shown.kind === CLAIM_HINT_KIND ? "Claim border" : pr ? pr.name : (stationDisplayName(w, shown.station) ?? STATION_NAMES[shown.kind] ?? "Station");
+      const name = shown.kind === DOOR_HINT_KIND ? "Door" : shown.kind === CLAIM_HINT_KIND ? "Claim border" : shown.kind === PAINT_HINT_KIND ? "Paint" : pr ? pr.name : (stationDisplayName(w, shown.station) ?? STATION_NAMES[shown.kind] ?? "Station");
       const txt = shown.kind === POWER_HINT_KIND ? powerPillText(stationPrompt(dev, d.key()), pr) : stationPrompt(dev, d.key());
       if (pill.textContent !== txt) pill.textContent = txt;
       // ADR-629: the card names what you're at (the specific station — "Wood Stove", not just the

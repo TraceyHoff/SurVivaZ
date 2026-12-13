@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// Task 25: Character panel dye section (brush/dye gating + swatches) and Build panel tint row (all 16 clan palettes,
-// tiered pieces paintable, Paint-nearest gated on brush + dye).
+// Task 25: Character panel dye section (brush/dye gating + swatches) and the painting UI (all 16 clan
+// palettes, gated on brush + dye) — since ADR-771 the painting UI is the Paint panel (brush Use),
+// and the Build panel no longer carries a tint row.
 import { beforeEach, describe, expect, test } from "vitest";
 import { installPermissions, Membership, PlayerId, World, defaultAppearance, setAppearance, slotIndex, type CosmeticCatalogLike, type WearableDef } from "@engine/core";
 import * as G from "@engine/gameplay";
@@ -55,30 +56,37 @@ describe("Task 25: dye UI", () => {
     expect((sent[0] as { cmd: { name: string }; args: Record<string, number> }).cmd.name).toBe("gameplay.dye");
     expect((sent[0] as { args: Record<string, number> }).args).toEqual({ kind: 0, slot: 0, palette: 0, index: 2 });
   });
-  test("Build panel shows all 16 clan tints and gates Paint-nearest on brush + dye", () => {
+  test("Build panel has no tint row; the Paint panel shows all 16 clan tints and gates Paint on brush + dye", () => {
     const { w, me, id } = setup();
-    const m = menus(w, me, (t) => (t >= 1 && t <= 16 ? 0x112233 + t : undefined));
-    // a paintable rug next to the player, so "Paint nearest" has a target
+    const sent: unknown[] = [];
+    const m = menus(w, me, (t) => (t >= 1 && t <= 16 ? 0x112233 + t : undefined), (i) => { sent.push(i); return true; });
+    // a paintable rug next to the player — the piece the brush Use would open on
     const d = G.gameplayDefs(w);
     const sn = G.snapPlacement(w, { piece: d.pieceId("rug"), x: 1, y: 0, level: 0, rot: 0, tier: 1, variant: 0 });
     if (typeof sn === "number") throw new Error(`snap rug ${sn}`);
-    G.placePiece(w, me, sn, { pay: false });
+    const rug = G.placePiece(w, me, sn, { pay: false });
+    // ADR-771: the Build window no longer carries painting, even for a tiered piece (wall)
     m.open("build");
-    // select a tiered piece (wall) — the tint row must show for tiered pieces too, not just flagged paintable ones
     const wall = [...d.pieces.values()].find((x) => (x as { key?: string }).key === "wall")!;
     document.querySelector<HTMLElement>(`[data-key=piece-${wall.id}]`)!.click();
+    expect(qa("[data-key^=tint-]").length).toBe(0);
+    expect(q("[data-key=paint-apply]")).toBeNull();
+    // the Paint panel (opened by using the brush on the piece) shows the palettes instead
+    m.openPaint(rug);
     const tints = qa("[data-key^=tint-]").map((b) => b.dataset["key"]);
     expect(tints).toContain("tint-0"); expect(tints).toContain("tint-16"); expect(tints).not.toContain("tint-17");
     expect(tints.length).toBe(17); // Clan/none + 16 palettes
-    // no brush/dye: pick a tint first (paint 0 = free clear), then Paint nearest is disabled with a hint
+    // no brush/dye: pick a tint first (paint 0 = free clear), then Paint is disabled with a hint
     q("[data-key=tint-3]")!.click();
     const paint = q("[data-key=paint-apply]")!;
     expect(paint.hasAttribute("disabled")).toBe(true);
-    expect(q("[data-role=build-paint-hint]")!.textContent).toContain("paint brush");
-    // brush + dye: enabled
-    putInSlot(w, me, 16, id("paint_brush")); G.addItem(w, me, id("dye"), 1); m.open("build");
-    document.querySelector<HTMLElement>(`[data-key=piece-${wall.id}]`)!.click();
+    expect(q("[data-role=paint-hint]")!.textContent).toContain("paint brush");
+    // brush + dye: enabled, and Paint sends the paint intent for this piece at the chosen tint
+    putInSlot(w, me, 16, id("paint_brush")); G.addItem(w, me, id("dye"), 1); m.refresh();
     q("[data-key=tint-3]")!.click();
     expect(q("[data-key=paint-apply]")!.hasAttribute("disabled")).toBe(false);
+    q("[data-key=paint-apply]")!.click();
+    expect((sent[0] as { cmd: { name: string } }).cmd.name).toBe("gameplay.paint");
+    expect((sent[0] as { args: Record<string, number> }).args).toEqual({ target: rug, paint: 3 });
   });
 });

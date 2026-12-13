@@ -24,7 +24,7 @@ import { DEFAULT_QUALITY_PRESET, loadPreset, parsePreset, savePreset, QUALITY_PR
 /** `data-chan` value per @engine/net ChatChannel number (Global 0 … System 6); omitted/unknown = "system". */
 export const CHAT_CHAN_NAMES: Readonly<Record<number, string>> = { 0: "global", 1: "local", 2: "party", 3: "clan", 4: "trade", 5: "whisper", 6: "system" };
 /** Contextual panels are absent from pause: world Interact opens furniture/stalls; the health cluster opens character. */
-export const CONTEXT_ONLY_MENUS: ReadonlySet<string> = new Set(["station", "camper", "character", "wardrobe", "trade", "mount"]);
+export const CONTEXT_ONLY_MENUS: ReadonlySet<string> = new Set(["station", "camper", "character", "wardrobe", "trade", "mount", "paint"]);
 /** ADR-762: the unified game window ("hub") — one window, opened from the bag button, hosting these
  * menus as tabs. They no longer appear in the pause menu or on the menu bar; their hotkeys and the
  * bag button open the hub on the matching tab. AI Humans ("worker") also leaves the pause menu: it
@@ -46,6 +46,7 @@ export const GAME_MENUS: readonly MenuDef[] = [
   { id: "camper", title: "Camper Station", icon: "ic_camper.png", hotkeys: [], text: "Craft, cook, refuel and use storage inside a parked camper." },
   { id: "pet", title: "Pets", icon: "ic_paw.png", hotkeys: ["KeyY"], text: "Tame, feed and command your pets (ADR-145)." },
   { id: "mount", title: "Mount", icon: "ic_paw.png", hotkeys: [], text: "Ride, saddle, feed or tame a mount (ADR-319). Opens with U / pad LB+X / touch Mount near one." },
+  { id: "paint", title: "Paint", icon: "ic_house.png", hotkeys: [], text: "Paint a build piece with your clan colours (ADR-771). Opens with Use on a paintable piece while holding the paint brush." },
   { id: "worker", title: "AI Humans", icon: "ic_farmer.png", hotkeys: [], text: "Hire AI humans to work for you (Task 22)." },
   { id: "map", title: "World Map", icon: "ic_map.png", hotkeys: ["KeyM"], bar: true, text: "Your location, facing and markers. Tap a spot to place a marker." },
   { id: "chat", title: "Chat", icon: "ic_chat.png", hotkeys: ["Enter", "Slash"], bar: true, text: "" },
@@ -223,7 +224,7 @@ export class GameMenus {
   }
   private gameplayNodes(id: GameplayPanel): Node[] {
     const status = this.para(this.statusLine); status.dataset["role"] = "status"; status.setAttribute("aria-live", "polite");
-    return [status, ...gameplayBody(id, { ...this.o.gameplay!, stall: () => this.stallTarget ?? this.o.gameplay!.stall?.(), camper: () => this.camperTarget, station: () => this.stationTarget, pet: () => this.petTarget, selectPet: (e) => this.selectPet(e), mount: () => this.mountTarget, openSaddlebag: (m) => this.openStorage(m), worker: () => this.workerTarget, selectWorker: (e) => this.selectWorker(e), crewStation: () => this.crewStationMode }, { para: (t) => this.para(t), rerender: () => this.refresh(), status: (t) => { this.statusLine = t; }, close: () => this.nav.closeAll() })];
+    return [status, ...gameplayBody(id, { ...this.o.gameplay!, stall: () => this.stallTarget ?? this.o.gameplay!.stall?.(), camper: () => this.camperTarget, station: () => this.stationTarget, pet: () => this.petTarget, selectPet: (e) => this.selectPet(e), mount: () => this.mountTarget, paint: () => this.paintTarget, openSaddlebag: (m) => this.openStorage(m), worker: () => this.workerTarget, selectWorker: (e) => this.selectWorker(e), crewStation: () => this.crewStationMode }, { para: (t) => this.para(t), rerender: () => this.refresh(), status: (t) => { this.statusLine = t; }, close: () => this.nav.closeAll() })];
   }
   /** Re-render the open gameplay panel from live world state by diffing (only changed nodes are touched, focus kept).
    *  No-op when no gameplay panel is open. Returns the number of DOM mutations. */
@@ -293,6 +294,9 @@ export class GameMenus {
   /** ADR-319: open the mount panel on a mount / wild rideable animal (Mount.Menu next to it, or riding). */
   openMount(m: number): void { this.mountTarget = m; if (this.nav.top === "mount") this.refresh(); else this.nav.open("mount", this.build("mount")); }
   mountTarget: number | undefined;
+  /** ADR-771: open the Paint panel on a build piece (Use on it with the paint brush in hand). */
+  openPaint(piece: number): void { this.paintTarget = piece; if (this.nav.top === "paint") this.refresh(); else this.nav.open("paint", this.build("paint")); }
+  paintTarget: number | undefined;
   /** Task 22: open the worker panel on an AI human (Interact next to it); no bag to open, unlike pets. */
   openWorker(worker: number | undefined): void {
     this.crewStationMode = false;

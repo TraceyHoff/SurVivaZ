@@ -17,7 +17,7 @@ import "./gameplay-panels.css";
 import { conditionIconImg, iconImg } from "./game-icons.js";
 import { installSlotDrag, slotRef, type SlotDrag, type SlotKind, type SlotRef } from "./slot-drag.js";
 import { hasDisease, iconForItem, ROADS, clanTintIndex,
-  buildView, gameplayDefs, cancelQueuedCraftIntent, clanAcceptIntent, clanDeclineIntent, clanRosterRows, onlineTargets, paintIntent, paintTarget, type SocialDirectory, clanCreateIntent, clanDemoteIntent, clanDisbandIntent, clanInviteIntent, clanKickIntent, clanLeaveIntent,
+  buildView, gameplayDefs, cancelQueuedCraftIntent, clanAcceptIntent, clanDeclineIntent, clanRosterRows, onlineTargets, paintIntent, type SocialDirectory, clanCreateIntent, clanDemoteIntent, clanDisbandIntent, clanInviteIntent, clanKickIntent, clanLeaveIntent,
   clanPromoteIntent, takeAllIntent, LootBag, Container, clanSetGoalIntent, clanSetRankPermsIntent, clanView, collectTillIntent, containerView, CONTAINER_PAGE_SIZE, craftingView, depositIntent, fuelView, toggleFireIntent, openContainer, withdrawIntent, equipCosmeticIntent, inventoryView, JOB_STATE_LABEL, capacityView, capacityText,
   nearestStall, partyAcceptIntent, partyDeclineIntent, partyInviteIntent, partyKickIntent, partyLeaveIntent, partyView, queueCraftIntent, buyFromStallIntent,
   setAppearanceIntent, setStallNameIntent, priceItemChoices, listItemIntents, unstockStallIntent, type StallListDraft, setStallOpenIntent, stallView, togglePermMask, wardrobeView, placeIntent,
@@ -36,7 +36,7 @@ import { colorChoices, requestCharacterEdit } from "./character-creator.js";
 import { GroupRole, Membership, PlayerId, SLOT_PALETTE, swatchColor, Transform, type Entity, type WearableSlot } from "@engine/core";
 import { fillBar, fillLabel } from "./fill-bar.js";
 
-export const GAMEPLAY_PANELS = ["inventory", "crafting", "build", "character", /* Task 31 */ "wardrobe", "party", "clan", "trade", "camper", "skills", "station", /* ADR-145 */ "pet", /* Task 22 */ "worker", /* ADR-319 */ "mount"] as const;
+export const GAMEPLAY_PANELS = ["inventory", "crafting", "build", "character", /* Task 31 */ "wardrobe", "party", "clan", "trade", "camper", "skills", "station", /* ADR-145 */ "pet", /* Task 22 */ "worker", /* ADR-319 */ "mount", /* ADR-771 */ "paint"] as const;
 export type GameplayPanel = (typeof GAMEPLAY_PANELS)[number];
 /** What the client wires in (main.ts): the local replica + player, and a command sender (NetId mapping + gameplayNet). */
 export interface GameplaySource {
@@ -79,6 +79,8 @@ export interface GameplaySource {
   renamePet?(pet: Entity, current: string): void;
   /** ADR-319: mount / wild rideable animal the mount panel shows (GameMenus.openMount). */
   mount?(): Entity | undefined;
+  /** ADR-771: build piece the Paint panel shows (GameMenus.openPaint, from the brush Use prompt). */
+  paint?(): Entity | undefined;
   /** ADR-320: open the saddlebag in the normal container (inventory) panel. */
   openSaddlebag?(m: Entity): void;
   /** ADR-319: mount rename editor. */
@@ -107,6 +109,8 @@ const heading = (t: string): HTMLElement => { const h = el("p", { "data-role": "
 
 /** Build-panel selection survives re-renders. */
 const buildSel: BuildSelection = { piece: 0, tier: 0, variant: 0, paint: 0 };
+/** ADR-771: the Paint panel's target + chosen tint (reset to the piece's current tint per piece). */
+const paintUi: { piece: Entity | undefined; tint: number } = { piece: undefined, tint: 0 };
 const castSel = { recipe: 0, count: 1 };
 /** ADR-223: crafting category tab, search text and focused recipe (details pane) survive re-renders. */
 export const craftUi = { cat: "all", q: "", sel: 0 };
@@ -727,24 +731,14 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
         // ADR-221: locked tier / station — the requirement stays visible in the pane (no hover tooltip to clip)
         if (t.locked) { const lp = document.createElement("p"); lp.dataset["role"] = "build-locked"; lp.textContent = `🔒 ${t.requirement ?? "Locked"} — open the Skills panel to learn it.`; d.append(lp); }
         else { const hp = document.createElement("p"); hp.dataset["role"] = "build-hint"; hp.textContent = t.affordable ? "Choose to place · aim, rotate, confirm · Back returns here" : "Not enough materials"; d.append(hp); }
-        // Task 25: the variants grid is always mounted (hidden when the piece has no variants) so the tint row
-        // below it keeps a stable position — morph reconciles children positionally, and a variants grid that
-        // appears/disappears above the tint row used to replace the focused tint-0 button with a variant button.
+        // Task 25: the variants grid is always mounted (hidden when the piece has no variants) so the
+        // details pane's children keep stable positions — morph reconciles children positionally, and a
+        // variants grid that appears/disappears used to replace the focused button below it.
         const vg = grid(); vg.dataset["role"] = "build-variants"; if (sel.variants.length <= 1) vg.style.display = "none";
         sel.variants.forEach((n, i) => vg.append(btn(n, `variant-${i}`, () => { buildSel.variant = i; src.onBuildSelect?.({ ...buildSel }); kit.rerender(); }, { pressed: i === buildSel.variant, alt: i !== buildSel.variant }))); d.append(vg);
-        // Task 25: tint row for paintable AND tiered pieces (tiers.length > 1 ⟺ p.tiered, which the server paints);
-        // all clan palettes, probed until the registry runs out (16 today), with real primary/secondary swatches.
-        if (sel.paintable || sel.tiers.length > 1) { const pg = grid(); pg.dataset["role"] = "build-tints";
-          pg.append(btn("Clan / none", "tint-0", () => { buildSel.paint = 0; src.onBuildSelect?.({ ...buildSel }); kit.rerender(); }, { pressed: buildSel.paint === 0, alt: buildSel.paint !== 0 }));
-          for (let i = 1; i <= 32; i++) { const c1 = src.clanTint?.(i); if (c1 === undefined) break; const c2 = src.clanTint2?.(i);
-            const b = btn(`Tint ${i}`, `tint-${i}`, () => { buildSel.paint = i; src.onBuildSelect?.({ ...buildSel }); kit.rerender(); }, { pressed: buildSel.paint === i, alt: buildSel.paint !== i, data: { swatch: hex6(c1) } });
-            b.style.setProperty("--cz-sw", hex6(c1)); b.style.setProperty("--cz-sw2", c2 !== undefined ? hex6(c2) : "#F6EAD2"); pg.append(b); }
-          const tgt = paintTarget(c); const dv = dyeView(c);
-          // Task 25: painting costs one dye and needs a paint brush in the hotbar (clearing to Clan/none is free).
-          const canPaint = tgt !== undefined && (buildSel.paint === 0 || (dv.brush && dv.dye > 0));
-          const paintHint = tgt === undefined ? "No paintable piece nearby" : buildSel.paint === 0 ? "Clearing paint is free" : !dv.brush ? "Needs a paint brush in your hotbar" : dv.dye <= 0 ? "Needs dye — craft from 3 berries" : "";
-          pg.append(btn("Paint nearest", "paint-apply", () => { if (tgt !== undefined) send(paintIntent(tgt, buildSel.paint), "Painted."); }, { disabled: !canPaint, ...(paintHint ? { title: paintHint } : {}) })); d.append(pg);
-          if (paintHint) { const pp = document.createElement("p"); pp.dataset["role"] = "build-paint-hint"; pp.textContent = paintHint; d.append(pp); } }
+        // ADR-771: no painting UI here — the tint palette + Paint action moved to the Paint panel,
+        // which opens when a paint brush is used on a piece, so this window stays about building
+        // and the piece grid stays visible. New pieces are placed unpainted; paint them after.
         out.push(d);
       }
       return out;
@@ -1013,6 +1007,33 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
     case "pet": return petBody(c, src, kit, btn, send);
     case "worker": return workerBody(c, src, kit, btn, send);
     case "mount": return mountBody(c, src, kit, btn, send);
+    case "paint": {
+      // ADR-771: painting lives here, not in the Build window — this panel opens when the player
+      // presses Use on a paintable piece with the paint brush in hand (interactPanel's brush
+      // mode). Same palette, same PaintCmd, same brush + dye rules as the old build-menu row.
+      const out: Node[] = [];
+      const tgt = src.paint?.();
+      if (tgt === undefined || !c.world.isAlive(tgt) || !c.world.has(tgt, BuildPiece)) { out.push(kit.para("Walk up to a paintable piece with your paint brush in hand and press Use to paint it.")); return out; }
+      const type = c.world.get(tgt, BuildPiece)!.type;
+      const pv = buildView(c).find((x) => x.id === type);
+      const name = pv ? roofMenuLabel(pv.key, src.roofForms?.() ?? new Set<string>()) : (gameplayDefs(c.world).pieces.get(type)?.key ?? "Piece");
+      const cur = c.world.getField(tgt, BuildPiece, "paint") ?? 0;
+      if (paintUi.piece !== tgt) { paintUi.piece = tgt; paintUi.tint = cur; }
+      const head = kit.para(`${name} — currently ${cur === 0 ? "Clan / none" : `Tint ${cur}`}.`); head.dataset["role"] = "paint-name"; out.push(head);
+      const pg = grid(); pg.dataset["role"] = "paint-tints";
+      pg.append(btn("Clan / none", "tint-0", () => { paintUi.tint = 0; kit.rerender(); }, { pressed: paintUi.tint === 0, alt: paintUi.tint !== 0 }));
+      for (let i = 1; i <= 32; i++) { const c1 = src.clanTint?.(i); if (c1 === undefined) break; const c2 = src.clanTint2?.(i);
+        const b = btn(`Tint ${i}`, `tint-${i}`, () => { paintUi.tint = i; kit.rerender(); }, { pressed: paintUi.tint === i, alt: paintUi.tint !== i, data: { swatch: hex6(c1) } });
+        b.style.setProperty("--cz-sw", hex6(c1)); b.style.setProperty("--cz-sw2", c2 !== undefined ? hex6(c2) : "#F6EAD2"); pg.append(b); }
+      out.push(pg);
+      const dv = dyeView(c);
+      // Task 25: painting costs one dye and needs a paint brush in the hotbar (clearing to Clan/none is free).
+      const canPaint = paintUi.tint === 0 || (dv.brush && dv.dye > 0);
+      const hint = paintUi.tint === 0 ? "Clearing paint is free." : !dv.brush ? "Needs a paint brush in your hotbar." : dv.dye <= 0 ? "Needs dye — craft from 3 berries." : "Painting costs 1 dye.";
+      const ag = grid(); ag.append(btn("Paint", "paint-apply", () => send(paintIntent(tgt, paintUi.tint), "Painted."), { disabled: !canPaint })); out.push(ag);
+      const hp = kit.para(hint); hp.dataset["role"] = "paint-hint"; out.push(hp);
+      return out;
+    }
     case "camper": {
       const ve = src.camper?.(); const v = ve === undefined ? undefined : camperStationView(c, ve);
       if (!v) return [kit.para("Open a camper's station (interact inside a parked camper).")];

@@ -39,7 +39,7 @@ import { ambientTemperature, effectiveInsulation, heatAt, shelteredAirTemp, weat
 import { BoilCmd, DepositCmd, EquipCmd, PaintCmd, PlaceCmd, ToggleDoorCmd, ToggleFireCmd, UseCmd, WearCmd, WithdrawCmd } from "../input.js";
 import { AttachKind, Equipment, PieceLink, Power, PowerInfo, PowerStore, Worn } from "../components.js";
 import { pieceOf, resolveAttachment } from "../building/links.js";
-import { ItemCategory, StationKind, WEAR_SLOTS, WeatherKind } from "../defs.js";
+import { ItemCategory, StationKind, ToolKind, WEAR_SLOTS, WeatherKind } from "../defs.js";
 import { entityIndex } from "@engine/core";
 import { installSpatialIndex } from "@engine/world";
 import { isAuthority } from "../config.js";
@@ -569,7 +569,10 @@ export type InteractPanel =
   /** ADR-315: Use on a Claim Flag toggles this player's view of its claim radius (client-local; never a panel). */
   | { panel: "claim"; piece: Entity }
   /** ADR-590: Use on a switchable powered piece (lamp, heater, solar / wind / water source, pylon) flips its switch — never a panel. */
-  | { panel: "power"; piece: Entity; on: boolean };
+  | { panel: "power"; piece: Entity; on: boolean }
+  /** ADR-771: Use on a paintable piece while HOLDING the paint brush opens the Paint panel —
+   * holding the brush is a mode: it wins the prompt for the piece it is used on (doors included). */
+  | { panel: "paint"; piece: Entity };
 /** What Interact / Use should do: the closest eligible target. Doors compete by distance with storage, loot,
  *  stations, wardrobes, pets and workers so standing at a house door opens the door instead of a chest through
  *  the wall (ADR-303). Use never opens inventory unless that closest target is a container, loot bag, death bag,
@@ -585,11 +588,13 @@ export function interactPanel(c: MenuCtx): InteractPanel | undefined {
   const wardrobe = nearestWardrobePiece(c);
   const crew = nearestCrewStation(c);
   const st = nearestStation(c); const pet = nearestPet(c.world, c.player); const worker = nearestWorker(c.world, c.player);
+  const paint = holdingBrush(c) ? nearestPaintable(c) : undefined; // ADR-771: only while the brush is in hand
   const bag = nearestLootBag(c);
   const storage = nearestStoragePiece(c);
   const power = nearestPowerSwitch(c);
   type Cand = { d: number; pri: number; pick: InteractPanel };
   const cands: Cand[] = [];
+  if (paint && front(paint.entity)) cands.push({ d: paint.d, pri: -1, pick: { panel: "paint", piece: paint.entity } }); // ADR-771: the brush in hand outranks the piece's own Use (door toggle, station, storage) for that piece; distance still decides between different pieces
   if (door && front(door.entity)) cands.push({ d: door.d, pri: 0, pick: { panel: "door", piece: door.entity } });
   if (flag && front(flag.entity)) cands.push({ d: flag.d, pri: 0.5, pick: { panel: "claim", piece: flag.entity } });
   if (bag && front(bag.entity)) {
@@ -878,6 +883,34 @@ export function paintTarget(c: MenuCtx): Entity | undefined {
     const t = w.get(e, Transform)!; const dist = Math.hypot(t.x - me.x, t.y - me.y); if (dist <= bd) { bd = dist; best = e; }
   }
   return best;
+}
+
+/** ADR-771: is the paint brush the item in the player's main hand? (Equipped = held; the dye
+ *  rules still only ask for a brush somewhere in the hotbar once the panel is open.) */
+export function holdingBrush(c: MenuCtx): boolean {
+  const w = c.world; if (!w.isRegistered(Equipment)) return false;
+  const hs = w.get(c.player, Equipment)?.mainHandSlot ?? NO_SLOT; if (hs === NO_SLOT) return false;
+  let item = 0; try { item = slotItem(w, c.player, hs).item; } catch { return false; }
+  const d = item ? gameplayDefs(w).items.get(item) : undefined;
+  return d?.tool?.kind === ToolKind.Brush;
+}
+
+/** ADR-771: the paintable build piece the brush Use prompt targets, with its distance. Same
+ *  eligibility as paintTarget (flagged paintable OR tiered), but ranked for aiming: the piece
+ *  under the player's own feet (centre within half a tile — the floor being stood on) only
+ *  counts when nothing else is in reach, and co-located pieces (a door hung in its doorway)
+ *  resolve to the later-placed one, the topmost thing the player actually sees. */
+export function nearestPaintable(c: MenuCtx): { entity: Entity; d: number } | undefined {
+  const w = c.world; const d = gameplayDefs(w); const me = w.get(c.player, Transform); if (!me) return undefined;
+  let best: { entity: Entity; d: number } | undefined; let underfoot: { entity: Entity; d: number } | undefined;
+  for (const e of w.query([BuildPiece, Transform])) {
+    const def = d.pieces.get(w.get(e, BuildPiece)!.type); if (!def?.paintable && !def?.tiered) continue;
+    const t = w.get(e, Transform)!; const dist = Math.hypot(t.x - me.x, t.y - me.y);
+    if (dist > d.building.buildReach) continue;
+    if (dist < 0.5) { if (!underfoot || dist < underfoot.d) underfoot = { entity: e, d: dist }; continue; }
+    if (!best || dist < best.d - 0.01 || (Math.abs(dist - best.d) <= 0.01 && (e as number) > (best.entity as number))) best = { entity: e, d: dist };
+  }
+  return best ?? underfoot;
 }
 
 /** ADR-145: toast text for a replicated pet event (PetEventEvt: pet, result, value). */

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Transform, World, type Entity } from "@engine/core";
 import { CraftingStation } from "@engine/gameplay";
-import { DOOR_HINT_KIND, holdStation, mountStationHint, STATION_HINT, stationPrompt, type HintHold, type InteractPick } from "../src/station-hint.js";
+import { DOOR_HINT_KIND, PAINT_HINT_KIND, holdStation, mountStationHint, STATION_HINT, stationPrompt, type HintHold, type InteractPick } from "../src/station-hint.js";
 
 const cam = { x: 0, y: 0, viewW: 800, viewH: 600, dpr: 1, drawZoom: 1, cssToWorld: () => ({ x: 0, y: 0 }) };
 let raf: FrameRequestCallback[] = [];
@@ -27,6 +27,12 @@ describe("ADR-212 station hand symbol", () => {
     h = holdStation(h, { station: st, kind: 2 }, near, 5000); nearOk = false; h = holdStation(h, undefined, near, 5100); expect(h.station).toBeUndefined();
     // a loot bag / pet / stall is the Interact target: hides at once
     nearOk = true; h = holdStation(h, { station: st, kind: 2 }, near, 6000); h = holdStation(h, "other", near, 6100); expect(h.station).toBeUndefined();
+  });
+  it("ADR-771: a paint pick holds the target with the paint kind", () => {
+    const piece = 9 as Entity;
+    const h = holdStation({ kind: 0, lostAt: 0 }, { paint: piece }, () => true, 0);
+    expect(h.station).toBe(piece);
+    expect(h.kind).toBe(PAINT_HINT_KIND);
   });
   it("mounts over the station with the device hint, touch tap opens, no per-frame DOM churn", () => {
     vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => { raf.push(f); return raf.length; }); vi.stubGlobal("cancelAnimationFrame", () => undefined);
