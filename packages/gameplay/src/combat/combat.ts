@@ -8,7 +8,7 @@ import { blockMul, stanceMode, wake } from "../stance.js";
 import { QUALITY_DAMAGE_MUL, slotQuality } from "../quality.js";
 import { StanceMode } from "../components.js";
 import { AimMode, entityIndex, NetId, Transform, type Entity, type World } from "@engine/core";
-import { Anim, AnimState, Attacker, BuildPiece, DamageCause, Dead, Equipment, Health, HitReact, IntentAction, Inventory, NO_SLOT, PlayerIntent, Survival, VitalsState, Zombie } from "../components.js";
+import { Anim, AnimState, Attacker, BuildPiece, DamageCause, Dead, Equipment, Health, HitReact, IntentAction, Inventory, NO_SLOT, PlayerIntent, Survival, VitalsState, WeaponState, Zombie } from "../components.js";
 import { gameplayDefs, isAuthority, rangeSlack } from "../config.js";
 import { secondsToTicks, type WeaponDef } from "../defs.js";
 import { AttackSwing, Damaged, emit } from "../events.js";
@@ -28,7 +28,8 @@ import { isCreativePlayer } from "../creative.js";
 import { pendingReady } from "../ready.js";
 import { isUiShielded } from "../ui_shield.js";
 import { Progression } from "../components.js";
-import { armorReduce, igniteTarget, landThrown, resolveAttack, spendRound, throwExplosive } from "./arms.js";
+import { armorReduce, igniteTarget, resolveAttack, settleThrownHit, settleThrownMiss, spendRound, throwExplosive } from "./arms.js";
+import { settleRangedShot } from "./projectiles.js";
 
 export const FISTS: WeaponDef = { damage: 5, range: 1.0, cooldownSeconds: 0.4, staminaCost: 3, structureMul: 0.2 };
 /** ADR-714: damage multiplier from the held weapon's slot quality (1 for fists/empty). */
@@ -295,14 +296,23 @@ export function combatSystem(world: World, dt: number): void {
     if (mode.kind === "explosive") { // lands at the target's position; no hit check (area effect resolves later)
       const t = world.get(target, Transform)!; throwExplosive(world, e, mode.slot, mode.item, t.x, t.y, dt); makeNoise(world, e, noise.attack); continue;
     }
-    if (mode.kind === "ranged") spendRound(world, e); // the round is spent even on a rejected hit
-    if (!checkHit(world, e, target, reach)) continue;
+    let ammoItem = 0;
+    if (mode.kind === "ranged") { ammoItem = world.getField(e, WeaponState, "ammoItem") ?? 0; spendRound(world, e); } // the round is spent even on a rejected hit; ADR-778 captures which round before spending clears it
+    if (!checkHit(world, e, target, reach)) {
+      // ADR-778: a rejected shot / throw still goes somewhere — a recoverable projectile
+      // lands at the target (or breaks); before this, the spent round simply vanished and
+      // a rejected throw silently stayed in hand.
+      if (mode.kind === "ranged") settleRangedShot(world, e, target, ammoItem, false);
+      else if (mode.kind === "thrown") settleThrownMiss(world, e, mode.slot, target);
+      continue;
+    }
     if (mode.kind === "ranged") {
       applyDamage(world, target, piece ? mode.damage * mode.structureMul : mode.damage, e, DamageCause.Combat, mode.pierce);
       if (mode.ignite) igniteTarget(world, target);
+      settleRangedShot(world, e, target, ammoItem, true); // ADR-778: the round sticks in a creature / lands at a structure
       makeNoise(world, e, noise.attack * 3); continue;
     }
-    if (mode.kind === "thrown") { applyDamage(world, target, piece ? mode.damage * w.structureMul : mode.damage, e); landThrown(world, e, mode.slot, target); makeNoise(world, e, noise.attack); continue; }
+    if (mode.kind === "thrown") { applyDamage(world, target, piece ? mode.damage * w.structureMul : mode.damage, e); settleThrownHit(world, e, mode.slot, target); makeNoise(world, e, noise.attack); continue; }
     applyDamage(world, target, (piece ? w.damage * w.structureMul : w.damage) * heldQualityMul(world, e), e); // ADR-714: quality scales melee damage
     // ADR-474: weapon wear — one durability per landed melee hit (creature or structure; attacking a wall with an
     // axe is a melee hit). Ranged / thrown / explosive never reach this line, so they wear nothing. A weapon that

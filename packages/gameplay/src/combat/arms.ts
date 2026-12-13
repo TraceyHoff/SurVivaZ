@@ -17,7 +17,8 @@ import { BuildPiece, Container, DamageCause, ContainerViewers, Dead, Equipment, 
 import { gameplayDefs, isAuthority } from "../config.js";
 import { BODY_WEAR_SLOTS, ItemCategory, secondsToTicks, WearSlot, WEAR_SLOTS, type ItemDef } from "../defs.js";
 import { emit, ev } from "../events.js";
-import { countItem, moveSlotTuples, removeItem, slotItem, takeFromSlot } from "../inventory.js";
+import { countItem, moveSlotTuples, readSlots, removeItem, slotItem, takeFromSlot } from "../inventory.js";
+import { embedShot, isProjectileCarrier, rollProjectileBreak } from "./projectiles.js";
 import { QUALITY_DAMAGE_MUL, QUALITY_GEAR_MUL, slotQuality } from "../quality.js";
 import { applyDamage } from "./combat.js";
 import { Anim, AnimState } from "../components.js";
@@ -187,6 +188,37 @@ export function landThrown(world: World, e: Entity, slot: number, target: Entity
   moveSlotTuples(world, e, bag, [{ slot, count: 1 }]); tagLootSource(world, bag, LootSource.Dropped); indexEntity(world, bag);
   if (world.getField(e, Equipment, "mainHandSlot") === slot && slotItem(world, e, slot).count === 0) world.set(e, Equipment, { mainHandSlot: NO_SLOT, mainHandItem: 0 });
   return bag;
+}
+/** ADR-778: the thrown weapon in `slot` broke — remove it for good and clear the hand if emptied. */
+function destroyThrown(world: World, e: Entity, slot: number): void {
+  takeFromSlot(world, e, slot);
+  if (world.getField(e, Equipment, "mainHandSlot") === slot && slotItem(world, e, slot).count === 0) world.set(e, Equipment, { mainHandSlot: NO_SLOT, mainHandItem: 0 });
+}
+/** ADR-778: settle a throw that connected. On a creature the weapon sticks in it — its full
+ * tuple (durability / crafter / quality) is kept in the embedded store and comes back in the
+ * creature's death loot. On a piece it lands at the piece, as throws always have. Either way
+ * the tier-scaled break roll comes first: a broken weapon is destroyed instead. */
+export function settleThrownHit(world: World, e: Entity, slot: number, target: Entity): void {
+  if (!canMutate(world)) return;
+  const { item } = slotItem(world, e, slot); const def = item ? itemDef(world, item) : undefined; if (!def) return;
+  if (rollProjectileBreak(world, e, def, true)) { destroyThrown(world, e, slot); return; }
+  if (isProjectileCarrier(world, target)) {
+    const v = readSlots(world, e);
+    const tuple = { item, count: 1, created: v.created(slot), durability: v.durability(slot), crafter: v.crafter(slot), quality: v.quality(slot) };
+    if (!takeFromSlot(world, e, slot)) return;
+    if (world.getField(e, Equipment, "mainHandSlot") === slot && slotItem(world, e, slot).count === 0) world.set(e, Equipment, { mainHandSlot: NO_SLOT, mainHandItem: 0 });
+    embedShot(world, target, tuple);
+    return;
+  }
+  landThrown(world, e, slot, target);
+}
+/** ADR-778: settle a throw that missed its target — the weapon leaves the hand and lands at
+ * the target (or breaks in flight). Before this ADR a rejected throw silently stayed in hand. */
+export function settleThrownMiss(world: World, e: Entity, slot: number, target: Entity): void {
+  if (!canMutate(world)) return;
+  const { item } = slotItem(world, e, slot); const def = item ? itemDef(world, item) : undefined; if (!def) return;
+  if (rollProjectileBreak(world, e, def, true)) { destroyThrown(world, e, slot); return; }
+  landThrown(world, e, slot, target);
 }
 
 // ---- explosives -------------------------------------------------------------------------------------------

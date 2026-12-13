@@ -20,7 +20,8 @@ import { currentPhaseKey, fogSightFactor, PopulationZombies, spawnZombie, strong
 import { worldRules } from "./hordes.js"; // ADR-535: zombies-off filters the zombie spawn entries out
 import { zombieKindAllowed } from "./combat/zombie_gate.js";
 import { applyDamage, lastAttacker, setAnim } from "./combat/combat.js";
-import { addItem } from "./inventory.js";
+import { addItem, readSlots, slotsAdd, writeSlots } from "./inventory.js";
+import { takeEmbeddedShots, type EmbeddedShot } from "./combat/projectiles.js";
 import { structures } from "./building/structure.js";
 import { TerrainRes } from "./world.js";
 import { swimSpeedMulAt, isDrawnDriven } from "./systems/movement.js";
@@ -475,15 +476,27 @@ export function dropAnimalLoot(world: World, e: Entity): Entity | undefined {
   // extra draws continue the same "animal.loot" stream (after the base draws), so a normal
   // animal's loot is byte-identical to before.
   if (world.getField(e, Animal, "old") === 1) rolled.push(...roll(def.oldLoot));
-  if (!rolled.length) return undefined;
+  // ADR-778: projectiles stuck in the animal come back with its loot — the bag exists for
+  // them even when the table itself rolls empty.
+  const stuck = takeEmbeddedShots(world, e);
+  if (!rolled.length && !stuck.length) return undefined;
   const bag = world.create();
-  world.add(bag, Transform, { x: t.x, y: t.y, z: t.z }).add(bag, Container, { slotCount: Math.max(4, rolled.length) }).add(bag, ContainerViewers)
+  world.add(bag, Transform, { x: t.x, y: t.y, z: t.z }).add(bag, Container, { slotCount: Math.max(4, rolled.length + stuck.length) }).add(bag, ContainerViewers)
     .add(bag, LootBag, lootBagInit(world, 0, "creature", LootSource.Animal));
   // ADR-486: a fresh kill smells — the loot bag carries the kill smell while it holds spoilable
   // meat (the spoilage pass keeps it honest as the bag is emptied; a bag of only bone/hide never smells).
   if (rolled.some((r) => defs.items.get(r.item)?.spoilSeconds)) setSmellEmitter(world, bag, defs.ai.smell.kill);
   for (const r of rolled) addItem(world, bag, r.item, r.n);
+  addEmbeddedToBag(world, bag, stuck);
   tagLootSource(world, bag, LootSource.Animal); indexEntity(world, bag); return bag;
+}
+/** ADR-778: write the projectiles stuck in a dead creature into its loot bag as full
+ * tuples — a thrown weapon keeps the durability / crafter / quality it was thrown with. */
+export function addEmbeddedToBag(world: World, bag: Entity, shots: readonly EmbeddedShot[]): void {
+  if (!shots.length) return;
+  const defs = gameplayDefs(world); const v = readSlots(world, bag);
+  for (const s of shots) slotsAdd(v, s.item, s.count, defs, s.created, s.durability, s.crafter, s.quality);
+  writeSlots(world, bag, v, defs);
 }
 
 /** ADR-160: roll a dead zombie's ai.json archetype loot (the zombie def key) into an ownerless, hand-lootable LootBag. */
@@ -494,14 +507,17 @@ export function dropZombieLoot(world: World, e: Entity): Entity | undefined {
   try { loot = resolveBehavior(key).loot; } catch { return undefined; }
   const rng = world.rngFor("zombie.loot", e);
   const rolled = loot.map((l) => ({ item: defs.itemId(l.item), n: rng.next() < l.chance ? rng.int(l.min, l.max + 1) : 0 })).filter((r) => r.n > 0);
-  if (!rolled.length) return undefined;
+  // ADR-778: projectiles stuck in the zombie come back with its loot, like an animal's.
+  const stuck = takeEmbeddedShots(world, e);
+  if (!rolled.length && !stuck.length) return undefined;
   const bag = world.create();
-  world.add(bag, Transform, { x: t.x, y: t.y, z: t.z }).add(bag, Container, { slotCount: Math.max(4, rolled.length) }).add(bag, ContainerViewers)
+  world.add(bag, Transform, { x: t.x, y: t.y, z: t.z }).add(bag, Container, { slotCount: Math.max(4, rolled.length + stuck.length) }).add(bag, ContainerViewers)
     .add(bag, LootBag, lootBagInit(world, 0, "creature", LootSource.Zombie));
   // ADR-486: a zombie's bag smells while it holds spoilable loot, like an animal kill's (same
   // spoilage-pass maintenance; zombie loot is often rot already, which smells on its own).
   if (rolled.some((r) => defs.items.get(r.item)?.spoilSeconds || r.item === defs.spoiledItem)) setSmellEmitter(world, bag, defs.ai.smell.kill);
   for (const r of rolled) addItem(world, bag, r.item, r.n);
+  addEmbeddedToBag(world, bag, stuck);
   tagLootSource(world, bag, LootSource.Zombie); indexEntity(world, bag); return bag;
 }
 

@@ -33,6 +33,8 @@ export interface PvpTuning {
   explosives: { ownTribeStructureMul: number; playerDamageMul: number; edgeFalloff: number; igniteRadiusFrac: number };
   /** ADR-238 ground despawn (see loot_despawn.ts DESPAWN). */
   despawn: Record<string, number>;
+  /** ADR-778: projectile break chances — base per class minus a step per tier above 1. */
+  projectileRecovery: { ammoBreakBase: number; ammoBreakPerTier: number; thrownBreakBase: number; thrownBreakPerTier: number };
 }
 export const PVP: Readonly<PvpTuning> = Object.freeze(raw as PvpTuning);
 if (!PVP.spawnPoints.length) throw new Error("pvp.json: spawnPoints must not be empty");

@@ -8,6 +8,13 @@
   "respawnThirst": 60,
   "combatTagSeconds": 30,
   "hitConeDeg": 140,
+  "projectileRecovery": {
+    "$comment": "ADR-778: break chance for a fired/thrown recoverable projectile = base - perTier x (tier - 1), rolled once per shot/throw. Ammo (arrows/bolts/darts/sling stones): 35% at tier 1 down to 15% at tier 5. Thrown weapons: 18% down to 6%.",
+    "ammoBreakBase": 0.35,
+    "ammoBreakPerTier": 0.05,
+    "thrownBreakBase": 0.18,
+    "thrownBreakPerTier": 0.03
+  },
   "spawnPoints": [
     {
       "x": 0,

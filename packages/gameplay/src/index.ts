@@ -79,6 +79,7 @@ export * from "./spawn_points.js";
 export * from "./respawn.js";
 export * from "./ai_spawn.js";
 export * from "./combat/arms.js";
+export * from "./combat/projectiles.js";
 export * from "./net_hooks.js";
 export * from "./input_hooks.js";
 export * from "./population.js";

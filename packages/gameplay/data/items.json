@@ -2597,7 +2597,7 @@
       "weight": 0.1,
       "tier": 1,
       "family": "sling_stone",
-      "ammo": {
+      "ammo": {"recoverable": true, 
         "damageMul": 1.0,
         "structureMul": 1
       }
@@ -2610,7 +2610,7 @@
       "weight": 0.05,
       "tier": 1,
       "family": "arrow",
-      "ammo": {
+      "ammo": {"recoverable": true, 
         "damageMul": 1.0,
         "structureMul": 1
       }
@@ -2623,7 +2623,7 @@
       "weight": 0.06,
       "tier": 3,
       "family": "arrow",
-      "ammo": {
+      "ammo": {"recoverable": true, 
         "damageMul": 1.2,
         "structureMul": 1,
         "armorPierce": 0.2
@@ -2637,7 +2637,7 @@
       "weight": 0.07,
       "tier": 2,
       "family": "fire_arrow",
-      "ammo": {
+      "ammo": {"recoverable": true, 
         "damageMul": 0.8,
         "structureMul": 2,
         "ignite": true
@@ -2651,7 +2651,7 @@
       "weight": 0.08,
       "tier": 2,
       "family": "bolt",
-      "ammo": {
+      "ammo": {"recoverable": true, 
         "damageMul": 1.0,
         "structureMul": 1
       }
@@ -2664,7 +2664,7 @@
       "weight": 0.09,
       "tier": 4,
       "family": "bolt",
-      "ammo": {
+      "ammo": {"recoverable": true, 
         "damageMul": 1.15,
         "structureMul": 1,
         "armorPierce": 0.4
@@ -3897,7 +3897,7 @@
       "weight": 0.04,
       "tier": 1,
       "family": "arrow",
-      "ammo": {
+      "ammo": {"recoverable": true, 
         "damageMul": 0.9,
         "structureMul": 1
       }
@@ -5182,11 +5182,11 @@
     {"key": "iron_blowgun", "name": "Iron Blowgun", "category": "weapon", "maxStack": 1, "weight": 0.5, "weapon": {"damage": 7, "range": 1.0, "cooldownSeconds": 0.6, "staminaCost": 3, "structureMul": 0.1}, "tier": 3, "family": "blowgun", "durability": 400, "ranged": {"ammo": ["reed_dart", "bone_dart", "iron_dart", "steel_dart", "alloy_dart"], "damage": 14, "range": 10, "magazine": 1, "reloadSeconds": 0.4, "cooldownSeconds": 0.5, "staminaCost": 1, "structureMul": 0.05, "chargeSeconds": 0.3, "minChargeMul": 0.5}},
     {"key": "steel_blowgun", "name": "Steel Blowgun", "category": "weapon", "maxStack": 1, "weight": 0.5, "weapon": {"damage": 8, "range": 1.0, "cooldownSeconds": 0.6, "staminaCost": 3, "structureMul": 0.1}, "tier": 4, "family": "blowgun", "durability": 600, "ranged": {"ammo": ["reed_dart", "bone_dart", "iron_dart", "steel_dart", "alloy_dart"], "damage": 18, "range": 10, "magazine": 1, "reloadSeconds": 0.4, "cooldownSeconds": 0.5, "staminaCost": 1, "structureMul": 0.05, "chargeSeconds": 0.3, "minChargeMul": 0.5}},
     {"key": "alloy_blowgun", "name": "Alloy Blowgun", "category": "weapon", "maxStack": 1, "weight": 0.5, "weapon": {"damage": 9, "range": 1.0, "cooldownSeconds": 0.6, "staminaCost": 3, "structureMul": 0.1}, "tier": 5, "family": "blowgun", "durability": 850, "ranged": {"ammo": ["reed_dart", "bone_dart", "iron_dart", "steel_dart", "alloy_dart"], "damage": 23, "range": 10, "magazine": 1, "reloadSeconds": 0.4, "cooldownSeconds": 0.5, "staminaCost": 1, "structureMul": 0.05, "chargeSeconds": 0.3, "minChargeMul": 0.5}},
-    {"key": "reed_dart", "name": "Reed Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 1, "family": "dart", "ammo": {"damageMul": 0.8, "structureMul": 0.5}},
-    {"key": "bone_dart", "name": "Bone Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 2, "family": "dart", "ammo": {"damageMul": 0.95, "structureMul": 0.5}},
-    {"key": "iron_dart", "name": "Iron Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 3, "family": "dart", "ammo": {"damageMul": 1.15, "structureMul": 0.5, "armorPierce": 0.15}},
-    {"key": "steel_dart", "name": "Steel Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 4, "family": "dart", "ammo": {"damageMul": 1.3, "structureMul": 0.5, "armorPierce": 0.25}},
-    {"key": "alloy_dart", "name": "Alloy Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 5, "family": "dart", "ammo": {"damageMul": 1.5, "structureMul": 0.5, "armorPierce": 0.4}},
+    {"key": "reed_dart", "name": "Reed Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 1, "family": "dart", "ammo": {"recoverable": true, "damageMul": 0.8, "structureMul": 0.5}},
+    {"key": "bone_dart", "name": "Bone Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 2, "family": "dart", "ammo": {"recoverable": true, "damageMul": 0.95, "structureMul": 0.5}},
+    {"key": "iron_dart", "name": "Iron Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 3, "family": "dart", "ammo": {"recoverable": true, "damageMul": 1.15, "structureMul": 0.5, "armorPierce": 0.15}},
+    {"key": "steel_dart", "name": "Steel Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 4, "family": "dart", "ammo": {"recoverable": true, "damageMul": 1.3, "structureMul": 0.5, "armorPierce": 0.25}},
+    {"key": "alloy_dart", "name": "Alloy Dart", "category": "ammo", "maxStack": 50, "weight": 0.02, "tier": 5, "family": "dart", "ammo": {"recoverable": true, "damageMul": 1.5, "structureMul": 0.5, "armorPierce": 0.4}},
     {"key": "alloy_spear", "name": "Alloy Spear", "category": "weapon", "maxStack": 1, "weight": 2.0, "weapon": {"damage": 52, "range": 2.3, "cooldownSeconds": 0.65, "staminaCost": 6, "structureMul": 0.3}, "tier": 5, "family": "spear", "durability": 850, "thrown": {"damage": 62, "range": 12}},
     {"key": "alloy_dagger", "name": "Alloy Dagger", "category": "weapon", "maxStack": 1, "weight": 2.0, "weapon": {"damage": 38, "range": 0.9, "cooldownSeconds": 0.3, "staminaCost": 3, "structureMul": 0.3}, "tier": 5, "family": "dagger", "durability": 850},
     {"key": "alloy_crossbow", "name": "Alloy Crossbow", "category": "weapon", "maxStack": 1, "weight": 2.0, "weapon": {"damage": 15, "range": 1.0, "cooldownSeconds": 0.6, "staminaCost": 4, "structureMul": 0.1}, "tier": 5, "family": "crossbow", "durability": 850, "ranged": {"ammo": ["iron_bolt", "steel_bolt", "alloy_bolt"], "damage": 74, "range": 24, "magazine": 1, "reloadSeconds": 2.6, "cooldownSeconds": 0.4, "staminaCost": 2, "structureMul": 0.1}},
@@ -5197,9 +5197,9 @@
     {"key": "bronze_machete", "name": "Bronze Machete", "category": "weapon", "maxStack": 1, "weight": 2.0, "weapon": {"damage": 21, "range": 1.4, "cooldownSeconds": 0.35, "staminaCost": 4, "structureMul": 0.4}, "tier": 2, "family": "machete", "durability": 250},
     {"key": "alloy_machete", "name": "Alloy Machete", "category": "weapon", "maxStack": 1, "weight": 2.0, "weapon": {"damage": 48, "range": 1.4, "cooldownSeconds": 0.35, "staminaCost": 4, "structureMul": 0.4}, "tier": 5, "family": "machete", "durability": 850},
     {"key": "wooden_bat", "name": "Wooden Bat", "category": "weapon", "maxStack": 1, "weight": 2.0, "weapon": {"damage": 13, "range": 1.5, "cooldownSeconds": 0.55, "staminaCost": 5, "structureMul": 0.5}, "tier": 1, "family": "bat", "durability": 150},
-    {"key": "bronze_arrow", "name": "Bronze Arrow", "category": "ammo", "maxStack": 50, "weight": 0.05, "tier": 2, "family": "arrow", "ammo": {"damageMul": 1.1, "structureMul": 1, "armorPierce": 0.1}},
-    {"key": "steel_arrow", "name": "Steel Arrow", "category": "ammo", "maxStack": 50, "weight": 0.05, "tier": 4, "family": "arrow", "ammo": {"damageMul": 1.35, "structureMul": 1, "armorPierce": 0.3}},
-    {"key": "alloy_arrow", "name": "Alloy Arrow", "category": "ammo", "maxStack": 50, "weight": 0.05, "tier": 5, "family": "arrow", "ammo": {"damageMul": 1.55, "structureMul": 1, "armorPierce": 0.45}},
-    {"key": "alloy_bolt", "name": "Alloy Bolt", "category": "ammo", "maxStack": 50, "weight": 0.06, "tier": 5, "family": "bolt", "ammo": {"damageMul": 1.4, "structureMul": 1, "armorPierce": 0.4}}
+    {"key": "bronze_arrow", "name": "Bronze Arrow", "category": "ammo", "maxStack": 50, "weight": 0.05, "tier": 2, "family": "arrow", "ammo": {"recoverable": true, "damageMul": 1.1, "structureMul": 1, "armorPierce": 0.1}},
+    {"key": "steel_arrow", "name": "Steel Arrow", "category": "ammo", "maxStack": 50, "weight": 0.05, "tier": 4, "family": "arrow", "ammo": {"recoverable": true, "damageMul": 1.35, "structureMul": 1, "armorPierce": 0.3}},
+    {"key": "alloy_arrow", "name": "Alloy Arrow", "category": "ammo", "maxStack": 50, "weight": 0.05, "tier": 5, "family": "arrow", "ammo": {"recoverable": true, "damageMul": 1.55, "structureMul": 1, "armorPierce": 0.45}},
+    {"key": "alloy_bolt", "name": "Alloy Bolt", "category": "ammo", "maxStack": 50, "weight": 0.06, "tier": 5, "family": "bolt", "ammo": {"recoverable": true, "damageMul": 1.4, "structureMul": 1, "armorPierce": 0.4}}
   ]
 }

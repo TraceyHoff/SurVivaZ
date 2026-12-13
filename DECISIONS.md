@@ -186,3 +186,36 @@ Animal.old (ADR-496) is a rare tough spawn variant, not an age.
   adr360/371, population, adr496, adr719, task14, adr359, adr319, adr352, adr463, adr612,
   task15, adr368, adr353 + client adr612/gameplay-panels all green; gameplay typecheck
   clean, client typecheck shows only the known pre-existing errors.
+
+## ADR-778 — Projectile recovery: arrows, darts and thrown weapons stick, land, and break by tier (2026-12-13)
+Ask: can arrows, blowgun darts and throwable melee weapons be picked up after being fired /
+thrown; can they break, with the break chance falling as tier rises; does a miss land on the
+ground to pick up, and a hit come back from the creature's loot after it dies? Before this
+ADR only a thrown weapon that hit survived (loot bag at the target's feet); fired ammo
+vanished, and a rejected throw silently stayed in hand.
+- Recoverable set (data): the ammo block of 16 kinds gains "recoverable": true — every
+  arrow, bolt, dart and the sling stone. Gun ammo (balls, rounds, shells) never recovers.
+  AmmoDef carries the flag through the defs loader. Thrown weapons need no flag: a def's
+  thrown block is the marker.
+- Break chance (data/pvp.json projectileRecovery): base minus a step per tier above 1,
+  rolled once per shot / throw on the shooter's "projectile.break" stream. Ammo 35% at
+  tier 1 down to 15% at tier 5; thrown weapons 18% down to 6%. Broken = gone, hit or miss.
+- Hits stick in the creature: combat/projectiles.ts keeps an authority-side embedded
+  store (WeakMap per world — not replicated, not saved; the body is the inventory). A
+  thrown weapon embeds as its full slot tuple (durability / crafter / quality kept); ammo
+  aggregates by kind. dropAnimalLoot and dropZombieLoot drain the store into the death
+  bag (the bag is created for the stuck projectiles even when the loot table rolls empty).
+- Misses land: a shot the hit validator rejects (the round was already spent) drops the
+  projectile in a ground bag at the target; a rejected throw now actually leaves the hand
+  and lands the same way (or breaks). A hit on a building piece lands at the piece's base.
+  Landed bags carry the shooter's 60 s owner window and the "thrown" 5-minute lifetime.
+- Deliberate cuts: projectiles that hit a human (player or AI) are lost — creatures only;
+  a whiff with no target fires nothing; auto-turrets keep consuming their ammo.
+- Ride-along fix: the world schema hash re-pin for ADR-777's Animal fields (bornTick /
+  lifeTicks) lands here — adr360 / adr371 now pin 0xcf11532e with the attribution on
+  ADR-777 (CI #774 caught the stale pin; ADR-778 itself changes no schema).
+- Gate: adr778 8/8 (recoverable census, break table, embed -> death loot for animals and
+  zombies, ground-bag landing, bow-hit accounting, thrown tuple round-trip, rejected
+  shot/throw behaviour); neighbours green: arms, adr755, adr776, adr474, adr496, adr777,
+  population, adr160, adr238, adr774, adr362, adr612, task15, adr319/353/359/360/368/371,
+  gameplay; gameplay typecheck clean.
