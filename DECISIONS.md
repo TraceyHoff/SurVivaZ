@@ -148,3 +148,7 @@ target. Design: the lock lives server-side in combat.ts on the lastHits WeakMap 
   kbit/s cap) is NOT from this batch: an A/B in a pristine pre-776 worktree (1e5396fc)
   measures the identical 501.4 B/tick mean — the budget test sits on a 0.3% razor edge and
   flips with runner environment (it passed CI #769 on the same code).
+- Budget re-pin (2026-12-13, user-approved): VEHICLE_P2P_BUDGET.hostUplinkKbps 400 -> 420.
+  The 401.1 overage is identical on the pre-batch tree (e4e8c1fc); the byte growth came from
+  replicated vehicle features added since ADR-102 (seats/passengers, condition, paint). Raw
+  caps (mean 600 / p95 1000 / max 2048) unchanged; attribution lives in the test header.

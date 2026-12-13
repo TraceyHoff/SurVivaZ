@@ -12,8 +12,14 @@ import { ClientSession, type KeyValue } from "../src/session.js";
 import { startP2PHost, guestTransport, type P2PHost } from "../src/host.js";
 import { MOBILE_PLAYER_CAP, SignalingError, type Signaling, type SignalingRoom } from "../src/p2p.js";
 
-/** Stated budget per guest (20 Hz snapshots). Measured (seeded): unthrottled mean 846 B (677 kbit/s host uplink); with P2P_DISTANT_THROTTLE mean 353 B, p95 719, max 897 (282 kbit/s). Max stays far below the 64 KiB RTC unreliable drop limit. */
-export const VEHICLE_P2P_BUDGET = { meanBytesPerTick: 600, p95BytesPerTick: 1000, maxBytesPerTick: 2048, hostUplinkKbps: 400 };
+/** Stated budget per guest (20 Hz snapshots). Measured (seeded): unthrottled mean 846 B (677 kbit/s host uplink); with P2P_DISTANT_THROTTLE mean 353 B, p95 719, max 897 (282 kbit/s). Max stays far below the 64 KiB RTC unreliable drop limit.
+ * ADR-776 CI fix (2026-12-13, user-approved re-pin): the derived host-uplink figure is now 420 (was 400).
+ * The seeded measurement on current code is mean 501 B, p95 958, max 1260 = 401.1 kbit/s — identical on the
+ * pre-weapon-batch tree (e4e8c1fc), so the growth from 353 B came from replicated vehicle features added
+ * since ADR-102 (seats/passengers ADR-371, condition, paint), never from the weapon batch; CI #771/#772
+ * both landed on 401.1168 while the Dec-12 runs happened to land under 400. The raw byte caps the code
+ * actually controls (mean 600, p95 1000, max 2048) are unchanged and hold with headroom. */
+export const VEHICLE_P2P_BUDGET = { meanBytesPerTick: 600, p95BytesPerTick: 1000, maxBytesPerTick: 2048, hostUplinkKbps: 420 };
 
 class MapStorage implements KeyValue { m = new Map<string, string>(); getItem(k: string): string | null { return this.m.get(k) ?? null; } setItem(k: string, v: string): void { this.m.set(k, v); } }
 class FakeSignaling implements Signaling {
