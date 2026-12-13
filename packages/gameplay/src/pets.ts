@@ -22,7 +22,7 @@ import { pendingReady } from "./ready.js";
 import { gameplayDefs, isAuthority } from "./config.js";
 import { emit, ev, Damaged, PiecePlaced, PieceDamaged } from "./events.js";
 import { addItem, canAddItem, countItem, listSlots, moveSlotTuples, removeItem, takeFromSlot, transferItem } from "./inventory.js";
-import { animalDefs, populationTile } from "./population.js";
+import { animalAge, animalDefs, populationTile } from "./population.js";
 import { leadInfo, type LeadInfo } from "./rope.js";
 import { animalSkillMods, animalXpToNext, ensureAnimalSkills, reconcileAnimalSkills } from "./animal_skills.js";
 import { applyDamage, setAnim } from "./combat/combat.js";
@@ -610,6 +610,8 @@ export interface PetView {
   level: number; xp: number; xpNext: number; hp: number; maxHp: number; fullness: number; loyalty: number; cmd: number; offers: PetOffer[];
   favorites: PetFavorite[];
   status: number; guard: string | undefined; livestock: boolean;
+  /** ADR-777: the animal's age in years (from its birth tick) + its life stage label. */
+  ageYears: number; ageStage: string;
   /** ADR-351: rope lead state for this animal (livestock only; companion pets are never leadable). */
   lead: LeadInfo;
 }
@@ -627,11 +629,13 @@ export function petView(world: World, player: Entity, e: Entity): PetView | unde
     // Task 15: owned husbandry livestock gets a panel too (status + skills), so farm skill points are spendable.
     const kind = animalDefs()[world.getField(e, Animal, "kind") ?? -1]?.key; if (!kind) return undefined;
     const name = animalDisplayName(kind); const sk = world.get(e, AnimalSkills); const h = world.get(e, Health);
+    const age = animalAge(world, e);
     return {
       entity: e, species: 0, speciesName: name, name, owned: isTamedOwner(world, player, e), wild: false, ownerId: pidOf(world, world.getField(e, Tamed, "owner") ?? 0) ?? 0,
       level: sk?.level ?? 1, xp: sk?.xp ?? 0, xpNext: animalXpToNext(world, sk?.level ?? 1), hp: h?.hp ?? 0, maxHp: h?.max ?? 0, fullness: 0, loyalty: 0, cmd: 0, offers: [],
       favorites: favoriteTreats(world, PET_SPECIES.find((x) => x.animal === kind)),
       status: PetStatus.Idle, guard: undefined, livestock: true,
+      ageYears: age?.years ?? 0, ageStage: age?.stage ?? "Adult",
       lead: leadInfo(world, player, e),
     };
   }
@@ -645,12 +649,14 @@ export function petView(world: World, player: Entity, e: Entity): PetView | unde
   }
   offers.sort((a, b) => b.chance - a.chance || b.fullness - a.fullness || a.item - b.item);
   const level = p?.level ?? 1; const st = p ? petStatsWithSkills(world, e, sp, level) : petStats(sp, level); const h = world.get(e, Health);
+  const age = animalAge(world, e);
   return {
     entity: e, species: sp, speciesName: s.name, name: p ? petName(world, e) : `Wild ${s.name}`, owned: !!p && isPetOwner(world, player, e), wild: !p, ownerId: p?.owner ?? 0,
     level, xp: p?.xp ?? 0, xpNext: petXpToNext(level), hp: h?.hp ?? p?.hp ?? st.maxHp, maxHp: h?.max ?? st.maxHp, fullness: p?.fullness ?? 0, loyalty: p?.loyalty ?? 0, cmd: p?.cmd ?? 0, offers,
     favorites: favoriteTreats(world, s),
     status: world.has(e, PetStatusComp) ? world.getField(e, PetStatusComp, "status")! : p?.cmd === PetCmd.Guard ? PetStatus.Guard : p?.cmd === PetCmd.Stay ? PetStatus.Stay : PetStatus.Idle,
     guard: p?.cmd === PetCmd.Guard ? guardTargetLabel(world, e) : undefined, livestock: false,
+    ageYears: age?.years ?? 0, ageStage: age?.stage ?? "Adult",
     lead: { leadable: false, led: false, ledByMe: false, holderId: 0 },
   };
 }

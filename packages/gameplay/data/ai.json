@@ -175,6 +175,7 @@
   },
   "animal_rabbit": {
    "kind": "animal",
+   "lifespanYears": 2,
    "activity": {"night": 0.4,"dawn": 1,"day": 0.4,"dusk": 1},
    "hp": 10,
    "speed": 3.2,
@@ -229,6 +230,7 @@
   },
   "animal_deer": {
    "kind": "animal",
+   "lifespanYears": 8,
    "activity": {"night": 0.4,"dawn": 1,"day": 0.4,"dusk": 1},
    "hp": 50,
    "speed": 3.6,
@@ -289,6 +291,7 @@
   },
   "animal_boar": {
    "kind": "animal",
+   "lifespanYears": 6,
    "hp": 90,
    "speed": 2.4,
    "perception": {
@@ -353,6 +356,7 @@
   },
   "animal_wolf": {
    "kind": "animal",
+   "lifespanYears": 7,
    "pack": true,
    "activity": {"night": 1,"dawn": 0.4,"day": 0.4,"dusk": 1},
    "aggroActivity": {"night": 1.5,"dawn": 0.4,"day": 0.25,"dusk": 1},
@@ -421,6 +425,7 @@
   },
   "animal_cougar": {
    "kind": "animal",
+   "lifespanYears": 10,
    "pack": false,
    "activity": {"night": 1,"dawn": 0.4,"day": 0.4,"dusk": 1},
    "aggroActivity": {"night": 1.5,"dawn": 0.4,"day": 0.25,"dusk": 1},
@@ -488,6 +493,7 @@
   },
   "animal_wolverine": {
    "kind": "animal",
+   "lifespanYears": 9,
    "pack": false,
    "activity": {"night": 1,"dawn": 0.4,"day": 0.4,"dusk": 1},
    "aggroActivity": {"night": 1.5,"dawn": 0.4,"day": 0.25,"dusk": 1},
@@ -780,6 +786,7 @@
   },
   "animal_chicken": {
    "kind": "animal",
+   "lifespanYears": 6,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 8,
    "speed": 2.2,
@@ -828,6 +835,7 @@
   },
   "animal_stag": {
    "kind": "animal",
+   "lifespanYears": 12,
    "activity": {"night": 0.4,"dawn": 1,"day": 0.4,"dusk": 1},
    "hp": 60,
    "speed": 3.6,
@@ -894,6 +902,7 @@
   },
   "animal_red_deer": {
    "kind": "animal",
+   "lifespanYears": 12,
    "activity": {"night": 0.4,"dawn": 1,"day": 0.4,"dusk": 1},
    "hp": 50,
    "speed": 3.5,
@@ -954,6 +963,7 @@
   },
   "animal_elk": {
    "kind": "animal",
+   "lifespanYears": 12,
    "activity": {"night": 0.4,"dawn": 1,"day": 0.4,"dusk": 1},
    "hp": 140,
    "speed": 3.2,
@@ -1024,6 +1034,7 @@
   },
   "animal_moose": {
    "kind": "animal",
+   "lifespanYears": 14,
    "activity": {"night": 0.4,"dawn": 1,"day": 0.4,"dusk": 1},
    "hp": 220,
    "speed": 2.8,
@@ -1100,6 +1111,7 @@
   },
   "animal_bear": {
    "kind": "animal",
+   "lifespanYears": 22,
    "activity": {"night": 1,"dawn": 0.4,"day": 0.4,"dusk": 1},
    "aggroActivity": {"night": 1.5,"dawn": 0.4,"day": 0.25,"dusk": 1},
    "hp": 260,
@@ -1180,6 +1192,7 @@
   },
   "animal_fox": {
    "kind": "animal",
+   "lifespanYears": 4,
    "activity": {"night": 1,"dawn": 0.4,"day": 0.4,"dusk": 1},
    "hp": 25,
    "speed": 4.0,
@@ -1228,6 +1241,7 @@
   },
   "animal_hare": {
    "kind": "animal",
+   "lifespanYears": 4,
    "activity": {"night": 0.4,"dawn": 1,"day": 0.4,"dusk": 1},
    "hp": 12,
    "speed": 4.4,
@@ -1276,6 +1290,7 @@
   },
   "animal_squirrel": {
    "kind": "animal",
+   "lifespanYears": 6,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 5,
    "speed": 3.8,
@@ -1318,6 +1333,7 @@
   },
   "animal_turkey": {
    "kind": "animal",
+   "lifespanYears": 4,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 18,
    "speed": 2.6,
@@ -1366,6 +1382,7 @@
   },
   "animal_duck": {
    "kind": "animal",
+   "lifespanYears": 7,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 8,
    "speed": 2.4,
@@ -1414,6 +1431,7 @@
   },
   "animal_goose": {
    "kind": "animal",
+   "lifespanYears": 15,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 14,
    "speed": 2.4,
@@ -1472,6 +1490,7 @@
   },
   "animal_goat": {
    "kind": "animal",
+   "lifespanYears": 12,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 40,
    "speed": 3.0,
@@ -1536,6 +1555,7 @@
   },
   "animal_sheep": {
    "kind": "animal",
+   "lifespanYears": 11,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 35,
    "speed": 2.4,
@@ -1596,6 +1616,7 @@
   },
   "animal_cow": {
    "kind": "animal",
+   "lifespanYears": 19,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 120,
    "speed": 2.0,
@@ -1666,6 +1687,7 @@
   },
   "animal_bison": {
    "kind": "animal",
+   "lifespanYears": 17,
    "hp": 240,
    "speed": 3.0,
    "perception": {
@@ -1741,6 +1763,7 @@
   },
   "animal_snake": {
    "kind": "animal",
+   "lifespanYears": 14,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 15,
    "speed": 2.2,
@@ -1787,6 +1810,7 @@
   },
   "animal_dog_dachshund": {
    "kind": "animal",
+   "lifespanYears": 13,
    "hp": 30,
    "speed": 3.2,
    "perception": {
@@ -1832,6 +1856,7 @@
   },
   "animal_dog_lab": {
    "kind": "animal",
+   "lifespanYears": 11,
    "hp": 55,
    "speed": 3.6,
    "perception": {
@@ -1877,6 +1902,7 @@
   },
   "animal_dog_husky": {
    "kind": "animal",
+   "lifespanYears": 13,
    "hp": 60,
    "speed": 3.9,
    "perception": {
@@ -1922,6 +1948,7 @@
   },
   "animal_dog_shepherd": {
    "kind": "animal",
+   "lifespanYears": 11,
    "hp": 65,
    "speed": 3.8,
    "perception": {
@@ -1967,6 +1994,7 @@
   },
   "animal_dog_beagle": {
    "kind": "animal",
+   "lifespanYears": 13,
    "hp": 40,
    "speed": 3.5,
    "perception": {
@@ -2012,6 +2040,7 @@
   },
   "animal_cat_tabby": {
    "kind": "animal",
+   "lifespanYears": 14,
    "hp": 25,
    "speed": 3.6,
    "perception": {
@@ -2057,6 +2086,7 @@
   },
   "animal_cat_siamese": {
    "kind": "animal",
+   "lifespanYears": 15,
    "hp": 24,
    "speed": 3.7,
    "perception": {
@@ -2102,6 +2132,7 @@
   },
   "animal_cat_black": {
    "kind": "animal",
+   "lifespanYears": 14,
    "hp": 26,
    "speed": 3.6,
    "perception": {
@@ -2147,6 +2178,7 @@
   },
   "animal_parrot": {
    "kind": "animal",
+   "lifespanYears": 45,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 14,
    "speed": 3.0,
@@ -2193,6 +2225,7 @@
   },
   "animal_crow": {
    "kind": "animal",
+   "lifespanYears": 12,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 14,
    "speed": 3.2,
@@ -2239,6 +2272,7 @@
   },
   "animal_ferret": {
    "kind": "animal",
+   "lifespanYears": 8,
    "hp": 18,
    "speed": 3.8,
    "perception": {
@@ -2284,6 +2318,7 @@
   },
   "animal_owl": {
    "kind": "animal",
+   "lifespanYears": 12,
    "activity": {"night": 1,"dawn": 0.4,"day": 0.4,"dusk": 0.4},
    "hp": 14,
    "speed": 3.4,
@@ -2330,6 +2365,7 @@
   },
   "animal_turtle": {
    "kind": "animal",
+   "lifespanYears": 35,
    "hp": 60,
    "speed": 1.2,
    "perception": {
@@ -2375,6 +2411,7 @@
   },
   "animal_pig": {
    "kind": "animal",
+   "lifespanYears": 13,
    "activity": {"night": 0.4,"dawn": 0.4,"day": 1,"dusk": 0.4},
    "hp": 70,
    "speed": 2.2,
@@ -2429,6 +2466,7 @@
   },
   "animal_alpaca": {
    "kind": "animal",
+   "lifespanYears": 18,
    "hp": 80,
    "speed": 3.0,
    "perception": {
@@ -2476,6 +2514,7 @@
   },
   "animal_bee": {
    "kind": "animal",
+   "lifespanYears": 0.15,
    "hp": 4,
    "speed": 3.6,
    "perception": {
@@ -2521,6 +2560,7 @@
   },
   "animal_horse": {
    "kind": "animal",
+   "lifespanYears": 27,
    "hp": 150,
    "speed": 4.0,
    "perception": {
@@ -2580,6 +2620,7 @@
   },
   "animal_donkey": {
    "kind": "animal",
+   "lifespanYears": 30,
    "hp": 120,
    "speed": 3.4,
    "perception": {
@@ -2633,6 +2674,7 @@
   },
   "animal_yak": {
    "kind": "animal",
+   "lifespanYears": 20,
    "hp": 200,
    "speed": 3.0,
    "perception": {

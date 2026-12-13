@@ -332,7 +332,7 @@ export function writeBodyTemp(world: World, e: Entity, body: number): void {
 
 /** ADR-612: causes no entity can be the killer for — the Dead.killer code stays NONE for these,
  *  however stale the last damage source is (a wolf bite an hour ago did not starve you). */
-const KILLERLESS_CAUSES: ReadonlySet<number> = new Set([DamageCause.None, DamageCause.Starvation, DamageCause.Dehydration, DamageCause.Hypothermia, DamageCause.Hyperthermia, DamageCause.Sunlight, DamageCause.Disease, DamageCause.Fall, DamageCause.Drowning]);
+const KILLERLESS_CAUSES: ReadonlySet<number> = new Set([DamageCause.None, DamageCause.Starvation, DamageCause.Dehydration, DamageCause.Hypothermia, DamageCause.Hyperthermia, DamageCause.Sunlight, DamageCause.Disease, DamageCause.Fall, DamageCause.Drowning, DamageCause.OldAge]);
 /** ADR-612: classify the entity that dealt the last damage into a Dead.killer code (KILLER). */
 export function killerCodeFor(world: World, cause: DamageCause, source: Entity): number {
   if (!source || KILLERLESS_CAUSES.has(cause)) return KILLER.NONE;

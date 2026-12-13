@@ -9,11 +9,11 @@ import { lootBagInit } from "./loot_despawn.js";
 import { Mount, Pet } from "./components.js";
 import { luresMount, mountSpeciesOfAnimal } from "./mount_defs.js";
 import { isTameableAnimalKey } from "./tameable_defs.js";
-import { DEFAULT_TICK_HZ, Permissions, SeasonId, Transform, Weather, defineResource, entityIndex, seasonAt, type Entity, type World } from "@engine/core";
+import { DEFAULT_TICK_HZ, Permissions, Season, SeasonId, Transform, Weather, defineResource, entityIndex, seasonAt, timeOfDay, type Entity, type World } from "@engine/core";
 import { PopulationSpawner, type BuildingGrid, type ChunkKey, type PhaseKey, type PopulationHost, type SpawnEntry, type PopulationViewpoint } from "@engine/world";
 import { Zombie } from "./components.js";
 import { applyGenetics, rollGenetics } from "./genetics.js";
-import { Anim, AnimState, Animal, BuildPiece, Carrion, GrazedTile, Grazing, PackMember, Tamed, Container, ContainerViewers, Dead, Health, LootBag, NoiseLevel, RopeLead, Survival } from "./components.js";
+import { Anim, AnimState, Animal, BuildPiece, Carrion, DamageCause, GrazedTile, Grazing, PackMember, Tamed, Container, ContainerViewers, Dead, Health, LootBag, NoiseLevel, RopeLead, Survival } from "./components.js";
 import { gameplayDefs, isAuthority } from "./config.js";
 import { indexEntity } from "./spawn.js";
 import { currentPhaseKey, fogSightFactor, PopulationZombies, spawnZombie, strongestSmell } from "./combat/zombies.js";
@@ -33,7 +33,7 @@ import { nearestClaimHostile, tamedOwnerTribe, TERRITORY_BITE, TERRITORY_DEFEND_
 import { installSpatialIndex } from "@engine/world";
 import { populationData, resolveBehavior, toSpawnEntries, applyZombiesOffPredatorBoost, type ActivityWindow, type AggroMode, type GameMode, type LootEntry } from "./ai/population.js";
 import scalesRaw from "../data/animal_scales.json";
-import { Died } from "./events.js";
+import { Died, emit } from "./events.js";
 import { inSpawnSafeRadius } from "./spawn_points.js";
 import { isCreativePlayer } from "./creative.js";
 import { isUiShielded } from "./ui_shield.js";
@@ -78,6 +78,9 @@ export interface AnimalDef {
    * absent fields already defaulted to the base values. Undefined = the species behaves the same
    * with zombies on or off. */
   zombiesOff?: { aggro: { mode: AggroMode; range: number; leashRange: number }; fleeHpFrac: number };
+  /** ADR-777: the species' typical real-life lifespan in years (ai.json `lifespanYears`, validated
+   * present for every animal). Individuals roll ±25% around it (see initAnimalAge). */
+  lifespanYears: number;
 }
 /** ADR-495: the activity multiplier for this animal in this phase — 1.0 when the species has no
  * window. Multipliers are soft: a sluggish animal can still flee (flee is never windowed) and an
@@ -99,7 +102,7 @@ export const animalDefs = (): readonly AnimalDef[] => (animalsCache ??= Object.e
       ...(b.aggroActivity === undefined ? {} : { aggroActivity: b.aggroActivity }),
       ...(b.nightFleeHpFrac === undefined ? {} : { nightFleeHpFrac: b.nightFleeHpFrac }),
       ...(b.zombiesOff === undefined ? {} : { zombiesOff: { aggro: b.zombiesOff.aggro ?? b.aggro, fleeHpFrac: b.zombiesOff.fleeHpFrac ?? b.flee.hpFrac } }),
-      oldLoot: b.oldLoot ?? [], oldScaleMul: oldVariantTuning().scaleMul, pack: b.pack === true };
+      oldLoot: b.oldLoot ?? [], oldScaleMul: oldVariantTuning().scaleMul, pack: b.pack === true, lifespanYears: b.lifespanYears ?? 10 };
   }));
 export const animalKindOf = (key: string): number => { const i = animalDefs().findIndex((a) => a.key === key); if (i < 0) throw new Error(`unknown animal ${key}`); return i; };
 let boostedAnimalsCache: AnimalDef[] | undefined;
@@ -139,6 +142,9 @@ export function spawnAnimal(world: World, kind: number | string, x: number, y: n
   // contract: only the old-mark scales HP, after spawn) — the health trait expresses
   // itself in bred offspring (husbandry sets the newborn max) and in pet stats.
   applyGenetics(world, e, rollGenetics(world, e));
+  // ADR-777: every animal is born with an individually rolled lifespan, at age zero — the wild
+  // spawn paths back-date it to a mixed adult age via applyWildAge.
+  initAnimalAge(world, e, 0);
   indexEntity(world, e); return e;
 }
 /** ADR-462: wild-animal drink/shade tuning (ai.json tuning.animalDrink; defaults when absent). */
@@ -172,6 +178,69 @@ export function maybeMarkOld(world: World, e: Entity): boolean {
   const max = Math.round(def.hp * t.hpMul);
   world.set(e, Health, { hp: max, max });
   return true;
+}
+/** ADR-777: ticks in one in-game year, from the world's own calendar — day length x days per
+ * season x 4 seasons. A seasons-off world (lengthDays 0) falls back to the shipped 15-day
+ * season so aging still runs; a world with no clock falls back like the dung system does. */
+export function ticksPerYear(world: World): number {
+  const day = timeOfDay(world).dayLengthTicks;
+  const dayTicks = day > 0 ? day : 3600 * DEFAULT_TICK_HZ;
+  let seasonDays = 15;
+  if (world.isRegistered(Season) && world.has(world.environment, Season)) { const len = world.env(Season).lengthDays; if (len > 0) seasonDays = len; }
+  return dayTicks * seasonDays * 4;
+}
+/** ADR-777: an individual's lifespan in ticks — the species' real-life lifespanYears with
+ * ±25% variation (0.75x–1.25x), rolled on the animal's own deterministic stream. */
+export function rollLifeTicks(world: World, e: Entity, def: AnimalDef): number {
+  const years = def.lifespanYears * (0.75 + 0.5 * world.rngFor("animal.life", e).next());
+  return Math.max(1, Math.round(years * ticksPerYear(world)));
+}
+/** ADR-777: give an animal its birth tick + rolled lifespan. `ageFrac` back-dates the birth so
+ * the animal starts partway through its life; 0 = newborn (bred / born in play). An animal
+ * that already has a lifespan keeps it — this only fills unrolled (legacy) animals. */
+export function initAnimalAge(world: World, e: Entity, ageFrac: number): void {
+  const a = world.get(e, Animal); if (!a) return;
+  const def = animalDefs()[a.kind]; if (!def) return;
+  const life = a.lifeTicks > 0 ? a.lifeTicks : rollLifeTicks(world, e, def);
+  world.setField(e, Animal, "lifeTicks", life);
+  world.setField(e, Animal, "bornTick", world.tick - Math.round(ageFrac * life)); // may go negative in a young world (bornTick is i32)
+}
+/** ADR-777: wild spawns start at a mixed adult age (15–60% of the lifespan), so a wild
+ * population holds young, prime and old animals and old-age deaths happen in play. Only the
+ * wild spawn paths call this (the spawner host, the pack director) — husbandry babies and
+ * carrion visitors stay newborn. */
+export function applyWildAge(world: World, e: Entity): void {
+  initAnimalAge(world, e, 0.15 + 0.45 * world.rngFor("animal.age", e).next());
+}
+/** ADR-777: life stage by fraction of the lifespan lived. */
+export const lifeStageOf = (frac: number): string => frac < 0.25 ? "Young" : frac < 0.7 ? "Adult" : frac < 0.9 ? "Old" : "Elderly";
+export interface AnimalAge { years: number; frac: number; stage: string }
+/** ADR-777: an animal's age right now (undefined = not an animal). An unrolled legacy animal
+ * (saved before aging existed) is rolled on first sight at a wild-style mixed age. */
+export function animalAge(world: World, e: Entity): AnimalAge | undefined {
+  const a = world.get(e, Animal); if (!a) return undefined;
+  if (!(a.lifeTicks > 0)) { applyWildAge(world, e); return animalAge(world, e); }
+  const lived = Math.max(0, world.tick - a.bornTick);
+  const frac = Math.min(1, lived / a.lifeTicks);
+  return { years: lived / ticksPerYear(world), frac, stage: lifeStageOf(frac) };
+}
+/** ADR-777: how often the aging sweep runs (ticks) — once a minute at 20 Hz; an old-age death
+ * can land up to a sweep late, which at year scales is nothing. */
+export const AGING_EVERY = 1200;
+/** ADR-777: the aging sweep. Any living animal past its rolled lifespan dies of old age —
+ * hp 0 + Dead{OldAge} + Died, exactly the state a combat death leaves, so the animal AI dead
+ * sweep drops its loot and lingers its corpse as usual, and no killer is credited. */
+export function agingSystem(world: World): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  for (const e of world.query([Animal, Health], [Dead])) {
+    const a = world.get(e, Animal)!;
+    if (!(a.lifeTicks > 0)) { initAnimalAge(world, e, 0.15 + 0.45 * world.rngFor("animal.age", e).next()); continue; }
+    if (world.tick - a.bornTick >= a.lifeTicks) {
+      world.setField(e, Health, "hp", 0);
+      world.add(e, Dead, { cause: DamageCause.OldAge, tick: world.tick, killer: 0 });
+      emit(world, Died, { entity: e, cause: DamageCause.OldAge });
+    }
+  }
 }
 /** ADR-494: find an attacking packmate's target for a target-less pack wolf to share. Scans the
  * already-built live list (no query, no spatial index) with a squared-distance early-out; the
@@ -1008,7 +1077,7 @@ export function installPopulation(world: World, o: InstallPopulationOptions): Po
       // ADR-536: the zombiesOff flag makes boosted bears count as aggressive here too (they hunt now).
       if (isAggressiveSpawnKind(entry.kind, entry.category, !zombiesOn) && inSpawnSafeRadius(world, x, y)) return undefined;
       if (entry.category === "zombie") { if (!zombieKindAllowed(world, entry.kind, x, y)) return undefined; /* ADR-226 */ const rng = world.rngFor(`pop.variant:${entry.kind}`); return spawnZombie(world, entry.kind, x, y, rng.int(0, 255)); }
-      if (entry.category === "animal") { const e = spawnAnimal(world, entry.kind, x, y); maybeMarkOld(world, e); return e; }
+      if (entry.category === "animal") { const e = spawnAnimal(world, entry.kind, x, y); applyWildAge(world, e); maybeMarkOld(world, e); return e; }
       if (entry.category === "human_bot") return o.humanBots?.spawn(x, y, entry.kind) ? "pending" : undefined;
       return undefined;
     },

@@ -11,6 +11,7 @@ import { foodPref, harnessItemOf, isHarnessed, mayUseMount, mountOfRider, mountS
 import { MountDismountCmd, MountFeedCmd, MountHarnessCmd, MountRenameCmd, MountRepairCmd, MountRideCmd, MountSaddleCmd, MountUnharnessCmd, MountUnsaddleCmd } from "../mount_commands.js";
 import { hasSkillUnlock, unlockRequirement } from "../skills/tree.js";
 import { harnessInfo, isRiding, mountName, MOUNT_TAME_TOKEN, saddleInfo, saddleRepairCost, sanitizeMountName, speciesOf } from "../mounts.js";
+import { animalAge } from "../population.js";
 import { leadInfo, type LeadInfo } from "../rope.js";
 import { netIdEntity } from "../vehicle_net.js";
 import { isDrawnDef, VehicleHitchCmd, VehicleUnhitchCmd, vehicleDefOf, VEHICLE_TUNING } from "../vehicles.js";
@@ -61,6 +62,8 @@ export interface MountView {
   towing?: MountDrawnChoice;
   drawn: MountDrawnChoice[];
   foods: MountFoodView[]; saddles: MountSaddleChoice[]; repair: { item: number; name: string; count: number; have: number }[];
+  /** ADR-777: the mount's age in years (from its birth tick) + its life stage label. */
+  ageYears: number; ageStage: string;
   /** ADR-351: rope lead state for this mount. */
   lead: LeadInfo;
 }
@@ -111,6 +114,7 @@ export function mountView(world: World, player: Entity, m: Entity): MountView | 
     ...(si ? { saddle: { name: defs.items.get(si.item)?.name ?? "Saddle", tier: si.tier, dur: si.dur, max: si.max, slots: si.slots, defense: si.defense, used: listSlots(world, m).length } } : {}),
     ...(harness ? { harness } : {}), harnesses, ...(towing ? { towing } : {}), drawn,
     foods, saddles, repair,
+    ageYears: animalAge(world, m)?.years ?? 0, ageStage: animalAge(world, m)?.stage ?? "Adult",
     lead: leadInfo(world, player, m),
   };
 }

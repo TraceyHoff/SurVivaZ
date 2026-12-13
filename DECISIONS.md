@@ -152,3 +152,37 @@ target. Design: the lock lives server-side in combat.ts on the lastHits WeakMap 
   The 401.1 overage is identical on the pre-batch tree (e4e8c1fc); the byte growth came from
   replicated vehicle features added since ADR-102 (seats/passengers, condition, paint). Raw
   caps (mean 600 / p95 1000 / max 2048) unchanged; attribution lives in the test header.
+
+## ADR-777 — Animal aging: real lifespans, old-age death, age in the pet areas (2026-12-13)
+Ask: can all animals grow old and die of old age, with lifespans from real life per species
+(with variation), and can the pet areas show their age? Before this ADR nothing aged:
+Animal.old (ADR-496) is a rare tough spawn variant, not an age.
+- Data: ai.json gains `lifespanYears` on all 42 animal archetypes — typical real-life
+  lifespans (rabbit 2, wolf 7, deer 8, bear 22, horse 27, turtle 35, parrot 45, bee 0.15).
+  validateAiData rejects an animal archetype without one; AnimalDef carries it through.
+- Storage: Animal gains appended fields bornTick (i32 — a wild animal in a young world is
+  born before tick 0) and lifeTicks (u32). Absent in old saves = 0 = unrolled; the aging
+  system / animalAge roll lazily on first sight at a wild-style mixed age, so a legacy pet
+  is never killed by the upgrade itself.
+- Rolls: at spawn (spawnAnimal, so husbandry babies too) the individual lifespan is the
+  species value x U(0.75, 1.25) on the animal's own "animal.life" stream, converted with
+  ticksPerYear — the world's own calendar (day length x season lengthDays x 4; seasons-off
+  falls back to 15-day seasons). Wild spawn paths (spawner host, pack director) back-date
+  the birth to 15–60% of the lifespan via applyWildAge, so wild populations hold mixed
+  ages; bred animals start at zero.
+- Death: agingSystem runs every AGING_EVERY = 1200 ticks (1/min — no per-tick cost) after
+  gameplay.death; an animal past its lifespan gets hp 0 + Dead{cause OldAge (DamageCause 15,
+  appended), killer 0} + Died, exactly a combat death's state, so the animal dead sweep
+  drops its normal loot and lingers the corpse. OldAge joins KILLERLESS_CAUSES; the client
+  death screen's cause mirror gains the label for completeness (players never take it).
+- Display: petView (pet + livestock branches) and mountView carry ageYears + ageStage
+  (Young <25%, Adult <70%, Old <90%, Elderly beyond, by lifespan fraction); the pet and
+  mount panels render "Age: X yrs · Stage" (months under a year). Animal is networked, so
+  the client panels compute from replicated fields.
+- Deliberate cut (v1): no stat decay in old age — elderly animals keep full speed/strength
+  and simply die when their time comes.
+- Gate: adr777 8/8 (census + validation, spawn roll bounds, wild-age band, old-age death +
+  loot, legacy lazy roll, stage bands, system-order pin, pet/mount view ages); neighbours
+  adr360/371, population, adr496, adr719, task14, adr359, adr319, adr352, adr463, adr612,
+  task15, adr368, adr353 + client adr612/gameplay-panels all green; gameplay typecheck
+  clean, client typecheck shows only the known pre-existing errors.

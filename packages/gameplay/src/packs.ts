@@ -48,7 +48,7 @@ import { isAuthority } from "./config.js";
 import { secondsToTicks } from "./defs.js";
 import { currentPhaseKey } from "./combat/zombies.js";
 import { graceFor, hordeTargets, worldDays, worldRules, type HordeTarget } from "./hordes.js";
-import { spawnAnimal } from "./population.js";
+import { applyWildAge, spawnAnimal } from "./population.js";
 import { lastLoudNoise } from "./systems/noise.js";
 import { shelterAt } from "./building/shelter.js";
 import { TerrainRes } from "./world.js";
@@ -143,7 +143,7 @@ export function spawnPack(world: World, p: PackPrey, size: number): number {
     for (const [k, w] of comp) { roll -= w; if (roll <= 0) { kind = k; break; } }
     const x = cx + rng.range(-3, 3), y = cy + rng.range(-3, 3); if (!walkable(world, x, y)) continue;
     let a: Entity;
-    try { a = spawnAnimal(world, kind, x, y); } catch { continue; }
+    try { a = spawnAnimal(world, kind, x, y); applyWildAge(world, a); } catch { continue; } // ADR-777: pack spawns are wild adults
     world.add(a, PackMember, { pack: id & 0xffff, prey: p.prey, watchX, watchY, siegeUntil: 0 });
     world.setField(a, Animal, "goalX", p.x); world.setField(a, Animal, "goalY", p.y);
     members.add(a);

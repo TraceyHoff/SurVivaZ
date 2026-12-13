@@ -14,7 +14,7 @@ import { worldToScreen, DEFAULT_ISO } from "@engine/world";
 import { Dead, KILLER, PVP, animalDefs, deathBagsOf, gameplayDefs } from "@engine/gameplay";
 
 /** ADR-612: DamageCause values (components.ts — a const enum, mirrored here as numbers). */
-const CAUSE = { None: 0, Starvation: 1, Dehydration: 2, Hypothermia: 3, Hyperthermia: 4, Combat: 5, Sunlight: 6, Fire: 7, Contact: 8, Explosion: 9, Turret: 10, Trap: 11, Disease: 12, Fall: 13, Drowning: 14 } as const;
+const CAUSE = { None: 0, Starvation: 1, Dehydration: 2, Hypothermia: 3, Hyperthermia: 4, Combat: 5, Sunlight: 6, Fire: 7, Contact: 8, Explosion: 9, Turret: 10, Trap: 11, Disease: 12, Fall: 13, Drowning: 14, OldAge: 15 } as const;
 /** ADR-612: display label for a Dead.killer code's creature ("a wolf", "a brute zombie"); undefined for non-creature killers. */
 export function killerLabel(world: World, killer: number): string | undefined {
   if (killer >= KILLER.ANIMAL && killer < KILLER.ZOMBIE) {
@@ -47,6 +47,7 @@ export function deathCauseText(cause: number, killer: number, label?: string): s
     case CAUSE.Disease: return "Disease took you.";
     case CAUSE.Fall: return "You fell to your death.";
     case CAUSE.Drowning: return "You drowned.";
+    case CAUSE.OldAge: return "Died of old age.";
     case CAUSE.Sunlight: return "The sunlight destroyed you.";
     default: return killer === KILLER.PIECE ? "A built defence got you." : "You died.";
   }

@@ -1100,6 +1100,8 @@ function skillNodes(c: MenuCtx, kit: PanelKit, btn: Btn, send: (i: MenuIntent, o
   out.push(g);
   return out;
 }
+/** ADR-777: the age line shared by the pet and mount panels — months under a year, else years. */
+const ageText = (years: number, stage: string): string => `Age: ${years < 1 ? `${Math.round(years * 12)} mo` : `${years.toFixed(1)} yrs`} · ${stage}`;
 function petBody(c: MenuCtx, src: GameplaySource, kit: PanelKit, btn: Btn, send: (i: MenuIntent, ok: string) => void): Node[] {
   const w = c.world; const me = w.getField(c.player, PlayerId, "id") ?? 0; const out: Node[] = [];
   const target = src.pet?.(); const v = target !== undefined ? petView(w, c.player, target) : undefined;
@@ -1116,6 +1118,7 @@ function petBody(c: MenuCtx, src: GameplaySource, kit: PanelKit, btn: Btn, send:
   }
   const head = el("section", { "data-role": "pet-status", "data-species": petSpecies(v.species)?.key ?? "" });
   head.append(el("p", { "data-role": "pet-name" }, petTitle(v)));
+  head.append(el("p", { "data-role": "pet-age" }, ageText(v.ageYears, v.ageStage)));
   if (!v.wild) head.append(el("p", { "data-role": "pet-doing" }, `Doing: ${petStatusLabel(v.status)}${v.guard ? ` · ${v.guard}` : ""}`));
   head.append(bar("HP", v.hp, v.maxHp, "pet-hp"));
   if (!v.wild) head.append(bar("Fed", v.fullness, 100, "pet-fullness"), bar("Trust", v.loyalty, 100, "pet-loyalty"), bar("XP", v.xp, v.xpNext, "pet-xp"));
@@ -1284,6 +1287,7 @@ function mountBody(c: MenuCtx, src: GameplaySource, kit: PanelKit, btn: Btn, sen
   const out: Node[] = [];
   const head = el("section", { "data-role": "mount-status", "data-species": MOUNT_SPECIES[v.species - 1]?.key ?? "" });
   head.append(el("p", { "data-role": "mount-name" }, v.wild ? `Wild ${v.speciesName}` : v.name === v.speciesName ? v.speciesName : `${v.name} (${v.speciesName})`));
+  head.append(el("p", { "data-role": "mount-age" }, ageText(v.ageYears, v.ageStage)));
   head.append(el("p", { "data-role": "mount-speed" }, `Walk ${v.walk.toFixed(1)} · Gallop ${v.gallop.toFixed(1)} tiles/s`));
   head.append(bar("HP", v.hp, v.maxHp, "mount-hp"));
   if (v.wild) head.append(bar("Tame", v.tame, 100, "mount-tame"));

@@ -60,6 +60,9 @@ export interface ArchetypeBehavior {
   nightFleeHpFrac?: number;
   /** ADR-496: extra loot rows rolled only for old variants of this species. */
   oldLoot?: LootEntry[];
+  /** ADR-777: typical real-life lifespan in years (animals only; required there — validateAiData
+   * enforces it). Each individual rolls ±25% around it at birth and dies of old age past it. */
+  lifespanYears?: number;
   /** ADR-494: pack hunter — a target-less animal of this archetype joins a packmate's hunt. */
   pack?: boolean;
   /** ADR-536: behaviour override while WorldRules.zombies is off (today: only the bear — it hunts
@@ -146,6 +149,7 @@ export function validateAiData(d: AiData): string[] {
     if (!["hostile", "territorial", "defensive", "passive"].includes(a.aggro?.mode)) err.push(`${k}: aggro.mode`);
     if (!nonNeg(a.aggro?.range) || !nonNeg(a.aggro?.leashRange) || (a.aggro.mode !== "passive" && a.aggro.leashRange < a.aggro.range)) err.push(`${k}: aggro ranges`);
     if (a.aggro?.mode !== "passive" && !a.fromZombies && !a.attack) err.push(`${k}: aggressive archetype needs attack`);
+    if (a.kind === "animal" && !(num(a.lifespanYears) && a.lifespanYears > 0)) err.push(`${k}: lifespanYears (ADR-777: every animal species carries a real-life lifespan)`);
     if (!frac(a.flee?.hpFrac) || !nonNeg(a.flee?.range)) err.push(`${k}: flee`);
     if (!nonNeg(a.wander?.radius) || !range(a.wander?.idleSeconds, nonNeg)) err.push(`${k}: wander`);
     // ADR-495: an activity window is all four phases, each a multiplier in (0, 1] — 0 would be a hard

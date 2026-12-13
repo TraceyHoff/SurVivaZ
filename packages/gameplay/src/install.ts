@@ -31,7 +31,7 @@ import { processorSystem, rainCatchSystem, sprinklerSystem, sensorSystem, autoDo
 import { installWells } from "./wells.js"; // ADR-471: rain recharges wells, dry days drain them
 import { floodSystem, installFlood } from "./flood.js"; // ADR-467: rivers that flood, then recede
 import { installSmokeMarkers } from "./map_markers.js";
-import { installCarrion } from "./population.js";
+import { AGING_EVERY, agingSystem, installCarrion } from "./population.js";
 import { recruitmentSystem } from "./recruitment.js";
 import { animSettleSystem, thinIceSystem } from "./systems/movement.js";
 import { installShaftHatchInput } from "./building/terrain-hatch.js";
@@ -110,6 +110,7 @@ export const GAMEPLAY_SYSTEM_ORDER: readonly (readonly [Phase, string, number?])
   ["simulation", "gameplay.diseases"], // Task 13: symptom drains + exposure + transmission (after vitals, before death)
   ["simulation", "gameplay.recruitment", 20], // Task 22: backfill Worker records onto AI humans (authority-only)
   ["simulation", "gameplay.death"],
+  ["simulation", "gameplay.aging", AGING_EVERY], // ADR-777: animals die of old age (1/min sweep; after death so a same-tick kill wins the cause)
   ["simulation", "gameplay.deathBags"],
   ["simulation", "gameplay.spoilage", SPOILAGE_EVERY],
   ["simulation", "gameplay.chunkSurface", SURFACE_EVERY],
@@ -165,7 +166,7 @@ export function installGameplay(world: World, options: GameplayOptions | number 
     "gameplay.commands": commandIntentSystem, "gameplay.clock": clockSystem, "gameplay.weather": weatherSystem,
     "gameplay.wear": wearSystem, "gameplay.exposure": exposureSystem, "gameplay.fuel": fuelSystem, "gameplay.respawn": respawnSystem, "gameplay.gather": gatherSystem, "gameplay.fish": fishingSystem,
     "gameplay.placeables": (w) => { processorSystem(w); rainCatchSystem(w); sprinklerSystem(w); }, "gameplay.sensors": sensorSystem, "gameplay.autoDoors": autoDoorSystem, "gameplay.poweredGates": poweredGateSystem,
-    "gameplay.craft": craftingSystem, "gameplay.consume": consumeSystem, "gameplay.vitals": vitalsSystem, "gameplay.death": deathSystem, "gameplay.diseases": diseaseSystem,
+    "gameplay.craft": craftingSystem, "gameplay.consume": consumeSystem, "gameplay.vitals": vitalsSystem, "gameplay.death": deathSystem, "gameplay.aging": agingSystem, "gameplay.diseases": diseaseSystem,
     "gameplay.spoilage": spoilageSystem, "gameplay.chunkSurface": chunkSurfaceSystem,
     "gameplay.recruitment": recruitmentSystem,
     "gameplay.clearIntents": clearIntentsSystem, "gameplay.equipmentSync": equipmentSyncSystem, "gameplay.noiseDecay": noiseDecaySystem,

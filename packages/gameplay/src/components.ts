@@ -33,7 +33,7 @@ export const Survival = defineComponent("Survival", {
   staminaDelayTicks: "u16", // remaining regen delay (replicates as u16 ticks, per Netcode)
 }, { networked: true });
 
-export const enum DamageCause { None = 0, Starvation = 1, Dehydration = 2, Hypothermia = 3, Hyperthermia = 4, Combat = 5, Sunlight = 6, Fire = 7, Contact = 8, Explosion = 9, Turret = 10, Trap = 11, Disease = 12, Fall = 13, Drowning = 14 }
+export const enum DamageCause { None = 0, Starvation = 1, Dehydration = 2, Hypothermia = 3, Hyperthermia = 4, Combat = 5, Sunlight = 6, Fire = 7, Contact = 8, Explosion = 9, Turret = 10, Trap = 11, Disease = 12, Fall = 13, Drowning = 14, /** ADR-777: an animal past its rolled lifespan dies of old age (appended; players never take this cause). */ OldAge = 15 }
 export const VitalsState = defineComponent("VitalsState", { lastDamageCause: "u8", /** ADR-612: entity that dealt the last damage (0 = none / environment); appended, server-only. */ lastDamageSource: "u32" });
 /** Buff/debuff stat ids (core modifier stacks; 1..255, append only). */
 export const enum Stat { HungerRate = 1, ThirstRate = 2, StaminaRegen = 3, HealthRegen = 4, Insulation = 5, MoveSpeed = 6 }
@@ -295,7 +295,7 @@ export const Burning = defineComponent("Burning", { lit: "u8", intensity: "u8", 
  * Includes engine-provided gameplay-facing components (world Emitter, the Buffs modifier stack).
  */
 /** Ambient wildlife (population spawner). kind = index into animalDefs() (ai.json animal_* archetypes; spawn rows in spawns.json). Not persistent: respawned by density. ADR-496: `old` = 1 for a rare old variant (bigger, tougher, extra loot) — appended at the end (append-only rule: registration order = component ids on every peer, so a field is only ever appended, never inserted or reordered). Absent in old data = 0 = normal. */
-export const Animal = defineComponent("Animal", { kind: "u8", state: "u8", homeX: "f32", homeY: "f32", goalX: "f32", goalY: "f32", thinkAt: "u32", old: "u8" }, { networked: true });
+export const Animal = defineComponent("Animal", { kind: "u8", state: "u8", homeX: "f32", homeY: "f32", goalX: "f32", goalY: "f32", thinkAt: "u32", old: "u8", /** ADR-777: aging — `bornTick` = world tick the animal's age counts from (i32: wild spawns are back-dated to a mixed adult age, which is before tick 0 in a young world), `lifeTicks` = its individually rolled lifespan in ticks (±25% around the species' real-life lifespanYears). Appended at the end (append-only rule); absent in old data = 0 = unrolled, and the aging system rolls lazily on first sight. */ bornTick: "i32", lifeTicks: "u32" }, { networked: true });
 
 /** Slice 5 queued crafting (core JobQueue layout, 4 slots; see systems/craft_queue.ts). */
 export const CraftQueue = defineJobQueue("gameplay.CraftQueue", 4);
