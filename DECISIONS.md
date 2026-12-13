@@ -143,3 +143,8 @@ target. Design: the lock lives server-side in combat.ts on the lastHits WeakMap 
   Phone/Xbox checks owed: engage a creature — chevron appears and the held attack stays on
   it; switch with wheel-click / ` / LT+B / the Target button and the chevron moves; the mark
   drops when the creature flees past range; no chevron over pets, mounts, or other players.
+- CI fix (2026-12-13): CI #771 caught the adr244 touch-context pin (now lists "target") —
+  re-pinned in the fix commit. The same run's vehicle_bandwidth overage (401.1 vs the 400
+  kbit/s cap) is NOT from this batch: an A/B in a pristine pre-776 worktree (1e5396fc)
+  measures the identical 501.4 B/tick mean — the budget test sits on a 0.3% razor edge and
+  flips with runner environment (it passed CI #769 on the same code).
