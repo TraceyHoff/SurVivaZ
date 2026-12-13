@@ -409,6 +409,12 @@ export const PieceBuilder = defineComponent("PieceBuilder", { player: "u32" }, {
 /** ADR-193: `cause` = DamageCause; src 0 = undirected (sunlight, own fire): clients show no knockback flinch. */
 export const HitReact = defineComponent("HitReact", { startTick: "u32", dir: "u8", src: "u32", amount: "u8", cause: "u8" }, { networked: true });
 /**
+ * ADR-776: target lock marker (authority writes; sits on the TARGETED creature, never persisted).
+ * `by` = the locking player's clientId; the server scopes the component to that client only, so a
+ * client that sees TargetMark on an entity knows it is their own lock and draws the overhead chevron.
+ */
+export const TargetMark = defineComponent("TargetMark", { by: "u32" }, { networked: true });
+/**
  * ADR-134 depleted resource node waiting to regrow (authority; networked + persistent so it survives restarts).
  * Sits at the old node's position (a tree leaves a stump until stumpUntilTick); at respawnAtTick a fresh node of `kind`
  * spawns at a new valid spot near it (same tile/biome, clear of structures, roads and players) and this entity is removed.
@@ -694,4 +700,5 @@ export const GAMEPLAY_COMPONENTS = [
   Working, // append-only (ADR-597/598 new placeables: machine-working flag; networked, derived — not persistent)
   UiShield, // append-only (ADR-691 menu-open shield; server-only)
   Genetics, // append-only (ADR-719 breeding genetics)
+  TargetMark, // append-only (ADR-776 target lock marker)
 ] as const;

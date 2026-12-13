@@ -62,8 +62,9 @@ export function nearestMeleeTarget(world: World, e: Entity): Entity | undefined 
 }
 
 /** ADR-755: may the attack button auto-target this entity? Live zombies / animals only — players,
- * structures, pets (ADR-145) and tamed mounts (ADR-319) stay explicit, never swung at by accident. */
-const autoTargetable = (world: World, e: Entity, o: Entity): boolean =>
+ * structures, pets (ADR-145) and tamed mounts (ADR-319) stay explicit, never swung at by accident.
+ * Exported for ADR-776: the target lock validates against the same test. */
+export const autoTargetable = (world: World, e: Entity, o: Entity): boolean =>
   o !== e && world.isAlive(o) && world.has(o, Health) && !world.has(o, Dead) && (world.has(o, Zombie) || world.has(o, Animal)) && !world.has(o, Pet) && !(world.isRegistered(Mount) && world.has(o, Mount));
 
 /**
@@ -94,34 +95,86 @@ function heldRanged(world: World, e: Entity): { range: number } | undefined {
  *    (the ADR-521 cone). Point-blank creatures are always eligible by nearness: at arm's length
  *    a ranged weapon melees (resolveAttack), so the closest thing is the right target there.
  */
-export function nearestAttackTarget(world: World, e: Entity, aim?: { x: number; y: number; mode?: number }): Entity | undefined {
-  const t = world.get(e, Transform); if (!t) return undefined;
+/**
+ * ADR-776: every creature the attack button could pick right now, in the picker's own
+ * preference order — nearestAttackTarget is element 0, and the target lock cycles this list.
+ * Scores are exactly ADR-755's (melee: distance; ranged: distance at point-blank, aim distance
+ * + 3 for a world-point aim, distance + 3 inside the facing cone), and the sort is stable, so
+ * ties keep the spatial index's order just like the old first-wins scan.
+ */
+export function attackTargetCandidates(world: World, e: Entity, aim?: { x: number; y: number; mode?: number }): Entity[] {
+  const t = world.get(e, Transform); if (!t) return [];
   const slack = rangeSlack(world, e);
   const meleeReach = heldWeapon(world, e).range + 0.4 + slack;
   const ranged = heldRanged(world, e);
+  const scored: { o: Entity; s: number }[] = [];
   if (!ranged) {
     const reach = meleeReach + ATTACK_STEP;
-    let best: Entity | undefined; let bd = Infinity;
     for (const o of installSpatialIndex(world).queryRadius(t.x, t.y, reach)) {
       if (!autoTargetable(world, e, o)) continue;
-      const d = distance(world, e, o); if (d <= reach && d < bd) { bd = d; best = o; }
+      const d = distance(world, e, o); if (d <= reach) scored.push({ o, s: d });
     }
-    return best;
+  } else {
+    const reach = ranged.range + slack;
+    const worldPoint = aim !== undefined && aim.mode === AimMode.WorldPoint;
+    const dir = worldPoint ? undefined : aim && (Math.abs(aim.x) > 1e-6 || Math.abs(aim.y) > 1e-6) ? { x: aim.x, y: aim.y } : { x: Math.cos(t.facing ?? 0), y: Math.sin(t.facing ?? 0) };
+    const dl = dir ? Math.hypot(dir.x, dir.y) || 1 : 1;
+    for (const o of installSpatialIndex(world).queryRadius(t.x, t.y, reach)) {
+      if (!autoTargetable(world, e, o)) continue;
+      const oT = world.get(o, Transform)!; const dx = oT.x - t.x, dy = oT.y - t.y; const d = Math.hypot(dx, dy); if (d > reach) continue;
+      if (d <= meleeReach + ATTACK_STEP) { scored.push({ o, s: d }); continue; } // point-blank: nearest wins
+      if (worldPoint) { const ad = Math.hypot(oT.x - aim!.x, oT.y - aim!.y); if (ad <= 4) scored.push({ o, s: ad + 3 }); continue; }
+      if (dir && d > 1e-6 && (dx * dir.x + dy * dir.y) / (d * dl) < 0.5) continue; // outside the ±60° cone
+      scored.push({ o, s: d + 3 });
+    }
   }
-  const reach = ranged.range + slack;
-  const worldPoint = aim !== undefined && aim.mode === AimMode.WorldPoint;
-  const dir = worldPoint ? undefined : aim && (Math.abs(aim.x) > 1e-6 || Math.abs(aim.y) > 1e-6) ? { x: aim.x, y: aim.y } : { x: Math.cos(t.facing ?? 0), y: Math.sin(t.facing ?? 0) };
-  const dl = dir ? Math.hypot(dir.x, dir.y) || 1 : 1;
-  let best: Entity | undefined; let bs = Infinity;
-  for (const o of installSpatialIndex(world).queryRadius(t.x, t.y, reach)) {
-    if (!autoTargetable(world, e, o)) continue;
-    const oT = world.get(o, Transform)!; const dx = oT.x - t.x, dy = oT.y - t.y; const d = Math.hypot(dx, dy); if (d > reach) continue;
-    if (d <= meleeReach + ATTACK_STEP) { if (d < bs) { bs = d; best = o; } continue; } // point-blank: nearest wins
-    if (worldPoint) { const ad = Math.hypot(oT.x - aim!.x, oT.y - aim!.y); if (ad <= 4 && ad + 3 < bs) { bs = ad + 3; best = o; } continue; }
-    if (dir && d > 1e-6 && (dx * dir.x + dy * dir.y) / (d * dl) < 0.5) continue; // outside the ±60° cone
-    if (d + 3 < bs) { bs = d + 3; best = o; }
-  }
-  return best;
+  scored.sort((a, b) => a.s - b.s);
+  return scored.map((x) => x.o);
+}
+
+export function nearestAttackTarget(world: World, e: Entity, aim?: { x: number; y: number; mode?: number }): Entity | undefined {
+  return attackTargetCandidates(world, e, aim)[0];
+}
+
+/** ADR-776: the distance (tiles) at which the attack button can ACQUIRE a target with the held
+ * weapon — melee: swing reach + the ADR-755 step-in; ranged: the weapon's ranged reach + slack. */
+export function attackAcquireReach(world: World, e: Entity): number {
+  const slack = rangeSlack(world, e);
+  const ranged = heldRanged(world, e);
+  return ranged ? ranged.range + slack : heldWeapon(world, e).range + 0.4 + slack + ATTACK_STEP;
+}
+
+/** ADR-776: how far (tiles) a locked target may drift beyond the acquisition reach before the
+ * lock drops — you keep your mark on a fleeing creature a little past bow range, not forever. */
+export const TARGET_LOCK_GRACE = 2;
+/** ADR-776: per-attacker target locks (sim-local, server — the WeakMap pattern of lastHits). */
+const targetLocks = new WeakMap<World, Map<Entity, Entity>>();
+const targetLocksOf = (w: World): Map<Entity, Entity> => { let m = targetLocks.get(w); if (!m) targetLocks.set(w, (m = new Map())); return m; };
+/** The attacker's lock, validated: a dead attacker, or a target that died, stopped being
+ * auto-targetable (tamed / petted), or drifted past acquisition reach + grace, drops it. */
+export function targetLockOf(world: World, e: Entity): Entity | undefined {
+  const m = targetLocks.get(world); const t = m?.get(e); if (t === undefined) return undefined;
+  if (world.has(e, Dead) || !world.get(e, Transform) || !autoTargetable(world, e, t) || distance(world, e, t) > attackAcquireReach(world, e) + TARGET_LOCK_GRACE) { m!.delete(e); return undefined; }
+  return t;
+}
+export function setTargetLock(world: World, e: Entity, t: Entity | undefined): void {
+  if (t === undefined) targetLocks.get(world)?.delete(e); else targetLocksOf(world).set(e, t);
+}
+/** Cycle the lock to the next candidate in the picker's preference order (wrapping). With no
+ * live lock it takes the first candidate — the same target an attack press would pick; with no
+ * candidates at all it clears the lock. */
+export function cycleTargetLock(world: World, e: Entity, aim?: { x: number; y: number; mode?: number }): Entity | undefined {
+  const cands = attackTargetCandidates(world, e, aim);
+  if (!cands.length) { setTargetLock(world, e, undefined); return undefined; }
+  const cur = targetLockOf(world, e); const i = cur === undefined ? -1 : cands.indexOf(cur);
+  const next = cands[(i + 1) % cands.length]!;
+  setTargetLock(world, e, next); return next;
+}
+/** Any auto-targetable creature within r of the attacker (the touch Target button's context). */
+export function hostileNear(world: World, e: Entity, r: number): Entity | undefined {
+  const t = world.get(e, Transform); if (!t) return undefined;
+  for (const o of installSpatialIndex(world).queryRadius(t.x, t.y, r)) if (autoTargetable(world, e, o) && distance(world, e, o) <= r) return o;
+  return undefined;
 }
 
 export function setAnim(world: World, e: Entity, anim: Anim): void {

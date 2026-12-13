@@ -9,7 +9,7 @@ import { parseChunkKey } from "@engine/world";
 /** Authoritative game server: world + gameplay + streaming chunks + persistence + NetServer sessions. */
 import { ChannelRegistry, CommandRejected, DEFAULT_TICK_HZ, FixedLoop, installCommandHandlers, cosmeticsHashes, type CosmeticCatalogLike, Membership, Owner, PlayerId, Season, SEASON_COUNT, TimeOfDay, Transform, World, type Entity, type PermissionsRes } from "@engine/core";
 import { CHUNK_SIZE, ChunkManager, DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, ProceduralGenerator, DRAINAGE_GEN, computeSpawnPoints, chunkKeyOf, type BuildingGrid, type PopulationSpawner } from "@engine/world";
-import { computeAiSpawnPoints, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, addTemporarySafeSpawnPoint, GAMEPLAY_COMMANDS, ARMS_COMMANDS, DISEASE_COMMANDS, HOTBAR_COMMANDS, RECLAIM_COMMANDS, MOVE_COMMANDS, stampAbandonedChunk, drainAbandonedStamps, ARMS_EVENT_RELIABILITY, Exploded, Reloaded, VehicleStationOpened, installPartyCommands, PartyInvitePending, installClanCommands, ClanInvitePending, ClanStatus, syncSocialMembership, clanState, encodeClanState, decodeClanState, loadClanState, queueCommand, edgeCommands, spawnPlayer, spawnResourceNode, isSunkenCacheNode, setSpawnPoints, spawnPoints as worldSpawnPoints, pickSpawnPoint, spawnPointAt, gameplayDefs, worldgenBands, computeWildCropTopUp, setIntent, IntentAction, nearestAttackTarget, ResourceNode, PlayerIntent, registerGameplayCommands, installEconomy, installPopulation, installCustomization,
+import { computeAiSpawnPoints, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, addTemporarySafeSpawnPoint, GAMEPLAY_COMMANDS, ARMS_COMMANDS, DISEASE_COMMANDS, HOTBAR_COMMANDS, RECLAIM_COMMANDS, MOVE_COMMANDS, stampAbandonedChunk, drainAbandonedStamps, ARMS_EVENT_RELIABILITY, Exploded, Reloaded, VehicleStationOpened, installPartyCommands, PartyInvitePending, installClanCommands, ClanInvitePending, ClanStatus, syncSocialMembership, clanState, encodeClanState, decodeClanState, loadClanState, queueCommand, edgeCommands, spawnPlayer, spawnResourceNode, isSunkenCacheNode, setSpawnPoints, spawnPoints as worldSpawnPoints, pickSpawnPoint, spawnPointAt, gameplayDefs, worldgenBands, computeWildCropTopUp, setIntent, IntentAction, nearestAttackTarget, targetLockOf, setTargetLock, cycleTargetLock, TargetMark, ResourceNode, PlayerIntent, registerGameplayCommands, installEconomy, installPopulation, installCustomization,
   appearanceServerHooks, applyReplication, installStallBuyHook, installViewBonus, setHitValidator, installPvp, PVP, installBedRespawn, installCraftQueue, installExpressionCommands, installVehicleCommands, installVehicleCraftCommands, installVehicleGuard, requestEmote, CraftQueue, CraftQueuesRes, playerNames, stallListing, listingRevision, stallOf, tillOf, StallHeader, StallOwnerKind, installMapMarkerCommands, MapMarker } from "@engine/gameplay";
 import { AppearanceServer, ChatServer, NameSync, NetServer, StallResult, StallServer, TileSync, validateHit, type ClientSession, type ServerTransport, type StallHooks } from "@engine/net";
 import { createAgentStore, type AgentIdentityStore } from "./agents.js";
@@ -235,6 +235,16 @@ export function createGameServer(o: GameServerOptions): GameServer {
 
   const mode = gameModeConfig(o.mode ?? "multiplayer", !!o.virtualPlayers, worldRules(world).aiHumans);
   const players = new Map<number, Player>();
+  const markShown = new Map<Entity, Entity>(); // ADR-776: the entity each player's TargetMark currently sits on
+  // ADR-776: keep each player's replicated TargetMark on their current lock target (and nowhere
+  // else). targetLockOf validates as a side effect: a dead / tamed / out-of-range target loses
+  // both the lock and its marker on the owner's next input frame.
+  const syncTargetMark = (w: World, e: Entity, clientId: number): void => {
+    const lock = targetLockOf(w, e); const shown = markShown.get(e);
+    if (shown === lock) return;
+    if (shown !== undefined) { if (w.isAlive(shown) && w.getField(shown, TargetMark, "by") === clientId) w.remove(shown, TargetMark); markShown.delete(e); }
+    if (lock !== undefined) { if (w.has(lock, TargetMark)) w.set(lock, TargetMark, { by: clientId }); else w.add(lock, TargetMark, { by: clientId }); markShown.set(e, lock); }
+  };
   let petCorner = false; // ADR-145 sandbox pet corner placed
   let creatorSpawnClient: number | undefined; // ADR-589: client that consumed o.spawnIndex (markVirtual hands it back for bots)
   // Spawn points chosen by the population spawner for virtual players still connecting. Always empty in multiplayer.
@@ -268,14 +278,22 @@ export function createGameServer(o: GameServerOptions): GameServer {
       applyDemoInput(w, e, cmd, 1 / tickHz); // riders: drive input (only the seat-0 driver steers, gameplay.vehicles)
       // ADR-180: edge pulses (exactly-once per seq) -> the same input-queue commands their net command twins use (Hotbar1..8 equip, Reload)
       if (cmd?.edges && players.get(clientId)?.entity === e) for (const c of edgeCommands(cmd.edges, w, e)) queueCommand(w, e, handlers.registry, handlers.registry.make(c.def, c.values as never));
+      // ADR-776: the TargetNext edge cycles the target lock BEFORE the attack branch reads it, so
+      // a switch and a swing arriving in the same frame already aim at the new target.
+      if (cmd && players.get(clientId)?.entity === e && ((cmd.edges ?? 0) & GameplayEdgeBits.TargetNext)) cycleTargetLock(w, e, { x: cmd.aimX ?? 0, y: cmd.aimY ?? 0, ...(cmd.aimMode !== undefined ? { mode: cmd.aimMode } : {}) });
       if (cmd && (cmd.buttons & (Act.Gather | Act.Attack)) && players.get(clientId)?.entity === e && !stanceBlocksActions(w, e)) { // ADR-244: no attack / gather while carrying or asleep
         // Hand/interact is never combat. Only the dedicated primary/attack control may strike.
         // ADR-755: the attack picker is aim-aware and ranged-capable (nearestAttackTarget), and an
         // attack press that finds no target is a whiff — it must NOT fall through to gathering
         // (that turned attacks pressed mid-chase into grass-picking). The gather branch runs only
         // for the hand/interact button itself.
-        const foe = (cmd.buttons & Act.Attack) && !(cmd.buttons & Act.Gather) ? nearestAttackTarget(w, e, { x: cmd.aimX ?? 0, y: cmd.aimY ?? 0, ...(cmd.aimMode !== undefined ? { mode: cmd.aimMode } : {}) }) : undefined;
-        if (foe !== undefined) setIntent(w, e, { action: IntentAction.Attack, target: foe });
+        // ADR-776: a live lock IS the target — a held attack keeps swinging at the marked creature
+        // until it dies or leaves reach + grace. With no lock, the press acquires through the
+        // ADR-755 picker and that acquisition becomes the lock.
+        const attacking = (cmd.buttons & Act.Attack) && !(cmd.buttons & Act.Gather);
+        const locked = attacking ? targetLockOf(w, e) : undefined;
+        const foe = attacking ? locked ?? nearestAttackTarget(w, e, { x: cmd.aimX ?? 0, y: cmd.aimY ?? 0, ...(cmd.aimMode !== undefined ? { mode: cmd.aimMode } : {}) }) : undefined;
+        if (foe !== undefined) { if (locked === undefined) setTargetLock(w, e, foe); setIntent(w, e, { action: IntentAction.Attack, target: foe }); }
         else if (cmd.buttons & Act.Gather) {
           // ADR-160: bare-handed loot: a loot bag in reach that is closer than any node opens instead of gathering
           const target = nearestNode(e); const nt = target !== undefined ? w.get(target, Transform) : undefined; const et = w.get(e, Transform);
@@ -284,6 +302,9 @@ export function createGameServer(o: GameServerOptions): GameServer {
           else if (target !== undefined) setIntent(w, e, { action: IntentAction.Gather, target });
         }
       }
+      // ADR-776: validate the lock on every input frame and keep its marker in step — a target
+      // that died to someone else or wandered off loses its chevron here, not on the next swing.
+      if (cmd && players.get(clientId)?.entity === e) syncTargetMark(w, e, clientId);
     },
     onClientJoin: (s, w) => {
       const at0 = pickSpawnPoint(w, "join", s.clientId); // least crowded of the 4 (+ jitter)
@@ -317,6 +338,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
 
   applyReplication(net);
   net.setScope(PartyInvitePending, "owner"); // pending party invite: only the invitee sees it
+  net.setScope(TargetMark, (w, e, clientId) => w.getField(e, TargetMark, "by") === clientId); // ADR-776: a lock marker replicates only to the player who owns the lock
   // ClanStatus carries the goal / raid target: only the owner and same-clan viewers receive it (Netcode review of 2897f2b)
   net.setScope(ClanStatus, (w, e, clientId) => {
     if (w.getField(e, Owner, "clientId") === clientId) return true;
@@ -594,6 +616,9 @@ export function createGameServer(o: GameServerOptions): GameServer {
   function leave(clientId: number, why: string): void {
     const p = players.get(clientId); if (!p) return;
     players.delete(clientId); chunks.removeSource(clientId); offStream.delete(clientId); pendingKicks.delete(clientId);
+    const shownMark = markShown.get(p.entity); // ADR-776: a departing player's lock marker goes with them
+    if (shownMark !== undefined) { if (world.isAlive(shownMark) && world.getField(shownMark, TargetMark, "by") === clientId) world.remove(shownMark, TargetMark); markShown.delete(p.entity); }
+    setTargetLock(world, p.entity, undefined);
     dismountOnLeave(world, p.entity); // ADR-319: off the mount before the save; the mount stays where it is
     if (deleting.delete(p.account)) persist?.untrackPlayer(p.account); // progress deleted (ADR-099): never re-save it
     else if (persist && !closing) { void persist.savePlayer(p.account, p.entity, p.name).catch((e) => log(`persist: save failed ${String(e)}`)); persist.untrackPlayer(p.account); }

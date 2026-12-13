@@ -8,6 +8,7 @@ import { mountPowerIcons } from "./power-icons.js";
 import { mountGuardOverlay } from "./guard-overlay.js";
 import { mountLedgeWarning } from "./ledge-warning.js";
 import { mountNameTags } from "./name-tags.js";
+import { mountTargetMarker } from "./target-marker.js";
 import { mountPetStatus } from "./pet-status.js";
 import { isWorldReady, waitForWorldReady } from "./ready.js";
 import { saveTierSeed, type TierSeedAtlas } from "./tier-seed.js";
@@ -61,7 +62,7 @@ import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, Pe
 import { terrainRejectText } from "./terrain-reject.js";
 import { inventoryOpRejectText } from "./inventory-reject.js";
 import { netIdOf, ChatChannel, type ChatDelivered } from "@engine/net";
-import { WorldRules, worldRules, ROADS, holdsRangedWeapon, Sign, signText, Road, StallHeader, buildView, listItemIntents, setStallOpenIntent, stallView, nearestStall, inventoryView, selectHotbarIntent, equipIntent, useIntent, moveSlotIntent, hotbarConsumes, gameplayDefs, BuildPiece, compassOf } from "@engine/gameplay";
+import { WorldRules, worldRules, ROADS, holdsRangedWeapon, hostileNear, TargetMark, Sign, signText, Road, StallHeader, buildView, listItemIntents, setStallOpenIntent, stallView, nearestStall, inventoryView, selectHotbarIntent, equipIntent, useIntent, moveSlotIntent, hotbarConsumes, gameplayDefs, BuildPiece, compassOf } from "@engine/gameplay";
 import { replicaTerrain } from "./replica-terrain.js";
 import { SocialDirectory, hasCreatedLook, setAppearanceIntent, interactPanel, petEventText, workerEventText, petRenameIntent, readyIntent, uiShieldIntent, toggleDoorIntent, powerToggleIntent, Power, UseCmd, GatherCmd, FishCmd, farmPrompt, TerrainRes, type MenuCtx, type MenuIntent } from "@engine/gameplay";
 import { ClientSession } from "./session.js";
@@ -229,7 +230,8 @@ const touchContext = (): TouchCtx => {
     const m = stanceMode(world, p), ranged = holdsRangedWeapon(world, p);
     return (touchCtxCache = { reload: ranged, aim: ranged, carrying: m === StanceMode.Carry, sleeping: m === StanceMode.Sleep,
       carry: m === StanceMode.None && liftableNear(world, p) !== undefined, sleep: m !== StanceMode.Sleep && bedNear(world, p) !== undefined,
-      riding: !!mountCtl?.riding, mount: !mountCtl?.riding && !!mountCtl?.near() });
+      riding: !!mountCtl?.riding, mount: !mountCtl?.riding && !!mountCtl?.near(),
+      target: (world.isRegistered(TargetMark) && [...world.query([TargetMark])].length > 0) || hostileNear(world, p, 12) !== undefined }); // ADR-776
   } catch { return (touchCtxCache = { reload: false }); }
 };
 if (browserInput.controls) { const c = browserInput.controls; mountTouchOverlay(root, () => { syncTouchHidden(c.hidden, touchContext()); return c.geometry(); }, () => !menus || menus.nav.isOpen, (id) => touchLabel(id, touchContext())); }
@@ -1088,6 +1090,10 @@ let nameTagsOn = true, nameTagsAt = 0; // settings read at most once a second (n
 mountNameTags(root, { artBase: `${import.meta.env.BASE_URL}art/`, world: () => world, player: () => session.player, alpha: () => renderAlpha, enabled: () => { const n = performance.now(); if (n >= nameTagsAt) { nameTagsAt = n + 1000; nameTagsOn = loadSettings().nameTags !== false; } return nameTagsOn; },
   camera: () => iso?.renderer.camera ?? (ctx ? debugCamera(cam, innerWidth, innerHeight, devicePixelRatio || 1) : undefined),
   names: () => { const c = session.client; return c ? { get: (id: number) => { const n = c.names.get(id); if (n === undefined && id) c.names.want([id]); return n; } } : undefined; },
+  hidden: () => !!menus?.nav.isOpen });
+// ADR-776: the target-lock chevron over the marked creature's head
+mountTargetMarker(root, { world: () => world, alpha: () => renderAlpha,
+  camera: () => iso?.renderer.camera ?? (ctx ? debugCamera(cam, innerWidth, innerHeight, devicePixelRatio || 1) : undefined),
   hidden: () => !!menus?.nav.isOpen });
 // Task 14: floating badge above each pet showing what it is doing (guard / fight / return / follow / stay / eat)
 mountPetStatus(root, { world: () => world, camera: () => iso?.renderer.camera ?? (ctx ? debugCamera(cam, innerWidth, innerHeight, devicePixelRatio || 1) : undefined), hidden: () => !!menus?.nav.isOpen, alpha: () => renderAlpha });

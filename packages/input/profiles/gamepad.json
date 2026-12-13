@@ -288,6 +288,13 @@
     "modifiers": [
      "pad.lb"
     ]
+   },
+   {
+    "action": "TargetNext",
+    "control": "pad.b",
+    "modifiers": [
+     "pad.lt"
+    ]
    }
   ],
   "Building": [

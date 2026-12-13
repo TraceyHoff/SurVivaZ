@@ -178,6 +178,10 @@
    {
     "action": "Mount.Menu",
     "control": "touch.btn.mount"
+   },
+   {
+    "action": "TargetNext",
+    "control": "touch.btn.target"
    }
   ],
   "Building": [

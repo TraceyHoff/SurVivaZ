@@ -231,6 +231,14 @@
    {
     "action": "Mount.Menu",
     "control": "key.KeyU"
+   },
+   {
+    "action": "TargetNext",
+    "control": "mouse.middle"
+   },
+   {
+    "action": "TargetNext",
+    "control": "key.Backquote"
    }
   ],
   "Building": [

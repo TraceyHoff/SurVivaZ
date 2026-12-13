@@ -13,6 +13,7 @@ export const TOUCH_LABELS: Record<string, { icon: string; text: string }> = {
   engine: { icon: "ic_key.png", text: "Engine" }, lights: { icon: "ic_bulb.png", text: "Lights" }, // ADR-170: only in the driving layout
   secondary: { icon: "ic_shield.png", text: "Block" }, crouch: { icon: "⤓", text: "Crouch" }, carry: { icon: "⇪", text: "Carry" }, sleep: { icon: "☾", text: "Sleep" }, // ADR-244
   mount: { icon: "♞", text: "Mount" }, // ADR-319: contextual (near a rideable animal / riding)
+  target: { icon: "⌖", text: "Target" }, // ADR-776: contextual (a hostile in reach or a lock held)
 };
 /** The icon node for a control: a custom icon <img> for icon files, a text span for typographic glyphs. */
 const iconNode = (icon: string): HTMLElement => { if (isIconFile(icon)) return iconImg(icon, 22); const s = document.createElement("span"); s.textContent = icon; return s; };
@@ -25,7 +26,7 @@ const setIcon = (node: ChildNode, icon: string): void => {
   else node.textContent = icon;
 };
 /** ADR-244 touch context: which contextual stance buttons apply now and their live captions. */
-export interface TouchCtx { reload: boolean; carry?: boolean; carrying?: boolean; sleep?: boolean; sleeping?: boolean; aim?: boolean; /** ADR-319 */ mount?: boolean; riding?: boolean }
+export interface TouchCtx { reload: boolean; carry?: boolean; carrying?: boolean; sleep?: boolean; sleeping?: boolean; aim?: boolean; /** ADR-319 */ mount?: boolean; riding?: boolean; /** ADR-776 */ target?: boolean }
 /** Live caption for a control (Carry↔Drop, Sleep↔Wake, Block↔Aim); falls back to TOUCH_LABELS. */
 export function touchLabel(id: string, ctx: TouchCtx): { icon: string; text: string } | undefined {
   if (id === "carry" && ctx.carrying) return { icon: "⇩", text: "Drop" };
@@ -68,4 +69,5 @@ export function syncTouchHidden(hidden: Set<string>, ctx: TouchCtx): void {
   show("reload", ctx.reload);
   show("carry", !!(ctx.carry || ctx.carrying)); show("sleep", !!(ctx.sleep || ctx.sleeping)); // ADR-244: contextual, minimal
   show("mount", !!(ctx.mount || ctx.riding)); // ADR-319
+  show("target", !!ctx.target); // ADR-776
 }

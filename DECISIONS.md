@@ -99,3 +99,47 @@ coverage) + adr551 + pack + adr548/549/406 green; contact-sheet eyeball of all 6
 and the held cells done at build time (families read distinctly; the user is the final
 visual check in game). Phone checks owed: new weapons show their own held art and icons
 at play zoom; nothing else's art changed.
+
+## ADR-776: Target lock — persistent mark, TargetNext cycling, overhead chevron
+
+User ask (2026-12-12, third slice of the weapon batch): quick target switching on all
+platforms/inputs with an icon over the targeted enemy's head, and targets dropping when they
+run out of range. Until now attacks were per-press aim picks (ADR-755) with no persistent
+target. Design: the lock lives server-side in combat.ts on the lastHits WeakMap pattern
+(targetLocks); validation runs on every input frame in the server's applyInput.
+
+- Picker refactor: attackTargetCandidates returns every auto-targetable creature in the
+  ADR-755 picker's own preference order (same scores; stable sort keeps tie order);
+  nearestAttackTarget is element 0 — behaviour unchanged (adr755 suite green untouched).
+  attackAcquireReach exposes the acquisition distance (melee: swing reach + ATTACK_STEP;
+  ranged: weapon range + slack).
+- Lock rules: an attack press with no lock acquires through the picker and that becomes the
+  lock; a held attack keeps swinging at the lock. The lock drops when the target dies, stops
+  being auto-targetable (tamed / petted), or drifts past acquisition reach + TARGET_LOCK_GRACE
+  (2 tiles). TargetNext cycles the candidate list with wraparound; with no candidates it
+  clears. New edge TargetNext appended to GAMEPLAY_EDGES + EDGE_ACTIONS (no input-queue
+  command — applyInput handles it like the ADR-244 stance edges, before the attack branch so
+  a same-frame switch + swing already aims at the new target).
+- Marker: TargetMark { by: u32 } (networked, appended last in GAMEPLAY_COMPONENTS; by = the
+  locking player's clientId) sits on the targeted creature; net.setScope replicates it only
+  to the owner. The server's syncTargetMark keeps it in step with the lock every input frame
+  and leave() removes a departing player's mark. World schema hash re-pinned
+  0x5270f9e0 -> 0x2957da4c (adr360/adr371; appended components need no save migration).
+- Client: target-marker.ts (name-tags pattern: own overlay canvas, pure targetMarkPoints,
+  bobbing red chevron over the marked creature's head — the client only ever sees its own
+  marks, so no identity check). Bindings (Gameplay context): keyboard mouse.middle +
+  Backquote; gamepad LT + B (the free LT chord; every pad control is already booked, chords
+  are the codebase's answer); touch gains a contextual Target button (touch.btn.target,
+  layout anchor 0.85/0.64, portrait 0.74/0.62 — moved after the 320x568 audit found it
+  44.6 px from Reload, under the 48 px floor) shown while a hostile is within 12 tiles or a
+  lock is held.
+- Gates: adr776 gameplay suite 9/9 (candidates order, cycle + wrap, grace hold/drop, death
+  drop, ranged reach, registry/edge pins); adr776 server suite 1/1 end-to-end over loopback
+  (acquire -> mark replicates to the owner -> TargetNext cycles -> out-of-range drops);
+  adr776 client suite 2/2 (marker points, touch label/gating); adr755 + adr180 + adr258 +
+  arms + adr134 + the GAMEPLAY_COMPONENTS pin group (adr161/expression/vehicles/adr319/
+  adr352/adr353/adr359) + input suites + adr360/adr371 re-pins all green; gameplay/input
+  typechecks clean, server/client show only the known pre-existing errors.
+  Phone/Xbox checks owed: engage a creature — chevron appears and the held attack stays on
+  it; switch with wheel-click / ` / LT+B / the Target button and the chevron moves; the mark
+  drops when the creature flees past range; no chevron over pets, mounts, or other players.
