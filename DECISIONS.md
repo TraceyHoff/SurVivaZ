@@ -219,3 +219,9 @@ vanished, and a rejected throw silently stayed in hand.
   shot/throw behaviour); neighbours green: arms, adr755, adr776, adr474, adr496, adr777,
   population, adr160, adr238, adr774, adr362, adr612, task15, adr319/353/359/360/368/371,
   gameplay; gameplay typecheck clean.
+- Audit addendum (2026-12-13, same day): the embedded store leaked entries for carriers
+  destroyed without looting (distance despawn, crow self-cleanup) — projectiles in them
+  were forgotten by the game but not by the store. A per-world despawn hook now deletes a
+  destroyed carrier's entry (death loot always drains first). Entity handles are
+  generation-packed, so no entry could ever surface on a recycled entity; this is hygiene,
+  not a correctness fix. Gate: adr778 9/9.

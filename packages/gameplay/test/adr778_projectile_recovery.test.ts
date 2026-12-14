@@ -54,6 +54,15 @@ describe("ADR-778 embedded store + death loot", () => {
     if (bag) expect(countItem(w, bag, id("bone_dart"))).toBe(2);
     else throw new Error("expected a loot bag carrying the stuck darts");
   });
+  it("a carrier destroyed unlooted (distance despawn) forgets its stuck projectiles", () => {
+    const w = world(); const deer = G.spawnAnimal(w, "animal_deer", 5, 5);
+    G.embedShot(w, deer, { item: id("iron_arrow"), count: 2, created: 0, durability: 0, crafter: 0, quality: 0 });
+    expect(embeddedCount(w, deer, id("iron_arrow"))).toBe(2);
+    w.destroy(deer); // the spawner's despawn path: no loot, no drain
+    expect(G.embeddedShotsOf(w, deer).length).toBe(0);
+    const fresh = G.spawnAnimal(w, "animal_deer", 6, 6); // may reuse the freed index (new generation)
+    expect(G.embeddedShotsOf(w, fresh).length).toBe(0); // never inherits the lost arrows
+  });
   it("landProjectile drops a one-item bag at the point, owned by the shooter", () => {
     const w = world(); const a = mk(w, 7);
     const bag = G.landProjectile(w, a, id("steel_bolt"), 4, -2)!;

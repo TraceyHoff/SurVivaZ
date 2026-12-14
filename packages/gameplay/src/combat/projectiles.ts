@@ -25,9 +25,19 @@ import { PVP, hasPlayerId } from "./pvp.js";
  * durability / crafter / quality; plain ammo carries count and zeroed provenance). */
 export interface EmbeddedShot { item: number; count: number; created: number; durability: number; crafter: number; quality: number }
 const embedded = new WeakMap<World, Map<Entity, EmbeddedShot[]>>();
+const hooked = new WeakSet<World>();
+/** A creature destroyed without being looted (distance despawn, a crow's self-cleanup)
+ * must not leave its stuck projectiles behind in the store: forget them on despawn.
+ * Death loot always drains first (the dead sweep loots before it destroys), so this
+ * only ever discards projectiles whose carrier vanished unlooted. */
+function ensureDespawnCleanup(world: World): void {
+  if (hooked.has(world)) return; hooked.add(world);
+  world.onDespawn((e) => { embedded.get(world)?.delete(e); });
+}
 /** Stick a projectile in `victim`. Plain projectiles (ammo) stack their counts onto an
  * identical entry; a tuple with provenance (a thrown weapon) always gets its own entry. */
 export function embedShot(world: World, victim: Entity, shot: EmbeddedShot): void {
+  ensureDespawnCleanup(world);
   let m = embedded.get(world); if (!m) embedded.set(world, m = new Map());
   const list = m.get(victim) ?? [];
   if (shot.durability === 0 && shot.crafter === 0 && shot.quality === 0) {
