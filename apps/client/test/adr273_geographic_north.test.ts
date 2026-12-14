@@ -16,8 +16,10 @@ const storage = (view?: number) => {
   let value = JSON.stringify({ zoom: 1.2, ...(view === undefined ? {} : { view }) });
   return { getItem: () => value, setItem: (_: string, v: string) => { value = v; } };
 };
-describe("ADR-273 one geographic north, four local camera views", () => {
-  it.each([[0, "N", 0], [1, "W", 270], [2, "S", 180], [3, "E", 90]] as const)("q%i screen-up is %s (%i degrees)", (q, dir, heading) => {
+describe("ADR-780 one geographic north, four local camera views (basis supersedes ADR-273)", () => {
+  // ADR-780: north is the tile axis (0,-1), so the iso view's screen-up — always a tile diagonal —
+  // lands on the intercardinals: q0 NW, q1 SW, q2 SE, q3 NE. The map/compass north is straight up.
+  it.each([[0, "NW", 315], [1, "SW", 225], [2, "SE", 135], [3, "NE", 45]] as const)("q%i screen-up is %s (%i degrees)", (q, dir, heading) => {
     const [x, y] = rotateScreenVec([0, -1], q);
     const m = moveVector(0, { x, y }), facing = Math.atan2(m.dy, m.dx);
     expect(compassOf(facing)).toEqual({ dir, heading });
@@ -31,18 +33,19 @@ describe("ADR-273 one geographic north, four local camera views", () => {
   it("all geographic headings round-trip and cardinal world vectors are shared, not view-relative", () => {
     for (let h = 0; h < 360; h += 15) expect(compassOf(compassFacing(h)).heading).toBeCloseTo(h);
     expect(compassOf(NORTH_FACING)).toEqual({ dir: "N", heading: 0 });
-    near(worldToNorthUp(-1, -1), { x: 0, y: -Math.SQRT2 });
-    near(worldToNorthUp(1, -1), { x: Math.SQRT2, y: 0 });
+    near(worldToNorthUp(0, -1), { x: 0, y: -1 }); // north is straight up (ADR-780)
+    near(worldToNorthUp(1, 0), { x: 1, y: 0 }); // east is straight right
+    near(worldToNorthUp(-1, -1), { x: -1, y: -1 });
     const world = northUpToWorld(23, -71); near(worldToNorthUp(world.x, world.y), { x: 23, y: -71 });
   });
-  it("keeps q0 default and restores every saved quarter without rewriting settings", () => {
+  it("ADR-781: attach always starts at q0 — a saved quarter is never restored", () => {
     expect(loadView(storage())).toBe(0);
     for (let q = 0; q < 4; q++) {
       const st = storage(q), before = st.getItem(); let shown = 0;
       const input = { viewQuarter: 0, pressed: () => false };
       const c = attachCameraRotate({ storage: st, input, pivot: () => ({ x: 8, y: 9 }),
         target: () => ({ get viewRotation() { return shown; }, setViewRotation(v) { shown = v; } }) });
-      expect(c.view).toBe(q); expect(shown).toBe(q); expect(input.viewQuarter).toBe(q);
+      expect(c.view).toBe(0); expect(shown).toBe(0); expect(input.viewQuarter).toBe(0);
       expect(st.getItem()).toBe(before); c.dispose();
     }
   });
@@ -58,7 +61,10 @@ describe("ADR-273 one geographic north, four local camera views", () => {
     for (q = 0; q < 4; q++) {
       hud.update(true); expect(hud.el.textContent).toContain("N 0°");
       const angle = Number(needle.style.transform.match(/rotate\((.*)deg\)/)![1]);
-      const expected = [0, 90, 180, -90][q]!;
+      // ADR-780: geographic north (0,-1) projects up-right in the iso view — the needle tells the
+      // truth on screen: atan2(2,1) at q0, stepping 90° of view rotation per quarter from there.
+      const a0 = Math.atan2(2, 1) * 180 / Math.PI;
+      const expected = [a0, 180 - a0, -(180 - a0), -a0][q]!;
       expect(Math.cos(angle * Math.PI / 180)).toBeCloseTo(Math.cos(expected * Math.PI / 180));
       expect(Math.sin(angle * Math.PI / 180)).toBeCloseTo(Math.sin(expected * Math.PI / 180));
     }
@@ -69,9 +75,9 @@ describe("ADR-273 one geographic north, four local camera views", () => {
 describe("ADR-273 north-up world map and seed preview", () => {
   const c = { x: -45, y: 81 }, W = 480, H = 360;
   it("map north goes straight up, east right; every pixel is pickable and bounds include all four corners", () => {
-    const n = worldToCanvas(c.x - 10, c.y - 10, W, H, c, 8);
+    const n = worldToCanvas(c.x, c.y - 10, W, H, c, 8); // ADR-780: due north is straight up-centre
     expect(n.px).toBeCloseTo(W / 2); expect(n.py).toBeLessThan(H / 2);
-    const e = worldToCanvas(c.x + 10, c.y - 10, W, H, c, 8);
+    const e = worldToCanvas(c.x + 10, c.y, W, H, c, 8);
     expect(e.px).toBeGreaterThan(W / 2); expect(e.py).toBeCloseTo(H / 2);
     for (const scale of [2, 8, 32]) {
       const bounds = mapWorldBounds(W, H, c, scale);
@@ -87,8 +93,8 @@ describe("ADR-273 north-up world map and seed preview", () => {
     const cx = PREVIEW.width / 2, cy = PREVIEW.height / 2;
     const centre = previewWorldAt(cx, cy), n = previewWorldAt(cx, cy - 8), e = previewWorldAt(cx + 8, cy);
     near(centre, { x: 0, y: 0 });
-    expect(n.x).toBeLessThan(0); expect(n.y).toBe(n.x);
-    expect(e.x).toBeGreaterThan(0); expect(e.y).toBeLessThan(0);
+    expect(n.x).toBeCloseTo(0); expect(n.y).toBeLessThan(0); // ADR-780: the row above is due north
+    expect(e.x).toBeGreaterThan(0); expect(e.y).toBeCloseTo(0);
     for (const [x, y] of [[0, 0], [PREVIEW.width - 1, PREVIEW.height - 1], [15, 45]]) {
       const w = previewWorldAt(x!, y!), map = worldToNorthUp(w.x, w.y);
       expect(Math.abs(map.x - (PREVIEW.x + x! * PREVIEW.stride))).toBeLessThan(Math.SQRT2);
@@ -106,7 +112,7 @@ describe("ADR-273 north-up world map and seed preview", () => {
     const submit = () => m.el.querySelector<HTMLButtonElement>('[data-role="submit"]')!.click();
     m.el.querySelector<HTMLButtonElement>('[data-key="pan-up"]')!.click();
     Array.from(m.el.querySelectorAll("button")).find(b => b.textContent === "Mark here")!.click(); submit();
-    near(sent[0]!.args, { x: c.x - 4 * Math.SQRT1_2, y: c.y - 4 * Math.SQRT1_2 });
+    near(sent[0]!.args, { x: c.x, y: c.y - 4 }); // ADR-780: pan-up is due north on the tile axis
     const event = (type: string, x: number, y: number) => {
       const e = new Event(type); Object.assign(e, { pointerId: 1, clientX: x, clientY: y }); canvas.dispatchEvent(e);
     };
@@ -115,8 +121,9 @@ describe("ADR-273 north-up world map and seed preview", () => {
     near(sent[1]!.args, picked);
     event("pointerdown", 240, 180); event("pointermove", 280, 180); event("pointerup", 280, 180);
     Array.from(m.el.querySelectorAll("button")).find(b => b.textContent === "Mark here")!.click(); submit();
-    near(sent[2]!.args, { x: centre.x - 2.5 * Math.SQRT1_2, y: centre.y + 2.5 * Math.SQRT1_2 });
-    const k = 16 * Math.SQRT1_2; expect(ctx.transform).toHaveBeenCalledWith(k, k, -k, k, 0, 0);
+    near(sent[2]!.args, { x: centre.x - 2.5, y: centre.y });
+    // ADR-780: the terrain transform is a pure scale — tiles paint axis-aligned, never rotated.
+    expect(ctx.transform).toHaveBeenCalledWith(16, 0, 0, 16, 0, 0);
     m.destroy();
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Compass HUD (Task 9): a small strip near the top centre of the screen showing the player's facing as a compass
  * heading (degrees clockwise from north) + 8-point direction and a game-screen facing needle. It updates
- * from the local player's Transform.facing via @engine/gameplay's compassOf (north = (-1,-1), east = (+1,-1)). Hidden when the
+ * from the local player's Transform.facing via @engine/gameplay's compassOf (north = (0,-1), east = (+1,0), ADR-780). Hidden when the
  * caller says so (menus / build mode / death screen — same conditions as the hotbar). DOM hook: `#compass-hud`.
  */
 import { compassFacing, compassOf } from "@engine/gameplay";

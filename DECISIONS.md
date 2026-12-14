@@ -225,3 +225,27 @@ vanished, and a rejected throw silently stayed in hand.
   destroyed carrier's entry (death loot always drains first). Entity handles are
   generation-packed, so no entry could ever surface on a recycled entity; this is hygiene,
   not a correctness fix. Gate: adr778 9/9.
+- ADR-779 rotate buttons clear of the minimap (user, 2026-12-13): the ADR-253 rotate pair sat at a
+  fixed top:56px and the ADR-762 minimap card (top 6px, 150 tall) grew over it. The pair now hangs
+  below the whole top-right stack — top: calc(58px + safe-area + var(--mmh)) — the same --mmh offset
+  the ADR-770 menubar uses, plus the bar's 44px and an 8px gap; minimap hidden, it sits right under
+  the menubar instead. Gate: adr253 HUD test re-pinned + adr779_780_781.
+- ADR-780 one north (user correction, 2026-12-13; supersedes the ADR-273 basis): north is the tile
+  axis (0,-1) and east (+1,0) for movement labels, compass, world map, minimap, seed preview and
+  survey — everywhere. geography.ts: NORTH_FACING -3π/4 → -π/2 and worldToNorthUp/northUpToWorld
+  are now the identity (kept as the single source of truth), so the world map paints the tile grid
+  STRAIGHT (no 45° rotation, no √2 terms in picking/pan/pinch/bounds) with north up-centre, and the
+  minimap's existing straight raster and "N" label become true. ADR-273's diagonal north had made
+  the iso view's screen-up exactly north; the user ruled for the straight grid and one axis north,
+  so in the iso view screen-up is now a tile diagonal (the compass calls q0's up NW). Spawn-point
+  compass order (ADR-623/672) already used -y = north and is unchanged — it now agrees with the
+  compass for the first time. No sim/save/wire change: facings stay world atan2; only the geographic
+  reading of a facing moved (+45° of heading for the same facing). Gates: adr780 (world), adr273 +
+  adr292 + task9 + task10 re-pinned with attribution, adr779_780_781.
+- ADR-781 camera starts north-view and turns with the compass (user, 2026-12-13): the view quarter
+  is no longer persisted — attachCameraRotate always starts at quarter 0 and main.ts resets the
+  view when a fresh player entity appears (join / rejoin / new body), instead of reviving the last
+  session's quarter. CW input now turns the CAMERA clockwise: rotate(+1) steps the quarter DOWN, so
+  screen-up walks the compass clockwise (under ADR-780: NW → NE → SE → SW); ADR-253's step turned
+  the world clockwise (screen-up walked the other way). stepView/rotateRequest are unchanged; the
+  flip lives in the control's rotate(). Gates: adr253 + adr273 re-pinned, adr779_780_781.

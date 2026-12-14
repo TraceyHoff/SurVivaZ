@@ -22,6 +22,7 @@ import { attachZoom, type ZoomControl } from "./camera-zoom.js";
 import { attachCameraRotate, screenDirToWorld, type CameraRotateControl } from "./camera-rotate.js";
 let camZoom: ZoomControl | undefined; let padZoomT = 0; // ADR-177
 let camRot: CameraRotateControl | undefined; // ADR-253
+let camEntrySeen = false; // ADR-781: the current player entity has had its entry view reset
 import { mountUi } from "./ui-root.js";
 import { showRenderError, glInfo } from "./glcheck.js";
 import { BUILD_HASH, errorLog, installGlobalErrorCapture, logRecoverable } from "./error-log.js";
@@ -452,6 +453,11 @@ function onUiFrame(): void {
   if (promptDevice() === "gamepad") markNavFocus(); // ADR-142: pad users get a visible menu focus ring
   lootAutoOpen(); // ADR-160 (tracks the open bag even while a menu is up, so closing the panel does not reopen it)
   if (menus?.nav.isOpen) { if (menus.nav.top !== "build") buildMode.stop(); return; }
+  // ADR-781: every world entry starts at the canonical view (quarter 0) — a fresh player entity
+  // appearing (join, rejoin, respawn into a new body) resets the camera instead of reviving
+  // whatever quarter the last session ended on.
+  if (session.player !== undefined && !camEntrySeen) { camEntrySeen = true; camRot?.set(0); }
+  if (session.player === undefined) camEntrySeen = false;
   camRot?.poll(); // ADR-253: gameplay, build mode and the road tool all rotate (menus own the D-pad / brackets)
   if (buildMode.active) { worldTools?.road(0); buildMode.update(); buildHud.update(); return; }
   buildHud.update();

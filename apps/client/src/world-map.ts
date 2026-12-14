@@ -99,7 +99,8 @@ export function worldToCanvas(x: number, y: number, w: number, h: number, centre
   const d = worldToNorthUp(x - centre.x, y - centre.y);
   return { px: d.x * scale + w / 2, py: d.y * scale + h / 2 };
 }
-/** Conservative world bounds of the rotated north-up viewport (including edge tiles). */
+/** Conservative world bounds of the north-up viewport (including edge tiles). ADR-780: the north-up
+ * frame is the world frame (north = -y), so the bounds are the plain axis-aligned viewport rect. */
 export function mapWorldBounds(w: number, h: number, centre: { x: number; y: number }, scale: number): { x0: number; x1: number; y0: number; y1: number } {
   const corners = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => canvasToWorld(x!, y!, w, h, centre, scale));
   return { x0: Math.floor(Math.min(...corners.map(p => p.x))) - 1, x1: Math.ceil(Math.max(...corners.map(p => p.x))) + 1,
@@ -284,7 +285,8 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     const W = canvas.width, H = canvas.height, s = state.scale, c = state.centre;
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#1b1f1a"; ctx.fillRect(0, 0, W, H);
     const { x0, x1, y0, y1 } = mapWorldBounds(W, H, c, s);
-    // Rotate terrain geometry into the same basis used by markers, picking, pan and pinch.
+    // ADR-780: terrain geometry shares the one north-up basis used by markers, picking, pan and
+    // pinch — since ADR-780 that basis is the world frame itself, so tiles paint as a straight grid.
     ctx.save(); ctx.translate(W / 2, H / 2);
     const gx = worldToNorthUp(s, 0), gy = worldToNorthUp(0, s), bleed = 0.5 / s;
     ctx.transform(gx.x, gx.y, gy.x, gy.y, 0, 0); ctx.translate(-c.x, -c.y);
@@ -292,7 +294,7 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       if (s >= 1) {
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
           const id = tiles.getTile(x, y); if (!id) continue;
-          // Half a screen pixel of overdraw seals antialiased seams between rotated tiles.
+          // Half a screen pixel of overdraw seals antialiased seams between tiles.
           ctx.fillStyle = TILE_COLORS[id % TILE_COLORS.length]!; ctx.fillRect(x - bleed, y - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
         }
         // ADR-689/690: chunks the server no longer streams fall back to their remembered
@@ -325,8 +327,8 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       }
     }
     ctx.restore();
-    // ADR-292: a fixed geographic grid makes the north-up axes unambiguous even when the
-    // received chunk footprint has diagonal edges. Unknown terrain is never invented.
+    // ADR-292: a fixed geographic grid makes the north-up axes unambiguous. ADR-780: with north on
+    // the tile axis the grid is the straight tile grid itself. Unknown terrain is never invented.
     ctx.strokeStyle = "rgba(255,250,240,.12)"; ctx.lineWidth = 1; ctx.beginPath();
     const origin = worldToCanvas(0, 0, W, H, c, s), spacing = 8 * s;
     for (let x = ((origin.px % spacing) + spacing) % spacing; x < W; x += spacing) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }

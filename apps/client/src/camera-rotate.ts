@@ -1,8 +1,11 @@
 /**
  * ADR-253 camera rotation: four 90° isometric views. The renderer (WebGL2 IsoRenderer or the Canvas2D sprite renderer)
  * owns the projection; this module picks the quarter, keeps the player fixed on screen while it snaps, tells the input
- * layer (camera-relative movement / aim / pad cursor) and the audio pan, persists the choice in "engine-settings"
- * (key `view`), and shows a small ⟲ / ⟳ HUD pair for mouse and touch under the top-right menu bar.
+ * layer (camera-relative movement / aim / pad cursor) and the audio pan, and shows a small ⟲ / ⟳ HUD pair for mouse
+ * and touch in the top-right cluster, below the menu bar (ADR-779: it sits under the minimap + menubar stack, clear of both).
+ * ADR-781: the view is NOT persisted — every attach (app boot) and every world entry starts at quarter 0, the
+ * canonical view; and one CW step turns the CAMERA clockwise through the compass (screen-up steps NW → NE → SE →
+ * SW under the ADR-780 axis north), where ADR-253's original step turned the world clockwise instead.
  * Controls: KBM `[` / `]`, gamepad hold RB + D-pad ←/→ (build mode: LT + D-pad ←/→), touch/mouse the HUD buttons.
  * ADR-267: two complete player-centred frames, opacity only. Capture at the renderer's
  * presentation boundary (WebGL default buffers may be cleared between callbacks). Keep the
@@ -94,7 +97,7 @@ export function snapshotCanvas(el: HTMLElement): HTMLCanvasElement | undefined {
   } catch { return undefined; }
 }
 
-export const CAM_ROTATE_CSS = `#cam-rotate{position:absolute;right:calc(6px + var(--sar,0px));top:calc(56px + var(--sat,0px));z-index:11;display:flex;gap:6px;pointer-events:auto}
+export const CAM_ROTATE_CSS = `#cam-rotate{position:absolute;right:calc(6px + var(--sar,0px));top:calc(58px + var(--sat,0px) + var(--mmh,0px));z-index:11;display:flex;gap:6px;pointer-events:auto}
 #cam-rotate[hidden]{display:none}
 #cam-rotate button{width:44px;height:44px;padding:0;font:700 22px/1 Fredoka,system-ui,sans-serif;color:#3B2433;background:rgba(246,234,210,.92);border:2px solid #74432C;border-radius:10px;box-shadow:0 2px 0 #432C24;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 #cam-rotate button:active{transform:translateY(1px);box-shadow:0 1px 0 #432C24}
@@ -102,7 +105,7 @@ export const CAM_ROTATE_CSS = `#cam-rotate{position:absolute;right:calc(6px + va
 
 export function attachCameraRotate(o: CameraRotateOptions): CameraRotateControl {
   const st = o.storage ?? (typeof localStorage !== "undefined" ? localStorage : undefined);
-  let view = st ? loadView(st) : 0;
+  let view = 0; // ADR-781: never restore a saved quarter — every attach starts at the canonical view.
   /** Quarter actually on the renderer (with a cross-fade it snaps to `view` at once; the overlay lags behind). */
   let shown = view;
   /** In-flight cross-fade: the old-view screenshot fading over the already-snapped live canvas. */
@@ -160,7 +163,7 @@ export function attachCameraRotate(o: CameraRotateOptions): CameraRotateControl 
     if (!o.spinTarget?.() || reducedMotion || !o.target()) { pending = false; shown = view; sync(); return; }
     if (o.frameBoundary) pending = true; else begin();
   };
-  const rotate = (dir: number): void => { if (dir) set(stepView(view, dir)); };
+  const rotate = (dir: number): void => { if (dir) set(stepView(view, -dir)); }; // ADR-781: CW input turns the camera clockwise (quarter decreases), not the world
   let box: HTMLDivElement | undefined, style: HTMLStyleElement | undefined;
   if (o.root && typeof document !== "undefined") {
     style = document.createElement("style"); style.textContent = CAM_ROTATE_CSS; document.head.append(style);

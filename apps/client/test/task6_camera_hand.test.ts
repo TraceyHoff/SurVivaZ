@@ -34,12 +34,12 @@ describe("rotation transition (no distortion, no blink)", () => {
     const c = attachCameraRotate({ target: () => ({ get viewRotation() { return v; }, setViewRotation(q: number) { v = q; } }), pivot: () => undefined, input, storage: store, spinTarget: () => el, captureTarget: () => overlay, spinMs: 100 });
     c.rotate(1);
     // Renderer + input follow the NEW view immediately (live canvas underneath); the old view is an overlay.
-    expect(c.view).toBe(1); expect(v).toBe(1); expect(input.viewQuarter).toBe(1);
+    expect(c.view).toBe(3); expect(v).toBe(3); expect(input.viewQuarter).toBe(3); // ADR-781: CW step lands on q3
     expect(document.body.contains(overlay)).toBe(true); expect(overlay.dataset["role"]).toBe("rotate-fade");
     frame(0); expect(overlay.style.opacity).toBe("1"); expect(overlay.style.transform).toBe("");
     frame(50); expect(overlay.style.opacity).toBe("0.5"); expect(overlay.style.transform).toBe("");
-    expect(v).toBe(1); // still the new view underneath, never black
-    frame(200); expect(document.body.contains(overlay)).toBe(false); expect(v).toBe(1); expect(input.viewQuarter).toBe(1);
+    expect(v).toBe(3); // still the new view underneath, never black
+    frame(200); expect(document.body.contains(overlay)).toBe(false); expect(v).toBe(3); expect(input.viewQuarter).toBe(3);
     c.dispose();
   });
   it("without a screenshot the view snaps instantly instead of fading to black", () => {
@@ -49,7 +49,7 @@ describe("rotation transition (no distortion, no blink)", () => {
     let v = 0; const input = { viewQuarter: 0, pressed: () => false };
     const st = new Map<string, string>(); const store = { getItem: (k: string) => st.get(k) ?? null, setItem: (k: string, val: string) => void st.set(k, val) };
     const c = attachCameraRotate({ target: () => ({ get viewRotation() { return v; }, setViewRotation(q: number) { v = q; } }), pivot: () => undefined, input, storage: store, spinTarget: () => el, captureTarget: () => undefined, spinMs: 100 });
-    c.rotate(1); expect(v).toBe(1); expect(input.viewQuarter).toBe(1);
+    c.rotate(1); expect(v).toBe(3); expect(input.viewQuarter).toBe(3); // ADR-781: CW step lands on q3
     expect(document.querySelector("[data-role=rotate-fade]")).toBeNull();
     c.dispose();
   });

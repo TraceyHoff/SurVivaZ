@@ -57,22 +57,22 @@ describe("ADR-253 camera-relative control matches what is drawn", () => {
 describe("ADR-253 attachCameraRotate", () => {
   const fake = () => { const calls: { q: number; pivot?: { x: number; y: number; z?: number } }[] = []; let v = 0;
     return { calls, t: { get viewRotation() { return v; }, setViewRotation(q: number, pivot?: { x: number; y: number; z?: number }) { v = q; calls.push({ q, ...(pivot ? { pivot } : {}) }); } } }; };
-  it("restores the saved view once the renderer exists, pivots on the player and keeps input on what is shown", () => {
+  it("ADR-781: starts at q0 even with a saved view, pivots on the player and keeps input on what is shown", () => {
     const st = mem(); saveView(3, st); const f = fake(); let ready = false; const seen: number[] = [];
     const input = { viewQuarter: 0, pressed: () => false };
     const c = attachCameraRotate({ target: () => (ready ? f.t : undefined), pivot: () => ({ x: 5, y: 7, z: 0 }), input, storage: st, onChange: (q) => seen.push(q) });
-    expect(c.view).toBe(3); expect(input.viewQuarter).toBe(0); // no renderer yet (booting / debug view): input stays q0
-    ready = true; c.poll(); expect(f.calls).toEqual([{ q: 3, pivot: { x: 5, y: 7, z: 0 } }]); expect(input.viewQuarter).toBe(3); expect(seen).toEqual([3]);
-    c.rotate(1); expect(c.view).toBe(0); expect(input.viewQuarter).toBe(0); expect(loadView(st)).toBe(0);
-    c.rotate(-1); expect(c.view).toBe(3); c.set(6); expect(c.view).toBe(2); expect(f.t.viewRotation).toBe(2);
-    c.poll(); expect(f.calls.length).toBe(4); // idle polls do not touch the renderer
+    expect(c.view).toBe(0); expect(input.viewQuarter).toBe(0); // ADR-781: the saved quarter 3 is NOT restored
+    ready = true; c.poll(); expect(f.calls).toEqual([]); expect(input.viewQuarter).toBe(0); expect(seen).toEqual([]);
+    c.rotate(1); expect(c.view).toBe(3); expect(input.viewQuarter).toBe(3); expect(loadView(st)).toBe(3); // ADR-781: CW turns the camera (quarter decreases)
+    c.rotate(-1); expect(c.view).toBe(0); c.set(6); expect(c.view).toBe(2); expect(f.t.viewRotation).toBe(2);
+    c.poll(); expect(f.calls.length).toBe(3); // idle polls do not touch the renderer
     c.dispose();
   });
   it("poll reads the bound actions", () => {
     const f = fake(); const held = new Set<string>(); const input = { viewQuarter: 0, pressed: (a: string) => held.has(a) };
     const c = attachCameraRotate({ target: () => f.t, pivot: () => undefined, input, storage: mem() });
-    held.add("Camera.RotateCW"); c.poll(); expect(input.viewQuarter).toBe(1); c.poll(); expect(input.viewQuarter).toBe(2);
-    held.clear(); held.add("Camera.RotateCCW"); c.poll(); expect(input.viewQuarter).toBe(1); c.dispose();
+    held.add("Camera.RotateCW"); c.poll(); expect(input.viewQuarter).toBe(3); c.poll(); expect(input.viewQuarter).toBe(2); // ADR-781: CW steps the quarter down
+    held.clear(); held.add("Camera.RotateCCW"); c.poll(); expect(input.viewQuarter).toBe(3); c.dispose();
   });
   it("HUD: two 44 px buttons under the menu bar, clicks rotate without reaching the game", () => {
     const root = document.createElement("div"); document.body.append(root); const f = fake(); const input = { viewQuarter: 0, pressed: () => false };
@@ -80,9 +80,10 @@ describe("ADR-253 attachCameraRotate", () => {
     const c = attachCameraRotate({ target: () => f.t, pivot: () => undefined, input, storage: mem(), root });
     const box = root.querySelector("#cam-rotate")!; const [ccw, cw] = Array.from(box.querySelectorAll("button"));
     expect(ccw!.dataset["rot"]).toBe("ccw"); expect(cw!.getAttribute("aria-label")).toMatch(/clockwise.*\]/);
-    cw!.dispatchEvent(new Event("pointerdown", { bubbles: true })); cw!.click(); expect(c.view).toBe(1); expect(input.viewQuarter).toBe(1);
-    ccw!.click(); ccw!.click(); expect(c.view).toBe(3); expect(leaked).toBe(0);
-    expect(CAM_ROTATE_CSS).toMatch(/top:calc\(56px/); expect(CAM_ROTATE_CSS).toMatch(/width:44px;height:44px/);
+    cw!.dispatchEvent(new Event("pointerdown", { bubbles: true })); cw!.click(); expect(c.view).toBe(3); expect(input.viewQuarter).toBe(3); // ADR-781: CW click turns the camera clockwise
+    ccw!.click(); ccw!.click(); expect(c.view).toBe(1); expect(leaked).toBe(0);
+    // ADR-779: the pair hangs below the minimap + menubar stack (--mmh), never under the minimap card.
+    expect(CAM_ROTATE_CSS).toMatch(/top:calc\(58px \+ var\(--sat,0px\) \+ var\(--mmh,0px\)\)/); expect(CAM_ROTATE_CSS).toMatch(/width:44px;height:44px/);
     c.dispose(); expect(root.querySelector("#cam-rotate")).toBeNull();
   });
 });
@@ -125,7 +126,7 @@ describe("ADR-267 complete-frame handoff", () => {
     const c = attachCameraRotate({ target: () => target, pivot: () => pivot, input: { viewQuarter: 0, pressed: () => false }, storage: mem(), spinTarget: () => canvas, frameBoundary: true,
       captureTarget: () => { expect(complete).toBe(true); captured++; return overlay; }, spinMs: 100 });
     c.rotate(1); expect(captured).toBe(0); expect(target.viewRotation).toBe(0);
-    complete = true; c.frameComplete(); expect(captured).toBe(1); expect(target.viewRotation).toBe(1);
+    complete = true; c.frameComplete(); expect(captured).toBe(1); expect(target.viewRotation).toBe(3); // ADR-781: CW step lands on q3
     expect(point().x).toBeCloseTo(before.x, 6); expect(point().y).toBeCloseTo(before.y, 6);
     frame(0); frame(1000); expect(overlay.style.opacity).toBe("1"); // no destination frame was presented
     expect(overlay.style.transform).toBe("");
@@ -136,6 +137,6 @@ describe("ADR-267 complete-frame handoff", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     let q = 0; const capture = vi.fn(); const canvas = document.createElement("canvas");
     const c = attachCameraRotate({ target: () => ({ get viewRotation() { return q; }, setViewRotation(n: number) { q = n; } }), pivot: () => ({x:1,y:2}), input: { viewQuarter: 0, pressed: () => false }, storage: mem(), frameBoundary: true, spinTarget: () => canvas, captureTarget: capture });
-    c.rotate(1); expect(q).toBe(1); expect(capture).not.toHaveBeenCalled(); c.dispose();
+    c.rotate(1); expect(q).toBe(3); expect(capture).not.toHaveBeenCalled(); c.dispose(); // ADR-781: CW step lands on q3
   });
 });

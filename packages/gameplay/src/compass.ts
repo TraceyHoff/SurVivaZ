@@ -1,4 +1,5 @@
-/** ADR-273: one geographic compass for every client. North is world (-1,-1), east (+1,-1).
+/** ADR-780: one geographic compass for every client. North is world (0,-1), east (+1,0) — the tile
+ * axes (ADR-273's diagonal basis superseded 2026-12-13; see @engine/world geography.ts).
  * Transform.facing and wind directions remain world atan2(dy,dx) radians; grid/art axes do not change. */
 import { NORTH_FACING } from "@engine/world";
 /** World facing radians from a geographic compass heading (degrees clockwise from north). */
