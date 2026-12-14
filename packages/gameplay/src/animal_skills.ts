@@ -19,7 +19,7 @@
 import { defineCommand, PlayerId, Transform, type CommandDef, type CommandHandlers, type Entity, type World } from "@engine/core";
 import { Animal, AnimalSkills, Dead, Health, Pet, Tamed } from "./components.js";
 import { gameplayDefs } from "./config.js";
-import { animalDefs } from "./population.js";
+import { ageDecline, animalDefs } from "./population.js";
 import { geneticsOf } from "./genetics.js";
 import type { AnimalSkillEffectType, AnimalSkillTree } from "./defs.js";
 
@@ -106,6 +106,14 @@ export function animalSkillMods(world: World, e: Entity): AnimalSkillMods {
   mods.damageMul *= g.damage;
   mods.fertility += g.fertility - 1;
   mods.geneticProduce = g.produce;
+  // ADR-782: old-age decline folds in over genetics — Old and Elderly animals slow down,
+  // hit softer, breed less and produce less (health is left alone: the lifespan sweep, not
+  // a shrinking health bar, is what ends an old animal's life).
+  const d = ageDecline(world, e);
+  mods.speedMul *= d.speed;
+  mods.damageMul *= d.damage;
+  mods.fertility += d.fertility - 1;
+  mods.geneticProduce *= d.produce;
   return mods;
 }
 /** Farm-animal XP: production and feeding award XP; level-ups grant points via reconcile (cap = tuning maxLevel). */

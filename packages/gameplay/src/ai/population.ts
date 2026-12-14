@@ -63,6 +63,8 @@ export interface ArchetypeBehavior {
   /** ADR-777: typical real-life lifespan in years (animals only; required there — validateAiData
    * enforces it). Each individual rolls ±25% around it at birth and dies of old age past it. */
   lifespanYears?: number;
+  /** ADR-785: hibernates through winter (bear, turtle) — heads home and beds down. */
+  hibernates?: boolean;
   /** ADR-494: pack hunter — a target-less animal of this archetype joins a packmate's hunt. */
   pack?: boolean;
   /** ADR-536: behaviour override while WorldRules.zombies is off (today: only the bear — it hunts
@@ -70,7 +72,7 @@ export interface ArchetypeBehavior {
    * The base values still apply whenever zombies are on. */
   zombiesOff?: { aggro?: { mode: AggroMode; range: number; leashRange: number }; fleeHpFrac?: number };
 }
-export interface AiData { archetypes: Record<string, ArchetypeBehavior>; tuning?: { chaseLimitTiles?: number; /** ADR-462: wild-animal drink/shade (cosmetic). */ animalDrink?: { chance?: number; radius?: number; nearPlayerTiles?: number; drinkSeconds?: [number, number] }; /** ADR-463: carrion crows circling a fresh kill (ground only). */ carrion?: { crowsPerKill?: number; circleRadius?: number; maxSeconds?: number; nearPlayerTiles?: number }; /** ADR-475: wild-deer herds graze and move on when the patch is bare. */ herd?: { grazeCooldownSeconds?: number; bareRadius?: number; bareFrac?: number; moveMinTiles?: number; moveMaxTiles?: number }; /** ADR-496: rare old animals — 2% of spawns of the eligible species are old (bigger, tougher, extra loot). `eligible` is the only species list: real-art species only (boar/wolf in the live pack — deer has the only other animal_* art, but deer is a mount species, so the tameable exclusion removes it), never a tameable species. */ old?: { chance?: number; scaleMul?: number; hpMul?: number; eligible?: string[] } } }
+export interface AiData { archetypes: Record<string, ArchetypeBehavior>; tuning?: { chaseLimitTiles?: number; /** ADR-462: wild-animal drink/shade (cosmetic). */ animalDrink?: { chance?: number; radius?: number; nearPlayerTiles?: number; drinkSeconds?: [number, number] }; /** ADR-463: carrion crows circling a fresh kill (ground only). */ carrion?: { crowsPerKill?: number; circleRadius?: number; maxSeconds?: number; nearPlayerTiles?: number }; /** ADR-475: wild-deer herds graze and move on when the patch is bare. */ herd?: { grazeCooldownSeconds?: number; bareRadius?: number; bareFrac?: number; moveMinTiles?: number; moveMaxTiles?: number }; /** ADR-496: rare old animals — 2% of spawns of the eligible species are old (bigger, tougher, extra loot). `eligible` is the only species list: real-art species only (boar/wolf in the live pack — deer has the only other animal_* art, but deer is a mount species, so the tameable exclusion removes it), never a tameable species. */ old?: { chance?: number; scaleMul?: number; hpMul?: number; eligible?: string[] }; /** ADR-782: old-age decline multipliers by life stage (Old / Elderly). */ ageDecline?: { old?: { speed?: number; damage?: number; produce?: number; fertility?: number }; elderly?: { speed?: number; damage?: number; produce?: number; fertility?: number } } } }
 /** Fully resolved behavior (zombie fields merged from zombies.json). */
 export interface ResolvedBehavior extends ArchetypeBehavior { hp: number; speed: number; perception: Perception; attack: AttackData | null }
 

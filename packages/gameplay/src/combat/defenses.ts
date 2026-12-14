@@ -11,7 +11,8 @@
  */
 import { addModifier, Membership, ModOp, Permissions, PlayerId, Transform, type Entity, type World } from "@engine/core";
 import { installSpatialIndex } from "@engine/world";
-import { BuildPiece, Buffs, Container, DamageCause, Dead, Defense, Health, PlayerIntent, Stat, Tribe, Zombie } from "../components.js";
+import { Animal, BuildPiece, Buffs, Container, DamageCause, Dead, Defense, Health, Pet, PlayerIntent, Stat, Tamed, Tribe, Zombie } from "../components.js";
+import { animalDefs } from "../population.js"; // ADR-784: snare prey kinds resolve through the animal defs
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, type PieceDef } from "../defs.js";
 import { emit, ev } from "../events.js";
@@ -25,7 +26,8 @@ import { ignite } from "./pvp_pieces.js";
 export const DEFENSES = { checkEvery: 2, playersWithoutRaidRule: false };
 export const TurretFired = ev<{ turret: Entity; target: Entity; ammo: number }>("gameplay.TurretFired");
 export const TrapSprung = ev<{ trap: Entity; victim: Entity }>("gameplay.TrapSprung");
-export const DEFENSE_EVENT_RELIABILITY = { "gameplay.TurretFired": "unreliable", "gameplay.TrapSprung": "reliable" } as const;
+export const SnareCaught = ev<{ snare: Entity; animal: Entity }>("gameplay.SnareCaught");
+export const DEFENSE_EVENT_RELIABILITY = { "gameplay.TurretFired": "unreliable", "gameplay.TrapSprung": "reliable", "gameplay.SnareCaught": "reliable" } as const;
 
 const defOf = (world: World, e: Entity): PieceDef | undefined => { const t = world.getField(e, BuildPiece, "type"); return t === undefined ? undefined : gameplayDefs(world).pieces.get(t); };
 /** Player identity: PlayerId when the world has one (net/server), else the entity itself for anything that takes player input. */
@@ -35,7 +37,7 @@ const clanOf = (world: World, e: Entity): number => (world.isRegistered(Membersh
 
 /** Adds Defense state to a freshly placed turret / trap piece (building/place.ts). */
 export function initDefense(world: World, piece: Entity, def: PieceDef, builder: Entity | undefined): void {
-  if (!def.features.turret && !def.features.trap && !def.features.sensor) return; // ADR-597/598: sensors (tripwire / camera) share the owner + hostile rules
+  if (!def.features.turret && !def.features.trap && !def.features.sensor && !def.features.snare) return; // ADR-597/598: sensors (tripwire / camera) share the owner + hostile rules; ADR-784: snares share the Defense state
   world.add(piece, Defense, { readyTick: world.tick, owner: builder ? pid(world, builder) : 0, target: 0 });
 }
 
@@ -62,6 +64,18 @@ const scratch: Entity[] = [];
 export function hostilesNear(world: World, piece: Entity, x: number, y: number, r: number): Entity[] {
   const idx = installSpatialIndex(world); idx.update(); scratch.length = 0; idx.queryRadius(x, y, r, scratch);
   return scratch.filter((v) => isHostileTo(world, piece, v)).sort((a, b) => a - b);
+}
+/** ADR-784: the first wild, unowned animal of a snare-listed kind within radius (entity order, deterministic). */
+const snareScratch: Entity[] = [];
+export function snarePreyNear(world: World, x: number, y: number, r: number, kinds: readonly string[]): Entity | undefined {
+  const idx = installSpatialIndex(world); idx.update(); snareScratch.length = 0; idx.queryRadius(x, y, r, snareScratch);
+  const defs = animalDefs();
+  for (const v of [...snareScratch].sort((a, b) => a - b)) {
+    if (!world.has(v, Animal) || world.has(v, Dead) || world.has(v, Tamed) || world.has(v, Pet)) continue;
+    const kind = world.getField(v, Animal, "kind"); const def = kind === undefined ? undefined : defs[kind];
+    if (def && kinds.includes(def.key)) return v;
+  }
+  return undefined;
 }
 /** First ammo item (by slot order) in the turret's storage; 0 = none. */
 export function turretAmmo(world: World, piece: Entity): { box: Entity; item: number } | undefined {
@@ -97,6 +111,23 @@ export function defenseSystem(world: World, dt: number): void {
       applyDamage(world, v, tr.damage, d, DamageCause.Trap);
       addModifier(world, v, Buffs, { stat: Stat.MoveSpeed, op: ModOp.Mul, value: 0, expiresAtTick: world.tick + secondsToTicks(tr.rootSeconds, dt) });
       emit(world, TrapSprung, { trap: d, victim: v });
+    } else if (def.features.snare) {
+      // ADR-784: hold the catch — refresh the root while the animal lives near the snare;
+      // release silently when it dies (the dead sweep loots it) or gets beyond reach.
+      const sn = def.features.snare;
+      const held = world.getField(d, Defense, "target") ?? 0;
+      if (held !== 0) {
+        const ht = held !== 0 && world.isAlive(held) && !world.has(held, Dead) ? world.get(held, Transform) : undefined;
+        if (!ht || Math.hypot(ht.x - p.x, ht.y - p.y) > sn.radius * 2) { world.setField(d, Defense, "target", 0); continue; }
+        addModifier(world, held, Buffs, { stat: Stat.MoveSpeed, op: ModOp.Mul, value: 0, expiresAtTick: world.tick + secondsToTicks(1, dt) });
+        continue;
+      }
+      const prey = snarePreyNear(world, p.x, p.y, sn.radius, sn.kinds);
+      if (prey !== undefined) {
+        world.setField(d, Defense, "target", prey);
+        addModifier(world, prey, Buffs, { stat: Stat.MoveSpeed, op: ModOp.Mul, value: 0, expiresAtTick: world.tick + secondsToTicks(1, dt) });
+        emit(world, SnareCaught, { snare: d, animal: prey });
+      }
     }
   }
 }

@@ -92,6 +92,15 @@ export function regionLayoutFor(world: World, tx: number, ty: number): { layout:
  * themselves, so no state is stored and every peer agrees. The pond still reads as "pond"
  * to every other consumer (drinking risk, map); only bathers feel the difference.
  */
+/** ADR-785: is this tile river water? The forced (hash-layout) river reads directly; the
+ * planned network rivers read through riverCurrentAt (which carries the ADR-665 cold-build
+ * guard). Used by the seasonal fish run — a bite-roll cost, never per tick. */
+export function isRiverAt(world: World, x: number, y: number): boolean {
+  const { layout, lx, ly, seed } = regionLayoutFor(world, Math.floor(x), Math.floor(y));
+  if (waterFeatureAt(seed, lx, ly, layout) === "river") return true;
+  return riverCurrentAt(world, x, y) !== undefined;
+}
+
 export function isSpringAt(world: World, x: number, y: number): boolean {
   const { layout, lx, ly, seed } = regionLayoutFor(world, Math.floor(x), Math.floor(y));
   if (waterFeatureAt(seed, lx, ly, layout) !== "pond") return false;

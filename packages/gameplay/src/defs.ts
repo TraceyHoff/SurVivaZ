@@ -297,6 +297,13 @@ export interface PieceFeatures {
   readonly turret?: { readonly range: number; readonly damage: number; readonly cooldownSeconds: number; readonly ammo: readonly string[]; readonly igniteChance?: number };
   /** ADR-108 one-shot trap (bear trap): springs on the first hostile within radius, damage + root (MoveSpeed x0) for rootSeconds, re-arms after rearmSeconds. */
   readonly trap?: { readonly radius: number; readonly damage: number; readonly rootSeconds: number; readonly rearmSeconds: number };
+  /** ADR-784 snare: holds the first wild animal of a listed kind that wanders within radius
+   *  (MoveSpeed x0, refreshed while held) until it dies or the snare is removed. No damage —
+   *  the catch is taken alive, unlike the bear trap's hostile-only bite. */
+  readonly snare?: { readonly radius: number; readonly kinds: readonly string[] };
+  /** ADR-784 bait pile: wild animals of the listed kinds walk to it on their think tick
+   *  (within radius) and eat it, destroying the piece. */
+  readonly bait?: { readonly radius: number; readonly kinds: readonly string[] };
   /** ADR-597 (data/placeables.json): rain collector - sips held (Well component) and drawn with an empty water container. */
   readonly waterStore?: { readonly capacity: number };
   /** ADR-597/598: crops on this planter ignore winter dormancy and frost (cold frame). */
@@ -418,6 +425,9 @@ export interface FishingTuning {
   readonly biteChance: number; readonly dawnDuskBonus: number; readonly dawnDuskDelayMul: number;
   readonly rainBonus: number; readonly deepWaterBonus: number; readonly deepWaterExtraFish: number;
   readonly staminaCost: number; readonly fishMin: number; readonly fishMax: number;
+  /** ADR-785: the seasonal fish run — in `runSeason` (SeasonId; -1 = no run), river casts
+   *  gain runBiteBonus bite chance and runExtraFish extra fish per catch. */
+  readonly runSeason: number; readonly runBiteBonus: number; readonly runExtraFish: number;
 }
 
 /** resources.json `depletion` (ADR-134): respawn delay multiplier, tree stump time, and relocation rules (tiles). */
@@ -480,7 +490,7 @@ export interface RawDefs {
   zombies: { zombies: RawZombie[]; spawning: SpawnTuning; ai: AiTuning; noise: NoiseTuning; lightAvoid?: LightAvoidTuning };
   movement: Omit<MovementTuning, "swimTiles" | "swimSpeedMul" | "walkAnimRefSpeed" | "wadeSpeedMul" | "shallowRadius" | "deckStandHeight" | "floorStandHeight" | "stepRate" | "stepCatchUp"> & { deckStandHeight?: number; floorStandHeight?: number; stepRate?: number; stepCatchUp?: number; $comment?: string; swimTiles?: number[]; swimSpeedMul?: number; walkAnimRefSpeed?: number; wadeSpeedMul?: number; shallowRadius?: number; exhaustedSwimMul?: number; riverCurrentTilesPerSec?: number };
   worldgen: { bands: { max: number; tile: number; nodes: string[]; nodeChance: number; temp?: number; humidity?: number }[]; unbuildableTiles: number[]; unwalkableTiles: number[]; sunkenCacheChance?: number };
-  fishing: FishingTuning & { $comment?: string };
+  fishing: Omit<FishingTuning, "runSeason" | "runBiteBonus" | "runExtraFish"> & { runSeason?: number; runBiteBonus?: number; runExtraFish?: number; $comment?: string };
 }
 
 export class DefsError extends Error {
@@ -819,7 +829,7 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
     zombieKinds: raw.zombies.zombies.map((z) => zomR.reg.id(z.key)), spoiledItem: spoiledItem ?? 0,
     spawning: raw.zombies.spawning, ai: raw.zombies.ai, noise: raw.zombies.noise, lightAvoid: raw.zombies.lightAvoid ?? DEFAULT_LIGHT_AVOID,
     vitals: strip(raw.vitals), environment: { ...envRest, weather, ...(seasons ? { seasons } : {}) }, movement: { ...strip(raw.movement), deckStandHeight: raw.movement.deckStandHeight ?? 0.75, floorStandHeight: raw.movement.floorStandHeight ?? 0.3125, stepRate: raw.movement.stepRate ?? 6, stepCatchUp: raw.movement.stepCatchUp ?? 8, swimTiles: new Set(raw.movement.swimTiles ?? []), swimSpeedMul: raw.movement.swimSpeedMul ?? 1, wadeSpeedMul: raw.movement.wadeSpeedMul ?? 1, shallowRadius: raw.movement.shallowRadius ?? 2, exhaustedSwimMul: raw.movement.exhaustedSwimMul ?? 0.5, riverCurrentTilesPerSec: raw.movement.riverCurrentTilesPerSec ?? 0.3, walkAnimRefSpeed: raw.movement.walkAnimRefSpeed ?? raw.movement.walkSpeed },
-    fishing: strip(raw.fishing),
+    fishing: { ...strip(raw.fishing), runSeason: raw.fishing.runSeason ?? -1, runBiteBonus: raw.fishing.runBiteBonus ?? 0, runExtraFish: raw.fishing.runExtraFish ?? 0 },
     worldgen: { bands, unbuildableTiles: new Set(raw.worldgen.unbuildableTiles), unwalkableTiles: new Set(raw.worldgen.unwalkableTiles), sunkenCacheChance },
     lock, hashes: { items: itemsR.reg.hash, pieces: pieceHash, all }, bareHands, depletion,
     itemId: lookup(itemsR.reg), recipeId: lookup(recR.reg), resourceId: lookup(resR.reg), zombieId: lookup(zomR.reg),

@@ -13,7 +13,7 @@
  */
 import { addModifier, ModOp, PlayerId, Transform, Weather, type Entity, type World } from "@engine/core";
 import fireRaw from "../../data/fire.json";
-import { BuildPiece, Buffs, Burning, DamageCause, Dead, DoorState, Health, LightningFire, Power, ResourceNode, Stat, Survival, Tribe } from "../components.js";
+import { BuildPiece, Buffs, Burning, Crop, DamageCause, Dead, DoorState, Health, LightningFire, Power, ResourceNode, Stat, Survival, Tribe } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, ToolKind, WeatherKind, type PieceDef } from "../defs.js";
 import { emit, Extinguished, Ignited, RaidAlarm, WeatherChanged } from "../events.js";
@@ -71,6 +71,8 @@ export function isVegetationFuel(world: World, kind: number): boolean {
 }
 /** A resource node that is burnable vegetation (ADR-468). */
 const isFuelNode = (world: World, e: Entity): boolean => world.has(e, ResourceNode) && isVegetationFuel(world, world.getField(e, ResourceNode, "kind") ?? 0);
+/** ADR-786: a planted crop (kind > 0) burns as vegetation. Bare tilled soil (kind 0) cannot. */
+const isCropFire = (world: World, e: Entity): boolean => world.has(e, Crop) && (world.getField(e, Crop, "kind") ?? 0) > 0;
 /** Trees leave a stump when they burn out; grass just goes (ADR-468). */
 const VEGETATION_NO_STUMP = new Set(["fiber_grass"]);
 
@@ -80,7 +82,7 @@ export function ignite(world: World, e: Entity, intensity = FIRE.igniteIntensity
   if (world.has(e, BuildPiece) && !FIRE.flammableTiers.includes(world.getField(e, BuildPiece, "tier")!)) return false;
   // ADR-468: burnable vegetation (trees, fruit trees, dry grass) can burn too — a Burning node
   // decays and depletes (see burningSystem); anything else still needs BuildPiece or Health.
-  if (!world.has(e, BuildPiece) && !world.has(e, Health) && !isFuelNode(world, e)) return false;
+  if (!world.has(e, BuildPiece) && !world.has(e, Health) && !isFuelNode(world, e) && !isCropFire(world, e)) return false;
   const cur = world.get(e, Burning);
   if (cur && cur.lit) { world.setField(e, Burning, "intensity", Math.max(cur.intensity, Math.min(255, intensity))); return true; }
   const v = { lit: 1, intensity: Math.min(255, intensity), startTick: world.tick };
@@ -88,7 +90,7 @@ export function ignite(world: World, e: Entity, intensity = FIRE.igniteIntensity
   // ADR-486: burning vegetation and burning pieces smoke — a Smell emitter on the burning entity
   // draws zombies. A player, animal, or zombie catching fire gets none (their smell is carried
   // rot, and a burning survivor drawing zombies to itself is out of v1).
-  if (isFuelNode(world, e) || world.has(e, BuildPiece)) setSmellEmitter(world, e, gameplayDefs(world).ai.smell.fire);
+  if (isFuelNode(world, e) || world.has(e, BuildPiece) || isCropFire(world, e)) setSmellEmitter(world, e, gameplayDefs(world).ai.smell.fire);
   emit(world, Ignited, { entity: e }); return true;
 }
 export function extinguish(world: World, e: Entity): void {
@@ -96,7 +98,7 @@ export function extinguish(world: World, e: Entity): void {
   if (world.has(e, LightningFire)) world.remove(e, LightningFire); // ADR-451: the exemption ends with the fire
   // ADR-486: the smoke goes out with the fire — but only the emitter ignite added (a vegetation
   // node or a piece). A carrier's rot smell is the spoilage pass's business, not extinguish's.
-  if (world.has(e, ResourceNode) || world.has(e, BuildPiece)) setSmellEmitter(world, e, undefined);
+  if (world.has(e, ResourceNode) || world.has(e, BuildPiece) || world.has(e, Crop)) setSmellEmitter(world, e, undefined);
   emit(world, Extinguished, { entity: e });
 }
 
@@ -132,6 +134,12 @@ function burnOutNode(world: World, e: Entity, struck = false): void {
   if (struck && t && def.requiredTool === ToolKind.Axe && !def.oneShot) spawnResourceNode(world, "fallen_log", t.x, t.y);
 }
 
+/** ADR-786: a crop that burns out is destroyed — the plant is gone, the tilled soil stays
+ *  (the same end state as a drought death in farming.ts). */
+function burnOutCrop(world: World, e: Entity): void {
+  world.set(e, Crop, { kind: 0, stage: 0, growth: 0, waterUntilTick: 0, fertilized: 0 });
+}
+
 /** Fire system (every checkSeconds). */
 export function burningSystem(world: World, dt: number): void {
   if (!isAuthority(world) || world.isReplaying) return;
@@ -141,14 +149,16 @@ export function burningSystem(world: World, dt: number): void {
   const burning = [...world.query([Burning])].sort((a, b) => a - b);
   // ADR-468: cap concurrent burning vegetation so a dry summer cannot DoS the sim — counted once
   // per check from the snapshot; spread ignitions increment it, so the cap holds within the pass.
-  let burningVeg = 0; for (const e of burning) if (world.has(e, ResourceNode)) burningVeg++;
+  let burningVeg = 0; for (const e of burning) if (world.has(e, ResourceNode) || isCropFire(world, e)) burningVeg++;
   for (const e of burning) {
     const b = world.get(e, Burning)!; if (!b.lit) continue;
     const isPiece = world.has(e, BuildPiece);
     const isNode = !isPiece && world.has(e, ResourceNode); // ADR-468: burning vegetation
+    const isCrop = !isPiece && !isNode && isCropFire(world, e); // ADR-786: crops burn as vegetation
+    const isVeg = isNode || isCrop;
     const dmg = FIRE.dps * FIRE.checkSeconds * (b.intensity / 255);
     if (isPiece) damagePiece(world, e, dmg, undefined, DamageCause.Fire);
-    else if (!isNode) applyDamage(world, e, dmg, e, DamageCause.Fire);
+    else if (!isVeg) applyDamage(world, e, dmg, e, DamageCause.Fire);
     // nodes take no damage (no Health) — they decay and deplete instead (below)
     let next = b.intensity + (isPiece ? FIRE.growPerCheck : -FIRE.growPerCheck) - (wet && !world.has(e, LightningFire) ? FIRE.rainQuench : 0); // ADR-451: lightning fires are exempt from storm quench
     if (world.has(e, Dead)) next = 0;
@@ -159,6 +169,7 @@ export function burningSystem(world: World, dt: number): void {
       const struck = world.has(e, LightningFire);
       extinguish(world, e);
       if (isNode) burnOutNode(world, e, struck); // ADR-468: the tree is consumed (stump + regrow), the grass is gone
+      else if (isCrop) burnOutCrop(world, e); // ADR-786: the crop is destroyed, the soil stays
       continue;
     }
     if (next !== b.intensity) world.setField(e, Burning, "intensity", next);
@@ -170,23 +181,43 @@ export function burningSystem(world: World, dt: number): void {
         const q = pos(world, o)!;
         if (rng.next() < FIRE.spreadChance * windSpreadFactor(w.windDir, w.windSpeed, p.x, p.y, q.x, q.y)) ignite(world, o);
       }
+      // ADR-786: a burning structure also ignites nearby vegetation and crops (the ADR-468
+      // v1 cut) — under the vegetation rules: dryness-scaled chance, the wind fan, and the
+      // shared burning-vegetation cap.
+      if (burningVeg < FIRE.vegetation.maxBurning) {
+        for (const o of nearby(world, p.x, p.y, FIRE.vegetation.spreadRadius, (o) => o !== e && (isFuelNode(world, o) || isCropFire(world, o)))) {
+          if (world.getField(o, Burning, "lit")) continue;
+          if (burningVeg >= FIRE.vegetation.maxBurning) break;
+          const q = pos(world, o)!;
+          const dryness = 1 - chunkWetnessAt(world, q.x, q.y);
+          if (rng.next() < FIRE.vegetation.spreadChance * dryness * windSpreadFactor(w.windDir, w.windSpeed, p.x, p.y, q.x, q.y)) { if (ignite(world, o)) burningVeg++; }
+        }
+      }
     }
     // ADR-468: vegetation spread — a burning node ignites nearby fuel, downwind first. The chance
     // scales with dryness (1 - chunk wetness: soaked ground barely burns) and the ADR-465 wind
     // factor. Spread children are plain fires (ignite, not igniteLightning) — rain quenches them,
-    // even when the parent is an exempt lightning fire. A burning structure does NOT ignite
-    // nearby vegetation in v1 (node→node only) — follow-up.
-    if (isNode) {
-      if (burningVeg >= FIRE.vegetation.maxBurning) continue;
+    // even when the parent is an exempt lightning fire. ADR-786: crops burn as vegetation too,
+    // and the spread crosses over in both directions (structure <-> vegetation, above and below).
+    if (isVeg) {
       const p = pos(world, e)!; const rng = world.rngFor("fire.spread", e);
-      for (const o of nearby(world, p.x, p.y, FIRE.vegetation.spreadRadius, (o) => o !== e && isFuelNode(world, o))) {
-        if (world.getField(o, Burning, "lit")) continue;
-        if (burningVeg >= FIRE.vegetation.maxBurning) break;
-        const q = pos(world, o)!;
-        const dryness = 1 - chunkWetnessAt(world, q.x, q.y);
-        if (rng.next() < FIRE.vegetation.spreadChance * dryness * windSpreadFactor(w.windDir, w.windSpeed, p.x, p.y, q.x, q.y)) {
-          if (ignite(world, o)) burningVeg++;
+      if (burningVeg < FIRE.vegetation.maxBurning) {
+        for (const o of nearby(world, p.x, p.y, FIRE.vegetation.spreadRadius, (o) => o !== e && (isFuelNode(world, o) || isCropFire(world, o)))) {
+          if (world.getField(o, Burning, "lit")) continue;
+          if (burningVeg >= FIRE.vegetation.maxBurning) break;
+          const q = pos(world, o)!;
+          const dryness = 1 - chunkWetnessAt(world, q.x, q.y);
+          if (rng.next() < FIRE.vegetation.spreadChance * dryness * windSpreadFactor(w.windDir, w.windSpeed, p.x, p.y, q.x, q.y)) {
+            if (ignite(world, o)) burningVeg++;
+          }
         }
+      }
+      // ADR-786: a vegetation fire catches a flammable structure (ignite gates the tier) —
+      // under the structure rules: flat chance with the wind fan, no dryness term.
+      for (const o of nearby(world, p.x, p.y, FIRE.spreadRadius, (o) => o !== e && world.has(o, BuildPiece))) {
+        if (world.getField(o, Burning, "lit")) continue;
+        const q = pos(world, o)!;
+        if (rng.next() < FIRE.spreadChance * windSpreadFactor(w.windDir, w.windSpeed, p.x, p.y, q.x, q.y)) ignite(world, o);
       }
     }
   }

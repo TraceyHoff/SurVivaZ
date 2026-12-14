@@ -28,7 +28,8 @@
  * it through QuickUse, which fires the prompt even while driving. The bite auto-reels in v1 (no
  * timing minigame, no new UI): the catch is the visible outcome.
  */
-import { entityIndex, Transform, Weather, type Entity, type World } from "@engine/core";
+import { entityIndex, seasonAt, Transform, Weather, type Entity, type World } from "@engine/core";
+import { isRiverAt } from "../river_current.js"; // ADR-785: fish-run river classification (cached, seed-pure)
 import { WaterDepth } from "@engine/world";
 import { Anim, AnimState, Dead, Equipment, Fishing, IntentAction, Inventory, PlayerIntent, Survival } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
@@ -89,9 +90,13 @@ export function fishingSystem(world: World, dt: number): void {
     const rng = world.rngFor("fishing", e);
     const phase = currentPhaseKey(world);
     const raining = isRaining(world.env(Weather).kind);
-    const chance = Math.min(1, tun.biteChance + (phase === "dawn" || phase === "dusk" ? tun.dawnDuskBonus : 0) + (raining ? tun.rainBonus : 0) + (deep ? tun.deepWaterBonus : 0));
+    // ADR-785: the seasonal fish run — in the run season the rivers fill with fish: casts
+    // into river water bite more often and land an extra fish. Pure functions of the world
+    // seed + calendar, so the predicting client rolls identically.
+    const run = tun.runSeason >= 0 && seasonAt(world).index === tun.runSeason && isRiverAt(world, at.x, at.y);
+    const chance = Math.min(1, tun.biteChance + (phase === "dawn" || phase === "dusk" ? tun.dawnDuskBonus : 0) + (raining ? tun.rainBonus : 0) + (deep ? tun.deepWaterBonus : 0) + (run ? tun.runBiteBonus : 0));
     const bit = rng.next() < chance;
-    const count = tun.fishMin + Math.floor(rng.next() * (tun.fishMax - tun.fishMin + 1)) + (deep ? tun.deepWaterExtraFish : 0);
+    const count = tun.fishMin + Math.floor(rng.next() * (tun.fishMax - tun.fishMin + 1)) + (deep ? tun.deepWaterExtraFish : 0) + (run ? tun.runExtraFish : 0);
     if (bit && authority) {
       // addItem returns the amount added (not the leftover); the lost fish are count - added.
       // No ItemGathered emit: that event names a ResourceNode (the progression handler reads its kind

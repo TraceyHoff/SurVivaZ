@@ -22,7 +22,7 @@ import { HYDRO, hydroTableAt, hydroTables, takeTrayFertilizer } from "./power/hy
 import { surfaceTemperature } from "./systems/environment.js";
 import { isRaining } from "./realism.js";
 import { coldFrames, inColdFrame, sprayedAt } from "./placeables/farm.js"; // ADR-597/598
-import { isUnderground } from "./terrain_depth.js";
+import { isUnderground, terrainDigAt } from "./terrain_depth.js";
 import { lightAt } from "./systems/lights.js";
 import { swapChunkNode } from "./world.js"; // ADR-469: a wild sapling's matured node inherits its chunk tracking
 
@@ -189,6 +189,22 @@ export function isSunUp(world: World): boolean {
 export function droughtTicks(world: World): number {
   const len = timeOfDay(world).dayLengthTicks; return 2 * (len > 0 ? len : 3600 * DEFAULT_TICK_HZ);
 }
+/** ADR-783: irrigation reach of a dug channel, in tiles (Chebyshev). Natural water only
+ * waters the crops it touches (nearWater's adjacency probe), but a player-dug ditch carries
+ * water into a field: water standing in a dug tile (terrainDigAt < 0 — a channel bed or a
+ * dug basin) also waters crops this far away, so one ditch along a field waters two rows
+ * deep. Checked only where the cheap water checks already failed, on the crop tick's
+ * cadence — never per frame, never per tick. */
+export const CHANNEL_REACH = 2;
+export function channelWatered(world: World, x: number, y: number): boolean {
+  const cx = Math.floor(x), cy = Math.floor(y);
+  for (let dy = -CHANNEL_REACH; dy <= CHANNEL_REACH; dy++) for (let dx = -CHANNEL_REACH; dx <= CHANNEL_REACH; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < CHANNEL_REACH) continue; // the inner tiles are nearWater's adjacency job
+    const tx = cx + dx, ty = cy + dy;
+    if (terrainDigAt(world, tx, ty) < 0 && tileIsWater(world, tx, ty)) return true;
+  }
+  return false;
+}
 export type PlantNeed = "growing" | "water" | "dark" | "dormant";
 /** ADR-286: why a plant is (not) growing now: pure read, used by prompts, QA and tests. */
 export function plantNeed(world: World, e: Entity): PlantNeed | undefined {
@@ -196,7 +212,7 @@ export function plantNeed(world: World, e: Entity): PlantNeed | undefined {
   if (hydroTableAt(hydroTables(world), t.x, t.y)?.live) return "growing"; // ADR-592: the table lights and waters it
   const under = isUnderground(world, t.x, t.y);
   if (!under && isCropDormant(world) && !inColdFrame(coldFrames(world), t.x, t.y)) return "dormant"; // ADR-597/598: a cold frame grows through winter
-  if (!(c.waterUntilTick > world.tick || (!under && isRaining(world.env(Weather).kind)) || nearWater(world, t.x, t.y) || sprayedAt(world, t.x, t.y))) return "water";
+  if (!(c.waterUntilTick > world.tick || (!under && isRaining(world.env(Weather).kind)) || nearWater(world, t.x, t.y) || channelWatered(world, t.x, t.y) || sprayedAt(world, t.x, t.y))) return "water";
   if ((under || !isSunUp(world)) && lightAt(world, t.x, t.y, 0) === undefined) return "dark";
   return "growing";
 }
@@ -205,7 +221,7 @@ export function plantNeed(world: World, e: Entity): PlantNeed | undefined {
  * ADR-368: `pre` carries the per-pass globals (raining, sunUp) so the crop loop does not re-derive the time
  * of day and the weather per plant; without it the live reads are used, exactly as before. */
 export function growthMul(world: World, c: { waterUntilTick: number; fertilized: number; soilHealth?: number }, x?: number, y?: number, pre?: { raining: boolean; sunUp: boolean }): number {
-  const wet = c.waterUntilTick > world.tick || (pre?.raining ?? isRaining(world.env(Weather).kind)) || (x !== undefined && y !== undefined && nearWater(world, x, y));
+  const wet = c.waterUntilTick > world.tick || (pre?.raining ?? isRaining(world.env(Weather).kind)) || (x !== undefined && y !== undefined && (nearWater(world, x, y) || channelWatered(world, x, y)));
   if (!wet) return 0;
   if (!(pre?.sunUp ?? isSunUp(world)) && (x === undefined || y === undefined || lightAt(world, x, y, 0) === undefined)) return 0;
   return FARMING.wateredMul * (c.fertilized ? FARMING.fertilizerMul : 1) * soilMul(c.soilHealth);
@@ -300,7 +316,7 @@ export function cropGrowthSystem(world: World): void {
     if (fertilized !== c.fertilized || fertilizerUntilTick !== c.fertilizerUntilTick) world.set(e, Crop, { fertilized, fertilizerUntilTick });
     // ADR-286 water / drought clock: rain (open sky only) or water beside the plant keeps it watered; a legacy 0 starts now.
     let wut = c.waterUntilTick;
-    if ((!under && raining) || nearWater(world, tf.x, tf.y) || sprayedAt(world, tf.x, tf.y)) wut = Math.max(wut, world.tick + Math.round(FARMING.wateredSeconds * DEFAULT_TICK_HZ));
+    if ((!under && raining) || nearWater(world, tf.x, tf.y) || channelWatered(world, tf.x, tf.y) || sprayedAt(world, tf.x, tf.y)) wut = Math.max(wut, world.tick + Math.round(FARMING.wateredSeconds * DEFAULT_TICK_HZ));
     else if (wut === 0) wut = dryClock(world);
     if (dorm && !under && wut < world.tick) wut = world.tick; // ADR-286: no drought clock while dormant (winter)
     if (wut !== c.waterUntilTick) world.set(e, Crop, { waterUntilTick: wut });

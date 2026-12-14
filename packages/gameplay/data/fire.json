@@ -1,5 +1,5 @@
 {
-  "$comment": "Structure fire. Burning pieces take dps x intensity/255 every check; spread to pieces within spreadRadius whose tier is flammable (twig, wood) with spreadChance per check (world.rngFor). Rain/storm reduces intensity by rainQuench per check; 0 = out. Gameplay sets numeric Burning only; render spawns fire/ember/smoke VFX.",
+  "$comment": "Structure fire. Burning pieces take dps x intensity/255 every check; spread to pieces within spreadRadius whose tier is flammable (twig, wood) with spreadChance per check (world.rngFor). Rain/storm reduces intensity by rainQuench per check; 0 = out. Gameplay sets numeric Burning only; render spawns fire/ember/smoke VFX. ADR-786: spread crosses over — burning structures ignite vegetation and crops (vegetation rules), and vegetation fires ignite flammable structures (structure rules); planted crops burn as vegetation and burn out to bare soil.",
   "checkSeconds": 1,
   "dps": 6,
   "igniteIntensity": 128,

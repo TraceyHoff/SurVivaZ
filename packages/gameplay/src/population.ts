@@ -34,7 +34,8 @@ import { nearestClaimHostile, tamedOwnerTribe, TERRITORY_BITE, TERRITORY_DEFEND_
 import { installSpatialIndex } from "@engine/world";
 import { populationData, resolveBehavior, toSpawnEntries, applyZombiesOffPredatorBoost, type ActivityWindow, type AggroMode, type GameMode, type LootEntry } from "./ai/population.js";
 import scalesRaw from "../data/animal_scales.json";
-import { Died, emit } from "./events.js";
+import { DestroyCause, Died, emit } from "./events.js";
+import { destroyPiece } from "./building/integrity.js"; // ADR-784: an eaten bait pile goes through the piece destroy path
 import { inSpawnSafeRadius } from "./spawn_points.js";
 import { isCreativePlayer } from "./creative.js";
 import { isUiShielded } from "./ui_shield.js";
@@ -82,6 +83,8 @@ export interface AnimalDef {
   /** ADR-777: the species' typical real-life lifespan in years (ai.json `lifespanYears`, validated
    * present for every animal). Individuals roll ±25% around it (see initAnimalAge). */
   lifespanYears: number;
+  /** ADR-785: beds down at home through winter (ai.json `hibernates`). */
+  hibernates: boolean;
 }
 /** ADR-495: the activity multiplier for this animal in this phase — 1.0 when the species has no
  * window. Multipliers are soft: a sluggish animal can still flee (flee is never windowed) and an
@@ -103,7 +106,7 @@ export const animalDefs = (): readonly AnimalDef[] => (animalsCache ??= Object.e
       ...(b.aggroActivity === undefined ? {} : { aggroActivity: b.aggroActivity }),
       ...(b.nightFleeHpFrac === undefined ? {} : { nightFleeHpFrac: b.nightFleeHpFrac }),
       ...(b.zombiesOff === undefined ? {} : { zombiesOff: { aggro: b.zombiesOff.aggro ?? b.aggro, fleeHpFrac: b.zombiesOff.fleeHpFrac ?? b.flee.hpFrac } }),
-      oldLoot: b.oldLoot ?? [], oldScaleMul: oldVariantTuning().scaleMul, pack: b.pack === true, lifespanYears: b.lifespanYears ?? 10 };
+      oldLoot: b.oldLoot ?? [], oldScaleMul: oldVariantTuning().scaleMul, pack: b.pack === true, lifespanYears: b.lifespanYears ?? 10, hibernates: b.hibernates === true };
   }));
 export const animalKindOf = (key: string): number => { const i = animalDefs().findIndex((a) => a.key === key); if (i < 0) throw new Error(`unknown animal ${key}`); return i; };
 let boostedAnimalsCache: AnimalDef[] | undefined;
@@ -224,6 +227,26 @@ export function animalAge(world: World, e: Entity): AnimalAge | undefined {
   const lived = Math.max(0, world.tick - a.bornTick);
   const frac = Math.min(1, lived / a.lifeTicks);
   return { years: lived / ticksPerYear(world), frac, stage: lifeStageOf(frac) };
+}
+/** ADR-782: old-age decline — the multipliers an animal's life stage applies to its speed,
+ * damage, produce and fertility. ADR-777 shipped aging with no decline (a stated v1 cut);
+ * this closes it: Young and Adult are untouched, Old fades, Elderly fades hard.
+ * animalSkillMods folds these over the ADR-719 genetics, so movement, combat, breeding and
+ * husbandry produce inherit with no new plumbing. Tuning: ai.json tuning.ageDecline, with
+ * these defaults when absent. */
+export interface AgeDecline { speed: number; damage: number; produce: number; fertility: number }
+const AGE_DECLINE_IDENTITY: AgeDecline = { speed: 1, damage: 1, produce: 1, fertility: 1 };
+const AGE_DECLINE_DEFAULTS: Record<string, AgeDecline> = {
+  Old: { speed: 0.9, damage: 0.9, produce: 0.75, fertility: 0.75 },
+  Elderly: { speed: 0.75, damage: 0.8, produce: 0.45, fertility: 0.4 },
+};
+export function ageDecline(world: World, e: Entity): AgeDecline {
+  const age = animalAge(world, e); if (!age) return AGE_DECLINE_IDENTITY;
+  const base = AGE_DECLINE_DEFAULTS[age.stage]; if (!base) return AGE_DECLINE_IDENTITY;
+  const rows = populationData().ai.tuning?.ageDecline;
+  const over = age.stage === "Old" ? rows?.old : rows?.elderly;
+  if (!over) return base;
+  return { speed: over.speed ?? base.speed, damage: over.damage ?? base.damage, produce: over.produce ?? base.produce, fertility: over.fertility ?? base.fertility };
 }
 /** ADR-777: how often the aging sweep runs (ticks) — once a minute at 20 Hz; an old-age death
  * can land up to a sweep late, which at year scales is nothing. */
@@ -435,6 +458,33 @@ export function installCarrion(world: World): void {
  * tick, never per tick. The goal is always land: water tiles are unwalkable for animals, so the
  * drink goal is the shore, never the water itself.
  */
+/** ADR-784: the widest bait radius in the piece data (the scan bound for nearestBait);
+ *  computed once — piece defs are process-global data. */
+let baitScanRadiusCache: number | undefined;
+function baitScanRadius(world: World): number {
+  if (baitScanRadiusCache === undefined) {
+    baitScanRadiusCache = 0;
+    for (const def of gameplayDefs(world).pieces.values()) if (def.features.bait) baitScanRadiusCache = Math.max(baitScanRadiusCache, def.features.bait.radius);
+  }
+  return baitScanRadiusCache;
+}
+/** ADR-784: the nearest bait pile (pieces.json features.bait) listing this species, within
+ *  the pile's own radius. One spatial-index query on the animal's think tick — the same
+ *  cadence and cost shape as the drink/shade scan, never per tick. */
+export function nearestBait(world: World, kindKey: string, x: number, y: number): { e: Entity; x: number; y: number; d2: number } | undefined {
+  const scan = baitScanRadius(world); if (scan <= 0) return undefined;
+  const index = installSpatialIndex(world);
+  let best: { e: Entity; x: number; y: number; d2: number } | undefined;
+  for (const q of index.queryRadius(x, y, scan)) {
+    if (!world.has(q, BuildPiece)) continue;
+    const t = world.getField(q, BuildPiece, "type"); const def = t === undefined ? undefined : gameplayDefs(world).pieces.get(t);
+    const bait = def?.features.bait; if (!bait || !bait.kinds.includes(kindKey)) continue;
+    const pt = world.get(q, Transform)!; const dx = pt.x - x, dy = pt.y - y; const d2 = dx * dx + dy * dy;
+    if (d2 > bait.radius * bait.radius) continue;
+    if (!best || d2 < best.d2 || (d2 === best.d2 && q < best.e)) best = { e: q, x: pt.x, y: pt.y, d2 };
+  }
+  return best;
+}
 export function findDrinkShore(world: World, x: number, y: number, radius: number): { x: number; y: number } | undefined {
   const terrain = world.getResource(TerrainRes); if (!terrain) return undefined;
   const defs = gameplayDefs(world); const swim = defs.movement.swimTiles; const unwalk = defs.worldgen.unwalkableTiles;
@@ -665,6 +715,8 @@ const THREATS: number[] = []; const THREAT_LIST_MAX = 48;
 interface AnimalListCache {
   dead: Entity[]; deadAnimal: number; deadDead: number;
   live: Entity[]; liveAnimal: number; liveTransform: number; liveDead: number; livePet: number;
+  /** ADR-785: last season index seen by the AI pass (season-change migration trigger). */
+  season?: number;
 }
 const animalListCaches = new WeakMap<World, AnimalListCache>();
 export function animalAISystem(world: World, dt: number): void {
@@ -711,6 +763,24 @@ export function animalAISystem(world: World, dt: number): void {
   }
   const animals = cache.live;
   if (animals.length === 0) return;
+  // ADR-785: seasonal migration — when the season turns, most of each wild herd cohort moves
+  // on to the season's deterministic new home (herdNewHome biases direction by season:
+  // winter west, summer east), whether or not the old patch was grazed bare. Animals sharing
+  // a home compute the same target, so the cohort travels together. Runs once per season
+  // change over the live list; the first pass only records the season (no load-in stampede).
+  const seasonNow = seasonAt(world).index;
+  if (cache.season !== seasonNow) {
+    const firstPass = cache.season === undefined; cache.season = seasonNow;
+    if (!firstPass) for (const e of animals) {
+      const a = world.get(e, Animal); if (!a) continue;
+      const mdef = defs[a.kind]; if (!mdef || !HERD_DEER_KEYS.has(mdef.key)) continue;
+      if (world.has(e, Tamed) || world.has(e, Pet)) continue;
+      if (a.state === AnimalState.Flee || a.state === AnimalState.Attack) continue;
+      if (world.rngFor("herd.migrate", e).next() >= 0.7) continue;
+      const next = herdNewHome(world, a.homeX, a.homeY);
+      if (next) world.set(e, Animal, { homeX: next.x, homeY: next.y, goalX: next.x, goalY: next.y, state: AnimalState.Wander });
+    }
+  }
   // ADR-475: live grazed tiles (key "tx,ty" -> regrowTick), one query per run, shared by the herd
   // graze checks below (the map is updated in place when a wild graze creates/refreshes a tile).
   const grazed = new Map<string, number>();
@@ -947,8 +1017,38 @@ export function animalAISystem(world: World, dt: number): void {
       // to the nearest shore within the nav radius and drink on arrival (arrival triggers the drink,
       // below — the roll only gates the trip). Shade: in rain or a heat wave, an animal already under
       // cover lingers there — point query only, no directed shade search (none exists to reuse).
+      // ADR-784: bait — a wild animal of a bait-listed kind walks to the nearest pile on its
+      // think tick and eats it on arrival (the pile is destroyed through the piece path).
+      // Runs before the drink roll, only when nothing else owns this think (no threat
+      // response, pack share or sensed target), and tame animals never take bait.
+      // ADR-785: hibernation — in winter a hibernating species (bear, turtle) heads home to
+      // its den and beds down. Threat, flee and retaliation decisions are made above this
+      // branch, so a disturbed animal still defends itself; only its idle decisions are
+      // replaced, and it takes no bait and does not drink while denning.
+      let denning = false;
+      if (!tame && def.hibernates && seasonAt(world).index === SeasonId.Winter) {
+        denning = true;
+        if (homeD2 > 9) { state = AnimalState.Wander; gx = aHomeX; gy = aHomeY; }
+        else { state = AnimalState.Idle; gx = tx; gy = ty; }
+        world.setField(e, Animal, "thinkAt", world.tick + Math.round(rng.range(4, 8) * DEFAULT_TICK_HZ));
+      }
+      let baited = false;
+      if (!tame && !shared && !sensed && !denning) {
+        const bait = nearestBait(world, def.key, tx, ty);
+        if (bait) {
+          baited = true;
+          if (bait.d2 <= 1.7 * 1.7) {
+            destroyPiece(world, bait.e, DestroyCause.Damage);
+            state = AnimalState.Idle; gx = tx; gy = ty;
+            world.setField(e, Animal, "thinkAt", world.tick + Math.round(rng.range(3, 6) * DEFAULT_TICK_HZ));
+          } else {
+            state = AnimalState.Wander; gx = bait.x; gy = bait.y;
+            world.setField(e, Animal, "thinkAt", world.tick + Math.round(rng.range(2, 4) * DEFAULT_TICK_HZ));
+          }
+        }
+      }
       let decided = false;
-      if (!tame && !shared && !sensed) {
+      if (!tame && !shared && !sensed && !baited && !denning) {
         const near2 = drinkCfg.nearPlayerTiles * drinkCfg.nearPlayerTiles;
         let nearPlayer = false;
         if (few) { for (let i = 0; i < THREATS.length; i += 3) { const dx = THREATS[i + 1]! - tx, dy = THREATS[i + 2]! - ty; if (dx * dx + dy * dy <= near2) { nearPlayer = true; break; } } }
@@ -975,7 +1075,7 @@ export function animalAISystem(world: World, dt: number): void {
           }
         }
       }
-      if (!shared && !decided && !sensed) {
+      if (!shared && !decided && !sensed && !baited && !denning) {
         // ADR-475: a wild deer standing on bare ground checks whether the patch is grazed out (the
         // completion check below cannot fire when no graze can start — e.g. a tame herd stripped it).
         if (!tame && HERD_DEER_KEYS.has(def.key)) {
