@@ -14,6 +14,7 @@
   "minSpacing": 0.9,
   "tickSeconds": 1,
   "soil": { "useCost": 5, "sameKindPenalty": 25, "rotationBonus": 10, "fertilizerRestore": 30, "regenPerDay": 20, "minMul": 0.5 },
+  "irrigation": { "reach": 6, "riparianSoilFloor": 40, "riparianRegenMul": 3, "siltRestore": 30, "siltWaterDays": 2 },
   "plantables": [
     {
       "seed": "wheat_seeds",

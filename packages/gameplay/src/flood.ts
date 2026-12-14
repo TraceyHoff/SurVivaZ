@@ -32,7 +32,7 @@
  */
 import { DEFAULT_TICK_HZ, defineResource, SeasonId, timeOfDay, Transform, type Entity, type World } from "@engine/core";
 import { chunkKeyOf, isWaterId, WATER_TILE } from "@engine/world";
-import { ChunkSurface, Dead, FloodTile, Survival } from "./components.js";
+import { ChunkSurface, Dead, FloodTile, Silt, Survival } from "./components.js";
 import { isAuthority } from "./config.js";
 import { secondsToTicks, WeatherKind } from "./defs.js";
 import { WeatherChanged } from "./events.js";
@@ -42,7 +42,7 @@ import { terrainDigAt, tkey, untkey } from "./terrain_depth.js";
 import { ensureChunkSurface, TerrainRes, type Terrain } from "./world.js";
 import floodRaw from "../data/flood.json";
 
-export interface FloodTuning { drainAfterSeconds: number; drainPerStep: number; drainStepSeconds: number; maxDistance: number; rainChance: number; rainIntensityMin: number; seasonalDrainDays: number; seedRadius: number }
+export interface FloodTuning { drainAfterSeconds: number; drainPerStep: number; drainStepSeconds: number; maxDistance: number; rainChance: number; rainIntensityMin: number; seasonalDrainDays: number; /** ADR-787: days a drained tile stays silted (watered + fertile). */ siltDays: number; seedRadius: number }
 export const FLOOD: Readonly<FloodTuning> = floodRaw;
 /** Flood kinds: 0 = storm flood, 1 = seasonal spring band. */
 export const FLOOD_KIND_STORM = 0, FLOOD_KIND_SEASONAL = 1;
@@ -52,9 +52,9 @@ const DT = 1 / DEFAULT_TICK_HZ;
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 interface FloodSeed { dist: number; kind: number }
-interface FloodState { seeded: Map<number, FloodSeed>; lastSeason: number; /** ADR-626: qualifying rain events seen (the chance-roll stream salt). */ rainEvents: number; /** ADR-626: spring melt is armed — the seasonal band seeds only when a flood-rolling rain arrives. */ meltArmed: boolean }
+interface FloodState { seeded: Map<number, FloodSeed>; lastSeason: number; /** ADR-626: qualifying rain events seen (the chance-roll stream salt). */ rainEvents: number; /** ADR-626: spring melt is armed — the seasonal band seeds only when a flood-rolling rain arrives. */ meltArmed: boolean; /** ADR-787: last tick the expired-silt sweep ran. */ lastSiltSweep: number }
 export const FloodRes = defineResource<FloodState>("gameplay.Flood");
-function floodState(world: World): FloodState { let f = world.getResource(FloodRes); if (!f) world.setResource(FloodRes, (f = { seeded: new Map(), lastSeason: -1, rainEvents: 0, meltArmed: false })); return f; }
+function floodState(world: World): FloodState { let f = world.getResource(FloodRes); if (!f) world.setResource(FloodRes, (f = { seeded: new Map(), lastSeason: -1, rainEvents: 0, meltArmed: false, lastSiltSweep: 0 })); return f; }
 /** Deterministic per-tile hash (murmur-style finalizer) — staggers the seasonal drain so the spring band thins rather than vanishing at once. */
 function tileHash(k: number): number { let x = (k ^ 0x9e3779b9) >>> 0; x = Math.imul(x ^ (x >>> 16), 0x21f0aaad); x = Math.imul(x ^ (x >>> 15), 0x735a2d97); return (x ^ (x >>> 15)) >>> 0; }
 /** Sea-level water surface (the flat ADR-182 level). A flood spreads only from water at this surface. */
@@ -174,12 +174,22 @@ function floodDrain(world: World, t: Terrain): number {
     if (n >= FLOOD.drainPerStep) break;
     const f = world.get(d.e, FloodTile); if (!f) continue;
     if (t.loaded && !t.loaded(d.tx, d.ty)) continue; // chunk unloaded: defer (the tile is still water there, and the record persists)
-    if (isWaterId(t.tileAt(d.tx, d.ty))) { setTile(d.tx, d.ty, f.origTile); n++; }
-    // else: something else changed the tile (a player filled it with earth) — the flood record just goes away
     // The ground stays wet (wetness 1.0) so the flood leaves mud behind (ADR-449).
     const surf = ensureChunkSurface(world, chunkKeyOf(d.tx, d.ty));
     world.set(surf, ChunkSurface, { wetness: 255 });
-    world.destroy(d.e);
+    if (isWaterId(t.tileAt(d.tx, d.ty))) {
+      setTile(d.tx, d.ty, f.origTile); n++;
+      // ADR-787: the flood also leaves SILT — the record converts in place (FloodTile off, Silt
+      // on, same entity) so the tile stays watered + fertile for FLOOD.siltDays after the water
+      // leaves; farming reads it on the crop cadence and the sweep clears it when it washes out.
+      const dayTicks = timeOfDay(world).dayLengthTicks;
+      const siltTicks = Math.round(FLOOD.siltDays * (dayTicks > 0 ? dayTicks : 3600 * DEFAULT_TICK_HZ));
+      world.remove(d.e, FloodTile);
+      world.add(d.e, Silt, { untilTick: world.tick + siltTicks, fed: 0 });
+    } else {
+      // something else changed the tile (a player filled it with earth) — the flood record just goes away
+      world.destroy(d.e);
+    }
   }
   return n;
 }
@@ -223,6 +233,11 @@ export function floodSystem(world: World): void {
   }
   floodAdvance(world, t);
   floodDrain(world, t);
+  // ADR-787: expired silt washes out (the marker entity goes away; standing soil keeps what it got).
+  if (world.tick - fst.lastSiltSweep >= 200) {
+    fst.lastSiltSweep = world.tick;
+    for (const e of [...world.query([Silt])]) if (world.get(e, Silt)!.untilTick <= world.tick) world.destroy(e);
+  }
 }
 /** The rain seed, on WeatherChanged (once per world). ADR-626: floods happen only when it rains,
  *  and only sometimes — each qualifying rain/storm event rolls FLOOD.rainChance once on a
@@ -245,6 +260,24 @@ export function installFlood(world: World): void {
     }
     seedAroundSurvivors(world, FLOOD_KIND_STORM);
   });
+}
+/** ADR-787: the silt marker on a tile, if any — { e, until (wash-out tick), fed }. Indexed like
+ *  the terrain-edit index (rebuilt when the Silt store size changes or the cache ages out), so
+ *  farming's crop-cadence lookups never scan. Returns undefined once the silt has washed out. */
+interface SiltIdx { tiles: Map<number, Entity>; size: number; tick: number }
+const siltIdxCache = new WeakMap<World, SiltIdx>();
+export function siltAt(world: World, x: number, y: number): { e: Entity; until: number; fed: boolean } | undefined {
+  if (!world.isRegistered(Silt)) return undefined;
+  const st = world.store(Silt); let c = siltIdxCache.get(world);
+  if (!c || c.size !== st.size || world.tick - c.tick >= 20) {
+    const tiles = new Map<number, Entity>();
+    for (const e of world.query([Silt, Transform])) { const t = world.get(e, Transform)!; tiles.set(tkey(Math.floor(t.x), Math.floor(t.y)), e); }
+    c = { tiles, size: st.size, tick: world.tick }; siltIdxCache.set(world, c);
+  }
+  const e = c.tiles.get(tkey(Math.floor(x), Math.floor(y)));
+  if (e === undefined || !world.isAlive(e) || !world.has(e, Silt)) return undefined;
+  const s = world.get(e, Silt)!;
+  return s.untilTick > world.tick ? { e, until: s.untilTick, fed: s.fed !== 0 } : undefined;
 }
 /** Tests / tools: how many tiles are seeded for flooding right now. */
 export function floodSeededCount(world: World): number { return floodState(world).seeded.size; }

@@ -374,6 +374,10 @@ export const TerrainEdit = defineComponent("TerrainEdit", { dig: "i16" }, { netw
  *  (a reload keeps the flood and its drain schedule) but not networked — the client sees the water through
  *  the terrain tilemap, and the drain is server-side state. */
 export const FloodTile = defineComponent("FloodTile", { origTile: "u8", drainTick: "u32", kind: "u8", dist: "u8" }, { persistent: true });
+/** ADR-787: flood silt — when a flood tile drains, its entity keeps this marker (untilTick = the tick the
+ *  silt washes out; fed = the standing-soil health boost has been applied). Server-only + persistent like
+ *  FloodTile: farming reads it on the crop cadence, never per frame. */
+export const Silt = defineComponent("Silt", { untilTick: "u32", fed: "u8" }, { persistent: true });
 export const SIGN_TEXT_MAX = 48;
 /** ADR-120 sign (signs.ts). kind = signs.json index + 1; rot = quarter turns; owner = PlayerId, clan = owner's clan at
  *  placement (edit rights); text = sanitized ASCII bytes, len used. Networked (rendered as a world label) + persistent. */
@@ -691,6 +695,7 @@ export const GAMEPLAY_COMPONENTS = [
   Well, // append-only (ADR-471 well water level; networked + persistent)
   RecentFoods, // append-only (ADR-470 diet groups of the last 8 foods eaten; networked + persistent)
   FloodTile, // append-only (ADR-467 flood water per tile; server-only, persistent)
+  Silt, // append-only (ADR-787 flood silt left on a drained tile; server-only, persistent)
   Discoveries, // append-only (ADR-498 first-visit discoveries per player; networked + persistent)
   Fishing, // append-only (ADR-493 per-fisher cast state; transient, derived — not networked, not persistent)
   PackMember, // append-only (ADR-539 predator pack member; server-only)

@@ -1,8 +1,8 @@
 /**
- * ADR-783: irrigation. Natural water waters only the crops it touches (nearWater's
- * adjacency probe); water standing in a player-dug tile (a channel bed or dug basin,
- * terrainDigAt < 0) reaches crops up to CHANNEL_REACH (2) tiles away, so a ditch dug
- * along a field waters two rows deep. Undug water at the same distance does nothing.
+ * ADR-783, as SUPERSEDED by ADR-787 (2026-12-14): originally only water standing in a
+ * player-dug tile reached crops (2 tiles); the user then ruled that ANY water waters
+ * crops up to 6 tiles from the water's edge. This suite now pins the ADR-787 rule:
+ * wateredReach is source-blind (lake, river or ditch) and bounded by irrigation.reach.
  */
 import { describe, expect, it } from "vitest";
 import { setSeason, setTimeOfDay, Weather } from "@engine/core";
@@ -18,30 +18,26 @@ function field(): { w: ReturnType<typeof makeWorld>; map: TileMap } {
   return { w, map };
 }
 
-describe("ADR-783 irrigation from dug channels", () => {
-  it("channelWatered: dug water 2 tiles away waters; undug water at 2 tiles does not; dug water 3 away does not", () => {
+describe("ADR-787 water reach (supersedes ADR-783)", () => {
+  it("wateredReach: natural water waters 6 tiles out, not 7; dug water counts the same", () => {
     const { w, map } = field();
-    // a water tile two tiles east of the crop spot (10,10)
-    map.setTile(12, 10, 1);
-    expect(G.channelWatered(w, 10.5, 10.5)).toBe(false); // undug (a pond shore): no irrigation reach
-    G.setTerrainDig(w, 12, 10, -2); // dig the tile into a channel bed
-    expect(G.channelWatered(w, 10.5, 10.5)).toBe(true);
-    expect(G.channelWatered(w, 9.5, 10.5)).toBe(false); // 3 tiles away: beyond reach
-    expect(G.channelWatered(w, 10.5, 12.5)).toBe(true); // diagonal counts (Chebyshev)
+    map.setTile(16, 10, 1); // a pond tile; the crop spot is (10,10), 6 tiles west
+    expect(G.wateredReach(w, 10.5, 10.5)).toBe(true); // exactly at reach
+    expect(G.wateredReach(w, 9.5, 10.5)).toBe(false); // 7 tiles away: beyond reach
+    expect(G.wateredReach(w, 10.5, 16.5)).toBe(true); // diagonal counts (Chebyshev)
+    const { w: w2, map: map2 } = field();
+    map2.setTile(13, 10, 1); G.setTerrainDig(w2, 13, 10, -2); // a dug ditch tile, 3 away
+    expect(G.wateredReach(w2, 10.5, 10.5)).toBe(true);
   });
 
-  it("a crop beside a dug channel grows without rain or a watering can; the same crop by an undug pond does not", () => {
+  it("a crop 5 tiles from a natural pond grows without rain or a watering can", () => {
     const { w, map } = field();
-    map.setTile(12, 10, 1); G.setTerrainDig(w, 12, 10, -2);
+    map.setTile(15, 10, 1);
     const c = G.spawnCrop(w, 10.5, 10.5, G.plantableBySeed("wheat_seeds"));
     expect(G.plantNeed(w, c)).toBe("growing");
     expect(G.growthMul(w, { waterUntilTick: 0, fertilized: 0 }, 10.5, 10.5)).toBeGreaterThan(0);
-    // undug pond at the same distance: no reach, the crop still wants water
-    const { w: w2, map: map2 } = field();
-    map2.setTile(12, 10, 1);
-    const c2 = G.spawnCrop(w2, 10.5, 10.5, G.plantableBySeed("wheat_seeds"));
-    expect(G.channelWatered(w2, 10.5, 10.5)).toBe(false);
-    expect(G.plantNeed(w2, c2)).toBe("water");
+    // and one beyond the reach still wants water
+    const far = G.spawnCrop(w, 8.5, 10.5, G.plantableBySeed("wheat_seeds"));
+    expect(G.plantNeed(w, far)).toBe("water");
   });
-
 });

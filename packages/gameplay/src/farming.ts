@@ -8,7 +8,7 @@
 import { DEFAULT_TICK_HZ, SeasonId, timeOfDay, Transform, Weather, entityIndex, seasonAt, type Entity, type World } from "@engine/core";
 import { installSpatialIndex } from "@engine/world";
 import raw from "../data/farming.json";
-import { BuildPiece, Crop, Dead, Equipment, GrownPlant, IntentAction, PlayerIntent, ResourceNode, WorkerTarget } from "./components.js";
+import { BuildPiece, Crop, Dead, Equipment, GrownPlant, IntentAction, PlayerIntent, ResourceNode, Silt, WorkerTarget } from "./components.js";
 import { gameplayDefs, isAuthority } from "./config.js";
 import type { GameDefs } from "./defs.js";
 import { takeSip } from "./food.js";
@@ -18,11 +18,12 @@ import { indexEntity, spawnResourceNode } from "./spawn.js";
 import { hasPrivilege } from "./building/place.js";
 import { populationTile } from "./population.js";
 import { nearWater, tileIsWater } from "./systems/vitals.js";
+import { siltAt } from "./flood.js"; // ADR-787: flood silt (flood.ts imports no farming module — no cycle)
 import { HYDRO, hydroTableAt, hydroTables, takeTrayFertilizer } from "./power/hydro.js";
 import { surfaceTemperature } from "./systems/environment.js";
 import { isRaining } from "./realism.js";
 import { coldFrames, inColdFrame, sprayedAt } from "./placeables/farm.js"; // ADR-597/598
-import { isUnderground, terrainDigAt } from "./terrain_depth.js";
+import { isUnderground } from "./terrain_depth.js";
 import { lightAt } from "./systems/lights.js";
 import { swapChunkNode } from "./world.js"; // ADR-469: a wild sapling's matured node inherits its chunk tracking
 
@@ -30,7 +31,7 @@ export type PlantType = "crop" | "bush" | "tree";
 export interface Plantable { seed: string; key: string; type: PlantType; growSeconds: number; stages: number; becomes: string; tiles: number[];
   /** ADR-247: world-spawned resource nodes of the same species (where the seed is first found). */
   wild: string[] }
-export interface FarmingData { unwateredMul: number; wateredMul: number; wateredSeconds: number; fertilizerMul: number; fertilizerSeconds: number; /** ADR-352: dung fertilizer lasts this long (same 1.5x mul — longer, not stronger). */ dungFertilizerSeconds: number; /** ADR-460: compost (raw rot) lasts this long. */ compostFertilizerSeconds: number; waterRadius: number; fertilizeRadius: number; plantReach: number; minSpacing: number; tickSeconds: number; plantables: Plantable[]; /** ADR-715: soil depletion tuning. */ soil: { useCost: number; sameKindPenalty: number; rotationBonus: number; fertilizerRestore: number; regenPerDay: number; minMul: number } }
+export interface FarmingData { unwateredMul: number; wateredMul: number; wateredSeconds: number; fertilizerMul: number; fertilizerSeconds: number; /** ADR-352: dung fertilizer lasts this long (same 1.5x mul — longer, not stronger). */ dungFertilizerSeconds: number; /** ADR-460: compost (raw rot) lasts this long. */ compostFertilizerSeconds: number; waterRadius: number; fertilizeRadius: number; plantReach: number; minSpacing: number; tickSeconds: number; plantables: Plantable[]; /** ADR-715: soil depletion tuning. */ soil: { useCost: number; sameKindPenalty: number; rotationBonus: number; fertilizerRestore: number; regenPerDay: number; minMul: number }; /** ADR-787: water reach + riparian fertility + flood silt. */ irrigation: { reach: number; riparianSoilFloor: number; riparianRegenMul: number; siltRestore: number; siltWaterDays: number } }
 export const FARMING: FarmingData = raw as unknown as FarmingData;
 export const FARM_TOOL = { hoe: "hoe", wateringCan: "watering_can", fertilizer: "fertilizer", dungFertilizer: "dung_fertilizer" } as const;
 /** Crop.kind -> plantable (kind 0 = tilled soil). */
@@ -101,7 +102,14 @@ export function till(world: World, e: Entity, x: number, y: number, dryRun = fal
   if (hasForeignZone(world, e, x, y)) return FarmFail.NoPrivilege;
   if (!tileOk(world, x, y, [3, 4])) return FarmFail.BadTile;
   if (near(world, x, y, FARMING.minSpacing).some((o) => world.has(o, Crop) || world.has(o, ResourceNode))) return FarmFail.Occupied;
-  if (!dryRun) spawnCrop(world, x, y, 0); return FarmFail.None;
+  if (!dryRun) {
+    const soil = spawnCrop(world, x, y, 0);
+    // ADR-787: soil tilled on flood silt starts watered for the silt's remaining window (its
+    // health is already full when fresh — the silt's gift here is the water, not the health).
+    const silt = isUnderground(world, x, y) ? undefined : siltAt(world, x, y);
+    if (silt) world.set(soil, Crop, { waterUntilTick: silt.until });
+  }
+  return FarmFail.None;
 }
 const hasForeignZone = (world: World, e: Entity, x: number, y: number): boolean => !hasPrivilege(world, e, x, y);
 /** Plant `seed` (item key) at x,y. Crops need tilled soil there; trees / bushes need a free spot. */
@@ -189,22 +197,26 @@ export function isSunUp(world: World): boolean {
 export function droughtTicks(world: World): number {
   const len = timeOfDay(world).dayLengthTicks; return 2 * (len > 0 ? len : 3600 * DEFAULT_TICK_HZ);
 }
-/** ADR-783: irrigation reach of a dug channel, in tiles (Chebyshev). Natural water only
- * waters the crops it touches (nearWater's adjacency probe), but a player-dug ditch carries
- * water into a field: water standing in a dug tile (terrainDigAt < 0 — a channel bed or a
- * dug basin) also waters crops this far away, so one ditch along a field waters two rows
- * deep. Checked only where the cheap water checks already failed, on the crop tick's
- * cadence — never per frame, never per tick. */
-export const CHANNEL_REACH = 2;
-export function channelWatered(world: World, x: number, y: number): boolean {
+/** ADR-787 (supersedes ADR-783's dug-only ring-2): ANY water — lake, river or a dug ditch —
+ * waters crops up to FARMING.irrigation.reach (6) tiles from the water's edge, and land in
+ * that band is riparian (richer soil, see growthMul / the fallow regen). Ring scan from the
+ * adjacency ring outward, first water wins, so shore crops resolve in a few probes; the full
+ * scan only happens for crops far from any water. Runs only where the cheap checks already
+ * failed, on the crop tick's cadence — never per frame, never per tick. Frozen water does
+ * not count (tileIsWater). */
+export function wateredReach(world: World, x: number, y: number): boolean {
+  const reach = FARMING.irrigation?.reach ?? 6;
   const cx = Math.floor(x), cy = Math.floor(y);
-  for (let dy = -CHANNEL_REACH; dy <= CHANNEL_REACH; dy++) for (let dx = -CHANNEL_REACH; dx <= CHANNEL_REACH; dx++) {
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < CHANNEL_REACH) continue; // the inner tiles are nearWater's adjacency job
-    const tx = cx + dx, ty = cy + dy;
-    if (terrainDigAt(world, tx, ty) < 0 && tileIsWater(world, tx, ty)) return true;
+  for (let d = 2; d <= reach; d++) {
+    for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue;
+      if (tileIsWater(world, cx + dx, cy + dy)) return true;
+    }
   }
   return false;
 }
+/** ADR-787: game-day length in ticks (the drought clock's fallback when the clock is unset). */
+const dayTicks = (world: World): number => { const len = timeOfDay(world).dayLengthTicks; return len > 0 ? len : 3600 * DEFAULT_TICK_HZ; };
 export type PlantNeed = "growing" | "water" | "dark" | "dormant";
 /** ADR-286: why a plant is (not) growing now: pure read, used by prompts, QA and tests. */
 export function plantNeed(world: World, e: Entity): PlantNeed | undefined {
@@ -212,7 +224,7 @@ export function plantNeed(world: World, e: Entity): PlantNeed | undefined {
   if (hydroTableAt(hydroTables(world), t.x, t.y)?.live) return "growing"; // ADR-592: the table lights and waters it
   const under = isUnderground(world, t.x, t.y);
   if (!under && isCropDormant(world) && !inColdFrame(coldFrames(world), t.x, t.y)) return "dormant"; // ADR-597/598: a cold frame grows through winter
-  if (!(c.waterUntilTick > world.tick || (!under && isRaining(world.env(Weather).kind)) || nearWater(world, t.x, t.y) || channelWatered(world, t.x, t.y) || sprayedAt(world, t.x, t.y))) return "water";
+  if (!(c.waterUntilTick > world.tick || (!under && isRaining(world.env(Weather).kind)) || nearWater(world, t.x, t.y) || wateredReach(world, t.x, t.y) || sprayedAt(world, t.x, t.y))) return "water";
   if ((under || !isSunUp(world)) && lightAt(world, t.x, t.y, 0) === undefined) return "dark";
   return "growing";
 }
@@ -221,10 +233,14 @@ export function plantNeed(world: World, e: Entity): PlantNeed | undefined {
  * ADR-368: `pre` carries the per-pass globals (raining, sunUp) so the crop loop does not re-derive the time
  * of day and the weather per plant; without it the live reads are used, exactly as before. */
 export function growthMul(world: World, c: { waterUntilTick: number; fertilized: number; soilHealth?: number }, x?: number, y?: number, pre?: { raining: boolean; sunUp: boolean }): number {
-  const wet = c.waterUntilTick > world.tick || (pre?.raining ?? isRaining(world.env(Weather).kind)) || (x !== undefined && y !== undefined && (nearWater(world, x, y) || channelWatered(world, x, y)));
+  const byWater = x !== undefined && y !== undefined && (nearWater(world, x, y) || wateredReach(world, x, y));
+  const wet = c.waterUntilTick > world.tick || (pre?.raining ?? isRaining(world.env(Weather).kind)) || byWater;
   if (!wet) return 0;
   if (!(pre?.sunUp ?? isSunUp(world)) && (x === undefined || y === undefined || lightAt(world, x, y, 0) === undefined)) return 0;
-  return FARMING.wateredMul * (c.fertilized ? FARMING.fertilizerMul : 1) * soilMul(c.soilHealth);
+  // ADR-787: riparian soil — within reach of water, soil health counts as at least the floor
+  // for growth, so tired shore soil still grows decently (inland soil gets no such mercy).
+  const health = byWater && c.soilHealth !== undefined ? Math.max(c.soilHealth, FARMING.irrigation?.riparianSoilFloor ?? 40) : c.soilHealth;
+  return FARMING.wateredMul * (c.fertilized ? FARMING.fertilizerMul : 1) * soilMul(health);
 }
 /** ADR-715: depleted soil grows slower, down to soil.minMul at zero health. */
 export const soilMul = (soilHealth: number | undefined): number =>
@@ -295,11 +311,22 @@ export function cropGrowthSystem(world: World): void {
     const c = world.get(e, Crop)!;
     // ADR-715: fallow soil slowly recovers health (growth field is the fractional accumulator).
     if (c.kind === 0) {
-      if (c.soilHealth < 100) {
-        const acc = c.growth + (dt / 3600) * FARMING.soil.regenPerDay;
-        if (acc >= 1) { world.set(e, Crop, { growth: acc - 1, soilHealth: Math.min(100, c.soilHealth + 1) }); }
-        else world.setField(e, Crop, "growth", acc);
+      const tf0 = world.get(e, Transform)!;
+      let health = c.soilHealth;
+      // ADR-787: silt on fallow soil keeps it watered and feeds it once (+siltRestore health).
+      const silt0 = isUnderground(world, tf0.x, tf0.y) ? undefined : siltAt(world, tf0.x, tf0.y);
+      if (silt0) {
+        if (c.waterUntilTick < silt0.until) world.set(e, Crop, { waterUntilTick: silt0.until });
+        if (!silt0.fed) { world.setField(silt0.e, Silt, "fed", 1); health = Math.min(100, health + (FARMING.irrigation?.siltRestore ?? 30)); }
       }
+      if (health < 100) {
+        // ADR-787: fallow soil within water's reach recovers riparianRegenMul times faster.
+        const regenMul = nearWater(world, tf0.x, tf0.y) || wateredReach(world, tf0.x, tf0.y) ? (FARMING.irrigation?.riparianRegenMul ?? 3) : 1;
+        const acc = c.growth + (dt / 3600) * FARMING.soil.regenPerDay * regenMul;
+        if (acc >= 1) { world.set(e, Crop, { growth: acc - 1, soilHealth: Math.min(100, health + 1) }); }
+        else if (health !== c.soilHealth) { world.set(e, Crop, { growth: acc, soilHealth: health }); }
+        else world.setField(e, Crop, "growth", acc);
+      } else if (health !== c.soilHealth) world.set(e, Crop, { soilHealth: health });
       continue;
     }
     const p = plantableOf(c.kind); if (!p) continue;
@@ -316,16 +343,25 @@ export function cropGrowthSystem(world: World): void {
     if (fertilized !== c.fertilized || fertilizerUntilTick !== c.fertilizerUntilTick) world.set(e, Crop, { fertilized, fertilizerUntilTick });
     // ADR-286 water / drought clock: rain (open sky only) or water beside the plant keeps it watered; a legacy 0 starts now.
     let wut = c.waterUntilTick;
-    if ((!under && raining) || nearWater(world, tf.x, tf.y) || channelWatered(world, tf.x, tf.y) || sprayedAt(world, tf.x, tf.y)) wut = Math.max(wut, world.tick + Math.round(FARMING.wateredSeconds * DEFAULT_TICK_HZ));
+    let soilHealth = c.soilHealth;
+    // ADR-787: flood silt waters the crop (up to siltWaterDays ahead, never past the wash-out)
+    // and feeds its soil once (+siltRestore health, marked on the silt record itself).
+    const silt = under ? undefined : siltAt(world, tf.x, tf.y); // silt is a surface gift; it never reaches a dug-under farm
+    if (silt) {
+      wut = Math.max(wut, Math.min(silt.until, world.tick + Math.round((FARMING.irrigation?.siltWaterDays ?? 2) * dayTicks(world))));
+      if (!silt.fed) { world.setField(silt.e, Silt, "fed", 1); soilHealth = Math.min(100, soilHealth + (FARMING.irrigation?.siltRestore ?? 30)); }
+    }
+    if ((!under && raining) || nearWater(world, tf.x, tf.y) || wateredReach(world, tf.x, tf.y) || sprayedAt(world, tf.x, tf.y)) wut = Math.max(wut, world.tick + Math.round(FARMING.wateredSeconds * DEFAULT_TICK_HZ));
     else if (wut === 0) wut = dryClock(world);
     if (dorm && !under && wut < world.tick) wut = world.tick; // ADR-286: no drought clock while dormant (winter)
     if (wut !== c.waterUntilTick) world.set(e, Crop, { waterUntilTick: wut });
+    if (soilHealth !== c.soilHealth) world.set(e, Crop, { soilHealth });
     if (world.tick > wut + drought) { // ADR-286: died of prolonged drought (crop -> bare tilled soil; sapling / bush gone)
       if (p.type === "crop") world.set(e, Crop, { kind: 0, stage: 0, growth: 0, waterUntilTick: 0, fertilized: 0 }); else world.destroy(e);
       emit(world, PlantDied, { x: tf.x, y: tf.y, kind: c.kind }); continue;
     }
     if (dorm && !under) continue;
-    const cw = { waterUntilTick: wut, fertilized, soilHealth: c.soilHealth };
+    const cw = { waterUntilTick: wut, fertilized, soilHealth };
     const mul = under ? undergroundGrowthMul(world, cw, tf.x, tf.y) : growthMul(world, cw, tf.x, tf.y, { raining, sunUp }); if (!(mul > 0)) continue;
     const growth = Math.min(1, c.growth + (dt / p.growSeconds) * mul);
     if (growth >= 1) { const targetId = world.getField(e, WorkerTarget, "id");
