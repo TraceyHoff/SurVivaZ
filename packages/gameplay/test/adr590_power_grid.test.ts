@@ -24,13 +24,17 @@ const lightOf = (w: World, p: Entity): number => {
 const solve = (w: World): void => steps(w, G.POWER.everyTicks);
 
 describe("ADR-590 power data", () => {
-  it("every power.json piece exists, is crafted from a kit at the electrician's workstation (except the workstation)", () => {
+  it("every power.json piece exists; source/battery kits craft at the workbench (ADR-788 bootstrap), the rest at the electrician's workstation", () => {
     for (const key of Object.keys(G.POWER.pieces)) {
       const def = d.pieces.get(pid(key)); expect(def, key).toBeDefined();
       if (key === "electrician_workstation") { expect(def!.station).toBe(G.StationKind.Electrician); continue; }
       let id = 0; try { id = d.itemId(`kit_${key}`); } catch { id = d.itemId(`unit_${key}`); } // ADR-598: new appliances are unit_<key>, not kit_<key>
       const kit = [...d.recipes.values()].find((r) => r.output.item === id);
-      expect(kit?.station, key).toBe(G.StationKind.Electrician);
+      // ADR-788: producers and batteries are the bootstrap chain — they must be craftable
+      // before any power exists, so their kits live at the (unpowered) workbench. Consumers,
+      // pylons and the powered stations stay at the electrician's workstation.
+      const role = G.POWER.pieces[key]!.role;
+      expect(kit?.station, key).toBe(role === "source" || role === "battery" ? G.StationKind.Workbench : G.StationKind.Electrician);
     }
   });
   it("wind curve: nothing below cut-in or above cut-out, full from rated speed", () => {
