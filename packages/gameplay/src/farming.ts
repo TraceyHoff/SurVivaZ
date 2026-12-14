@@ -20,7 +20,7 @@ import { populationTile } from "./population.js";
 import { nearWater, tileIsWater } from "./systems/vitals.js";
 import { siltAt } from "./flood.js"; // ADR-787: flood silt (flood.ts imports no farming module — no cycle)
 import { HYDRO, hydroTableAt, hydroTables, takeTrayFertilizer } from "./power/hydro.js";
-import { surfaceTemperature } from "./systems/environment.js";
+import { droughtDryMul, surfaceTemperature } from "./systems/environment.js";
 import { isRaining } from "./realism.js";
 import { coldFrames, inColdFrame, sprayedAt } from "./placeables/farm.js"; // ADR-597/598
 import { isUnderground } from "./terrain_depth.js";
@@ -291,6 +291,7 @@ export function cropGrowthSystem(world: World): void {
   const sunUp = isSunUp(world);
   const dormant = isCropDormant(world);
   const drought = droughtTicks(world);
+  const dryMul = droughtDryMul(world); // ADR-789: >1 only while a drought pattern runs
   // Task 28: below 40°F ambient, outdoor crops/plants die (fruit trees die; ordinary trees and berry bushes survive).
   // The kill pass runs even while dormant — a frost kills a field that stopped growing. A killed crop reverts to
   // empty tilled soil (kind 0) so the player can replant; a killed wild node is depleted (amount 0, regrows later).
@@ -348,11 +349,17 @@ export function cropGrowthSystem(world: World): void {
     // and feeds its soil once (+siltRestore health, marked on the silt record itself).
     const silt = under ? undefined : siltAt(world, tf.x, tf.y); // silt is a surface gift; it never reaches a dug-under farm
     if (silt) {
-      wut = Math.max(wut, Math.min(silt.until, world.tick + Math.round((FARMING.irrigation?.siltWaterDays ?? 2) * dayTicks(world))));
+      // ADR-789: silt moisture is stored soil moisture — under a drought it spans dryMul x less time.
+      wut = Math.max(wut, Math.min(silt.until, world.tick + Math.round(((FARMING.irrigation?.siltWaterDays ?? 2) * dayTicks(world)) / dryMul)));
       if (!silt.fed) { world.setField(silt.e, Silt, "fed", 1); soilHealth = Math.min(100, soilHealth + (FARMING.irrigation?.siltRestore ?? 30)); }
     }
-    if ((!under && raining) || nearWater(world, tf.x, tf.y) || wateredReach(world, tf.x, tf.y) || sprayedAt(world, tf.x, tf.y)) wut = Math.max(wut, world.tick + Math.round(FARMING.wateredSeconds * DEFAULT_TICK_HZ));
+    const refreshed = (!under && raining) || nearWater(world, tf.x, tf.y) || wateredReach(world, tf.x, tf.y) || sprayedAt(world, tf.x, tf.y);
+    if (refreshed) wut = Math.max(wut, world.tick + Math.round(FARMING.wateredSeconds * DEFAULT_TICK_HZ));
     else if (wut === 0) wut = dryClock(world);
+    // ADR-789: under a drought pattern, stored moisture evaporates at dryMul x the normal rate —
+    // each pass burns (dryMul - 1) extra passes' worth of the remaining watered span. Actively
+    // watered crops (rain, shore reach, sprinklers) are exempt: their source is live water.
+    if (dryMul > 1 && !refreshed && !dorm && !under && wut > world.tick) wut = Math.max(world.tick, wut - Math.round(CROP_EVERY * (dryMul - 1)));
     if (dorm && !under && wut < world.tick) wut = world.tick; // ADR-286: no drought clock while dormant (winter)
     if (wut !== c.waterUntilTick) world.set(e, Crop, { waterUntilTick: wut });
     if (soilHealth !== c.soilHealth) world.set(e, Crop, { soilHealth });

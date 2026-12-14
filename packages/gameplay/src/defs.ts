@@ -189,7 +189,7 @@ export interface EnvironmentTuning {
   /** ADR-701: multi-day weather patterns, rolled once per day. A drought holds Clear weather (no
    *  precipitation of any kind) for droughtDays; a wet spell holds constant Rain — or Snow when snow
    *  is seasonally allowed — for wetDays. Absent = patterns off. */
-  readonly patterns?: { readonly droughtChancePerDay: number; readonly droughtDays: readonly [number, number]; readonly wetChancePerDay: number; readonly wetDays: readonly [number, number]; /** ADR-722: spring snowmelt window in days (0/absent = melt off). */ readonly meltDays?: number };
+  readonly patterns?: { readonly droughtChancePerDay: number; readonly droughtDays: readonly [number, number]; readonly wetChancePerDay: number; readonly wetDays: readonly [number, number]; /** ADR-722: spring snowmelt window in days (0/absent = melt off). */ readonly meltDays?: number; /** ADR-789: while a drought pattern runs, stored soil moisture dries at this multiple of the normal rate (absent/≤1 = no acceleration). */ readonly droughtDryMul?: number };
   readonly altitudeLapse: number;
   /** ADR-530: caps on the total altitude-lapse effect (°C) — cold cap at altitude, warm cap below
    *  sea level. Absent = the world defaults (30 / 15); environment.json carries the knobs. */

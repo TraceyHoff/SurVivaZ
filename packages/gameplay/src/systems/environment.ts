@@ -131,6 +131,16 @@ export function weatherPatternState(world: World): { pattern: number; endsAtTick
   const p = world.getResource(WeatherPatternRes);
   return { pattern: p?.pattern ?? 0, endsAtTick: p?.endsAtTick ?? 0 };
 }
+/** ADR-789: the soil-drying multiplier while a drought pattern runs (patterns.droughtDryMul,
+ *  shipped 2; 1 = no acceleration). The crop pass reads it once per pass. Patterns are
+ *  session-scoped (ADR-701), so after a reload the faster drying resumes only when the
+ *  next pattern rolls — the same limit the pattern system itself already has. */
+export function droughtDryMul(world: World): number {
+  const p = world.getResource(WeatherPatternRes);
+  if (!p || p.pattern !== 1) return 1;
+  const mul = gameplayDefs(world).environment.patterns?.droughtDryMul ?? 1;
+  return mul > 1 ? mul : 1;
+}
 /** The kind a pattern holds: drought is always Clear (bone dry); a wet spell is Snow when snow is
  *  seasonally allowed, Rain otherwise. */
 function patternKind(env: EnvironmentTuning, si: SeasonInfo, time: TimeOfDayInfo, pattern: number): WeatherKind {
