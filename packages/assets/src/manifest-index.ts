@@ -72,6 +72,9 @@ export const MANIFEST_INDEX: readonly ManifestFragmentRef[] = [
   // ADR-763: the Crew Station roster board (atlas painted at runtime by
   // apps/client/src/adr763-art.ts; the fragment carries layout only, no PNG files).
   { name: "adr763", url: "pack/adr763/manifest.adr763.json", optional: true },
+  // ADR-784: bait pile + snare trap (atlas painted at runtime by
+  // apps/client/src/adr784-art.ts; the fragment carries layout only, no PNG files).
+  { name: "adr784", url: "pack/adr784/manifest.adr784.json", optional: true },
   // ADR-724: blood-drop decal art (atlas painted at runtime by
   // apps/client/src/footprints-art.ts; the fragment carries layout only, no PNG files).
   { name: "adr724", url: "pack/adr724/manifest.adr724.json", optional: true },

@@ -1,7 +1,6 @@
 {
   "$comment": "ADR-110 sprite/icon fallbacks. A key is drawn as itself whenever the art pack has it (real art takes over automatically); otherwise the first resolvable `to` candidate is used (recursively), with `tint` (multiply #rrggbb) and `scale` applied. stages: crop_<plant>_<n> / sapling_<key>_<n> derive from the plant sprite scaled per stage. icons: per-item icon fallbacks, then per-category generic icons. Keys with no resolvable candidate are skipped (clutter only).",
   "sprites": {
-    "snare_trap": {"to": ["bear_trap"]}, "bait_pile": {"to": ["berry_bush"], "tint": "#b0503c", "scale": 0.7},
     "oak_tree": {
       "to": [
         "tree"
@@ -1728,7 +1727,6 @@
     }
   },
   "icons": {
-    "build_snare_trap": "build_bear_trap", "build_bait_pile": "raw_meat",
     "raw_venison": "raw_meat",
     "cooked_venison": "cooked_meat",
     "raw_poultry": "raw_meat",
