@@ -7,7 +7,7 @@
  *    BuildingGrid isCovered/exposure + edge-wall enclosure, wetness, felt temperature, buff modifiers;
  *    Task 24: inside an enclosed room the fire heat is smoothed into RoomHeat (slow rise/fall), not instant.
  *  - chunk surface wetness (every 20 ticks): rises with rain, dries with wind and sun.
- * WeatherKind values are stable (renderer contract): 0 Clear, 1 Rain, 2 Storm, 3 Snow, 4 Fog, 5 Overcast, 6 Heat, 7 Blizzard, 8 Windy, 9 ColdSnap.
+ * WeatherKind values are stable (renderer contract): 0 Clear, 1 Rain, 2 Storm, 3 Snow, 4 Fog, 5 Overcast, 6 Heat, 7 Blizzard, 8 Windy, 9 ColdSnap, 10 HeatLightning (ADR-796).
  *  - seasons (ADR-239): core Season on the environment; season weather tables + seasonal temperature live here.
  */
 import { poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
@@ -90,6 +90,7 @@ export function seasonalWeatherDef(env: EnvironmentTuning, si: SeasonInfo, kind:
 export const WEATHER_LADDER: Readonly<Record<number, number>> = {
   [WeatherKind.Clear]: 0, [WeatherKind.Heat]: 1, [WeatherKind.Windy]: 1, [WeatherKind.Overcast]: 2,
   [WeatherKind.Fog]: 2, [WeatherKind.Rain]: 3, [WeatherKind.Snow]: 3, [WeatherKind.Storm]: 4, [WeatherKind.Blizzard]: 4, [WeatherKind.ColdSnap]: 3,
+  [WeatherKind.HeatLightning]: 2, // ADR-796: a dry storm — sits with the overcast rung, under rain
 };
 /** Front bias for rolling `to` while `from` is current: adjacent rungs full weight, two rungs 0.45, further 0.15 (never zero — a freak jump stays possible). */
 export function weatherTransitionBias(from: number, to: number): number {
@@ -108,11 +109,15 @@ export function biasedWeatherWeights(table: readonly WeatherDef[], from: number)
 /** ADR-701: the active multi-day weather pattern (0 none, 1 drought, 2 wet spell). Session-scoped like
  *  the ramp; the pattern's spell itself lives in the Weather env (kind + endsAtTick), so a reload keeps
  *  the remaining drought / wet spell running as one long spell. */
-interface WeatherPattern { pattern: number; endsAtTick: number; lastDay: number }
+interface WeatherPattern { pattern: number; endsAtTick: number; lastDay: number;
+  /** ADR-796: consecutive hot days (see isHotDay) and the day-boundary bookkeeping for them. */
+  hotStreak: number; hotLastDay: number; hotToday: boolean;
+  /** ADR-796: next tick a heat-lightning break may interrupt a drought's Clear hold (0 = none scheduled). */
+  hlNextTick: number }
 const WeatherPatternRes = defineResource<WeatherPattern>("gameplay.WeatherPattern");
 function weatherPattern(world: World): WeatherPattern {
   let p = world.getResource(WeatherPatternRes);
-  if (!p) world.setResource(WeatherPatternRes, (p = { pattern: 0, endsAtTick: 0, lastDay: -1 }));
+  if (!p) world.setResource(WeatherPatternRes, (p = { pattern: 0, endsAtTick: 0, lastDay: -1, hotStreak: 0, hotLastDay: -1, hotToday: false, hlNextTick: 0 }));
   return p;
 }
 /**
@@ -146,6 +151,51 @@ export function droughtDryMul(world: World): number {
 function patternKind(env: EnvironmentTuning, si: SeasonInfo, time: TimeOfDayInfo, pattern: number): WeatherKind {
   if (pattern === 1) return WeatherKind.Clear;
   return snowAllowed(env, si, time) ? WeatherKind.Snow : WeatherKind.Rain;
+}
+
+/** ADR-796: a season-table entry for `kind` with weight > 0 (current season, or the next while
+ *  actually blending into it — si.next names the following season all year, so it only counts
+ *  when si.blend > 0) — i.e. the season offers the kind at all. */
+export function seasonTableEntry(env: EnvironmentTuning, si: SeasonInfo, kind: WeatherKind): WeatherDef | undefined {
+  const st = env.seasons; if (!st || si.lengthDays <= 0) return undefined;
+  for (const i of si.blend > 0 ? [si.index, si.next] : [si.index]) { const d = st.seasons[i]!.weather.find((w) => w.kind === kind && w.weight > 0); if (d) return d; }
+  return undefined;
+}
+/** ADR-796: the hot-day threshold (deg C) — 2 degrees under the top of the blended hot band
+ *  (heatWaveRange low end where a season defines one, else the top of its normal tempRange).
+ *  Only summer defines a heatWaveRange, so only summer days can be hot. Undefined = seasons off. */
+export function hotDayThreshold(env: EnvironmentTuning, si: SeasonInfo): number | undefined {
+  const st = env.seasons; if (!st || si.lengthDays <= 0) return undefined;
+  let top = 0, wsum = 0;
+  for (let i = 0; i < st.seasons.length; i++) {
+    const wgt = si.weights[i]!; if (wgt <= 0) continue; const s = st.seasons[i]!;
+    top += wgt * (s.heatWaveRange ? s.heatWaveRange[0] : s.tempRange[1]); wsum += wgt;
+  }
+  return wsum > 0 ? top / wsum - 2 : undefined;
+}
+/** ADR-796: was `day` a hot day? Its peak seasonal base temperature (the day curve tops out at
+ *  t = 0.54) reached the hot threshold. Deterministic — the temperature model is a pure function
+ *  of the day, so the streak needs no saved history beyond its counter. */
+export function isHotDay(env: EnvironmentTuning, si: SeasonInfo, day: number): boolean {
+  const th = hotDayThreshold(env, si); if (th === undefined) return false;
+  const peak: TimeOfDayInfo = { t: 0.54, hours: 0.54 * 24, day, tickOfDay: 0, dayLengthTicks: 1 };
+  return seasonalBaseTemp(env, si, peak) >= th;
+}
+/** ADR-796: heat lightning eligibility — the user's gate: extended hot dry weather only. Either
+ *  a drought pattern is running, or at least 3 consecutive hot days stand. (While a drought runs
+ *  the pattern outranks the table, so the drought path is served by the breaks in weatherSystem;
+ *  this predicate gates the table roll and is exported for tests.) */
+export function heatLightningEligible(world: World): boolean {
+  const p = world.getResource(WeatherPatternRes);
+  if (!p) return false;
+  return p.pattern === 1 || p.hotStreak >= 3;
+}
+/** ADR-796: the current hot-day streak (tests / tools). */
+export function hotDayStreak(world: World): number { return world.getResource(WeatherPatternRes)?.hotStreak ?? 0; }
+const HL_GAP_DEFAULT: readonly [number, number] = [900, 2400];
+function heatLightningGap(env: EnvironmentTuning): readonly [number, number] {
+  const g = env.patterns?.heatLightningGapSeconds;
+  return g && g[0] <= g[1] ? g : HL_GAP_DEFAULT;
 }
 
 interface WeatherRamp { kind: number; endsAt: number; tIntensity: number; tWindSpeed: number; tWindDir: number }
@@ -212,6 +262,15 @@ export function weatherSystem(world: World, dt: number): void {
   easeWeather(world, dt); // ADR-627: ease toward the current spell's targets (no-op for pinned / unmanaged spells)
   const time = timeOfDay(world, world.tick + 1);
   const si = worldSeason(world, env, time); // the season this step ends in (like clockSystem)
+  // ADR-796: hot-day bookkeeping for the heat-lightning gate. A day counts hot when a Heat spell
+  // ran during it or its peak base temperature reached the hot threshold (isHotDay). Scored once,
+  // at the day boundary, for the day that just ended; session-scoped like the patterns (ADR-701).
+  const pat0 = weatherPattern(world);
+  if (w.kind === WeatherKind.Heat) pat0.hotToday = true;
+  if (time.day !== pat0.hotLastDay) {
+    if (pat0.hotLastDay >= 0) pat0.hotStreak = (pat0.hotToday || isHotDay(env, si, pat0.hotLastDay)) ? pat0.hotStreak + 1 : 0;
+    pat0.hotToday = false; pat0.hotLastDay = time.day;
+  }
   // Task 23: snow already falling re-rolls at once once the seasonal base temperature reaches freezing.
   const firstDay = timeOfDay(world).day === 0; // world age, not season age; includes loaded day-zero saves
   const rainOk = !firstDay || !isRaining(w.kind);
@@ -223,7 +282,7 @@ export function weatherSystem(world: World, dt: number): void {
   const cfg = env.patterns;
   if (cfg && w.endsAtTick !== PINNED) {
     const pat = weatherPattern(world);
-    if (pat.pattern !== 0 && world.tick >= pat.endsAtTick) pat.pattern = 0;
+    if (pat.pattern !== 0 && world.tick >= pat.endsAtTick) { pat.pattern = 0; pat.hlNextTick = 0; }
     if (time.day !== pat.lastDay) {
       pat.lastDay = time.day;
       if (pat.pattern === 0 && time.day > 0) {
@@ -232,6 +291,7 @@ export function weatherSystem(world: World, dt: number): void {
         if (roll < cfg.droughtChancePerDay || wet) {
           const days = wet ? world.rng.range(cfg.wetDays[0], cfg.wetDays[1]) : world.rng.range(cfg.droughtDays[0], cfg.droughtDays[1]);
           pat.pattern = wet ? 2 : 1;
+          if (pat.pattern === 1) { const gap = heatLightningGap(env); pat.hlNextTick = world.tick + secondsToTicks(world.rng.range(gap[0], gap[1]), dt); } // ADR-796: first drought break
           pat.endsAtTick = world.tick + secondsToTicks(days * env.dayLengthSeconds, dt);
           applySpell(world, dt, seasonalWeatherDef(env, si, patternKind(env, si, time, pat.pattern)), pat.endsAtTick - world.tick - 1);
           return;
@@ -240,6 +300,19 @@ export function weatherSystem(world: World, dt: number): void {
     }
     if (pat.pattern !== 0) {
       const want = patternKind(env, si, time, pat.pattern);
+      // ADR-796: heat-lightning breaks inside a drought. Heat lightning drops no rain, so it can
+      // interrupt the drought's Clear hold for one spell at a time (ADR-701's "no precipitation of
+      // any kind" is intact — this kind precipitates nothing); the hold resumes when the break
+      // ends. Only where the season's table offers the kind.
+      if (pat.pattern === 1 && seasonTableEntry(env, si, WeatherKind.HeatLightning)) {
+        if (w.kind === WeatherKind.HeatLightning && world.tick < w.endsAtTick) return; // break running
+        if (w.kind === want && pat.hlNextTick > 0 && world.tick >= pat.hlNextTick) {
+          applySpell(world, dt, seasonTableEntry(env, si, WeatherKind.HeatLightning)!);
+          const gap = heatLightningGap(env);
+          pat.hlNextTick = w.endsAtTick + secondsToTicks(world.rng.range(gap[0], gap[1]), dt);
+          return;
+        }
+      }
       if (w.kind === want && world.tick < w.endsAtTick) return; // pattern spell running
       applySpell(world, dt, seasonalWeatherDef(env, si, want), pat.endsAtTick - world.tick - 1);
       return;
@@ -254,6 +327,7 @@ export function weatherSystem(world: World, dt: number): void {
   const rollTable = table.map((d) => {
     if (firstDay && isRaining(d.kind)) return { ...d, weight: 0 };
     if (d.kind === WeatherKind.Heat && si.lengthDays > 0 && si.into < 1) return { ...d, weight: 0 };
+    if (d.kind === WeatherKind.HeatLightning && !heatLightningEligible(world)) return { ...d, weight: 0 }; // ADR-796: extended hot dry weather only (drought, or a 3+ day hot streak)
     if (isSnowing(d.kind) && !snowAllowed(env, si, time)) return { ...d, weight: 0 };
     return d;
   });

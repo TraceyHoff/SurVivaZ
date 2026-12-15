@@ -643,9 +643,10 @@ export class IsoRenderer implements Renderer {
     this.syncGrazedBinding(world); // ADR-256: single-world demos (client uses IsoView.setGrazed from the net world)
     this.sprites.season = sv; this.sprites.seasonSnowCap = Math.max(sv.snow * 1.15, sf.snow * 0.9);
     this.terrain.surfaceStyle = { puddles: su.puddles, wetDarken: su.wetDarken, skyRefl: su.skyReflection };
-    // lightning during storms
+    // lightning during storms — and during heat lightning (ADR-796: dryLightning carries the
+    // bolts with no precipitation; rain/snow levels stay 0 for that kind)
     this.flash = Math.max(0, this.flash - dt * 4);
-    if (style.lightning.enabled && ws.storm > 0.2) {
+    if (style.lightning.enabled && (ws.storm > 0.2 || ws.dryLightning > 0.2)) {
       this.nextBolt -= dt;
       if (this.nextBolt <= 0) {
         this.flash = 1; this.nextBolt = style.lightning.meanIntervalSec * (0.3 + Math.random() * 1.4);

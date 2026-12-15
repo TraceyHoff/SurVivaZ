@@ -13,7 +13,9 @@ import { loadBuildPieces, type BuildPieceDef, type BuildPieceRegistry, type RawB
 /** Weather kind ids (u8 in core Weather.kind). Owned by gameplay; append-only. */
 export const enum WeatherKind { Clear = 0, Rain = 1, Storm = 2, Snow = 3, Fog = 4,
   /** ADR-239 seasonal kinds */ Overcast = 5, Heat = 6, Blizzard = 7, Windy = 8,
-  /** ADR-645: a short, much-colder spell (fall/winter only). */ ColdSnap = 9 }
+  /** ADR-645: a short, much-colder spell (fall/winter only). */ ColdSnap = 9,
+  /** ADR-796: heat lightning — lightning with no rain at all (wetnessPerSec 0). Only rolls in
+   *  extended hot dry weather (see systems/environment.ts heatLightningEligible). */ HeatLightning = 10 }
 /** Kinds that drop snow (render snow particles + snow cover; never in summer). */
 export const isSnowing = (kind: number): boolean => kind === WeatherKind.Snow || kind === WeatherKind.Blizzard;
 
@@ -39,7 +41,7 @@ const CATEGORY: Record<string, ItemCategory> = { resource: ItemCategory.Resource
 const WEAR: Record<string, WearSlot> = { head: WearSlot.Head, torso: WearSlot.Torso, legs: WearSlot.Legs, feet: WearSlot.Feet, hands: WearSlot.Hands, back: WearSlot.Back, offhand: WearSlot.OffHand, accessory: WearSlot.Accessory };
 const TOOL: Record<string, ToolKind> = { none: ToolKind.None, axe: ToolKind.Axe, pickaxe: ToolKind.Pickaxe, shovel: ToolKind.Shovel, knife: ToolKind.Knife, brush: ToolKind.Brush, fishing: ToolKind.Fishing };
 const STATION: Record<string, StationKind> = { none: StationKind.None, campfire: StationKind.Campfire, workbench: StationKind.Workbench, furnace: StationKind.Furnace, anvil: StationKind.Anvil, garage: StationKind.Garage, dock: StationKind.Dock, shipyard: StationKind.Shipyard, electrician: StationKind.Electrician, tailor_bench: StationKind.TailorBench };
-const WEATHER: Record<string, WeatherKind> = { clear: WeatherKind.Clear, rain: WeatherKind.Rain, storm: WeatherKind.Storm, snow: WeatherKind.Snow, fog: WeatherKind.Fog, overcast: WeatherKind.Overcast, heat: WeatherKind.Heat, blizzard: WeatherKind.Blizzard, windy: WeatherKind.Windy, coldsnap: WeatherKind.ColdSnap };
+const WEATHER: Record<string, WeatherKind> = { clear: WeatherKind.Clear, rain: WeatherKind.Rain, storm: WeatherKind.Storm, snow: WeatherKind.Snow, fog: WeatherKind.Fog, overcast: WeatherKind.Overcast, heat: WeatherKind.Heat, blizzard: WeatherKind.Blizzard, windy: WeatherKind.Windy, coldsnap: WeatherKind.ColdSnap, heatlightning: WeatherKind.HeatLightning };
 export const WEATHER_KEYS: readonly string[] = Object.keys(WEATHER);
 const PLACEMENT: Record<string, Placement> = { cell: Placement.Cell, edge: Placement.Edge, opening: Placement.Opening, free: Placement.Free, tri: Placement.Tri };
 const OPENING: Record<string, SocketKind> = { door: SocketKind.Door, window: SocketKind.Window, hatch: SocketKind.Hatch };
@@ -189,7 +191,7 @@ export interface EnvironmentTuning {
   /** ADR-701: multi-day weather patterns, rolled once per day. A drought holds Clear weather (no
    *  precipitation of any kind) for droughtDays; a wet spell holds constant Rain — or Snow when snow
    *  is seasonally allowed — for wetDays. Absent = patterns off. */
-  readonly patterns?: { readonly droughtChancePerDay: number; readonly droughtDays: readonly [number, number]; readonly wetChancePerDay: number; readonly wetDays: readonly [number, number]; /** ADR-722: spring snowmelt window in days (0/absent = melt off). */ readonly meltDays?: number; /** ADR-789: while a drought pattern runs, stored soil moisture dries at this multiple of the normal rate (absent/≤1 = no acceleration). */ readonly droughtDryMul?: number };
+  readonly patterns?: { readonly droughtChancePerDay: number; readonly droughtDays: readonly [number, number]; readonly wetChancePerDay: number; readonly wetDays: readonly [number, number]; /** ADR-722: spring snowmelt window in days (0/absent = melt off). */ readonly meltDays?: number; /** ADR-789: while a drought pattern runs, stored soil moisture dries at this multiple of the normal rate (absent/≤1 = no acceleration). */ readonly droughtDryMul?: number; /** ADR-796: seconds between heat-lightning breaks inside a drought (the drought's Clear hold is interrupted by one heat-lightning spell per gap). */ readonly heatLightningGapSeconds?: readonly [number, number] };
   readonly altitudeLapse: number;
   /** ADR-530: caps on the total altitude-lapse effect (°C) — cold cap at altitude, warm cap below
    *  sea level. Absent = the world defaults (30 / 15); environment.json carries the knobs. */

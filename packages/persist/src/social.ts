@@ -4,6 +4,7 @@
  * - Groups are stored in core's own format (`GroupRegistry.encode()`, v2 with banners; v1 still decodes) as blob
  *   "groups". Persist does not reinterpret the bytes.
  * - Claims use core's ClaimRegistry codec (v1, magic "CLLM"), blob "claims".
+ * - Pending lightning strikes (ADR-796) use persist's own v1 codec, blob "lightning".
  * - Per-entity privilege data (OwnedBy, AccessList, PlayerId, Membership) are persistent components: they travel with
  *   the chunk codec (structures/containers) or the player record (players), not here.
  */
@@ -35,7 +36,37 @@ export function loadClaimsInto(store: WorldStore, reg: ClaimRegistry): boolean {
  *   (OwnerKind.Player/Group) so "sales of player 7" is a listRecords query. Written incrementally via
  *   `entriesSince`; rows older than the ledger's capacity are deleted in the same batch.
  */
-export interface SocialState { groups: GroupRegistry; claims: ClaimRegistry; names?: PlayerNameRegistry; ledger?: SaleLedger }
+export interface SocialState { groups: GroupRegistry; claims: ClaimRegistry; names?: PlayerNameRegistry; ledger?: SaleLedger; pendingStrikes?: PendingStrikeSource }
+
+/**
+ * ADR-796: pending lightning strikes (gameplay's PendingStrikeStore, structurally) — strikes
+ * recorded for chunks that were not resident when they fell. Blob "lightning", format v1:
+ * u32 count, then per record f32 x, f32 y, u32 tick. The store caps itself (64, oldest dropped);
+ * the saver rewrites the blob whenever `seq` moves.
+ */
+export const LIGHTNING_BLOB = "lightning";
+export const LIGHTNING_VERSION = 1;
+export interface PendingStrikeRecord { x: number; y: number; tick: number }
+export interface PendingStrikeSource { records: readonly PendingStrikeRecord[]; seq: number }
+export function encodePendingStrikes(records: readonly PendingStrikeRecord[]): Uint8Array {
+  const w = new BinaryWriter(4 + records.length * 12);
+  w.write("u32", records.length);
+  for (const r of records) { w.write("f32", r.x); w.write("f32", r.y); w.write("u32", r.tick); }
+  return w.finish();
+}
+export function decodePendingStrikes(bytes: Uint8Array): PendingStrikeRecord[] {
+  const r = new BinaryReader(bytes);
+  const n = r.read("u32"); const out: PendingStrikeRecord[] = [];
+  for (let i = 0; i < n; i++) out.push({ x: r.read("f32"), y: r.read("f32"), tick: r.read("u32") });
+  return out;
+}
+/** Saved pending strikes (empty when the save has none). A record that does not decode throws:
+ *  starting empty would silently drop strikes the world already recorded. */
+export function loadPendingStrikes(store: WorldStore): PendingStrikeRecord[] {
+  const b = store.readBlob(LIGHTNING_BLOB); if (!b) return [];
+  if (b.format > LIGHTNING_VERSION) throw new SocialCodecError(`pending strikes: unsupported format ${b.format}`);
+  try { return decodePendingStrikes(b.bytes); } catch (e) { throw new SocialCodecError(`saved pending strikes failed to decode: ${String(e)}`); }
+}
 
 export const NAMES_NS = "names";
 export const NAMES_ID = "registry";
@@ -101,12 +132,13 @@ export function loadSocial(store: WorldStore): SocialState {
 
 /** Tracks what was last written so autosave only re-writes social records that changed. */
 export class SocialSaver {
-  private groupsSeq = -1; private claimsBytes: Uint8Array | undefined; private namesSeq = -1; private saleSeq = -1;
+  private groupsSeq = -1; private claimsBytes: Uint8Array | undefined; private namesSeq = -1; private saleSeq = -1; private lightningSeq = -1;
   /** Ledger entries with seq <= saleLow are not in memory; rows <= diskLow are already deleted on disk. */
   private saleLow = 0; private diskLow = 0;
   constructor(readonly state: SocialState, store?: WorldStore) {
     // A freshly loaded registry equals the stored record: nothing to write until it changes.
     if (store?.readBlob(GROUPS_BLOB)) this.groupsSeq = state.groups.seq;
+    if (state.pendingStrikes && store?.readBlob(LIGHTNING_BLOB)) this.lightningSeq = state.pendingStrikes.seq;
     const c = store?.readBlob(CLAIMS_BLOB); if (c) this.claimsBytes = encodeClaims(state.claims);
     if (state.names && store?.readRecord(NAMES_NS, NAMES_ID)) this.namesSeq = state.names.seq;
     if (state.ledger) {
@@ -118,7 +150,7 @@ export class SocialSaver {
     }
   }
   /** A write carrying our blobs failed: write everything again next time. */
-  invalidate(): void { this.groupsSeq = -1; this.claimsBytes = undefined; this.namesSeq = -1; this.saleSeq = -1; }
+  invalidate(): void { this.groupsSeq = -1; this.claimsBytes = undefined; this.namesSeq = -1; this.saleSeq = -1; this.lightningSeq = -1; }
   /**
    * Changed name registry / new sales as records (and remembers them as saved). Sale rows are upserts, so a rewrite
    * after `invalidate` (every entry still in memory) is idempotent; rows that fell out of the ledger are deleted.
@@ -147,6 +179,8 @@ export class SocialSaver {
     if (force || groups.seq !== this.groupsSeq) { const bytes = groups.encode(); out.push({ key: GROUPS_BLOB, format: bytes[0] ?? 0, bytes, tick }); this.groupsSeq = groups.seq; }
     const cb = encodeClaims(claims);
     if (force || !this.claimsBytes || !sameBytes(cb, this.claimsBytes)) { out.push({ key: CLAIMS_BLOB, format: CLAIMS_VERSION, bytes: cb, tick }); this.claimsBytes = cb; }
+    const ps = this.state.pendingStrikes; // ADR-796
+    if (ps && (force || ps.seq !== this.lightningSeq)) { out.push({ key: LIGHTNING_BLOB, format: LIGHTNING_VERSION, bytes: encodePendingStrikes(ps.records), tick }); this.lightningSeq = ps.seq; }
     return out;
   }
 }

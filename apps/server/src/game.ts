@@ -2,7 +2,7 @@ import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent,
 import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
-import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap } from "@engine/gameplay";
+import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap, noteKnownChunk, pendingStrikes, applyPendingStrikes } from "@engine/gameplay";
 import { applyStanceInput, stanceBlocksActions, GameplayEdgeBits } from "@engine/gameplay"; // ADR-244
 import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSignCommands, installPetCommands, installReadyCommands, installUiShieldCommands, markReady, pendingReady, PlayerReady, PetEvent, setWorldRules, worldRules, type WorldRulesOpts, installAnimalSkillCommands, installWorkerCommands, installDyeCommands, WorkerEvent, installTerrainCommands, installRampCommands, installItemRepairCommands, recordChunkDiscoveries, installPowerCommands } from "@engine/gameplay";
 import { parseChunkKey } from "@engine/world";
@@ -13,7 +13,7 @@ import { computeAiSpawnPoints, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, 
   appearanceServerHooks, applyReplication, installStallBuyHook, installViewBonus, setHitValidator, installPvp, PVP, installBedRespawn, installCraftQueue, installExpressionCommands, installVehicleCommands, installVehicleCraftCommands, installVehicleGuard, requestEmote, CraftQueue, CraftQueuesRes, playerNames, stallListing, listingRevision, stallOf, tillOf, StallHeader, StallOwnerKind, installMapMarkerCommands, MapMarker } from "@engine/gameplay";
 import { AppearanceServer, ChatServer, NameSync, NetServer, StallResult, StallServer, TileSync, validateHit, type ClientSession, type ServerTransport, type StallHooks } from "@engine/net";
 import { createAgentStore, type AgentIdentityStore } from "./agents.js";
-import { AccountAssigned, ClaimAccount, SetName, WorldPersistence, loadSocial, tokenToHex, tokenToWords, wordsToName, wordsToToken, type WorldStore } from "@engine/persist";
+import { AccountAssigned, ClaimAccount, SetName, WorldPersistence, loadPendingStrikes, loadSocial, tokenToHex, tokenToWords, wordsToName, wordsToToken, type SocialState, type WorldStore } from "@engine/persist";
 import { giveRandomAppearance } from "./appearance.js";
 export { botAppearance, giveBotAppearance } from "./appearance.js"; // ADR-252: AI humans' looks
 import { SocialSync } from "./social_sync.js";
@@ -169,6 +169,9 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // Clan rank masks / goals / contributions (gameplay ClanState) persist as the world blob "gameplay.clans", written on change.
   { const b = o.store?.readBlob(CLAN_BLOB); if (b) { try { loadClanState(world, decodeClanState(b.bytes)); } catch (e) { log(`persist: clan state unreadable: ${String(e)}`); } } }
   if (o.store) { const store = o.store; clanState(world).onChange = () => { if (closing) return; void store.write({ blobs: [{ key: CLAN_BLOB, format: 1, bytes: encodeClanState(clanState(world)), tick: world.tick }] }).catch((e) => log(`persist: clan save failed: ${String(e)}`)); }; }
+  // ADR-796: pending lightning strikes persist as the social blob "lightning" — the SocialSaver
+  // rewrites it whenever the store's seq moves; saved records are restored into the world here.
+  if (o.store) { const ps = pendingStrikes(world); ps.load(loadPendingStrikes(o.store)); (permissions as SocialState).pendingStrikes = ps; }
   // ADR-428: the production generator runs the real worldgen bands (worldgen.json via gameplay defs).
   // Without `bands` it fell back to DEFAULT_BANDS (7 fossil kinds) and no wild crop / fruit tree
   // could ever spawn in a live world, on either the embedded or the dedicated server.
@@ -231,7 +234,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // ADR-428: node kinds are resource ids (worldgenBands), so spawn every kind the defs know — the old
   // 7-entry NODE_RESOURCES allowlist silently dropped every wild crop and fruit tree the generator
   // placed. Abandoned-site stamping on chunk load is preserved.
-  chunks.onLoad((_c, nodes) => { for (const n of nodes) if (defs.resources.has(n.kind)) spawnResourceNode(world, n.kind, n.tx + 0.5, n.ty + 0.5); stampAbandonedChunk(world, _c.key); });
+  chunks.onLoad((_c, nodes) => { for (const n of nodes) if (defs.resources.has(n.kind)) spawnResourceNode(world, n.kind, n.tx + 0.5, n.ty + 0.5); stampAbandonedChunk(world, _c.key); noteKnownChunk(world, _c.key); applyPendingStrikes(world, _c.key); }); // ADR-796: chunk joins the strike candidate set; pending strikes for it land now (after its nodes exist)
 
   const mode = gameModeConfig(o.mode ?? "multiplayer", !!o.virtualPlayers, worldRules(world).aiHumans);
   const players = new Map<number, Player>();

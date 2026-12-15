@@ -156,6 +156,26 @@
       ]
     },
     {
+      "kind": "heatlightning",
+      "weight": 0,
+      "durationSeconds": [
+        150,
+        330
+      ],
+      "intensity": [
+        0.6,
+        1
+      ],
+      "tempOffset": 5,
+      "wetnessPerSec": 0,
+      "thirstMul": 1.35,
+      "staminaRegenMul": 0.85,
+      "windSpeed": [
+        4,
+        9
+      ]
+    },
+    {
       "kind": "blizzard",
       "weight": 0,
       "durationSeconds": [
@@ -301,6 +321,11 @@
           "kind": "heat",
           "weight": 8,
           "tempOffset": 6.7
+        },
+        {
+          "kind": "heatlightning",
+          "weight": 6,
+          "tempOffset": 5.5
         },
         {
           "kind": "rain",
@@ -498,5 +523,5 @@
     }
   },
   "weatherRampSeconds": 90,
-  "patterns": { "droughtChancePerDay": 0.02, "droughtDays": [1, 14], "wetChancePerDay": 0.03, "wetDays": [1, 7], "meltDays": 3, "droughtDryMul": 2 }
+  "patterns": { "droughtChancePerDay": 0.02, "droughtDays": [1, 14], "wetChancePerDay": 0.03, "wetDays": [1, 7], "meltDays": 3, "droughtDryMul": 2, "heatLightningGapSeconds": [900, 2400] }
 }

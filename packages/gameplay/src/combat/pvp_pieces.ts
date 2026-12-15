@@ -11,7 +11,7 @@
  *  - Burning: `ignite(world, e)`; pieces burn per fire.json (dps x intensity/255, grow, spread to flammable tiers,
  *    rain/storm quench); creatures take dps x intensity/255 and the flame decays by growPerCheck per check.
  */
-import { addModifier, ModOp, PlayerId, Transform, Weather, type Entity, type World } from "@engine/core";
+import { addModifier, defineResource, ModOp, PlayerId, timeOfDay, Transform, Weather, type Entity, type World } from "@engine/core";
 import fireRaw from "../../data/fire.json";
 import { BuildPiece, Buffs, Burning, Crop, DamageCause, Dead, DoorState, Health, LightningFire, Power, ResourceNode, Stat, Survival, Tribe } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
@@ -25,10 +25,10 @@ import { damagePiece, maxHpOf } from "../building/integrity.js";
 import { attachmentsOf } from "../building/links.js";
 import { noteUnlockEvent } from "../customization.js";
 import { GateBreached, hasPlayerId } from "./pvp.js";
-import { installSpatialIndex } from "@engine/world";
-import { chunkWetnessAt } from "../world.js"; // ADR-468: dryness (1 - chunk wetness) scales wildfire spread
+import { CHUNK_SIZE, installSpatialIndex, parseChunkKey, tileToChunk, type ChunkKey } from "@engine/world";
+import { addChunkLoadHook, chunkWetnessAt, isResidentAt, knownChunkKeys } from "../world.js"; // ADR-468: dryness (1 - chunk wetness) scales wildfire spread; ADR-796: chunk residency / known set / load hooks
 
-export interface FireTuning { checkSeconds: number; dps: number; igniteIntensity: number; growPerCheck: number; spreadRadius: number; spreadChance: number; rainQuench: number; flammableTiers: number[]; /** ADR-465: wind fanning of fire spread — see windSpreadFactor. */ windFan: { minSpeed: number; mul: number; minMul: number; maxMul: number }; /** ADR-468: wildfire on vegetation — node→node spread radius/chance, and the cap on concurrently burning vegetation nodes. */ vegetation: { spreadRadius: number; spreadChance: number; maxBurning: number }; /** ADR-451: one gameplay strike per storm, 5..15 tiles from a random survivor. */ lightning: { strikesPerStorm: number; radius: number; minDistance: number } }
+export interface FireTuning { checkSeconds: number; dps: number; igniteIntensity: number; growPerCheck: number; spreadRadius: number; spreadChance: number; rainQuench: number; flammableTiers: number[]; /** ADR-465: wind fanning of fire spread — see windSpreadFactor. */ windFan: { minSpeed: number; mul: number; minMul: number; maxMul: number }; /** ADR-468: wildfire on vegetation — node→node spread radius/chance, and the cap on concurrently burning vegetation nodes. */ vegetation: { spreadRadius: number; spreadChance: number; maxBurning: number }; /** ADR-451: strikesPerStorm strikes per storm (ADR-796: world-wide, not survivor-anchored). ADR-796: heat lightning re-rolls a world-wide strike every heatIntervalSeconds (chance-gated), and a strike recorded for an unloaded chunk stays "fresh" (live fire on load) for pendingFreshGameMinutes of game time. */ lightning: { strikesPerStorm: number; radius: number; minDistance: number; heatIntervalSeconds: number; heatStrikeChance: number; pendingFreshGameMinutes: number } }
 export const FIRE: Readonly<FireTuning> = fireRaw;
 export const CONTACT_EVERY = 4;
 export const DOOR_BREACHED = 2;
@@ -223,38 +223,65 @@ export function burningSystem(world: World, dt: number): void {
   }
 }
 
-/**
- * ADR-451 lightning: one gameplay strike per storm, rolled server-side on WeatherChanged (not from the
- * renderer's client-side visual bolts, which stay per-client noise). One rng stream per storm, sequential
- * draws; strikes land near a survivor (5..radius tiles from a random player/bot) and never on a person.
- * Target priority: nearest tree (axe node) — scorch = depletion (dies, regrows; a stump for stumpSeconds) —
- * else the nearest flammable piece, ignited as a quench-exempt lightning fire; else no strike.
- */
-export function installLightning(world: World): void {
-  world.events.on(WeatherChanged, (p: { from: WeatherKind; to: WeatherKind; intensity: number; ticks: number }) => {
-    if (p.to !== WeatherKind.Storm || !isAuthority(world) || world.isReplaying) return;
-    const rng = world.rngFor("lightning");
-    for (let i = 0; i < FIRE.lightning.strikesPerStorm; i++) resolveLightningStrike(world, rng);
-  });
+/** ADR-796: a lightning strike recorded for a chunk that was not resident when it fell. The
+ *  record survives save/load (persist blob "lightning", wired in apps/server game.ts) and is
+ *  applied when the chunk loads: fresh records strike live, stale ones leave the aftermath. */
+export interface PendingStrike { x: number; y: number; tick: number }
+/** ADR-796: the pending-strike store is capped — the oldest records are dropped first. */
+export const PENDING_STRIKE_CAP = 64;
+export class PendingStrikeStore {
+  records: PendingStrike[] = [];
+  /** Bumped on every mutation; the persistence saver compares it against the saved value. */
+  seq = 0;
+  add(x: number, y: number, tick: number): void {
+    this.records.push({ x, y, tick });
+    if (this.records.length > PENDING_STRIKE_CAP) this.records.splice(0, this.records.length - PENDING_STRIKE_CAP);
+    this.seq++;
+  }
+  /** Remove and return every record whose point falls in chunk (cx, cy). */
+  takeForChunk(cx: number, cy: number): PendingStrike[] {
+    const out: PendingStrike[] = [], keep: PendingStrike[] = [];
+    for (const r of this.records) (tileToChunk(Math.floor(r.x)) === cx && tileToChunk(Math.floor(r.y)) === cy ? out : keep).push(r);
+    if (out.length) { this.records = keep; this.seq++; }
+    return out;
+  }
+  /** Restore records from the persistence layer (already capped there; re-cap defensively). */
+  load(records: readonly PendingStrike[]): void {
+    this.records = records.slice(-PENDING_STRIKE_CAP).map((r) => ({ x: r.x, y: r.y, tick: r.tick }));
+  }
 }
-export function resolveLightningStrike(world: World, rng: { next(): number; int(min: number, maxExclusive: number): number }): { kind: "tree" | "fire"; entity: Entity } | undefined {
-  if (!isAuthority(world) || world.isReplaying) return undefined;
-  const defs = gameplayDefs(world); const L = FIRE.lightning;
-  const people = [...world.query([Survival, Transform])].sort((a, b) => a - b);
-  if (people.length === 0) return undefined;
-  const anchor = people[rng.int(0, people.length)]!;
-  const a = world.get(anchor, Transform)!;
-  const ang = rng.next() * Math.PI * 2;
-  const dist = L.minDistance + rng.next() * (L.radius - L.minDistance);
-  const x = a.x + Math.cos(ang) * dist, y = a.y + Math.sin(ang) * dist;
+const PendingStrikesRes = defineResource<PendingStrikeStore>("gameplay.PendingStrikes");
+export function pendingStrikes(world: World): PendingStrikeStore {
+  let s = world.getResource(PendingStrikesRes);
+  if (!s) world.setResource(PendingStrikesRes, (s = new PendingStrikeStore()));
+  return s;
+}
+
+/** ADR-796: axe trees a strike at (x, y) could hit, nearest first — shared by the live resolver
+ *  and the stale-strike aftermath. */
+function strikeTrees(world: World, x: number, y: number): Entity[] {
+  const defs = gameplayDefs(world);
   const distTo = (e: Entity): number => { const t = world.get(e, Transform)!; return Math.hypot(t.x - x, t.y - y); };
-  const trees = nearby(world, x, y, L.radius, (e) => world.has(e, ResourceNode))
+  return nearby(world, x, y, FIRE.lightning.radius, (e) => world.has(e, ResourceNode))
     .filter((e) => { const k = world.getField(e, ResourceNode, "kind"); const d = k === undefined ? undefined : defs.resources.get(k); return d !== undefined && d.requiredTool === ToolKind.Axe && !d.oneShot && d.key !== "tree_stump"; })
     .sort((p, q) => distTo(p) - distTo(q) || p - q);
+}
+
+/**
+ * ADR-796: resolve one lightning strike at a chosen point (the ADR-451 resolver's target logic,
+ * unchanged). Target priority: nearest tree (axe node) — ADR-469: the strike fells a grove, not
+ * a single tree: the nearest tree plus the other axe-trees within 3 tiles of it ignite as
+ * quench-exempt lightning fire (scorch = depletion; dies, regrows, a stump for stumpSeconds) —
+ * else the nearest flammable piece, ignited the same way; else the strike fizzles on bare
+ * ground. The resolver targets trees/pieces — never a person directly.
+ */
+export function resolveStrikeAtPoint(world: World, x: number, y: number): { kind: "tree" | "fire"; entity: Entity } | undefined {
+  if (!isAuthority(world) || world.isReplaying) return undefined;
+  const L = FIRE.lightning;
+  const distTo = (e: Entity): number => { const t = world.get(e, Transform)!; return Math.hypot(t.x - x, t.y - y); };
+  const trees = strikeTrees(world, x, y);
   if (trees.length > 0) {
     const node = trees[0]!;
-    // ADR-469: the strike fells a grove, not a single tree — ignite the nearest tree plus the other
-    // axe-trees within 3 tiles of it. strikesPerStorm stays 1 (one strike, several trees).
     const np = world.get(node, Transform)!;
     let struck = false;
     for (const t of trees) {
@@ -269,6 +296,108 @@ export function resolveLightningStrike(world: World, rng: { next(): number; int(
     .sort((p, q) => distTo(p) - distTo(q) || p - q);
   if (pieces.length > 0 && igniteLightning(world, pieces[0]!)) return { kind: "fire", entity: pieces[0]! };
   return undefined;
+}
+
+/**
+ * ADR-451/469 (kept for its pinned tests): one lightning strike, 5..15 tiles from a random
+ * survivor (never ON a person). New weather paths strike world-wide instead (ADR-796).
+ */
+export function resolveLightningStrike(world: World, rng: { next(): number; int(min: number, maxExclusive: number): number }): { kind: "tree" | "fire"; entity: Entity } | undefined {
+  if (!isAuthority(world) || world.isReplaying) return undefined;
+  const L = FIRE.lightning;
+  const people = [...world.query([Survival, Transform])].sort((a, b) => a - b);
+  if (people.length === 0) return undefined;
+  const anchor = people[rng.int(0, people.length)]!;
+  const a = world.get(anchor, Transform)!;
+  const ang = rng.next() * Math.PI * 2;
+  const dist = L.minDistance + rng.next() * (L.radius - L.minDistance);
+  return resolveStrikeAtPoint(world, a.x + Math.cos(ang) * dist, a.y + Math.sin(ang) * dist);
+}
+
+/**
+ * ADR-796: one WORLD-WIDE strike. The world streams unboundedly from the seed, so the target
+ * set is every chunk that exists — resident now, or loaded earlier this session (knownChunkKeys).
+ * A strike into a resident chunk resolves live; a strike into a known-but-unloaded chunk is
+ * recorded as a pending strike and applied when the chunk next loads (applyPendingStrikes).
+ */
+export function resolveWorldLightningStrike(world: World, rng: { next(): number; int(min: number, maxExclusive: number): number }): { kind: "tree" | "fire" | "pending"; entity?: Entity } | undefined {
+  if (!isAuthority(world) || world.isReplaying) return undefined;
+  const keys = knownChunkKeys(world);
+  if (keys.length === 0) return undefined;
+  const { cx, cy } = parseChunkKey(keys[rng.int(0, keys.length)]!);
+  const x = cx * CHUNK_SIZE + rng.next() * CHUNK_SIZE, y = cy * CHUNK_SIZE + rng.next() * CHUNK_SIZE;
+  if (isResidentAt(world, x, y)) return resolveStrikeAtPoint(world, x, y);
+  pendingStrikes(world).add(x, y, world.tick);
+  return { kind: "pending" };
+}
+
+/** ADR-796: a stale strike's aftermath — the grove at the point burned out while the chunk was
+ *  away: trees depleted to stumps (ADR-469: the struck tree drops a fallen log), no live fire.
+ *  Fire spread is NOT simulated inside unloaded chunks (see DECISIONS ADR-796). */
+function applyStrikeAftermath(world: World, x: number, y: number): void {
+  const trees = strikeTrees(world, x, y);
+  if (trees.length === 0) return;
+  const node = trees[0]!;
+  const np = world.get(node, Transform)!;
+  for (const t of trees) {
+    const tp = world.get(t, Transform)!;
+    if (Math.hypot(tp.x - np.x, tp.y - np.y) > 3) continue;
+    if (world.has(t, Burning)) continue; // a live fire already owns this tree
+    burnOutNode(world, t, t === node); // struck=true only for the struck tree (its fallen log)
+  }
+}
+
+/** ADR-796: apply (and clear) every pending strike whose point falls in the chunk that just
+ *  loaded. Fresh records (within FIRE.lightning.pendingFreshGameMinutes of game time) strike
+ *  live; stale records leave the aftermath. Bare ground just clears the record. */
+export function applyPendingStrikes(world: World, key: ChunkKey): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const { cx, cy } = parseChunkKey(key);
+  const recs = pendingStrikes(world).takeForChunk(cx, cy);
+  if (recs.length === 0) return;
+  const dayTicks = timeOfDay(world).dayLengthTicks || 72000; // 3600 s at 20 Hz if the clock is uninitialised
+  const freshTicks = Math.round(dayTicks * FIRE.lightning.pendingFreshGameMinutes / 1440);
+  for (const r of recs) {
+    if (world.tick - r.tick <= freshTicks) resolveStrikeAtPoint(world, r.x, r.y);
+    else applyStrikeAftermath(world, r.x, r.y);
+  }
+}
+
+let strikeHookRegistered = false;
+/**
+ * ADR-451 lightning: strikes are rolled server-side on WeatherChanged (not from the renderer's
+ * client-side visual bolts, which stay per-client noise). One rng stream per storm, sequential
+ * draws. ADR-796 (user ruling): storm strikes land WORLD-WIDE like heat lightning — strikesPerStorm
+ * semantics unchanged, but placement no longer anchors on a survivor. Also registers the
+ * pending-strike chunk-load application once per process (attachWorldStreaming worlds; the
+ * production server calls applyPendingStrikes from its own ChunkManager onLoad).
+ */
+export function installLightning(world: World): void {
+  world.events.on(WeatherChanged, (p: { from: WeatherKind; to: WeatherKind; intensity: number; ticks: number }) => {
+    if (p.to !== WeatherKind.Storm || !isAuthority(world) || world.isReplaying) return;
+    const rng = world.rngFor("lightning");
+    for (let i = 0; i < FIRE.lightning.strikesPerStorm; i++) resolveWorldLightningStrike(world, rng);
+  });
+  if (!strikeHookRegistered) {
+    strikeHookRegistered = true;
+    addChunkLoadHook((w, key) => applyPendingStrikes(w, key));
+  }
+}
+
+/** ADR-796: while heat lightning is the active kind, re-roll a world-wide strike every
+ *  FIRE.lightning.heatIntervalSeconds (chance-gated). Registered every 20 ticks; the check is
+ *  O(1) — only the strike resolution itself does spatial queries. */
+const HeatStrikeRes = defineResource<{ nextTick: number }>("gameplay.HeatStrike");
+export function heatLightningSystem(world: World, dt: number): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const st = world.getResource(HeatStrikeRes);
+  if (world.env(Weather).kind !== WeatherKind.HeatLightning) { if (st) st.nextTick = 0; return; }
+  if (!st) { world.setResource(HeatStrikeRes, { nextTick: world.tick + 1 }); return; }
+  if (st.nextTick === 0) { st.nextTick = world.tick + 1; return; } // first strike lands as the kind settles
+  if (world.tick < st.nextTick) return;
+  st.nextTick = world.tick + Math.max(1, Math.round(FIRE.lightning.heatIntervalSeconds / dt));
+  const rng = world.rngFor("lightning");
+  if (rng.next() < FIRE.lightning.heatStrikeChance) resolveWorldLightningStrike(world, rng);
 }
 
 /** Contact damage + slow (barricade_spiked), every CONTACT_EVERY ticks. */

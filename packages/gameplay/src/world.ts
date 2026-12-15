@@ -20,7 +20,8 @@ export function worldgenBands(defs: GameDefs): NonNullable<ProceduralOptions["ba
 export interface Terrain { tileAt(tx: number, ty: number): number; heightAt(tx: number, ty: number): number;
   /** ADR-263 (authority, optional): raw stored height (flowing water keeps its offset encoding). */ rawHeightAt?(tx: number, ty: number): number;
   /** ADR-263: whether (tx,ty) is in a loaded chunk (terrain edits / water flow only touch loaded ground). */ loaded?(tx: number, ty: number): boolean;
-  /** ADR-263: write a tile id / raw height (shovel edits, flowing water). */ setTile?(tx: number, ty: number, id: number): void; setRawHeight?(tx: number, ty: number, h: number): void }
+  /** ADR-263: write a tile id / raw height (shovel edits, flowing water). */ setTile?(tx: number, ty: number, id: number): void; setRawHeight?(tx: number, ty: number, h: number): void;
+  /** ADR-796: keys of the chunks currently resident in the streaming map (absent on stub terrains). */ loadedChunkKeys?(): ChunkKey[] }
 export const TerrainRes = defineResource<Terrain>("gameplay.Terrain");
 export function terrainFromTileMap(map: TileMap): Terrain {
   return {
@@ -30,7 +31,42 @@ export function terrainFromTileMap(map: TileMap): Terrain {
     loaded: (tx, ty) => map.getChunk(tileToChunk(tx), tileToChunk(ty)) !== undefined,
     setTile: (tx, ty, id) => { map.getChunk(tileToChunk(tx), tileToChunk(ty))?.set(tileToLocal(tx), tileToLocal(ty), id); },
     setRawHeight: (tx, ty, h) => { map.getChunk(tileToChunk(tx), tileToChunk(ty))?.setHeight(tileToLocal(tx), tileToLocal(ty), h); },
+    loadedChunkKeys: () => [...map.loadedChunks()].map((c) => c.key),
   };
+}
+
+/**
+ * ADR-796: every chunk that exists from the simulation's point of view — resident now, or loaded
+ * at some earlier point this session (the world streams unboundedly from the seed, so there is
+ * no fixed grid to strike at; a chunk nobody has ever loaded has nothing in it to burn). The set
+ * only grows (one key per visited chunk) and is session-scoped: after a restart, previously
+ * persisted chunks rejoin as they load again (the store exposes no chunk enumeration).
+ */
+export const KnownChunksRes = defineResource<Set<ChunkKey>>("gameplay.KnownChunks");
+export function noteKnownChunk(world: World, key: ChunkKey): void {
+  let s = world.getResource(KnownChunksRes); if (!s) world.setResource(KnownChunksRes, (s = new Set()));
+  s.add(key);
+}
+/** Keys of the chunks currently resident: the Terrain map's loaded set when it can enumerate,
+ *  else the ChunkSurface index (test / attachWorldStreaming worlds). */
+export function residentChunkKeys(world: World): ChunkKey[] {
+  const t = world.getResource(TerrainRes);
+  if (t?.loadedChunkKeys) return t.loadedChunkKeys();
+  const m = world.getResource(ChunkSurfaces);
+  return m ? [...m.keys()] : [];
+}
+/** Whether (tx, ty) sits in a currently resident chunk. */
+export function isResidentAt(world: World, tx: number, ty: number): boolean {
+  const t = world.getResource(TerrainRes);
+  if (t?.loaded) return t.loaded(Math.floor(tx), Math.floor(ty));
+  return residentChunkKeys(world).includes(chunkKeyOf(tx, ty));
+}
+/** ADR-796: the lightning strike candidate set — every known chunk (resident folded in), sorted
+ *  so a seeded rng picks deterministically. */
+export function knownChunkKeys(world: World): ChunkKey[] {
+  let s = world.getResource(KnownChunksRes); if (!s) world.setResource(KnownChunksRes, (s = new Set()));
+  for (const k of residentChunkKeys(world)) s.add(k);
+  return [...s].sort();
 }
 
 /** Resource nodes spawned per chunk (so unload despawns them). */

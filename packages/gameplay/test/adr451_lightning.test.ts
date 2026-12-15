@@ -2,10 +2,12 @@
  * ADR-451: lightning in storms — one gameplay strike per storm, rolled server-side on WeatherChanged.
  * A strike on a tree ignites it (ADR-468: a quench-exempt lightning fire that burns, can spread as a
  * wildfire, and depletes to a stump + regrow when it burns out). A strike on a flammable piece starts
- * a lightning fire, exempt from storm quench. Strikes land near survivors, never on them.
+ * a lightning fire, exempt from storm quench. resolveLightningStrike (below) lands near survivors,
+ * never on them; the storm path itself strikes WORLD-WIDE since ADR-796 (see adr796 tests).
  */
 import { describe, it, expect } from "vitest";
 import { setTimeOfDay, Weather, type Entity, type World } from "@engine/core";
+import { chunkKeyOf } from "@engine/world";
 import * as G from "../src/index.js";
 import { makeWorld, spawnLearned, steps } from "./helpers.js";
 
@@ -66,16 +68,16 @@ describe("ADR-451 lightning in storms", () => {
   it("a storm start (WeatherChanged) rolls exactly one strike", () => {
     const w = makeWorld();
     G.spawnPlayer(w, { x: 0, y: 0 });
-    // a ring of trees: any strike point 5..15 tiles out is within 15 of a tree
+    // ADR-796: storm strikes land world-wide — the strike picks a random point in a random known
+    // chunk. Chunk (0,0) is resident and planted with a tree grid (spacing 8), so any point in it
+    // is within the 15-tile strike radius of a tree, and the grove radius (3) catches only one.
+    G.ensureChunkSurface(w, chunkKeyOf(0, 0));
     const trees: Entity[] = [];
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      trees.push(G.spawnResourceNode(w, "tree", 8 * Math.cos(a), 8 * Math.sin(a)));
-    }
+    for (const x of [4, 12, 20, 28]) for (const y of [4, 12, 20, 28]) trees.push(G.spawnResourceNode(w, "tree", x, y));
     G.emit(w, G.WeatherChanged, { from: G.WeatherKind.Clear, to: G.WeatherKind.Storm, intensity: 1, ticks: 1200 });
     steps(w, 1); // emit is deferred: delivery happens on the step
     // ADR-468: the strike ignites one tree (a quench-exempt lightning fire) instead of depleting
-    // it outright — it burns first, then depletes. The ring trees are ~6 tiles apart, past the
+    // it outright — it burns first, then depletes. The grid trees are 8 tiles apart, past the
     // 2.0 vegetation spread radius, so the fire cannot spread to them.
     const burning = trees.filter((t) => w.get(t, G.Burning)?.lit === 1);
     expect(burning.length).toBe(1);
@@ -88,7 +90,7 @@ describe("ADR-451 lightning in storms", () => {
     expect([...w.query([G.NodeRegrow])].length).toBe(1);
   });
 
-  it("a storm start with no survivors strikes nothing", () => {
+  it("a storm start with no known chunks strikes nothing (ADR-796: world-wide needs a candidate chunk)", () => {
     const w = makeWorld();
     const tree = G.spawnResourceNode(w, "tree", 5, 0);
     G.emit(w, G.WeatherChanged, { from: G.WeatherKind.Clear, to: G.WeatherKind.Storm, intensity: 1, ticks: 1200 });

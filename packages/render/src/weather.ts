@@ -6,14 +6,15 @@
  */
 import { createProgram, type FrameStats, type Program } from "./gl/util.js";
 
-export interface WeatherLevels { rain: number; snow: number; fog: number; wind: number; storm: number }
+export interface WeatherLevels { rain: number; snow: number; fog: number; wind: number; storm: number; /** ADR-796: bolt activity without precipitation (heat lightning); absent = 0. */ dryLightning?: number }
 
 /** Default kind ids (gameplay WeatherKind: Clear 0, Rain 1, Storm 2, Snow 3, Fog 4; ADR-239 seasonal kinds Overcast 5,
- * Heat 6, Blizzard 7, Windy 8). Gameplay owns the values. */
-export const enum WeatherKindId { Clear = 0, Rain = 1, Storm = 2, Snow = 3, Fog = 4, Overcast = 5, Heat = 6, Blizzard = 7, Windy = 8, ColdSnap = 9 }
+ * Heat 6, Blizzard 7, Windy 8; ColdSnap 9; ADR-796 HeatLightning 10). Gameplay owns the values. */
+export const enum WeatherKindId { Clear = 0, Rain = 1, Storm = 2, Snow = 3, Fog = 4, Overcast = 5, Heat = 6, Blizzard = 7, Windy = 8, ColdSnap = 9, HeatLightning = 10 }
 
-/** Visual levels at intensity 1 for one weather kind; scaled by intensity (fog has a floor). */
-export interface WeatherVisual { rain: number; snow: number; fog: number; wind: number; storm: number; fogFloor?: number }
+/** Visual levels at intensity 1 for one weather kind; scaled by intensity (fog has a floor).
+ *  dryLightning (ADR-796): bolt/flash activity with NO precipitation — heat lightning. */
+export interface WeatherVisual { rain: number; snow: number; fog: number; wind: number; storm: number; fogFloor?: number; dryLightning?: number }
 /** kind -> visuals. Replace/extend with setWeatherTable() when gameplay adds kinds; unknown kinds fall back to `fallback`. */
 export const DEFAULT_WEATHER_TABLE: Record<number, WeatherVisual> = {
   [WeatherKindId.Clear]: { rain: 0, snow: 0, fog: 0, wind: 0, storm: 0 },
@@ -26,6 +27,9 @@ export const DEFAULT_WEATHER_TABLE: Record<number, WeatherVisual> = {
   [WeatherKindId.Blizzard]: { rain: 0, snow: 1, fog: 0.65, wind: 1, storm: 0.22, fogFloor: 0.25 },
   [WeatherKindId.Windy]: { rain: 0, snow: 0, fog: 0.05, wind: 0.9, storm: 0.05 },
   [WeatherKindId.ColdSnap]: { rain: 0, snow: 0, fog: 0.18, wind: 0.15, storm: 0 },
+  // ADR-796: heat lightning — bolts + flash (dryLightning 1) with rain/snow exactly 0 and only a
+  // slight storm dimming (0.18 stays under the storm bolt gate; bolts key off dryLightning).
+  [WeatherKindId.HeatLightning]: { rain: 0, snow: 0, fog: 0.08, wind: 0.55, storm: 0.18, dryLightning: 1 },
 };
 let table: Record<number, WeatherVisual> = DEFAULT_WEATHER_TABLE;
 let fallback: WeatherVisual = DEFAULT_WEATHER_TABLE[WeatherKindId.Clear]!;
@@ -34,7 +38,7 @@ export function setWeatherTable(t: Record<number, WeatherVisual>, fb: WeatherVis
 export function weatherTargets(kind: number, intensity: number): WeatherLevels {
   const i = Math.max(0, Math.min(1, intensity));
   const v = table[kind] ?? fallback;
-  return { rain: v.rain * i, snow: v.snow * i, fog: Math.max(v.fogFloor ?? 0, v.fog * i), wind: v.wind * i, storm: v.storm * i };
+  return { rain: v.rain * i, snow: v.snow * i, fog: Math.max(v.fogFloor ?? 0, v.fog * i), wind: v.wind * i, storm: v.storm * i, dryLightning: (v.dryLightning ?? 0) * i };
 }
 
 /** One Canvas2D precipitation drop (ADR-628): screen-space head position, tail offset (rain), size (snow radius / rain width scale) and alpha. */
@@ -93,13 +97,14 @@ export function visibilityFromWeather(ws: WeatherLevels): { strength: number; ra
 }
 
 export class WeatherState implements WeatherLevels {
-  rain = 0; snow = 0; fog = 0; wind = 0; storm = 0;
+  rain = 0; snow = 0; fog = 0; wind = 0; storm = 0; dryLightning = 0;
   /** Seconds to reach ~63% of the way. */
   timeConstant = 1.5;
   update(target: WeatherLevels, dt: number): void {
     const k = 1 - Math.exp(-dt / this.timeConstant);
     this.rain += (target.rain - this.rain) * k; this.snow += (target.snow - this.snow) * k;
     this.fog += (target.fog - this.fog) * k; this.wind += (target.wind - this.wind) * k; this.storm += (target.storm - this.storm) * k;
+    this.dryLightning += ((target.dryLightning ?? 0) - this.dryLightning) * k;
   }
   snap(target: WeatherLevels): void { Object.assign(this, target); }
 }
