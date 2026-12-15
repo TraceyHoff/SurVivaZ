@@ -25,7 +25,7 @@ import { spendStamina } from "./vitals.js";
 import { scaleCount, skillMul } from "../skills/tree.js";
 import { apiaryWithin } from "../skills/husbandry.js";
 import { isRaining } from "../realism.js";
-import { spawnCrop, wildSaplingKind, isCropDormant } from "../farming.js"; // ADR-469: wild regrow through sapling stages; ADR-491: wild food sleeps while crops are dormant
+import { spawnCrop, wildSaplingKind, isCropDormant, FARMING, plantableOf, seedLineMul } from "../farming.js"; // ADR-469: wild regrow through sapling stages; ADR-491: wild food sleeps while crops are dormant
 import farmingRaw from "../../data/farming.json";
 /** ADR-454: bees pollinate — planted crops near an Apiary yield +`bonus` on the first yield only (data/farming.json). */
 const POLLINATION: { radius: number; bonus: number } = (farmingRaw as unknown as { pollination?: { radius: number; bonus: number } }).pollination ?? { radius: 5, bonus: 1 };
@@ -270,6 +270,13 @@ export function gatherSystem(world: World, dt: number): void {
     // yield only. No stacking across apiaries: one Apiary in range is enough. Checked once, at harvest.
     const pollinated = def.key.startsWith("crop_") && world.has(node, GrownPlant)
       && apiaryWithin(world, tf.data.x[b]!, tf.data.y[b]!, POLLINATION.radius);
+    // ADR-793: seed lines — a tilled crop that inherited vigor from its plot's line scales
+    // its produce roll by the vigor (0.85x..1.3x, folded into the skill multiplier so a
+    // vigor-0 harvest consumes no extra RNG), and at high vigor its seed yield pays a bonus
+    // seed on a successful roll. Wild-grown plants carry vigor 0 and are untouched.
+    const lineVigor = world.has(node, GrownPlant) ? (world.getField(node, GrownPlant, "vigor") ?? 0) : 0;
+    const lineSeedItem = lineVigor >= FARMING.seedLine.seedBonusAt && world.has(node, GrownPlant)
+      ? defs.itemId(plantableOf(world.getField(node, GrownPlant, "kind") ?? 0)?.seed ?? "") : -1;
     // ADR-457: wood gathered in the rain is wet wood (burns 10 s, not 20 s) — gathered INSTEAD of wood,
     // never as a second roll; dry stored wood is untouched. Rain = Rain + Storm kinds. The skill roll
     // and counts above stay on "wood" (wet wood is still wood gathering); only the item handed over changes.
@@ -289,9 +296,9 @@ export function gatherSystem(world: World, dt: number): void {
       if (y.chance < 1 && rng.next() >= y.chance) return;
       const rolled = rng.int(y.min, y.max + 1) + (i === 0 ? bonus : 0);
       const n0 = bare ? Math.max(defs.bareHands.minYield, Math.floor(rolled * defs.bareHands.yieldMul)) : rolled;
-      const gm = skillMul(world, e, yieldSkillMod(defs, defs.resources.get(world.get(node, ResourceNode)!.kind)?.key, y.item));
+      const gm = skillMul(world, e, yieldSkillMod(defs, defs.resources.get(world.get(node, ResourceNode)!.kind)?.key, y.item)) * (i === 0 ? seedLineMul(lineVigor) : 1); // ADR-793: vigor scales the produce roll only
       const n = gm === 1 ? n0 : scaleCount(n0, gm, rng.next()); // ADR-113 (no extra roll without perks: rng stream unchanged)
-      const total = n + (pollinated && i === 0 ? POLLINATION.bonus : 0);
+      const total = n + (pollinated && i === 0 ? POLLINATION.bonus : 0) + (lineSeedItem > 0 && y.item === lineSeedItem ? FARMING.seedLine.seedBonus : 0); // ADR-793: bonus seed at high vigor
       if (total <= 0) return;
       // ADR-491: mushrooms flush while it rains — one extra mushroom on a successful mushroom roll.
       const rainBonus = raining && y.item === mushroomId ? 1 : 0;

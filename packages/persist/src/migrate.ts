@@ -83,6 +83,16 @@ export const CROP_SOIL_MIGRATIONS: readonly AddedFields[] = [
   { component: "Crop", fields: ["soilHealth", "lastKind"] },
   { component: "Crop", fields: ["fertilizerUntilTick", "soilHealth", "lastKind"] },
 ];
+/** ADR-793: Crop gained vigor (0 = a fresh seed line: legacy plots start unproven, neither
+ *  scarred nor strong). Three entries, one per older layout era (post-soil, post-fertilizer,
+ *  and predating both), mirroring CROP_SOIL_MIGRATIONS. */
+export const CROP_VIGOR_MIGRATIONS: readonly AddedFields[] = [
+  { component: "Crop", fields: ["vigor"] },
+  { component: "Crop", fields: ["soilHealth", "lastKind", "vigor"] },
+  { component: "Crop", fields: ["fertilizerUntilTick", "soilHealth", "lastKind", "vigor"] },
+];
+/** ADR-793: GrownPlant gained vigor (0 = no line: legacy ripe plants harvest at base yield). */
+export const GROWNPLANT_VIGOR_MIGRATION: AddedFields = { component: "GrownPlant", fields: ["vigor"] };
 /** ADR-714: Inventory / Container gained the per-slot quality array (0 = standard: legacy items are
  *  standard). The matcher tries entries independently, so every older era needs its own combined
  *  entry: post-crafterId, pre-crafterId, and both pre-widening layouts (ADR-098 / Task 9) — a save
@@ -119,7 +129,7 @@ export const TERRAIN_EDIT_WIDEN_MIGRATION: AddedFields = { component: "TerrainEd
 export const WELL_LEVEL_WIDEN_MIGRATION: AddedFields = { component: "Well", fields: [], widened: { level: "u8" } };
 /** ADR-519: Vehicle gained paint (0 = unpainted; gameplay's vehicleSystem assigns a pick on the next tick). */
 export const VEHICLE_PAINT_MIGRATION: AddedFields = { component: "Vehicle", fields: ["paint"] };
-export const DEFAULT_MIGRATIONS: readonly AddedFields[] = [VEHICLE_PAINT_MIGRATION, ...CRAFTER_ID_MIGRATIONS, APPEARANCE_VERSION_MIGRATION, ...CONTAINER_96_MIGRATIONS, ...INVENTORY_24_MIGRATIONS, ...APPEARANCE_HANDS_MIGRATIONS, APPEARANCE_SKIN_SCHEME_MIGRATION, PROGRESSION_TREES_MIGRATION, LOOTBAG_DESPAWN_MIGRATION, WORLD_RULES_AI_HUMANS_MIGRATION, ...WORLD_RULES_ZOMBIES_MIGRATIONS, ...WORLD_RULES_CREATIVE_MIGRATIONS, ...WORLD_RULES_HARDCORE_MIGRATIONS, ...QUALITY_MIGRATIONS, ...CROP_SOIL_MIGRATIONS, DISEASES_CARE_TICKS_MIGRATION, ...DISEASES_INFECTION_CLOCK_MIGRATIONS, CROP_FERTILIZER_MIGRATION, TERRAIN_EDIT_WIDEN_MIGRATION, WELL_LEVEL_WIDEN_MIGRATION];
+export const DEFAULT_MIGRATIONS: readonly AddedFields[] = [VEHICLE_PAINT_MIGRATION, ...CRAFTER_ID_MIGRATIONS, APPEARANCE_VERSION_MIGRATION, ...CONTAINER_96_MIGRATIONS, ...INVENTORY_24_MIGRATIONS, ...APPEARANCE_HANDS_MIGRATIONS, APPEARANCE_SKIN_SCHEME_MIGRATION, PROGRESSION_TREES_MIGRATION, LOOTBAG_DESPAWN_MIGRATION, WORLD_RULES_AI_HUMANS_MIGRATION, ...WORLD_RULES_ZOMBIES_MIGRATIONS, ...WORLD_RULES_CREATIVE_MIGRATIONS, ...WORLD_RULES_HARDCORE_MIGRATIONS, ...QUALITY_MIGRATIONS, ...CROP_SOIL_MIGRATIONS, ...CROP_VIGOR_MIGRATIONS, GROWNPLANT_VIGOR_MIGRATION, DISEASES_CARE_TICKS_MIGRATION, ...DISEASES_INFECTION_CLOCK_MIGRATIONS, CROP_FERTILIZER_MIGRATION, TERRAIN_EDIT_WIDEN_MIGRATION, WELL_LEVEL_WIDEN_MIGRATION];
 
 const BYTES: Record<FieldType, number> = { f32: 4, f64: 8, i8: 1, u8: 1, i16: 2, u16: 2, i32: 4, u32: 4 };
 export const oldSchemaOf = (s: Schema, added: readonly string[], grown: Readonly<Record<string, number>> = {}, oldDefaults: Readonly<Record<string, number>> = {}, widened: Readonly<Record<string, FieldType>> = {}): Schema =>

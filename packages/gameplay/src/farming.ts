@@ -31,7 +31,7 @@ export type PlantType = "crop" | "bush" | "tree";
 export interface Plantable { seed: string; key: string; type: PlantType; growSeconds: number; stages: number; becomes: string; tiles: number[];
   /** ADR-247: world-spawned resource nodes of the same species (where the seed is first found). */
   wild: string[] }
-export interface FarmingData { unwateredMul: number; wateredMul: number; wateredSeconds: number; fertilizerMul: number; fertilizerSeconds: number; /** ADR-352: dung fertilizer lasts this long (same 1.5x mul — longer, not stronger). */ dungFertilizerSeconds: number; /** ADR-460: compost (raw rot) lasts this long. */ compostFertilizerSeconds: number; waterRadius: number; fertilizeRadius: number; plantReach: number; minSpacing: number; tickSeconds: number; plantables: Plantable[]; /** ADR-715: soil depletion tuning. */ soil: { useCost: number; sameKindPenalty: number; rotationBonus: number; fertilizerRestore: number; regenPerDay: number; minMul: number }; /** ADR-787: water reach + riparian fertility + flood silt. */ irrigation: { reach: number; riparianSoilFloor: number; riparianRegenMul: number; siltRestore: number; siltWaterDays: number } }
+export interface FarmingData { unwateredMul: number; wateredMul: number; wateredSeconds: number; fertilizerMul: number; fertilizerSeconds: number; /** ADR-352: dung fertilizer lasts this long (same 1.5x mul — longer, not stronger). */ dungFertilizerSeconds: number; /** ADR-460: compost (raw rot) lasts this long. */ compostFertilizerSeconds: number; waterRadius: number; fertilizeRadius: number; plantReach: number; minSpacing: number; tickSeconds: number; plantables: Plantable[]; /** ADR-715: soil depletion tuning. */ soil: { useCost: number; sameKindPenalty: number; rotationBonus: number; fertilizerRestore: number; regenPerDay: number; minMul: number }; /** ADR-787: water reach + riparian fertility + flood silt. */ irrigation: { reach: number; riparianSoilFloor: number; riparianRegenMul: number; siltRestore: number; siltWaterDays: number }; /** ADR-793: seed-line vigor tuning. */ seedLine: { gainHealthy: number; gainTired: number; healthySoil: number; droughtLoss: number; minVigor: number; maxVigor: number; seedBonusAt: number; seedBonus: number } }
 export const FARMING: FarmingData = raw as unknown as FarmingData;
 export const FARM_TOOL = { hoe: "hoe", wateringCan: "watering_can", fertilizer: "fertilizer", dungFertilizer: "dung_fertilizer" } as const;
 /** Crop.kind -> plantable (kind 0 = tilled soil). */
@@ -128,7 +128,9 @@ export function plant(world: World, e: Entity, seed: string, x: number, y: numbe
       if (sc.lastKind === kind && sc.lastKind !== 0) health -= FARMING.soil.sameKindPenalty;
       else if (sc.lastKind !== 0) health = Math.min(100, health + FARMING.soil.rotationBonus) - FARMING.soil.useCost;
       else health -= FARMING.soil.useCost;
-      world.set(soil, Crop, { kind, stage: 0, growth: 0, fertilized: 0, fertilizerUntilTick: 0, waterUntilTick: Math.max(sc.waterUntilTick, dryClock(world)), soilHealth: Math.max(0, Math.min(100, health)), lastKind: kind });
+      // ADR-793: the seed line carries over only when the same kind follows itself; a new
+      // kind starts a fresh line at vigor 0 (the line lives in the soil, not the seed stack).
+      world.set(soil, Crop, { kind, stage: 0, growth: 0, fertilized: 0, fertilizerUntilTick: 0, waterUntilTick: Math.max(sc.waterUntilTick, dryClock(world)), soilHealth: Math.max(0, Math.min(100, health)), lastKind: kind, vigor: sc.lastKind === kind ? sc.vigor : 0 });
     }
     return FarmFail.None;
   }
@@ -245,6 +247,8 @@ export function growthMul(world: World, c: { waterUntilTick: number; fertilized:
 /** ADR-715: depleted soil grows slower, down to soil.minMul at zero health. */
 export const soilMul = (soilHealth: number | undefined): number =>
   soilHealth === undefined ? 1 : FARMING.soil.minMul + (1 - FARMING.soil.minMul) * (Math.max(0, Math.min(100, soilHealth)) / 100);
+/** ADR-793: yield multiplier of a seed line at the given vigor (1 + vigor/100: 0.85x at -15, 1.3x at +30). */
+export const seedLineMul = (vigor: number): number => 1 + vigor / 100;
 /**
  * ADR-263 (Task 36): growth multiplier for a crop underground (dug >= 3 levels below ground). Rain does not reach it and
  * there is no sun, so it grows only while BOTH a light reaches it (held torch / lantern, campfire, lamp…: checked every
@@ -364,7 +368,8 @@ export function cropGrowthSystem(world: World): void {
     if (wut !== c.waterUntilTick) world.set(e, Crop, { waterUntilTick: wut });
     if (soilHealth !== c.soilHealth) world.set(e, Crop, { soilHealth });
     if (world.tick > wut + drought) { // ADR-286: died of prolonged drought (crop -> bare tilled soil; sapling / bush gone)
-      if (p.type === "crop") world.set(e, Crop, { kind: 0, stage: 0, growth: 0, waterUntilTick: 0, fertilized: 0 }); else world.destroy(e);
+      // ADR-793: a drought death scars the seed line — the next planting of this kind yields less.
+      if (p.type === "crop") world.set(e, Crop, { kind: 0, stage: 0, growth: 0, waterUntilTick: 0, fertilized: 0, vigor: Math.max(FARMING.seedLine.minVigor, c.vigor - FARMING.seedLine.droughtLoss) }); else world.destroy(e);
       emit(world, PlantDied, { x: tf.x, y: tf.y, kind: c.kind }); continue;
     }
     if (dorm && !under) continue;
@@ -376,14 +381,20 @@ export function cropGrowthSystem(world: World): void {
       // and last kind (the ripe node stands on it until gathered; see plant()). Trees/bushes
       // were planted on open ground and keep the old destroy-at-maturity behaviour.
       if (p.type === "crop") {
-        world.set(e, Crop, { kind: 0, stage: 0, growth: 0, fertilized: 0, fertilizerUntilTick: 0 });
+        // ADR-793: a completed life strengthens the line (more when the soil stayed healthy);
+        // the yield itself is scaled below by the vigor this crop inherited at planting.
+        const gain = soilHealth >= FARMING.seedLine.healthySoil ? FARMING.seedLine.gainHealthy : FARMING.seedLine.gainTired;
+        world.set(e, Crop, { kind: 0, stage: 0, growth: 0, fertilized: 0, fertilizerUntilTick: 0, vigor: Math.min(FARMING.seedLine.maxVigor, c.vigor + gain) });
         if (world.has(e, WorkerTarget)) world.remove(e, WorkerTarget);
       } else world.destroy(e);
       const node = spawnResourceNode(world, p.becomes, tf.x, tf.y);
+      // ADR-793: crop nodes carry capacity 1, so the vigor payout cannot ride the node
+      // amount — the inherited vigor rides GrownPlant to the harvest, where gathering.ts
+      // scales the produce roll (and adds bonus seed at high vigor).
       // ADR-469: a wild sapling's matured node inherits its chunk tracking (swapChunkNode is a no-op for a
       // planted sapling, which is in no chunk list) — the chunk lifecycle stays the same as for a regrown node.
       swapChunkNode(world, e, node);
-      world.add(node, GrownPlant, { kind: c.kind, waterUntilTick: wut, fertilizerUntilTick: fertilized ? fertilizerUntilTick : 0 });
+      world.add(node, GrownPlant, { kind: c.kind, waterUntilTick: wut, fertilizerUntilTick: fertilized ? fertilizerUntilTick : 0, vigor: p.type === "crop" ? c.vigor : 0 });
       if (targetId) world.add(node, WorkerTarget, { id: targetId }); // a selected plot stays selected through maturity
       continue; }
     const stage = Math.min(p.stages - 1, Math.floor(growth * p.stages));
