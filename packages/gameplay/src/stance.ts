@@ -13,6 +13,7 @@ import { netIdEntity } from "./vehicle_net.js";
 import { netIdOf } from "./vehicles.js";
 import { gridRot, rotatedSize } from "./building/structure.js";
 import { roomOpennessAt } from "./building/shelter.js";
+import { COMFORT, homeComfortAt } from "./comfort.js"; // ADR-792: home comfort scales the rested buff
 import { lightAt } from "./systems/lights.js";
 import { Placement, secondsToTicks } from "./defs.js";
 
@@ -193,13 +194,19 @@ function applySleepQuality(world: World, e: Entity): void {
   if (!isAuthority(world)) return;
   const q = sleepQualityAtWake(world, e);
   sleepStartOf(world).delete(e);
-  if (q.kind === "ordinary") return;
   const sq = STANCE.sleepQuality;
   const dt = 1 / DEFAULT_TICK_HZ;
-  if (q.kind === "rested") {
-    const exp = world.tick + secondsToTicks(sq.restedSeconds, dt);
-    addModifier(world, e, Buffs, { stat: Stat.StaminaRegen, op: ModOp.Mul, value: sq.restedStaminaRegenMul, expiresAtTick: exp });
-    addModifier(world, e, Buffs, { stat: Stat.HealthRegen, op: ModOp.Add, value: sq.restedHealthRegenPerSec, expiresAtTick: exp });
+  // ADR-792: home comfort — a night in your own claimed, furnished home strengthens the
+  // rested buff (longer, more stamina regen, more health regen per level), and from
+  // Comfortable (level 2) up it carries an otherwise ordinary night to rested. A groggy
+  // night stays groggy: comfort cannot rescue a cold, lit, noisy or bedless night.
+  const level = q.inBed ? homeComfortAt(world, e).level : 0;
+  const rested = q.kind === "rested" || (q.kind === "ordinary" && level >= COMFORT.carryOrdinaryAtLevel);
+  if (q.kind === "ordinary" && !rested) return;
+  if (rested) {
+    const exp = world.tick + secondsToTicks(sq.restedSeconds * (1 + COMFORT.restedSecondsPerLevel * level), dt);
+    addModifier(world, e, Buffs, { stat: Stat.StaminaRegen, op: ModOp.Mul, value: sq.restedStaminaRegenMul + COMFORT.staminaMulPerLevel * level, expiresAtTick: exp });
+    addModifier(world, e, Buffs, { stat: Stat.HealthRegen, op: ModOp.Add, value: sq.restedHealthRegenPerSec + COMFORT.healthRegenPerLevel * level, expiresAtTick: exp });
   } else {
     const exp = world.tick + secondsToTicks(sq.groggySeconds, dt);
     addModifier(world, e, Buffs, { stat: Stat.MoveSpeed, op: ModOp.Mul, value: sq.groggyMoveMul, expiresAtTick: exp });
