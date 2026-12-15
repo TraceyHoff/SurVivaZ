@@ -144,6 +144,7 @@ export function sampleFootprints(
  */
 export function collectFootprintOverlays(
   store: FootprintStore, sprites: { boot: number; track?: number; blood?: number }, tick: number, fadeTicks: number, out: VfxSpawn[], max = 128,
+  groundZAt?: (x: number, y: number) => number,
 ): void {
   out.length = 0;
   for (const s of store.stamps.values()) {
@@ -152,7 +153,11 @@ export function collectFootprintOverlays(
     if (remaining <= 0) continue;
     const alpha = Math.max(0, Math.min(1, remaining / fadeTicks));
     out.push({
-      spriteId: s.blood ? (sprites.blood ?? sprites.boot) : s.track ? (sprites.track ?? sprites.boot) : sprites.boot, x: s.x, y: s.y, z: 0, anim: 0, lifetime: remaining / 20, scale: 1,
+      // ADR-794: the sim moves on the z=0 plane and the view lifts every entity onto its
+      // terrain step (groundZ); a decal stamped at z 0 sat a full step off the feet on any
+      // raised or sunken tile. The caller passes its ground lift so the print lands under
+      // the feet that made it; without one (tests, old callers) z stays 0 as before.
+      spriteId: s.blood ? (sprites.blood ?? sprites.boot) : s.track ? (sprites.track ?? sprites.boot) : sprites.boot, x: s.x, y: s.y, z: groundZAt ? groundZAt(s.x, s.y) : 0, anim: 0, lifetime: remaining / 20, scale: 1,
       facing: s.facing, emissive: false, alpha, flat: true,
     });
   }

@@ -1258,7 +1258,7 @@ export class IsoView {
         if (this.skyGlowSpriteId === undefined) this.skyGlowSpriteId = this.rs(SKY_GLOW_SPRITE_KEY)?.id; // ADR-721
         if (r.vfx && (this.footprintSpriteId !== undefined || this.skyGlowSpriteId !== undefined)) {
           if (this.footprintSpriteId !== undefined) {
-            collectFootprintOverlays(this.footprints, { boot: this.footprintSpriteId, ...(this.trackSpriteId === undefined ? {} : { track: this.trackSpriteId }), ...(this.bloodSpriteId === undefined ? {} : { blood: this.bloodSpriteId }) }, net.tick, Math.max(1, Math.round(ft.fadeSeconds * 20)), this.footprintOverlays);
+            collectFootprintOverlays(this.footprints, { boot: this.footprintSpriteId, ...(this.trackSpriteId === undefined ? {} : { track: this.trackSpriteId }), ...(this.bloodSpriteId === undefined ? {} : { blood: this.bloodSpriteId }) }, net.tick, Math.max(1, Math.round(ft.fadeSeconds * 20)), this.footprintOverlays, 128, (x, y) => groundZ(tiles, x, y, 0)); // ADR-794: decals take the same terrain lift as entities
           } else this.footprintOverlays.length = 0;
           // ADR-721: sky-event light pools drift/streak over the ground near the player
           if (this.skyGlowSpriteId !== undefined) {
@@ -1268,7 +1268,7 @@ export class IsoView {
               const meteor = p.kind === "meteor";
               const px = pt.x + (meteor ? p.dirX * (p.phase - 0.5) * 140 : p.dirX * 38);
               const py = pt.y + (meteor ? p.dirY * (p.phase - 0.5) * 140 : p.dirY * 38);
-              this.footprintOverlays.push({ spriteId: this.skyGlowSpriteId, x: px, y: py, z: 0, anim: 0, lifetime: 1 / 20, scale: meteor ? 10 : 26, facing: 0, emissive: true, alpha: (meteor ? 0.4 : 0.13) * p.strength, flat: true });
+              this.footprintOverlays.push({ spriteId: this.skyGlowSpriteId, x: px, y: py, z: groundZ(tiles, px, py, 0), anim: 0, lifetime: 1 / 20, scale: meteor ? 10 : 26, facing: 0, emissive: true, alpha: (meteor ? 0.4 : 0.13) * p.strength, flat: true }); // ADR-794: ground pools take the terrain lift too
             }
           }
           r.vfx.overlay = this.footprintOverlays;

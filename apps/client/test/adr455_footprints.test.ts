@@ -167,6 +167,25 @@ describe("ADR-455 footprints in snow and mud", () => {
     expect(out.length).toBe(0);
   });
 
+  it("ADR-794: the overlay takes the caller's terrain lift; without one, z stays 0", () => {
+    const w = makeWorld();
+    const snow = winter(w);
+    const p = spawnLearned(w, { x: 5.5, y: 5.5 });
+    const store = new FootprintStore();
+    step(store, w, 5.5, 5.5, snow);
+    move(w, p, 6.5, 5.5); step(store, w, 6.5, 5.5, snow);
+    const out: import("@engine/render").VfxSpawn[] = [];
+    // Raised ground at the stamp tile: the decal rides the same lift as the feet.
+    collectFootprintOverlays(store, { boot: 42 }, w.tick, 60 * 20, out, 128, () => 3);
+    expect(out[0]!.z).toBe(3);
+    // A shovel pit (negative height): the decal drops with the ground.
+    collectFootprintOverlays(store, { boot: 42 }, w.tick, 60 * 20, out, 128, () => -2);
+    expect(out[0]!.z).toBe(-2);
+    // No lift callback: the pre-ADR-794 behaviour, z 0.
+    collectFootprintOverlays(store, { boot: 42 }, w.tick, 60 * 20, out);
+    expect(out[0]!.z).toBe(0);
+  });
+
   it("quantizeDir8: east 0, south 2, west 4, north 6 (world atan2, clockwise)", () => {
     expect(quantizeDir8(0)).toBe(0); // (1,0)
     expect(quantizeDir8(Math.PI / 2)).toBe(2); // (0,1)
