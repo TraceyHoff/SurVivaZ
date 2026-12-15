@@ -30,6 +30,7 @@ import { installLightning } from "./combat/pvp_pieces.js";
 import { processorSystem, rainCatchSystem, sprinklerSystem, sensorSystem, autoDoorSystem, poweredGateSystem, PLACEABLES } from "./placeables/index.js"; // ADR-597/598
 import { installWells } from "./wells.js"; // ADR-471: rain recharges wells, dry days drain them
 import { floodSystem, installFlood } from "./flood.js"; // ADR-467: rivers that flood, then recede
+import { installStanding, standingSystem } from "./ai/standing.js"; // ADR-791: standing with AI survivor groups
 import { installSmokeMarkers } from "./map_markers.js";
 import { AGING_EVERY, agingSystem, installCarrion } from "./population.js";
 import { recruitmentSystem } from "./recruitment.js";
@@ -100,6 +101,7 @@ export const GAMEPLAY_SYSTEM_ORDER: readonly (readonly [Phase, string, number?])
   ["simulation", "gameplay.husbandryUse"], // ADR-113
   ["simulation", "gameplay.husbandry", HUSBANDRY_EVERY], // ADR-113
   ["simulation", "gameplay.pets"], // ADR-145 (after animal AI)
+  ["simulation", "gameplay.standing", 20], // ADR-791: standing observer (hits / kills / decay on a 1 s cadence)
   ["simulation", "gameplay.mounts"], // ADR-319 / ADR-320: mount follow, regen, saddlebag, death drops
   ["simulation", "gameplay.rope"], // ADR-351: rope lead follow / balk / break / arrival (after animal AI)
   ["simulation", "gameplay.dung", DUNG_EVERY], // ADR-352: animal dung production (after animal AI; 1 s check)
@@ -170,7 +172,7 @@ export function installGameplay(world: World, options: GameplayOptions | number 
     "gameplay.spoilage": spoilageSystem, "gameplay.chunkSurface": chunkSurfaceSystem,
     "gameplay.recruitment": recruitmentSystem,
     "gameplay.clearIntents": clearIntentsSystem, "gameplay.equipmentSync": equipmentSyncSystem, "gameplay.noiseDecay": noiseDecaySystem,
-    "gameplay.pruneBuffs": (w) => pruneModifiers(w, Buffs), "gameplay.stallDisplay": stallDisplaySystem, "gameplay.storeFill": storeFillSystem, "gameplay.expression": expressionSystem, "gameplay.vehicles": vehicleSystem, "gameplay.mountGate": mountGateSystem, "gameplay.mounts": mountSystem, "gameplay.vehicleGuard": vehicleGuardSystem, "gameplay.animSettle": animSettleSystem, "gameplay.thinIce": thinIceSystem, "gameplay.abandonedStamps": (w) => { pumpAbandonedStamps(w); }, "gameplay.farmUse": farmUseSystem, "gameplay.crops": cropGrowthSystem, "gameplay.power": powerGridSystem, "gameplay.terrainFlow": terrainFlowSystem, "gameplay.flood": floodSystem, "gameplay.floodNodes": floodNodeSystem, "gameplay.husbandryUse": husbandryUseSystem, "gameplay.husbandry": husbandrySystem,
+    "gameplay.pruneBuffs": (w) => pruneModifiers(w, Buffs), "gameplay.stallDisplay": stallDisplaySystem, "gameplay.storeFill": storeFillSystem, "gameplay.expression": expressionSystem, "gameplay.vehicles": vehicleSystem, "gameplay.mountGate": mountGateSystem, "gameplay.mounts": mountSystem, "gameplay.vehicleGuard": vehicleGuardSystem, "gameplay.animSettle": animSettleSystem, "gameplay.thinIce": thinIceSystem, "gameplay.abandonedStamps": (w) => { pumpAbandonedStamps(w); }, "gameplay.farmUse": farmUseSystem, "gameplay.crops": cropGrowthSystem, "gameplay.power": powerGridSystem, "gameplay.terrainFlow": terrainFlowSystem, "gameplay.flood": floodSystem, "gameplay.floodNodes": floodNodeSystem, "gameplay.husbandryUse": husbandryUseSystem, "gameplay.husbandry": husbandrySystem, "gameplay.standing": standingSystem,
     "gameplay.hordes": hordeDirectorSystem, "gameplay.packs": packDirectorSystem, "gameplay.xpTravel": xpTravelSystem, "gameplay.progressionMigrate": progressionMigrateSystem, "gameplay.creativeStart": creativeStartSystem, "gameplay.equip": equipSystem, "gameplay.stance": stanceSystem, "gameplay.pets": petSystem, "gameplay.rope": ropeSystem, "gameplay.dung": dungSystem,
     ...installBuildingSystems(world), ...installCombatSystems(world),
   };
@@ -178,6 +180,7 @@ export function installGameplay(world: World, options: GameplayOptions | number 
   installPets(world); // ADR-145
   installMounts(world); // ADR-320 saddle wear
   installDiseases(world); // Task 13: wound-infection Damaged subscription (once per world)
+  installStanding(world); // ADR-791: last-attacker records for standing (once per world)
   installLightning(world); // ADR-451: one gameplay strike per storm, on WeatherChanged (once per world)
   installSmokeMarkers(world); // ADR-453: lit campfires show as "Smoke" map markers (once per world)
   installCarrion(world); // ADR-463: crows circle a fresh kill near a player (once per world)

@@ -11,7 +11,8 @@
  */
 import { addModifier, Membership, ModOp, Permissions, PlayerId, Transform, type Entity, type World } from "@engine/core";
 import { installSpatialIndex } from "@engine/world";
-import { Animal, BuildPiece, Buffs, Container, DamageCause, Dead, Defense, Health, Pet, PlayerIntent, Stat, Tamed, Tribe, Zombie } from "../components.js";
+import { Animal, BuildPiece, Buffs, Container, DamageCause, Dead, Defense, Health, Pet, PlayerIntent, Stat, Tamed, Tribe, Worker, Zombie } from "../components.js";
+import { STANDING, standingOf } from "../standing.js"; // ADR-791: hostile-standing players are valid targets
 import { animalDefs } from "../population.js"; // ADR-784: snare prey kinds resolve through the animal defs
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, type PieceDef } from "../defs.js";
@@ -52,6 +53,11 @@ export function isHostileTo(world: World, piece: Entity, v: Entity): boolean {
     const party = hasPid(world) && world.getResource(Permissions) ? partyOf(world, owner) : 0; if (party && partyOf(world, p) === party) return false;
     const clan = ownerClan(world, owner); if (clan && clanOf(world, v) === clan) return false;
   }
+  // ADR-791: a human player the piece's group holds at hostile standing is a valid target
+  // even outside a raid — the group's own turrets and traps are how it answers. (Bots are
+  // judged by tribe alone, never by standing; the owner / tribe / party / clan exclusions
+  // above have already run.)
+  if (tribe !== 0 && !world.has(v, Worker) && standingOf(world, v, tribe) <= STANDING.hostileAt) return true;
   const rule = world.getResource(RaidRuleRes)?.fn;
   return rule ? rule(v, piece) : DEFENSES.playersWithoutRaidRule;
 }

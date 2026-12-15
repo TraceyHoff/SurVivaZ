@@ -23,6 +23,8 @@ export * from "./discoveries.js"; // ADR-498 first-visit discoveries + the Guide
 export * from "./wells.js"; // ADR-471 river risk + wells run low
 export * from "./placeables/index.js"; // ADR-597/598 new placeables (processors, rain catch, sprinklers, sensors, auto doors)
 export * from "./flood.js"; // ADR-467 rivers that flood, then recede
+export * from "./standing.js"; // ADR-791 standing storage (leaf accessors)
+export * from "./ai/standing.js"; // ADR-791 standing observer system
 export * from "./world.js";
 export * from "./worldgen_shared.js"; // ADR-665 the authority generator, shared (no second cold copy)
 export * from "./frozen.js"; // ADR-450 winter ice (frozen-water predicate)

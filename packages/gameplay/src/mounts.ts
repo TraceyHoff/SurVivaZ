@@ -19,11 +19,12 @@
  *   (refused while the mount tows a drawn vehicle — detach first). Only a harnessed mount may hitch a drawn vehicle
  *   (validateHitch "no_harness"); the harness itself is tack, not armor: no defense, no durability, no repair.
  */
-import { DEFAULT_TICK_HZ, entityIndex, NetId, Transform, type CommandHandlers, type Entity, type World } from "@engine/core";
+import { DEFAULT_TICK_HZ, entityIndex, NetId, PlayerId, Transform, type CommandHandlers, type Entity, type World } from "@engine/core";
 import {
   Anim, AnimState, Animal, Container, ContainerViewers, Dead, Driver, Health, Hitch, IntentAction, LootBag, Mount, MOUNT_NAME_MAX, MountHarness, MountHunger, MountTaming, Pet, PlayerIntent,
-  Riding, Tamed, Viewing,
+  Riding, Tamed, Viewing, VitalsState, Worker,
 } from "./components.js";
+import { STANDING, addStanding, standingAttackerOf } from "./standing.js"; // ADR-791: killing a group's mount sours the group
 import { gameplayDefs, isAuthority } from "./config.js";
 import { emit, ev, Damaged } from "./events.js";
 import { countItem, listSlots, moveSlotTuples, readSlots, removeItem, slotsAdd, slotsCanAdd, takeFromSlot, writeSlots } from "./inventory.js";
@@ -447,6 +448,14 @@ export function mountSystem(world: World, dt: number): void {
 /** Dead mount: rider off, saddle + harness + saddlebag into an owner-tagged bag, then it is an ordinary animal corpse (meat drops). */
 function mountDied(world: World, m: Entity): void {
   const mm = world.get(m, Mount)!; const rider = liveRider(world, m); if (rider !== undefined) dismount(world, rider, true);
+  // ADR-791: a human player who dealt the killing damage to another group's tamed mount
+  // loses standing with that group (hooked here, not in the standing observer: this is the
+  // one place every mount death funnels through, and the Mount record is gone a tick later).
+  if (mm.tribe) {
+    const src = standingAttackerOf(world, m) ?? (world.has(m, VitalsState) ? (world.getField(m, VitalsState, "lastDamageSource") ?? 0) as Entity : undefined);
+    if (src && world.isRegistered(PlayerId) && world.has(src, PlayerId) && !world.has(src, Worker) && tribeOf(world, src) !== mm.tribe)
+      addStanding(world, src, mm.tribe, STANDING.livestock);
+  }
   const t = world.get(m, Transform)!; const slots = listSlots(world, m);
   const harness = harnessItemOf(world, m);
   if (mm.saddle || harness || slots.length) {

@@ -378,6 +378,15 @@ export const FloodTile = defineComponent("FloodTile", { origTile: "u8", drainTic
  *  silt washes out; fed = the standing-soil health boost has been applied). Server-only + persistent like
  *  FloodTile: farming reads it on the crop cadence, never per frame. */
 export const Silt = defineComponent("Silt", { untilTick: "u32", fed: "u8" }, { persistent: true });
+export const STANDING_MAX = 8;
+/** ADR-791: a player's standing with up to STANDING_MAX AI-survivor groups (tribe = clan id),
+ *  one score per group, -100..100. Written by ai/standing.ts (hits, kills and hires move it;
+ *  it decays toward 0), read by recruitment (hire price / refusal) and combat defences
+ *  (a hostile group's turrets may target the player). Networked + persistent, same class as
+ *  RecentFoods: it lives on the player, so it survives restarts via the player save path. */
+export const Standing = defineComponent("Standing", {
+  tribe: { type: "u16", length: STANDING_MAX }, score: { type: "i16", length: STANDING_MAX },
+}, { networked: true, persistent: true });
 export const SIGN_TEXT_MAX = 48;
 /** ADR-120 sign (signs.ts). kind = signs.json index + 1; rot = quarter turns; owner = PlayerId, clan = owner's clan at
  *  placement (edit rights); text = sanitized ASCII bytes, len used. Networked (rendered as a world label) + persistent. */
@@ -706,4 +715,5 @@ export const GAMEPLAY_COMPONENTS = [
   UiShield, // append-only (ADR-691 menu-open shield; server-only)
   Genetics, // append-only (ADR-719 breeding genetics)
   TargetMark, // append-only (ADR-776 target lock marker)
+  Standing, // append-only (ADR-791 standing with AI survivor groups; networked + persistent)
 ] as const;

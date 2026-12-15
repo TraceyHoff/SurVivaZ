@@ -38,6 +38,7 @@ import { indexEntity } from "./spawn.js";
 import { meetsSkill } from "./systems/crafting.js";
 import { StationKind } from "./defs.js";
 import { trustToward } from "./ai/social_memory.js"; // ADR-444: hire price / refusal by remembered trust
+import { STANDING, addStanding, standingOf } from "./standing.js"; // ADR-791: group standing adjusts hire trust
 import type { PieceDef } from "./defs.js";
 import type { NameLookup } from "./economy/provenance.js";
 
@@ -163,10 +164,25 @@ export function hireWorkerValidate(world: World, actor: Entity, target: Entity):
   // ADR-444: remembered trust prices the hire — a bot that was attacked refuses the attacker, and
   // charges a wary player double; a trusted friend hires free. The refusal is checked before the
   // item, so a distrusted player is told why, not just that they are short an item.
-  const trust = trustToward(world, target, pidOf(world, actor));
+  const trust = hireTrust(world, actor, target, trustToward(world, target, pidOf(world, actor)));
   if (hireRefused(trust)) return WorkerFail.Distrusted;
   if (countItem(world, actor, w.wantedItem) < hirePriceFor(trust)) return WorkerFail.NoItem;
   return WorkerFail.None;
+}
+
+/**
+ * ADR-791: the trust a hire is priced by, adjusted by the actor's standing with the bot's
+ * group. A group that holds the player friendly waives both refusal and price (the hire is
+ * free however wary this one bot is); a group at hostile standing refuses outright, however
+ * much this bot personally trusts the player. Between the bands, per-bot trust rules alone.
+ */
+export function hireTrust(world: World, actor: Entity, target: Entity, trust: number): number {
+  const tribe = tribeOf(world, target);
+  if (!tribe) return trust;
+  const standing = standingOf(world, actor, tribe);
+  if (standing >= STANDING.friendlyAt) return Math.max(trust, TRUST_HIRE.freeAt);
+  if (standing <= STANDING.hostileAt) return Math.min(trust, TRUST_HIRE.refuseBelow - 0.5);
+  return trust;
 }
 
 /**
@@ -182,12 +198,14 @@ export function hireWorker(world: World, actor: Entity, target: Entity): WorkerF
   // Re-check the owner immediately before taking payment: two hires in the same tick are processed sequentially,
   // so the second sees owner !== 0 here and walks away with its item intact.
   if (w.owner !== 0) return WorkerFail.AlreadyHired;
-  const price = hirePriceFor(trustToward(world, target, pidOf(world, actor)));
+  const fromTribe = tribeOf(world, target); // ADR-791: the group the bot is hired FROM (its tribe changes below)
+  const price = hirePriceFor(hireTrust(world, actor, target, trustToward(world, target, pidOf(world, actor))));
   if (price > 0 && !removeItem(world, actor, w.wantedItem, price)) return WorkerFail.NoItem;
   const me = world.get(actor, Transform); const tribe = tribeOf(world, actor);
   world.set(target, Worker, { owner: pidOf(world, actor), job: WorkerJob.Gather, homeX: me?.x ?? w.homeX, homeY: me?.y ?? w.homeY });
   if (tribe !== 0) { if (world.has(target, Tribe)) world.set(target, Tribe, { id: tribe }); else world.add(target, Tribe, { id: tribe }); }
   emit(world, WorkerEvent, { entity: actor, worker: target, result: WorkerResult.Hired, value: w.wantedItem });
+  if (fromTribe) addStanding(world, actor, fromTribe, STANDING.hire); // ADR-791: hiring a member warms the whole group
   // Task 28: a hired bot with its own base moves it near the player's home (never fails the hire: a relocation
   // that cannot find a site, or throws, keeps the old base and the bot).
   if (relocateWorkerBase(world, target, actor)) emit(world, WorkerEvent, { entity: actor, worker: target, result: WorkerResult.Relocated, value: 0 });
