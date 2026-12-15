@@ -27,6 +27,7 @@ export * from "./standing.js"; // ADR-791 standing storage (leaf accessors)
 export * from "./comfort.js"; // ADR-792 home comfort scoring
 export * from "./ai/standing.js"; // ADR-791 standing observer system
 export * from "./world.js";
+export * from "./spells.js"; // ADR-798 weather spell log
 export * from "./worldgen_shared.js"; // ADR-665 the authority generator, shared (no second cold copy)
 export * from "./frozen.js"; // ADR-450 winter ice (frozen-water predicate)
 export * from "./wildCropTopUp.js"; // ADR-429

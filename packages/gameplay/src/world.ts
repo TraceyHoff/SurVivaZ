@@ -136,6 +136,13 @@ const chunkLoadHooks: ChunkLoadHook[] = [];
 /** Extra authority work after a chunk's resource nodes spawn (abandoned sites, etc.). */
 export function addChunkLoadHook(hook: ChunkLoadHook): void { chunkLoadHooks.push(hook); }
 
+type ChunkUnloadHook = (world: World, key: ChunkKey) => void;
+const chunkUnloadHooks: ChunkUnloadHook[] = [];
+/** ADR-798: authority work BEFORE a chunk's nodes despawn on unload (the burn snapshot —
+ *  after despawn there is nothing left to snapshot). attachWorldStreaming worlds only;
+ *  the production server registers its own ChunkManager onUnload ahead of persistence. */
+export function addChunkUnloadHook(hook: ChunkUnloadHook): void { chunkUnloadHooks.push(hook); }
+
 export function attachWorldStreaming(world: World, chunks: ChunkManager): () => void {
   world.setResource(TerrainRes, terrainFromTileMap(chunks));
   if (!world.getResource(ChunkNodes)) world.setResource(ChunkNodes, new Map());
@@ -146,7 +153,7 @@ export function attachWorldStreaming(world: World, chunks: ChunkManager): () => 
       for (const hook of chunkLoadHooks) hook(world, chunk.key);
     }
   });
-  const offUnload = chunks.onUnload((chunk) => { despawnChunkNodes(world, chunk.key); despawnChunkSurface(world, chunk.key); });
+  const offUnload = chunks.onUnload((chunk) => { for (const hook of chunkUnloadHooks) hook(world, chunk.key); despawnChunkNodes(world, chunk.key); despawnChunkSurface(world, chunk.key); });
   return () => { offLoad(); offUnload(); };
 }
 

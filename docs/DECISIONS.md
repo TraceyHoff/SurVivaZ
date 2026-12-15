@@ -17624,3 +17624,54 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   cumulative visitTotal) and a re-tier counter (retierStats.runs delta per window).
   Gates: adr605 (fixed harness), adr651 census, adr795 re-pins, new adr797 suites (render +
   client entry), full render + client suites, typecheck both packages.
+- ADR-798 weather + fire catch-up for unloaded chunks (user queued 2026-12-15, "Queue the
+  catch-up batch after ADR-797"): LAZY catch-up only — unloaded chunks are never ticked;
+  everything is computed once when a chunk loads, from elapsed world time. (1) WEATHER SPELL
+  LOG: every spell the director applies is recorded at the single choke point (applySpell in
+  systems/environment.ts — table rolls, ADR-701 patterns, ADR-796 drought breaks alike) into
+  a world-level log (gameplay/src/spells.ts: kind, intensity, windSpeed, windDir, startTick,
+  endTick; the rolled ADR-627 targets, matching what flood/lightning already key off).
+  Pruned to the last 3 game days plus a 4096-entry hard cap; persisted as the social blob
+  "spells" (persist v1 codec, SocialSaver seq pattern like ADR-796's "lightning") and
+  restored at server start. On chunk load, applyWeatherCatchUp integrates the missed spells
+  into the chunk's fresh ChunkSurface in SURFACE_EVERY steps using surfaceRates — the
+  per-second wet/snow/melt rates factored out of chunkSurfaceSystem, so resident ticking
+  and catch-up share one rate source (the resident pass keeps its u8 + snow-remainder
+  accumulation; catch-up accumulates in float and writes back through the same u8 +
+  remainder representation, starting from the surface's current values, at most once per
+  surface per residency). Rain wets, drought/heat bakes dry, snow accumulates and melts
+  across spells. Approximations, recorded: the historical melt gate is the seasonal base
+  temperature at that tick alone (the resident pass also consults the current frozen-water
+  state, which has no history), and integration starts from the surface's state at the
+  window start (wetness equilibrates in minutes, snow in about a day — inside the window).
+  NOT replayed, deliberately: crop soil moisture/health — crop water is deadline-based
+  (waterUntilTick elapses while unloaded on its own, ADR-789 drought drying included) and
+  the ADR-787 riparian floor guards soil health in the resident farming pass, so replaying
+  either would double-apply. Wiring follows ADR-796: gameplay chunk-load hooks
+  (install.ts, once per process) for attachWorldStreaming worlds, and the production
+  server's ChunkManager onLoad in game.ts. Side fix the wiring required: production chunks
+  now actually get a ChunkSurface on load (previously only flood-created surfaces existed
+  server-side) and despawn it on unload, so surfaces stay residency-scoped instead of
+  leaking and ticking forever. (2) FIRE CATCH-UP: snapshotChunkBurns records every burning
+  fuel entity (vegetation node / build piece / crop — category, kind, position, intensity,
+  lightning flag) plus the unload tick, BEFORE the chunk's entities despawn or are encoded
+  (attachWorldStreaming unload hooks; in game.ts an onUnload registered ahead of
+  persist.attach). The store (cap 128 chunks) persists as the social blob "burns". On load,
+  applyChunkBurnCatchUp re-lights the seeds on their matching entities (same position,
+  category and kind — a node that regrew differently is not the fire's owner) and replays
+  the elapsed fire checks with burnCheckPass — the burningSystem body, factored out and
+  parameterised by weather + scope — under the spell log's historical weather per check,
+  with processing AND spread scoped to the loading chunk and the ADR-468 vegetation cap
+  counted in-scope; structureDamageSystem runs per check because damagePiece only queues
+  (a piece whose hp runs out is destroyed mid-catch-up and stops spreading, as resident).
+  A fire that burns out while away leaves exactly the resident aftermath (stumps/fallen
+  log, bare crop soil, destroyed pieces); one with fuel left resumes at its decayed
+  intensity under the resident system. Replay is capped at BURN_CATCHUP_MAX_CHECKS = 20000
+  checks (~5.5 game hours; real fires resolve far sooner — vegetation decays in <= 16
+  checks) and stops early when nothing in the chunk burns. Burning creatures are NOT
+  snapshotted: they are not chunk fuel, their fires decay within ~16 checks, and in the
+  persistence path their Burning rides the chunk record like any persistent component.
+  No component or schema change (resources + blobs only; schema hash unmoved). Gates:
+  adr798 suites (gameplay spell log / weather integration / fire replay / streaming path;
+  persist codecs + saver round trip); full gameplay + persist + server suites; typecheck
+  gameplay / persist / server.

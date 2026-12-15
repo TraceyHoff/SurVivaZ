@@ -5,6 +5,7 @@
  *   "groups". Persist does not reinterpret the bytes.
  * - Claims use core's ClaimRegistry codec (v1, magic "CLLM"), blob "claims".
  * - Pending lightning strikes (ADR-796) use persist's own v1 codec, blob "lightning".
+ * - The weather spell log and burn snapshots (ADR-798) use persist's own v1 codecs, blobs "spells" and "burns".
  * - Per-entity privilege data (OwnedBy, AccessList, PlayerId, Membership) are persistent components: they travel with
  *   the chunk codec (structures/containers) or the player record (players), not here.
  */
@@ -36,7 +37,7 @@ export function loadClaimsInto(store: WorldStore, reg: ClaimRegistry): boolean {
  *   (OwnerKind.Player/Group) so "sales of player 7" is a listRecords query. Written incrementally via
  *   `entriesSince`; rows older than the ledger's capacity are deleted in the same batch.
  */
-export interface SocialState { groups: GroupRegistry; claims: ClaimRegistry; names?: PlayerNameRegistry; ledger?: SaleLedger; pendingStrikes?: PendingStrikeSource }
+export interface SocialState { groups: GroupRegistry; claims: ClaimRegistry; names?: PlayerNameRegistry; ledger?: SaleLedger; pendingStrikes?: PendingStrikeSource; weatherSpells?: WeatherSpellSource; chunkBurns?: ChunkBurnSource }
 
 /**
  * ADR-796: pending lightning strikes (gameplay's PendingStrikeStore, structurally) — strikes
@@ -66,6 +67,78 @@ export function loadPendingStrikes(store: WorldStore): PendingStrikeRecord[] {
   const b = store.readBlob(LIGHTNING_BLOB); if (!b) return [];
   if (b.format > LIGHTNING_VERSION) throw new SocialCodecError(`pending strikes: unsupported format ${b.format}`);
   try { return decodePendingStrikes(b.bytes); } catch (e) { throw new SocialCodecError(`saved pending strikes failed to decode: ${String(e)}`); }
+}
+
+/**
+ * ADR-798: the weather spell log (gameplay's WeatherSpellLog, structurally) — the world
+ * weather history chunk catch-up integrates on load. Blob "spells", format v1:
+ * u32 count, then per spell u8 kind, f32 intensity, f32 windSpeed, f32 windDir,
+ * u32 startTick, u32 endTick (0 = still running). The log prunes itself (3 game days);
+ * the saver rewrites the blob whenever `seq` moves.
+ */
+export const SPELLS_BLOB = "spells";
+export const SPELLS_VERSION = 1;
+export interface WeatherSpellRecord { kind: number; intensity: number; windSpeed: number; windDir: number; startTick: number; endTick: number }
+export interface WeatherSpellSource { entries: readonly WeatherSpellRecord[]; seq: number }
+export function encodeWeatherSpells(entries: readonly WeatherSpellRecord[]): Uint8Array {
+  const w = new BinaryWriter(4 + entries.length * 21);
+  w.write("u32", entries.length);
+  for (const e of entries) { w.write("u8", e.kind); w.write("f32", e.intensity); w.write("f32", e.windSpeed); w.write("f32", e.windDir); w.write("u32", e.startTick); w.write("u32", e.endTick); }
+  return w.finish();
+}
+export function decodeWeatherSpells(bytes: Uint8Array): WeatherSpellRecord[] {
+  const r = new BinaryReader(bytes);
+  const n = r.read("u32"); const out: WeatherSpellRecord[] = [];
+  for (let i = 0; i < n; i++) out.push({ kind: r.read("u8"), intensity: r.read("f32"), windSpeed: r.read("f32"), windDir: r.read("f32"), startTick: r.read("u32"), endTick: r.read("u32") });
+  return out;
+}
+/** Saved spell log (empty when the save has none). A record that does not decode throws:
+ *  starting empty would silently drop the weather history catch-up integrates. */
+export function loadWeatherSpells(store: WorldStore): WeatherSpellRecord[] {
+  const b = store.readBlob(SPELLS_BLOB); if (!b) return [];
+  if (b.format > SPELLS_VERSION) throw new SocialCodecError(`weather spells: unsupported format ${b.format}`);
+  try { return decodeWeatherSpells(b.bytes); } catch (e) { throw new SocialCodecError(`saved weather spells failed to decode: ${String(e)}`); }
+}
+
+/**
+ * ADR-798: burn snapshots (gameplay's ChunkBurnStore, structurally) — the fires that were
+ * burning in chunks that unloaded, advanced on reload by the time away. Blob "burns",
+ * format v1: u32 chunk count, then per chunk i32 cx, i32 cy, u32 unload tick, u16 fire
+ * count, then per fire f32 x, f32 y, u8 category, u16 kind, u8 intensity, u8 lightning.
+ * The store caps itself (128 chunks); the saver rewrites the blob whenever `seq` moves.
+ */
+export const BURNS_BLOB = "burns";
+export const BURNS_VERSION = 1;
+export interface BurnSnapshotRecord { x: number; y: number; cat: number; kind: number; intensity: number; lightning: number }
+export interface ChunkBurnRecord { cx: number; cy: number; tick: number; fires: BurnSnapshotRecord[] }
+export interface ChunkBurnSource { chunks: readonly ChunkBurnRecord[]; seq: number }
+export function encodeChunkBurns(chunks: readonly ChunkBurnRecord[]): Uint8Array {
+  let size = 4; for (const c of chunks) size += 14 + c.fires.length * 13;
+  const w = new BinaryWriter(size);
+  w.write("u32", chunks.length);
+  for (const c of chunks) {
+    w.write("i32", c.cx); w.write("i32", c.cy); w.write("u32", c.tick); w.write("u16", c.fires.length);
+    for (const f of c.fires) { w.write("f32", f.x); w.write("f32", f.y); w.write("u8", f.cat); w.write("u16", f.kind); w.write("u8", f.intensity); w.write("u8", f.lightning); }
+  }
+  return w.finish();
+}
+export function decodeChunkBurns(bytes: Uint8Array): ChunkBurnRecord[] {
+  const r = new BinaryReader(bytes);
+  const n = r.read("u32"); const out: ChunkBurnRecord[] = [];
+  for (let i = 0; i < n; i++) {
+    const cx = r.read("i32"), cy = r.read("i32"), tick = r.read("u32"), m = r.read("u16");
+    const fires: BurnSnapshotRecord[] = [];
+    for (let j = 0; j < m; j++) fires.push({ x: r.read("f32"), y: r.read("f32"), cat: r.read("u8"), kind: r.read("u16"), intensity: r.read("u8"), lightning: r.read("u8") });
+    out.push({ cx, cy, tick, fires });
+  }
+  return out;
+}
+/** Saved burn snapshots (empty when the save has none). A record that does not decode throws:
+ *  starting empty would silently drop fires the world already recorded. */
+export function loadChunkBurns(store: WorldStore): ChunkBurnRecord[] {
+  const b = store.readBlob(BURNS_BLOB); if (!b) return [];
+  if (b.format > BURNS_VERSION) throw new SocialCodecError(`chunk burns: unsupported format ${b.format}`);
+  try { return decodeChunkBurns(b.bytes); } catch (e) { throw new SocialCodecError(`saved chunk burns failed to decode: ${String(e)}`); }
 }
 
 export const NAMES_NS = "names";
@@ -132,13 +205,15 @@ export function loadSocial(store: WorldStore): SocialState {
 
 /** Tracks what was last written so autosave only re-writes social records that changed. */
 export class SocialSaver {
-  private groupsSeq = -1; private claimsBytes: Uint8Array | undefined; private namesSeq = -1; private saleSeq = -1; private lightningSeq = -1;
+  private groupsSeq = -1; private claimsBytes: Uint8Array | undefined; private namesSeq = -1; private saleSeq = -1; private lightningSeq = -1; private spellsSeq = -1; private burnsSeq = -1;
   /** Ledger entries with seq <= saleLow are not in memory; rows <= diskLow are already deleted on disk. */
   private saleLow = 0; private diskLow = 0;
   constructor(readonly state: SocialState, store?: WorldStore) {
     // A freshly loaded registry equals the stored record: nothing to write until it changes.
     if (store?.readBlob(GROUPS_BLOB)) this.groupsSeq = state.groups.seq;
     if (state.pendingStrikes && store?.readBlob(LIGHTNING_BLOB)) this.lightningSeq = state.pendingStrikes.seq;
+    if (state.weatherSpells && store?.readBlob(SPELLS_BLOB)) this.spellsSeq = state.weatherSpells.seq;
+    if (state.chunkBurns && store?.readBlob(BURNS_BLOB)) this.burnsSeq = state.chunkBurns.seq;
     const c = store?.readBlob(CLAIMS_BLOB); if (c) this.claimsBytes = encodeClaims(state.claims);
     if (state.names && store?.readRecord(NAMES_NS, NAMES_ID)) this.namesSeq = state.names.seq;
     if (state.ledger) {
@@ -150,7 +225,7 @@ export class SocialSaver {
     }
   }
   /** A write carrying our blobs failed: write everything again next time. */
-  invalidate(): void { this.groupsSeq = -1; this.claimsBytes = undefined; this.namesSeq = -1; this.saleSeq = -1; this.lightningSeq = -1; }
+  invalidate(): void { this.groupsSeq = -1; this.claimsBytes = undefined; this.namesSeq = -1; this.saleSeq = -1; this.lightningSeq = -1; this.spellsSeq = -1; this.burnsSeq = -1; }
   /**
    * Changed name registry / new sales as records (and remembers them as saved). Sale rows are upserts, so a rewrite
    * after `invalidate` (every entry still in memory) is idempotent; rows that fell out of the ledger are deleted.
@@ -181,6 +256,10 @@ export class SocialSaver {
     if (force || !this.claimsBytes || !sameBytes(cb, this.claimsBytes)) { out.push({ key: CLAIMS_BLOB, format: CLAIMS_VERSION, bytes: cb, tick }); this.claimsBytes = cb; }
     const ps = this.state.pendingStrikes; // ADR-796
     if (ps && (force || ps.seq !== this.lightningSeq)) { out.push({ key: LIGHTNING_BLOB, format: LIGHTNING_VERSION, bytes: encodePendingStrikes(ps.records), tick }); this.lightningSeq = ps.seq; }
+    const sl = this.state.weatherSpells; // ADR-798
+    if (sl && (force || sl.seq !== this.spellsSeq)) { out.push({ key: SPELLS_BLOB, format: SPELLS_VERSION, bytes: encodeWeatherSpells(sl.entries), tick }); this.spellsSeq = sl.seq; }
+    const burns = this.state.chunkBurns; // ADR-798
+    if (burns && (force || burns.seq !== this.burnsSeq)) { out.push({ key: BURNS_BLOB, format: BURNS_VERSION, bytes: encodeChunkBurns(burns.chunks), tick }); this.burnsSeq = burns.seq; }
     return out;
   }
 }

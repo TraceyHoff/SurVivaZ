@@ -12,7 +12,7 @@
  */
 import { poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
 import { addModifier, dayNoise, defineResource, entityIndex, evaluate, ModOp, Season, seasonFromDays, timeOfDay, sunFractionOf, Transform, Weather, type Entity, type SeasonInfo, type TimeOfDayInfo, type World } from "@engine/core";
-import { CHUNK_SIZE, ClimateRes, climateAt, EmitterIndexRes, isWaterId, ALTITUDE_LAPSE_COLD_CAP, ALTITUDE_LAPSE_WARM_CAP, altitudeLapseEffect, type BaseClimate, type ClimateContext, type ClimateModel, type ClimateSample } from "@engine/world";
+import { CHUNK_SIZE, ClimateRes, climateAt, EmitterIndexRes, isWaterId, parseChunkKey, ALTITUDE_LAPSE_COLD_CAP, ALTITUDE_LAPSE_WARM_CAP, altitudeLapseEffect, type BaseClimate, type ChunkKey, type ClimateContext, type ClimateModel, type ClimateSample } from "@engine/world";
 import { Buffs, ChunkSurface, Exposure, Health, Inventory, RoomHeat, Stat, Wetness } from "../components.js";
 import { fillContainer } from "../food.js";
 import { listSlots } from "../inventory.js";
@@ -25,7 +25,8 @@ import { waterproofOf } from "../combat/arms.js";
 import { dryWetness } from "../exposure-stages.js";
 import { inDeepWater, inWater } from "./movement.js";
 import { FREEZING_C, isWaterFrozen } from "../frozen.js"; // ADR-450: the constant lives in frozen.ts (cycle-free home)
-import { TerrainRes, snowRemainder } from "../world.js"; // ADR-466: snow remainder + chunk-centre water check
+import { TerrainRes, ensureChunkSurface, snowRemainder } from "../world.js"; // ADR-466: snow remainder + chunk-centre water check
+import { spellKeepTicks, weatherSpells } from "../spells.js"; // ADR-798: the spell log applySpell records into
 import { isSpringAt } from "../river_current.js"; // ADR-723
 import { isUnderground, TERRAIN } from "../terrain_depth.js";
 import { wellDryCheck } from "../wells.js"; // ADR-471: well dry-drain on dry-day boundaries
@@ -251,6 +252,11 @@ function applySpell(world: World, dt: number, def: WeatherDef, fixedTicks?: numb
   w.endsAtTick = world.tick + ticks + 1;
   const r = weatherRamp(world);
   r.kind = def.kind; r.endsAt = w.endsAtTick; r.tIntensity = tIntensity; r.tWindSpeed = tWindSpeed; r.tWindDir = tWindDir;
+  // ADR-798: every applied spell enters the world spell log, so chunks that are unloaded
+  // while it runs can integrate it on load (and fire catch-up can read the weather that
+  // actually happened). The rolled TARGETS are recorded, matching what downstream systems
+  // (flood gating, lightning) already key off the spell rather than the ramp.
+  weatherSpells(world).record(def.kind, tIntensity, tWindSpeed, tWindDir, world.tick, spellKeepTicks(world));
   emit(world, WeatherChanged, { from, to: def.kind, intensity: tIntensity, ticks });
 }
 
@@ -669,24 +675,44 @@ function setMul(world: World, e: Entity, stat: Stat, value: number, expiresAtTic
   addModifier(world, e, Buffs, { stat, op: ModOp.Mul, value, expiresAtTick });
 }
 
+/**
+ * ADR-798: the per-second surface rates for one weather sample — the single source of the
+ * wetting / drying / snow / melt math. The resident pass (chunkSurfaceSystem) applies them
+ * per pass over SURFACE_EVERY ticks; load-time catch-up (applyWeatherCatchUp) integrates
+ * the same rates over the spell log. `sun` is the day-curve sun factor for Clear/Heat kinds
+ * (0 otherwise), `melting` the caller's melt gate (resident: seasonal base temperature above
+ * freezing and waters unfrozen; catch-up replays history, so it uses the temperature gate
+ * for the historical tick alone).
+ */
+export interface SurfaceSample { kind: number; intensity: number; windSpeed: number; sun: number; melting: boolean }
+export function surfaceRates(env: EnvironmentTuning, s: SurfaceSample): { wetPerSec: number; snowPerSec: number; meltPerSec: number } {
+  const rain = isRaining(s.kind) ? env.surface.rainPerSec * s.intensity : 0;
+  const dry = env.surface.dryPerSec * (1 + env.surface.windDryMul * s.windSpeed + env.surface.sunDryMul * s.sun);
+  return {
+    // While it rains there is no drying at all (the resident rule).
+    wetPerSec: rain > 0 ? rain : -dry,
+    snowPerSec: isSnowing(s.kind) ? env.surface.snowPerSec * s.intensity : 0,
+    meltPerSec: s.melting ? env.surface.meltPerSec : 0,
+  };
+}
+
 /** Per-chunk surface wetness 0..1 (u8) and snow depth 0..255 (u8), authority, every SURFACE_EVERY ticks. */
 export function chunkSurfaceSystem(world: World, dt: number): void {
   if (!isAuthority(world)) return;
   const env = gameplayDefs(world).environment; const w = world.env(Weather);
   const curve = -Math.cos(2 * Math.PI * sunFractionOf(timeOfDay(world)));
   const sun = w.kind === WeatherKind.Clear || w.kind === WeatherKind.Heat ? Math.max(0, curve) : 0;
-  const rain = isRaining(w.kind) ? env.surface.rainPerSec * w.intensity : 0;
-  const dry = env.surface.dryPerSec * (1 + env.surface.windDryMul * w.windSpeed + env.surface.sunDryMul * sun);
-  const delta = (rain - (rain > 0 ? 0 : dry)) * dt;
   // ADR-466: snow piles up while it snows and melts when the seasonal base temperature is above
   // freezing — frozen ground holds its snow, so there is no melt while the waters are frozen.
   // Snow and melt are mutually exclusive in practice (snow only rolls below freezing), but the
   // code nets them. Both rates are far below one u8 unit per pass, so the fraction is carried in
   // the runtime-only snow remainder (world.ts) and only whole units reach the component.
-  const snowRate = isSnowing(w.kind) ? env.surface.snowPerSec * w.intensity * dt : 0;
   const time = timeOfDay(world);
   const melting = seasonalBaseTemp(env, worldSeason(world, env, time), time) > FREEZING_C && !isWaterFrozen(world);
-  const meltRate = melting ? env.surface.meltPerSec * dt : 0;
+  const rates = surfaceRates(env, { kind: w.kind, intensity: w.intensity, windSpeed: w.windSpeed, sun, melting });
+  const delta = rates.wetPerSec * dt;
+  const snowRate = rates.snowPerSec * dt;
+  const meltRate = rates.meltPerSec * dt;
   if (delta === 0 && snowRate === 0 && meltRate === 0) return;
   const st = world.store(ChunkSurface);
   const rem = snowRemainder(world);
@@ -729,4 +755,81 @@ export function chunkSurfaceSystem(world: World, dt: number): void {
   }
   // prune remainders whose surface is gone (despawnChunkSurface deletes the primary entry)
   if (rem.size > st.size) { const live = new Set(st.dense.slice(0, st.size)); for (const key of rem.keys()) if (!live.has(key)) rem.delete(key); }
+}
+
+/**
+ * ADR-798: weather catch-up for a chunk that just loaded. Its ChunkSurface starts dry and
+ * snowless (surfaces are runtime state, destroyed on unload), so the spells it missed are
+ * integrated from the world spell log over the retained window, in SURFACE_EVERY-tick steps
+ * with the same surfaceRates the resident pass uses — a chunk unloaded through a long rain
+ * loads wet, one unloaded through a drought loads baked, snow accumulates and melts across
+ * spells. Runs once per load (tracked per surface entity): a chunk that stayed resident is
+ * untouched (no double wetting). Integration starts from the surface's current values —
+ * 0/0 for a fresh surface; a flood-made surface (wet by definition) integrates from the
+ * state the flood left. Accumulation is float here and written back through the same u8 +
+ * snow-remainder representation the resident pass maintains, so the resident pass continues
+ * seamlessly from the caught-up state.
+ *
+ * Approximations (the resident pass is the authority while a chunk is loaded): the melt
+ * gate for a historical step is the seasonal base temperature at that tick alone (the
+ * resident pass also consults the current frozen-water state, which has no history), and
+ * integration starts from dry/snowless at the window start — wetness equilibrates within
+ * minutes and snow within about a day, inside the 3-day retained window. Soil moisture and
+ * soil health are NOT replayed: crop water is deadline-based (waterUntilTick elapses while
+ * unloaded on its own, ADR-789 included) and the ADR-787 riparian floor guards soil health
+ * in the resident farming pass, so there is nothing to double-apply here.
+ */
+/** ADR-798: surfaces whose load-time catch-up has run (runtime-only, per world). A surface
+ *  is integrated at most once per residency: surfaces despawn on unload, so a returning
+ *  chunk gets a fresh entity — and a fresh integration. */
+const integratedSurfaces = new WeakMap<World, Set<Entity>>();
+export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const surf = ensureChunkSurface(world, key);
+  let done = integratedSurfaces.get(world);
+  if (!done) integratedSurfaces.set(world, (done = new Set()));
+  if (done.has(surf)) return; // already caught up this residency: the resident pass owns it
+  done.add(surf);
+  const env = gameplayDefs(world).environment;
+  const log = weatherSpells(world);
+  if (log.entries.length === 0) return;
+  const now = world.tick;
+  const from = Math.max(log.entries[0]!.startTick, now - spellKeepTicks(world));
+  if (now <= from) return;
+  const st = world.store(ChunkSurface);
+  const slot = st.slot(entityIndex(surf));
+  if (slot < 0) return;
+  const dayTicks = timeOfDay(world).dayLengthTicks;
+  const secPerTick = dayTicks > 0 ? env.dayLengthSeconds / dayTicks : 1 / 20;
+  // Snow does not accumulate on chunks whose centre is water (the resident rule).
+  const terrain = world.getResource(TerrainRes);
+  const { cx, cy } = parseChunkKey(key);
+  const centreWater = terrain ? isWaterId(terrain.tileAt(cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2)) : false;
+  let wet = st.data.wetness[slot]! / 255;
+  let snow = st.data.snow[slot]!;
+  for (let t = from; t < now; t += SURFACE_EVERY) {
+    const dtSec = Math.min(SURFACE_EVERY, now - t) * secPerTick;
+    const spell = log.spellAt(t);
+    const kind = spell?.kind ?? WeatherKind.Clear;
+    const time = timeOfDay(world, t);
+    const curve = -Math.cos(2 * Math.PI * sunFractionOf(time));
+    const sun = kind === WeatherKind.Clear || kind === WeatherKind.Heat ? Math.max(0, curve) : 0;
+    const melting = seasonalBaseTemp(env, worldSeason(world, env, time), time) > FREEZING_C;
+    const rates = surfaceRates(env, { kind, intensity: spell?.intensity ?? 0, windSpeed: spell?.windSpeed ?? 0, sun, melting });
+    // Snow / melt first, then the wet delta, then the meltwater credit — the resident order,
+    // so meltwater is not dried by the same step that released it.
+    let melted = 0;
+    if (rates.snowPerSec > 0 && !centreWater) snow += rates.snowPerSec * dtSec;
+    if (rates.meltPerSec > 0 && snow > 0) { melted = Math.min(snow, rates.meltPerSec * dtSec); snow -= melted; }
+    snow = Math.max(0, Math.min(255, snow));
+    wet = Math.max(0, Math.min(1, wet + rates.wetPerSec * dtSec));
+    if (melted > 0) wet = Math.min(1, wet + (melted * env.surface.meltWetMul) / 255);
+  }
+  const wetU8 = Math.round(wet * 255);
+  if (wetU8 !== st.data.wetness[slot]) { st.data.wetness[slot] = wetU8; st.markChanged(entityIndex(surf)); }
+  const snowWhole = Math.floor(snow + 1e-9); // epsilon: float error must not flip the floor at exact integers
+  if (snowWhole !== st.data.snow[slot]) { st.data.snow[slot] = snowWhole; st.markChanged(entityIndex(surf)); }
+  const rem = snowRemainder(world);
+  const frac = Math.max(0, snow - snowWhole);
+  if (frac > 0) rem.set(surf, { snow: frac, wet: 0 }); else rem.delete(surf);
 }

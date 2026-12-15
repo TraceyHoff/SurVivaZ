@@ -16,7 +16,7 @@ import { WeatherKind, type GameDefs } from "./defs.js";
 import { commandIntentSystem, queueCommand, ToggleDoorCmd } from "./input.js";
 import { setHotbarSelection, slotItem } from "./inventory.js";
 import { applyReplication, type NetReplicationHooks } from "./replication.js";
-import { chunkSurfaceSystem, clockSystem, exposureSystem, EXPOSURE_EVERY, gameplayClimateModel, SURFACE_EVERY, weatherSystem } from "./systems/environment.js";
+import { applyWeatherCatchUp, chunkSurfaceSystem, clockSystem, exposureSystem, EXPOSURE_EVERY, gameplayClimateModel, SURFACE_EVERY, weatherSystem } from "./systems/environment.js";
 import { craftingSystem } from "./systems/crafting.js";
 import { fuelSystem } from "./systems/fuel.js";
 import { floodNodeSystem, gatherSystem, respawnSystem } from "./systems/gathering.js";
@@ -26,7 +26,8 @@ import { spoilageSystem, SPOILAGE_EVERY } from "./systems/spoilage.js";
 import { consumeSystem, deathSystem, vitalsSystem } from "./systems/vitals.js";
 import { diseaseSystem } from "./systems/diseases.js";
 import { installDiseases } from "./diseases.js";
-import { installLightning } from "./combat/pvp_pieces.js";
+import { applyChunkBurnCatchUp, installLightning, snapshotChunkBurns } from "./combat/pvp_pieces.js";
+import { addChunkLoadHook, addChunkUnloadHook } from "./world.js";
 import { processorSystem, rainCatchSystem, sprinklerSystem, sensorSystem, autoDoorSystem, poweredGateSystem, PLACEABLES } from "./placeables/index.js"; // ADR-597/598
 import { installWells } from "./wells.js"; // ADR-471: rain recharges wells, dry days drain them
 import { floodSystem, installFlood } from "./flood.js"; // ADR-467: rivers that flood, then recede
@@ -182,6 +183,7 @@ export function installGameplay(world: World, options: GameplayOptions | number 
   installDiseases(world); // Task 13: wound-infection Damaged subscription (once per world)
   installStanding(world); // ADR-791: last-attacker records for standing (once per world)
   installLightning(world); // ADR-451: one gameplay strike per storm, on WeatherChanged (once per world)
+  installChunkCatchUp(); // ADR-798: weather + fire catch-up on chunk load (hooks are process-global, once)
   installSmokeMarkers(world); // ADR-453: lit campfires show as "Smoke" map markers (once per world)
   installCarrion(world); // ADR-463: crows circle a fresh kill near a player (once per world)
   installWells(world); // ADR-471: rain recharges wells, dry days drain them (once per world)
@@ -192,6 +194,23 @@ export function installGameplay(world: World, options: GameplayOptions | number 
   }
   installShaftHatchInput(world, queueCommand, ToggleDoorCmd);
   installAbandonedStructures(world);
+}
+
+/**
+ * ADR-798: chunk-load catch-up hooks, registered once per process (the hook lists are
+ * process-global and the hooks receive the world, like ADR-796's strike hook). Order on
+ * load: weather first (the caught-up surface wetness feeds fire-spread dryness), then the
+ * burn advance. On unload the burn snapshot runs before the chunk's nodes despawn. The
+ * production server calls the same functions from its own ChunkManager hooks (game.ts),
+ * ahead of persistence — these registrations serve attachWorldStreaming worlds.
+ */
+let catchUpHooksRegistered = false;
+function installChunkCatchUp(): void {
+  if (catchUpHooksRegistered) return;
+  catchUpHooksRegistered = true;
+  addChunkLoadHook((w, key) => applyWeatherCatchUp(w, key));
+  addChunkLoadHook((w, key) => applyChunkBurnCatchUp(w, key));
+  addChunkUnloadHook((w, key) => snapshotChunkBurns(w, key));
 }
 
 /** One-shot actions are consumed at the end of the simulation phase (so simulate() replays are correct). */

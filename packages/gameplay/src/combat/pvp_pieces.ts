@@ -18,10 +18,11 @@ import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, ToolKind, WeatherKind, type PieceDef } from "../defs.js";
 import { emit, Extinguished, Ignited, RaidAlarm, WeatherChanged } from "../events.js";
 import { depleteNode } from "../systems/gathering.js";
-import { setSmellEmitter } from "../realism.js";
+import { isRaining, setSmellEmitter } from "../realism.js";
+import { weatherSpells } from "../spells.js"; // ADR-798: historical weather for fire catch-up
 import { spawnResourceNode } from "../spawn.js"; // ADR-469: fallen log for a lightning-felled tree
 import { applyDamage } from "./combat.js";
-import { damagePiece, maxHpOf } from "../building/integrity.js";
+import { damagePiece, maxHpOf, structureDamageSystem } from "../building/integrity.js";
 import { attachmentsOf } from "../building/links.js";
 import { noteUnlockEvent } from "../customization.js";
 import { GateBreached, hasPlayerId } from "./pvp.js";
@@ -140,13 +141,19 @@ function burnOutCrop(world: World, e: Entity): void {
   world.set(e, Crop, { kind: 0, stage: 0, growth: 0, waterUntilTick: 0, fertilized: 0 });
 }
 
-/** Fire system (every checkSeconds). */
-export function burningSystem(world: World, dt: number): void {
-  if (!isAuthority(world) || world.isReplaying) return;
-  const every = Math.max(1, secondsToTicks(FIRE.checkSeconds, dt)); if (world.tick % every !== 0) return;
-  const wk = world.env(Weather).kind; const wet = wk === WeatherKind.Rain || wk === WeatherKind.Storm;
-  const w = world.env(Weather);
-  const burning = [...world.query([Burning])].sort((a, b) => a - b);
+/** The weather one fire check burns under: rain/storm quench + the wind that fans spread. */
+export interface BurnWeather { wet: boolean; windDir: number; windSpeed: number }
+
+/**
+ * One fire check (the burningSystem body), parameterised by weather and scope so ADR-798
+ * catch-up can replay the identical math for one chunk under historical spell-log weather.
+ * In the resident call every burning entity is in scope; in catch-up only the loading
+ * chunk's entities are — neither processing nor spread may cross the scope boundary.
+ */
+function burnCheckPass(world: World, bw: BurnWeather, inScope: (e: Entity) => boolean): void {
+  const wet = bw.wet;
+  const w = { windDir: bw.windDir, windSpeed: bw.windSpeed };
+  const burning = [...world.query([Burning])].filter(inScope).sort((a, b) => a - b);
   // ADR-468: cap concurrent burning vegetation so a dry summer cannot DoS the sim — counted once
   // per check from the snapshot; spread ignitions increment it, so the cap holds within the pass.
   let burningVeg = 0; for (const e of burning) if (world.has(e, ResourceNode) || isCropFire(world, e)) burningVeg++;
@@ -175,7 +182,7 @@ export function burningSystem(world: World, dt: number): void {
     if (next !== b.intensity) world.setField(e, Burning, "intensity", next);
     if (isPiece) {
       const p = pos(world, e)!; const rng = world.rngFor("fire.spread", e);
-      for (const o of nearby(world, p.x, p.y, FIRE.spreadRadius, (o) => o !== e && world.has(o, BuildPiece))) {
+      for (const o of nearby(world, p.x, p.y, FIRE.spreadRadius, (o) => o !== e && inScope(o) && world.has(o, BuildPiece))) {
         if (world.getField(o, Burning, "lit")) continue;
         // ADR-465: wind fans the spread — downwind candidates catch more easily, upwind ones rarely.
         const q = pos(world, o)!;
@@ -185,7 +192,7 @@ export function burningSystem(world: World, dt: number): void {
       // v1 cut) — under the vegetation rules: dryness-scaled chance, the wind fan, and the
       // shared burning-vegetation cap.
       if (burningVeg < FIRE.vegetation.maxBurning) {
-        for (const o of nearby(world, p.x, p.y, FIRE.vegetation.spreadRadius, (o) => o !== e && (isFuelNode(world, o) || isCropFire(world, o)))) {
+        for (const o of nearby(world, p.x, p.y, FIRE.vegetation.spreadRadius, (o) => o !== e && inScope(o) && (isFuelNode(world, o) || isCropFire(world, o)))) {
           if (world.getField(o, Burning, "lit")) continue;
           if (burningVeg >= FIRE.vegetation.maxBurning) break;
           const q = pos(world, o)!;
@@ -202,7 +209,7 @@ export function burningSystem(world: World, dt: number): void {
     if (isVeg) {
       const p = pos(world, e)!; const rng = world.rngFor("fire.spread", e);
       if (burningVeg < FIRE.vegetation.maxBurning) {
-        for (const o of nearby(world, p.x, p.y, FIRE.vegetation.spreadRadius, (o) => o !== e && (isFuelNode(world, o) || isCropFire(world, o)))) {
+        for (const o of nearby(world, p.x, p.y, FIRE.vegetation.spreadRadius, (o) => o !== e && inScope(o) && (isFuelNode(world, o) || isCropFire(world, o)))) {
           if (world.getField(o, Burning, "lit")) continue;
           if (burningVeg >= FIRE.vegetation.maxBurning) break;
           const q = pos(world, o)!;
@@ -214,12 +221,157 @@ export function burningSystem(world: World, dt: number): void {
       }
       // ADR-786: a vegetation fire catches a flammable structure (ignite gates the tier) —
       // under the structure rules: flat chance with the wind fan, no dryness term.
-      for (const o of nearby(world, p.x, p.y, FIRE.spreadRadius, (o) => o !== e && world.has(o, BuildPiece))) {
+      for (const o of nearby(world, p.x, p.y, FIRE.spreadRadius, (o) => o !== e && inScope(o) && world.has(o, BuildPiece))) {
         if (world.getField(o, Burning, "lit")) continue;
         const q = pos(world, o)!;
         if (rng.next() < FIRE.spreadChance * windSpreadFactor(w.windDir, w.windSpeed, p.x, p.y, q.x, q.y)) ignite(world, o);
       }
     }
+  }
+}
+
+/** Fire system (every checkSeconds): one burnCheckPass over every burning entity, under the
+ *  live weather. */
+export function burningSystem(world: World, dt: number): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const every = Math.max(1, secondsToTicks(FIRE.checkSeconds, dt)); if (world.tick % every !== 0) return;
+  const w = world.env(Weather);
+  burnCheckPass(world, { wet: w.kind === WeatherKind.Rain || w.kind === WeatherKind.Storm, windDir: w.windDir, windSpeed: w.windSpeed }, () => true);
+}
+
+/**
+ * ADR-798: fire catch-up. A chunk that unloads mid-burn is snapshotted (below) before its
+ * entities despawn / are encoded; when it loads again, the snapshot's fires are re-lit on
+ * the matching entities and advanced by the checks that elapsed while the chunk was away,
+ * replaying burnCheckPass scoped to the chunk under the spell log's historical weather —
+ * the same decay / damage / quench / spread math as the resident pass, bounded to the
+ * chunk and the ADR-468 vegetation cap. A fire that burns out while away leaves exactly
+ * the resident aftermath (burnOutNode stumps / fallen log, burnOutCrop bare soil, pieces
+ * destroyed by their accumulated fire damage); one with fuel left resumes burning with
+ * its remaining intensity, and the resident burningSystem takes it from there.
+ *
+ * Snapshot categories are the fuel-bearing classes: 0 = vegetation node, 1 = build piece,
+ * 2 = crop. Burning creatures are not snapshotted — they are not chunk fuel, their fires
+ * decay within ~16 checks, and in the persistence path their Burning component rides the
+ * chunk record like any other persistent component.
+ */
+export const BURN_CAT_NODE = 0, BURN_CAT_PIECE = 1, BURN_CAT_CROP = 2;
+export interface BurnSnapshot { x: number; y: number; cat: number; kind: number; intensity: number; lightning: number }
+export interface ChunkBurn { cx: number; cy: number; /** Tick the chunk unloaded (the snapshot moment). */ tick: number; fires: BurnSnapshot[] }
+/** Snapshot store cap: chunks with fires in flight; the oldest snapshots are dropped first. */
+export const CHUNK_BURN_CAP = 128;
+/** Hard bound on replayed checks per load (~5.5 game hours of burning at the shipped
+ *  1 check/second): beyond it the surviving fires simply resume as-is. Real fires resolve
+ *  far sooner — vegetation decays in <= 16 checks and pieces burn down by damage. */
+export const BURN_CATCHUP_MAX_CHECKS = 20000;
+export class ChunkBurnStore {
+  chunks: ChunkBurn[] = [];
+  /** Bumped on every mutation; the persistence saver compares it against the saved value. */
+  seq = 0;
+  /** Record (or replace) the snapshot for one chunk; an empty fire list clears it. */
+  record(rec: ChunkBurn): void {
+    const i = this.chunks.findIndex((c) => c.cx === rec.cx && c.cy === rec.cy);
+    if (rec.fires.length === 0) { if (i >= 0) { this.chunks.splice(i, 1); this.seq++; } return; }
+    if (i >= 0) this.chunks[i] = rec; else this.chunks.push(rec);
+    if (this.chunks.length > CHUNK_BURN_CAP) {
+      this.chunks.sort((a, b) => a.tick - b.tick);
+      this.chunks.splice(0, this.chunks.length - CHUNK_BURN_CAP);
+    }
+    this.seq++;
+  }
+  /** Remove and return the snapshot for chunk (cx, cy), if any. */
+  take(cx: number, cy: number): ChunkBurn | undefined {
+    const i = this.chunks.findIndex((c) => c.cx === cx && c.cy === cy);
+    if (i < 0) return undefined;
+    const [rec] = this.chunks.splice(i, 1); this.seq++;
+    return rec;
+  }
+  /** Restore snapshots from the persistence layer (already capped there; re-cap defensively). */
+  load(chunks: readonly ChunkBurn[]): void {
+    this.chunks = chunks.slice(-CHUNK_BURN_CAP).map((c) => ({ cx: c.cx, cy: c.cy, tick: c.tick, fires: c.fires.map((f) => ({ ...f })) }));
+  }
+}
+const ChunkBurnsRes = defineResource<ChunkBurnStore>("gameplay.ChunkBurns");
+export function chunkBurns(world: World): ChunkBurnStore {
+  let s = world.getResource(ChunkBurnsRes);
+  if (!s) world.setResource(ChunkBurnsRes, (s = new ChunkBurnStore()));
+  return s;
+}
+
+/** ADR-798: snapshot every burning fuel entity in the chunk that is about to unload. Must
+ *  run BEFORE the chunk's entities despawn (attachWorldStreaming unload hooks) or are
+ *  encoded/despawned by persistence (the server registers it ahead of persist.attach). */
+export function snapshotChunkBurns(world: World, key: ChunkKey): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const { cx, cy } = parseChunkKey(key);
+  const fires: BurnSnapshot[] = [];
+  for (const e of world.query([Burning])) {
+    const b = world.get(e, Burning)!; if (!b.lit) continue;
+    const p = pos(world, e); if (!p) continue;
+    if (tileToChunk(Math.floor(p.x)) !== cx || tileToChunk(Math.floor(p.y)) !== cy) continue;
+    const lightning = world.has(e, LightningFire) ? 1 : 0;
+    if (world.has(e, ResourceNode)) fires.push({ x: p.x, y: p.y, cat: BURN_CAT_NODE, kind: world.getField(e, ResourceNode, "kind") ?? 0, intensity: b.intensity, lightning });
+    else if (world.has(e, BuildPiece)) fires.push({ x: p.x, y: p.y, cat: BURN_CAT_PIECE, kind: world.getField(e, BuildPiece, "type") ?? 0, intensity: b.intensity, lightning });
+    else if (isCropFire(world, e)) fires.push({ x: p.x, y: p.y, cat: BURN_CAT_CROP, kind: world.getField(e, Crop, "kind") ?? 0, intensity: b.intensity, lightning });
+  }
+  chunkBurns(world).record({ cx, cy, tick: world.tick, fires });
+}
+
+/** ADR-798: the live entity a snapshot fire belongs to — same position (within a tile),
+ *  same category and kind. A node that regrew as a different kind, or a piece that was
+ *  replaced, is not the fire's owner: the fire is gone with it. */
+function matchBurnSnapshot(world: World, f: BurnSnapshot): Entity | undefined {
+  const candidates = nearby(world, f.x, f.y, 0.75, (o) => {
+    const p = pos(world, o); if (!p || Math.abs(p.x - f.x) > 0.01 || Math.abs(p.y - f.y) > 0.01) return false;
+    if (f.cat === BURN_CAT_NODE) return world.has(o, ResourceNode) && (world.getField(o, ResourceNode, "kind") ?? -1) === f.kind;
+    if (f.cat === BURN_CAT_PIECE) return world.has(o, BuildPiece) && (world.getField(o, BuildPiece, "type") ?? -1) === f.kind;
+    return isCropFire(world, o) && (world.getField(o, Crop, "kind") ?? -1) === f.kind;
+  });
+  return candidates[0];
+}
+
+/** ADR-798: advance a just-loaded chunk's fires by the time it was away. Consumes the
+ *  chunk's snapshot. Runs after the chunk's entities exist (nodes spawned / records
+ *  decoded) and after applyWeatherCatchUp, so spread dryness reads the caught-up wetness. */
+export function applyChunkBurnCatchUp(world: World, key: ChunkKey): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const { cx, cy } = parseChunkKey(key);
+  const rec = chunkBurns(world).take(cx, cy);
+  if (!rec || rec.fires.length === 0) return;
+  // Re-light the seeds on their matching entities. In the persistence path the entities
+  // may already carry Burning from the chunk record — the snapshot's intensity (taken at
+  // the same unload moment) is authoritative either way.
+  for (const f of rec.fires) {
+    const e = matchBurnSnapshot(world, f);
+    if (e === undefined) continue;
+    if (f.lightning) igniteLightning(world, e); else ignite(world, e);
+    if (world.getField(e, Burning, "lit")) world.setField(e, Burning, "intensity", Math.max(1, Math.min(255, f.intensity)));
+  }
+  const elapsed = world.tick - rec.tick;
+  if (elapsed <= 0) return;
+  const env = gameplayDefs(world).environment;
+  const dayTicks = timeOfDay(world).dayLengthTicks;
+  const secPerTick = dayTicks > 0 ? env.dayLengthSeconds / dayTicks : 1 / 20;
+  const ticksPerCheck = Math.max(1, Math.round(FIRE.checkSeconds / secPerTick));
+  const checks = Math.min(BURN_CATCHUP_MAX_CHECKS, Math.floor(elapsed / ticksPerCheck));
+  if (checks === 0) return;
+  const inScope = (e: Entity): boolean => {
+    const p = pos(world, e);
+    return p !== undefined && tileToChunk(Math.floor(p.x)) === cx && tileToChunk(Math.floor(p.y)) === cy;
+  };
+  const log = weatherSpells(world);
+  for (let i = 1; i <= checks; i++) {
+    let any = false;
+    for (const e of world.query([Burning])) if (world.getField(e, Burning, "lit") && inScope(e)) { any = true; break; }
+    if (!any) break; // everything burned out / was destroyed: the remaining checks change nothing
+    const spell = log.spellAt(rec.tick + i * ticksPerCheck);
+    burnCheckPass(world, spell
+      ? { wet: isRaining(spell.kind), windDir: spell.windDir, windSpeed: spell.windSpeed }
+      : { wet: false, windDir: 0, windSpeed: 0 }, inScope);
+    // damagePiece only queues; the resident tick applies it via structureDamageSystem.
+    // Run it per check so a piece whose hp runs out mid-catch-up is destroyed (and stops
+    // spreading) at the same point it would have been in resident play.
+    structureDamageSystem(world);
   }
 }
 
