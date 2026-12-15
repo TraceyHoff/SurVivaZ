@@ -231,6 +231,12 @@ export const STREAM_UPLOADS_PER_FRAME_BOOST = 6, PAGE_UPLOADS_PER_FRAME_BOOST = 
  *  of a 16.7 ms budget, so 8 ms leaves about half the budget as headroom; a busy frame (sprint chunk-gen, heavy
  *  draws) measures above it and falls back to the base 2. Fed by IsoRenderer.stats.cpuMs via noteFrameTime. */
 export const PAGE_IN_FRAME_BUDGET_MS = 8;
+/** ADR-795: per-frame millisecond budget for page-in GPU uploads (the texSubImage3D section of pageIn).
+ *  ADR-545's caps count uploads per frame but never timed them: on a slow driver one 2048²-layer upload
+ *  can cost several ms, so a count-legal frame could still stack six uploads into a hitch. Once this
+ *  frame's uploads have spent the budget, further non-priority page-ins wait for the next frame (the
+ *  uploadTurn gate) — they are deferred, never dropped, and prio-0 (local player) pages never wait. */
+export const PAGE_IN_UPLOAD_BUDGET_MS = 4;
 /** ADR-575: entry window — after an area entry, stream page-ins run at the ADR-545 boost rate until the
  *  stream queue drains or the window cap passes. Opened by: a spike of >= ENTRY_MISS_TRIGGER drawn stream
  *  misses in one frame (new-area sheets drawn before they land), a burst of >= ENTRY_WANT_TRIGGER new
@@ -278,7 +284,7 @@ export function swayFromManifest(json: unknown): { table: Record<string, SwayPar
   }
   return { table, issues };
 }
-export interface AtlasStats { layers: number; layerSize: number; /** atlas images scaled by this to fit the GPU memory budget (1 = full res) */ downscale: number; gpuMB: number; atlases: number; frames: number; sprites: number; version: number }
+export interface AtlasStats { layers: number; layerSize: number; /** atlas images scaled by this to fit the GPU memory budget (1 = full res) */ downscale: number; gpuMB: number; atlases: number; frames: number; sprites: number; version: number; /** ADR-795: page-ins waiting to start / in flight (diag overlay). */ queue: number; inflight: number }
 
 /** ADR-154 / ADR-187: budgets at or above this skip the per-page-in glGetError sync (200: console 256/448 skip it, mobile 128/160 keep it) */
 export const SYNC_CHECK_MAX_MB = 200;
@@ -1283,7 +1289,9 @@ export class AtlasManager {
     p.lru.remove(a.key); a.lazy!.state = 0; a.layer = -1; this.ctxStats.uploadsSkipped++; return true;
   }
 
-  get stats(): AtlasStats { return { layers: this.layers, layerSize: this.layerSize, downscale: this.downscale, gpuMB: Math.round(this.gpuBytes / 1048576), atlases: this.atlases.length, frames: this.totalFrames, sprites: this.sprites.filter(Boolean).length, version: this.version }; }
+  get stats(): AtlasStats { return { layers: this.layers, layerSize: this.layerSize, downscale: this.downscale, gpuMB: Math.round(this.gpuBytes / 1048576), atlases: this.atlases.length, frames: this.totalFrames, sprites: this.sprites.filter(Boolean).length, version: this.version, queue: this.queue.length, inflight: this.inflight }; }
+  /** ADR-795: just the page-in backlog (the full stats getter counts sprites — too heavy per frame). */
+  get pageInBacklog(): { queue: number; inflight: number } { return { queue: this.queue.length, inflight: this.inflight }; }
 
   /** Install a registry and where its atlas images live. Resolves once GPU data is ready. */
   async setRegistry(registry: AssetRegistry, sources: Map<string, AtlasSource> | Record<string, AtlasSource>): Promise<void> {
@@ -2415,13 +2423,13 @@ export class AtlasManager {
 
   /** Once per frame before drawing: advances the LRU clock and uploads frame-table rows patched by page-ins/evictions. */
   beginFrame(): void {
-    this.frame++; this.streamStarts = 0; this.uploadsThisFrame = 0;
+    this.frame++; this.streamStarts = 0; this.uploadsThisFrame = 0; this.uploadMsThisFrame = 0;
     // ADR-575: reset the per-frame entry-burst counters; an open entry window closes early once no
     // stream page is queued or loading (the drain it was opened for is done) — noteAreaEntry's frame
     // cap bounds it otherwise, so a stuck page-in cannot hold the boost.
     this.entryWants = 0; this.entryMisses = 0;
     if (this.entryWindowOpen() && !this.queue.some((q) => this.poolOfA(q)?.cls === "stream") && !this.atlases.some((a) => a.lazy?.state === 1 && this.poolOfA(a)?.cls === "stream")) this.entryWindowEnd = 0;
-    while (this.uploadWaiters?.length && this.uploadsThisFrame < this.pageUploadsPerFrame()) { this.uploadsThisFrame++; this.uploadWaiters.shift()!(); }
+    while (this.uploadWaiters?.length && this.uploadsThisFrame < this.pageUploadsPerFrame() && (this.uploadMsThisFrame ?? 0) < PAGE_IN_UPLOAD_BUDGET_MS) { this.uploadsThisFrame++; this.uploadWaiters.shift()!(); }
     if ((this.frame & 15) === 0) this.unloadIdleStream();
     if (this.queue.length) this.pump();
     // ADR-647: palette routing rows upload with the frame rows (a palette page-in dirties both)
@@ -2457,8 +2465,14 @@ export class AtlasManager {
    *  headroom) uploads per frame (the local player's own pages never wait), so a burst of finished decodes no longer
    *  lands as one long frame. */
   private uploadsThisFrame = 0; private uploadWaiters: (() => void)[] = [];
+  /** ADR-795: ms of page-in GPU upload work (pageIn's texSubImage3D section) already spent this frame;
+   *  reset with the other per-frame counters in beginFrame / pumpWarmupTick. */
+  private uploadMsThisFrame = 0;
   private uploadTurn(prio: number): Promise<void> | void {
-    if (prio === 0 || this.settling || this.uploadsThisFrame < this.pageUploadsPerFrame()) { this.uploadsThisFrame++; return; }
+    // ADR-795: the ADR-545 count cap, plus the upload-ms budget — a frame whose uploads already spent
+    // PAGE_IN_UPLOAD_BUDGET_MS defers further non-priority page-ins to the next frame instead of
+    // stacking slow-driver uploads into one hitch. Prio 0 (local player) and settling never wait.
+    if (prio === 0 || this.settling || (this.uploadsThisFrame < this.pageUploadsPerFrame() && this.uploadMsThisFrame < PAGE_IN_UPLOAD_BUDGET_MS)) { this.uploadsThisFrame++; return; }
     return new Promise<void>((res) => (this.uploadWaiters ??= []).push(res));
   }
   /** ADR-545: loading-overlay boost (set while a warm-up window runs) and the last rendered frame's CPU ms
@@ -2605,8 +2619,8 @@ export class AtlasManager {
    * otherwise): the tick resets the same counters beginFrame resets, to the same limits.
    */
   pumpWarmupTick(): void {
-    this.streamStarts = 0; this.uploadsThisFrame = 0;
-    while (this.uploadWaiters?.length && this.uploadsThisFrame < this.pageUploadsPerFrame()) { this.uploadsThisFrame++; this.uploadWaiters.shift()!(); }
+    this.streamStarts = 0; this.uploadsThisFrame = 0; this.uploadMsThisFrame = 0;
+    while (this.uploadWaiters?.length && this.uploadsThisFrame < this.pageUploadsPerFrame() && (this.uploadMsThisFrame ?? 0) < PAGE_IN_UPLOAD_BUDGET_MS) { this.uploadsThisFrame++; this.uploadWaiters.shift()!(); }
     if (this.queue.length) this.pump();
   }
   /** ADR-374: slots of the main manifest stream-sheet pool (24 desktop / 12 low-memory) — the
@@ -2744,7 +2758,11 @@ export class AtlasManager {
       const out: ImageLike[] = []; let w = W, h = H; let cur = im;
       const levels = Math.floor(Math.log2(this.layerSize)) + 1;
       for (let l = 0; l < levels; l++) {
-        if (cur.width !== w || cur.height !== h) cur = await createImageBitmap(cur as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: q, premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions);
+        // ADR-795: through the ADR-190 slicer, not a bare createImageBitmap — Chrome runs the resize
+        // synchronously inside the call, so an unsliced chain (up to ~12 levels x colour/tint/emissive)
+        // was several ms of main-thread CPU per page, outside every budget. sliced() serializes the
+        // resizes and yields a frame once the 6 ms slice is spent; the pixels are identical.
+        if (cur.width !== w || cur.height !== h) cur = await sliced(() => createImageBitmap(cur as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: q, premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions) as Promise<ImageLike>);
         out.push(cur); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
       }
       return out;
@@ -2769,10 +2787,12 @@ export class AtlasManager {
       if (!tex) return; gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
       levels.slice(0, cap).forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> l, py >> l, layer, im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource));
     };
+    const upT0 = now(); // ADR-795: the upload section's ms feed the per-frame upload budget (uploadTurn)
     put(this.tex, cc, maxL);
     if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.slice(this.sideShift, this.sideShift + Math.max(1, maxL - this.sideShift)).forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     // emissive (vehicle lights): cold tier, stored like the tint mask at side resolution (layerSize >> this.sideShift)
     if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.slice(this.sideShift, this.sideShift + Math.max(1, maxL - this.sideShift)).forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    this.uploadMsThisFrame += now() - upT0;
     for (const im of [...cc, ...(tc ?? []), ...(ec ?? [])]) if (im !== img && im !== tint && im !== emi && typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
     for (const im of [img, tint, emi]) if (im && typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
     if (this.droppedByLoss(a, p)) { if (this.syncChecks) gl.getError(); return; }
@@ -2847,6 +2867,7 @@ export class AtlasManager {
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     if (this.syncChecks) gl.getError();
+    const upT0 = now(); // ADR-795: own-pool uploads feed the same per-frame upload budget as pageIn's
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.poolTex);
     if (col.kt) {
       // full chain: pool level l <- file level base + l at (px >> l, py >> l) (16px pitch keeps both 4-aligned up to l = 2);
@@ -2860,6 +2881,7 @@ export class AtlasManager {
     } else col.levels.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> l, py >> l, layer - this.poolFirst, im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource));
     if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    this.uploadMsThisFrame += now() - upT0;
     for (const im of [...col.levels, ...(tc ?? []), ...(ec ?? [])]) if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
     if (this.droppedByLoss(a, p)) { if (this.syncChecks) gl.getError(); return; }
     const err = this.syncChecks ? gl.getError() : gl.NO_ERROR;

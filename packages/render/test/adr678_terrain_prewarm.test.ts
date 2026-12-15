@@ -55,7 +55,11 @@ describe("ADR-678 terrain ring prewarm", () => {
     expect(frame()).toBe(0);
     // One chunk east (iso +x world shift): the entering column was in the ring.
     rect.x0 += 2048; rect.x1 += 2048; rect.y0 += 1024; rect.y1 += 1024;
-    expect(frame()).toBeLessThanOrEqual(1);
+    frame();
+    // ADR-795: the pin is on the VISIBLE path now — the budgeted prewarm loop may also build ring
+    // chunks in the move frame (that is its job), but the chunks entering the view itself were
+    // pre-built, so visit() builds at most one.
+    expect(t.visitBuilds).toBeLessThanOrEqual(1);
     // Teleport to the far corner (centred on chunk (0,4)): those chunks were never in any
     // ring — they build inline now.
     const far = { x0: -4684, y0: 1760, x1: -2484, y1: 3360 };

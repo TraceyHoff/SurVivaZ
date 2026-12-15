@@ -196,9 +196,14 @@ export class WorldPersistence {
   private online = new Map<string, { entity: Entity; name: string }>();
   private quiet = false;
   private tickMs = 0;
-  /** Encode cost model for the per-tick budget: ms ~= msBase + msPerPiece * anchored pieces (both EWMAs, conservative start). */
-  private msBase = 0.1; private msPerPiece = 0.0005;
-  private readonly autosaveTicks: number; private readonly playerTicks: number; private readonly budget: number;
+  /** Encode cost model for the per-tick budget: ms ~= msBase + msPerPiece * anchored pieces + msPerEntity *
+   *  persistent entities (all EWMAs, conservative starts). ADR-795: the entity term is new — encode()
+   *  serialises every persistent entity in the chunk, so an entity-dense chunk (ruin, herd, base) with
+   *  few anchored pieces was systematically under-predicted and overran the budget whole. */
+  private msBase = 0.1; private msPerPiece = 0.0005; private msPerEntity = 0.0005;
+  private readonly autosaveTicks: number; private readonly playerTicks: number; private readonly budget: number; private readonly tickHz: number;
+  /** ADR-795: next tick at which autosaveStep scans for dirty inactive (eviction-candidate) chunks. */
+  private unloadScanAt = 0;
   private readonly persistEntity: (w: World, e: Entity) => boolean;
   /** ADR-245: chunks whose legacy skin tones were remapped on load; marked dirty on the next track(). */
   private readonly skinDirty = new Set<ChunkKey>();
@@ -210,6 +215,7 @@ export class WorldPersistence {
   constructor(private readonly opts: WorldPersistenceOptions) {
     this.world = opts.world; this.store = opts.store;
     const hz = opts.tickHz ?? 20;
+    this.tickHz = hz;
     this.autosaveTicks = Math.round((opts.autosaveSeconds ?? 30) * hz);
     this.playerTicks = Math.round((opts.playerSaveSeconds ?? 60) * hz);
     this.budget = opts.encodeBudgetMs ?? 1.5;
@@ -426,7 +432,7 @@ export class WorldPersistence {
     this.skinDirty.delete(key); // unloaded before track(): row left as is, remapped again on the next load
     const r = this.round;
     const needs = this.dirty.has(key) || this.versionChanged(key) || (r !== undefined && r.queue.includes(key) && !r.encoded.has(key));
-    if (needs) {
+    if (needs) { // ADR-795: fallback encode — autosaveStep's pre-unload round normally saved this chunk already
       const part = this.encodePart(key);
       if (part) { if (r) { r.batch.append(part); r.encoded.add(key); r.count++; } else void this.store.write(part).catch((e) => this.opts.log?.(`persist: unload save failed: ${String(e)}`)); this.stats.chunksSavedOnUnload++; }
     }
@@ -468,6 +474,16 @@ export class WorldPersistence {
       this.nextAutosave = t + this.autosaveTicks;
       if (!this.beginRound() && !this.round) void this.saveSocial().catch((e) => this.opts.log?.(`persist: social save failed: ${String(e)}`));
     }
+    // ADR-795: a dirty chunk that has left the active set is an eviction candidate: start a round for
+    // it now (scanned once a second; the ChunkManager LRU holds 64 inactive chunks, so the budgeted
+    // round has seconds to finish) instead of letting its encode land as one synchronous, unbudgeted
+    // encode inside onUnload at eviction time — which happens precisely while the player is streaming
+    // new ground. onUnload keeps its synchronous encode as the fallback for a chunk dirtied after
+    // this round or evicted before it finished: nothing is dropped, the encode just stops being the norm.
+    if (!this.round && this.autosaveTicks > 0 && this.chunks && t >= this.unloadScanAt) {
+      this.unloadScanAt = t + this.tickHz;
+      for (const c of this.chunks.loadedChunks()) if (!this.chunks.isActive(c.key) && (this.dirty.has(c.key) || this.versionChanged(c.key))) { this.beginRound(); break; }
+    }
     if (this.round) this.continueRound(this.budget);
   }
 
@@ -488,17 +504,21 @@ export class WorldPersistence {
     let n = 0;
     while (r.queue.length) {
       const k = r.queue[0]!; if (r.encoded.has(k)) { r.queue.shift(); continue; }
-      // Predict this chunk's cost (building-heavy chunks cost more) and leave it for the next tick if it would
-      // overrun the budget. At least one chunk per tick so a round always progresses.
+      // Predict this chunk's cost (building-heavy and entity-heavy chunks cost more) and leave it for
+      // the next tick if it would overrun the budget. At least one chunk per tick so a round always progresses.
       let pieces = this.opts.buildings?.layer(k)?.anchored.size ?? 0;
       for (const sc of this.sidecars) pieces += sc.size?.(this.world, k) ?? 0;
+      // ADR-795: count the entities encode() will serialise (the same membership + persistEntity walk
+      // encode performs; the count is far cheaper than the serialisation it predicts).
+      let ents = 0; for (const e of this.membership.entitiesIn(k)) if (this.persistEntity(this.world, e)) ents++;
       const elapsed = this.now() - t0;
-      if (n > 0 && elapsed + this.msBase + this.msPerPiece * pieces > budgetMs) break;
+      if (n > 0 && elapsed + this.msBase + this.msPerPiece * pieces + this.msPerEntity * ents > budgetMs) break;
       r.queue.shift();
       const c0 = this.now(); const p = this.encodePart(k); const rec = p?.chunks?.[0]; const ms = this.now() - c0;
       if (p?.records) records.push(...p.records); if (p?.deleteRecords) deletes.push(...p.deleteRecords);
-      if (pieces < 200) this.msBase = this.msBase * 0.8 + ms * 0.2;
-      else this.msPerPiece = Math.max(this.msPerPiece * 0.5, this.msPerPiece * 0.7 + (Math.max(0, ms - this.msBase) / pieces) * 0.3);
+      if (pieces < 200 && ents < 50) this.msBase = this.msBase * 0.8 + ms * 0.2;
+      else if (pieces >= 200) this.msPerPiece = Math.max(this.msPerPiece * 0.5, this.msPerPiece * 0.7 + (Math.max(0, ms - this.msBase - this.msPerEntity * ents) / pieces) * 0.3);
+      else this.msPerEntity = Math.max(this.msPerEntity * 0.5, this.msPerEntity * 0.7 + (Math.max(0, ms - this.msBase - this.msPerPiece * pieces) / ents) * 0.3);
       r.encoded.add(k); n++; if (rec) { part.push(rec); r.count++; }
     }
     r.encodeMs += this.now() - t0;

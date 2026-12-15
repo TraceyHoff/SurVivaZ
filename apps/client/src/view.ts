@@ -125,6 +125,10 @@ const CAM_ANIMAL = typeof location !== "undefined" && new URLSearchParams(locati
 /** ADR-110 clutter quality: lowend / safe = 0.35 density, radius 1 chunk, 400 sprites; else 1, 2 chunks, 1600. */
 const CLUTTER = (() => { const q = new URLSearchParams(globalThis.location?.search ?? ""); const low = q.get("gl") === "lowend" || q.get("safe") === "1" || ["lowend", "safe", "debug"].includes(effectiveLevel(globalThis.location?.search ?? ""));
   return q.get("clutter") === "0" ? { density: 0, radius: 0, cap: 0 } : low ? { density: 0.35, radius: 1, cap: 400 } : { density: 1, radius: 2, cap: 1600 }; })();
+/** ADR-795: chunks of clutter filled per syncClutter call. One call used to fill the whole
+ *  (2R+1)^2 = 25-chunk neighbourhood at once on area entry (a 1,024-tile scan + entity creation
+ *  per chunk, unbudgeted); the fill now spreads over consecutive frames and settles identically. */
+const CLUTTER_FILL_PER_CALL = 4;
 /** ?gl=lowend: characters beyond the nearest N draw body-only. */
 const DRESSED_LOWEND = 8;
 let lowendDress = false;
@@ -1304,13 +1308,22 @@ export class IsoView {
   /** ADR-110 render-only ground clutter: view-World sprites for chunks around the camera (never networked). Density 1,
    *  ~0.35 under ?gl=lowend / ?safe=1; hard cap on live sprites; ?clutter=0 disables. Missing clutter_* art = nothing. */
   private clutter = new Map<string, Entity[]>(); private clutterFrame = 0; private clutterCount = 0;
+  /** ADR-795: a capped fill left chunks missing — keep filling on the next frames (not the 15-frame cadence). */
+  private clutterPending = false;
   private syncClutter(tiles: TileMap | undefined, ground: (x: number, y: number, z: number) => number): void {
-    if (!tiles || CLUTTER.density <= 0 || ++this.clutterFrame % 15 !== 1) return;
+    if (!tiles || CLUTTER.density <= 0) return;
+    if (++this.clutterFrame % 15 !== 1 && !this.clutterPending) return;
     const v = this.view; const ccx = tileToChunk(Math.floor(this.renderer.camera.x)), ccy = tileToChunk(Math.floor(this.renderer.camera.y)); const R = CLUTTER.radius;
     for (const [k, list] of this.clutter) { const [x, y] = k.split(",").map(Number) as [number, number];
       if (Math.abs(x - ccx) > R + 1 || Math.abs(y - ccy) > R + 1) { for (const ve of list) v.destroy(ve); this.clutterCount -= list.length; this.clutter.delete(k); } }
+    // ADR-795: fill at most CLUTTER_FILL_PER_CALL chunks per call, in the same fixed order as before;
+    // the has() skip makes the next call resume where this one stopped, and the settled result is
+    // identical — the neighbourhood just takes a few frames to complete instead of one burst.
+    let filled = 0; this.clutterPending = false;
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       const cx = ccx + dx, cy = ccy + dy, k = `${cx},${cy}`; if (this.clutter.has(k) || !tiles.getChunk(cx, cy)) continue;
+      if (filled === CLUTTER_FILL_PER_CALL) { this.clutterPending = true; return; }
+      filled++;
       const list: Entity[] = [];
       for (const it of clutterForChunk(0x5eed, cx, cy, CHUNK_SIZE, (tx, ty) => tiles.getTile(tx, ty), CLUTTER.density)) {
         if (this.clutterCount + list.length >= CLUTTER.cap) break;

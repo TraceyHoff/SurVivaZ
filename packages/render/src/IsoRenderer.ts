@@ -225,6 +225,7 @@ export class IsoRenderer implements Renderer {
   readonly chimneySmoke = new ChimneySmoke();
   style: StyleConfig;
   stats: FrameStats = newStats(); private prevTiles = 0; // ADR-749: last frame's ground tile count
+  private prevTerrainBuilds = 0; private prevTerrainBuildMs = 0; // ADR-795: TileTerrain cumulative counters at the last frame
   /** ADR-381: per-phase render CPU (last frame, ms) — reused record, attached to stats each frame for ?diag=1. */
   readonly phaseTimer = new PhaseTimer();
   lighting: DayLighting = computeDayLighting(0.5, undefined, newDayLighting());
@@ -834,6 +835,11 @@ export class IsoRenderer implements Renderer {
     if (this.settings.weather) pt.split("weather", performance.now()); else pt.zero("weather");
 
     stats.staticChunks = this.sprites.staticChunksDrawn; stats.staticInstances = this.sprites.staticInstances;
+    // ADR-795: diag hitch counters — this frame's terrain builds (deltas of TileTerrain's cumulative
+    // counters) and the atlas page-in backlog, so a ?diag=1 screenshot can attribute a hitch.
+    stats.terrainBuilds = this.tiles.buildTotal - this.prevTerrainBuilds; this.prevTerrainBuilds = this.tiles.buildTotal;
+    stats.terrainBuildMs = this.tiles.buildMsTotal - this.prevTerrainBuildMs; this.prevTerrainBuildMs = this.tiles.buildMsTotal;
+    const pq = this.atlas.pageInBacklog; stats.pageQueue = pq.queue; stats.pageInflight = pq.inflight;
     stats.cpuMs = performance.now() - t0;
     this.atlas.noteFrameTime(stats.cpuMs); // ADR-545: page-in runs boosted while frames leave headroom (<= PAGE_IN_FRAME_BUDGET_MS), base 2 while busy
     stats.phases = pt.ms; // ADR-381: shared record — the diag overlay reads the last frame's splits

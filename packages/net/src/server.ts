@@ -246,6 +246,18 @@ export class NetServer {
   private ownedCache = new Map<number, Entity[]>();
   /** ADR-369: per-client cached relevant netIds, in the same order the chunk walk produces them. Rebuilt only when that client's AOI set changes (see replicate); keyed by netIds.generation so a netId gained while still inside the AOI forces a rebuild. */
   private relevantNetIds = new Map<number, { ids: number[]; gen: number }>();
+  /** ADR-795: per-chunk netId lists, memoised across ticks. Until now the chunk walk in replicate()
+   *  rebuilt every AOI chunk's list from scratch on every rebuild — and a moving player defeats the
+   *  ADR-369 per-client cache almost every tick, so the walk (entitiesIn + netIdOf per entity) ran at
+   *  full AOI size nearly every tick. A chunk's list is now re-walked only when membership changed in
+   *  it (membership.onMove marks the chunk stale, drained at the next replicate) or when
+   *  netIds.generation moved (a netId gained/lost anywhere can change any chunk's list — the same
+   *  assumption the ADR-369 cache already makes). Lists are never mutated after their walk, so sharing
+   *  one array across ticks and clients is safe, and for unchanged membership a fresh walk would
+   *  produce exactly this list (same set, same iteration order): a pure memoisation. */
+  private chunkNetIds = new Map<string, number[]>();
+  private chunkNetIdsGen = -1;
+  private chunkNetIdsStale = new Set<string>();
   private extraViews = new Map<number, readonly Viewpoint[]>();
   private staticCis = new Set<number>();
   private statics: StaticServer | undefined;
@@ -308,6 +320,8 @@ export class NetServer {
     this.events = new MessageRegistry(opts.events);
     this.positions = new PositionHistory(this.world, opts.positionHistoryTicks ?? this.tickHz);
     if (opts.interest !== false) this.interest = new NetInterest(this.world, opts.interest ?? {});
+    // ADR-795: membership changes mark the affected chunks' memoised netId lists stale (see chunkNetIds).
+    if (this.interest) this.interest.membership.onMove = (_e, from, to) => { if (from !== undefined) this.chunkNetIdsStale.add(from); if (to !== undefined) this.chunkNetIdsStale.add(to); };
     const t = opts.transport;
     t.onMessage((c, b) => this.onMessage(c, b));
     t.onDisconnect((c) => this.onDisconnect(c));
@@ -753,7 +767,14 @@ export class NetServer {
     if (this.posX.length <= maxId) { this.posX = new Float64Array(maxId * 2 + 1); this.posY = new Float64Array(maxId * 2 + 1); }
     if (this.curArr.length <= maxId) { this.curArr = new Array(maxId * 2 + 1); this.stamp = new Int32Array(maxId * 2 + 1); }
     const scoped = this.ownerScoped.size > 0 || this.viewerScoped.size > 0;
-    const chunkIds = new Map<string, number[]>(); // per-tick netIds per chunk, shared by every client that sees it
+    // ADR-795: netIds per chunk, memoised across ticks (see chunkNetIds): drain the membership
+    // staleness marks gathered since the last replicate, or drop the whole memo when netIds were
+    // re-assigned. The map is still shared by every client that sees a chunk this tick.
+    if (grid) {
+      if (this.chunkNetIdsGen !== this.netIds.generation) { this.chunkNetIds.clear(); this.chunkNetIdsGen = this.netIds.generation; this.chunkNetIdsStale.clear(); }
+      else if (this.chunkNetIdsStale.size) { for (const k of this.chunkNetIdsStale) this.chunkNetIds.delete(k); this.chunkNetIdsStale.clear(); }
+    }
+    const chunkIds = this.chunkNetIds;
     // Per-tick cache of encoded entity records keyed by (current state object, baseline state object): clients with
     // the same baseline for an entity share one encoding (states are immutable and shared, so identity == equality).
     const enc = new Map<EntityState, Map<EntityState | typeof NO_BASE, EncodedRecord | null>>();

@@ -301,6 +301,23 @@ export class TileTerrain {
   sxOvOn = false; private sxOvIds: number[] = []; private sxOvReady = false;
   /** ADR-253: build the two adjacent view quarters' chunks in idle frames (one chunk per frame without other builds). */
   prewarm = true;
+  /** ADR-795: per-frame terrain build budget (ms). Visible builds in visit() are never capped (a chunk on
+   *  screen is never deferred), but they draw from the same clock: whatever of the budget they leave is
+   *  spent pre-building ring chunks — several per frame on cheap frames instead of ADR-678's one per
+   *  build-free frame, which sustained movement outran (the ring never got a build-free frame). */
+  prewarmBudgetMs = 3;
+  /** ADR-795: clock for the build budget and the build stats below. A prototype method, not a field:
+   *  tests substitute a fake by assignment, and Object.create prototype fakes (adr267) still get the
+   *  real clock instead of an undefined field. */
+  buildClock(): number { return performance.now(); }
+  /** ADR-795: cumulative chunk builds / build ms (the diag overlay reads deltas per readout window). */
+  buildTotal = 0; buildMsTotal = 0;
+  /** ADR-795: builds on the visible path (visit) in the last draw() — the burst ADR-678 capped;
+   *  prewarm builds are budgeted separately and don't count here. */
+  visitBuilds = 0;
+  /** ADR-795: smoothed camera-centre velocity (iso px/frame) — the prewarm ring reaches furthest in the
+   *  direction of travel. NaN centre = no frame seen yet; a teleport jump resets the velocity. */
+  private camCx = NaN; private camCy = NaN; private camVx = 0; private camVy = 0;
   /** Ground art mode the chunks are built for: 0 legacy, 1 + season = gt (diag / tests). */
   artMode = 0;
   constructor(private gl: WebGL2RenderingContext, private iso: IsoConfig, private zFactor: number) { this.prog = createProgram(gl, VS, FS, "terrain-tiles"); }
@@ -366,6 +383,11 @@ export class TileTerrain {
   }
   /** ADR-506: reused per-build height ring (see build). */
   private hGrid: Float32Array | undefined; private tGrid: Uint16Array | undefined; private instD: InstRows | undefined; private instO: InstRows | undefined;
+  /** ADR-795: build() with cumulative timing for the diag overlay (count + ms across every call site). */
+  private buildTimed(map: TileMap, c: Chunk, atlas: AtlasManager, old: TileChunk | undefined, art: number, q = 0): TileChunk {
+    const t0 = this.buildClock(); const t = this.build(map, c, atlas, old, art, q);
+    this.buildTotal++; this.buildMsTotal += this.buildClock() - t0; return t;
+  }
   private build(map: TileMap, c: Chunk, atlas: AtlasManager, old: TileChunk | undefined, art: number, q = 0): TileChunk {
     this.builds++;
     const gl = this.gl; const reg = atlas.registry!;
@@ -550,7 +572,7 @@ export class TileTerrain {
     const q = (this.iso.view ?? 0) & 3, art = this.groundMode(atlas), cur = this.views[q]!;
     for (const c of map.loadedChunks()) {
       if (activeKeys && !activeKeys.has(c.key)) continue;
-      const old = cur.get(c); if (!this.fresh(map, c, atlas, old, art)) cur.set(c, this.build(map, c, atlas, old, art, q));
+      const old = cur.get(c); if (!this.fresh(map, c, atlas, old, art)) cur.set(c, this.buildTimed(map, c, atlas, old, art, q));
     }
   }
 
@@ -598,7 +620,7 @@ export class TileTerrain {
       let t = cur.get(c);
       if (!this.fresh(map, c, atlas, t, art)) {
         if (this.sxStaleOnly(map, c, atlas, t, art) && this.sxBudget <= 0) { /* ADR-747: draw last epoch's rows; rebuilt in a later frame */ }
-        else { if (this.sxStaleOnly(map, c, atlas, t, art)) { this.sxBudget--; this.sxRebuilds++; } t = this.build(map, c, atlas, t, art, q); cur.set(c, t); }
+        else { if (this.sxStaleOnly(map, c, atlas, t, art)) { this.sxBudget--; this.sxRebuilds++; } t = this.buildTimed(map, c, atlas, t, art, q); this.visitBuilds++; cur.set(c, t); }
       }
       if (!t) continue;
       if (!warm && this.prewarm && (!this.fresh(map, c, atlas, this.views[(q + 1) & 3]!.get(c), art) || !this.fresh(map, c, atlas, this.views[(q + 3) & 3]!.get(c), art))) warm = c;
@@ -647,8 +669,20 @@ export class TileTerrain {
       if (gap < bestGap) { bestGap = gap; best = c; }
     }
     if (!best) return false;
-    cur.set(best, this.build(map, best, atlas, cur.get(best), art, q));
+    cur.set(best, this.buildTimed(map, best, atlas, cur.get(best), art, q));
     return true;
+  }
+
+  /** ADR-795: the ring's reference rect, extended up to one chunk of travel in the camera's movement
+   *  direction (45 frames of smoothed centre velocity), so the ring reaches furthest where the camera
+   *  is heading and a running player meets ground that is already built. A stationary camera (or the
+   *  first frame) gets the rect itself, exactly ADR-678's ring. */
+  private prewarmRect(rect: Rect): Rect {
+    const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
+    const mx = 2 * S * hw, my = 2 * S * hh + 16 * this.iso.zStep;
+    const sx = Math.max(-mx, Math.min(mx, this.camVx * 45)), sy = Math.max(-my, Math.min(my, this.camVy * 45));
+    if (!sx && !sy) return rect;
+    return { x0: rect.x0 + Math.min(0, sx), y0: rect.y0 + Math.min(0, sy), x1: rect.x1 + Math.max(0, sx), y1: rect.y1 + Math.max(0, sy) };
   }
 
   draw(map: TileMap, atlas: AtlasManager, view: Float32Array, depth: Float32Array, rect: Rect, time: number, stats: FrameStats,
@@ -663,8 +697,16 @@ export class TileTerrain {
     gl.uniform3f(u.uSkyRefl ?? null, U.skyRefl[0], U.skyRefl[1], U.skyRefl[2]);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas.tex); gl.uniform1i(u.uAtlas ?? null, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlas.frameTex); gl.uniform1i(u.uFrames ?? null, 1);
-    const art = this.groundMode(atlas); this.artMode = art; this.builds = 0; this.sxBudget = this.sxRebuildsPerFrame;
+    const art = this.groundMode(atlas); this.artMode = art; this.builds = 0; this.visitBuilds = 0; this.sxBudget = this.sxRebuildsPerFrame;
     this.overlayQueue.length = 0; this.overlayArt = art;
+    // ADR-795: track the camera centre (iso px) for the prewarm ring's travel bias, and open the
+    // frame's build budget: visit()'s inline builds and the ring prewarm below share this clock.
+    const buildT0 = this.buildClock();
+    { const ccx = (rect.x0 + rect.x1) / 2, ccy = (rect.y0 + rect.y1) / 2;
+      if (this.camCx === this.camCx) { const dx = ccx - this.camCx, dy = ccy - this.camCy;
+        if (Math.abs(dx) > 4096 || Math.abs(dy) > 4096) { this.camVx = 0; this.camVy = 0; } // teleport: no travel direction to bias toward
+        else { this.camVx = this.camVx * 0.7 + dx * 0.3; this.camVy = this.camVy * 0.7 + dy * 0.3; } }
+      this.camCx = ccx; this.camCy = ccy; }
     const q = (this.iso.view ?? 0) & 3; gl.uniform2f(u.uRot ?? null, U.rot[0], U.rot[1]);
     const warm = this.visit(map, atlas, rect, art, surface, perChunk, activeKeys, (t, d) => {
       gl.uniform1f(u.uWet ?? null, d.wet); gl.uniform1f(u.uSnow ?? null, d.snow);
@@ -680,11 +722,15 @@ export class TileTerrain {
         gl.disable(gl.BLEND);
       }
     });
-    // ADR-678: in a frame that built nothing visible, pre-build one ring chunk (see prewarmRing);
-    // build() bumps this.builds, so the rotation prewarm below yields the frame to it.
-    if (this.builds === 0 && this.prewarm) this.prewarmRing(map, atlas, rect, art, activeKeys);
+    // ADR-678: pre-build the ring around the visible rect (see prewarmRing); build() bumps
+    // this.builds, so the rotation prewarm below yields the frame to it.
+    // ADR-795: the ring is no longer limited to one chunk per build-free frame — it builds until
+    // the frame's build budget (prewarmBudgetMs, opened above, visit()'s inline builds included)
+    // is spent, against the travel-biased rect, so a moving camera's ring is built ahead of it
+    // instead of only in the frames where nothing entered the view.
+    if (this.prewarm) { const ring = this.prewarmRect(rect); while (this.buildClock() - buildT0 < this.prewarmBudgetMs) { if (!this.prewarmRing(map, atlas, ring, art, activeKeys)) break; } }
     if (warm && this.builds === 0) for (const k of [(q + 1) & 3, (q + 3) & 3]) {
-      const m = this.views[k]!, t = m.get(warm); if (!this.fresh(map, warm, atlas, t, art)) { m.set(warm, this.build(map, warm, atlas, t, art, k)); break; }
+      const m = this.views[k]!, t = m.get(warm); if (!this.fresh(map, warm, atlas, t, art)) { m.set(warm, this.buildTimed(map, warm, atlas, t, art, k)); break; }
     }
     gl.bindVertexArray(null);
     for (const m of this.views) for (const [c, t] of m) if (map.getChunk(c.cx, c.cy) !== c) { gl.deleteBuffer(t.vbo); gl.deleteVertexArray(t.vao); if (t.overlayVao) gl.deleteVertexArray(t.overlayVao); m.delete(c); }
