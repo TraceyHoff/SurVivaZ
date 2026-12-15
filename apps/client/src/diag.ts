@@ -64,6 +64,9 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
   // backlog, and the worst snapshot inter-arrival gap: the client-visible proxy for sim-worker stalls
   // (the local worker posts no tick-ms telemetry, so a worker stall shows up here as a late snapshot).
   let frameMax = 0, lastFrameAt = 0, terrBuilds = 0, terrMs = 0, snapGapMax = 0, lastSnapAt = 0, lastSnapN = -1;
+  // ADR-797: window-MAX page-in backlog (the readout-time value ADR-795 printed could read 0 while a
+  // burst queued and drained inside the window), visible-path terrain builds, and re-tiers run.
+  let pagesQMax = 0, pagesIMax = 0, visitBuilds = 0, retierRuns = 0, lastRetierRuns = -1;
   setInterval(() => {
     const now = performance.now(), k = src.tick(); rate = ((k - k0) * 1000) / (now - t0); t0 = now; k0 = k; want = true;
     const r = src.renderer(); const L: string[] = [];
@@ -89,7 +92,9 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
       const ph = (r.stats as unknown as { phases?: Record<string, number> }).phases;
       if (ph) L.push(`phases prep ${ph.prep?.toFixed(1)} spr ${ph.sprites?.toFixed(1)} upl ${ph.upload?.toFixed(1)} lit ${ph.lightsPrep?.toFixed(1)} scn ${ph.scene?.toFixed(1)} lgt ${ph.light?.toFixed(1)} blm ${ph.bloom?.toFixed(1)} cmp ${ph.composite?.toFixed(1)} wth ${ph.weather?.toFixed(1)}`);
       // ADR-795: the window's hitch counters — a spike in exactly one column names the culprit system.
-      L.push(`hitch frameMax ${frameMax.toFixed(1)}ms terr ${terrBuilds} builds ${terrMs.toFixed(1)}ms pages q${a?.queue ?? "?"}+${a?.inflight ?? "?"} snapGap ${snapGapMax.toFixed(0)}ms`);
+      // ADR-797: pages are the window MAXIMA of the page-in backlog, plus visible-path (visit) builds
+      // and the re-tiers that ran in the window.
+      L.push(`hitch frameMax ${frameMax.toFixed(1)}ms terr ${terrBuilds} builds ${terrMs.toFixed(1)}ms visit ${visitBuilds} pages q${pagesQMax}+${pagesIMax} retier ${retierRuns} snapGap ${snapGapMax.toFixed(0)}ms`);
       const lc = src.loadCost?.(); if (lc) L.push(lc);
       // ADR-543: plain worker-vs-in-tab line (the `local server <state>` line below is only the lifecycle
       // state — running/connecting/... — it never said where the server runs; the console-only log in
@@ -113,15 +118,19 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
     if (src.structureDump) L.push("structure dump: tap [Dump structure] (bottom-left) or __survivazStructureDump()");
     L.push(`last error: ${lastError || "none"}`);
     el.textContent = L.join("\n");
-    frameMax = 0; terrBuilds = 0; terrMs = 0; snapGapMax = 0; // ADR-795: window counters restart
+    frameMax = 0; terrBuilds = 0; terrMs = 0; snapGapMax = 0; pagesQMax = 0; pagesIMax = 0; visitBuilds = 0; retierRuns = 0; // ADR-795/797: window counters restart
   }, 500);
   return { afterRender(): void {
     // ADR-795: per-frame hitch counters. This handle exists only under ?diag=1, so the cost is diag-only.
     const nowA = performance.now();
     if (lastFrameAt) frameMax = Math.max(frameMax, nowA - lastFrameAt);
     lastFrameAt = nowA;
-    const fs = src.renderer()?.stats as unknown as { terrainBuilds?: number; terrainBuildMs?: number } | undefined;
-    if (fs) { terrBuilds += fs.terrainBuilds ?? 0; terrMs += fs.terrainBuildMs ?? 0; }
+    const fs = src.renderer()?.stats as unknown as { terrainBuilds?: number; terrainBuildMs?: number; terrainVisitBuilds?: number } | undefined;
+    if (fs) { terrBuilds += fs.terrainBuilds ?? 0; terrMs += fs.terrainBuildMs ?? 0; visitBuilds += fs.terrainVisitBuilds ?? 0; }
+    // ADR-797: sample the page-in backlog + re-tier count every frame (cheap getters), keep window maxima / deltas.
+    const at = src.renderer()?.atlas as unknown as { pageInBacklog?: { queue: number; inflight: number }; retierStats?: { runs: number } } | undefined;
+    if (at?.pageInBacklog) { pagesQMax = Math.max(pagesQMax, at.pageInBacklog.queue); pagesIMax = Math.max(pagesIMax, at.pageInBacklog.inflight); }
+    if (at?.retierStats) { if (lastRetierRuns >= 0) retierRuns += at.retierStats.runs - lastRetierRuns; lastRetierRuns = at.retierStats.runs; }
     const sn = src.snapshot();
     if (sn && sn.snapshots !== lastSnapN) { if (lastSnapN >= 0 && lastSnapAt) snapGapMax = Math.max(snapGapMax, nowA - lastSnapAt); lastSnapAt = nowA; lastSnapN = sn.snapshots; }
     if (!want) return; want = false; const r = src.renderer(); if (!r) return;

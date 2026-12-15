@@ -531,6 +531,9 @@ export class IsoView {
   private wearIO: WearShardIO | undefined;
   private wearArtPackBase = "";
   private wearLoad: Promise<void> | undefined;
+  /** ADR-797: the pending wear-shard load was triggered from inside the world (a replicated look),
+   *  so its registry rebuild keeps resize slicing on; pre-entry triggers leave this false. */
+  private wearLoadInWorld = false;
   private wearDisabled = false;
   /**
    * ADR-555: lazy-load every deferred wear shard into the boot registry (in place — sprite ids are
@@ -539,12 +542,20 @@ export class IsoView {
    * overwritten; paper-doll pages stay 1x-only as at boot), and rebuild the atlas registry so the
    * wear pages can stream. Idempotent and in-flight-guarded: concurrent triggers share one load,
    * and a failed shard stays deferred for a later retry. Called before the character creator opens
-   * (main.ts) and when a replicated look first names a wearable the boot catalog does not know.
+   * (main.ts), at world entry (main.ts drainFirstView, ADR-797 — phones otherwise boot with an
+   * empty cosmetics catalog), and when a replicated look first names a wearable the boot catalog
+   * does not know.
    * The rebuild is a one-off menu/entry cost, not a boot cost — it never runs before first paint.
    */
   async ensureWearShards(): Promise<void> {
     if (this.wearDisabled || !this.deferredWearShards.length) return;
     if (!this.wearLoad) {
+      // ADR-797: an in-world trigger (a replicated look naming an unknown wearable) keeps resize
+      // slicing ON for the registry rebuild — the unsliced fast path is a menu/entry affordance,
+      // and mid-world it ran the whole rebuild as one unbroken main-thread block. Pre-entry
+      // callers (creator, server start, the entry drain) keep the unsliced fast path. The first
+      // caller wins for a shared in-flight load (wearLoadInWorld is read once, here).
+      const inWorld = this.wearLoadInWorld;
       this.wearLoad = (async () => {
         const io = this.wearIO; if (!io) return;
         const cats = this.deferredWearShards.map((s) => s.category);
@@ -556,8 +567,8 @@ export class IsoView {
           if (/(^|\/)customization\//.test(this.registry.atlases.get(k)?.image ?? "")) delete src.pages;
           sources.set(k, src);
         }
-        setResizeSlicing(false);
-        try { await this.renderer.atlas.setRegistry(this.registry, sources); } finally { setResizeSlicing(true); }
+        if (!inWorld) setResizeSlicing(false);
+        try { await this.renderer.atlas.setRegistry(this.registry, sources); } finally { if (!inWorld) setResizeSlicing(true); }
         // ADR-711: the merges above replaced registry.cosmetics — rebind the paper-doll binding
         // against the full catalog, or in-world characters keep resolving against the empty
         // boot catalog and customization never shows.
@@ -1181,13 +1192,13 @@ export class IsoView {
         // ADR-555: a replicated look naming a wearable the boot catalog does not know yet is the
         // first wear-page request — load the wear shards (fire-and-forget; the character draws
         // body-only until the load lands and the atlas rebuilds, then dresses on the next sync).
-        if (a && this.deferredWearShards.length && a.parts.some((id) => id !== 0 && !this.registry.cosmetics?.wearable(id))) void this.ensureWearShards();
+        if (a && this.deferredWearShards.length && a.parts.some((id) => id !== 0 && !this.registry.cosmetics?.wearable(id))) { this.wearLoadInWorld = true; void this.ensureWearShards(); }
       }
       if (net.isRegistered(Equipment) && net.has(e, Equipment)) { // ADR-135 held item + worn gear
         this.netRef = net; const eq = net.get(e, Equipment); const mh = eq?.mainHandItem ?? 0; const ms = eq?.mainHandSlot ?? 255;
         if (eq && !v.has(ve, VEquip)) v.add(ve, VEquip, { mainHandItem: mh, mainHandSlot: ms }); else if (v.has(ve, VEquip) && (v.getField(ve, VEquip, "mainHandItem") !== mh || v.getField(ve, VEquip, "mainHandSlot") !== ms)) v.set(ve, VEquip, { mainHandItem: mh, mainHandSlot: ms });
         const cat = this.registry.cosmetics; const gear = cat ? wornCosmetics(net, e, (k) => cat.byKey(k) !== undefined) : [];
-        if (gear.length && cat) { let salt = 7; const parts: Array<[number, number]> = []; for (const [s, k] of gear) { const id = cat.byKey(k)?.id; if (id === undefined) continue; parts.push([slotIndex(s as WearableSlot), id]); salt = (salt * 31 + id * 8 + slotIndex(s as WearableSlot)) % 32749; }
+        if (gear.length && cat) { let salt = 7; const parts: Array<[number, number]> = []; for (const [s, k] of gear) { const id = cat.byKey(k)?.id; if (id === undefined) continue; parts.push([slotIndex(s as WearableSlot), id]); salt = (Math.imul(salt, 31) + id * 8 + slotIndex(s as WearableSlot)) >>> 0; } // ADR-797: 32-bit salt (the old 15-bit modulus collided distinct gear sets into one LayerCache entry, drawing another set's layers)
           if (parts.length) this.gearOf.set(ve, { salt: salt + 1, parts }); else this.gearOf.delete(ve); }
         else this.gearOf.delete(ve);
       }

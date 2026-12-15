@@ -764,6 +764,12 @@ const settleForEntry = async (): Promise<boolean> => {
   const r = iso?.renderer as unknown as { settleForEntry?: (ids?: Iterable<number>) => Promise<boolean> } | undefined;
   return (await r?.settleForEntry?.()) ?? false;
 };
+/** ADR-797: stamp the re-tier spacing clock when the entry overlay lifts, so the first in-play
+ *  re-tier's fast gap runs from entry instead of firing a few seconds into play. */
+const stampRetierClock = (): void => {
+  const r = iso?.renderer as unknown as { stampRetierClock?: () => void } | undefined;
+  r?.stampRetierClock?.();
+};
 /** ADR-662: store the entry view's drawn atlas set (a few seconds in, once the first frames have drawn it) so the
  *  next boot's atlas plan starts from it (tier-seed.ts). */
 const rememberTierPlan = (): void => { setTimeout(() => { const n = saveTierSeed(iso?.renderer.atlas as unknown as TierSeedAtlas | undefined); if (n) loadCost.note(`tier plan remembered: ${n} atlases`); }, 5000); };
@@ -781,6 +787,11 @@ const viewRenderedNow = async (): Promise<boolean> => {
  *  while the player is in the character creator (the build screen) — entry then waits only for what is left. */
 const drainFirstView = async (settle: "await" | "background" = "await"): Promise<void> => {
   const view = iso; if (!view) return;
+  // ADR-797: request the deferred wear shards at entry — the join flow never called this, so
+  // phones entered with an empty cosmetics catalog and the first replicated look triggered the
+  // registry rebuild mid-world instead. Singleplayer/host already load them pre-entry (ADR-646),
+  // so this is an idempotent no-op there. Never rejects (failures stay deferred for a retry).
+  await view.ensureWearShards();
   // ADR-643: entry waits for a fully RENDERED view, not just paged-in textures — the collector
   // re-reads the view's sprites every pass (a new character's look, sent after the creator, lands
   // in the view a few snapshots later and must be paged in too), and the wait ends only when a
@@ -799,7 +810,7 @@ const signalReady = async (): Promise<void> => {
   const t0 = performance.now();
   const ok = await waitForWorldReady(session);
   loadCost.record("world-ready", performance.now() - t0);
-  if (ok) { await drainFirstView(); sendIntent(readyIntent()); rememberTierPlan(); }
+  if (ok) { await drainFirstView(); stampRetierClock(); sendIntent(readyIntent()); rememberTierPlan(); }
 };
 /** ADR-642: poll until the server has spawned the local player (the build screen's creating completion). */
 const waitForPlayerSpawn = async (timeoutMs = 15000): Promise<boolean> => {
@@ -858,7 +869,7 @@ const enterWorld = async (start: () => Promise<unknown>): Promise<void> => {
     const t0 = performance.now();
     const ok = await waitForWorldReady(session, { onProgress: (f) => boot.progress(f, f >= 1 ? "Ready" : "Loading world…") });
     loadCost.record("world-ready", performance.now() - t0);
-    if (ok) { await drainFirstView(); sendIntent(readyIntent()); rememberTierPlan(); }
+    if (ok) { await drainFirstView(); stampRetierClock(); sendIntent(readyIntent()); rememberTierPlan(); }
   }
   boot.hide();
 };

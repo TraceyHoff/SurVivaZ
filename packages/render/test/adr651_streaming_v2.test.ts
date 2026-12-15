@@ -52,27 +52,32 @@ describe("ADR-651 deferred classification (real boot registry)", () => {
     for (const k of ["cz_block_hair_0", "cz_crouch_top_1", "cz_wr_top_0", "door_swing_tiers_a", "door_tiers", "door_swing_openings", "adr636_door_swing_t2", "adr636_fence_gate_swing_t1", "adr636_door_a", "furniture", "zombie_dog", "gt_ground"]) expect(isDeferredSheet(k), k).toBe(false);
   });
 
-  it("the deferred set is the measured census: 96 ride + 6 zombie + 5 fence-gate swing + 1 door swing sheet (ADR-663: the painted door swings are Art's door_swing_tiers_a/b now), disjoint from every other pool set", async () => {
+  it("the deferred set is the measured census: 96 ride + 5 fence-gate swing + 1 door swing sheet (ADR-663: the painted door swings are Art's door_swing_tiers_a/b now), disjoint from every other pool set", async () => {
     const reg = await bootRegistry(); const sources = sourcesFromManifest(reg, "http://x/art/pack/manifest.json");
     const p = atlasPoolSets(reg, sources, { ...ALL_ON, deferLate: true });
     const ride = [...p.deferredKeys].filter((k) => k.startsWith("cz_ride_"));
-    const zomb = [...p.deferredKeys].filter((k) => k.startsWith("zombies"));
     const swing = [...p.deferredKeys].filter((k) => k.startsWith("adr636_"));
     // 96 ride sheets defer (ADR-728: the orphaned cz_ride_face_3/_6 declarations were removed,
     // -2 from the census); cz_ride_body_0 is a body page and stays on the ADR-553
     // body path, which already pages it on demand.
-    expect(ride.length).toBe(96); expect(zomb.length).toBe(6); expect(swing.length).toBe(5); expect(p.deferredKeys.has("door_swing_tiers_b")).toBe(true); expect(p.deferredKeys.has("door_swing_tiers_a")).toBe(false);
-    expect(p.deferredKeys.size).toBe(108); // ADR-658: 114 -> 113; ADR-663: -4 painted door swings, +door_swing_tiers_b -> 110; ADR-728: -2 orphaned ride-face atlases -> 108
+    expect(ride.length).toBe(96); expect(swing.length).toBe(5); expect(p.deferredKeys.has("door_swing_tiers_b")).toBe(true); expect(p.deferredKeys.has("door_swing_tiers_a")).toBe(false);
+    expect(p.deferredKeys.size).toBe(102); // ADR-658: 114 -> 113; ADR-663: -4 painted door swings, +door_swing_tiers_b -> 110; ADR-728: -2 orphaned ride-face atlases -> 108; ADR-797: -6 zombie sheets -> 102 (they pool separately, below)
     expect(p.bodyPages.has("cz_ride_body_0")).toBe(true);
     expect(p.deferredKeys.has("cz_ride_body_0")).toBe(false);
     for (const other of [p.lazyKeys, p.legacy, p.retired, p.vehKeys, p.bldKeys, p.streamKeys, p.bodyKeys, p.bodyPages])
       for (const k of p.deferredKeys) expect(other.has(k), k).toBe(false);
+    // ADR-797: the 6 zombie sheets form their own pool set, disjoint from everything incl. deferred.
+    expect(p.zombieKeys.size).toBe(6);
+    for (const k of p.zombieKeys) expect(k.startsWith("zombies"), k).toBe(true);
+    for (const other of [p.lazyKeys, p.legacy, p.retired, p.vehKeys, p.bldKeys, p.streamKeys, p.bodyKeys, p.bodyPages, p.deferredKeys])
+      for (const k of p.zombieKeys) expect(other.has(k), k).toBe(false);
   });
 
   it("with deferral off the partition is the pre-ADR-651 one (no deferred set, the sheets are resident)", async () => {
     const reg = await bootRegistry(); const sources = sourcesFromManifest(reg, "http://x/art/pack/manifest.json");
     const off = atlasPoolSets(reg, sources, { ...ALL_ON });
     expect(off.deferredKeys.size).toBe(0);
+    expect(off.zombieKeys.size).toBe(0); // ADR-797: the zombie set is part of the deferLate partition too
     const on = atlasPoolSets(reg, sources, { ...ALL_ON, deferLate: true });
     // every other set is identical on/off: deferral only moves sheets out of the resident remainder
     for (const name of ["lazyKeys", "legacy", "retired", "vehKeys", "bldKeys", "streamKeys", "bodyKeys"] as const)
@@ -136,14 +141,18 @@ describe("ADR-651 deferred pool at rebuild (real boot registry, stub GL)", () =>
     // resident art is untouched: furniture has no lazy state
     const furn = am.atlases.find((a) => a.key === "furniture")!;
     expect(furn.lazy).toBeUndefined();
-    // isDeferredSprite (the prefetch ring's gate): zombie + ride sprites are deferred, resident ones are not
-    const mgr = am as unknown as { sprites: { atlasIdx: number }[]; isDeferredSprite: (id: number) => boolean };
+    // isDeferredSprite (the prefetch ring's gate): ride sprites are deferred, resident ones are not.
+    // ADR-797: zombie sprites left the deferred class for the zombie pool — isZombieSprite is their gate
+    // (the ring consults both), and the classification agreement below splits on the same line.
+    const mgr = am as unknown as { sprites: { atlasIdx: number }[]; isDeferredSprite: (id: number) => boolean; isZombieSprite: (id: number) => boolean };
     const sidOf = (atlasKey: string) => mgr.sprites.findIndex((s) => !!s && am.atlases[s.atlasIdx]?.key === atlasKey);
-    expect(mgr.isDeferredSprite(sidOf("zombies"))).toBe(true);
+    expect(mgr.isDeferredSprite(sidOf("zombies"))).toBe(false);
+    expect(mgr.isZombieSprite(sidOf("zombies"))).toBe(true);
     expect(mgr.isDeferredSprite(sidOf("furniture"))).toBe(false);
+    expect(mgr.isZombieSprite(sidOf("furniture"))).toBe(false);
     // and it agrees with the classification for every sprite that has one (ride-pose sprites
     // live in the wear shards, so the boot registry exercises this through the zombie sheets)
-    for (let id = 0; id < mgr.sprites.length; id++) { const s = mgr.sprites[id]; if (!s) continue; const k = am.atlases[s.atlasIdx]?.key; if (k && isDeferredSheet(k)) expect(mgr.isDeferredSprite(id), k).toBe(true); }
+    for (let id = 0; id < mgr.sprites.length; id++) { const s = mgr.sprites[id]; if (!s) continue; const k = am.atlases[s.atlasIdx]?.key; if (k && isDeferredSheet(k)) { if (k.startsWith("zombies")) expect(mgr.isZombieSprite(id), k).toBe(true); else expect(mgr.isDeferredSprite(id), k).toBe(true); } }
     // the background warm fetches + pages deferred sheets in with no draw request asking for
     // them (this stub-budget plan gives the pool few slots, so the invariant is that the warm
     // runs and lands pages — not that one specific sheet stays resident)

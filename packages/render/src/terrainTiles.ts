@@ -236,7 +236,7 @@ void main() {
 
 export { VS as TERRAIN_TILES_VS, FS as TERRAIN_TILES_FS };
 
-interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number; rows?: Float32Array; /** ADR-747 transition key the rows were built for */ sx?: number }
+interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; /** ADR-797: the stamp's own-chunk part (no neighbour versions): a mismatch against stamp with ownStamp intact means only a neighbour changed. */ ownStamp: number; /** ADR-797: frames this chunk's re-stamp has been deferred to the budgeted path (bounded by STAMP_DEFER_MAX, then visit builds inline). */ deferrals?: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number; rows?: Float32Array; /** ADR-747 transition key the rows were built for */ sx?: number }
 /** ADR-656: one visible textured-tile chunk as draw() submits it: the instance rows GL holds (16 floats each: `count`
  *  opaque rows, then `overlayCount` blended impact-overlay rows), the chunk's surface uniforms, and whether the
  *  overlays were drawn inline (blended right after the chunk) or queued for drawOverlays() (ADR-507). */
@@ -245,6 +245,13 @@ export interface TileDraw { key: string; rows: Float32Array | undefined; count: 
 export interface TileUniforms { view: Float32Array; depth: Float32Array; iso: [number, number, number]; zFactor: number; time: number; season: [number, number, number]; ice: number; puddles: number; wetDarken: number; skyRefl: [number, number, number]; rot: [number, number] }
 /** ADR-656: the per-instance float count of a TileDraw row. */
 export const TERRAIN_TILE_FLOATS = 16;
+/** ADR-797: max frames a neighbour-only re-stamp may wait for the budgeted drain before visit()
+ *  rebuilds the chunk inline (bounds staleness when budgets are starved or no drain runs). */
+export const STAMP_DEFER_MAX = 30;
+/** ADR-797: smoothed camera screen speed (iso px/frame) above which the prewarm ring extends one
+ *  extra chunk on the heading side. The fastest WALK screen speed is ~2.2 px/frame (east/west);
+ *  sprint (walk 2.9 t/s x 1.6) reaches ~3.5 px/frame there, so the tier separates walk from sprint. */
+export const PREWARM_SPRINT_SPEED_PX = 2.2;
 /** ADR-656: the GLSL the WGSL port (webgpu/terrainTilesWgsl.ts) transliterates. */
 export const TERRAIN_TILES_GLSL = { vs: VS, fs: FS };
 
@@ -315,6 +322,10 @@ export class TileTerrain {
   /** ADR-795: builds on the visible path (visit) in the last draw() — the burst ADR-678 capped;
    *  prewarm builds are budgeted separately and don't count here. */
   visitBuilds = 0;
+  /** ADR-797: cumulative visit() builds (the diag overlay reads deltas, like buildTotal). */
+  visitTotal = 0;
+  /** ADR-797: chunks whose re-stamp visit() deferred to the budgeted drain (neighbour arrivals). */
+  private stampQueue: Chunk[] = []; private stampQueued = new Set<Chunk>();
   /** ADR-795: smoothed camera-centre velocity (iso px/frame) — the prewarm ring reaches furthest in the
    *  direction of travel. NaN centre = no frame seen yet; a teleport jump resets the velocity. */
   private camCx = NaN; private camCy = NaN; private camVx = 0; private camVy = 0;
@@ -335,6 +346,12 @@ export class TileTerrain {
     // one chunk holding the tile, not every chunk; the global grazedRev stays for legacy setGrazed(at, rev) callers.
     const gr = this.grazedTiles ? this.grazedTiles.chunkRev(c.cx, c.cy) : 0;
     return (Math.imul((Math.imul(s, 31) + (this.grazedRev | 0)) | 0, 31) + gr) | 0;
+  }
+
+  /** ADR-797: stamp()'s own-chunk part only (own version + graze revs, no neighbour versions). */
+  private stampOwn(c: Chunk): number {
+    const gr = this.grazedTiles ? this.grazedTiles.chunkRev(c.cx, c.cy) : 0;
+    return (Math.imul((Math.imul(c.version, 31) + (this.grazedRev | 0)) | 0, 31) + gr) | 0;
   }
 
   /** ADR-246: the gt_ set for this atlas's registry (null = not shipped). */
@@ -556,7 +573,7 @@ export class TileTerrain {
       for (let a = 0; a < 4; a++) { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, stride, opaque * stride + a * 16); gl.vertexAttribDivisor(a, 1); }
     } else if (overlayVao) { gl.deleteVertexArray(overlayVao); overlayVao = undefined; }
     gl.bindVertexArray(null);
-    return { vao, vbo, count: opaque, stamp: this.stamp(map, c), cx: c.cx, cy: c.cy, minZ, maxZ, atlasVersion: atlas.version, art, rows, sx: sxKey, ...(overlayVao ? { overlayVao, overlayCount } : {}) };
+    return { vao, vbo, count: opaque, stamp: this.stamp(map, c), ownStamp: this.stampOwn(c), cx: c.cx, cy: c.cy, minZ, maxZ, atlasVersion: atlas.version, art, rows, sx: sxKey, ...(overlayVao ? { overlayVao, overlayCount } : {}) };
   }
 
   private fresh(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): t is TileChunk {
@@ -565,6 +582,25 @@ export class TileTerrain {
   /** ADR-747: stale only because the transition epoch moved (rows still valid art): rebuilt within the per-frame budget. */
   private sxStaleOnly(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): boolean {
     return !!t && t.art === art && t.atlasVersion === atlas.version && (t.sx ?? 0) !== this.sxKey(art) && t.stamp === this.stamp(map, c);
+  }
+  /** ADR-797: stale only because a NEIGHBOUR chunk changed (arrived / edited): the cached rows are
+   *  still this chunk's own art (its edge blends are what is stale), so they keep drawing while the
+   *  re-stamp waits for the budgeted drain — the ADR-747 precedent, applied to chunk arrivals. */
+  private neighbourStaleOnly(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): boolean {
+    return !!t && t.art === art && t.atlasVersion === atlas.version && (t.sx ?? 0) === this.sxKey(art) && t.ownStamp === this.stampOwn(c) && t.stamp !== this.stamp(map, c);
+  }
+  private queueStamp(c: Chunk): void { if (!this.stampQueued.has(c)) { this.stampQueued.add(c); this.stampQueue.push(c); } }
+  /** ADR-797: re-stamp queued chunks inside the frame's build budget (ADR-795's clock). Chunks that
+   *  left the world, left the active set, or were rebuilt meanwhile are dropped from the queue. */
+  private drainStampQueue(map: TileMap, atlas: AtlasManager, art: number, activeKeys: ReadonlySet<string> | undefined, buildT0: number): void {
+    const q = (this.iso.view ?? 0) & 3; const cur = this.views[q]!;
+    while (this.stampQueue.length && this.buildClock() - buildT0 < this.prewarmBudgetMs) {
+      const c = this.stampQueue.shift()!; this.stampQueued.delete(c);
+      if (activeKeys && !activeKeys.has(c.key)) continue;
+      if (map.getChunk(c.cx, c.cy) !== c) continue;
+      const t = cur.get(c); if (this.fresh(map, c, atlas, t, art)) continue;
+      cur.set(c, this.buildTimed(map, c, atlas, t, art, q));
+    }
   }
 
   /** ADR-267: synchronously prepare the destination quarter before any of it is presented. */
@@ -620,7 +656,15 @@ export class TileTerrain {
       let t = cur.get(c);
       if (!this.fresh(map, c, atlas, t, art)) {
         if (this.sxStaleOnly(map, c, atlas, t, art) && this.sxBudget <= 0) { /* ADR-747: draw last epoch's rows; rebuilt in a later frame */ }
-        else { if (this.sxStaleOnly(map, c, atlas, t, art)) { this.sxBudget--; this.sxRebuilds++; } t = this.buildTimed(map, c, atlas, t, art, q); this.visitBuilds++; cur.set(c, t); }
+        else if (this.neighbourStaleOnly(map, c, atlas, t, art) && (t!.deferrals ?? 0) < STAMP_DEFER_MAX) {
+          // ADR-797: only a neighbour changed — keep drawing the cached rows and re-stamp in the
+          // budgeted drain instead of rebuilding inline. A chunk arrival used to re-stamp up to 9
+          // chunks in visit() on one frame (the sprint hitch: arrivals cluster at chunk borders).
+          // The deferral cap bounds staleness on paths with no drain (tileDraws-only, starved
+          // budgets): after STAMP_DEFER_MAX frames the chunk rebuilds inline like before.
+          t!.deferrals = (t!.deferrals ?? 0) + 1; this.queueStamp(c);
+        }
+        else { if (this.sxStaleOnly(map, c, atlas, t, art)) { this.sxBudget--; this.sxRebuilds++; } t = this.buildTimed(map, c, atlas, t, art, q); this.visitBuilds++; this.visitTotal++; cur.set(c, t); }
       }
       if (!t) continue;
       if (!warm && this.prewarm && (!this.fresh(map, c, atlas, this.views[(q + 1) & 3]!.get(c), art) || !this.fresh(map, c, atlas, this.views[(q + 3) & 3]!.get(c), art))) warm = c;
@@ -637,6 +681,8 @@ export class TileTerrain {
   tileDraws(map: TileMap, atlas: AtlasManager, rect: Rect, surface: SurfaceState, perChunk: SurfaceProvider | undefined, activeKeys?: ReadonlySet<string>): TileDraw[] {
     const out: TileDraw[] = []; if (!atlas.tex || !atlas.frameTex) return out;
     const prewarm = this.prewarm; this.prewarm = false;
+    // ADR-797: the WebGPU path never calls draw(), so the stamp drain runs here too (own budget window).
+    this.drainStampQueue(map, atlas, this.artMode, activeKeys, this.buildClock());
     try { this.visit(map, atlas, rect, this.artMode, surface, perChunk, activeKeys, (_t, d) => out.push(d)); } finally { this.prewarm = prewarm; }
     return out;
   }
@@ -673,16 +719,22 @@ export class TileTerrain {
     return true;
   }
 
-  /** ADR-795: the ring's reference rect, extended up to one chunk of travel in the camera's movement
-   *  direction (45 frames of smoothed centre velocity), so the ring reaches furthest where the camera
-   *  is heading and a running player meets ground that is already built. A stationary camera (or the
-   *  first frame) gets the rect itself, exactly ADR-678's ring. */
+  /** ADR-797: speed-tiered ring (replaces ADR-795's continuous velocity bias). At walk speed or
+   *  slower the plain ADR-678 ring — one chunk around the visible rect — is enough: the camera
+   *  takes seconds to cross it. Above PREWARM_SPRINT_SPEED_PX of smoothed screen speed (sprint:
+   *  walk 2.9 t/s x 1.6 = 4.64 t/s, up to ~3.5 px/frame on screen east/west) the rect grows by one
+   *  extra chunk on the heading side, so sprint arrivals are pre-built two chunks out. Screen
+   *  speed is direction-dependent in iso (north/south travel moves fewer px/frame and crosses a
+   *  chunk more slowly), so the tier keys on the actual smoothed screen speed, not world speed.
+   *  ADR-795's bias at real sprint speed extended the ring by only ~0.2 chunk — too little to
+   *  matter — while its test camera moved ~15x faster than any player can. */
   private prewarmRect(rect: Rect): Rect {
+    const sp = Math.hypot(this.camVx, this.camVy);
+    if (!(sp > PREWARM_SPRINT_SPEED_PX)) return rect;
     const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
     const mx = 2 * S * hw, my = 2 * S * hh + 16 * this.iso.zStep;
-    const sx = Math.max(-mx, Math.min(mx, this.camVx * 45)), sy = Math.max(-my, Math.min(my, this.camVy * 45));
-    if (!sx && !sy) return rect;
-    return { x0: rect.x0 + Math.min(0, sx), y0: rect.y0 + Math.min(0, sy), x1: rect.x1 + Math.max(0, sx), y1: rect.y1 + Math.max(0, sy) };
+    const ux = this.camVx / sp, uy = this.camVy / sp;
+    return { x0: rect.x0 - (ux < 0 ? -ux * mx : 0), y0: rect.y0 - (uy < 0 ? -uy * my : 0), x1: rect.x1 + (ux > 0 ? ux * mx : 0), y1: rect.y1 + (uy > 0 ? uy * my : 0) };
   }
 
   draw(map: TileMap, atlas: AtlasManager, view: Float32Array, depth: Float32Array, rect: Rect, time: number, stats: FrameStats,
@@ -728,7 +780,8 @@ export class TileTerrain {
     // the frame's build budget (prewarmBudgetMs, opened above, visit()'s inline builds included)
     // is spent, against the travel-biased rect, so a moving camera's ring is built ahead of it
     // instead of only in the frames where nothing entered the view.
-    if (this.prewarm) { const ring = this.prewarmRect(rect); while (this.buildClock() - buildT0 < this.prewarmBudgetMs) { if (!this.prewarmRing(map, atlas, ring, art, activeKeys)) break; } }
+    // ADR-797: neighbour re-stamps deferred by visit() drain first (they are on screen; the ring is not).
+    if (this.prewarm) { this.drainStampQueue(map, atlas, art, activeKeys, buildT0); const ring = this.prewarmRect(rect); while (this.buildClock() - buildT0 < this.prewarmBudgetMs) { if (!this.prewarmRing(map, atlas, ring, art, activeKeys)) break; } }
     if (warm && this.builds === 0) for (const k of [(q + 1) & 3, (q + 3) & 3]) {
       const m = this.views[k]!, t = m.get(warm); if (!this.fresh(map, warm, atlas, t, art)) { m.set(warm, this.buildTimed(map, warm, atlas, t, art, k)); break; }
     }

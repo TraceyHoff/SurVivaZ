@@ -1318,7 +1318,7 @@ export class SpriteBatch {
         // pages) requests its sheet ahead of entry: same band, stagger and priority pad as the
         // other rings, missing pages only. Without it a deferred sheet starts loading only on
         // the first drawn frame.
-        if (aps0 < 0 && atlas.isDeferredSprite?.(sid) && ((this.frameNo + i) % PREFETCH_EVERY) === 0 && sx >= r0x - PREFETCH_RING_PX && sx <= r1x + PREFETCH_RING_PX && sy >= r0y - PREFETCH_RING_PX && sy <= r1y + PREFETCH_RING_PX) {
+        if (aps0 < 0 && (atlas.isDeferredSprite?.(sid) || atlas.isZombieSprite?.(sid)) && ((this.frameNo + i) % PREFETCH_EVERY) === 0 && sx >= r0x - PREFETCH_RING_PX && sx <= r1x + PREFETCH_RING_PX && sy >= r0y - PREFETCH_RING_PX && sy <= r1y + PREFETCH_RING_PX) {
           const info = atlas.pageInfo?.(sid); if (info?.state === "missing") { atlas.pageReady(sid, sprio + PREFETCH_PRIO_PAD); this.prefetches++; }
         }
         return;

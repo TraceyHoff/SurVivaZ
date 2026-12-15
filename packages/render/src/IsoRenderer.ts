@@ -123,8 +123,12 @@ export interface RenderSettings { lights: boolean; shadows: boolean; weather: bo
 
 /** ADR-115: weight of Art's daynight_grading ambient vs the DAY_CURVE ambient. */
 const GRADING_AMBIENT_MIX = 0.35;
-/** Longest an atlas rebuild may hold the last frame before drawing resumes regardless (ms). */
-export const SETTLE_HOLD_MS = 1500;
+/** Longest an atlas rebuild may hold the last frame before drawing resumes regardless (ms).
+ *  ADR-797: raised from 1500 to a pathological bound only. AtlasManager.settling is asserted from
+ *  the layout swap until the rebuild's restore step completes, so the hold already tracks the
+ *  restore — the cap's only job is to free the frame if a restore ever wedges; at 1500 ms it cut
+ *  slow-but-healthy phone restores short and let drawing resume into half-restored art. */
+export const SETTLE_HOLD_MS = 4000;
 /** Holds drawing while the atlas settles after a rebuild, at most SETTLE_HOLD_MS per rebuild. */
 export class SettleHold { private since = -1; hold(settling: boolean, now: number): boolean { if (!settling) { this.since = -1; return false; } if (this.since < 0) this.since = now; return now - this.since < SETTLE_HOLD_MS; } }
 /** Atlas texel footprint (device px per texel) for tiering: zoom x device DPR, independent of the quality tier's resScale,
@@ -201,6 +205,8 @@ export class IsoRenderer implements Renderer {
     if (r) { this.w = 0; console.info(`[render] entry re-tier: ${this.atlas.tiers.hot.length} hot x${this.atlas.tiers.hotScale}`); }
     return r;
   }
+  /** ADR-797: stamp the atlas re-tier spacing clock at overlay-lift (see AtlasManager.stampRetierClock). */
+  stampRetierClock(): void { this.atlas.stampRetierClock(this.totalFrames); }
   private prepareQuarter = false;
   private applyQuality(): void {
     // @2x pages were dead code before: setPageScale was never called, so Ultra / Full rendered
@@ -225,7 +231,7 @@ export class IsoRenderer implements Renderer {
   readonly chimneySmoke = new ChimneySmoke();
   style: StyleConfig;
   stats: FrameStats = newStats(); private prevTiles = 0; // ADR-749: last frame's ground tile count
-  private prevTerrainBuilds = 0; private prevTerrainBuildMs = 0; // ADR-795: TileTerrain cumulative counters at the last frame
+  private prevTerrainBuilds = 0; private prevTerrainBuildMs = 0; private prevTerrainVisitBuilds = 0; // ADR-795/797: TileTerrain cumulative counters at the last frame
   /** ADR-381: per-phase render CPU (last frame, ms) — reused record, attached to stats each frame for ?diag=1. */
   readonly phaseTimer = new PhaseTimer();
   lighting: DayLighting = computeDayLighting(0.5, undefined, newDayLighting());
@@ -840,6 +846,7 @@ export class IsoRenderer implements Renderer {
     // counters) and the atlas page-in backlog, so a ?diag=1 screenshot can attribute a hitch.
     stats.terrainBuilds = this.tiles.buildTotal - this.prevTerrainBuilds; this.prevTerrainBuilds = this.tiles.buildTotal;
     stats.terrainBuildMs = this.tiles.buildMsTotal - this.prevTerrainBuildMs; this.prevTerrainBuildMs = this.tiles.buildMsTotal;
+    stats.terrainVisitBuilds = this.tiles.visitTotal - this.prevTerrainVisitBuilds; this.prevTerrainVisitBuilds = this.tiles.visitTotal; // ADR-797: visible-path builds this frame
     const pq = this.atlas.pageInBacklog; stats.pageQueue = pq.queue; stats.pageInflight = pq.inflight;
     stats.cpuMs = performance.now() - t0;
     this.atlas.noteFrameTime(stats.cpuMs); // ADR-545: page-in runs boosted while frames leave headroom (<= PAGE_IN_FRAME_BUDGET_MS), base 2 while busy

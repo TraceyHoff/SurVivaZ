@@ -17556,3 +17556,71 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   guide entry (no rain, strikes anywhere, wind carries fire, clear brush near walls). Gates:
   adr796 suites (gameplay gate/strikes/pending, render levels, persist round trip); adr451
   storm-start tests re-based on world-wide placement; adr239 HUD label pin extended.
+- ADR-797 render fixes (user approved 2026-12-15, "Build ADR-797 as designed"): scheduling/planning
+  only — identical art, no pop-in, nothing traded for speed. Audit: workspace/work/adr797-render-audit.md.
+  (1) Zombies/creatures: the zombie family leaves the ADR-651 deferred pool for its own pool group
+  (PoolClass "zombie", atlasPoolSets zombieKeys). The deferred pool planned the sheets at ~0.25x on
+  phone budgets; the group carries a 1x floor in planPool (fewer slots, never a blurred creature —
+  the ADR-449/605 floor family) and plans WITH the character pools (after body/wear, before
+  bld/veh/stream): group order is the planner's priority language, and planned with the cold art
+  the group measured freeLayers = 0 at 256 MB, so the floor alone could never engage. Its working
+  set reserves 1x bytes in keepVis (only "wear"/"deferred" are exempt) and takes a real visHold
+  entry so wear (planned before it) leaves its room. Drawn deferred AND zombie pages now
+  request/touch themselves via streamPageReady (before, it returned true for every non-stream
+  pool, so a zombie whose warm had not landed drew nothing and its untouched page was a preferred
+  LRU victim); the sprite prefetch ring consults isZombieSprite alongside isDeferredSprite.
+  ADJUSTED vs the design sketch: palette storage for the zombie pool was NOT done — the sprite
+  shader binds exactly two palette texture sets (wear/body), and the zombie pages (up to
+  1216x1520) exceed the body pool's 880x840 slot geometry, so pooling them as "body" would
+  collapse the body pool to one page per layer; palette storage for creatures needs a third
+  shader palette set, outside this batch's scheduling-only scope. The sheets stay on the
+  compressed tail, now at 1x instead of 0.25x. The ADR-605 guarantee test was fixed to exercise
+  the shipped partition (deferLate: true — it previously sorted without it, so the zombie sheets
+  landed resident and were planFit-pinned at 1.0 while production pooled them at 0.25x: the
+  guarantee passed vacuously); it now runs rebuild's full pack + planPool layout and asserts the
+  zombie pool at k = 1 at 256/160/128 MB. ADR-651 census re-pinned: deferred 108 -> 102, zombie
+  set 6, disjoint from every other set.
+  (2) Sprint hitch: TileTerrain stamps split into full vs own-chunk (ownStamp); a chunk stale
+  ONLY because a neighbour arrived/changed keeps drawing its cached rows and re-stamps through
+  the budgeted drain (draw()'s ADR-795 clock, tileDraws() runs it too for the WebGPU path),
+  bounded by STAMP_DEFER_MAX (30) deferrals before visit() builds inline again; own-version
+  changes (digs) still build inline, never deferred. Before, one chunk arrival re-stamped up to
+  9 chunks inline in visit(). The prewarm ring is speed-tiered: ADR-795's continuous 45-frame
+  velocity bias extended the ring by only ~0.2 chunk at real sprint speed — at walk or slower
+  the plain ADR-678 ring now applies, and above ~2.2 px/frame of smoothed screen speed (sprint:
+  walk 2.9 t/s x 1.6 = 4.64 t/s, up to ~3.5 px/frame east/west) the rect grows one extra chunk
+  on the heading side. The ADR-795 moving-camera test was re-pinned at real sprint speed (its
+  camera moved 53.7 px/frame, ~15x faster than any player) and a tier test pins walk vs sprint.
+  (3) Atlas uploads: pageIn's uploadTurn moved to AFTER the sliced mip chain (it was taken
+  before it, so up to PAGE_CONCURRENCY page-ins passed the gate on stale counters and uploaded
+  in one later frame), and the colour upload re-checks the budget between mip levels
+  (uploadBudgetPause, per-level ms accounting, gen re-check after a pause). pageInOwn /
+  pageInPalette turns were already post-decode; they only gained the class argument.
+  (4) Entry: ENTRY_SETTLE_MAX 1 -> 2 (the drain settles until needsRetier is false; a twice-due
+  re-tier no longer lands ~3 s into play); AtlasManager.stampRetierClock (via IsoRenderer) is
+  stamped at overlay-lift in signalReady and enterWorld, so the re-tier fast gap runs from
+  entry; wear shards are requested at entry in drainFirstView (the join flow never called
+  ensureWearShards — phones entered with an empty cosmetics catalog) and an in-world trigger
+  now keeps resize slicing ON for the registry rebuild (the replicated-look trigger marks the
+  load in-world via wearLoadInWorld; the zero-arg ensureWearShards() contract is unchanged)
+  instead of running it as one unsliced main-thread block mid-world; the deferred warm is gated on an empty stream
+  queue (warmPending backlog, releaseWarm trickles WARM_RELEASE_BATCH = 2 pages per drive from
+  rebuild end / pump / beginFrame / pumpWarmupTick, only while no stream page is queued or in
+  flight) instead of flooding the queue with 100+ cold pages at every rebuild. Companion fix the
+  gate exposed: warmupDrain now drives the upload bookkeeping (uploadTick: counter reset +
+  waiter release, factored out of pumpWarmupTick) per poll — it previously polled bare, and
+  upload-turn waiters (ADR-795/797 gates) are released only by beginFrame / an upload tick, so
+  page-ins the gated warm started after the last tick parked forever in the no-render drain
+  (adr553's drain timed out with a full PAGE_CONCURRENCY of uploads waiting).
+  (5) Appearances: the uploadTurn exemption extends to prio <= PRIO_NEAR for wear/body pages
+  (uploadExempt, shared with uploadBudgetPause); SettleHold — ADJUSTED: AtlasManager.settling
+  already spans the layout swap through the restore Promise.all, so the hold already tracks the
+  restore; what cut slow phone restores short was the fixed cap, so SETTLE_HOLD_MS 1500 -> 4000
+  (a pathological bound only); the gear-override salt widens from 15 bits to 32 bits
+  (Math.imul accumulation — distinct gear sets no longer collide into one LayerCache entry).
+  (6) Diag: the ?diag=1 hitch line gains window-MAX page-in backlog (sampled per frame via
+  pageInBacklog; the ADR-795 readout-time value could read 0 over a burst that queued and
+  drained inside the window), a visit counter (FrameStats.terrainVisitBuilds, TileTerrain's
+  cumulative visitTotal) and a re-tier counter (retierStats.runs delta per window).
+  Gates: adr605 (fixed harness), adr651 census, adr795 re-pins, new adr797 suites (render +
+  client entry), full render + client suites, typecheck both packages.

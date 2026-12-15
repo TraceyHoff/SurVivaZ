@@ -15,6 +15,7 @@ import { TileTerrain } from "../src/terrainTiles.js";
 import { TileId } from "../src/ids.js";
 import { isoZDepthFactor } from "../src/depth.js";
 import { AtlasManager, PAGE_IN_UPLOAD_BUDGET_MS } from "../src/assets/atlasManager.js";
+import { PRIO_NEAR } from "../src/gl/vram.js";
 import { recordingGl } from "./webgpu/spriteGlRecorder.js";
 import { tileAtlas, TILE_SURFACE, TILE_PER_CHUNK, TILE_STYLE } from "./webgpu/terrainGlRecorder.js";
 
@@ -77,13 +78,38 @@ describe("ADR-795 terrain prewarm budget", () => {
     let quiet = 0;
     for (let i = 0; i < 400 && quiet < 2; i++) quiet = frame() === 0 ? quiet + 1 : 0;
     expect(quiet).toBe(2); // settled at home
-    // Run east at a steady clip for 60 frames (~1.4 chunks): the travel-biased ring builds ahead,
-    // so chunks arrive in view already built — the ADR-678 burst never lands on the visible path.
-    for (let i = 0; i < 60; i++) {
-      rect.x0 += 48; rect.x1 += 48; rect.y0 += 24; rect.y1 += 24;
-      frame();
+    // ADR-797 re-pin: run east at REAL sprint speed. Walk is 2.9 tiles/s, sprint x1.6 = 4.64 t/s;
+    // east in iso that is ~(3.13, 1.57) screen px/frame at 60 fps (3.5 px/frame total). The old
+    // version of this test stepped (48, 24) px/frame — 53.7 px/frame, ~15x faster than any player
+    // can move — which saturated ADR-795's velocity bias at its one-chunk clamp and proved nothing
+    // about real play. 800 frames at sprint cross ~1.2 chunks: the speed-tiered ring builds ahead,
+    // so chunks arrive in view already built and the visible path never builds.
+    let ringBuilds = 0;
+    for (let i = 0; i < 800; i++) {
+      rect.x0 += 3.13; rect.x1 += 3.13; rect.y0 += 1.57; rect.y1 += 1.57;
+      ringBuilds += frame();
       expect(t.visitBuilds).toBe(0);
     }
+    expect(ringBuilds, "the budgeted path did the building (the camera did not just leave the map)").toBeGreaterThan(0);
+    expect(st.drawCalls, "chunks still draw at the end of the run (still over the map)").toBeGreaterThan(0);
+  });
+
+  it("ADR-797: the prewarm ring extension is speed-tiered — plain ring at walk, +1 chunk on the heading side at sprint", () => {
+    const t = makeTiles() as unknown as { camVx: number; camVy: number; prewarmRect: (r: { x0: number; y0: number; x1: number; y1: number }) => { x0: number; y0: number; x1: number; y1: number } };
+    const rect = home();
+    // stationary / walk east (~2.19 px/frame, the fastest walk screen speed): the ADR-678 ring, unchanged rect
+    t.camVx = 0; t.camVy = 0; expect(t.prewarmRect(rect)).toBe(rect);
+    t.camVx = 1.96; t.camVy = 0.98; expect(t.prewarmRect(rect)).toBe(rect);
+    // sprint east (3.5 px/frame): one extra chunk on the +x/+y heading side, none behind
+    t.camVx = 3.13; t.camVy = 1.57;
+    const r = t.prewarmRect(rect);
+    expect(r.x1 - rect.x1).toBeGreaterThan(1500); // ~0.89 of a 2048px chunk width
+    expect(r.y1 - rect.y1).toBeGreaterThan(400);
+    expect(r.x0).toBe(rect.x0); expect(r.y0).toBe(rect.y0);
+    // sprint west: the extension flips to the -x side
+    t.camVx = -3.13; t.camVy = -1.57;
+    const w = t.prewarmRect(rect);
+    expect(rect.x0 - w.x0).toBeGreaterThan(1500); expect(w.x1).toBe(rect.x1);
   });
 });
 
@@ -114,5 +140,32 @@ describe("ADR-795 atlas page-in budgets", () => {
     const pageIn = src.slice(src.indexOf("private async pageIn(a: AtlasRT"), src.indexOf("private async pageInOwn"));
     expect(pageIn).toContain("sliced(() => createImageBitmap");
     expect(pageIn).not.toContain("cur = await createImageBitmap");
+  });
+
+  it("ADR-797: uploadTurn exempts near wear/body pages (prio <= PRIO_NEAR); far wear and near cold pages still wait", async () => {
+    const am = fakeMgr();
+    am.uploadMsThisFrame = PAGE_IN_UPLOAD_BUDGET_MS; // budget spent: only exemptions pass
+    expect(am.uploadTurn(PRIO_NEAR, "wear")).toBeUndefined();
+    expect(am.uploadTurn(1, "body")).toBeUndefined();
+    expect(am.uploadTurn(PRIO_NEAR + 1, "wear")).toBeInstanceOf(Promise); // beyond near: waits
+    expect(am.uploadTurn(1, "deferred")).toBeInstanceOf(Promise); // near but cold class: waits
+    expect(am.uploadTurn(1, "stream")).toBeInstanceOf(Promise);
+    // the budget pause (between mip levels) follows the same exemption
+    await expect(am.uploadBudgetPause(1, "body")).resolves.toBeUndefined(); // exempt: returns at once even with the budget spent
+    let paused = false; const p = (am.uploadBudgetPause(40, "deferred") as Promise<void>).then(() => { paused = true; });
+    await flush(); expect(paused).toBe(false); // cold page, budget spent: it waits for a frame boundary
+    // frame boundaries release waiters under the per-frame cap (2/frame; three uploadTurn waiters are ahead of it)
+    for (let i = 0; i < 6 && !paused; i++) { am.beginFrame(); await flush(); }
+    await p; expect(paused).toBe(true);
+  });
+
+  it("ADR-797: pageIn takes its upload turn after the mip chain and re-checks the budget between levels", () => {
+    const src = readFileSync(new URL("../src/assets/atlasManager.ts", import.meta.url), "utf8");
+    const pageIn = src.slice(src.indexOf("private async pageIn(a: AtlasRT"), src.indexOf("private async pageInOwn"));
+    const chainAt = pageIn.indexOf("await Promise.all([chain(img");
+    const turnAt = pageIn.indexOf("await this.uploadTurn(");
+    expect(chainAt).toBeGreaterThanOrEqual(0);
+    expect(turnAt, "the turn gate sits in the upload frame (after the chain), not before it").toBeGreaterThan(chainAt);
+    expect(pageIn).toContain("uploadBudgetPause");
   });
 });

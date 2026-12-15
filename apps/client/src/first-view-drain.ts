@@ -62,8 +62,11 @@ export interface RenderStateLike {
   retierDue?: boolean;
 }
 
-/** ADR-660: how many pre-entry re-tiers one drain may run (the second covers sheets the first rebuild's frames drew). */
-export const ENTRY_SETTLE_MAX = 1;
+/** ADR-660: how many pre-entry re-tiers one drain may run (the second covers sheets the first rebuild's frames drew).
+ *  ADR-797: raised to 2 — with 1, a view whose SECOND rebuild still reported retierDue entered with the
+ *  re-tier outstanding, and it landed as a full atlas rebuild a few seconds into play. The drain now
+ *  settles until needsRetier is false (bounded by this count and the shared cap, as before). */
+export const ENTRY_SETTLE_MAX = 2;
 /** ADR-662: the longest entry waits for a re-tier still running (first session: the boot plan had nothing to go on).
  *  A full rebuild is ~15-25 s on an A16 and 35-60 s at CPU 4x headless; past this the player enters and the rebuild
  *  finishes in game (one held frame + a sharpening swap, the pre-ADR-660 behaviour). Returning players have a seeded

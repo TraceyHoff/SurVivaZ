@@ -139,7 +139,16 @@ interface Pool { k: number; sw: number; sh: number; /** slot pitch (16-aligned: 
   /** wear pool: its own colour array (poolTex), KTX2-compressed (`fmt` = GL internal format) or RGBA8 (fmt null), `levels` mips only.
    *  ADR-647: `palette` set = the pool stores palette pages instead (index + palette + MID textures); `palLayerBytes` is its per-layer VRAM. */
   own?: { fmt: number | null; target: Ktx2Target | null; levels: number; palette?: 1 | 2; palLayerBytes?: number } }
-export type PoolClass = "wear" | "veh" | "bld" | "body" | "stream" | "deferred";
+export type PoolClass = "wear" | "veh" | "bld" | "body" | "stream" | "deferred" | "zombie";
+/** ADR-797: creature sheets (the zombie family) get their own deferred pool group. The shared "deferred"
+ * pool planned them at ~0.25x under phone budgets, so every zombie on screen rendered soft; the group
+ * carries a 1x scale floor (planPool) and stream-class on-screen request/touch (streamPageReady), so a
+ * drawn zombie pages its sheet in like a crop instead of drawing nothing until the warm lands. Palette
+ * storage stays wear/body only: the sprite shader binds exactly two palette texture sets (W/B), and the
+ * zombie pages (up to 1216x1520) exceed the body pool's 880x840 slot geometry — pooling them as "body"
+ * would collapse the body pool to one page per layer. The 1x floor is the fix within the approved
+ * scheduling/planning scope; palette storage for creatures would need a third shader palette set. */
+export const ZOMBIE_SHEET_RE = /^zombies(_|$)/;
 /** Max mip levels of the compressed tail array: slot pitch is 16-aligned, so offsets stay 4x4-block aligned down to level 2. */
 const OWN_MAX_LEVELS = 3;
 /** Vehicle art pages kept resident at once (one page = one grouped Art sheet, ~1024^2 at 1x): desktop / low memory. */
@@ -237,6 +246,9 @@ export const PAGE_IN_FRAME_BUDGET_MS = 8;
  *  frame's uploads have spent the budget, further non-priority page-ins wait for the next frame (the
  *  uploadTurn gate) — they are deferred, never dropped, and prio-0 (local player) pages never wait. */
 export const PAGE_IN_UPLOAD_BUDGET_MS = 4;
+/** ADR-797: background-warm pages released into the queue per releaseWarm() drive (the gate itself —
+ *  an empty stream queue — is the throttle; the batch keeps one drive from re-flooding the queue). */
+export const WARM_RELEASE_BATCH = 2;
 /** ADR-575: entry window — after an area entry, stream page-ins run at the ADR-545 boost rate until the
  *  stream queue drains or the window cap passes. Opened by: a spike of >= ENTRY_MISS_TRIGGER drawn stream
  *  misses in one frame (new-area sheets drawn before they land), a burst of >= ENTRY_WANT_TRIGGER new
@@ -1000,6 +1012,9 @@ export class AtlasManager {
   private table: Float32Array = new Float32Array(0); private tableDirty0 = -1; private tableDirty1 = -1; /** ADR-154: rows patched since the last upload (only these go to the GPU) */ private tableRowDirty = new Uint8Array(0);
   private tintRowMap = new Map<number, number>();
   private frame = 1; private gen = 0; private inflight = 0; private queue: AtlasRT[] = [];
+  /** ADR-797: deferred/zombie pages still waiting for the background warm (set at rebuild end);
+   *  releaseWarm() trickles them into the queue only while no stream page is queued or in flight. */
+  private warmPending = false; private warmReleasing = false;
   private loader: (url: string) => Promise<ImageLike>;
 
   /** Per-sprite wind sway overrides {amp px at frame top, freq Hz, stiffness 0..1 (higher = stiffer)}; SpriteDef.sway is the default source. */
@@ -1176,6 +1191,11 @@ export class AtlasManager {
   private get charRetierDue(): boolean {
     return this.atlases.some((a) => !a.lazy && !a.cold && CHAR_PIN_RE.test(a.key) && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1 && this.liftable(a));
   }
+  /** ADR-797: stamp the re-tier spacing clock at world entry (the renderer calls this when the entry
+   *  overlay lifts). The boot rebuild leaves retierAt at -Infinity, so without the stamp the first
+   *  in-play re-tier could fire on its fast gap (~RETIER_FAST_GAP_FRAMES) a few seconds into play and
+   *  land a full atlas rebuild mid-walk; with it, the fast gap runs from entry, like every later gap. */
+  stampRetierClock(frame: number): void { if (frame > this.retierAt) this.retierAt = frame; }
   /** Rebuild so recently drawn atlases move to the hot (full-res) tier; at most once per `minGap` frames. */
   async retier(frame: number, minGap = RETIER_MIN_GAP_FRAMES, force = false): Promise<boolean> {
     // ADR-190 hysteresis: the need must hold on RETIER_CONFIRM consecutive checks (a passing zoom / a sprite drawn
@@ -1395,7 +1415,7 @@ export class AtlasManager {
       return [null, undefined];
     };
     const list: AtlasRT[] = []; const lazyList: AtlasRT[] = [];
-    const { lazyKeys, legacy, retired, vehKeys, bldKeys, streamKeys, bodyKeys, bodyPages, deferredKeys } = atlasPoolSets(registry, sources, { streamWearables: this.streamWearables, streamVehicles: this.streamVehicles,
+    const { lazyKeys, legacy, retired, vehKeys, bldKeys, streamKeys, bodyKeys, bodyPages, deferredKeys, zombieKeys } = atlasPoolSets(registry, sources, { streamWearables: this.streamWearables, streamVehicles: this.streamVehicles,
       streamBuildingTiers: this.streamBuildingTiers, streamSheets: this.streamSheets, residentCreatures: this.residentCreatures, ktx2: !!this.ktx2Target, deferLate: this.deferLateSheets });
     this.placeholderCache.clear();
     this.bodyPageKeys = bodyPages;
@@ -1423,12 +1443,14 @@ export class AtlasManager {
     };
     await Promise.all([...registry.atlases.values()].map(async (a) => {
       const src = sources.get(a.key); if (!src) throw new Error(`no image source for atlas "${a.key}"`);
-      if (lazyKeys.has(a.key) || vehKeys.has(a.key) || legacy.has(a.key) || retired.has(a.key) || bldKeys.has(a.key) || bodyKeys.has(a.key) || streamKeys.has(a.key) || deferredKeys.has(a.key)) {
+      if (lazyKeys.has(a.key) || vehKeys.has(a.key) || legacy.has(a.key) || retired.has(a.key) || bldKeys.has(a.key) || bodyKeys.has(a.key) || streamKeys.has(a.key) || deferredKeys.has(a.key) || zombieKeys.has(a.key)) {
         let w1 = a.columns * a.frameW, h1 = a.rows * a.frameH;
         if (src.rects?.length) { w1 = 0; h1 = 0; for (const r of src.rects) { w1 = Math.max(w1, r.x + r.w); h1 = Math.max(h1, r.y + r.h); } }
         // legacy full-size pages of facing-split sprites: never drawn (resolve uses dirFrames), so no pool slot and no
         // part in slot sizing (pool -1: pageReady refuses, nothing requests them)
-        const pool = legacy.has(a.key) || retired.has(a.key) ? -1 : vehKeys.has(a.key) ? 1 : bldKeys.has(a.key) ? 2 : bodyKeys.has(a.key) ? 3 : streamKeys.has(a.key) ? 4 : deferredKeys.has(a.key) ? 5 : 0;
+        // ADR-797: zombie pages start at the deferred pool index (5) like the rest of the late family; the
+        // group split below (by key) plans them as their own "zombie" pool.
+        const pool = legacy.has(a.key) || retired.has(a.key) ? -1 : vehKeys.has(a.key) ? 1 : bldKeys.has(a.key) ? 2 : bodyKeys.has(a.key) ? 3 : streamKeys.has(a.key) ? 4 : deferredKeys.has(a.key) || zombieKeys.has(a.key) ? 5 : 0;
         lazyList.push({ key: a.key, id: a.id, source: src, img: null, emis: null, scale: 1, masks: {}, maskUrls: {}, base: 0, count: src.rects ? src.rects.length : a.columns * a.rows, fw: a.frameW, fh: a.frameH, cols: a.columns, layer: -1, px: 0, py: 0, lazy: { w1, h1, state: 0, pool } });
         return;
       }
@@ -1530,7 +1552,7 @@ export class AtlasManager {
     this.planningRebuild = true;
     const lowMem = this.textureBudgetMB <= 256; this.sideShift = lowMem ? SIDE_SHIFT_LOWMEM : SIDE_SHIFT;
     const groups: { cls: PoolClass; lazy: AtlasRT[]; minSlots: number; cap: boolean; /** wear split: fraction of the 1x working set */ share?: number }[] = [];
-    const wear = lazyList.filter((a) => a.lazy!.pool === 0), veh = lazyList.filter((a) => a.lazy!.pool === 1), bld = lazyList.filter((a) => a.lazy!.pool === 2), body = lazyList.filter((a) => a.lazy!.pool === 3); const [strm, strmBig] = splitStreamPages(lazyList.filter((a) => a.lazy!.pool === 4)); const deferred = lazyList.filter((a) => a.lazy!.pool === 5);
+    const wear = lazyList.filter((a) => a.lazy!.pool === 0), veh = lazyList.filter((a) => a.lazy!.pool === 1), bld = lazyList.filter((a) => a.lazy!.pool === 2), body = lazyList.filter((a) => a.lazy!.pool === 3); const [strm, strmBig] = splitStreamPages(lazyList.filter((a) => a.lazy!.pool === 4)); const deferredAll = lazyList.filter((a) => a.lazy!.pool === 5); const zombies = deferredAll.filter((a) => ZOMBIE_SHEET_RE.test(a.key)), deferred = deferredAll.filter((a) => !ZOMBIE_SHEET_RE.test(a.key));
     // ADR-220: character pools (bodies, then wearables) come first and stay in the main RGBA8 colour array: their pages are
     // uploaded losslessly from the PNG (never the ETC1S tail: ~10% of a paper-doll sheet's texels came back >32 off, which
     // read as smeared, blotchy clothes/faces once the KTX2 page replaced the first look). One slot per body sheet
@@ -1546,6 +1568,13 @@ export class AtlasManager {
         groups.push({ cls: "wear", lazy: small, minSlots: ms, cap: false, share }, { cls: "wear", lazy: big, minSlots: mb, cap: false, share: 1 - share });
       } else groups.push({ cls: "wear", lazy: wear, minSlots: min, cap: false });
     }
+    // ADR-797: the zombie group plans WITH the character pools (after body/wear, before the tail
+    // pools), not with the cold deferred art: group order is the planner's priority language, and
+    // planned last-but-one the group found freeLayers = 0 at phone budgets (the resident pack +
+    // bld/veh/stream take everything), so its 1x floor could never engage. Its working set also
+    // reserves 1x bytes in keepVis (the filter there exempts only "wear" and "deferred") and a
+    // real visHold entry, so wear — the one char pool planned before it — leaves its room free.
+    if (zombies.length) groups.push({ cls: "zombie", lazy: zombies, minSlots: zombies.length, cap: true });
     // building tiers: first pool of the compressed tail (ETC1S own array) with vehicles and stream sheets
     const bldTier = bld.filter((a) => !ROOF_PAGE_RE.test(a.key) && !STAIRS_PAGE_RE.test(a.key)), bldRoof = bld.filter((a) => ROOF_PAGE_RE.test(a.key)), bldStairs = bld.filter((a) => STAIRS_PAGE_RE.test(a.key));
     if (bldTier.length) groups.push({ cls: "bld", lazy: bldTier, minSlots: Math.min(bldTier.length, lowMem ? BLD_POOL_SLOTS_LOWMEM : BLD_POOL_SLOTS_DESKTOP), cap: true });
@@ -1596,6 +1625,10 @@ export class AtlasManager {
     const wearRes = Math.max(wearFloor, Math.min(Math.max(keepWear, wantWear), wearCap));
     const keep = keepVis + Math.max(wearFloor, Math.min(keepWear, wantWear, wearCap) / 2), reserve = keepVis + wearRes;
     // 1x working set of each visible (non-char) pool, held free while the earlier (character) pools are planned
+    // ADR-797: the zombie group is NOT in CHAR_POOL_CLS (it is tail art, not paper-doll art — and
+    // planOwn's lossless exclusion would punch a hole in the tail tiling for a non-palette char
+    // class), so it carries a real visHold entry here: wear plans before it, and wear's holdBytes
+    // is the visHold sum of the groups after it — the zombie group's 1x room is held against wear.
     const visHold = groups.map((g) => (CHAR_POOL_CLS.has(g.cls) ? 0 : this.poolReserveBytes(g.lazy, g.minSlots, list, 1)));
     // buildings must not starve vehicles / the stream floor (furniture, decor): they hold veh 1x + STREAM_FLOOR_SLOTS at 1x
     const bldHold = groups.reduce((t, g, i) => t + (g.cls === "veh" ? visHold[i]! : g.cls === "stream" ? this.poolReserveBytes(g.lazy, Math.min(g.minSlots, STREAM_FLOOR_SLOTS), list, 1) : 0), 0);
@@ -1704,14 +1737,18 @@ export class AtlasManager {
     const rsT0 = now();
     await Promise.all(back.map(async (a) => { const pr = wasResident.get(a.key)!; a.lazy!.prio = pr; if (!this.poolOn(this.poolOfA(a)!, pr)) return; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch { /* re-requested by pageReady */ } if ((a.lazy!.state as number) !== 2) a.lazy!.state = 0; }));
     ph.restore += now() - rsT0;
-    // ADR-651: background warm — request every deferred page at background prios (below the
-    // interactive distance prios, so real view traffic always pre-empts: request() re-prioritizes
-    // a queued page when a nearer draw asks for it). The pump pages them in under the per-frame
-    // upload caps while the player starts playing. Order: door/gate swings (a tier-2 door can
-    // stand in the next room of a deep ruin) -> zombie sheets (nightfall is minutes away) ->
-    // riding poses (a tamed, saddled mount is the furthest event of all). Pages restored above
-    // are state 2 and skipped by request(); on the boot rebuild this is the whole deferred set.
-    if (this.deferLateSheets) for (const a of list) { if (!a.lazy || a.lazy.state !== 0 || this.poolOfA(a)?.cls !== "deferred") continue; this.request(a, a.key.startsWith("adr636_") ? 48 : a.key.startsWith("zombies") ? 56 : 64); }
+    // ADR-651: background warm — every deferred/zombie page is requested at background prios
+    // (below the interactive distance prios, so real view traffic always pre-empts: request()
+    // re-prioritizes a queued page when a nearer draw asks for it). Order: door/gate swings (a
+    // tier-2 door can stand in the next room of a deep ruin) -> zombie sheets (nightfall is
+    // minutes away) -> riding poses (a tamed, saddled mount is the furthest event of all).
+    // ADR-797: the warm no longer floods the queue at rebuild end — the pages wait in a backlog
+    // (warmPending) and releaseWarm() trickles them into the queue only while no stream page is
+    // queued or in flight, so a rebuild mid-play (re-tier) cannot park 100+ cold pages in the
+    // queue and the resize chain ahead of the art the player is walking into. Pages restored
+    // above are state 2 and skipped by request(); on the boot rebuild this is the whole set.
+    this.warmPending = this.deferLateSheets && list.some((a) => a.lazy && a.lazy.state === 0 && (this.poolOfA(a)?.cls === "deferred" || this.poolOfA(a)?.cls === "zombie"));
+    this.releaseWarm();
     // ADR-548: cold-atlas bytes (not ms — see rebuildTimings). bodyPages was set by the eager
     // body step above (ADR-553: landed eager pages, not the pool size).
     ph.coldAtlasBytes = this.coldAtlasBytes();
@@ -1859,7 +1896,7 @@ export class AtlasManager {
           // ADR-651: the deferred pool takes the floor only at its SMALLEST scale — cold art prefers
           // every page resident at low scale over a few pages at 1x (a missing ride sheet draws
           // nothing; a quarter-scale one draws exactly what the resident pack's cold tier drew).
-          if (room > 0 && room * g.perLayer >= Math.min(minSlots, STREAM_FLOOR_SLOTS) && (cls === "stream" || (k === 1 && (cls === "veh" || cls === "bld" || cls === "body")) || (cls === "deferred" && k === scales[scales.length - 1]))) { pick = mk(k, g, room); break; } // ADR-605: the v2 body pool keeps the 1x floor too — fewer slots, never a blurred body
+          if (room > 0 && room * g.perLayer >= Math.min(minSlots, STREAM_FLOOR_SLOTS) && (cls === "stream" || (k === 1 && (cls === "veh" || cls === "bld" || cls === "body" || cls === "zombie")) || (cls === "deferred" && k === scales[scales.length - 1]))) { pick = mk(k, g, room); break; } // ADR-605: the v2 body pool keeps the 1x floor too — fewer slots, never a blurred body; ADR-797: the zombie pool takes the same 1x floor (fewer slots, never blurred creatures)
           continue;
         }
         pick = mk(k, g, layers); break;
@@ -2432,6 +2469,7 @@ export class AtlasManager {
     while (this.uploadWaiters?.length && this.uploadsThisFrame < this.pageUploadsPerFrame() && (this.uploadMsThisFrame ?? 0) < PAGE_IN_UPLOAD_BUDGET_MS) { this.uploadsThisFrame++; this.uploadWaiters.shift()!(); }
     if ((this.frame & 15) === 0) this.unloadIdleStream();
     if (this.queue.length) this.pump();
+    this.releaseWarm(); // ADR-797: advance the gated background warm once per frame
     // ADR-647: palette routing rows upload with the frame rows (a palette page-in dirties both)
     if (this.palDirty0 >= 0 && this.palFrameTex) {
       const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.palFrameTex);
@@ -2468,12 +2506,26 @@ export class AtlasManager {
   /** ADR-795: ms of page-in GPU upload work (pageIn's texSubImage3D section) already spent this frame;
    *  reset with the other per-frame counters in beginFrame / pumpWarmupTick. */
   private uploadMsThisFrame = 0;
-  private uploadTurn(prio: number): Promise<void> | void {
+  /** ADR-797: pages that never wait for an upload turn: prio 0 (the local player), anything while a
+   *  rebuild is settling, and — new — near wear/body pages (prio <= PRIO_NEAR): the paper-doll art the
+   *  player is looking at should not queue behind cold page-ins when it is already decoded. */
+  private uploadExempt(prio: number, cls?: PoolClass): boolean {
+    return prio === 0 || this.settling || (cls !== undefined && prio <= PRIO_NEAR && (cls === "wear" || cls === "body"));
+  }
+  private uploadTurn(prio: number, cls?: PoolClass): Promise<void> | void {
     // ADR-795: the ADR-545 count cap, plus the upload-ms budget — a frame whose uploads already spent
     // PAGE_IN_UPLOAD_BUDGET_MS defers further non-priority page-ins to the next frame instead of
     // stacking slow-driver uploads into one hitch. Prio 0 (local player) and settling never wait.
-    if (prio === 0 || this.settling || (this.uploadsThisFrame < this.pageUploadsPerFrame() && this.uploadMsThisFrame < PAGE_IN_UPLOAD_BUDGET_MS)) { this.uploadsThisFrame++; return; }
+    if (this.uploadExempt(prio, cls) || (this.uploadsThisFrame < this.pageUploadsPerFrame() && this.uploadMsThisFrame < PAGE_IN_UPLOAD_BUDGET_MS)) { this.uploadsThisFrame++; return; }
     return new Promise<void>((res) => (this.uploadWaiters ??= []).push(res));
+  }
+  /** ADR-797: mid-upload budget check (pageIn pauses between mip levels with it). Unlike uploadTurn
+   *  this does not consume an upload slot — the page already holds one; it only yields the frame when
+   *  the frame's upload-ms budget is spent, so one big page's level chain cannot blow the budget the
+   *  turn gate was supposed to enforce. Released by the same beginFrame / pumpWarmupTick waiter drain. */
+  private async uploadBudgetPause(prio: number, cls?: PoolClass): Promise<void> {
+    if (this.uploadExempt(prio, cls) || this.uploadMsThisFrame < PAGE_IN_UPLOAD_BUDGET_MS) return;
+    await new Promise<void>((res) => (this.uploadWaiters ??= []).push(res));
   }
   /** ADR-545: loading-overlay boost (set while a warm-up window runs) and the last rendered frame's CPU ms
    *  (Infinity = unknown: no frame has reported yet, so the base rates apply). Both default to the base rates —
@@ -2531,12 +2583,18 @@ export class AtlasManager {
     for (const a of this.atlases) { if (a.lazy?.state !== 2 || this.poolOfA(a) !== sp) continue; const lu = sp.lru.lastUsedOf(a.key);
       if (lu >= 0 && lu < cut && sp.lru.refCount(a.key) === 0) { sp.lru.remove(a.key); this.vram.evict(sp.slotBytes); a.lazy!.state = 0; a.layer = -1; this.writeFrames(a, this.table, this.tintRowMap, true); } }
   }
-  /** Stream sheets: is this resolved frame's page drawable? Non-stream atlases: always true (no request, no miss). */
-  streamPageReady(atlasIdx: number, prio = Infinity): boolean { const a = this.atlases[atlasIdx]; if (!a?.lazy || this.poolOfA(a)?.cls !== "stream") return true; return this.pageReadyA(a, prio); }
+  /** Stream sheets: is this resolved frame's page drawable? Non-stream atlases: always true (no request, no miss).
+   *  ADR-797: deferred and zombie pages take the same path — a drawn page requests/touches itself, so a zombie
+   *  whose warm has not landed pages in on screen (and a resident one is LRU-touched) instead of drawing nothing
+   *  while its untouched page sits as a preferred eviction victim. pageReadyA's entry-miss bookkeeping stays
+   *  stream-only, so this adds no entry-window side effects. */
+  streamPageReady(atlasIdx: number, prio = Infinity): boolean { const a = this.atlases[atlasIdx]; const cls = a?.lazy ? this.poolOfA(a)?.cls : undefined; if (!a?.lazy || (cls !== "stream" && cls !== "deferred" && cls !== "zombie")) return true; return this.pageReadyA(a, prio); }
   /** True when the sprite's (first) sheet is a manifest stream sheet. */
   isStreamSprite(spriteId: number): boolean { const a = this.lazyOf(spriteId); return !!a && this.poolOfA(a)?.cls === "stream"; }
-  /** ADR-651: the sprite's page belongs to the deferred pool (riding poses / zombies / tier-2+ swings). */
+  /** ADR-651: the sprite's page belongs to the deferred pool (riding poses / tier-2+ swings). */
   isDeferredSprite(spriteId: number): boolean { const a = this.lazyOf(spriteId); return !!a && this.poolOfA(a)?.cls === "deferred"; }
+  /** ADR-797: the sprite's page belongs to the zombie pool (creature sheets, 1x floor). */
+  isZombieSprite(spriteId: number): boolean { const a = this.lazyOf(spriteId); return !!a && this.poolOfA(a)?.cls === "zombie"; }
   /** Near-view prefetch for stream sprites: `load` = inside the load radius (request when missing), else inside the keep
    *  radius (touch only: keeps a resident page from timing out, never requests). No miss is counted. */
   streamNear(spriteId: number, load: boolean, prio = Infinity): void {
@@ -2618,10 +2676,17 @@ export class AtlasManager {
    * (pageUploadsPerFrame / streamUploadsPerFrame: boosted while a warm-up window runs, base 2
    * otherwise): the tick resets the same counters beginFrame resets, to the same limits.
    */
-  pumpWarmupTick(): void {
+  /** ADR-797: the frame-equivalent upload bookkeeping — per-frame counter reset + upload-waiter
+   *  release — shared by pumpWarmupTick and warmupDrain. Page-ins parked at the upload turn are
+   *  released only here or in beginFrame, so any no-render wait must drive it or they never land. */
+  private uploadTick(): void {
     this.streamStarts = 0; this.uploadsThisFrame = 0; this.uploadMsThisFrame = 0;
     while (this.uploadWaiters?.length && this.uploadsThisFrame < this.pageUploadsPerFrame() && (this.uploadMsThisFrame ?? 0) < PAGE_IN_UPLOAD_BUDGET_MS) { this.uploadsThisFrame++; this.uploadWaiters.shift()!(); }
+  }
+  pumpWarmupTick(): void {
+    this.uploadTick();
     if (this.queue.length) this.pump();
+    this.releaseWarm(); // ADR-797: warm-up ticks drive the gated background warm like frames do
   }
   /** ADR-374: slots of the main manifest stream-sheet pool (24 desktop / 12 low-memory) — the
    * warm-up page budget clamps to it. The oversize stream pool (2 / 1 slots) is not counted:
@@ -2705,6 +2770,13 @@ export class AtlasManager {
     try {
     const t0 = Date.now(); const deadline = t0 + Math.max(0, timeoutMs);
     while (Date.now() < deadline) {
+      // ADR-797: drive the upload bookkeeping per poll — page-ins parked at the upload turn
+      // (ADR-795/797 gates) are released only by beginFrame / an upload tick, and this drain is
+      // a no-render phase: polling bare left them parked forever once the gated warm started
+      // pages after the last tick (the drain timed out with a full PAGE_CONCURRENCY of uploads
+      // waiting). Bookkeeping only, not the queue pump: queued pages still start via pump() on
+      // completions/requests, exactly as before this batch.
+      this.uploadTick();
       if (this.queue.length + this.inflight === 0) return { pending: 0, ms: Date.now() - t0, drained: true };
       await new Promise((r) => setTimeout(r, WARMUP_POLL_MS));
     }
@@ -2730,6 +2802,28 @@ export class AtlasManager {
   }
   /** Insert by priority (local player first, then by distance). */
   private enqueue(a: AtlasRT): void { const pr = a.lazy!.prio ?? Infinity; let i = this.queue.length; while (i > 0 && (this.queue[i - 1]!.lazy!.prio ?? Infinity) > pr) i--; this.queue.splice(i, 0, a); }
+  /** ADR-797: a stream page is queued or in flight — view traffic the background warm must yield to. */
+  private streamBusy(): boolean {
+    if (this.queue.some((q) => this.poolOfA(q)?.cls === "stream")) return true;
+    return this.inflight > 0 && this.atlases.some((a) => a.lazy?.state === 1 && this.poolOfA(a)?.cls === "stream");
+  }
+  /** ADR-797: trickle the deferred/zombie warm backlog into the queue (ADR-651's warm, gated):
+   *  at most WARM_RELEASE_BATCH pages per drive, only while the stream queue is empty, so a mid-play
+   *  rebuild cannot park 100+ cold pages ahead of the art the player is walking into. Driven from
+   *  rebuild end, pump() (every page-in completion re-drives it, so a quiet scene warms steadily)
+   *  and beginFrame / pumpWarmupTick (so it also advances while nothing is in flight). */
+  private releaseWarm(): void {
+    if (!this.warmPending || this.warmReleasing || this.contextLost) return;
+    if (this.streamBusy()) return;
+    this.warmReleasing = true;
+    try {
+      const cold = this.atlases.filter((a) => a.lazy && a.lazy.state === 0 && (this.poolOfA(a)?.cls === "deferred" || this.poolOfA(a)?.cls === "zombie"));
+      if (!cold.length) { this.warmPending = false; return; }
+      const prioOf = (k: string): number => k.startsWith("adr636_") ? 48 : ZOMBIE_SHEET_RE.test(k) ? 56 : 64;
+      cold.sort((x, y) => prioOf(x.key) - prioOf(y.key));
+      for (const a of cold.slice(0, WARM_RELEASE_BATCH)) this.request(a, prioOf(a.key));
+    } finally { this.warmReleasing = false; }
+  }
   private pump(): void {
     if (this.contextLost) return;
     while (this.inflight < PAGE_CONCURRENCY && this.queue.length) {
@@ -2743,6 +2837,7 @@ export class AtlasManager {
       this.pageIn(a, g).catch((e: unknown) => { reportRenderError(`atlas page-in ${a.key}`, e); if (g === this.gen) a.lazy!.state = 0; })
         .finally(() => { this.inflight--; this.vram.pending = this.queue.length + this.inflight; this.pump(); });
     }
+    this.releaseWarm(); // ADR-797: a completion may have drained the stream queue — the warm advances
   }
   private async pageIn(a: AtlasRT, g: number): Promise<void> {
     const p = this.poolOfA(a)!; const src = a.source;
@@ -2751,8 +2846,6 @@ export class AtlasManager {
     const tintUrls = src.masks?.tintmask === undefined ? [] : Array.isArray(src.masks.tintmask) ? src.masks.tintmask : [src.masks.tintmask];
     const [img, tint, emi] = await Promise.all([this.loader(url), (async () => { if (!p.tint) return null; for (const u of tintUrls) { try { return await this.loader(u); } catch { /* next */ } } return null; })(),
       (async () => { if (!p.emis || !src.emissiveUrl) return null; try { return await this.loader(src.emissiveUrl); } catch { return null; } })()]);
-    await this.uploadTurn(a.lazy!.prio ?? Infinity);
-    if (g !== this.gen) return;
     const W = Math.max(1, Math.round(a.lazy!.w1 * ak)), H = Math.max(1, Math.round(a.lazy!.h1 * ak));
     const chain = async (im: ImageLike, q: "high" | "pixelated"): Promise<ImageLike[]> => {
       const out: ImageLike[] = []; let w = W, h = H; let cur = im;
@@ -2769,6 +2862,11 @@ export class AtlasManager {
     };
     const [cc, tc, ec] = await Promise.all([chain(img, "high"), tint ? chain(tint, "pixelated") : Promise.resolve(null), emi ? chain(emi, "high") : Promise.resolve(null)]);
     if (g !== this.gen) return;
+    // ADR-797: the upload turn is taken HERE, in the frame the upload actually happens — it used to be
+    // taken before the mip chain above, so up to PAGE_CONCURRENCY page-ins could all pass the gate on
+    // stale counters and then upload in the same later frame, blowing the per-frame upload budget.
+    await this.uploadTurn(a.lazy!.prio ?? Infinity, p.cls);
+    if (g !== this.gen) return;
     if ((a.lazy!.prio ?? Infinity) > PRIO_NEAR && !this.vram.canPageIn(p.slotBytes)) { this.pageBudgetRefusals++; a.lazy!.state = 0; return; } // pages count against the budget
     if (this.contextLost) { a.lazy!.state = 0; this.ctxStats.uploadsSkipped++; return; }
     const slot = p.lru.allocate(a.key, this.frame, a.lazy!.prio ?? Infinity);
@@ -2783,16 +2881,28 @@ export class AtlasManager {
     const gl = this.gl; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     const pre = this.syncChecks ? gl.getError() : gl.NO_ERROR; if (pre === gl.OUT_OF_MEMORY) this.onFault?.("page", `GL_OUT_OF_MEMORY pending before page-in ${a.key}`);
     const maxL = this.texLevels || Math.floor(Math.log2(this.layerSize)) + 1;
-    const put = (tex: WebGLTexture | null, levels: ImageLike[], cap: number) => {
-      if (!tex) return; gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-      levels.slice(0, cap).forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> l, py >> l, layer, im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource));
-    };
     const upT0 = now(); // ADR-795: the upload section's ms feed the per-frame upload budget (uploadTurn)
-    put(this.tex, cc, maxL);
+    let upAccounted = 0;
+    const accountUpload = (): void => { const d = now() - upT0 - upAccounted; upAccounted += d; this.uploadMsThisFrame += d; };
+    // ADR-797: colour levels upload one by one; between levels the frame's upload budget is
+    // re-checked (uploadBudgetPause), so one big page's level chain yields mid-chain once the
+    // budget is spent instead of landing as a single unbudgeted burst — and the spend is accounted
+    // per level, so the NEXT page-in's turn gate sees this page's cost in the same frame. A pause
+    // can span a rebuild: slot/layer were computed from the old layout, so a gen change aborts the
+    // upload (the new layout's restore / pageReady re-requests the page).
+    if (this.tex) {
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
+      const levels = cc.slice(0, maxL);
+      for (let l = 0; l < levels.length; l++) {
+        if (l > 0) { accountUpload(); await this.uploadBudgetPause(a.lazy!.prio ?? Infinity, p.cls); if (g !== this.gen) return; }
+        const im = levels[l]!;
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> l, py >> l, layer, im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource);
+      }
+    }
     if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.slice(this.sideShift, this.sideShift + Math.max(1, maxL - this.sideShift)).forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     // emissive (vehicle lights): cold tier, stored like the tint mask at side resolution (layerSize >> this.sideShift)
     if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.slice(this.sideShift, this.sideShift + Math.max(1, maxL - this.sideShift)).forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
-    this.uploadMsThisFrame += now() - upT0;
+    accountUpload();
     for (const im of [...cc, ...(tc ?? []), ...(ec ?? [])]) if (im !== img && im !== tint && im !== emi && typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
     for (const im of [img, tint, emi]) if (im && typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
     if (this.droppedByLoss(a, p)) { if (this.syncChecks) gl.getError(); return; }
@@ -2850,7 +2960,7 @@ export class AtlasManager {
       return out;
     })();
     const [col, tc, ec] = await Promise.all([colourP, tintP, emisP]);
-    await this.uploadTurn(a.lazy!.prio ?? Infinity);
+    await this.uploadTurn(a.lazy!.prio ?? Infinity, p.cls);
     if (g !== this.gen) return;
     if (!col.kt && !col.levels.length) { this.ktx2Stats.failed++; a.lazy!.state = 0; return; }
     if (col.kt) this.ktx2Stats.colour++; else if (src.ktx2 && this.ktx2Target) this.ktx2Stats.pngFallback++;
@@ -2940,7 +3050,7 @@ export class AtlasManager {
       return out;
     })();
     const [page, tc, ec] = await Promise.all([colourP, tintP, emisP]);
-    await this.uploadTurn(a.lazy!.prio ?? Infinity);
+    await this.uploadTurn(a.lazy!.prio ?? Infinity, p.cls);
     if (g !== this.gen) return;
     // No pixels (no canvas / failed decode), too many colours, a page wider than its pool's index,
     // or textures never allocated (no upload yet): fail like the KTX2 path — body-only fallback.
@@ -3358,7 +3468,7 @@ export interface AtlasPoolFlags { streamWearables: boolean; streamVehicles: bool
  * The lazy pool sets `AtlasManager.rebuild` uses: an atlas in none of lazy/legacy/veh/bld/body/stream is resident
  * (its PNG page loads at rebuild; its KTX2 twins are never read). Pure, so the build can replay it (ADR-392).
  */
-export function atlasPoolSets(registry: AssetRegistry, sources: ReadonlyMap<string, AtlasSource>, f: AtlasPoolFlags): { lazyKeys: Set<string>; legacy: Set<string>; retired: Set<string>; vehKeys: Set<string>; bldKeys: Set<string>; streamKeys: Set<string>; bodyKeys: Set<string>; bodyPages: Set<string>; deferredKeys: Set<string> } {
+export function atlasPoolSets(registry: AssetRegistry, sources: ReadonlyMap<string, AtlasSource>, f: AtlasPoolFlags): { lazyKeys: Set<string>; legacy: Set<string>; retired: Set<string>; vehKeys: Set<string>; bldKeys: Set<string>; streamKeys: Set<string>; bodyKeys: Set<string>; bodyPages: Set<string>; deferredKeys: Set<string>; zombieKeys: Set<string> } {
   const lazyKeys = f.streamWearables ? wearableOnlyAtlases(registry) : new Set<string>();
   const legacy = f.streamVehicles ? legacyDirFrameAtlases(registry) : new Set<string>();
   const retired = new Set<string>(); if (f.streamBuildingTiers) for (const a of registry.atlases.values()) if (RETIRED_BUILD_RE.test(a.key) && !lazyKeys.has(a.key) && !legacy.has(a.key)) retired.add(a.key);
@@ -3372,15 +3482,17 @@ export function atlasPoolSets(registry: AssetRegistry, sources: ReadonlyMap<stri
   const bodyKeys = new Set<string>(); if (f.ktx2 && f.streamWearables) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src?.ktx2 && bodyPages.has(a.key) && !lazyKeys.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !streamKeys.has(a.key) && !/^(blob|data):/.test(src.url)) bodyKeys.add(a.key); }
   // ADR-651: the deferred families are claimed last — every set above wins, so a sheet some
   // other pool already owns (a body page, a streamed vehicle) can never be stolen by the regex.
-  const deferredKeys = new Set<string>(); if (f.deferLate) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src && isDeferredSheet(a.key) && !lazyKeys.has(a.key) && !legacy.has(a.key) && !retired.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !streamKeys.has(a.key) && !bodyKeys.has(a.key) && !bodyPages.has(a.key) && !/^(blob|data):/.test(src.url)) deferredKeys.add(a.key); }
-  return { lazyKeys, legacy, retired, vehKeys, bldKeys, streamKeys, bodyKeys, bodyPages, deferredKeys };
+  // ADR-797: the zombie family is claimed out of the deferred set into its own pool group first.
+  const zombieKeys = new Set<string>(); if (f.deferLate) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src && ZOMBIE_SHEET_RE.test(a.key) && !lazyKeys.has(a.key) && !legacy.has(a.key) && !retired.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !streamKeys.has(a.key) && !bodyKeys.has(a.key) && !bodyPages.has(a.key) && !/^(blob|data):/.test(src.url)) zombieKeys.add(a.key); }
+  const deferredKeys = new Set<string>(); if (f.deferLate) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src && isDeferredSheet(a.key) && !zombieKeys.has(a.key) && !lazyKeys.has(a.key) && !legacy.has(a.key) && !retired.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !streamKeys.has(a.key) && !bodyKeys.has(a.key) && !bodyPages.has(a.key) && !/^(blob|data):/.test(src.url)) deferredKeys.add(a.key); }
+  return { lazyKeys, legacy, retired, vehKeys, bldKeys, streamKeys, bodyKeys, bodyPages, deferredKeys, zombieKeys };
 }
 /** ADR-392: atlases resident under every streaming configuration, so no device path ever reads their KTX2 twins
  *  (all flags on, low-budget residency: pets / critters / ground stay streamed, hence keep their KTX2). */
 export function ktx2UnreadAtlases(registry: AssetRegistry, sources: ReadonlyMap<string, AtlasSource>): Set<string> {
   const p = atlasPoolSets(registry, sources, { streamWearables: true, streamVehicles: true, streamBuildingTiers: true, streamSheets: true, residentCreatures: false, ktx2: true, deferLate: true });
   const out = new Set<string>();
-  for (const a of registry.atlases.values()) if (sources.has(a.key) && ![p.lazyKeys, p.legacy, p.vehKeys, p.bldKeys, p.streamKeys, p.bodyKeys, p.deferredKeys].some((x) => x.has(a.key))) out.add(a.key);
+  for (const a of registry.atlases.values()) if (sources.has(a.key) && ![p.lazyKeys, p.legacy, p.vehKeys, p.bldKeys, p.streamKeys, p.bodyKeys, p.deferredKeys, p.zombieKeys].some((x) => x.has(a.key))) out.add(a.key);
   return out;
 }
 
