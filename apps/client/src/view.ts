@@ -102,6 +102,7 @@ import { adr702AtlasSources, installAdr702MenuIcons } from "./adr702-art.js"; //
 import { adr707AtlasSources, installAdr707MenuIcons } from "./adr707-art.js"; // ADR-707: large water tanks
 import { adr763AtlasSources, installAdr763MenuIcons } from "./adr763-art.js"; // ADR-763: Crew Station roster board
 import { adr784AtlasSources, installAdr784MenuIcons } from "./adr784-art.js"; // ADR-784: bait pile + snare art
+import { adr790AtlasSources, installAdr790ItemIcons, installAdr790MenuIcons } from "./adr790-art.js"; // ADR-790: fermentation barrel + brewed drink art
 import { adr636AtlasSources, installAdr636MenuIcons, ADR636_ATLAS_KEYS } from "./adr636-art.js"; // ADR-636: tier-variant fittings
 import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale painted-PNG hashes after boot
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
@@ -668,6 +669,7 @@ export class IsoView {
         paintGroup("adr707", () => adr707AtlasSources({}, paintPool)),
         paintGroup("adr763", () => adr763AtlasSources({}, paintPool)),
         paintGroup("adr784", () => adr784AtlasSources({}, paintPool)),
+        paintGroup("adr790", () => adr790AtlasSources({}, paintPool)),
         paintGroup("footprint", () => footprintAtlasSources({}, paintPool)),
         paintGroup("track", () => trackAtlasSources({}, paintPool)),
         paintGroup("blood", () => bloodAtlasSources({}, paintPool)), // ADR-724
@@ -704,6 +706,8 @@ export class IsoView {
     installAdr707MenuIcons();
     installAdr763MenuIcons(); // ADR-763: crew board build-menu icon // ADR-707: water tank build-menu icons
     installAdr784MenuIcons(); // ADR-784: bait pile + snare build-menu icons
+    installAdr790MenuIcons(); // ADR-790: fermentation barrel build-menu icon
+    installAdr790ItemIcons(); // ADR-790: brewed drink item icons
     // ADR-421: the three boat kits have no atlas cell or CSS rule either — paint them at runtime from
     // the boats' own world art. Safe no-op without a canvas.
     installBoatMenuIcons();

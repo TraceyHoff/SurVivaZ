@@ -13,6 +13,7 @@ import { adr702MenuIconsCss, ADR702_ICON_PIECES } from "../src/adr702-art.js";
 import { adr707MenuIconsCss, ADR707_ICON_PIECES } from "../src/adr707-art.js";
 import { adr763MenuIconsCss, ADR763_ICON_PIECES } from "../src/adr763-art.js";
 import { adr784MenuIconsCss, ADR784_ICON_PIECES } from "../src/adr784-art.js";
+import { adr790MenuIconsCss, ADR790_ICON_PIECES } from "../src/adr790-art.js";
 
 const read = (p: string): string => readFileSync(resolve(__dirname, "../../..", p), "utf8");
 const manifest = JSON.parse(read("packages/assets/pack/items/manifest.items.json")) as { sprites: { key: string; atlas?: string }[] };
@@ -42,6 +43,10 @@ for (const k of iconKeysFromCss([adr763MenuIconsCss(painted763)])) { ART.add(k);
 const painted784 = new Map<string, string>();
 for (const p of ADR784_ICON_PIECES) { painted784.set(p, "data:,"); for (let t = 0; t <= 5; t++) painted784.set(`${p}@${t}`, "data:,"); }
 for (const k of iconKeysFromCss([adr784MenuIconsCss(painted784)])) { ART.add(k); CSS.add(k); }
+// ADR-790: same runtime-painted menu-icon mirror for the fermentation barrel.
+const painted790 = new Map<string, string>();
+for (const p of ADR790_ICON_PIECES) { painted790.set(p, "data:,"); for (let t = 0; t <= 5; t++) painted790.set(`${p}@${t}`, "data:,"); }
+for (const k of iconKeysFromCss([adr790MenuIconsCss(painted790)])) { ART.add(k); CSS.add(k); }
 // ADR-658: the tier-1 / tier-3 door alias the original build_door_wood / build_door_metal tiles (hand-written CSS).
 if (ART.has("build_door_wood")) ART.add("build_door_t1");
 if (ART.has("build_door_metal")) ART.add("build_door_t3");

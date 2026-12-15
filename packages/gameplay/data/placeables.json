@@ -46,6 +46,14 @@
     {"ins": [{"items": ["rot", "dung", "hay", "fiber"], "count": 4}], "outs": [{"item": "dung_fertilizer", "count": 1}], "seconds": 90}
    ]
   },
+  "fermentation_barrel": {
+   "rules": [
+    {"ins": [{"items": ["berries"], "count": 3}], "outs": [{"item": "berry_wine", "count": 1}], "seconds": 240},
+    {"ins": [{"items": ["wheat"], "count": 3}], "outs": [{"item": "ale", "count": 1}], "seconds": 300},
+    {"ins": [{"items": ["apple"], "count": 3}], "outs": [{"item": "apple_cider", "count": 1}], "seconds": 240},
+    {"ins": [{"items": ["honey"], "count": 2}], "outs": [{"item": "mead", "count": 1}], "seconds": 360}
+   ]
+  },
   "charcoal_kiln": {
    "rules": [
     {"ins": [{"items": ["wood"], "count": 6}], "outs": [{"item": "charcoal", "count": 4}], "seconds": 150},
