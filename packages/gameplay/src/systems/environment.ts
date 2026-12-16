@@ -25,7 +25,7 @@ import { waterproofOf } from "../combat/arms.js";
 import { dryWetness } from "../exposure-stages.js";
 import { inDeepWater, inWater } from "./movement.js";
 import { FREEZING_C, isWaterFrozen } from "../frozen.js"; // ADR-450: the constant lives in frozen.ts (cycle-free home)
-import { TerrainRes, ensureChunkSurface, snowRemainder } from "../world.js"; // ADR-466: snow remainder + chunk-centre water check
+import { TerrainRes, ChunkSurfaces, ensureChunkSurface, snowRemainder } from "../world.js"; // ADR-466: snow remainder + chunk-centre water check
 import { spellKeepTicks, weatherSpells } from "../spells.js"; // ADR-798: the spell log applySpell records into
 import { isSpringAt } from "../river_current.js"; // ADR-723
 import { isUnderground, TERRAIN } from "../terrain_depth.js";
@@ -785,28 +785,40 @@ export function chunkSurfaceSystem(world: World, dt: number): void {
 const integratedSurfaces = new WeakMap<World, Set<Entity>>();
 export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
   if (!isAuthority(world) || world.isReplaying) return;
-  const surf = ensureChunkSurface(world, key);
-  let done = integratedSurfaces.get(world);
-  if (!done) integratedSurfaces.set(world, (done = new Set()));
-  if (done.has(surf)) return; // already caught up this residency: the resident pass owns it
-  done.add(surf);
   const env = gameplayDefs(world).environment;
   const log = weatherSpells(world);
   if (log.entries.length === 0) return;
   const now = world.tick;
   const from = Math.max(log.entries[0]!.startTick, now - spellKeepTicks(world));
   if (now <= from) return;
+  // ADR-798 follow-up: the integration runs BEFORE any surface is minted. A chunk with no
+  // surface reads dry and snowless (chunkWetnessAt / chunkSnowAt), so when the missed window
+  // integrates to exactly that state there is nothing to write — and minting an all-zero
+  // surface for it is not free: entity ids are allocation-ordered and seeded rng streams
+  // elsewhere key off them (aiRespawnPoint's salt is (n * 7919 + entity)), so a surface per
+  // chunk load (108 in the server boot drain alone) shifted every later entity id and
+  // re-rolled unrelated picks. Only a window that actually wets or snows the chunk mints
+  // its surface; an existing surface (flood-made, restored) always integrates in place.
+  const existing = world.getResource(ChunkSurfaces)?.get(key);
+  const surf0 = existing !== undefined && world.isAlive(existing) && world.has(existing, ChunkSurface) ? existing : undefined;
   const st = world.store(ChunkSurface);
-  const slot = st.slot(entityIndex(surf));
-  if (slot < 0) return;
+  let slot = -1;
+  if (surf0 !== undefined) {
+    let done = integratedSurfaces.get(world);
+    if (!done) integratedSurfaces.set(world, (done = new Set()));
+    if (done.has(surf0)) return; // already caught up this residency: the resident pass owns it
+    done.add(surf0);
+    slot = st.slot(entityIndex(surf0));
+    if (slot < 0) return;
+  }
   const dayTicks = timeOfDay(world).dayLengthTicks;
   const secPerTick = dayTicks > 0 ? env.dayLengthSeconds / dayTicks : 1 / 20;
   // Snow does not accumulate on chunks whose centre is water (the resident rule).
   const terrain = world.getResource(TerrainRes);
   const { cx, cy } = parseChunkKey(key);
   const centreWater = terrain ? isWaterId(terrain.tileAt(cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2)) : false;
-  let wet = st.data.wetness[slot]! / 255;
-  let snow = st.data.snow[slot]!;
+  let wet = surf0 !== undefined ? st.data.wetness[slot]! / 255 : 0;
+  let snow = surf0 !== undefined ? st.data.snow[slot]! : 0;
   for (let t = from; t < now; t += SURFACE_EVERY) {
     const dtSec = Math.min(SURFACE_EVERY, now - t) * secPerTick;
     const spell = log.spellAt(t);
@@ -826,10 +838,20 @@ export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
     if (melted > 0) wet = Math.min(1, wet + (melted * env.surface.meltWetMul) / 255);
   }
   const wetU8 = Math.round(wet * 255);
-  if (wetU8 !== st.data.wetness[slot]) { st.data.wetness[slot] = wetU8; st.markChanged(entityIndex(surf)); }
   const snowWhole = Math.floor(snow + 1e-9); // epsilon: float error must not flip the floor at exact integers
+  const frac = Math.max(0, snow - snowWhole);
+  // Nothing missed and nothing to carry: leave the chunk surface-less (see the header note).
+  if (surf0 === undefined && wetU8 === 0 && snowWhole === 0 && frac === 0) return;
+  const surf = surf0 ?? ensureChunkSurface(world, key);
+  if (surf0 === undefined) {
+    let done = integratedSurfaces.get(world);
+    if (!done) integratedSurfaces.set(world, (done = new Set()));
+    done.add(surf);
+    slot = st.slot(entityIndex(surf));
+    if (slot < 0) return;
+  }
+  if (wetU8 !== st.data.wetness[slot]) { st.data.wetness[slot] = wetU8; st.markChanged(entityIndex(surf)); }
   if (snowWhole !== st.data.snow[slot]) { st.data.snow[slot] = snowWhole; st.markChanged(entityIndex(surf)); }
   const rem = snowRemainder(world);
-  const frac = Math.max(0, snow - snowWhole);
   if (frac > 0) rem.set(surf, { snow: frac, wet: 0 }); else rem.delete(surf);
 }

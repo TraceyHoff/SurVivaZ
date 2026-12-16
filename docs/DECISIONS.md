@@ -17675,3 +17675,12 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   adr798 suites (gameplay spell log / weather integration / fire replay / streaming path;
   persist codecs + saver round trip); full gameplay + persist + server suites; typecheck
   gameplay / persist / server.
+- ADR-798 follow-up (2026-12-15, CI #792 fix): applyWeatherCatchUp minted a ChunkSurface for
+  every chunk load (~108 in the server boot drain alone). Entity ids are allocation-ordered
+  and seeded rolls salt with them (aiRespawnPoint: (n * 7919 + entity)), so the extra surfaces
+  shifted every later id and re-rolled unrelated picks — CI's adr385/adr331 bot hand-back
+  scenarios failed because the far respawn landed elsewhere. Fix: integrate the missed
+  window BEFORE minting; a surface-less chunk already reads dry and snowless, so when the
+  window integrates to exactly that state nothing is written and no surface is created.
+  Only a window that wets or snows mints its surface; existing surfaces integrate in place.
+  Lesson: never mint entities on a hot path for state that equals the by-absence default.
