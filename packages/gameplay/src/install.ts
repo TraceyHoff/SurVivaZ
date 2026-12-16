@@ -19,7 +19,7 @@ import { applyReplication, type NetReplicationHooks } from "./replication.js";
 import { applyWeatherCatchUp, chunkSurfaceSystem, clockSystem, exposureSystem, EXPOSURE_EVERY, gameplayClimateModel, SURFACE_EVERY, weatherSystem } from "./systems/environment.js";
 import { craftingSystem } from "./systems/crafting.js";
 import { fuelSystem } from "./systems/fuel.js";
-import { floodNodeSystem, gatherSystem, respawnSystem } from "./systems/gathering.js";
+import { applyRegrowthCatchUp, floodNodeSystem, gatherSystem, respawnSystem } from "./systems/gathering.js";
 import { fishingSystem } from "./systems/fishing.js";
 import { noiseDecaySystem } from "./systems/noise.js";
 import { spoilageSystem, SPOILAGE_EVERY } from "./systems/spoilage.js";
@@ -200,7 +200,9 @@ export function installGameplay(world: World, options: GameplayOptions | number 
  * ADR-798: chunk-load catch-up hooks, registered once per process (the hook lists are
  * process-global and the hooks receive the world, like ADR-796's strike hook). Order on
  * load: weather first (the caught-up surface wetness feeds fire-spread dryness), then the
- * burn advance. On unload the burn snapshot runs before the chunk's nodes despawn. The
+ * burn advance. ADR-799 adds regrowth last: markers the burn advance just created carry
+ * future deadlines, so the order costs nothing, and due markers arrive already regrown.
+ * On unload the burn snapshot runs before the chunk's nodes despawn. The
  * production server calls the same functions from its own ChunkManager hooks (game.ts),
  * ahead of persistence — these registrations serve attachWorldStreaming worlds.
  */
@@ -210,6 +212,7 @@ function installChunkCatchUp(): void {
   catchUpHooksRegistered = true;
   addChunkLoadHook((w, key) => applyWeatherCatchUp(w, key));
   addChunkLoadHook((w, key) => applyChunkBurnCatchUp(w, key));
+  addChunkLoadHook((w, key) => applyRegrowthCatchUp(w, key));
   addChunkUnloadHook((w, key) => snapshotChunkBurns(w, key));
 }
 

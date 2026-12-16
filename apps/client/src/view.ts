@@ -42,7 +42,7 @@ import { HitReact, NodeRegrow, hitDirRad, Equipment, Worn, SlotDye, INVENTORY_SL
 import { Mount, Riding, isHarnessed } from "@engine/gameplay";
 import { harnessOverlayKey, idleGrazing, LAYER_KEY, MOUNT_GAIT_ANIM, MOUNT_SHEET_WILD, mountActOf, mountForeKey, mountGait, mountSpriteKeyOf, riderPose, riderStartTick, saddleOverlayKey, screenNeutralShift, swimClipPx, type MountAct } from "./mount-render.js";
 import { AssetRegistry as AssetRegistryClass } from "@engine/assets";
-import { gameplayDefs, rotationSteps, rotParts, animalDefs, animalDrawScale, LootBag, Animal, Health, Survival, Zombie, ResourceNode, CraftingStation, Fuel, AnimState as GAnim, BuildPiece as GPiece, Dead, Wetness, BodyTemp, Emitter, PieceLink, STATION_LIGHT_RADIUS, StationKind, Crop, cropSpriteKey, clutterForChunk, resolveSprite, despawnFadeAlpha, GrazedTile, InShaft, DoorState, AttachKind, resolveAttachment, StoreFill, isStorePieceKey, Power as GPower, Working as GWorking, POWER, type ResolvedSprite } from "@engine/gameplay";
+import { gameplayDefs, rotationSteps, rotParts, animalDefs, animalDrawScale, LootBag, Animal, Health, Survival, Zombie, ResourceNode, CraftingStation, Fuel, AnimState as GAnim, BuildPiece as GPiece, Dead, Wetness, BodyTemp, Emitter, PieceLink, STATION_LIGHT_RADIUS, StationKind, Crop, cropSpriteKey, wildSaplingKind, clutterForChunk, resolveSprite, despawnFadeAlpha, GrazedTile, InShaft, DoorState, AttachKind, resolveAttachment, StoreFill, isStorePieceKey, Power as GPower, Working as GWorking, POWER, type ResolvedSprite } from "@engine/gameplay";
 /** ADR-593: tiered piece keys whose light sibling is the powered tier glow. */
 const POWERED_TIER_KEYS: ReadonlySet<string> = new Set(POWER.poweredTier.pieces);
 
@@ -115,7 +115,7 @@ import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-
 import { rodAtlasSources } from "./fishing-rod-art.js"; // ADR-493: the fishing rod's held sprite
 import { weaponAtlasSources, installWeaponMenuIcons } from "./adr774-art.js"; // ADR-775: ADR-774 weapon held sprites + icons
 import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, noteTrackAtPlayer, snowCoverOf } from "./footprints.js"; // ADR-455
-import { stumpKeys } from "./stumps.js";
+import { stumpKeys, regrowStageAt, regrowProgress, regrowGrowScale } from "./stumps.js";
 import { RoofTiler, rfxStandIn, roofWallMaterial } from "./roof-tiler.js";
 /** ADR-520: iso px past the screen edges that still count as on screen for vehicle page streaming (the largest sheets ~1000 px). */
 const VEH_VIEW_MARGIN = 600;
@@ -1174,9 +1174,10 @@ export class IsoView {
       }
       this.syncHitReact(net, e, ve, cur);
       if (v.has(ve, Sprite) && net.has(e, LootBag)) this.syncLootFade(net, e, ve, alpha); // ADR-238: gentle fade of the bag itself before it despawns
-      if (v.has(ve, Sprite) && net.has(e, NodeRegrow)) { // ADR-134: stump while it lasts, then invisible until regrown elsewhere
-        const g = net.get(e, NodeRegrow)!; const want = g.stumpUntilTick > net.tick ? this.baseScale(ve) : 0.0001;
-        if (v.get(ve, Sprite)!.scale !== want) v.set(ve, Sprite, { scale: want });
+      if (v.has(ve, Sprite) && net.has(e, NodeRegrow)) { // ADR-799: the marker's stage follows its timestamps — stump, then the growing young tree, then gone (the Crop stage-sync pattern)
+        const vis = this.regrowVisual(net, e, defs, 0); const cur = v.get(ve, Sprite)!;
+        if (!vis) { if (cur.scale !== 0.0001) v.set(ve, Sprite, { scale: 0.0001 }); }
+        else if (cur.spriteId !== vis.sprite || cur.scale !== vis.scale) { v.set(ve, Sprite, { spriteId: vis.sprite, scale: vis.scale, ...(vis.tint ? { tint: vis.tint } : {}) }); this.scales.set(ve, vis.scale); }
       }
       const lo = this.lightOf.get(e);
       if (lo) { // light follows the replicated lit state every frame (fires go out / get relit)
@@ -1625,6 +1626,37 @@ export class IsoView {
     // this a driver renders in the middle of the wagon instead of on its bench. Same path for motor and drawn.
     applyVehicleRiderPlacements(net, this.view, this.map, this.vehicleView.sync(list, dt, { darkness, lowEnd: this.renderer.capabilities.lowEnd, ...(player !== undefined ? { localVehicle: localPlayerVehicle(net, player) } : {}), riderShadows: false, view: this.renderer.iso.view ?? 0, inView: this.vehInView() }), this.riderWinOf);
   }
+  /**
+   * ADR-799: what a regrow marker draws right now — the ADR-134 stump, a growing young
+   * tree, or nothing — derived from the marker's replicated timestamps only (stumps.ts),
+   * so the view is identical whether you watched it regrow or returned later. classify()
+   * resolves it at creation; the per-frame sync re-resolves it as the stage turns.
+   * Only tree kinds stage past the stump: a species with a farming sapling draws that
+   * sapling's first stage; the rest (generic `tree`, `resin_tree` — the ResourceNode
+   * branch's "tall" sprite-key test) draw their own sprite. Both scale up across the
+   * window and reach full size as the real node/sapling replaces the marker (no pop).
+   * Other kinds (bushes, grass, rocks) keep the ADR-134 behaviour: stump, then nothing.
+   */
+  private regrowVisual(net: World, e: Entity, defs: ReturnType<typeof gameplayDefs> | undefined, h: number): { sprite: number; scale: number; tint?: number; flags: number; shadow: number } | undefined {
+    const g = net.get(e, NodeRegrow)!;
+    const stage = regrowStageAt(g.stumpUntilTick, g.respawnAtTick, net.tick);
+    if (stage === "hidden") return undefined;
+    const def = defs?.resources.get(g.kind);
+    if (stage === "stump") { // ADR-134: <species>_tree_stump, else tree_stump
+      const sk = stumpKeys(def?.spriteKey); const r = this.rs(sk[0]) ?? this.rs(sk[1]); if (!r) return undefined;
+      return { sprite: r.id, scale: r.scale, ...(r.tint ? { tint: r.tint } : {}), flags: h & 1 ? SpriteFlag.FlipX : 0, shadow: 0.6 };
+    }
+    const grow = regrowGrowScale(regrowProgress(g.stumpUntilTick, g.respawnAtTick, net.tick));
+    const sapling = def ? wildSaplingKind(def.key) : 0;
+    if (sapling > 0) {
+      const r = this.rs(cropSpriteKey(sapling, 0)); if (!r) return undefined;
+      return { sprite: r.id, scale: r.scale * grow, ...(r.tint ? { tint: r.tint } : {}), flags: (h & 1 ? SpriteFlag.FlipX : 0) | SpriteFlag.Sway, shadow: 0.5 };
+    }
+    const key = def?.spriteKey; const tall = key === "tree" || !!key?.startsWith("tree_") || !!key?.endsWith("_tree");
+    if (!tall) return undefined;
+    const r = this.rs(key); if (!r) return undefined;
+    return { sprite: r.id, scale: r.scale * 1.1 * grow, ...(r.tint ? { tint: r.tint } : {}), flags: (h & 1 ? SpriteFlag.FlipX : 0) | SpriteFlag.Sway, shadow: 0.9 };
+  }
   private classify(net: World, e: Entity, defs: ReturnType<typeof gameplayDefs> | undefined, own: boolean): Spec | undefined {
     const h = (entityIndex(e) * 2654435761) >>> 0;
     if (net.isRegistered(GVehicle) && net.has(e, GVehicle)) return undefined; // ADR-170: drawn by VehicleView (syncVehicles)
@@ -1662,10 +1694,9 @@ export class IsoView {
       const r = this.rs(LOOT_BAG_SPRITE); if (!r) return undefined;
       return { sprite: r.id, frame: 0, shadow: 0.6, noOcclude: true, flags: h & 1 ? SpriteFlag.FlipX : 0, ...(r.tint ? { tint: r.tint } : {}), ...(r.scale !== 1 ? { scale: r.scale, onCreate: r.scale } : {}) };
     }
-    if (net.has(e, NodeRegrow)) { // ADR-134: depleted tree -> stump (<species>_tree_stump, else tree_stump) until stumpUntilTick; other kinds draw nothing
-      const g = net.get(e, NodeRegrow)!; if (g.stumpUntilTick <= net.tick) return undefined;
-      const sk = stumpKeys(defs?.resources.get(g.kind)?.spriteKey); const r = this.rs(sk[0]) ?? this.rs(sk[1]); if (!r) return undefined;
-      return { sprite: r.id, flags: h & 1 ? SpriteFlag.FlipX : 0, scale: r.scale, shadow: 0.6, onCreate: r.scale, ...(r.tint ? { tint: r.tint } : {}) };
+    if (net.has(e, NodeRegrow)) { // ADR-134 stump, then the ADR-799 growing stage; resolved per stage by regrowVisual
+      const vis = this.regrowVisual(net, e, defs, h); if (!vis) return undefined;
+      return { sprite: vis.sprite, flags: vis.flags, scale: vis.scale, shadow: vis.shadow, onCreate: vis.scale, ...(vis.tint ? { tint: vis.tint } : {}) };
     }
     if (net.has(e, ResourceNode)) {
       const n = net.get(e, ResourceNode)!; const key = defs?.resources.get(n.kind)?.spriteKey;

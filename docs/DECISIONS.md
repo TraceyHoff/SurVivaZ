@@ -17684,3 +17684,42 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   window integrates to exactly that state nothing is written and no surface is created.
   Only a window that wets or snows mints its surface; existing surfaces integrate in place.
   Lesson: never mint entities on a hot path for state that equals the by-absence default.
+- ADR-799 living world (user picked menu items 6+1+2 on 2026-12-16, "Design then implement
+  as one batch"): (6) REGROWTH CATCH-UP. Probe evidence first: NodeRegrow markers are
+  deadline-based, persistent and networked "all"; they encode on unload and restore on
+  load, and the resident respawnSystem revives a restored overdue marker exactly ONE tick
+  after the load (chunk loads land in postSim, after that tick's sim-phase respawn pass) —
+  so the grove did come back, but a returning player saw one tick of bare ground, then the
+  pop. Fix: respawnSystem's per-marker body is factored into processRegrowMarker (identical
+  logic — ADR-757 water rules, findRegrowSpot relocation, retry bookkeeping) and the new
+  applyRegrowthCatchUp runs it, inside the load hook, for the loading chunk's due markers
+  only — wired after the weather/burn hooks in install.ts and in game.ts's production
+  onLoad, so a chunk arrives already regrown. Not-due markers and marker-less chunks are
+  touched not at all (zero entity churn on load — the ADR-798 lesson); player crops are
+  Crops, never markers, and are untouched by construction; burned vegetation follows
+  burnOutNode's existing deplete terms. (6b) STAGED VIEW: the client derives a regrow stage
+  purely from the marker's replicated timestamps (stumps.ts: regrowStageAt/regrowProgress/
+  regrowGrowScale) — stump until stumpUntilTick (unchanged ADR-134 art), then a growing
+  stage until respawnAtTick: species with a farming sapling draw the crop stage-0 sapling
+  sprite, other tree kinds draw their own sprite, both scaled 0.35→1 across the window
+  (tall kinds keep the renderer's 1.1 full-node factor); non-tree kinds keep the plain
+  stump. Resident and returning views agree by construction — same replicated fields, same
+  derivation — and the stage re-resolves per frame like Crop stage sync (no sim change, no
+  new art: existing sprites only). (1) FIREFLIES + (2) SEASONAL AIR: one ambient block in
+  weatherFx (AMBIENT_FX / ambientFxLevels / fireflyHabitat), riding the existing fx sprites
+  (fx_firefly — already a 4-frame emissive blink animation — fx_leaf, fx_sx_petal, fx_dust;
+  no new art, no registrations). Fireflies: summer blend × a daylight ramp (full at
+  daylight <= 0.2, gone by 0.5), suppressed in Rain/Storm/Snow/Blizzard, spawn points
+  rejection-sampled (3 tries) against a per-tile habitat weight read from the client's own
+  tilemap (forest 1, water/shallow 0.9, grass 0.7, mud 0.5, sand 0.35, else 0.1 — one tile
+  read per spawn attempt, never per frame). Leaves: fall blend × (0.35 + 0.65 wind);
+  petals: spring blend, same carry; dust: dry kinds only — Heat/HeatLightning full,
+  summer Windy half — × (0.3 + 0.7 wind). Scoping recorded: the drought PATTERN is not
+  replicated to the client (only the resulting weather kind is), so dust keys off the dry
+  kinds rather than a drought flag the client cannot see. All four kinds are capped
+  (26/20/16/22) and scaled by QualityTier.particles like every other weather bucket —
+  reduced on low tiers by the same cost model, unchanged look on phone-class hardware.
+  Client/render only: no sim state, no persistence, no entities. Gates: adr799 suites
+  (gameplay catch-up incl. resident-parity + streaming path; persist production round trip;
+  render level matrix + spawning caps; client stage derivation); full gameplay / render /
+  client / server / persist suites; typecheck all five.

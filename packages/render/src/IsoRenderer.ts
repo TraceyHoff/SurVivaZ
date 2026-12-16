@@ -52,7 +52,7 @@ import { clampDrawingBuffer, detectCapabilities, parseGlFlags, type GlFlag, type
 import { RENDER_COMPONENTS } from "./components.js";
 import { DEFAULT_STYLE, mergeStyle, type StyleConfig, type StylePatch } from "./style.js";
 import { readDayFraction, readDayNumber, readWeather, readWind } from "./env.js";
-import { WeatherFx } from "./weatherFx.js";
+import { WeatherFx, fireflyHabitat } from "./weatherFx.js";
 import { seasonVisual } from "./season.js";
 import type { TransformSource } from "./transformSource.js";
 import { VfxLayer } from "./vfx.js";
@@ -670,8 +670,12 @@ export class IsoRenderer implements Renderer {
     { const r = this.rect, hw0 = this.iso.tileW / 2, hh0 = this.iso.tileH / 2; const t = (sx: number, sy: number): [number, number] => { const w = screenToWorld(sx, sy, 0, this.iso); return [w.x, w.y]; };
       const a = t(r.x0, r.y0), b = t(r.x1, r.y0), c = t(r.x0, r.y1), d = t(r.x1, r.y1); const reg = this.atlas.registry;
       const wv = Math.min(2, wSpeed / Math.max(0.1, style.wind.refSpeed)); this.weatherFx.scale = this.quality.tier.particles; this.weatherFx.seasonScale = this.capabilities.mobile ? 0.5 : 1; // ADR-750
+      // ADR-799: season-long ambient life (fireflies / leaves / petals / dust) — the habitat
+      // sampler reads one ground tile per spawn attempt, never per frame.
+      const tm = this.tilemap;
       this.weatherFx.update(this.vfx, (k) => reg?.ids.sprites.tryId(k), wr.kind, ws, day.daylight, { x: Math.cos(wDir) * wv, y: Math.sin(wDir) * wv },
-        { x0: Math.min(a[0], b[0], c[0], d[0]), x1: Math.max(a[0], b[0], c[0], d[0]), y0: Math.min(a[1], b[1], c[1], d[1]), y1: Math.max(a[1], b[1], c[1], d[1]), tiles: ((r.x1 - r.x0) * (r.y1 - r.y0)) / (2 * hw0 * hh0) }, dt); }
+        { x0: Math.min(a[0], b[0], c[0], d[0]), x1: Math.max(a[0], b[0], c[0], d[0]), y0: Math.min(a[1], b[1], c[1], d[1]), y1: Math.max(a[1], b[1], c[1], d[1]), tiles: ((r.x1 - r.x0) * (r.y1 - r.y0)) / (2 * hw0 * hh0) }, dt, undefined,
+        { summer: sv.summer, fall: sv.fall, spring: sv.spring, windLevel: ws.wind, outdoors: 1 - this.underground, ...(tm ? { habitat: (x: number, y: number) => fireflyHabitat(tm.getTile(Math.floor(x), Math.floor(y))) } : {}) }); }
 
     { const up = this.fallback.recover(this.totalFrames); if (up !== null) this.recoverFallback(up); }
     // texel footprint from zoom x device DPR, not the governor's resScale: a quality tier change must never trigger an atlas re-tier

@@ -12,7 +12,7 @@ import { Anim, AnimState, BuildPiece, Dead, Equipment, Gatherer, GrownPlant, Int
 import { spawnResourceNode } from "../spawn.js";
 import { drainNewlyWet, waterSurfaceAt } from "../terrain.js"; // ADR-757
 import { untkey } from "../terrain_depth.js";
-import { installSpatialIndex } from "@engine/world";
+import { chunkKeyOf, installSpatialIndex, type ChunkKey } from "@engine/world";
 import { ChunkNodes, swapChunkNode } from "../world.js";
 import { populationTile, PopulationTiles } from "../population.js";
 import { TerrainRes } from "../world.js";
@@ -80,7 +80,7 @@ function setAnimOf(world: World, e: Entity, anim: Anim): void {
  */
 export function respawnSystem(world: World, dt = 1 / 20): void {
   if (!isAuthority(world) || world.isReplaying) return;
-  const defs = gameplayDefs(world); const cfg = defs.depletion; const rn = world.store(ResourceNode);
+  const defs = gameplayDefs(world); const rn = world.store(ResourceNode);
   // ADR-368: scratch for the per-tick scans (the old code spread every ResourceNode and every
   // NodeRegrow marker into fresh arrays each tick just to find the few due ones). Collection and
   // processing are separate passes, so destroying / creating during processing cannot disturb the
@@ -100,35 +100,69 @@ export function respawnSystem(world: World, dt = 1 / 20): void {
     if (world.tick < rg.data.respawnAtTick[rg.slot(entityIndex(g))]!) continue;
     DUE_REGROW.push(g);
   }
-  for (const g of DUE_REGROW) {
-    const r = world.get(g, NodeRegrow)!; if (world.tick < r.respawnAtTick) continue;
-    const def = defs.resources.get(r.kind); if (!def) { world.destroy(g); continue; }
-    const t = world.get(g, Transform)!;
-    // ADR-757: never regrow into water. If the marker's tile is under water now (a flood lake
-    // that stayed, a basin that refilled), the search re-anchors on the nearest dry shore tile;
-    // if the whole neighbourhood is a new lake, the node is gone for good. A chosen spot that
-    // sits under flow water (which lives on land tiles the spot search cannot see) is rejected
-    // the same way, so a node never comes back inside a lake it was harvested out of.
-    let anchor = { x: t.x, y: t.y };
-    if (nodeSubmerged(world, t.x, t.y)) {
-      const shore = nearestDryTile(world, t.x, t.y, 32);
-      if (!shore) { world.destroy(g); continue; }
-      anchor = shore;
-    }
-    let spot = findRegrowSpot(world, anchor.x, anchor.y, world.rngFor("regrow", world.getField(g, NetId, "id") ?? g));
-    if (spot && nodeSubmerged(world, spot.x, spot.y)) spot = undefined;
-    if (!spot) {
-      if (r.tries + 1 < cfg.maxTries) { world.set(g, NodeRegrow, { ...r, tries: r.tries + 1, respawnAtTick: world.tick + secondsToTicks(cfg.retrySeconds, dt) }); continue; }
-      spot = { x: Math.floor(anchor.x) + 0.5, y: Math.floor(anchor.y) + 0.5 };
-      if (!nodeDryLand(world, spot.x, spot.y)) { world.destroy(g); continue; } // not real dry land: the node is lost
-    }
-    // ADR-469: a wild tree regrows through its sapling stages (cropGrowthSystem grows it), not as an instant
-    // full-size tree. Species with no sapling (generic `tree`, `resin_tree`) keep instant regrow.
-    const saplingKind = wildSaplingKind(def.key);
-    const n = saplingKind ? spawnCrop(world, spot.x, spot.y, saplingKind) : spawnResourceNode(world, def.id, spot.x, spot.y);
-    swapChunkNode(world, g, n); world.destroy(g);
-    emit(world, NodeRespawned, { node: n, kind: def.id });
+  for (const g of DUE_REGROW) processRegrowMarker(world, g, dt);
+}
+
+/**
+ * ADR-799: process ONE NodeRegrow marker whose deadline has come, exactly as the resident
+ * respawnSystem does (this is its per-marker body, factored out so the chunk-load catch-up
+ * below runs the identical code path — same spot search, same ADR-757 water rules, same
+ * ADR-469 sapling staging, same retry bookkeeping). A marker that is not due, or whose kind
+ * is gone, is handled the same way the resident pass handles it.
+ */
+export function processRegrowMarker(world: World, g: Entity, dt = 1 / 20): void {
+  const defs = gameplayDefs(world); const cfg = defs.depletion;
+  const r = world.get(g, NodeRegrow)!; if (world.tick < r.respawnAtTick) return;
+  const def = defs.resources.get(r.kind); if (!def) { world.destroy(g); return; }
+  const t = world.get(g, Transform)!;
+  // ADR-757: never regrow into water. If the marker's tile is under water now (a flood lake
+  // that stayed, a basin that refilled), the search re-anchors on the nearest dry shore tile;
+  // if the whole neighbourhood is a new lake, the node is gone for good. A chosen spot that
+  // sits under flow water (which lives on land tiles the spot search cannot see) is rejected
+  // the same way, so a node never comes back inside a lake it was harvested out of.
+  let anchor = { x: t.x, y: t.y };
+  if (nodeSubmerged(world, t.x, t.y)) {
+    const shore = nearestDryTile(world, t.x, t.y, 32);
+    if (!shore) { world.destroy(g); return; }
+    anchor = shore;
   }
+  let spot = findRegrowSpot(world, anchor.x, anchor.y, world.rngFor("regrow", world.getField(g, NetId, "id") ?? g));
+  if (spot && nodeSubmerged(world, spot.x, spot.y)) spot = undefined;
+  if (!spot) {
+    if (r.tries + 1 < cfg.maxTries) { world.set(g, NodeRegrow, { ...r, tries: r.tries + 1, respawnAtTick: world.tick + secondsToTicks(cfg.retrySeconds, dt) }); return; }
+    spot = { x: Math.floor(anchor.x) + 0.5, y: Math.floor(anchor.y) + 0.5 };
+    if (!nodeDryLand(world, spot.x, spot.y)) { world.destroy(g); return; } // not real dry land: the node is lost
+  }
+  // ADR-469: a wild tree regrows through its sapling stages (cropGrowthSystem grows it), not as an instant
+  // full-size tree. Species with no sapling (generic `tree`, `resin_tree`) keep instant regrow.
+  const saplingKind = wildSaplingKind(def.key);
+  const n = saplingKind ? spawnCrop(world, spot.x, spot.y, saplingKind) : spawnResourceNode(world, def.id, spot.x, spot.y);
+  swapChunkNode(world, g, n); world.destroy(g);
+  emit(world, NodeRespawned, { node: n, kind: def.id });
+}
+
+/**
+ * ADR-799: regrowth catch-up on chunk load, on the ADR-798 catch-up path. NodeRegrow markers
+ * are deadline-based and persistent, so a restored marker IS revived by the resident
+ * respawnSystem — but only on the first sim tick AFTER the load (chunk loads land in postSim,
+ * after that tick's respawn pass), so a returning player would see the bare spot for a tick
+ * and then the regrown node pop in. Processing the chunk's due markers inside the load hook
+ * makes the chunk arrive already regrown. Only markers in the loading chunk whose deadline
+ * elapsed are touched, through the resident pass's own processRegrowMarker; a chunk with no
+ * due marker creates and destroys nothing (no entity churn on load — the ADR-798 lesson).
+ * Player crops and planted saplings are Crop entities, never markers: untouched by design.
+ */
+export function applyRegrowthCatchUp(world: World, key: ChunkKey): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const rg = world.store(NodeRegrow);
+  const due: Entity[] = [];
+  for (const g of world.query([NodeRegrow, Transform])) {
+    const t = world.get(g, Transform)!;
+    if (chunkKeyOf(t.x, t.y) !== key) continue;
+    if (world.tick < rg.data.respawnAtTick[rg.slot(entityIndex(g))]!) continue;
+    due.push(g);
+  }
+  for (const g of due) if (world.isAlive(g) && world.has(g, NodeRegrow)) processRegrowMarker(world, g);
 }
 
 /** ADR-757: is the tile under (x, y) water-covered right now (natural or flow water)? */
