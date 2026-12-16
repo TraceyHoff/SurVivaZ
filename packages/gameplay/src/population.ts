@@ -28,6 +28,7 @@ import { swimSpeedMulAt, isDrawnDriven } from "./systems/movement.js";
 import { nearWater } from "./systems/vitals.js";
 import { shelterAt } from "./building/shelter.js";
 import { isRaining, setSmellEmitter } from "./realism.js";
+import { weatherPatternState } from "./systems/environment.js"; // ADR-800: the ADR-701 drought pattern, for animal weather goals
 import { WeatherKind } from "./defs.js";
 import { creatureStep, walledOff, type TileBlocked } from "./systems/creature_nav.js";
 import { nearestClaimHostile, tamedOwnerTribe, TERRITORY_BITE, TERRITORY_DEFEND_RANGE } from "./territory.js";
@@ -515,6 +516,27 @@ export function shadeLingerAt(world: World, x: number, y: number): boolean {
   if (!isRaining(w.kind) && w.kind !== WeatherKind.Heat) return false;
   const sh = shelterAt(world, x, y, 0, w.windDir);
   return isRaining(w.kind) ? sh.rain < 1 : sh.sun < 1;
+}
+/** ADR-800: the forest tile id in spawns.json `biomes` (canopy cover), duplicated beside
+ *  HERD_GRASS_TILE for the same cycle reason. */
+export const FOREST_TILE = 4;
+/**
+ * ADR-800 (item 7): nearest forest (tree-canopy) tile within `radius` — the directed cover
+ * search ADR-462's shade linger never had. Same expanding-ring walk as findDrinkShore,
+ * called only on an animal's think tick: bounded at (2r+1)^2 tile reads, no per-tick cost.
+ */
+export function findCoverTile(world: World, x: number, y: number, radius: number): { x: number; y: number } | undefined {
+  const terrain = world.getResource(TerrainRes); if (!terrain) return undefined;
+  const unwalk = gameplayDefs(world).worldgen.unwalkableTiles;
+  const at = (cx: number, cy: number): { x: number; y: number } | undefined => {
+    const t = terrain.tileAt(cx, cy);
+    return t === FOREST_TILE && !unwalk.has(t) ? { x: cx + 0.5, y: cy + 0.5 } : undefined;
+  };
+  for (let r = 0; r <= radius; r++) {
+    for (let dx = -r; dx <= r; dx++) for (const dy of [-r, r]) { const hit = at(Math.floor(x) + dx, Math.floor(y) + dy); if (hit) return hit; }
+    for (let dy = -r + 1; dy <= r - 1; dy++) for (const dx of [-r, r]) { const hit = at(Math.floor(x) + dx, Math.floor(y) + dy); if (hit) return hit; }
+  }
+  return undefined;
 }
 /** Roll an animal's loot (deterministic per entity) into an ownerless LootBag at its body. */
 export function dropAnimalLoot(world: World, e: Entity): Entity | undefined {
@@ -1047,19 +1069,81 @@ export function animalAISystem(world: World, dt: number): void {
           }
         }
       }
-      let decided = false;
+      // ADR-800 (item 9): a migrant on its crossing keeps walking its shared heading. The
+      // drive claims only the idle decision — threat, flee, fight, pack share, senses, bait
+      // and denning were all decided above it, exactly like the weather goals below. Arrival
+      // (or the window closing near survivors) settles the animal as a normal wild animal
+      // with its home here; the window closing far from every survivor despawns it — it
+      // walked off the resident area for good. Checked on the animal's own think tick only.
+      let migrated = false;
       if (!tame && !shared && !sensed && !baited && !denning) {
+        const drv = migrantDriveOf(world, e);
+        if (drv) {
+          const ddx = drv.gx - tx, ddy = drv.gy - ty;
+          if (world.tick < drv.untilTick && ddx * ddx + ddy * ddy > 16) {
+            state = AnimalState.Wander; gx = drv.gx; gy = drv.gy; migrated = true;
+            world.setField(e, Animal, "thinkAt", world.tick + Math.round(rng.range(2, 4) * DEFAULT_TICK_HZ));
+          } else {
+            clearMigrantDrive(world, e);
+            if (world.tick >= drv.untilTick) {
+              let nearSurvivor = false;
+              if (few) { for (let i = 0; i < THREATS.length; i += 3) { const dx = THREATS[i + 1]! - tx, dy = THREATS[i + 2]! - ty; if (dx * dx + dy * dy <= 3600) { nearSurvivor = true; break; } } }
+              else for (const p of index.queryRadius(tx, ty, 60)) if (world.has(p, Survival) && !world.has(p, Dead)) { nearSurvivor = true; break; }
+              if (!nearSurvivor) { world.destroy(e); continue; }
+            }
+            world.set(e, Animal, { homeX: tx, homeY: ty }); // settled emigrant: this is home now
+          }
+        }
+      }
+      let decided = false;
+      if (!tame && !shared && !sensed && !baited && !denning && !migrated) {
         const near2 = drinkCfg.nearPlayerTiles * drinkCfg.nearPlayerTiles;
         let nearPlayer = false;
         if (few) { for (let i = 0; i < THREATS.length; i += 3) { const dx = THREATS[i + 1]! - tx, dy = THREATS[i + 2]! - ty; if (dx * dx + dy * dy <= near2) { nearPlayer = true; break; } } }
         else for (const p of index.queryRadius(tx, ty, drinkCfg.nearPlayerTiles)) if (world.has(p, Survival) && !world.has(p, Dead)) { nearPlayer = true; break; }
         if (nearPlayer) {
           const drinkRng = world.rngFor("animal.drink", e);
-          if (shadeLingerAt(world, tx, ty)) {
+          // ADR-800 (item 7): weather goals — deterministic at the think tick (no chance
+          // roll), below flee / fight / bait / denning (all decided above) and above the
+          // cosmetic ADR-462 drink roll below. Drought (the ADR-701 pattern) or a hot kind
+          // (Heat / HeatLightning) sends the animal to water to drink at the shore; a storm
+          // sends it to tree-canopy cover to wait the storm out (the directed search
+          // findCoverTile; an animal already under canopy or a roof stays put). Lookups run
+          // only here, on the think tick, over the same bounded radii as the drink search.
+          const wkind = world.env(Weather).kind;
+          if (wkind === WeatherKind.Storm) {
+            if (populationTile(world, Math.floor(tx), Math.floor(ty)) === FOREST_TILE || shadeLingerAt(world, tx, ty)) {
+              state = AnimalState.Idle; gx = tx; gy = ty; // under cover: wait it out
+              world.setField(e, Animal, "thinkAt", world.tick + Math.round(drinkRng.range(3, 6) * DEFAULT_TICK_HZ));
+              decided = true;
+            } else {
+              const cover = findCoverTile(world, tx, ty, 14);
+              if (cover) {
+                state = AnimalState.Wander; gx = cover.x; gy = cover.y;
+                world.setField(e, Animal, "thinkAt", world.tick + Math.round(drinkRng.range(2, 4) * DEFAULT_TICK_HZ));
+                decided = true;
+              }
+            }
+          }
+          if (!decided && (wkind === WeatherKind.Heat || wkind === WeatherKind.HeatLightning || weatherPatternState(world).pattern === 1)) {
+            if (nearWater(world, tx, ty)) {
+              state = AnimalState.Drink; gx = tx; gy = ty;
+              world.setField(e, Animal, "thinkAt", world.tick + Math.round(drinkRng.range(drinkCfg.drinkSeconds[0], drinkCfg.drinkSeconds[1]) * DEFAULT_TICK_HZ));
+              decided = true;
+            } else {
+              const shore = findDrinkShore(world, tx, ty, drinkCfg.radius);
+              if (shore) {
+                state = AnimalState.Wander; gx = shore.x; gy = shore.y; // walk to the shore; drink on arrival (the arrival branch below)
+                world.setField(e, Animal, "thinkAt", world.tick + Math.round(drinkRng.range(2, 6) * DEFAULT_TICK_HZ));
+                decided = true;
+              }
+            }
+          }
+          if (!decided && shadeLingerAt(world, tx, ty)) {
             state = AnimalState.Idle; gx = tx; gy = ty; // linger in the shade
             world.setField(e, Animal, "thinkAt", world.tick + Math.round(drinkRng.range(2, 4) * DEFAULT_TICK_HZ));
             decided = true;
-          } else if (drinkRng.next() < drinkCfg.chance) {
+          } else if (!decided && drinkRng.next() < drinkCfg.chance) {
             if (nearWater(world, tx, ty)) {
               state = AnimalState.Drink; gx = tx; gy = ty;
               world.setField(e, Animal, "thinkAt", world.tick + Math.round(drinkRng.range(drinkCfg.drinkSeconds[0], drinkCfg.drinkSeconds[1]) * DEFAULT_TICK_HZ));
@@ -1075,7 +1159,7 @@ export function animalAISystem(world: World, dt: number): void {
           }
         }
       }
-      if (!shared && !decided && !sensed && !baited && !denning) {
+      if (!shared && !decided && !sensed && !baited && !denning && !migrated) {
         // ADR-475: a wild deer standing on bare ground checks whether the patch is grazed out (the
         // completion check below cannot fire when no graze can start — e.g. a tame herd stripped it).
         if (!tame && HERD_DEER_KEYS.has(def.key)) {
@@ -1088,7 +1172,10 @@ export function animalAISystem(world: World, dt: number): void {
         // ADR-495: wander chance is windowed — a sluggish animal beds down (Idle) instead of
         // wandering. The roll is Idle-first, so the wander share is 0.5 * activity: 0.5 today,
         // 0.2 when sluggish (activity 0.4), i.e. the Idle branch below takes 1 - 0.5 * activity.
-        else if (rng.next() < 1 - 0.5 * activity) state = AnimalState.Idle;
+        // ADR-800 (item 7): morning graze bias — at dawn a herd deer mostly beds down instead
+        // of wandering, and herdGrazeTick turns that Idle on grass into a graze. Only herd
+        // deer have a graze behaviour; other kinds keep the plain ADR-495 roll.
+        else if (rng.next() < 1 - 0.5 * activity * (phase === "dawn" && HERD_DEER_KEYS.has(def.key) ? 0.25 : 1)) state = AnimalState.Idle;
         else { state = AnimalState.Wander; const ang = rng.range(-Math.PI, Math.PI), r = rng.range(1, tame ? Math.min(2.5, def.wanderRadius) : def.wanderRadius); gx = aHomeX + Math.cos(ang) * r; gy = aHomeY + Math.sin(ang) * r; }
         world.setField(e, Animal, "thinkAt", world.tick + Math.round(rng.range(2, 6) * DEFAULT_TICK_HZ));
       }
@@ -1133,6 +1220,96 @@ export function animalAISystem(world: World, dt: number): void {
     // ADR-475: wild-deer grazing + the bare-patch move-on (after the state/goal write-backs).
     herdGrazeTick(world, e, def, tame, grazed);
   }
+}
+
+/**
+ * ADR-800 (item 9): migration day. Once or twice a season, rolled deterministically on the
+ * day boundary (never a per-tick check — the director runs at 1 Hz and only reads the
+ * clock), a herd or flock crosses the resident area: it enters at the load-area edge on a
+ * shared heading (per-animal jitter only — no flocking sim, no neighbour scans), passes
+ * near a viewpoint without ever spawning on it or inside buildings / claims / water, and
+ * leaves. Each migrant is an ordinary animal carrying a runtime-only drive (WeakMap,
+ * never saved, never an entity): the animal AI pass walks it at its normal think cadence.
+ * On unload a migrant persists by the normal animal rules; after a reload its drive is
+ * simply gone and it lives where it was. No UI banner — the crossing is diegetic.
+ */
+export const MIGRATION = { groupMin: 8, groupMax: 14, edgeTiles: 44 } as const;
+/** Land herds from the ADR-785 herd cohort (minus the moose, a mount species) and the one
+ *  wild flock bird in the spawn tables (the goose). */
+const MIGRANT_HERDS: readonly string[] = ["animal_deer", "animal_red_deer", "animal_elk", "animal_stag"];
+const MIGRANT_FLOCKS: readonly string[] = ["animal_goose"];
+export interface MigrantDrive { gx: number; gy: number; untilTick: number }
+const migrantDrives = new WeakMap<World, Map<Entity, MigrantDrive>>();
+export function migrantDriveOf(world: World, e: Entity): MigrantDrive | undefined { return migrantDrives.get(world)?.get(e); }
+export function setMigrantDrive(world: World, e: Entity, d: MigrantDrive): void { let m = migrantDrives.get(world); if (!m) migrantDrives.set(world, (m = new Map())); m.set(e, d); }
+export function clearMigrantDrive(world: World, e: Entity): void { migrantDrives.get(world)?.delete(e); }
+const migrationHash = (seed: number, season: number, salt: number): number => { let h = (seed ^ Math.imul(season + 1, 0x9e3779b9) ^ Math.imul(salt + 1, 0x85ebca6b)) >>> 0; h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0; return (h ^ (h >>> 12)) >>> 0; };
+/** Absolute season number for the current clock (stable all season, distinct per season). */
+export function migrationSeasonNumber(world: World): number {
+  const si = seasonAt(world); if (si.lengthDays <= 0) return 0;
+  return Math.floor((timeOfDay(world).day - Math.floor(si.into)) / si.lengthDays);
+}
+/** The migration days of a season (day-in-season indices, ascending): always 1–2 of them.
+ *  Pure in (seed, seasonNumber, lengthDays) — the same seed migrates on the same days. */
+export function migrationDaysForSeason(seed: number, seasonNumber: number, lengthDays: number): number[] {
+  if (lengthDays < 2) return [];
+  const h = migrationHash(seed, seasonNumber, 11);
+  const lo = lengthDays >= 5 ? 1 : 0, hi = lengthDays >= 5 ? lengthDays - 1 : lengthDays; // keep off the season-turn day when the season is long enough (ADR-785 owns that day)
+  const span = hi - lo; if (span < 1) return [];
+  const first = lo + (h % span);
+  if (lengthDays < 6 || h % 3 === 0) return [first];
+  let second = lo + (Math.floor(h / span) % span); if (second === first) second = lo + ((first - lo + 1) % span);
+  return first < second ? [first, second] : [second, first];
+}
+/** Species + group size for a season's migration, from the same hash family (bounded 8–14). */
+export function migrationPlan(seed: number, seasonNumber: number): { kind: string; count: number } {
+  const h = migrationHash(seed, seasonNumber, 29);
+  const pool = h % 3 === 0 ? MIGRANT_FLOCKS : MIGRANT_HERDS;
+  return { kind: pool[Math.floor(h / 3) % pool.length]!, count: MIGRATION.groupMin + (Math.floor(h / 7) % (MIGRATION.groupMax - MIGRATION.groupMin + 1)) };
+}
+/**
+ * Spawn one migration group crossing near `vp`: entry at the resident-area edge, a shared
+ * heading through a crossing point offset from the viewpoint (the group passes near the
+ * player, never on them), per-animal jitter on both ends. Blocked tiles (buildings /
+ * claims / water / structures, via populationBlocked) are skipped, never forced.
+ * Returns the number spawned.
+ */
+export function launchMigration(world: World, vp: { x: number; y: number }, buildings?: BuildingGrid): number {
+  const si = seasonAt(world); if (si.lengthDays <= 0) return 0;
+  const plan = migrationPlan(world.seed, migrationSeasonNumber(world));
+  const h = migrationHash(world.seed, migrationSeasonNumber(world), 47);
+  const ang = (h % 628) / 100; // entry bearing around the viewpoint
+  const ex = vp.x + Math.cos(ang) * MIGRATION.edgeTiles, ey = vp.y + Math.sin(ang) * MIGRATION.edgeTiles;
+  const off = 10 + (Math.floor(h / 628) % 9); // crossing point passes 10–18 tiles from the viewpoint
+  const cxp = vp.x - Math.sin(ang) * off, cyp = vp.y + Math.cos(ang) * off;
+  const txp = 2 * cxp - ex, typ = 2 * cyp - ey; // exit point: the entry mirrored through the crossing point
+  const untilTick = world.tick + Math.round(timeOfDay(world).dayLengthTicks / 12); // ~2 game hours to cross
+  let spawned = 0;
+  for (let i = 0; i < plan.count; i++) {
+    const jx = ((migrationHash(world.seed, migrationSeasonNumber(world), 100 + i) % 41) - 20) / 8, jy = ((migrationHash(world.seed, migrationSeasonNumber(world), 200 + i) % 41) - 20) / 8;
+    const sx = ex + jx, sy = ey + jy;
+    if (populationBlocked(world, Math.floor(sx), Math.floor(sy), buildings)) continue;
+    const e = spawnAnimal(world, plan.kind, sx, sy);
+    applyWildAge(world, e); maybeMarkOld(world, e);
+    setMigrantDrive(world, e, { gx: txp + jx, gy: typ + jy, untilTick });
+    spawned++;
+  }
+  return spawned;
+}
+interface MigrationState { lastDay: number }
+const migrationStates = new WeakMap<World, MigrationState>();
+/** Day-boundary director (registered by installPopulation at 1 Hz): a clock read per call;
+ *  the roll itself happens only when the day actually turns. */
+export function migrationTick(world: World, viewpoints: () => PopulationViewpoint[], buildings?: BuildingGrid): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const si = seasonAt(world); if (si.lengthDays <= 0) return;
+  const tod = timeOfDay(world);
+  let st = migrationStates.get(world); if (!st) migrationStates.set(world, (st = { lastDay: tod.day }));
+  if (tod.day === st.lastDay) return;
+  st.lastDay = tod.day;
+  if (!migrationDaysForSeason(world.seed, migrationSeasonNumber(world), si.lengthDays).includes(Math.floor(si.into))) return;
+  const vps = viewpoints(); if (vps.length === 0) return;
+  launchMigration(world, vps[0]!, buildings);
 }
 
 /** Set while a PopulationSpawner owns zombie spawning (the legacy per-player zombieSpawner then stands down). */
@@ -1208,5 +1385,6 @@ export function installPopulation(world: World, o: InstallPopulationOptions): Po
   const every = Math.max(1, Math.round((o.intervalSeconds ?? POPULATION_DATA.intervalSeconds) * (o.tickHz ?? DEFAULT_TICK_HZ)));
   world.addSystem("simulation", "gameplay.population", () => { if (isAuthority(world) && !world.isReplaying) sp.step(); }, { every });
   world.addSystem("simulation", "gameplay.animalAI", animalAISystem);
+  world.addSystem("simulation", "gameplay.migration", () => migrationTick(world, o.viewpoints, o.buildings), { every: DEFAULT_TICK_HZ }); // ADR-800: day-boundary migration director (1 Hz clock read)
   return sp;
 }

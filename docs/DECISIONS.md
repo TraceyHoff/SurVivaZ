@@ -17723,3 +17723,82 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   (gameplay catch-up incl. resident-parity + streaming path; persist production round trip;
   render level matrix + spawning caps; client stage derivation); full gameplay / render /
   client / server / persist suites; typecheck all five.
+- ADR-800 living world II (user picked menu items 3+7+8+9 on 2026-12-16, "Design and
+  implement"): the world keeps living by the weather, the clock and the season — every
+  behaviour rides a cadence that already exists (the animal think tick, the bot think
+  sensors, a 1 Hz day-boundary director, the renderer's ambient pass); no new per-tick
+  scans, no new entities or components, no schema change, no new art. (3) DUST DEVILS
+  (render, weatherFx.ts): one roaming column of the existing fx_dust sprite inside
+  WeatherFx's ADR-799 ambient block — no IsoRenderer change, the devil rides the same
+  update() call. Gate is the pure dustDevilLevel: ADR-799's dry-kind signal (Heat /
+  HeatLightning full, dry summer Windy half — the drought pattern is not replicated)
+  times wind times outdoors; wet kinds never, and calm hot air raises motes only, never a
+  vortex. Formation samples the view (4 tries) and refuses points within 9 tiles of the
+  view centre (never on top of the player); the column wanders downwind with a slow
+  sinusoidal veer at 1–2.6 tiles/s for 22–40 s, motes spawn at a rotating offset with
+  tangential velocity + rise (cap 34 at full quality, scaled by QualityTier.particles
+  like every bucket), the envelope fades in over 1.5 s and out over the last 2.5 s (a
+  weather change hurries the fade); at most ONE devil exists, with a 25–60 s wait between
+  attempts. Purely cosmetic: nothing simulated, nothing saved. (7) ANIMALS LIVE BY THE
+  WEATHER (gameplay, population.ts animalAISystem): weather goals sit in ADR-462's
+  think-tick slot — below threat/flee/fight, pack share, predator senses, bait and
+  denning, above the cosmetic drink roll — deterministic (no chance roll), behind the
+  same near-player gate (40 tiles) and bounded radii as the drink search. Drought (the
+  ADR-701 pattern state, weatherPatternState) or a hot kind (Heat / HeatLightning) sends
+  a wild animal to water: Drink in place beside water, else walk findDrinkShore's shore
+  and drink on arrival (the existing arrival branch). A storm sends it to cover: the new
+  findCoverTile is the directed canopy search ADR-462 never had — the same expanding-ring
+  walk as findDrinkShore, for the nearest forest tile (spawns.json biomes forest = 4)
+  within 14 tiles; an animal already on canopy or under a roof (shadeLingerAt) waits the
+  storm out in place. Morning graze bias: at dawn the ADR-495 Idle-first roll is weighted
+  (x0.25 wander share) for HERD_DEER_KEYS only — the only kinds with a graze behaviour
+  (herdGrazeTick turns the Idle on grass into a graze); other kinds keep the plain roll
+  and simply idle at their destination, per the no-new-animation rule. Tamed animals
+  (Mount/Tamed) are gated out by the existing `tame` flag; pets are not in the AI pass at
+  all (ADR-145). Weather reads reuse state the sim already maintains (Weather env +
+  pattern resource); lookups happen only at the think tick. (8) AI-HUMAN DAILY RHYTHM
+  (gameplay, ai/rhythm.ts): scoped to the real gaps — the audit found routines already
+  prefer work by day and sleep in the 0.85–0.2 slot, the sleep behaviour + baseSleepRun
+  already bed bots down at night (bots run the same Survival sim, so sleep restores
+  them), ADR-446 already gathers clan/party bots at the hearth at dusk with the planner's
+  cook pre-goal doing the cooking (solo bots eat from their bags by ADR-446's design —
+  recorded, not changed), the planner EVENING() pre-goal already stocks the fire, and
+  the planner ladder already obtains and wears a torch. The layer adds: a rhythm sensor
+  (fillRhythmSensors, run with the other fill*Sensors on think ticks in buildAgentView)
+  reading the clock into day/evening/night bands (dusk = evening; dawn = day) plus the
+  first unworn owned light (heldLight item wearing in the off hand — torch/lantern);
+  `head_home`, a dusk-only, distance-scaled, zombie-safe-gated walk home (base bots use
+  baseReturnRun) that scores 0 for any bot on a hire job — player orders outrank the
+  rhythm, the rhythm fills idle time; and `carry_light`, which after dark pushes the
+  planner wear step's own `wear:<slot>` action for that unworn light (60-tick cooldown).
+  NO settling behaviour is added (the Dec 6 hiring ruling stands); night stays the sleep
+  behaviour's slot. (9) MIGRATION DAY (gameplay, population.ts): a 1 Hz director
+  registered by installPopulation (gameplay.migration) that only reads the clock; when
+  the day turns it checks the day's roll — migrationDaysForSeason is a pure hash of
+  (world seed, absolute season number): 1–2 days per season, never the season-turn day
+  itself in a 15-day season (ADR-785 owns that day), so the same seed migrates on the
+  same days. migrationPlan draws species + size (8–14) from the same hash family: land
+  herds from the ADR-785 cohort (deer / red deer / elk / stag — the moose is excluded as
+  a mount species) or a goose flock (the wild flock bird in the spawn tables; ducks are
+  shore birds in 2–4 groups and crows are carrion-driven, so neither is a migrant).
+  launchMigration enters the group at the resident-area edge (44 tiles from the first
+  viewpoint) on a shared heading through a crossing point offset 10–18 tiles from the
+  viewpoint (passes near the player, never on them), exit mirrored at the far edge,
+  per-animal jitter only — no flocking, no neighbour scans. Spawn points go through
+  populationBlocked (unwalkable / structures / building grid / Permissions claims — the
+  spawner's own notion). Each migrant is an ordinary animal plus a runtime-only drive
+  (module WeakMap — never an entity, never saved, no schema change): the AI pass walks
+  it at the normal think cadence, below flee/fight/bait; arrival, or the ~2-game-hour
+  window closing near survivors, settles it as a normal wild animal with its home there;
+  the window closing far from every survivor (>60 tiles) despawns it — it walked off the
+  resident area for good. On unload a migrant persists by the normal animal rules; after
+  a reload its drive is simply gone and it lives where it was. No UI banner. Gates:
+  adr800 suites (render: gating matrix, lifecycle — cap one, centre distance, downwind
+  travel, death, quality cap; gameplay: cover search, heat beeline + drink, storm cover
+  + stay, tame/pet exemption, flee priority, dawn/dusk graze counts; migration rolls,
+  plan bounds, edge spawn + shared heading, water/claim refusal, crossing walk, expiry
+  settle/despawn, director determinism; rhythm: phase bands, lightSlot worn/unworn/day,
+  head_home dusk-only + hire-outranks, carry_light action); full gameplay 3,394/0,
+  render 1,226/0, server 167/0, client 1,464 with only the known local-only adr393
+  missing-art ENOENT; typecheck clean in gameplay / render / client / server. Persist
+  untouched (no component or schema change). No re-pins: no existing suite moved.

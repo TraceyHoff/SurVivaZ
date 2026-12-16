@@ -88,11 +88,43 @@ export function ambientFxLevels(kind: number, a: Pick<AmbientInput, "summer" | "
   return { firefly, leafFall, petal, dust };
 }
 
+/**
+ * ADR-800 (item 3): the dust devil — a single roaming column of swirling dust on the dry-hot
+ * kinds, built from the same fx_dust sprite as ADR-799's dust motes. Purely cosmetic: it is
+ * WeatherFx-local state (nothing simulated, nothing saved), spawns at a respectful distance
+ * from the view centre (never on top of the player), wanders downwind for tens of seconds and
+ * fades out. At most ONE exists at a time. The gate reuses ADR-799's dry-kind signal (Heat /
+ * HeatLightning full, dry summer Windy half — the drought pattern is not replicated), and a
+ * devil additionally needs actual wind: calm hot air raises motes, not a vortex.
+ */
+export const DUST_DEVIL = {
+  /** Column particles alive at once at full quality / full envelope. */
+  cap: 34,
+  /** Column spawn rate (particles per second at full envelope). */
+  rate: 26,
+  /** Minimum distance from the view centre a devil may form at (tiles). */
+  minCentreDist: 9,
+  /** Seconds between formation attempts after a devil dies / a sample fails. */
+  retrySeconds: [25, 60] as readonly [number, number],
+  /** Lifetime range (seconds). */
+  lifeSeconds: [22, 40] as readonly [number, number],
+} as const;
+/** Target level 0..1 for dust-devil formation: dry kinds x wind x outdoors. Pure. */
+export function dustDevilLevel(kind: number, a: Pick<AmbientInput, "summer" | "windLevel" | "outdoors">): number {
+  const dry = kind === WeatherKindId.Heat || kind === WeatherKindId.HeatLightning ? 1 : kind === WeatherKindId.Windy ? 0.5 * a.summer : 0;
+  return dry * clamp01(a.windLevel) * clamp01(a.outdoors);
+}
+
 export interface WeatherFxView { /** visible tile-space box */ x0: number; y0: number; x1: number; y1: number; tiles: number }
 
 export class WeatherFx {
-  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [] };
-  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0 };
+  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [] };
+  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0 };
+  /** ADR-800: the one live dust devil (position in tile space), plus the wait until the next formation attempt. */
+  private devil: { x: number; y: number; ox: number; oy: number; age: number; life: number; spin: number } | undefined;
+  private devilWait = 0;
+  /** ADR-800: dust-devil state (diag / tests): active flag, current + formation position, live column particles. */
+  devilState(): { active: boolean; x: number; y: number; spawnX: number; spawnY: number; particles: number } { this.prune(); return { active: this.devil !== undefined, x: this.devil?.x ?? 0, y: this.devil?.y ?? 0, spawnX: this.devil?.ox ?? 0, spawnY: this.devil?.oy ?? 0, particles: this.live.devil!.length }; }
   /** ADR-747: transition particle rates 0..1 (the renderer writes them per frame with sxParticleRates). */
   readonly season: SxParticles = { leafTurn: 0, leafAutumn: 0, flurry: 0, drip: 0, petal: 0 };
   /** ADR-747: live transition particles (diag / tests). */
@@ -170,6 +202,51 @@ export class WeatherFx {
             else if (name === "petal") live.push(vfx.spawn({ spriteId: id, x, y, z: 2.5 + rnd() * 3, vz: -(0.45 + rnd() * 0.35), vx: wind.x * (0.5 + rnd() * 0.5), vy: wind.y * (0.5 + rnd() * 0.5), lifetime: 4 + rnd() * 2, age: rnd() * 0.5, scale: 0.55 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.9 }));
             else live.push(vfx.spawn({ spriteId: id, x, y, z: 0.2 + rnd() * 0.8, vx: wind.x * (1.2 + rnd() * 0.8), vy: wind.y * (1.2 + rnd() * 0.8), lifetime: 1.6 + rnd(), age: rnd() * 0.5, scale: 0.8 + rnd() * 0.7, emissive: false, fade: true, alpha: 0.3 }));
           }
+        }
+      }
+      // ADR-800: the dust devil. One column at a time: it forms away from the view centre,
+      // wanders downwind (with a slow sinusoidal veer), and its particle envelope fades in
+      // over the first moments and out over the last seconds — no pop-in either way. When
+      // the weather leaves the dry kinds the devil is hurried into its fade-out. Column
+      // motes spawn at a rotating offset around the centre with tangential velocity and a
+      // rise, so the column reads as a swirl without any per-particle steering.
+      const dLevel = dustDevilLevel(kind, ambient);
+      const dLive = this.live.devil!;
+      if (this.devil) {
+        const dv = this.devil; dv.age += dt;
+        if (dLevel <= 0) dv.age = Math.max(dv.age, dv.life - 2); // weather turned: fade out fast
+        const heading = Math.atan2(wind.y, wind.x) + Math.sin(dv.age * 0.35 + dv.spin) * 0.55;
+        const speed = 1 + ambient.windLevel * 1.6;
+        dv.x += Math.cos(heading) * speed * dt; dv.y += Math.sin(heading) * speed * dt;
+        const out = dv.x < view.x0 - 4 || dv.x > view.x1 + 4 || dv.y < view.y0 - 4 || dv.y > view.y1 + 4;
+        if (dv.age >= dv.life || out) { this.devil = undefined; this.acc.devil = 0; this.devilWait = DUST_DEVIL.retrySeconds[0] + rnd() * (DUST_DEVIL.retrySeconds[1] - DUST_DEVIL.retrySeconds[0]); }
+        else {
+          const env = Math.min(1, dv.age / 1.5, (dv.life - dv.age) / 2.5);
+          const id = idOf(AMBIENT_FX.dust.key);
+          if (id !== undefined && env > 0) {
+            const cap = Math.round(DUST_DEVIL.cap * this.scale);
+            this.acc.devil! += DUST_DEVIL.rate * this.scale * env * Math.min(0.1, dt);
+            while (this.acc.devil! >= 1) {
+              this.acc.devil! -= 1; if (dLive.length >= cap) { this.acc.devil = 0; break; }
+              const a = dv.spin + dv.age * 4.2 + rnd() * 0.7, r = 0.3 + rnd() * 0.55;
+              dLive.push(vfx.spawn({ spriteId: id, x: dv.x + Math.cos(a) * r, y: dv.y + Math.sin(a) * r, z: rnd() * 0.5,
+                vx: -Math.sin(a) * (1.3 + rnd() * 0.7) + wind.x * 0.35, vy: Math.cos(a) * (1.3 + rnd() * 0.7) + wind.y * 0.35, vz: 1.2 + rnd() * 1,
+                lifetime: 1 + rnd() * 0.6, age: rnd() * 0.3, scale: (0.7 + rnd() * 0.8) * (0.35 + 0.65 * env), emissive: false, fade: true, alpha: 0.36 * env }));
+            }
+          }
+        }
+      } else if (dLevel > 0) {
+        this.devilWait -= dt;
+        if (this.devilWait <= 0) {
+          // Formation attempts sample the view; a point too close to the centre (the player)
+          // is refused, and a failed attempt waits like a finished devil does.
+          const cx = (view.x0 + view.x1) / 2, cy = (view.y0 + view.y1) / 2;
+          let formed = false;
+          for (let i = 0; i < 4 && !formed; i++) {
+            const px = view.x0 + rnd() * (view.x1 - view.x0), py = view.y0 + rnd() * (view.y1 - view.y0);
+            if (Math.hypot(px - cx, py - cy) >= DUST_DEVIL.minCentreDist) { this.devil = { x: px, y: py, ox: px, oy: py, age: 0, life: DUST_DEVIL.lifeSeconds[0] + rnd() * (DUST_DEVIL.lifeSeconds[1] - DUST_DEVIL.lifeSeconds[0]), spin: rnd() * Math.PI * 2 }; formed = true; }
+          }
+          if (!formed) this.devilWait = DUST_DEVIL.retrySeconds[0] + rnd() * (DUST_DEVIL.retrySeconds[1] - DUST_DEVIL.retrySeconds[0]);
         }
       }
     }
