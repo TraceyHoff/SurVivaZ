@@ -17802,3 +17802,74 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   render 1,226/0, server 167/0, client 1,464 with only the known local-only adr393
   missing-art ENOENT; typecheck clean in gameplay / render / client / server. Persist
   untouched (no component or schema change). No re-pins: no existing suite moved.
+- ADR-801 AI humans: memory, grief, self-care, mutual aid (user picked AI-human menu
+  items 1+2+4+5 on 2026-12-16, "Design and implement"): bots remember individual
+  people, grieve their dead, tend their own wounds and aid their clanmates. Everything
+  rides cadences and hooks that already exist — the bot think (buildAgentView sensor
+  fills), the Died event subscription pattern, the 20-tick standing cadence; no new
+  per-tick scans, no new components, no schema change, no new art. Persistence follows
+  ADR-798/800's pattern: the agent-identity blobs (social / aiLife) plus session world
+  resources; nothing new is saved. (1) PERSONAL AFFINITY (ai/social_memory.ts,
+  recruitment.ts): ADR-444's per-bot relationships already keyed trust AND affinity by
+  persistent pid — this batch reads affinity. New social events: healed (+0.25 trust /
+  +0.30 affinity), fed (+0.15/+0.20), aided (+0.20/+0.25), gave_aid (+0.05/+0.10),
+  killed (−0.90/−0.80). Negative affinity now decays on the same lastSeen refresh as
+  negative trust, slower (×0.98 vs ×0.95 — affinity is the longer memory); positive
+  affinity never decays; the 64-relation cap is unchanged. The TrustLedger mirrors
+  affinity beside trust (affinityToward), and hireTrust layers it over ADR-791 standing
+  (AFFINITY_HIRE vetoBelow −0.6 / softenAt +0.6 on the −1..1 scale, past ADR-478's
+  friendAt): affinity ≤ −0.6 refuses the hire whatever the clan says — even a friendly
+  clan's free hire; a hostile clan's refusal softens to the standard price when
+  affinity ≥ +0.6 and the bot's own trust is at least neutral (personal distrust still
+  refuses, and the clan never waives the price for a friend). (2) GRIEF (ai/grief.ts,
+  ai/life.ts): a Died subscription (installStanding's pattern, authority only) writes a
+  capped session log — tribe, victim pid, killer pid (player or bot, via
+  VitalsState.lastDamageSource with the ADR-791 attacker record as fallback), place,
+  tick. Clanmates consume it at their next think: LifeState.lastGriefTick feeds
+  deriveMood — ~1.5 days (ai_life.json gating.griefRecentTicks 108000) of the existing
+  "weary" label with the lonely social bonus added, no new MoodLabel so expressions are
+  untouched — and the killer takes a "killed" entry in each clanmate's personal
+  affinity; a victim notes its own killer the same way when it next thinks. The grief
+  GOAL is the low-priority `mourn` behaviour: walk to the death spot, linger 600 ticks,
+  resume — only for clanmates within 48 tiles, scores 0 on any hire job (ADR-800's
+  head_home pattern), zeroed for sick/wounded bots by withSickRest, and it displaces
+  life wants while unmourned (the life layer is the idle-time layer). (4) SELF-CARE
+  (ai/self_care.ts): the audit found thirst / hunger / cold / storm / cold-flu already
+  handled (drink, drink_water, eat — whose sensor already skips health-negative food,
+  so cooked beats raw — warm_up, seek_shelter, ADR-442's seek_care); the two real gaps
+  are closed. `tend_wound`: a bleeding or wound-infected bot uses its own bandage
+  through the ordinary consume path (eat:<slot> → cureDiseasesForItem: a plain bandage
+  staunches bleeding and rewinds an infection, a medicated one cures; the medicated
+  bandage is spent on an infection first). `infection_rest`: an infected bot with no
+  medicated bandage rests at home and voices the want through the existing bot-chat
+  channel (chatOnStart "needs_medicine", the ADR-442 sick_rest precedent; new lines in
+  agents.json). Both join the survival set — exempt from withHireDuty's Follow gating
+  and from withSickRest — and withSickRest's rest gate now also holds while a bot is
+  bleeding / wound-infected, so wound care gets the clear field ADR-442 gave a cold.
+  (5) MUTUAL AID (ai/mutual_aid.ts): item use has NO on-another-target path (the
+  consume system applies an item only to its user; the only offer command, PetOfferCmd,
+  is animals-only), so aid splits the way standing does — the planner owns intent (a
+  sensor over the existing clan/party lists inside the 12-tile senses band; the
+  `aid_clanmate` behaviour walks the giver over and scores 0 on a hire job) and a world
+  system on the standing cadence ("gameplay.aid", 20 ticks) owns execution at 2.5-tile
+  reach: transferItem moves surplus food to a hungry clanmate (it eats through its own
+  eat behaviour), cureDiseasesForItem plus the bandage's heal treats a bleeding /
+  infected one. Guards are checked in the sensor and again at execution: never the
+  giver's last food while it could need it (surplus = a second ready food, or one food
+  and a full belly), never a bandage the giver needs itself, no aid across a grudge
+  (affinity < −0.2) or hostile clan standing, one aid per giver per 600 ticks, on-duty
+  hires never give. Every executed aid lands in a session aid log; both bots note it at
+  their next think (receiver "fed"/"healed" — warms most; giver "gave_aid" — a little),
+  and a bot aiding the player notes gave_aid toward the player. Deliberate cut: a
+  PLAYER aiding a bot has no production source (no such command exists — the log
+  already carries any giver pid for the day one ships); aid needs adjacency, so the
+  ADR-446/800 dusk hearth is where it mostly happens, by design. The Dec 6 hiring
+  ruling is untouched (no settling changes). Gates: adr801_ai_depth (20 tests: affinity
+  events / decay / caps / persistence round trip, hire veto + soften stacking, grief
+  mood + expiry, mourn goal vs hire job, killer affinity, self-care sensor + bandage
+  choice, Follow-duty bandaging, infection rest + medicine want, cooked-over-raw pin,
+  aid feed / bandage / self-need / hostile / grudge / affinity both ways / senses
+  range); full gameplay 3,417/0, server 167/0, persist+render 1,309/0, client 1,464
+  with only the known local-only adr393 missing-art ENOENT; typecheck clean in
+  gameplay / client / server. Persist untouched (no component or schema change). No
+  re-pins: no existing suite moved.

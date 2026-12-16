@@ -27,11 +27,19 @@ export const SOCIAL_EVENTS = {
   partied: { trust: 0.15, affinity: 0.2 }, clanmate: { trust: 0.2, affinity: 0.15 }, traded: { trust: 0.05, affinity: 0.05 },
   helped: { trust: 0.2, affinity: 0.2 }, attacked: { trust: -0.5, affinity: -0.4 }, kicked: { trust: -0.3, affinity: -0.3 },
   left: { trust: -0.05, affinity: -0.1 },
+  // ADR-801: care and killing at person scale. Aid received (ai/mutual_aid.ts writes the log these are
+  // noted from) warms the receiver most; giving aid warms the giver a little; killing the bot — or one
+  // of its clanmates — is the deepest personal mark there is, short of the -1 clamp itself.
+  healed: { trust: 0.25, affinity: 0.3 }, fed: { trust: 0.15, affinity: 0.2 }, aided: { trust: 0.2, affinity: 0.25 },
+  gave_aid: { trust: 0.05, affinity: 0.1 }, killed: { trust: -0.9, affinity: -0.8 },
 } as const;
 export type SocialEventKind = keyof typeof SOCIAL_EVENTS;
 /** ADR-444: forgiveness — on each lastSeen refresh (seenEveryTicks) negative trust keeps this fraction of
  * itself (half-life ~2.3 min at 20 tps); below trustDecaySnap it snaps to 0. Positive trust never decays. */
-export const SOCIAL_MEMORY = { maxEvents: 8, maxRelations: 64, seenEveryTicks: 20 * 10, writeDebounceTicks: 20 * 15, trustDecayKeep: 0.95, trustDecaySnap: 0.01 };
+export const SOCIAL_MEMORY = { maxEvents: 8, maxRelations: 64, seenEveryTicks: 20 * 10, writeDebounceTicks: 20 * 15, trustDecayKeep: 0.95, trustDecaySnap: 0.01,
+  /** ADR-801: negative affinity fades on the same lastSeen refresh as trust, but slower (affinity is
+   * the longer memory — a grudge outlasts mere distrust). Positive affinity never decays. */
+  affinityDecayKeep: 0.98 };
 
 type SocialIdentity = Agent["identity"] & { social?: unknown };
 const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
@@ -95,14 +103,14 @@ export function affinityOf(agent: Agent, player: number): number {
  * stable PlayerId, never a recyclable entity id; rebuilt from the loaded record on first sight after a restart.
  * Sim-local only (never networked / persisted) — game.agents stays the source of truth.
  */
-export interface TrustLedger { byBot: Map<number, Map<number, number>> }
+export interface TrustLedger { byBot: Map<number, Map<number, number>>; affinityByBot: Map<number, Map<number, number>> }
 export const TrustLedgerRes = defineResource<TrustLedger>("gameplay.TrustLedger");
 const syncTrustLedger = (world: World, botPid: number, m: SocialMemory): void => {
   let ledger = world.getResource(TrustLedgerRes);
-  if (!ledger) { ledger = { byBot: new Map() }; world.setResource(TrustLedgerRes, ledger); }
-  const rel = new Map<number, number>();
-  for (const [k, r] of Object.entries(m.relationships)) rel.set(Number(k), r.trust);
-  ledger.byBot.set(botPid, rel);
+  if (!ledger) { ledger = { byBot: new Map(), affinityByBot: new Map() }; world.setResource(TrustLedgerRes, ledger); }
+  const rel = new Map<number, number>(); const aff = new Map<number, number>();
+  for (const [k, r] of Object.entries(m.relationships)) { rel.set(Number(k), r.trust); aff.set(Number(k), r.affinity); }
+  ledger.byBot.set(botPid, rel); ledger.affinityByBot.set(botPid, aff);
 };
 /** Remembered trust of bot `bot` toward `player` (0 = unknown / neutral). */
 export function trustToward(world: World, bot: Entity, player: number): number {
@@ -111,6 +119,16 @@ export function trustToward(world: World, bot: Entity, player: number): number {
   const botPid = world.isRegistered(PlayerId) && world.has(bot, PlayerId) ? world.getField(bot, PlayerId, "id") ?? 0 : 0;
   if (!botPid) return 0;
   return ledger.byBot.get(botPid)?.get(player) ?? 0;
+}
+/** ADR-801: remembered affinity of bot `bot` toward `player` (0 = unknown / neutral) — the world-side
+ * mirror of affinityOf, for agent-less readers (the hire path's affinity layer, the aid system's
+ * grudge gate). Same sync point and keying as trustToward. */
+export function affinityToward(world: World, bot: Entity, player: number): number {
+  if (!player) return 0;
+  const ledger = world.getResource(TrustLedgerRes); if (!ledger) return 0;
+  const botPid = world.isRegistered(PlayerId) && world.has(bot, PlayerId) ? world.getField(bot, PlayerId, "id") ?? 0 : 0;
+  if (!botPid) return 0;
+  return ledger.affinityByBot.get(botPid)?.get(player) ?? 0;
 }
 
 /**
@@ -179,6 +197,9 @@ export function observeSocialMemory(world: World, self: Entity, agent: Agent): v
       // single accidental hit stops mattering after a few minutes and a double attack blocks hiring only
       // briefly. Positive trust never decays: friendships persist, grudges do not.
       if (r.trust < 0) { r.trust = clamp(r.trust * SOCIAL_MEMORY.trustDecayKeep); if (Math.abs(r.trust) < SOCIAL_MEMORY.trustDecaySnap) r.trust = 0; }
+      // ADR-801: negative affinity fades on the same refresh, slower — the brief's "slow decay toward
+      // 0" on standing's rhythm (the lastSeen refresh IS the decay rhythm social memory has).
+      if (r.affinity < 0) { r.affinity = clamp(r.affinity * SOCIAL_MEMORY.affinityDecayKeep); if (Math.abs(r.affinity) < SOCIAL_MEMORY.trustDecaySnap) r.affinity = 0; }
       markDirty(agent, tick);
     }
   }

@@ -121,13 +121,16 @@ export function sickCareBehaviors(): GameBehavior[] {
  * `gather` is the one conditional exemption — a hungry bot with no food in its bag may gather (that
  * is how it gets the food the cure needs); the gate closes again the moment it carries food.
  */
-const SICK_EXEMPT = new Set(["flee", "eat", "drink", "drink_water", "warm_up", "cool_down", "seek_shelter", "sleep", "rest", "tend_fire", "seek_care", "work_forage"]);
+const SICK_EXEMPT = new Set(["flee", "eat", "drink", "drink_water", "warm_up", "cool_down", "seek_shelter", "sleep", "rest", "tend_fire", "seek_care", "work_forage", "tend_wound", "infection_rest"]); // ADR-801: wound care is survival, not work
 export function withSickRest(b: GameBehavior): GameBehavior {
   if (SICK_EXEMPT.has(b.name)) return b;
   const [first, ...rest] = b.considerations; if (!first) return b;
   return { ...b, considerations: [{ ...first, curve: { type: "linear", m: 1, b: 0 }, input: (c) => {
     const w = c.world as AgentWorldView & SickSensors;
-    if (!w.sickCare) return evalCurve(first.curve, first.input(c));
+    // ADR-801: the rest gate also holds while the bot carries an open wound — bleeding or a
+    // wound infection (view.selfCare, ai/self_care.ts) — so tend_wound / infection_rest get
+    // the same clear field seek_care gets for a cold: work, wants and travel all wait.
+    if (!w.sickCare && !w.selfCare) return evalCurve(first.curve, first.input(c));
     if (b.name === "gather" && c.self.hunger < 0.55 && w.food === undefined) return evalCurve(first.curve, first.input(c));
     return 0;
   } }, ...rest] };

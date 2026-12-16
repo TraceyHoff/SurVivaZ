@@ -37,7 +37,7 @@ import { LootSource } from "./loot_labels.js";
 import { indexEntity } from "./spawn.js";
 import { meetsSkill } from "./systems/crafting.js";
 import { StationKind } from "./defs.js";
-import { trustToward } from "./ai/social_memory.js"; // ADR-444: hire price / refusal by remembered trust
+import { affinityToward, trustToward } from "./ai/social_memory.js"; // ADR-444: hire price / refusal by remembered trust; ADR-801: affinity layer
 import { STANDING, addStanding, standingOf } from "./standing.js"; // ADR-791: group standing adjusts hire trust
 import type { PieceDef } from "./defs.js";
 import type { NameLookup } from "./economy/provenance.js";
@@ -171,17 +171,35 @@ export function hireWorkerValidate(world: World, actor: Entity, target: Entity):
 }
 
 /**
+ * ADR-801: personal affinity layered on the clan result, in ADR-791's ±band language (affinity
+ * lives on the -1..1 social scale, so the bands sit at ±0.6 — past ADR-478's friendAt 0.3, short
+ * of the clamp): at or below vetoBelow the bot personally refuses this person, whatever the clan
+ * says — even a friendly clan cannot hire out a bot to someone it watched kill its clanmate.
+ * At or above softenAt, with personal trust at least neutral, a close personal friend softens a
+ * hostile clan's outright refusal back to the standard price (trust 0) — the clan still does not
+ * waive the price, and the bot's own distrust (trust < refuseBelow) still refuses on its own.
+ */
+export const AFFINITY_HIRE = { vetoBelow: -0.6, softenAt: 0.6 } as const;
+
+/**
  * ADR-791: the trust a hire is priced by, adjusted by the actor's standing with the bot's
  * group. A group that holds the player friendly waives both refusal and price (the hire is
  * free however wary this one bot is); a group at hostile standing refuses outright, however
  * much this bot personally trusts the player. Between the bands, per-bot trust rules alone.
+ * ADR-801 layers personal affinity on top (see AFFINITY_HIRE): the veto is checked first and
+ * beats every clan band; the soften applies only to a refusal the clan band itself produced.
  */
 export function hireTrust(world: World, actor: Entity, target: Entity, trust: number): number {
+  const aff = affinityToward(world, target, pidOf(world, actor));
+  if (aff <= AFFINITY_HIRE.vetoBelow) return TRUST_HIRE.refuseBelow - 0.5;
   const tribe = tribeOf(world, target);
   if (!tribe) return trust;
   const standing = standingOf(world, actor, tribe);
   if (standing >= STANDING.friendlyAt) return Math.max(trust, TRUST_HIRE.freeAt);
-  if (standing <= STANDING.hostileAt) return Math.min(trust, TRUST_HIRE.refuseBelow - 0.5);
+  if (standing <= STANDING.hostileAt) {
+    if (trust >= 0 && aff >= AFFINITY_HIRE.softenAt) return 0; // ADR-801: a close friend pays standard despite the clan
+    return Math.min(trust, TRUST_HIRE.refuseBelow - 0.5);
+  }
   return trust;
 }
 

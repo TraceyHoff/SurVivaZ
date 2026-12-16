@@ -58,7 +58,10 @@ export interface LifeWantTarget {
 }
 export interface LifeSensors { lifeWant?: LifeWantTarget; lifeMood?: LifeMood }
 export interface LifeVitals { hunger: number; thirst: number; hp: number; cold: boolean }
-export interface LifeRecent { tick: number; lastSocialTick: number; lastAttackedTick: number; lastWantTick: number }
+export interface LifeRecent { tick: number; lastSocialTick: number; lastAttackedTick: number; lastWantTick: number;
+  /** ADR-801: tick of the last clanmate death this bot learned of (ai/grief.ts); optional so
+   * pre-801 callers / records read as "never grieved". */
+  lastGriefTick?: number }
 /** Persisted per-bot life state (identity.aiLife). Personality is derived, never stored. */
 export interface LifeState {
   v: 1; bornTick: number; activeWant?: string;
@@ -66,6 +69,8 @@ export interface LifeState {
   /** ADR-445: completed long-term aspirations (id -> tick), persisted like want progress. */
   aspirations: Record<string, { tick: number }>;
   lastSocialTick: number; lastAttackedTick: number; restStartedTick?: number;
+  /** ADR-801: tick of the most recent clanmate death (ai/grief.ts writes it; deriveMood reads it). */
+  lastGriefTick: number;
 }
 
 const u01 = (h: number): number => h / 4294967296;
@@ -74,7 +79,7 @@ const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFi
 
 // ---------------- data ----------------
 interface LifeData {
-  gating: { arriveTiles: number; attackedRecentTicks: number; cheerfulAfterTicks: number; dangerTiles: number; lonelyAfterTicks: number; minHp: number; minHunger: number; minThirst: number; restTicks: number; restlessAfterTicks: number; socialRangeTiles: number; socialTiles: number; wantCooldownTicks: number; waterSearchCap: number; waterSearchStride: number; waterSearchTiles: number };
+  gating: { arriveTiles: number; attackedRecentTicks: number; cheerfulAfterTicks: number; dangerTiles: number; griefRecentTicks: number; lonelyAfterTicks: number; minHp: number; minHunger: number; minThirst: number; restTicks: number; restlessAfterTicks: number; socialRangeTiles: number; socialTiles: number; wantCooldownTicks: number; waterSearchCap: number; waterSearchStride: number; waterSearchTiles: number };
   favouriteFoods: readonly string[]; keepsakes: readonly string[];
   mood: { cheerfulBonus: number; lonelySocialBonus: number; restlessExploreBonus: number; wearyRestBonus: number };
   rhythms: Record<LifeRhythm, { phases: readonly LifePhase[] }>;
@@ -91,7 +96,7 @@ export function lifeData(): LifeData {
   const d = raw as unknown as Record<string, unknown>;
   const err: string[] = [];
   const g = d.gating as Record<string, unknown> | undefined;
-  const numKeys = ["arriveTiles", "attackedRecentTicks", "cheerfulAfterTicks", "dangerTiles", "lonelyAfterTicks", "minHp", "minHunger", "minThirst", "restTicks", "restlessAfterTicks", "socialRangeTiles", "socialTiles", "wantCooldownTicks", "waterSearchCap", "waterSearchStride", "waterSearchTiles"];
+  const numKeys = ["arriveTiles", "attackedRecentTicks", "cheerfulAfterTicks", "dangerTiles", "griefRecentTicks", "lonelyAfterTicks", "minHp", "minHunger", "minThirst", "restTicks", "restlessAfterTicks", "socialRangeTiles", "socialTiles", "wantCooldownTicks", "waterSearchCap", "waterSearchStride", "waterSearchTiles"];
   if (!g || numKeys.some((k) => typeof g[k] !== "number")) err.push("gating must carry every numeric knob");
   const strList = (v: unknown): v is readonly string[] => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string");
   if (!strList(d.favouriteFoods)) err.push("favouriteFoods must be a non-empty string list");
@@ -152,6 +157,10 @@ export function deriveMood(_p: LifePersonality, vitals: LifeVitals, recent: Life
   const attacked = recent.tick - recent.lastAttackedTick < g.attackedRecentTicks;
   const needy = vitals.hp < 0.6 || vitals.hunger < 0.6 || vitals.thirst < 0.6 || vitals.cold;
   if (needy || attacked) return { label: "weary", social: 0, explore: 0, rest: m.wearyRestBonus };
+  // ADR-801: grief — a clanmate's death sits on the bot for ~1.5 days (gating.griefRecentTicks):
+  // the existing "weary" label (no new MoodLabel, so expressions stay untouched), but with the
+  // lonely social pull added — the grieving bot seeks company and rest, not work or wandering.
+  if (recent.tick - (recent.lastGriefTick ?? -1e9) < g.griefRecentTicks) return { label: "weary", social: m.lonelySocialBonus, explore: 0, rest: m.wearyRestBonus };
   if (sinceSocial > g.lonelyAfterTicks) return { label: "lonely", social: m.lonelySocialBonus, explore: 0, rest: 0 };
   if (hadWant && sinceWant > g.restlessAfterTicks) return { label: "restless", social: 0, explore: m.restlessExploreBonus, rest: 0 };
   if (hadWant && sinceWant < g.cheerfulAfterTicks) return { label: "cheerful", social: m.cheerfulBonus, explore: m.cheerfulBonus, rest: m.cheerfulBonus };
@@ -190,6 +199,7 @@ export function lifeStateOf(agent: Agent, tick = 0): LifeState {
     completed, snooze, aspirations,
     lastSocialTick: num(raw?.lastSocialTick, num(raw?.bornTick, tick)),
     lastAttackedTick: num(raw?.lastAttackedTick, -1e9),
+    lastGriefTick: num(raw?.lastGriefTick, -1e9),
     ...(typeof raw?.restStartedTick === "number" ? { restStartedTick: raw.restStartedTick } : {}),
   };
   Object.defineProperty(st, "__ok", { value: true, enumerable: false }); id.aiLife = st; return st;
@@ -309,7 +319,7 @@ export function pickPersonalWant(agent: Agent, world: World, view: AgentWorldVie
 export function pickWithMood(agent: Agent, world: World, view: AgentWorldView & LifeSensors, p: LifePersonality, st: LifeState, tick: number, phase: LifePhase, ix: { itemId: Map<string, number>; handRecipe: Map<number, number> } | undefined, defs: GameDefs | undefined, vitals?: LifeVitals): LifeWantTarget | null {
   if (!routineAllows(p, phase)) return null;
   const d = lifeData(); const g = d.gating;
-  const mood = deriveMood(p, vitals ?? vitalsOf(world, agent.bb.get<Entity>("selfEntity")), { tick, lastSocialTick: st.lastSocialTick, lastAttackedTick: st.lastAttackedTick, lastWantTick: lastWantTick(st) });
+  const mood = deriveMood(p, vitals ?? vitalsOf(world, agent.bb.get<Entity>("selfEntity")), { tick, lastSocialTick: st.lastSocialTick, lastAttackedTick: st.lastAttackedTick, lastWantTick: lastWantTick(st), lastGriefTick: st.lastGriefTick });
   const self = agent.bb.get<Entity>("selfEntity");
   const aspiration = aspirationOf(agent, st);
   let best: LifeWantTarget | null = null; let bestScore = 0;
@@ -458,7 +468,7 @@ export function fillLifeSensors(world: World, self: Entity, view: AgentWorldView
     hunger: (sv?.hunger ?? 100) / 100, thirst: (sv?.thirst ?? 100) / 100,
     hp: hp ? hp.hp / Math.max(1, hp.max) : 1, cold: view.cold === true,
   };
-  const mood = deriveMood(personalityOf(agent), vitals, { tick, lastSocialTick: st.lastSocialTick, lastAttackedTick: st.lastAttackedTick, lastWantTick: lastWantTick(st) });
+  const mood = deriveMood(personalityOf(agent), vitals, { tick, lastSocialTick: st.lastSocialTick, lastAttackedTick: st.lastAttackedTick, lastWantTick: lastWantTick(st), lastGriefTick: st.lastGriefTick });
   view.lifeMood = mood;
   // ---- complete the active want when the world says so (eat/socialize/garden complete in the behaviour) ----
   if (st.activeWant === "keepsake" && self !== undefined) {
@@ -476,7 +486,10 @@ export function fillLifeSensors(world: World, self: Entity, view: AgentWorldView
       else if (tick - st.restStartedTick >= g.restTicks) completeWant(agent, "rest", tick);
     } else if (st.restStartedTick !== undefined) { delete st.restStartedTick; markAiLifeDirty(agent, tick); }
   }
-  if (!isLifeIdle(world, self, view, agent)) { delete view.lifeWant; return; }
+  // ADR-801: an unmourned clanmate death displaces hobbies entirely — the life layer is the
+  // idle-time layer, and a bot with a death to mourn is not idle. (An uncured infection needs
+  // no such rule here: withSickRest already zeroes life_want while view.selfCare is set.)
+  if (view.grief !== undefined || !isLifeIdle(world, self, view, agent)) { delete view.lifeWant; return; }
   const defs = world.getResource(GameplayConfig)?.defs;
   const want = pickWithMood(agent, world, view, personalityOf(agent), st, tick, currentPhaseKey(world), defs ? defIndex(defs) : undefined, defs, vitals);
   if (want) {

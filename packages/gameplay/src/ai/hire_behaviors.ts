@@ -433,7 +433,7 @@ export function fillHireSensors(world: World, self: Entity, view: AgentWorldView
 /** Follow is a duty, not a suggestion to the social/building scheduler. Do not let a scheduled
  * night sleep or a greeting beat catching up, guarding, or a concrete survival trip. Other jobs are unchanged. */
 export function withHireDuty(b: GameBehavior): GameBehavior {
-  if (b.name.startsWith("work_") || ["flee", "eat", "drink", "drink_water", "warm_up", "cool_down", "seek_shelter", "seek_care"].includes(b.name)) return b; // ADR-442: a sick bot rests even on Follow duty
+  if (b.name.startsWith("work_") || ["flee", "eat", "drink", "drink_water", "warm_up", "cool_down", "seek_shelter", "seek_care", "tend_wound", "infection_rest"].includes(b.name)) return b; // ADR-442: a sick bot rests even on Follow duty; ADR-801: wound care likewise (survival outranks the job)
   const [first, ...rest] = b.considerations; if (!first) return b;
   // Preserve the consideration count/weight: adding a neutral factor would change core's compensation
   // and unintentionally rescore every unhired bot. Pre-evaluate just the first curve, or gate it to zero.
