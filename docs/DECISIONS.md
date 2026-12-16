@@ -17873,3 +17873,33 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   with only the known local-only adr393 missing-art ENOENT; typecheck clean in
   gameplay / client / server. Persist untouched (no component or schema change). No
   re-pins: no existing suite moved.
+- ADR-802 Diag overlay usable on mobile (user report 2026-12-16: the ?diag=1 readout
+  covered the whole phone screen — the game invisible behind it, lines trailing off so
+  a screenshot caught only part): CLIENT PRESENTATION ONLY — nothing the diag measures
+  or computes changes; the readout lines are byte-identical, activation stays ?diag=1.
+  The old full-screen <pre> becomes a compact translucent panel (apps/client/src/
+  diag.ts): top-left, max-width min(96vw, 560px), max-height 58vh, same dark
+  translucent background, text wraps (pre-wrap + overflow-wrap:anywhere, 10px
+  monospace) so nothing trails off-screen. Two states, starting COLLAPSED: collapsed
+  shows only the ADR-795/797 hitch line (diagSummaryLine — the produced "hitch …" line,
+  else the readout's first line; no new metrics), expanded shows the full readout in a
+  touch-scrollable body (overflow-y auto, -webkit-overflow-scrolling, touch-action
+  pan-y). A header toggle (tap/click) flips states; a [Copy readout] button copies the
+  ENTIRE current readout — every line, untruncated, exactly as generated
+  (copyDiagText: navigator.clipboard.writeText first; on absence/rejection a transient
+  off-screen textarea + execCommand("copy") fallback, cleaned up after; success shows
+  "Copied" for ~2 s). If both paths fail the panel says so honestly ("Copy failed —
+  select the text in the box below"), auto-expands, and opens the readout in a
+  selectable textarea block (the ADR-566 pattern — a textarea stays selectable under
+  ADR-133's long-press block). Pointer events exist only on the panel; the rest of the
+  screen keeps playing. Desktop gets the same panel; no other HUD element changes. The
+  readout <pre> keeps its long-standing #diag id. Gates: adr802_diag_panel (7 tests:
+  clipboard success receives a 200-line readout verbatim, rejection → fallback with the
+  same text, both-fail → false; summary-line selection; collapsed/expanded visible
+  text; DOM — starts collapsed to one line, toggle expands, copy sends exactly the
+  expanded full text + "Copied" status that reverts, failure surface opens the
+  selectable block); full client 1,471 passed with only the known local-only adr393
+  items_preserve.png ENOENT; client typecheck clean. One re-pin: adr543's overlay
+  tests now expand the panel (click #diag-toggle) before reading #diag — access path
+  only, every content assertion unchanged, since the overlay now starts collapsed;
+  adr566 passes untouched. No gameplay/render/server/persist changes.

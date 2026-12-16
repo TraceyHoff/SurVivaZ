@@ -2,6 +2,8 @@
  * ?diag=1: on-screen diagnostics (screenshot-able on phones). Refreshes ~2x/s from cheap getters only:
  * GL caps/limits, atlas layers/size/downscale vs MAX_ARRAY_TEXTURE_LAYERS, VRAM, frame draw calls/sprites, entity count,
  * snapshot-received, sim tick rate, gl.getError, a centre-pixel readback, and the last error.
+ * ADR-802: presentation is a compact translucent panel (collapsed to the hitch line, expandable,
+ * touch-scrollable, with a copy-the-whole-readout button) — the measurements above are unchanged.
  */
 import { mountUi } from "./ui-root.js";
 import { backendLine, navigatorGpu, startGpuProbe } from "./gpu-probe.js";
@@ -23,6 +25,49 @@ export interface DiagSources { renderer(): IsoRenderer | undefined; entities(): 
 let lastError = "";
 const hex = (r: number, g: number, b: number): string => "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
 
+/**
+ * ADR-802: the collapsed panel's single line — the ADR-795/797 hitch line when the readout
+ * produced one, else the readout's first line. Always a line the readout already generated;
+ * no new metrics are computed for the panel.
+ */
+export function diagSummaryLine(lines: readonly string[]): string {
+  return lines.find((l) => l.startsWith("hitch ")) ?? lines[0] ?? "";
+}
+
+/** ADR-802: panel collapse state + the text each state shows (pure, unit-tested). */
+export interface DiagPanelView { expanded: boolean }
+export function diagVisibleText(view: DiagPanelView, lines: readonly string[]): string {
+  return view.expanded ? lines.join("\n") : diagSummaryLine(lines);
+}
+
+export interface DiagClipboardLike { writeText(text: string): Promise<void> }
+export interface DiagCopyDeps { clipboard?: DiagClipboardLike | undefined; fallbackCopy?: ((text: string) => boolean) | undefined }
+
+/** ADR-802 legacy copy path: a transient off-screen textarea + execCommand("copy"), removed after. */
+function domCopyFallback(text: string): boolean {
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.readOnly = true;
+  ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+  document.body.appendChild(ta);
+  ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+
+/**
+ * ADR-802: copy the ENTIRE readout text, exactly as generated. Async clipboard API first;
+ * where it is unavailable or rejects (non-secure context, permission), the textarea +
+ * execCommand fallback runs. Resolves false only when both paths fail.
+ */
+export async function copyDiagText(text: string, deps: DiagCopyDeps = {}): Promise<boolean> {
+  const clip = deps.clipboard ?? (typeof navigator !== "undefined" ? (navigator as { clipboard?: DiagClipboardLike }).clipboard : undefined);
+  if (clip) { try { await clip.writeText(text); return true; } catch { /* fall through to the legacy path */ } }
+  const fb = deps.fallbackCopy ?? domCopyFallback;
+  try { return fb(text); } catch { return false; }
+}
+
 export function startDiag(src: DiagSources): { afterRender(): void } | undefined {
   if (new URLSearchParams(location.search).get("diag") !== "1") return undefined;
   addEventListener("error", (e) => { lastError = `${e.message} @${e.filename?.split("/").pop()}:${e.lineno}`; });
@@ -32,9 +77,47 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
   console.warn = (...a: unknown[]) => { const t = a.map(String).join(" "); if (/\[render\]|oom|exceed|incomplete/i.test(t)) lastError = "warn: " + t.slice(0, 240); cw(...a); };
   // ADR-611: WebGPU capability probe (engine route 1, slice 0) — diag-only, kicked once here.
   const gpuProbe = startGpuProbe(navigatorGpu());
-  const el = document.createElement("pre"); el.id = "diag";
-  el.style.cssText = "position:fixed;left:4px;top:4px;z-index:9999;margin:0;padding:6px 8px;max-width:min(96vw,560px);white-space:pre-wrap;font:11px/1.35 ui-monospace,monospace;color:#cfe;background:rgba(0,0,0,.72);border-radius:6px;pointer-events:none";
-  mountUi(el);
+  // ADR-802: the readout lives in a compact translucent panel, not a full-screen takeover:
+  // top-left, capped at 58vh, collapsed to the hitch summary line so the game stays visible;
+  // tap the header toggle to expand into a touch-scrollable full readout, and [Copy readout]
+  // puts the entire untruncated text on the clipboard. Pointer events exist only on the
+  // panel itself — the rest of the screen keeps playing untouched.
+  const view: DiagPanelView = { expanded: false };
+  let readoutLines: string[] = [];
+  const panel = document.createElement("div"); panel.id = "diag-panel";
+  panel.style.cssText = "position:fixed;left:4px;top:4px;z-index:9999;display:flex;flex-direction:column;max-width:min(96vw,560px);max-height:58vh;background:rgba(0,0,0,.72);border-radius:6px;color:#cfe;font:11px/1.35 ui-monospace,monospace";
+  const header = document.createElement("div");
+  header.style.cssText = "display:flex;align-items:center;gap:8px;padding:4px 6px";
+  const btnCss = "padding:2px 6px;font:11px ui-monospace,monospace;color:#cfe;background:rgba(255,255,255,.08);border:1px solid rgba(207,238,255,.4);border-radius:4px";
+  const toggle = document.createElement("button"); toggle.id = "diag-toggle"; toggle.type = "button"; toggle.style.cssText = btnCss;
+  const copyBtn = document.createElement("button"); copyBtn.id = "diag-copy"; copyBtn.type = "button"; copyBtn.textContent = "Copy readout"; copyBtn.style.cssText = btnCss;
+  const copyStatus = document.createElement("span"); copyStatus.id = "diag-copy-status"; copyStatus.style.cssText = "font-size:10px;opacity:.85";
+  header.append(toggle, copyBtn, copyStatus);
+  const body = document.createElement("div");
+  body.style.cssText = "overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;min-height:0";
+  const el = document.createElement("pre"); el.id = "diag"; // the readout element keeps its long-standing id (ADR-543/566 pin it)
+  el.style.cssText = "margin:0;padding:0 8px 6px;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.35 ui-monospace,monospace;color:#cfe;user-select:text;-webkit-user-select:text";
+  body.append(el); panel.append(header, body);
+  mountUi(panel);
+  const paint = (): void => { toggle.textContent = view.expanded ? "▾ diag" : "▸ diag"; el.textContent = diagVisibleText(view, readoutLines); };
+  toggle.addEventListener("click", () => { view.expanded = !view.expanded; paint(); });
+  let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  copyBtn.addEventListener("click", () => {
+    const text = readoutLines.join("\n"); // the full readout, exactly as generated — never the clipped visible text
+    void copyDiagText(text).then((ok) => {
+      if (statusTimer) clearTimeout(statusTimer);
+      if (ok) { copyStatus.textContent = "Copied"; statusTimer = setTimeout(() => { copyStatus.textContent = ""; }, 2000); return; }
+      // Both copy paths failed: open the readout in a selectable text block (the ADR-566
+      // structure-dump pattern — a textarea stays selectable under ADR-133's long-press block).
+      copyStatus.textContent = "Copy failed — select the text in the box below";
+      view.expanded = true; paint();
+      document.querySelector("#diag-readout-text")?.remove();
+      const ta = document.createElement("textarea"); ta.id = "diag-readout-text"; ta.value = text; ta.readOnly = true;
+      ta.style.cssText = "position:fixed;left:4px;top:44px;z-index:10000;width:min(94vw,560px);height:50vh;font:10px/1.3 ui-monospace,monospace;color:#cfe;background:rgba(0,0,0,.92);border-radius:6px";
+      mountUi(ta); ta.focus(); ta.select();
+    });
+  });
+  paint();
   // ADR-566: structure dump trigger. Same pattern as window.__survivazLoadCost (ADR-370): a global
   // function returning the text + console.log, PLUS a tappable button that opens a copyable text
   // block (a phone has no console). Diag-only; nothing here exists when ?diag=1 is absent.
@@ -117,7 +200,7 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
     const sp = src.spawnPoints?.(); if (sp) L.push(`spawns (seed ${sp.seed}) ${sp.points.map((p) => `${p.x.toFixed(0)},${p.y.toFixed(0)}`).join("  ")}`);
     if (src.structureDump) L.push("structure dump: tap [Dump structure] (bottom-left) or __survivazStructureDump()");
     L.push(`last error: ${lastError || "none"}`);
-    el.textContent = L.join("\n");
+    readoutLines = L; paint(); // ADR-802: paint shows the summary line collapsed, the full readout expanded
     frameMax = 0; terrBuilds = 0; terrMs = 0; snapGapMax = 0; pagesQMax = 0; pagesIMax = 0; visitBuilds = 0; retierRuns = 0; // ADR-795/797: window counters restart
   }, 500);
   return { afterRender(): void {

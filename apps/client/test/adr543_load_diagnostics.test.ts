@@ -63,6 +63,9 @@ function renderDiag(serverLocation: string | undefined, loadCost: string): strin
     snapshot: () => ({ received: true, latestTick: 120, snapshots: 3 }),
   });
   vi.advanceTimersByTime(500);
+  // ADR-802: the overlay starts collapsed to the hitch line — expand the panel, then read the
+  // same full readout text these assertions have always pinned (content unchanged).
+  document.querySelector<HTMLButtonElement>("#diag-toggle")?.click();
   return document.querySelector("#diag")?.textContent ?? "";
 }
 
@@ -147,6 +150,7 @@ describe("?diag=1 overlay (ADR-543)", () => {
     vi.advanceTimersByTime(499);
     expect(el?.textContent).toBe("");
     vi.advanceTimersByTime(1);
+    document.querySelector<HTMLButtonElement>("#diag-toggle")?.click(); // ADR-802: expand from the collapsed hitch line
     expect(el?.textContent).toContain("server in Web Worker");
   });
 });
