@@ -17903,3 +17903,62 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   tests now expand the panel (click #diag-toggle) before reading #diag — access path
   only, every content assertion unchanged, since the overlay now starts collapsed;
   adr566 passes untouched. No gameplay/render/server/persist changes.
+- ADR-803 Ruin-anchored settling (user ruling 2026-12-16, SUPERSEDES ADR-673's hire gate):
+  settling is open to every bot again — hired, dismissed, or never hired — but only anchored
+  to an existing abandoned structure. A homeless bot (the pre-673 needs/personality gates and
+  claim cadence unchanged) claims an unclaimed ruin within the claim scan; the parcel is the
+  claim flag's existing privilege zone (claim_totem, radius 32, ADR-315) planted at the ruin —
+  no new parcel size. One household per structure (AbandonedSite.claimedBy, as before). On the
+  parcel the homeowner, hired or not, gets: repair/reclaim of the ruin; ADR-340 ruin-home
+  behaviour (furnishing, gardening, livestock, fire care); attached additions at the ruin; AND
+  entirely new structures — the homestead ladder re-anchored inside the parcel via the new
+  deterministic pickParcelSite (planner.ts: ring candidates around the claim centre, hut centre
+  at least 10 tiles inside the rim, yard clearing the ruin footprint, no water/pieces/nodes,
+  SITE_SPACING respected, NO rim escape — a full parcel yields no site). The parcel pick is
+  gated on the ruin being RESTORED (the claim plan reads done): an unrestored ruin is repaired
+  first and yields no site. Once a parcel site stands it becomes the planner's base anchor
+  (ADR-340 precedence: ruinBase anchors the plan exactly while no hut site stands); the ruin
+  stays the claim of record, and ruin repair keeps flowing through the claim plan and the
+  autonomy repair sensor (both hire-free now). The empty-land path is REMOVED for every bot:
+  chooseClaim's pickBaseSite "new" branch and fillPlanSensors' bare site pick are gone; the
+  legacy adoption path (adoptExisting / planOwnHome) survives untouched, so pre-ADR-803
+  from-scratch bases stay standing and their bots re-adopt and maintain them. Player-ordered
+  construction at the player's base (a hire job) is untouched, as is BotHome relocation
+  (employer-driven, hired-only). Defences: the planner defence goal + ADR-342 turret ammo
+  stocking are homeowner work on the parcel, hired or not (the sensor already keyed on the
+  bot's own claim; the autonomy repair/reclaim sensors dropped their isHiredBot conditions).
+  Claims persist across hire/dismiss — ADR-673's "a dismissed bot stops maintaining its claim"
+  is superseded; recruitment/hiring behaviour is otherwise unchanged. Mounts: taming, the
+  saddle chain and tame-food stockpiling stay HIRED-only, but a hired bot's tame is now
+  recorded under the BOT's own player id, superseding ADR-321's employer recording — under the
+  old recording a dismissed bot failed every ownership check on its own mount, so "keeps it"
+  was impossible; mountOwnerMatches / the widened mount_behaviors isOwn still let a hired
+  worker use its employer's mounts while hired, and after dismissal only its own tames count.
+  No component/schema change, no persistence change (claims and AiMemory ride the existing
+  blobs), no new art. Files: ai/claim_build.ts, ai/base_behaviors.ts, ai/planner.ts
+  (pickParcelSite), ai/autonomy.ts, ai/mount_behaviors.ts (comments + isOwn), mounts.ts
+  (tameMount recording, rename validator). Gates: new adr803_ruin_settling (10 tests: unhired
+  ruin claim + parcel; empty-land claim denied for hired AND unhired; no parcel site before
+  restoration; restored ruin -> parcel hut site with every ladder build step asserted inside
+  the claim; attached expansion at the ruin for an unhired homeowner; unhired homeowner raises
+  barbed wire on its parcel; claim + home anchor + repair target survive dismissal; unhired
+  bot gets no tame target / saddle chain; hired bot tames, keeps and can still feed its mount
+  after dismissal; one household per structure). Full gameplay 3,425 passed / 0 failed
+  (3 skipped), gameplay typecheck clean (tests included). adr673_hired_settling.test.ts is
+  DELETED — its scenarios reappear in new form in the 803 suite. Re-pins (ADR-673-lineage
+  only, each rewritten to pin the new rule): adr337_ai_claim_build (far ruin no longer loses
+  to building new — it is simply not claimed; hungry still blocks, unhired now claims; the
+  sensor-driven "own design" homestead test rewritten as fresh-pick denial + legacy adopted
+  claim extras), adr337_claim_wiring (no-ruin bot claims nothing and plans no home; unhired
+  bot claims the ruin; the ADR-321 far-from-home test now uses two ruins and pins the
+  home-anchored scan), adr340_ruin_base (unhired bot adopts a ruin home, taken ruin still
+  adopts none; no-ruin bot gets no target; the mem.base handoff test rewritten as legacy-flag
+  adoption; the real-view wiring test split — an unrestored ruin plans with no mem.base, a
+  restored one yields its parcel site), adr341_defence_plan (the threatened-ruin-home wiring
+  test: the restored ruin's parcel site stands as plan anchor, defence plan/target unchanged),
+  adr331_open_items_coverage (relocation: no site is picked on bare ground at the destination;
+  a ruin there is claimed and the campfire/workbench/storage ladder rebuilds at it),
+  task22_recruitment (idle hired bot: no claim target and no homestead plan with no ruin near),
+  adr319_mounts + adr321_ai_mounts (a hired worker's tame is recorded under the bot itself —
+  55/56/7, not the employer; adr321's long-trip test anchors home on a BotHome relocation site
+  instead of a self-picked homestead).

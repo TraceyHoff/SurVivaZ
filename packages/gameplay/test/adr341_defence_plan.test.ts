@@ -267,8 +267,8 @@ describe("ADR-341 wiring: the sensor translates the planner's target, it plans n
     expect(second.defenceTarget!.y).toBe(first.defenceTarget!.y);
   });
 
-  it("a threatened ruin home defends through the real view (plan + target, no mem.base, no view.base)", () => {
-    const r = rig({ claim: false, noBase: true, hired: true }); // a ruin bot has no mem.base (ADR-337/340)
+  it("a threatened ruin home defends through the real view (plan + target; ADR-803: a restored ruin's parcel site stands as the plan anchor)", () => {
+    const r = rig({ claim: false, noBase: true, hired: true }); // a ruin bot's home is the ruin (ADR-337/340); ADR-803 adds only the parcel hut site once the ruin stands restored
     const res = G.stampAbandonedSite(r.w, 8, 8, { kind: G.AbandonedKind.Shed, rot: 0, ruin: 0.1, tier: 1 });
     G.drainAbandonedStamps(r.w); // ADR-382: the stamp completes over ticks; drain it for the assertions below
     expect(res.skipped, "stamp the ruin").toBe(false);
@@ -287,9 +287,16 @@ describe("ADR-341 wiring: the sensor translates the planner's target, it plans n
     expect(v.plan?.goal).toBe("defence");
     expect(v.defenceTarget).toBeDefined();
     expect(v.defenceTarget!.key).toBe("barbed_wire");
-    expect(v.base).toBeUndefined();
-    expect(aiMemoryOf(r.a).base).toBeUndefined();
-    expect(v.ruinBase).toEqual({ x: anchor!.x, y: anchor!.y });
+    // ADR-803: the stamped ruin stands intact (restored), so the homeowner also holds a
+    // parcel hut site, and the hut site becomes the planner's base anchor (ADR-340's
+    // precedence: ruinBase is the plan anchor exactly while no hut site stands). The ruin
+    // stays the claim of record, and the defence plan + target above still cover the home:
+    // the sensor's own-anchor check accepts the view base that is the bot's own claim site.
+    const parcel = aiMemoryOf(r.a).base;
+    expect(parcel, "restored ruin: the parcel hut site is picked").toBeDefined();
+    expect(G.hasOwnClaim(r.w, r.p, parcel!.x + 1, parcel!.y + 1)).toBe(true);
+    expect(v.base).toEqual(parcel);
+    expect(v.ruinBase).toBeUndefined();
     expect(v.bs).toBeDefined();
     void anchor;
   });

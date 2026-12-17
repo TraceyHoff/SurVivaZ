@@ -1,12 +1,16 @@
 /**
  * ADR-337: claim-and-build for AI humans (Task 37, the user's question 3).
- * ADR-673 (user ruling, 2026-12-06): settling is HIRED-only — the gate below is inverted
- * from ADR-337's original. An unhired bot never claims land (it wanders, gathers and
- * survives; see fillPlanSensors' matching gate in base_behaviors.ts). Once a player
- * hires it, a bot with no home and met survival needs claims land as part of its own
- * life: it repairs / rebuilds the nearest mostly-intact abandoned ruin, or plants a
- * Claim Flag and builds an enclosed 2x2 hut of its own design — alongside following
- * its employer's jobs.
+ * ADR-803 (user ruling, 2026-12-16; supersedes ADR-673's hire gate): settling is
+ * RUIN-ANCHORED for every bot, hired or not. A bot with no home and met survival needs
+ * claims an existing abandoned structure — the ruin plus the land its Claim Flag
+ * covers (the parcel) — and makes its life there: it repairs / rebuilds the ruin,
+ * furnishes it, defends the parcel, and may later raise new structures of its own
+ * design INSIDE the parcel (the planner's ladder, re-anchored by fillPlanSensors'
+ * parcel pick). No bot ever claims ruin-less empty land: the ADR-337 "new site"
+ * choice is gone from chooseClaim, and planOwnHome survives only to finish a legacy
+ * claim adopted from a flag already standing (adoptExisting). Hire state gates none
+ * of this — a claim is the bot's home regardless of who employs it, and dismissal
+ * changes nothing about it. (Taming a mount stays hired-only: mount_behaviors.ts.)
  *
  * The layer is a decision + plan layer only. It writes no world state except AiMemory
  * (the planner's own base anchor, on the new-home handoff) and the agent blackboard
@@ -24,10 +28,14 @@
  *          stays a ruin rather than being rebuilt crooked. When the layout cannot
  *          be matched at all (no live piece matches any rotation), the footprint is
  *          rebuilt as a 2x2 hut (BASE_SLOTS).
- *   new:   claim flag -> hand the site to the planner (mem.base = anchor; the planner's
- *          own ladder builds the hut, flag-first by its own rule) -> build the variant
- *          extras ("own design": a deterministic per-bot layout variant from
- *          ai_claim.json — same pieces, same costs, never a new piece type) -> done.
+ *   new:   (legacy only, ADR-803 — adopted from a flag already standing, never chosen
+ *          fresh) claim flag -> hand the site to the planner (mem.base = anchor; the
+ *          planner's own ladder builds the hut, flag-first by its own rule) -> build
+ *          the variant extras ("own design": a deterministic per-bot layout variant
+ *          from ai_claim.json — same pieces, same costs, never a new piece type) ->
+ *          done. New structures on a ruin claim's parcel do NOT come through here:
+ *          the ruin stays the claim target, and fillPlanSensors picks the hut site
+ *          inside the parcel (planner.pickParcelSite).
  * A ruin home never gets a planner base anchor (the planner would try to build
  * BASE_SLOTS over the ruin); the self-claimed ruin marker IS its home record, and the
  * sensor re-adopts it after a restart. Materials for the next step are returned as a
@@ -99,7 +107,10 @@ const PHASE: Record<string, number> = { deck: 0, wall: 1, opening: 2, stair: 3, 
 
 const hash = (s: string): number => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
 export const botPlayerId = (world: World, self: Entity): number => world.isRegistered(PlayerId) ? world.getField(self, PlayerId, "id") ?? 0 : 0;
-/** Hired = Worker.owner != 0. ADR-673: hiring is what unlocks settling (claim, own base, defences, own mount). */
+/** Hired = Worker.owner != 0. ADR-803: hiring no longer gates settling (claims, parcel
+ * building and defences are every homeowner's); the predicate remains for the surfaces
+ * that are still hire-driven — taming / the saddle chain (mount_behaviors.ts) and the
+ * employer machinery in base_behaviors / hire_behaviors. */
 export const isHiredBot = (world: World, self: Entity): boolean => (world.getField(self, Worker, "owner") ?? 0) !== 0;
 /** Survival needs met (same cutoffs autonomy uses for hungry / thirsty / cold). */
 export function needsMet(world: World, self: Entity): boolean {
@@ -336,13 +347,16 @@ function adoptExisting(world: World, self: Entity): { kind: ClaimKind; marker?: 
 // ---------------- the choice ----------------
 export interface ClaimChoice { kind: ClaimKind; marker?: Entity; x: number; y: number; variant?: string }
 /**
- * Deterministic given (bot, world state): nearest suitable ruin wins when it is near
- * and mostly intact; otherwise a new site; a far suitable ruin is the fallback when no
- * new site exists. Claimed ruins, ruins inside another claim, and ruins no flag fits
- * beside are skipped, as is any ruin another agent already reserved a site beside.
+ * Deterministic given (bot, world state): the nearest suitable ruin wins — near or
+ * far, it is the only fresh claim there is (ADR-803: no empty-land fallback). An owned
+ * ruin is re-adopted before the planner-home check, so a homeowner who also raised a
+ * parcel hut (mem.base) gets its ruin target back after a restart. Claimed ruins,
+ * ruins inside another claim, and ruins no flag fits beside are skipped, as is any
+ * ruin another agent already reserved a site beside.
  */
 export function chooseClaim(world: World, self: Entity, agent: Agent, home?: { x: number; y: number }): ClaimChoice | undefined {
-  if (!isHiredBot(world, self)) return undefined; // ADR-673: unhired bots never settle — claiming unlocks on hire
+  const owned = ownedRuinNear(world, self); // ADR-803: the bot's own claimed ruin is always its claim, whatever else it has built
+  if (owned) return { kind: "ruin", marker: owned.marker, x: owned.originX, y: owned.originY };
   if (hasPlannerHome(world, self, agent)) return undefined;
   const existing = adoptExisting(world, self);
   if (existing) return existing;
@@ -361,9 +375,6 @@ export function chooseClaim(world: World, self: Entity, agent: Agent, home?: { x
     && siteClaimOk(world, self, r.originX, r.originY, flagR) && flagSlot(world, self, { x: r.originX, y: r.originY }) !== undefined);
   ruins.sort((a, b) => a.dist - b.dist || b.intact - a.intact || a.originX - b.originX || a.originY - b.originY);
   const best = ruins[0];
-  if (best && best.dist <= CLAIM_DATA.ruinPreferDist) return { kind: "ruin", marker: best.marker, x: best.originX, y: best.originY };
-  const site = pickBaseSite(world, self, anchor, (botPlayerId(world, self) * 0.6180339887) % 1);
-  if (site) return { kind: "new", x: site.x, y: site.y, variant: variantFor(world, self).key };
   if (best) return { kind: "ruin", marker: best.marker, x: best.originX, y: best.originY };
   return undefined;
 }
@@ -480,7 +491,10 @@ export function planClaimRuin(world: World, self: Entity, marker: Entity, fails:
   return planOut("claim_ruin", target, { doneSlots });
 }
 
-/** Build new: flag first, then the variant extras (the planner's ladder builds the hut once mem.base is set — see fillClaimSensors). */
+/** Build new (ADR-803: legacy adopted claims only — chooseClaim never picks this fresh):
+ * flag first, then the variant extras (the planner's ladder builds the hut once mem.base
+ * is set — see fillClaimSensors). The flag-first half still matters: an adopted claim
+ * whose flag was destroyed re-plans the flag before anything else. */
 export function planOwnHome(world: World, self: Entity, site?: { x: number; y: number }, variantKey?: string, fails: Record<string, number> = {}): ClaimPlan {
   const defs = defsOf(world);
   const t = world.get(self, Transform);
@@ -543,7 +557,9 @@ export function fillClaimSensors(world: World, self: Entity, view: AgentWorldVie
     claimBaseSite(world, self, undefined);
     return undefined;
   };
-  if (!isHiredBot(world, self)) return clear(); // ADR-673: an unhired bot's claim target (legacy save / just dismissed) is dropped — its standing pieces stay in the world, it just stops settling work until hired again
+  // ADR-803: no hire gate — a claim target is the bot's home record whether it is hired,
+  // just dismissed, or has never been hired; only the target validation below (distance,
+  // ownership, claimability) may drop it.
   const t = world.get(self, Transform); if (!t) return clear();
   let target = agent.bb.get<ClaimTargetState>("claimTarget");
   if (target) {

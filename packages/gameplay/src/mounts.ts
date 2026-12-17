@@ -41,7 +41,7 @@ import { lootBagInit } from "./loot_despawn.js";
 import { indexEntity } from "./spawn.js";
 import {
   canOpenSaddlebag, foodPref, harnessItemOf, isHarnessed, isHarnessItem, mayUseMount, mountDiet, mountOfRider, mountOwnerIdFor, mountSpecies, mountSpeciesOfAnimal, MOUNT_TUNING as T,
-  saddleOfItemKey, saddleOfTier, saddleSlots,
+  playerIdOf, saddleOfItemKey, saddleOfTier, saddleSlots,
 } from "./mount_defs.js";
 import { feedingTroughs, mayEatFromTrough, troughDietItem } from "./skills/husbandry.js";
 import { MountDismountCmd, MountFeedCmd, MountHarnessCmd, MountRenameCmd, MountRepairCmd, MountRideCmd, MountSaddleCmd, MountUnharnessCmd, MountUnsaddleCmd } from "./mount_commands.js";
@@ -137,12 +137,17 @@ export function feedMount(world: World, actor: Entity, target: Entity, item: num
   world.has(target, MountTaming) ? world.set(target, MountTaming, { progress, by, lastTick: world.tick }) : world.add(target, MountTaming, { progress, by, lastTick: world.tick });
   awardXp(world, actor, "husbandry"); return say(MountResult.Progress, Math.round(progress));
 }
-/** Makes `target` a Mount owned by `tamer` (player, AI human or a worker's employer) and the tamer's tribe. */
+/** Makes `target` a Mount owned by `tamer` and the tamer's tribe. ADR-803: the owner is
+ * the tamer's OWN player id — a hired worker's tame is the worker's mount, not its
+ * employer's (superseding ADR-321's employer recording), so the bot keeps it after
+ * dismissal. For a player or an unhired bot playerIdOf and mountOwnerIdFor agree, so
+ * only the hired-worker case changes. (mayUseMount still lets a worker use its
+ * employer's mounts while hired — use is not ownership.) */
 export function tameMount(world: World, tamer: Entity, target: Entity): Entity {
   const sp = speciesOf(world, target); const spec = mountSpecies(sp); if (!spec) throw new Error("not a rideable species");
   if (world.has(target, MountTaming)) world.remove(target, MountTaming);
   const hp = spec.hp; const t = world.get(target, Transform);
-  world.add(target, Mount, { species: sp, kind: world.getField(target, Animal, "kind") ?? 0, owner: mountOwnerIdFor(world, tamer), tribe: tribeOf(world, tamer), hp });
+  world.add(target, Mount, { species: sp, kind: world.getField(target, Animal, "kind") ?? 0, owner: playerIdOf(world, tamer) || mountOwnerIdFor(world, tamer), tribe: tribeOf(world, tamer), hp });
   if (!world.has(target, Hitch)) world.add(target, Hitch); // ADR-358: a mount tows drawn vehicles through Hitch
   world.set(target, Health, { hp, max: hp });
   feedMountHunger(world, target); // ADR-353: a tame is completed by feeding, so the new mount starts fed
@@ -333,9 +338,14 @@ export function mountName(world: World, m: Entity): string {
   const len = world.getField(m, Mount, "len") ?? 0; if (!len) return mountSpecies(world.getField(m, Mount, "species") ?? 0)?.name ?? "Mount";
   const a = world.getArray(m, Mount, "name"); return a ? String.fromCharCode(...Array.from(a).slice(0, len)) : "Mount";
 }
+/** ADR-803: a mount's owner id matches its owner under either id the actor answers to —
+ * its own player id (its tames, ADR-803) or, for a hired worker, its employer's id
+ * (mounts recorded before ADR-803, and the employer's own mounts it may use). */
+export const mountOwnerMatches = (world: World, actor: Entity, owner: number): boolean =>
+  owner === mountOwnerIdFor(world, actor) || owner === playerIdOf(world, actor);
 export function renameMount(world: World, actor: Entity, m: Entity, name: string): boolean {
   if (!isAuthority(world) || !world.has(m, Mount)) return false;
-  const owner = world.getField(m, Mount, "owner") ?? 0; if (owner && mountOwnerIdFor(world, actor) !== owner) return false;
+  const owner = world.getField(m, Mount, "owner") ?? 0; if (owner && !mountOwnerMatches(world, actor, owner)) return false;
   const n = sanitizeMountName(name); const a = world.getArray(m, Mount, "name");
   if (a) { for (let i = 0; i < MOUNT_NAME_MAX; i++) a[i] = i < n.length ? n.charCodeAt(i) : 0; world.store(Mount).markChanged(entityIndex(m)); }
   world.set(m, Mount, { len: n.length });
@@ -354,7 +364,7 @@ export function installMountCommands(world: World, handlers: CommandHandlers): v
   handlers.on(MountUnharnessCmd, { validate: (v, c) => checkUnharness(world, c.actor, t(v.target)), handle: (v, c) => { unharnessMount(world, c.actor, t(v.target)); } });
   handlers.on(MountRepairCmd, { validate: (v, c) => checkRepair(world, c.actor, t(v.target)), handle: (v, c) => { repairSaddle(world, c.actor, t(v.target)); } });
   handlers.on(MountRenameCmd, {
-    validate: (v, c) => { const m = t(v.target); if (!world.isAlive(m) || !world.has(m, Mount)) return "not_mount"; const o = world.getField(m, Mount, "owner") ?? 0; return o && mountOwnerIdFor(world, c.actor) !== o ? "not_owner" : undefined; },
+    validate: (v, c) => { const m = t(v.target); if (!world.isAlive(m) || !world.has(m, Mount)) return "not_mount"; const o = world.getField(m, Mount, "owner") ?? 0; return o && !mountOwnerMatches(world, c.actor, o) ? "not_owner" : undefined; },
     handle: (v: { target: number; len: number; text: ArrayLike<number> }, c) => { renameMount(world, c.actor, t(v.target), String.fromCharCode(...Array.from({ length: Math.min(v.len, MOUNT_NAME_MAX) }, (_, i) => v.text[i] ?? 32))); },
   });
 }

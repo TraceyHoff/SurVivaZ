@@ -298,6 +298,49 @@ export function pickBaseSite(world: World, self: Entity, near: { x: number; y: n
   for (const c of cands.slice(0, 48)) if (ok(c.x, c.y)) return { x: c.x, y: c.y };
   return undefined;
 }
+/** ADR-803: yard room (tiles) a parcel hut keeps inside its claim disk — the hut's station
+ *  slots reach ~5 tiles from the anchor, so a centre this far inside the rim keeps the
+ *  whole yard on the bot's own land (placement privilege would refuse the rest anyway). */
+export const PARCEL_SITE_MARGIN = 10;
+/**
+ * ADR-803: pick a hut anchor INSIDE a claim parcel (the Claim Flag disk a ruin claim
+ * planted) — the homestead ladder re-anchored on claimed land, the only place a bot may
+ * still start a structure from bare ground. Candidates ring the claim centre,
+ * deterministic in `salt`: the hut centre must sit at least PARCEL_SITE_MARGIN inside
+ * the rim and under the bot's own claim, the yard must be water- and piece-free, the
+ * ruin's own footprint (expanded a tile) is never built over, the four foundations must
+ * ghost-place, and other agents' reserved sites keep SITE_SPACING. Unlike pickBaseSite
+ * there is no rim escape: a parcel with no room simply yields no site, and the bot
+ * keeps its ruin home as it is.
+ */
+export function pickParcelSite(world: World, self: Entity, zone: { x: number; y: number; radius: number }, footprint: { x: number; y: number; w: number; h: number }, salt: number): { x: number; y: number } | undefined {
+  const defs = gameplayDefsOf(world); if (!defs) return undefined; const ix = plannerIndex(defs); const f = ix.piece.get("foundation"); if (!f) return undefined;
+  const sp = installSpatialIndex(world);
+  const ok = (bx: number, by: number): boolean => {
+    const cx = bx + 1, cy = by + 1;
+    if (Math.hypot(cx - zone.x, cy - zone.y) > zone.radius - PARCEL_SITE_MARGIN) return false; // the yard stays on the parcel
+    if (!hasOwnClaim(world, self, cx, cy)) return false;
+    if (claimedNear(world, self, bx, by)) return false;
+    // never build over (or flush against) the claimed ruin itself: it is the home the parcel exists for
+    if (bx - 3 < footprint.x + footprint.w + 1 && bx + 5 > footprint.x - 1 && by - 2 < footprint.y + footprint.h + 1 && by + 5 > footprint.y - 1) return false;
+    for (let y = -1; y <= 4; y++) for (let x = -2; x <= 4; x++) if (nearWater(world, bx + x + 0.5, by + y + 0.5)) return false;
+    for (const e of sp.queryRect(bx - 3, by - 2, bx + 5, by + 5)) if (world.has(e, BuildPiece)) return false;
+    for (const e of sp.queryRect(bx, by, bx + 2, by + 2)) if (world.has(e, ResourceNode)) return false;
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const sn = snapPlacement(world, { piece: f.id, x: bx + x! + 0.5, y: by + y! + 0.5, level: 0, rot: 0, tier: 0, variant: 0 });
+      if (typeof sn === "number" || validatePlacement(world, self, sn, { ignoreCost: true, ignoreRange: true, ignoreClaim: true }) !== 0) return false; }
+    return true;
+  };
+  const maxR = zone.radius - PARCEL_SITE_MARGIN - 1;
+  for (let ring = 0; ring < 6; ring++) {
+    const rr = 7 + ring * 3.5; if (rr > maxR) break;
+    for (let k = 0; k < 12; k++) {
+      const a = ((salt + ring * 0.137 + k / 12) % 1) * Math.PI * 2;
+      const bx = Math.floor(zone.x + Math.cos(a) * rr) - 1, by = Math.floor(zone.y + Math.sin(a) * rr) - 1;
+      if (ok(bx, by)) return { x: bx, y: by };
+    }
+  }
+  return undefined;
+}
 import { GameplayConfig } from "../config.js";
 const gameplayDefsOf = (world: World): GameDefs | undefined => world.getResource(GameplayConfig)?.defs;
 
@@ -574,8 +617,9 @@ export function makePlan(p: PlanInput): Plan {
       // planDefence enforces the ADR-338 gating (threat >= buildThreatLevel, own claim, surplus
       // after the data reserve, ghost preview). Without a home anchor (built base or adopted
       // ruin) there is no territory. ADR-673 removed the ADR-341 owner veto that sat here
-      // ("hired bots defend nobody's land"): a home anchor and an own claim are hired-only
-      // states now, so defence is a hired bot's goal by construction. The leaves passed here
+      // ("hired bots defend nobody's land"); ADR-803 keeps that shape with the gate widened:
+      // a home anchor and an own claim are any homeowner's states now, hired or not, so
+      // defence is a homeowner's goal by construction. The leaves passed here
       // are the current pass's gather leaves: any unmet earlier goal returns first, so they are
       // empty by construction — later comfort goals do not reserve materials against defence.
       if (p.threat === undefined || !p.defenceMem || !home) continue;

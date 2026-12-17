@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { idleOutput, installPermissions, NetId, PlayerId, Transform, type Agent, type AgentContext, type AgentOutput, type Entity, type World } from "@engine/core";
 import * as G from "../src/index.js";
 import { aiMemoryOf } from "../src/ai/planner.js";
+import { ruinHomeAnchor } from "../src/ai/claim_build.js";
 import { DT, makeWorld, plantClaim, spawnLearned, steps } from "./helpers.js";
 
 const T = G.TRAVEL;
@@ -172,7 +173,7 @@ describe("ADR-331 restoring a saved bot account over the new spawn placement", (
 });
 
 describe("ADR-331 relocated homesteads are rebuilt", () => {
-  it("a hired AI's relocate trip drops its old base on arrival, picks a new site by the new home, and the planner rebuilds the campfire -> box -> workbench ladder there", () => {
+  it("a hired AI's relocate trip drops its old base on arrival; no new site is picked on bare ground (ADR-803) — a ruin near the new home is claimed and the planner rebuilds the ladder there", () => {
     const r = rig(); const d = G.gameplayDefs(r.w);
     G.ensureWorker(r.w, r.p); r.w.setField(r.p, G.Worker, "owner", 4242); // ADR-673: a base to relocate is hired-only life
     mem(r).base = { x: 0, y: 0 };
@@ -189,35 +190,64 @@ describe("ADR-331 relocated homesteads are rebuilt", () => {
     expect(Math.hypot(arrival.x - 400, arrival.y)).toBeLessThanOrEqual(T.arriveTiles + 0.5);
     expect(mem(r).base).toBeUndefined(); // ADR-324: a relocation drops the base
     expect(aiMemoryOf(r.a).stats.relocations).toBe(1);
-    // the home re-anchors to where the bot now lives (local.ts viewFor); the next sense picks a new site by it
+    // the home re-anchors to where the bot now lives (local.ts viewFor). ADR-803: with no
+    // ruin at the destination the senses pick NO new site — a relocation no longer rebuilds
+    // a homestead on bare ground, however many senses pass.
     r.home = { ...arrival };
     r.w.setField(r.p, G.Worker, "homeX", arrival.x); r.w.setField(r.p, G.Worker, "homeY", arrival.y); // hire relocation moves the worker's home anchor with it (Task 28)
-    for (let i = 0; i < 30 && !mem(r).base; i++) { ctxOf(r); steps(r.w, 11); }
-    const base = mem(r).base; expect(base).toBeDefined();
-    expect(Math.hypot(base!.x - arrival.x, base!.y - arrival.y)).toBeLessThanOrEqual(12); // pickBaseSite: 5..9 tiles from home
-    expect(Math.hypot(base!.x, base!.y)).toBeGreaterThan(100); // far from the old homestead, not rebuilt there
-    // rebuild the ladder at the new site (the ADR-252 planner walk, with a claim planted first per ADR-310)
-    plantClaim(r.w, r.p, base!.x, base!.y);
+    fed(r);
+    for (let i = 0; i < 30; i++) { ctxOf(r); steps(r.w, 11); }
+    expect(mem(r).base).toBeUndefined();
+    expect(ctxOf(r).world.claimTarget).toBeUndefined();
+    // a ruin near the new home is claimed instead, and the ladder rebuilds at the ruin
+    // (the ADR-340 ruin-home walk: campfire -> workbench -> storage at the ruin anchor)
+    const ruinAt = { x: Math.round(arrival.x) + 3, y: Math.round(arrival.y) };
+    const stamped = G.stampAbandonedSite(r.w, ruinAt.x, ruinAt.y, { kind: G.AbandonedKind.Shed, rot: 0, ruin: 0, tier: 1 });
+    G.drainAbandonedStamps(r.w);
+    expect(stamped.skipped, "stamp the destination ruin").toBe(false);
+    const marker = stamped.marker as Entity;
+    // the goal sensors cache a pass for SENSE_EVERY ticks: step past the window so the new ruin is sensed
+    for (let i = 0; i < 30 && ctxOf(r).world.claimTarget?.kind !== "ruin"; i++) steps(r.w, 11);
+    const v1 = ctxOf(r).world;
+    expect(v1.claimTarget?.kind).toBe("ruin");
+    expect(v1.claimTarget?.marker).toBe(marker);
+    plantClaim(r.w, r.p, ruinAt.x - 1.5, ruinAt.y + 0.5); // the ruin's flag slot (STATION_SLOTS.claim_totem[0])
+    expect(G.reclaimAbandonedSite(r.w, r.p, marker)).toBe(0);
+    steps(r.w, 25);
+    const anchor = ruinHomeAnchor(r.w, r.p, r.a);
+    expect(anchor, "ruin home after claim + reclaim").toBeDefined();
     G.addItem(r.w, r.p, d.itemId("stone_axe"), 1); G.addItem(r.w, r.p, d.itemId("stone_pickaxe"), 1);
-    G.addItem(r.w, r.p, d.itemId("wood"), G.WOOD_RESERVE + 8);
-    const give = (key: string): void => { const def = d.pieces.get(d.pieceId(key))!; for (const c of G.pieceCost(d, def, def.tiered ? 0 : def.fixedTier)) G.addItem(r.w, r.p, c.item, c.count); };
-    const order: string[] = [];
-    for (let i = 0; i < 3; i++) {
-      for (const k of ["campfire", "basic_storage_box", "workbench"]) give(k);
-      const pl = G.makePlan({ world: r.w, self: r.p, defs: d, base: base!, bs: G.scanBase(r.w, d, base!), fails: {} });
-      order.push(pl.goal); const s = pl.step;
-      expect(s?.k, `${pl.goal}: ${JSON.stringify(pl)}`).toBe("build"); if (s?.k !== "build") break;
-      r.w.set(r.p, Transform, { x: s.stand.x, y: s.stand.y });
-      const def = d.pieces.get(s.piece)!;
-      expect(G.tryPlace(r.w, r.p, { piece: def.id, x: s.x, y: s.y, level: s.level, rot: 0, tier: def.fixedTier, variant: 0 }).ok, pl.goal).toBe(true);
-      steps(r.w, 25);
+    for (const [k, n] of [["wood", 50], ["stone", 50], ["sticks", 99], ["fiber", 40], ["rope", 30], ["planks", 50], ["nails", 99]] as const) G.addItem(r.w, r.p, d.itemId(k), n);
+    const snooze: Record<string, number> = { axe: 10_000_000, pickaxe: 10_000_000 };
+    for (let i = 0; i < 200; i++) {
+      const bsNow = G.scanBase(r.w, d, anchor!);
+      if (bsNow.stations.has(G.StationKind.Campfire) && bsNow.stations.has(G.StationKind.Workbench) && bsNow.storage) break;
+      const pl = G.makePlan({ world: r.w, self: r.p, defs: d, ruinBase: anchor!, bs: bsNow, fails: {}, snooze });
+      const s = pl.step;
+      if (s?.k === "build") {
+        const def = d.pieces.get(s.piece)!;
+        r.w.set(r.p, Transform, { x: s.stand.x, y: s.stand.y });
+        expect(G.tryPlace(r.w, r.p, { piece: def.id, x: s.x, y: s.y, level: s.level, rot: s.rot ?? 0, tier: s.tier ?? (def.tiered ? 0 : def.fixedTier), variant: 0 }).ok, `${pl.goal}: build ${def.key}`).toBe(true);
+        steps(r.w, 25);
+      } else if (s?.k === "wear") {
+        expect(G.wearSlot(r.w, r.p, s.invSlot), `${pl.goal}: wear`).toBe(true); G.refreshWorn(r.w, r.p);
+      } else if (s?.k === "craft") {
+        const recipe = d.recipes.get(s.recipe)!;
+        for (const g of recipe.ingredients) if (G.countItem(r.w, r.p, g.item) < g.count * s.count) G.addItem(r.w, r.p, g.item, g.count * s.count * 2);
+        for (const g of recipe.ingredients) expect(G.removeItem(r.w, r.p, g.item, g.count * s.count), `${pl.goal}: consume`).toBe(true);
+        G.addItem(r.w, r.p, recipe.output.item, recipe.output.count * s.count);
+      } else if (pl.leaves.length) {
+        for (const id of pl.leaves) G.addItem(r.w, r.p, id, 20);
+      } else break;
     }
-    expect(order).toEqual(["campfire", "basic_storage_box", "workbench"]);
-    const bs = G.scanBase(r.w, d, base!);
-    expect(bs.pieces.size + bs.stations.size + (bs.storage ? 1 : 0)).toBeGreaterThanOrEqual(3);
-    expect(bs.storage).toBeDefined();
-    // the new site is where the bot now lives: a fresh view anchors the base there, not at the old site
-    const v = ctxOf(r).world; expect(v.base).toEqual(base);
+    const bs = G.scanBase(r.w, d, anchor!);
+    expect(bs.stations.has(G.StationKind.Campfire), "campfire rebuilt at the ruin").toBe(true);
+    expect(bs.stations.has(G.StationKind.Workbench), "workbench rebuilt at the ruin").toBe(true);
+    expect(bs.storage, "storage rebuilt at the ruin").toBeDefined();
+    // the ruin is where the bot now lives: a fresh view anchors the ruin home there, not at the old site
+    const v = ctxOf(r).world;
+    expect(v.claimTarget?.kind).toBe("ruin");
+    expect(v.ruinBase).toEqual({ x: anchor!.x, y: anchor!.y });
   });
 });
 

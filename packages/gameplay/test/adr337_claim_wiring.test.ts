@@ -1,8 +1,9 @@
 // ADR-337 wiring: the claim layer is actually used — buildAgentView (via fillGoalSensors ->
 // fillClaimSensors, before the plan sensors) sets claimTarget/claimPlan for a homeless bot near a
 // ruin, the claim materials reach the planner through claimPriority, the planner does not pick a
-// competing site while a ruin is targeted, a bot with no ruin nearby plans a new home, an UNHIRED
-// bot claims nothing (ADR-673: settling is hired-only, so the rig hires by default), and the
+// competing site while a ruin is targeted, a bot with no ruin nearby claims nothing and plans no
+// home (ADR-803: the empty-land homestead is gone), an UNHIRED bot claims a ruin just like a hired
+// one (ADR-803 supersedes ADR-673's hire gate; the rig still hires by default), and the
 // registry carries claim_build.
 import { describe, expect, it } from "vitest";
 import { installPermissions, NetId, PlayerId, Transform, type Agent, type Entity, type World } from "@engine/core";
@@ -62,41 +63,40 @@ describe("ADR-337 wiring: buildAgentView + planner + registry", () => {
     expect(v.base).toEqual({ x: 10, y: 10 });
   });
 
-  it("a bot with no ruin nearby plans a new home of its own design, and the planner adopts the claim site", () => {
+  it("a bot with no ruin nearby claims nothing and plans no home (ADR-803: no empty-land homestead)", () => {
     const r = rig({ x: 100, y: 100 });
-    const v = viewOf(r);
-    expect(v.claimTarget?.kind).toBe("new");
-    expect(v.claimPlan).toBeDefined();
-    expect(v.claimPlan!.target.stage).not.toBe("done");
-    // coordinator fix for the ADR-331 regression: the planner adopts the claim layer's new site as
-    // the home record (the claim layer already ran pickBaseSite), so the ladder can start; the flag
-    // is still built first before any hut piece. Ruin targets are never adopted (see the test above).
-    const base = aiMemoryOf(r.a).base;
-    expect(base).toBeDefined();
-    expect(Math.hypot(base!.x - v.claimTarget!.x, base!.y - v.claimTarget!.y)).toBeLessThan(1);
-  });
-
-  it("an unhired bot claims nothing", () => {
-    const r = rig({ hired: false });
-    stampRuin(r, 8, 8, G.AbandonedKind.Shed, 0.1);
     const v = viewOf(r);
     expect(v.claimTarget).toBeUndefined();
     expect(v.claimPlan).toBeUndefined();
+    // the planner never adopts a site of its own on bare ground either (the ADR-331-era
+    // claim-site adoption only survives for legacy adopted claims and restored ruins' parcels)
+    expect(aiMemoryOf(r.a).base).toBeUndefined();
   });
 
-  it("a bot far from home claims near HOME, not under its feet — so return_home still rides the long trip (ADR-321 regression)", () => {
+  it("an unhired bot claims a ruin (ADR-803: settling is no longer hire-gated)", () => {
+    const r = rig({ hired: false });
+    const marker = stampRuin(r, 8, 8, G.AbandonedKind.Shed, 0.1);
+    const v = viewOf(r);
+    expect(v.claimTarget?.kind).toBe("ruin");
+    expect(v.claimTarget?.marker).toBe(marker);
+    expect(v.claimPlan).toBeDefined();
+  });
+
+  it("a bot far from home claims the ruin near HOME, not the one under its feet — so return_home still rides the long trip (ADR-321 regression)", () => {
     const r = rig({ x: 0, y: 0 });
     r.home = { x: 70, y: 0 };
-    r.w.setField(r.p, G.Worker, "homeX", 70); // ADR-673: the bot is hired — its anchor IS its home (the employer's base at 70,0), so the Worker record points there too
+    r.w.setField(r.p, G.Worker, "homeX", 70); // the bot is hired — its anchor IS its home (the employer's base at 70,0), so the Worker record points there too
+    stampRuin(r, 2, 2, G.AbandonedKind.Shed, 0.1); // a ruin under the bot's feet
+    const homeRuin = stampRuin(r, 68, 2, G.AbandonedKind.Shed, 0.1); // and one near home
     net(r.w, G.makeMount(r.w, "animal_horse", 1, 0, r.p));
     const v = viewOf(r);
-    expect(v.claimTarget?.kind).toBe("new");
+    // ADR-803: the claim scan stays anchored on HOME — the home ruin is the target, and a
+    // ruin target never becomes the planner's base, so return_home's porch stays a long trip away
+    expect(v.claimTarget?.kind).toBe("ruin");
+    expect(v.claimTarget?.marker).toBe(homeRuin);
     expect(Math.hypot(v.claimTarget!.x - 70, v.claimTarget!.y)).toBeLessThan(12);
     expect(Math.hypot(v.claimTarget!.x, v.claimTarget!.y)).toBeGreaterThan(40);
-    // the adopted base is near home too, so return_home's porch is a long trip away and the mount policy rides
-    const base = aiMemoryOf(r.a).base;
-    expect(base).toBeDefined();
-    expect(Math.hypot(base!.x - 70, base!.y)).toBeLessThan(12);
+    expect(aiMemoryOf(r.a).base).toBeUndefined();
     const full = G.buildAgentView(r.w, r.p, r.a, r.home)!;
     const c = { self: full.self, bb: r.a.bb, memory: r.a.memory, traits: r.a.identity.traits, rng: r.a.rng, agent: r.a, world: full.world } as never;
     const o = { moveX: 0, moveY: 0, aimX: 0, aimY: 0, sprint: false, actions: [] as string[] };

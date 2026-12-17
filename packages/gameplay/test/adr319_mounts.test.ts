@@ -73,10 +73,10 @@ describe("ADR-319 taming", () => {
     expect(w.get(e, G.Container)!.slotCount).toBe(0); // bareback: no slots
     expect(w.getField(e, G.Mount, "kind")).toBe(w.getField(e, G.Animal, "kind"));
   });
-  it("a hired worker tames for their employer; an unaffiliated AI human tames for itself", () => {
+  it("a hired worker tames for itself (ADR-803: the mount is the bot's own, kept after dismissal); an unaffiliated AI human tames for itself", () => {
     const { w, id } = setup();
     const worker = spawnLearned(w, { x: 0, y: 0, maxWeight: 0 }); pid(w, worker, 55); w.add(worker, G.Worker, { owner: 7 });
-    const m = G.spawnAnimal(w, "animal_elk", 1, 0); G.tameMount(w, worker, m); expect(w.getField(m, G.Mount, "owner")).toBe(7);
+    const m = G.spawnAnimal(w, "animal_elk", 1, 0); G.tameMount(w, worker, m); expect(w.getField(m, G.Mount, "owner")).toBe(55); // ADR-803 (was: the employer, 7)
     const ai = spawnLearned(w, { x: 0, y: 0, maxWeight: 0 }); pid(w, ai, 88);
     const m2 = G.spawnAnimal(w, "animal_moose", 1, 0); G.tameMount(w, ai, m2); expect(w.getField(m2, G.Mount, "owner")).toBe(88);
     void id;

@@ -27,7 +27,7 @@ import { nearbyAbandonedWork } from "../building/abandoned.js";
 import { resolveAttachment } from "../building/links.js";
 import travelData from "../../data/travel.json";
 import { armCraft, goTo, bindAgentWorld, fillPlanSensors, noteTripWanted } from "./base_behaviors.js";
-import { fillClaimSensors, isHiredBot } from "./claim_build.js"; // ADR-337: claim / rebuild leaves join the planner's needs; ADR-673: isHiredBot gates own-claim repair / reclaim below
+import { fillClaimSensors } from "./claim_build.js"; // ADR-337: claim / rebuild leaves join the planner's needs
 
 export interface GoalSensors {
   gatherNode?: { id: number; x: number; y: number; wanted: boolean };
@@ -275,7 +275,7 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
   // repair: own-base pieces under 60% hp near home (gameplay.repair; the server charges the cost)
   const canFix = (e: Entity): boolean => {
     const bp = world.get(e, BuildPiece); const tf = world.get(e, Transform); if (!bp || !tf) return false;
-    const def = defs.pieces.get(bp.type); return !!def && isHiredBot(world, self) && hasOwnClaim(world, self, tf.x, tf.y) && pieceUnlocked(world, self, def, bp.tier); // ADR-673: upkeep of an own claim is settling work — hired only (a legacy claim's pieces stand, an unhired bot just stops repairing them)
+    const def = defs.pieces.get(bp.type); return !!def && hasOwnClaim(world, self, tf.x, tf.y) && pieceUnlocked(world, self, def, bp.tier); // ADR-803: upkeep of an own claim is homeowner work, hired or not — a claim is the bot's home across hire and dismissal alike (ADR-673's hired-only gate is superseded)
   };
   if (hs.repair !== undefined && world.isAlive(hs.repair) && canFix(hs.repair)) { const p = world.get(hs.repair, Transform); if (p) view.repairTarget = { id: hs.repair, x: p.x, y: p.y }; }
   const selfT = world.get(self, Transform);
@@ -287,7 +287,7 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
         const p = world.get(work.repair, Transform);
         if (p) view.repairTarget = { id: work.repair, x: p.x, y: p.y };
       }
-      if (work.reclaim && isHiredBot(world, self) && hasOwnClaim(world, self, work.x, work.y) && !(view.claimTarget?.kind === "ruin" && view.claimTarget.marker === work.marker) && GOAL_CRAFTS.some((k) => { const it = item(k); return !!it && have(it.id) > 0; })) { // ADR-337: the claim layer owns a ruin it targets — the legacy reclaim sensor must not double-drive it; ADR-673: reclaiming is settling work — hired only
+      if (work.reclaim && hasOwnClaim(world, self, work.x, work.y) && !(view.claimTarget?.kind === "ruin" && view.claimTarget.marker === work.marker) && GOAL_CRAFTS.some((k) => { const it = item(k); return !!it && have(it.id) > 0; })) { // ADR-337: the claim layer owns a ruin it targets — the legacy reclaim sensor must not double-drive it; ADR-803: reclaiming an own-claim ruin is homeowner work for any bot (ADR-673's hired-only gate is superseded)
         view.reclaimTarget = { id: work.marker, x: work.x, y: work.y };
       }
     }

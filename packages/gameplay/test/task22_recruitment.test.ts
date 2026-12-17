@@ -126,18 +126,20 @@ describe("Task 22: AI-human recruitment", () => {
     expect(v.world.repair?.id).toBe(piece);
     expect(v.world.repair?.lack).toBeUndefined();
   });
-  it("a hired bot's sensors re-anchor it on the hire spot — and idle, its own life is already unlocked (ADR-673)", () => {
+  it("a hired bot's sensors re-anchor it on the hire spot — and idle, its own life is already unlocked (ADR-673; settling re-anchored by ADR-803)", () => {
     const { w, p, bot } = setup();
     giveWanted(w, p, bot, 1); expect(G.hireWorker(w, p, bot)).toBe(G.WorkerFail.None);
     const v = agentView(w, bot);
     expect(v.world.hire).toEqual({ job: G.WorkerJob.Gather, owner: 7, ax: 0, ay: 0, idle: true, trust: 0.2 }); // ADR-327: idle (no job work, needs met) — the saddle chain may run; ADR-444: the hire itself was remembered as help (+0.2)
     expect(v.world.home).toEqual({ x: 0, y: 0 });
-    // ADR-259 dropped the bot's own base plan for the employer's; ADR-673 supersedes that for
-    // an IDLE worker: hiring unlocks its own settling life, so the fresh worker has already
-    // claimed a home site near the hire spot and its own-life ladder plan is live. (With job
-    // work pending it would work the job instead — the plan stays the employer's then.)
-    expect(v.world.claimTarget?.kind).toBe("new");
-    expect(v.world.plan).toBeDefined();
+    // ADR-259 dropped the bot's own base plan for the employer's; ADR-673 superseded that for
+    // an IDLE worker (its own life is unlocked). ADR-803 re-anchors the settling half of that
+    // life to ruins: there is no abandoned structure near this hire spot, so the fresh worker
+    // has NO claim target and no homestead plan — settling no longer starts on empty land for
+    // anyone. Its own-life plan returns the moment there is a ruin to claim (or job work to
+    // do); in this bare rig there is neither, so no plan stands.
+    expect(v.world.claimTarget).toBeUndefined();
+    expect(v.world.plan).toBeUndefined();
     expect(v.world.tripWanted).toBeUndefined();
   });
   it("dismiss releases the worker, keeps the wanted item, and clears the hire tribe", () => {

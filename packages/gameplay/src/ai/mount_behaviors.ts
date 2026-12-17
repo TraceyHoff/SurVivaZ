@@ -21,8 +21,11 @@
  * - tend_mount: feed a hurt mount, fetch a mount that strayed from home, use the saddlebag as overflow storage.
  *   A dead mount is simply gone from the sensors, so tame_mount picks a replacement.
  *
- * Ownership: only mounts recorded under mountOwnerIdFor(self) are "own" (a hired worker's are its employer's) and
- * mayUseMount must agree; mounts of others (even tribe-mates') are never ridden. Deterministic: no rng, bb tick
+ * Ownership: mounts recorded under the bot's own player id are "own" — including a hired
+ * worker's tames (ADR-803: its tame is its own, not its employer's, and stays its own
+ * after dismissal); while hired, the employer's mounts (recorded under
+ * mountOwnerIdFor(self)) count as own too, and mayUseMount must agree; mounts of others
+ * (even tribe-mates') are never ridden. Deterministic: no rng, bb tick
  * cooldowns, candidates sorted by score then entity id. Budget: the wild scan is a spatial-hash radius query at most every
  * scanEveryTicks per agent; the own-mount lookup is cached and re-scanned every ownScanEveryTicks.
  */
@@ -37,7 +40,7 @@ import { MOUNT_BOTS as B, harnessItemId, isHarnessed, mayUseMount, mountOfRider,
 import { netIdEntity } from "../vehicle_net.js";
 import { isDrawnClass } from "../vehicles.js";
 import { preferredMount } from "./mount_preference.js"; // ADR-339: tame a mount of the bot's own choice
-import { isHiredBot } from "./claim_build.js"; // ADR-673: taming a mount of one's own is a settling action — hired only
+import { isHiredBot } from "./claim_build.js"; // ADR-673, kept by ADR-803: taming a mount of one's own stays a HIRED capability even though settling no longer is — and a mount tamed while hired stays the bot's own after dismissal (feeding / keeping it below is care, not taming)
 import { bestMountFood, checkRepair, isRiding, liveRider, MOUNT_TAME_TOKEN, saddleInfo } from "../mounts.js";
 import { hasSkillUnlock } from "../skills/tree.js";
 import { zoneOwnedBy, zonesAt } from "../building/place.js";
@@ -108,11 +111,15 @@ function ownMount(world: World, self: Entity, a: Agent): Entity | undefined {
   for (const m of world.query([Mount, Transform], [Dead])) if (isOwn(world, self, m) && (best === undefined || m < best)) best = m;
   a.bb.set("mountId", best ?? -1); return best;
 }
-/** Own = recorded under the bot's owner id (its employer's for a hired worker) and usable by it. */
+/** Own = recorded under the bot's own player id (its tames — ADR-803: a hired worker's
+ * tame is its own, not its employer's) or, while hired, under its employer's id (the
+ * employer's mounts it works with, and pre-ADR-803 tames), and usable by it. After
+ * dismissal only the bot's own id remains, so its tames stay its own and the
+ * ex-employer's mounts stop counting. */
 function isOwn(world: World, self: Entity, m: Entity): boolean {
   if (!world.has(m, Mount) || world.has(m, Dead)) return false;
-  const owner = world.getField(m, Mount, "owner") ?? 0; const me = mountOwnerIdFor(world, self);
-  return !!owner && owner === me && mayUseMount(world, self, m);
+  const owner = world.getField(m, Mount, "owner") ?? 0; const me = mountOwnerIdFor(world, self); const mine = playerIdOf(world, self);
+  return !!owner && (owner === me || owner === mine) && mayUseMount(world, self, m);
 }
 function seenMount(world: World, self: Entity, m: Entity): SeenMount {
   const t = world.get(m, Transform)!; const mm = world.get(m, Mount)!; const h = world.get(m, Health);
@@ -242,7 +249,7 @@ function foodSensors(world: World, self: Entity, view: AgentWorldView, a: Agent,
   a.bb.set("mountNeeds", undefined);
   const m = view.mount;
   if (m) { if (m.hp < B.feedBelowHp && !m.feedItem) foodPass(world, self, view, a, m.species, "feed"); return; }
-  if (!view.mountSkill || view.tameMount || isRiding(world, self) || !isHiredBot(world, self)) return; // ADR-673: no speculative tame-food prep for unhired bots (feeding an existing mount above stays)
+  if (!view.mountSkill || view.tameMount || isRiding(world, self) || !isHiredBot(world, self)) return; // ADR-673/803: no speculative tame-food prep for unhired bots (feeding an existing mount above stays)
   const tick = world.tick; let sp = a.bb.num("tameFoodSp", 0);
   if (tick - a.bb.num("tameFoodScanAt", -1e9) >= B.scanEveryTicks) {
     a.bb.set("tameFoodScanAt", tick); const e = pickTameTarget(world, self, a, hp, false, preferredMount(playerIdOf(world, self)).species);
@@ -317,8 +324,8 @@ export function fillMountSensors(world: World, self: Entity, view: AgentWorldVie
     if (tick - a.bb.num("harnessScanAt", -1e9) >= B.harnessScanEveryTicks) { a.bb.set("harnessScanAt", tick); a.bb.set("harnessPlan", harnessPlan(world, self, view, view.mount) ?? null); }
     const hp2 = a.bb.get<HarnessPlan | null>("harnessPlan"); if (hp2) view.harnessUp = hp2;
     if (isHiredBot(world, self)) saddleGoalPass(world, self, view, a, view.mount, hp);
-    else a.bb.set("saddleGoal", null); // ADR-673: an unhired bot runs no saddle chain of its own (a dismissed bot's in-flight chain is dropped, not finished)
-  } else if (skill && !isRiding(world, self) && isHiredBot(world, self)) { const tt = tameTarget(world, self, a, hp); if (tt) view.tameMount = tt; } // ADR-673: unhired bots never tame a mount of their own
+    else a.bb.set("saddleGoal", null); // ADR-673/803: an unhired bot runs no saddle chain of its own (a dismissed bot's in-flight chain is dropped, not finished — its tamed mount, if any, is still its own)
+  } else if (skill && !isRiding(world, self) && isHiredBot(world, self)) { const tt = tameTarget(world, self, a, hp); if (tt) view.tameMount = tt; } // ADR-673/803: unhired bots never tame a mount of their own
   foodSensors(world, self, view, a, hp);
   if (view.mount?.bagFree) { const v = readSlots(world, self); let free = 0; for (let i = 0; i < v.addLimit; i++) if (!v.item(i) || !v.count(i)) free++; view.invFree = free; } // saddlebag overflow only
 }

@@ -62,7 +62,7 @@ describe("ADR-321 in the full survivor controller", () => {
       const o = ctl.tick(r.w.tick, () => G.buildAgentView(r.w, r.p, r.a, r.home)).get(r.a)!; if (r.a.current) seen.add(r.a.current);
       apply(r, o as never, log); r.w.step(DT);
     }
-    expect(seen.has("tame_mount")).toBe(true); expect(r.w.getField(horse, G.Mount, "owner")).toBe(4242); // ADR-673 + ADR-321: a hired bot's mount is recorded under its employer
+    expect(seen.has("tame_mount")).toBe(true); expect(r.w.getField(horse, G.Mount, "owner")).toBe(7); // ADR-803 (was ADR-673 + ADR-321): a hired bot's tame is recorded under the bot itself, so it keeps the mount after dismissal
   });
 });
 
@@ -83,7 +83,7 @@ describe("ADR-321 seek and tame", () => {
     const r = rig(); const horse = G.spawnAnimal(r.w, "animal_horse", 8, 0); G.addItem(r.w, r.p, r.id("carrot"), 40);
     const c0 = ctxOf(r); expect(c0.world.mountSkill).toBe(true); expect(c0.world.tameMount?.id).toBe(horse); expect(passes(behavior("tame_mount"), c0)).toBe(true);
     const log: string[] = []; const n = drive(r, "tame_mount", 2400, () => r.w.has(horse, G.Mount), log);
-    expect(n).toBeGreaterThan(0); expect(r.w.getField(horse, G.Mount, "owner")).toBe(4242); // ADR-673 + ADR-321: recorded under the employer, kept as the bot's own mount
+    expect(n).toBeGreaterThan(0); expect(r.w.getField(horse, G.Mount, "owner")).toBe(7); // ADR-803 (was ADR-673 + ADR-321): recorded under the bot itself, so the mount stays its own after dismissal
     expect(log[0]!.startsWith("equip:")).toBe(true); expect(log).toContain(G.MountFeedCmd.name);
     expect(ctxOf(r).world.tameMount).toBeUndefined(); expect(ctxOf(r).world.mount?.id).toBe(horse); // now it is the bot's mount
   });
@@ -125,7 +125,11 @@ describe("ADR-321 seek and tame", () => {
 
 describe("ADR-321 auto mount / dismount", () => {
   it("mounts its own horse for a long trip (> longTripTiles), rides faster than walking and gets off on arrival", () => {
-    const r = rig(); r.home = { x: 70, y: 0 }; const m = net(r.w, G.makeMount(r.w, "animal_horse", 1, 0, r.p));
+    const r = rig(); r.home = { x: 70, y: 0 };
+    // ADR-803 re-pin: the bot's home anchor is its employer's relocation site (BotHome, as
+    // recruitment sets it) — bots no longer pick a homestead site on empty land near home.
+    r.w.add(r.p, G.BotHome, { x: 70, y: 0 });
+    const m = net(r.w, G.makeMount(r.w, "animal_horse", 1, 0, r.p));
     const log: string[] = []; let rodeAt = -1; const n = drive(r, "return_home", 1200, () => { if (rodeAt < 0 && G.isRiding(r.w, r.p)) rodeAt = r.w.tick; return rodeAt >= 0 && !G.isRiding(r.w, r.p); }, log);
     expect(log[0]).toBe(G.MountRideCmd.name); expect(n).toBeGreaterThan(0); expect(log).toContain(G.MountDismountCmd.name);
     expect(70 - at(r.w, r.p).x).toBeLessThan(B.arriveTiles + 1.5); expect(r.a.bb.get("dismountWhy")).toBe("arrived");
@@ -200,18 +204,19 @@ describe("ADR-321 saddles", () => {
 });
 
 describe("ADR-321 ownership and upkeep", () => {
-  it("never treats someone else's mount (stranger or tribe-mate) as its own; a hired worker uses and tames for its employer", () => {
+  it("never treats someone else's mount (stranger or tribe-mate) as its own; a hired worker uses its employer's mount but tames for itself (ADR-803)", () => {
     const r = rig(); const other = net(r.w, pid(r.w, spawnLearned(r.w, { x: 5, y: 5, maxWeight: 0 }), 99));
     const theirs = net(r.w, G.makeMount(r.w, "animal_horse", 1, 0, other)); r.home = { x: 80, y: 0 };
     let c = ctxOf(r); expect(c.world.mount).toBeUndefined(); expect(c.world.tameMount?.id).not.toBe(theirs);
     const log: string[] = []; drive(r, "return_home", 30, () => false, log); expect(log).not.toContain(G.MountRideCmd.name);
     r.w.add(r.p, G.Tribe, { id: 4 }); r.w.add(other, G.Tribe, { id: 4 }); const shared = net(r.w, G.makeMount(r.w, "animal_horse", 1, 1, other));
     r.a.bb.set("mountScanAt", -1e9); c = ctxOf(r); expect(c.world.mount).toBeUndefined(); void shared;
-    // hired worker (Worker.owner 7): the employer's mount is its mount; what it tames is recorded under 7
+    // hired worker (Worker.owner 7): the employer's mount is its mount while hired; what it
+    // tames is recorded under the bot itself (ADR-803), so it keeps the mount after dismissal
     const k = rig({ pid: 55 }); k.w.setField(k.p, G.Worker, "owner", 7); const boss = net(k.w, pid(k.w, spawnLearned(k.w, { x: 9, y: 9, maxWeight: 0 }), 7));
     const bm = net(k.w, G.makeMount(k.w, "animal_horse", 1, 0, boss)); expect(ctxOf(k).world.mount?.id).toBe(bm);
     const w2 = rig({ pid: 56 }); w2.w.setField(w2.p, G.Worker, "owner", 7); const h = G.spawnAnimal(w2.w, "animal_horse", 4, 0); G.addItem(w2.w, w2.p, w2.id("carrot"), 40);
-    drive(w2, "tame_mount", 2400, () => w2.w.has(h, G.Mount)); expect(w2.w.getField(h, G.Mount, "owner")).toBe(7);
+    drive(w2, "tame_mount", 2400, () => w2.w.has(h, G.Mount)); expect(w2.w.getField(h, G.Mount, "owner")).toBe(56); // ADR-803 (was 7, the employer)
   });
   it("feeds a hurt mount, fetches a mount that strayed from home, and picks a replacement after its mount dies", () => {
     const r = rig(); const m = net(r.w, G.makeMount(r.w, "animal_horse", 3, 0, r.p)); G.addItem(r.w, r.p, r.id("carrot"), 10);

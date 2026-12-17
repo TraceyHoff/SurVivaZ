@@ -125,14 +125,14 @@ describe("ADR-337 ruin selection", () => {
 });
 
 describe("ADR-337 rebuild-vs-new choice", () => {
-  it("a near intact ruin wins; the same ruin far away loses to building new", () => {
+  it("a near intact ruin wins; the same ruin far away is not claimed at all (ADR-803: no building new)", () => {
     const r = rig({ x: 10, y: 10 }); fed(r);
     const s = stampRuin(r, 8, 8, G.AbandonedKind.Shed, 0.1);
     expect(chooseClaim(r.w, r.p, r.a)?.marker).toBe(s.marker);
-    // walk the bot away: the ruin is now 20+ tiles off, past ruinPreferDist
+    // walk the bot away: the ruin is now past the claim scan radius, and there is no
+    // empty-land fallback any more — the bot simply has no claim (ADR-803)
     r.w.set(r.p, Transform, { x: 30, y: 30 });
-    const a = chooseClaim(r.w, r.p, r.a);
-    expect(a?.kind).toBe("new"); expect(a?.marker).toBeUndefined();
+    expect(chooseClaim(r.w, r.p, r.a)).toBeUndefined();
   });
   it("a near ruin that is too ruined loses to a farther good ruin", () => {
     const r = rig({ x: 10, y: 10 }); fed(r);
@@ -230,16 +230,18 @@ describe("ADR-337 who gets a claim plan", () => {
     expect(hasPlannerHome(r.w, r.p, r.a)).toBe(false);
     expect(fillClaimSensors(r.w, r.p, stubView(r), r.a)).toBeDefined();
   });
-  it("a hungry bot, and an unhired bot, get no claim plan", () => {
+  it("a hungry bot gets no claim plan; an unhired bot does (ADR-803: settling is no longer hire-gated)", () => {
     const r = rig({ x: 10, y: 10 }); fed(r);
     stampRuin(r, 8, 8, G.AbandonedKind.Shed, 0.1);
     r.w.set(r.p, G.Survival, { hunger: 20, thirst: 100, bodyTemp: 37 });
     expect(fillClaimSensors(r.w, r.p, stubView(r), r.a)).toBeUndefined();
     fed(r);
-    r.w.setField(r.p, G.Worker, "owner", 0); // ADR-673: dismissed — the hire gate closes again
+    r.w.setField(r.p, G.Worker, "owner", 0); // dismissed — ADR-803: the claim gate stays open
     expect(isHiredBot(r.w, r.p)).toBe(false);
-    expect(fillClaimSensors(r.w, r.p, stubView(r), r.a)).toBeUndefined();
-    expect(chooseClaim(r.w, r.p, r.a)).toBeUndefined();
+    const view = stubView(r);
+    expect(fillClaimSensors(r.w, r.p, view, r.a)).toBeDefined();
+    expect((view as unknown as ClaimView).claimTarget?.kind).toBe("ruin");
+    expect(chooseClaim(r.w, r.p, r.a)?.kind).toBe("ruin");
   });
   it("a chosen site that becomes invalid is abandoned cleanly", () => {
     const r = rig({ x: 10, y: 10 }); fed(r); stock(r);
@@ -271,15 +273,20 @@ describe("ADR-337 own design", () => {
       }
     }
   });
-  it("a new home hands its site to the planner once the flag is down, then builds its variant extras", () => {
+  it("no fresh homestead on empty land (ADR-803); an existing claim is adopted, handed off, and builds its variant extras", () => {
     const r = rig({ x: 0, y: 0, pid: 1 }); fed(r); stock(r); // pid 1 -> garden variant
     const view = stubView(r);
+    // ADR-803: with no ruin anywhere and no claim of its own standing, the sensors pick
+    // no target — the fresh empty-land site pick is gone for every bot.
+    fillClaimSensors(r.w, r.p, view, r.a);
+    expect((view as unknown as ClaimView).claimTarget).toBeUndefined();
+    expect(aiMemoryOf(r.a).base).toBeUndefined();
+    // A claim flag of the bot's own already standing (a pre-ADR-803 base, which stays)
+    // is adopted: the target is the legacy "new" claim at that site.
+    plantClaim(r.w, r.p, -1.5, 0.5); // the flag slot of the existing claim
     fillClaimSensors(r.w, r.p, view, r.a);
     const t0 = (view as unknown as ClaimView).claimTarget!;
     expect(t0.kind).toBe("new");
-    expect(aiMemoryOf(r.a).base).toBeUndefined(); // no handoff before the flag
-    plantClaim(r.w, r.p, t0.x - 1.5, t0.y + 0.5); // the flag slot the plan picked
-    fillClaimSensors(r.w, r.p, view, r.a);
     const base = aiMemoryOf(r.a).base;
     expect(base).toBeDefined(); // handoff: the planner owns the hut now
     expect(Math.hypot(base!.x - t0.x, base!.y - t0.y)).toBeLessThan(1); // flag snap may shift the anchor a hair

@@ -1,13 +1,16 @@
 // ADR-340: ruin homes get full base behaviour — a bot that claimed + reclaimed an abandoned
-// ruin never gets mem.base (ADR-337), so the planner's behaviour goals (furnish / hearth / bed /
-// upgrade / piece / storage) run against the adopted ruin home instead, while the `base` goal
-// that builds BASE_SLOTS over the ruin never fires. The ruin marker is the home record; the
-// anchor is the ruin centre minus 1 (anchor+1 = ruin centre, the hut anchor convention).
+// ruin plans its behaviour goals (furnish / hearth / bed / upgrade / piece / storage) against
+// the adopted ruin home, while the `base` goal that builds BASE_SLOTS over the ruin never
+// fires. The ruin marker is the home record; the anchor is the ruin centre minus 1
+// (anchor+1 = ruin centre, the hut anchor convention). ADR-803: mem.base stays unset while
+// the ruin is being restored; once the claim plan reads done, the planner may pick a
+// new-structure site on the homeowner's own parcel (pinned in the wiring test below).
 import { describe, expect, it } from "vitest";
 import { installPermissions, NetId, PlayerId, setTimeOfDay, Transform, type Agent, type Entity, type World } from "@engine/core";
 import * as G from "../src/index.js";
 import { fillClaimSensors, ruinHomeAnchor, type ClaimView } from "../src/ai/claim_build.js";
 import { aiMemoryOf, RUIN_DATA, scanBase } from "../src/ai/planner.js";
+import { hasOwnClaim } from "../src/building/place.js";
 import { makeWorld, plantClaim, spawnLearned, steps } from "./helpers.js";
 import { stripFurnishings } from "./weather_site.js";
 
@@ -19,7 +22,7 @@ interface Rig { w: World; p: Entity; a: Agent; home: { x: number; y: number } }
 function rig(opts: { x?: number; y?: number; pid?: number } = {}): Rig {
   const w = makeWorld({}, 42); installPermissions(w); if (!w.isRegistered(PlayerId)) w.register(PlayerId);
   const x = opts.x ?? 10, y = opts.y ?? 10; const p = spawnLearned(w, { x, y, maxWeight: 0, clientId: opts.pid ?? 7 }); pid(w, p, opts.pid ?? 7); net(w, p);
-  G.ensureWorker(w, p); w.setField(p, G.Worker, "owner", 99); // ADR-673: claiming a ruin is hired-only work — this suite's bots are hired
+  G.ensureWorker(w, p); w.setField(p, G.Worker, "owner", 99); // hired by default (ADR-803: ruin claiming is open to unhired bots too — pinned explicitly below)
   const a = G.makeAgent(G.makeAgentIdentity(3, 0, "bot_gatherer"), 1);
   return { w, p, a, home: { x, y } };
 }
@@ -130,27 +133,24 @@ describe("ADR-340 ruin adoption gate", () => {
     expect(anchor!.x).toBeCloseTo(ox + w / 2 - 1, 6);
     expect(anchor!.y).toBeCloseTo(oy + h / 2 - 1, 6);
     expect(anchor!.ox).toBe(ox); expect(anchor!.oy).toBe(oy);
-    expect(aiMemoryOf(r.a).base, "a ruin home never gets mem.base").toBeUndefined();
+    expect(aiMemoryOf(r.a).base, "no mem.base from the claim sensors alone (parcel picks are the plan sensors' step, gated on restoration)").toBeUndefined();
   });
-  it("an unhired bot, and a bot whose ruin was taken, adopt no ruin home", () => {
+  it("an unhired bot adopts a ruin home (ADR-803); a bot whose ruin was taken adopts none", () => {
     const r = rig(); fed(r);
     const marker = stampRuin(r);
-    r.w.setField(r.p, G.Worker, "owner", 0); // ADR-673: unhired — no claim, no ruin home
-    expect(fillClaimSensors(r.w, r.p, stubView(r), r.a)).toBeUndefined();
-    expect(ruinHomeAnchor(r.w, r.p, r.a)).toBeUndefined();
-    // hire, adopt, then lose the ruin to another bot
-    r.w.setField(r.p, G.Worker, "owner", 7);
+    r.w.setField(r.p, G.Worker, "owner", 0); // unhired — ADR-803: settling is open to it
     const anchor = adoptRuin(r, marker);
     expect(anchor).toBeDefined();
+    // lose the ruin to another bot: the anchor goes away
     r.w.setField(marker, G.AbandonedSite, "claimedBy", 99);
     tick(r);
     expect(ruinHomeAnchor(r.w, r.p, r.a), "ruin taken by another bot").toBeUndefined();
   });
-  it("a new-home bot adopts no ruin home", () => {
+  it("a bot with no ruin in reach gets no claim target and no ruin home (ADR-803)", () => {
     const r = rig({ x: 100, y: 100 }); fed(r);
     const view = stubView(r);
     fillClaimSensors(r.w, r.p, view, r.a);
-    expect((view as unknown as ClaimView).claimTarget?.kind).toBe("new");
+    expect((view as unknown as ClaimView).claimTarget).toBeUndefined(); // was: a fresh "new" homestead target
     expect(ruinHomeAnchor(r.w, r.p, r.a)).toBeUndefined();
   });
 });
@@ -340,9 +340,13 @@ describe("ADR-340 planner behaviour goals", () => {
 });
 
 describe("ADR-340 wiring: buildAgentView + planner + refuel", () => {
-  it("an adopted ruin bot plans base behaviour through the real view, with no mem.base and no view.base", () => {
+  it("an adopted ruin bot with restoration still to do plans base behaviour through the real view, with no mem.base and no view.base", () => {
     const r = rig(); fed(r);
     const marker = stampRuin(r);
+    // damage a wall by hand: the claim plan is mid-repair, so no parcel site yet (ADR-803's gate)
+    const wall = [...r.w.query([G.BuildPiece, Transform])].find((e) => { const t = r.w.get(e, Transform)!; return Math.abs(t.x - 8) < 5 && Math.abs(t.y - 8) < 5 && (G.gameplayDefs(r.w).pieces.get(r.w.getField(e, G.BuildPiece, "type")!)?.hp ?? 0) > 0; })!;
+    expect(wall).toBeDefined();
+    r.w.setField(wall, G.BuildPiece, "hp", 1);
     const anchor = adoptRuin(r, marker);
     const v = viewOf(r);
     expect(v.claimTarget?.kind).toBe("ruin");
@@ -353,11 +357,31 @@ describe("ADR-340 wiring: buildAgentView + planner + refuel", () => {
     expect(aiMemoryOf(r.a).base).toBeUndefined();
     // the ruin scan the view carries is centred on the ruin, not the bot
     expect(v.bs).toBe(scanBase(r.w, G.gameplayDefs(r.w), anchor));
-    steps(r.w, 250); // past the site-pick cooldown; the planner must not adopt a competing site
+    steps(r.w, 250); // past the site-pick cooldown; still unrestored, so still no parcel site
     const v2 = viewOf(r);
     expect(aiMemoryOf(r.a).base).toBeUndefined();
     expect(v2.base).toBeUndefined();
     expect(v2.plan!.goal).not.toBe("base");
+    void marker;
+  });
+  it("a restored (intact) adopted ruin yields its parcel hut site through the real view (ADR-803)", () => {
+    const r = rig(); fed(r);
+    const marker = stampRuin(r);
+    adoptRuin(r, marker);
+    const v = viewOf(r);
+    expect(v.claimTarget?.kind).toBe("ruin");
+    expect(v.plan).toBeDefined();
+    // the stamped ruin stands intact, so its claim plan reads done: the homeowner gets a
+    // NEW-structure site on its own parcel — inside the claim, never a competing site, and
+    // the ruin stays the claim of record.
+    const parcel = aiMemoryOf(r.a).base;
+    expect(parcel, "restored ruin: the parcel hut site is picked").toBeDefined();
+    expect(hasOwnClaim(r.w, r.p, parcel!.x + 1, parcel!.y + 1)).toBe(true);
+    expect(v.base).toEqual(parcel);
+    steps(r.w, 250); // past the site-pick cooldown: the site is stable, not re-picked
+    const v2 = viewOf(r);
+    expect(aiMemoryOf(r.a).base).toEqual(parcel);
+    expect(v2.claimTarget?.kind).toBe("ruin");
     void marker;
   });
   it("a lit low ruin campfire is the Task 30 refuel target", () => {
@@ -385,16 +409,19 @@ describe("ADR-340 wiring: buildAgentView + planner + refuel", () => {
     expect(low?.id).toBe(fire!.id);
     void marker;
   });
-  it("the new-build mem.base handoff is unchanged", () => {
+  it("the legacy adopted-claim mem.base handoff is unchanged (ADR-803: adoption only, no fresh pick)", () => {
     const r = rig({ x: 100, y: 100 }); fed(r); stock(r);
     const view = stubView(r);
+    // no ruin in reach and no claim standing: no target, no handoff (the fresh site pick is gone)
+    fillClaimSensors(r.w, r.p, view, r.a);
+    expect((view as unknown as ClaimView).claimTarget).toBeUndefined();
+    expect(aiMemoryOf(r.a).base).toBeUndefined();
+    expect(ruinHomeAnchor(r.w, r.p, r.a)).toBeUndefined();
+    // the bot's own claim flag already standing (a pre-ADR-803 base) is adopted instead
+    plantClaim(r.w, r.p, 98.5, 100.5);
     fillClaimSensors(r.w, r.p, view, r.a);
     const t0 = (view as unknown as ClaimView).claimTarget!;
     expect(t0.kind).toBe("new");
-    expect(aiMemoryOf(r.a).base).toBeUndefined();
-    expect(ruinHomeAnchor(r.w, r.p, r.a)).toBeUndefined();
-    plantClaim(r.w, r.p, t0.x - 1.5, t0.y + 0.5);
-    fillClaimSensors(r.w, r.p, view, r.a);
     const base = aiMemoryOf(r.a).base;
     expect(base).toBeDefined();
     expect(Math.hypot(base!.x - t0.x, base!.y - t0.y)).toBeLessThan(1);
