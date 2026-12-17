@@ -184,6 +184,11 @@ export function fillPlanSensors(world: World, self: Entity, view: AgentWorldView
     if (prep) extraGoals.push(...prep);
     if (lst.project?.id === "stockpile") extraGoals.push(...stockpileTargets(household));
   }
+  // ADR-805: the gear project's next-tier tool joins the same priority list in any
+  // season (its own goal, not a stockpile — no home-storage gate: the Resolver
+  // withdraws from storage when the finished tool is there, and the chain itself
+  // runs through the base's furnace / anvil stations).
+  if (!griefFresh && lst.project?.id === "gear" && lst.project.itemKey) extraGoals.push({ key: lst.project.itemKey, count: 1 });
   const priorityGoals: { key: string; count: number }[] = [...(sg ? [{ key: sg.key, count: 1 }] : []), ...extraGoals];
   const plan = makePlan({ ...(priorityGoals.length ? { priority: priorityGoals, maxDepth: sg ? MOUNT_BOTS.planMaxDepth : SEASONAL.planMaxDepth } : {}), ...(lst.project?.id === "furnish" && !griefFresh ? { focusFurnish: true } : {}), ...(mem.earth ? { earth: mem.earth } : {}), ...(mem.ramp ? { ramp: mem.ramp } : {}), world, self, defs, ...(base ? { base } : {}), ...(homeBs ? { bs: homeBs } : {}), ...(ruin ? { ruinBase: ruin } : {}), threat: lst.project?.id === "defences" && !griefFresh ? Math.max(threat, DEFENCE_DATA.buildThreatLevel) : threat, defenceMem: dmem, fails: mem.fails, hungry, freezing, evening, winter, ...(mem.snooze ? { snooze: mem.snooze } : {}) }); view.plan = plan; if (earthActive) markAiDirty(a, tick); a.bb.set("planGoal", plan.goal); a.bb.set("planStep", plan.step);
   // ADR-673: fillHireSensors wipes a worker's personal plan (ADR-259) and re-anchors the view on

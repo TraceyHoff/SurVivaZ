@@ -178,6 +178,8 @@ export * from "./ai/mutual_aid.js"; // ADR-801: mutual aid between clanmates (se
 export * from "./ai/seasonal.js"; // ADR-804: seasonal preparation (fall stockpile, autumn repair, spring gardening)
 export * from "./ai/places.js"; // ADR-804: remembered places (resource / water / danger spots in life state)
 export * from "./ai/projects.js"; // ADR-804: self-set projects (catalogue lifecycle, gift intent / system / log)
+export * from "./ai/gear.js"; // ADR-805: gear self-improvement (worn-gear repair target + next-tier upgrade goal)
+export * from "./ai/bonds.js"; // ADR-805: friendships & rivalries derived from social-memory affinity
 export * from "./inventory_ops.js"; // ADR-204
 export * from "./stance.js"; // ADR-244
 export * from "./building/terrain-hatch.js"; // ADR-299

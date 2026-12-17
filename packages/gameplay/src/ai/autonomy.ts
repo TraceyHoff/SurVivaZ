@@ -28,6 +28,7 @@ import { resolveAttachment } from "../building/links.js";
 import travelData from "../../data/travel.json";
 import { armCraft, goTo, bindAgentWorld, fillPlanSensors, noteTripWanted } from "./base_behaviors.js";
 import { placeScoreAdjust, rememberedWater } from "./places.js"; // ADR-804: remembered places steer the pick at re-plan time
+import { BONDS, rivalNear } from "./bonds.js"; // ADR-805: gathering steers out of a remembered rival's space
 import { repairBar } from "./seasonal.js"; // ADR-804: autumn raises the home-repair bar
 import { fillClaimSensors } from "./claim_build.js"; // ADR-337: claim / rebuild leaves join the planner's needs
 
@@ -254,7 +255,8 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
       // picking twigs for an odd log; punching a tree only drops its first yield, at reduced rate and slower)
       // ADR-804: remembered places adjust the pick — a known spot of this kind nearby is preferred,
       // remembered danger nearby is penalized (unless the bot is starving: penalty, not a wall).
-      const s = Math.hypot(p.x - t.x, p.y - t.y) - (wanted ? 20 * Math.min(1, wantedYield(defs, def, needs, bare)) : 0) + newSlots * 5 + placeScoreAdjust(a, p.x, p.y, kindId, world.tick, starving);
+      const s = Math.hypot(p.x - t.x, p.y - t.y) - (wanted ? 20 * Math.min(1, wantedYield(defs, def, needs, bare)) : 0) + newSlots * 5 + placeScoreAdjust(a, p.x, p.y, kindId, world.tick, starving)
+        + (rivalNear(a, world, p.x, p.y) ? BONDS.gatherRivalPenalty : 0); // ADR-805: a node in a remembered rival's space scores worse — distance, not a wall
       if (s < bs || (s === bs && best && p.id < best.id)) { bs = s; best = { id: p.id, x: p.x, y: p.y, wanted }; bestNeeds = bagTool !== undefined && bagTool.tier >= def.minTier ? bagTool : undefined; }
     }
     if (!best) break; // no candidate left (all banned / empty / tool-locked / unreachable)

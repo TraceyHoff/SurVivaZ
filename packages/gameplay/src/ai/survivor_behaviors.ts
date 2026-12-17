@@ -5,12 +5,13 @@
  */
 import { Appearance, Membership, PlayerId, StallDisplay, Transform, getAppearance, slotIndex, timeOfDay, type Entity, type World } from "@engine/core";
 import type { AgentWorldView, GameBehavior } from "../agents.js";
-import { Animal, BuildPiece, Dead, Listings, Pet, Tamed } from "../components.js";
+import { Animal, BuildPiece, Dead, Equipment, Listings, Pet, Tamed } from "../components.js";
 import { GameplayConfig } from "../config.js";
 import { Customization } from "../customization.js";
 import { DyeKind, DyePalette } from "../dye.js";
 import { readSlots, countItem, countUsableItem, slotFreshness, exchangeItems, hasBrushInHotbar } from "../inventory.js";
 import { checkItemRepair } from "../item_repair.js"; // ADR-474: broken-tool sensor
+import { GEAR } from "./gear.js"; // ADR-805: the dull line for badly-worn primary gear
 import { crafterIdFor } from "../economy/provenance.js";
 import { spoilStageIndex, spoilStages } from "../food.js";
 import { pieceCost, pieceUnlocked } from "../building/place.js";
@@ -45,6 +46,12 @@ export function fillAgentSensors(world: World, self: Entity, view: AgentWorldVie
   let slots: ReturnType<typeof readSlots> | undefined; try { slots = readSlots(world, self); } catch { slots = undefined; }
   if (slots) {
     let empty = 0, bestFood = -1, bestWater = -1, fScore = 0, wScore = 0;
+    // ADR-805: the bot's badly-worn PRIMARY gear (main hand first, else its highest-tier
+    // tool / weapon) at or under ADR-474's dull line — a repair candidate behind any
+    // broken item, never ahead of one. checkItemRepair gates it after the loop (bag
+    // cost + anvil rule), exactly like the broken path.
+    const mainHand = world.getField(self, Equipment, "mainHandSlot") ?? -1;
+    let dull: { slot: number; tier: number; equipped: boolean } | undefined;
     for (let i = 0; i < slots.items.length; i++) {
       const it = slots.items[i]!; if (!it || !slots.counts[i]) { if (i < slots.addLimit) empty++; continue; }
       // ADR-474: a broken tool / weapon the bot can repair right now (first one only; the check includes the
@@ -52,11 +59,19 @@ export function fillAgentSensors(world: World, self: Entity, view: AgentWorldVie
       // resources the bot no longer has). Scoped to BROKEN tools only — a dull tool still works, so repairing
       // it is an optimization, not a fix.
       if (view.repairTool === undefined && slots.durability(i) <= 0) { const d = defs.items.get(it); if (d && (d.tool || d.weapon) && (d.maxDurability ?? 0) > 0 && !checkItemRepair(world, self, i)) view.repairTool = { slot: i }; }
+      { const d = defs.items.get(it); const max = d?.maxDurability ?? 0; const dur = slots.durability(i);
+        if (d && (d.tool || d.weapon) && max > 0 && dur > 0 && dur <= max * GEAR.dullFrac) {
+          const cand = { slot: i, tier: d.tier ?? 1, equipped: i === mainHand };
+          if (!dull || (cand.equipped && !dull.equipped) || (cand.equipped === dull.equipped && cand.tier > dull.tier)) dull = cand;
+        } }
       const f = defs.items.get(it)?.food; if (!f || f.health < 0) continue;
       if (spoilStages(defs)[spoilStageIndex(slotFreshness(world, self, i), spoilStages(defs))]?.sick) continue; // spoiled food makes you sick (negative regen): a player bins it
       if (f.hunger > fScore) { fScore = f.hunger; bestFood = i; }
       if (f.thirst > wScore) { wScore = f.thirst; bestWater = i; }
     }
+    // ADR-805: no broken tool claimed the sensor — offer the badly-worn primary gear
+    // instead, when the repair can actually go ahead right now.
+    if (view.repairTool === undefined && dull && !checkItemRepair(world, self, dull.slot)) view.repairTool = { slot: dull.slot };
     view.invSpaceFree = slots.addLimit ? empty / slots.addLimit : 0;
     if (bestFood >= 0) view.food = bestFood; if (bestWater >= 0) view.water = bestWater;
     const have = (item: number, n: number): boolean => countItem(world, self, item) >= n;

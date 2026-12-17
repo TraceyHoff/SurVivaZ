@@ -184,8 +184,8 @@ export function fillAidSensors(world: World, self: Entity, view: AgentWorldView 
   const candidates = new Set<number>();
   for (const m of view.clanMembers ?? []) candidates.add(m.id);
   for (const m of view.partyMates ?? []) candidates.add(m.id);
-  let bandageBest: { id: number; x: number; y: number; d: number } | undefined;
-  let feedBest: { id: number; x: number; y: number; d: number } | undefined;
+  let bandageBest: { id: number; x: number; y: number; d: number; friend: boolean } | undefined;
+  let feedBest: { id: number; x: number; y: number; d: number; friend: boolean } | undefined;
   for (const id of candidates) {
     const e = id as Entity;
     if (e === self || !isPerson(world, e)) continue;
@@ -193,15 +193,18 @@ export function fillAidSensors(world: World, self: Entity, view: AgentWorldView 
     const d = Math.hypot(et.x - t.x, et.y - t.y);
     if (d > AID.senseTiles) continue;
     const rPid = pidOf(world, e);
-    if (affinityOf(agent, rPid) < SOCIAL_AFFINITY.grudgeBelow) continue; // no aid across a grudge
+    if (affinityOf(agent, rPid) < SOCIAL_AFFINITY.grudgeBelow) continue; // no aid across a grudge (ADR-805: a rivalry — social distance, never aid)
     if (!world.has(e, Worker)) {
       const tribe = tribeOf(world, self);
       if (tribe && standingOf(world, e, tribe) <= STANDING.hostileAt) continue; // no aid across hostile standing
     }
+    // ADR-805: within a need kind, a friend is aided before a nearer stranger —
+    // bonds order the help a bot gives, the way they order everything else here.
+    const friend = affinityOf(agent, rPid) >= SOCIAL_AFFINITY.friendAt;
     if (bandageNeed(world, e) && aidBandageSlot(world, self, e) !== undefined) {
-      if (!bandageBest || d < bandageBest.d) bandageBest = { id, x: et.x, y: et.y, d };
+      if (!bandageBest || (friend && !bandageBest.friend) || (friend === bandageBest.friend && d < bandageBest.d)) bandageBest = { id, x: et.x, y: et.y, d, friend };
     } else if (foodNeed(world, e) && aidFoodSlot(world, self) !== undefined) {
-      if (!feedBest || d < feedBest.d) feedBest = { id, x: et.x, y: et.y, d };
+      if (!feedBest || (friend && !feedBest.friend) || (friend === feedBest.friend && d < feedBest.d)) feedBest = { id, x: et.x, y: et.y, d, friend };
     }
   }
   const best = bandageBest ?? feedBest; // a bleed / infection outranks hunger
@@ -250,13 +253,21 @@ export function observeAid(world: World): void {
     if (world.tick - (cooled.get(gPid) ?? -1e9) < AID.cooldownTicks) continue;
     const gt = world.get(giver, Transform)!;
     let target: Entity | undefined; let kind: AidKind | undefined; let bd: number = AID.reachTiles;
+    let bBandage = false, bFriend = false;
     for (const e of world.query([PlayerId, Transform])) {
       if (e === giver || !isPerson(world, e) || !sameGroup(world, giver, e)) continue;
       const et = world.get(e, Transform)!;
       const d = Math.hypot(et.x - gt.x, et.y - gt.y);
-      if (d > bd) continue;
-      if (bandageNeed(world, e) && aidBandageSlot(world, giver, e) !== undefined) { target = e; kind = "healed"; bd = d; break; }
-      if (foodNeed(world, e) && aidFoodSlot(world, giver) !== undefined) { target = e; kind = "fed"; bd = d; }
+      if (d > AID.reachTiles) continue;
+      const isB = bandageNeed(world, e) && aidBandageSlot(world, giver, e) !== undefined;
+      const isF = !isB && foodNeed(world, e) && aidFoodSlot(world, giver) !== undefined;
+      if (!isB && !isF) continue;
+      // ADR-805: the executor orders like the sensor — bandage before food, a
+      // friend before a nearer stranger, then nearest (the giver's bond is read
+      // from the world ledger, the agent-less mirror of its social memory).
+      const fr = affinityToward(world, giver, pidOf(world, e)) >= SOCIAL_AFFINITY.friendAt;
+      const better = !target || (isB && !bBandage) || (isB === bBandage && fr && !bFriend) || (isB === bBandage && fr === bFriend && d < bd);
+      if (better) { target = e; kind = isB ? "healed" : "fed"; bd = d; bBandage = isB; bFriend = fr; }
     }
     if (!target || !kind || aidBlocked(world, giver, target)) continue;
     const tt = world.get(target, Transform)!;

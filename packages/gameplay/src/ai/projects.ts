@@ -18,6 +18,9 @@
  * - gift: crafted through the same keepsake hand-craft path (the gift item stands in
  *   for the bot's own keepsake in life.ts), carried to a high-affinity person by the
  *   deliver_gift behaviour, and transferred by the world-side gift system below.
+ * - gear (ADR-805): the next tier of the bot's weakest primary tool, worked through
+ *   the same priority-goal steering as stockpile (fillPlanSensors injects the target
+ *   item); the fingerprint is the best tier of that kind in hand (ai/gear.ts).
  *
  * Lifecycle (fillProjectSensors, think cadence, from buildAgentView): a project is
  * picked at a slow cadence — on completion, on abandonment, or when the daily-scale
@@ -62,6 +65,8 @@ import { noteSocialEvent, socialMemoryOf, SOCIAL_AFFINITY } from "./social_memor
 import { countDefences, ownClaim, DEFENCE_DATA } from "./defence_plan.js";
 import { RUIN_DATA } from "./planner.js";
 import { householdOf, stockpileTargets } from "./seasonal.js";
+import { bestToolTier, gearComplete, gearTarget } from "./gear.js"; // ADR-805: the gear project's target + fingerprint
+import { bestFriend } from "./bonds.js"; // ADR-805: the gift project's target is the bot's best friend, named as such
 import { goTo } from "./base_behaviors.js";
 import { stuckOn } from "./autonomy.js";
 import type { AgentWorldView, GameBehavior } from "../agents.js";
@@ -204,6 +209,17 @@ function fingerprint(world: World, self: Entity, view: AgentWorldView, agent: Ag
       const owned = id !== 0 && countItem(world, self, id) > 0;
       return { fp: owned ? 1 : 0, complete: owned };
     }
+    case "gear": {
+      // ADR-805: progress is the best tier of the target kind in hand; the project
+      // completes when the target tool itself is held (or already bettered). No
+      // home in the view = the situation is gone (the steering needs the ladder).
+      if (!view.base && !view.ruinBase) return undefined;
+      if (!proj.itemKey) return undefined;
+      const id = itemIdOf(defs, proj.itemKey);
+      const d = id !== 0 ? defs.items.get(id) : undefined;
+      if (!d?.tool) return undefined;
+      return { fp: bestToolTier(world, self, view, defs, d.tool.kind), complete: gearComplete(world, self, view, defs, id) };
+    }
     case "gift": {
       if (delivered) return { fp: 2, complete: true };
       if (!proj.targetPid || !proj.itemKey) return undefined;
@@ -234,19 +250,14 @@ function abandonProject(agent: Agent, st: LifeState, tick: number): void {
 
 // ---------------- selection (slow cadence, situation-gated, personality-weighted) ----------------
 
-/** The best gift target in the bot's memory: highest affinity at or above friendAt. */
+/** The gift target: the bot's best friend (ADR-805 names what ADR-804 picked —
+ *  the highest remembered affinity at or above the friend line). */
 function giftTargetFor(agent: Agent, me: number): { pid: number; itemKey: string } | undefined {
-  const mem = socialMemoryOf(agent);
-  let bestPid = 0, bestAff: number = SOCIAL_AFFINITY.friendAt;
-  for (const [k, r] of Object.entries(mem.relationships)) {
-    const pid = Number(k);
-    if (!pid || pid === me || r.affinity < bestAff) continue;
-    bestAff = r.affinity; bestPid = pid;
-  }
-  if (!bestPid) return undefined;
+  const bf = bestFriend(agent, me);
+  if (!bf) return undefined;
   const keepsakes = lifeData().keepsakes;
-  const itemKey = keepsakes[fnv1a(`${agent.identity.id}:gift:${bestPid}`) % keepsakes.length]!;
-  return { pid: bestPid, itemKey };
+  const itemKey = keepsakes[fnv1a(`${agent.identity.id}:gift:${bf.pid}`) % keepsakes.length]!;
+  return { pid: bf.pid, itemKey };
 }
 
 /** Is this catalogue entry open to the bot right now? (Situation gates only — the
@@ -266,6 +277,14 @@ function projectEligible(world: World, self: Entity, view: AgentWorldView, agent
     case "keepsake": {
       const id2 = itemIdOf(defs, personalityOf(agent).keepsake);
       return id2 !== 0 && countItem(world, self, id2) === 0 ? {} : undefined;
+    }
+    case "gear": {
+      // ADR-805: open only to a homeowner (the catalogue's needsHome gate agrees)
+      // with a reachable next tier below the cap; the target item is pinned on the
+      // project so the fingerprint and the steering read the same goal.
+      if (!view.base && !view.ruinBase) return undefined;
+      const t = gearTarget(world, self, view, defs);
+      return t ? { itemKey: t.itemKey } : undefined;
     }
     case "gift": {
       const me = pidOf(world, self); if (!me) return undefined;

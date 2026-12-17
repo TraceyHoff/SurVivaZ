@@ -27,7 +27,8 @@ import { isAuthority } from "../config.js";
 import { tribeOf } from "../building/place.js";
 import { standingAttackerOf } from "../standing.js";
 import { lifeStateOf, markAiLifeDirty } from "./life.js";
-import { noteSocialEvent } from "./social_memory.js";
+import { affinityOf, noteSocialEvent, SOCIAL_AFFINITY } from "./social_memory.js";
+import { BONDS } from "./bonds.js"; // ADR-805: a friend's death tops the grief scale, across clan lines
 import { goTo } from "./base_behaviors.js";
 import { stuckOn } from "./autonomy.js";
 import type { AgentWorldView, GameBehavior } from "../agents.js";
@@ -92,10 +93,16 @@ export function fillGriefSensors(world: World, self: Entity, view: AgentWorldVie
   const tribe = tribeOf(world, self); if (!tribe) return;
   const me = pidOf(world, self); const tick = world.tick;
   const seen = agent.bb.num("griefSeenSeq", 0);
+  // ADR-805: a death reaches this bot when the victim was its clanmate — or its
+  // FRIEND, whatever clan the friend belonged to (bonds are per-person, cross-clan).
+  // A friend's death also lands at the top of the grief scale: the mood stamp is
+  // extended by BONDS.griefFriendBonusTicks, lengthening the same "weary" span
+  // deriveMood already reads — no second grief system.
+  const reaches = (e: GriefEntry): boolean => e.tribe === tribe || (e.victimPid !== me && affinityOf(agent, e.victimPid) >= SOCIAL_AFFINITY.friendAt);
   if (log.seq > seen) {
     const st = lifeStateOf(agent, tick);
     for (const e of log.entries) {
-      if (e.seq <= seen || e.tribe !== tribe) continue;
+      if (e.seq <= seen || !reaches(e)) continue;
       if (e.victimPid === me) {
         if (e.killerPid) noteSocialEvent(agent, e.killerPid, "killed", e.tick); // I remember who killed me
         continue;
@@ -103,7 +110,9 @@ export function fillGriefSensors(world: World, self: Entity, view: AgentWorldVie
       // The log is session-scoped and capped, so every unseen entry is recent history: stamp
       // the mood (its remaining span is measured from the death tick, so learning late just
       // shortens it) and record the killer.
-      if (e.tick > st.lastGriefTick) { st.lastGriefTick = e.tick; markAiLifeDirty(agent, tick); }
+      const friend = affinityOf(agent, e.victimPid) >= SOCIAL_AFFINITY.friendAt;
+      const stamp = friend ? e.tick + BONDS.griefFriendBonusTicks : e.tick;
+      if (stamp > st.lastGriefTick) { st.lastGriefTick = stamp; markAiLifeDirty(agent, tick); }
       if (e.killerPid && e.killerPid !== me) noteSocialEvent(agent, e.killerPid, "killed", e.tick);
     }
     agent.bb.set("griefSeenSeq", log.seq);
@@ -111,7 +120,7 @@ export function fillGriefSensors(world: World, self: Entity, view: AgentWorldVie
   const t = world.get(self, Transform); if (!t) return;
   const mourned = agent.bb.num("griefMournedSeq", 0);
   for (const e of log.entries) {
-    if (e.tribe !== tribe || e.victimPid === me || e.seq <= mourned) continue;
+    if (!reaches(e) || e.victimPid === me || e.seq <= mourned) continue;
     if (tick - e.tick > GRIEF.goalWindowTicks) continue;
     if (Math.hypot(t.x - e.x, t.y - e.y) > GRIEF.rangeTiles) continue;
     view.grief = { x: e.x, y: e.y, seq: e.seq }; // ascending seq: the latest death wins

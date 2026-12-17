@@ -58,6 +58,7 @@ import { aiMemoryOf, BASE_SLOTS, BUILD_STAND, bumpStat, claimBaseSite, markAiDir
 import { agentWorld, goTo } from "./base_behaviors.js";
 import { pieceAt, stuckOn } from "./autonomy.js";
 import { claimBias } from "./places.js"; // ADR-804: remembered country biases the ruin pick (never the scan)
+import { claimBondBias } from "./bonds.js"; // ADR-805: a friend's / rival's standing claim biases the same pick
 import { ruinRepairFrac } from "./seasonal.js"; // ADR-804: autumn raises the ruin repair fraction
 import type { AgentWorldView, GameBehavior } from "../agents.js";
 import claimData from "../../data/ai_claim.json";
@@ -378,7 +379,11 @@ export function chooseClaim(world: World, self: Entity, agent: Agent, home?: { x
   // ADR-804: remembered country biases the pick — a ruin near a place this bot has
   // gathered from or drunk at reads as effectively nearer. The scan above is unchanged:
   // memory reorders ruins already inside CLAIM_DATA.scanRadius, it never widens it.
-  ruins.sort((a, b) => (a.dist - claimBias(agent, a.originX, a.originY, world.tick)) - (b.dist - claimBias(agent, b.originX, b.originY, world.tick)) || b.intact - a.intact || a.originX - b.originX || a.originY - b.originY);
+  // ADR-805: bonds bias it the same way — a ruin near a FRIEND's claim flag reads
+  // nearer (settle by your friends), a ruin beside a RIVAL's claim reads farther
+  // (any other candidate wins; if all are rival-adjacent the least-bad still does).
+  const eff = (r: (typeof ruins)[number]): number => r.dist - claimBias(agent, r.originX, r.originY, world.tick) - claimBondBias(world, self, agent, r.originX, r.originY);
+  ruins.sort((a, b) => eff(a) - eff(b) || b.intact - a.intact || a.originX - b.originX || a.originY - b.originY);
   const best = ruins[0];
   if (best) return { kind: "ruin", marker: best.marker, x: best.originX, y: best.originY };
   return undefined;

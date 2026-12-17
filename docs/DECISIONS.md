@@ -18073,3 +18073,72 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   passed with only the known local adr393 items_preserve.png ENOENT, server
   167/167, gameplay + client typechecks clean. No re-pins; render/persist
   untouched and not run.
+- ADR-805 Gear self-improvement + friendships & rivalries (user pick 2026-12-17:
+  AI-autonomy menu items 15 + 13; seasonal preparation, the third number in the
+  original ask, already shipped as ADR-804 item 10). Both items ride the bots'
+  existing think / re-plan cadence, planner wants and affinity writes — no new
+  per-tick scans, no new persistence store, no schema/hash change, no re-pins.
+  A cancelled night-sky / distant-smoke dispatch minutes earlier was audited
+  first: it left NO working-tree edits (only .git fetch metadata), so this batch
+  starts from the clean ADR-804 tree (fdbbe51b).
+  (A) Gear self-improvement (ai/gear.ts). The durability system EXISTS (ADR-474:
+  durability per item, 1 lost per gather swing / landed melee hit, dull = one
+  tier lower under 25%, broken at 0) and its repair path is complete
+  (ItemRepairCmd, checkItemRepair / repairItem: ~30% of the item's recipe from
+  the actor's OWN bag — countItem on the actor only, so a bot never repairs out
+  of a player's storage; tier 1 anywhere, tier 2+ needs an anvil in range).
+  ADR-474's bot sensor fired only on BROKEN gear; this batch adds the badly-worn
+  half in fillAgentSensors: the bot's primary gear (main hand first, else its
+  highest-tier tool / weapon) at or under the dull line (GEAR.dullFrac 0.25),
+  when checkItemRepair passes, joins view.repairTool BEHIND any broken item —
+  the existing instant chore / tool_repair behaviour performs the repair. The
+  upgrade half is a sixth self-set project (catalogue id "gear", "improving my
+  gear", needsHome) reusing ADR-804's lifecycle whole: the target is the next
+  tier of the weakest primary tool kind (axe, then pickaxe — the GOAL_LADDER
+  already climbs to tier 2, so this works the tier beyond it), pinned on the
+  project as itemKey at selection; steering is one priority goal injected by
+  fillPlanSensors in any season (the Resolver backward-chains ingots / furnace /
+  anvil and withdraws the finished tool from home storage as usual); the
+  fingerprint is the best unbroken tier of that kind in hand (bag + home
+  storage, planner semantics — a broken tool counts as not held), completion
+  when the target item is held or already bettered. Caps and exits: GEAR.maxTier
+  3 (iron) — steel / alloy (tiers 4-5) are a chase, not upkeep, and powered-tier
+  gear is never a target; a kind the bot does not own yet is the ladder's job,
+  not an upgrade; an unreachable next tier (plannerIndex static reachability)
+  is never offered; unreachable materials stall the fingerprint and the
+  standard 144000-tick give-up abandons the project; hire tasks pause it like
+  every project. Equipping needs no new path: the gather sensor's carried-tool
+  pick and the main-hand equip chore both score by tier / damage, so the better
+  tool is what the bot holds at its next gather.
+  (B) Friendships & rivalries (ai/bonds.ts). Bonds are DERIVED from the per-bot
+  affinity ADR-444/801/804 already maintain — no parallel relationship store:
+  friend at affinity >= SOCIAL_AFFINITY.friendAt (0.3), rival below
+  SOCIAL_AFFINITY.grudgeBelow (-0.2), read at think time. "Sustained" is the
+  affinity system's own property (one "helped" is +0.2 — not yet a friendship;
+  positive affinity never decays; negative fades only at x0.98 per refresh).
+  Effects at existing decision points: mutual aid considers friends first
+  within a need kind (bandage still outranks food) in BOTH the sensor pick
+  (fillAidSensors) and the world executor (observeAid, reading the TrustLedger
+  mirror); the gift project's target is the bot's best friend (bestFriend —
+  ADR-804 already picked the highest affinity >= friendAt; this names it); a
+  homeless bot's ruin choice (chooseClaim's bounded-scan sort, scan radius
+  unchanged) discounts a ruin near a FRIEND's claim flag by 24 effective tiles
+  and penalizes one beside a RIVAL's claim disk by 48 — any non-adjacent
+  candidate wins, and if every candidate is rival-adjacent the least-bad still
+  settles; grief for a friend lands at the top of ADR-801's existing scale —
+  the mood stamp is extended by 54000 ticks (~0.75 day) in the same LifeState
+  field deriveMood reads, and a friend's death reaches the bot across clan
+  lines (the grief log's tribe gate no longer hides a friend's death; the
+  mourn goal follows the same reach rule). Rivals get social distance only:
+  aid refused (ADR-801's grudge gate, pinned as rivalry behaviour), a gather
+  node inside a remembered rival's perceived space (6 tiles, the agent's own
+  perception memory) scores +8 worse, and the claim penalty above. NO
+  bot-vs-bot violence, theft or sabotage was added — a rivalry is distance,
+  not a combat system. Cross-clan bonds are allowed (affinity is per-person);
+  clan standing (ADR-791) is untouched and untested-by-change (a test pins
+  standingOf unchanged across a cross-clan grief read).
+  Gate (full suites solo, --fileParallelism=false, the ADR-803 lesson): gameplay
+  3,476 passed / 0 failed (3 skipped; includes the new adr805 suite, 16 tests),
+  client 1,471 passed with only the known local adr393 items_preserve.png ENOENT,
+  server 167/167, gameplay + client typechecks clean (test files included). No
+  re-pins; render / persist untouched and not run.
