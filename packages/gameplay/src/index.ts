@@ -20,6 +20,7 @@ export * from "./replication.js";
 export * from "./realism.js";
 export * from "./river_current.js"; // ADR-490 river current (downstream push on forced rivers)
 export * from "./discoveries.js"; // ADR-498 first-visit discoveries + the Guide journal
+export * from "./place_names.js"; // ADR-806 procedural place names (pure hash, no stored state)
 export * from "./wells.js"; // ADR-471 river risk + wells run low
 export * from "./placeables/index.js"; // ADR-597/598 new placeables (processors, rain catch, sprinklers, sensors, auto doors)
 export * from "./flood.js"; // ADR-467 rivers that flood, then recede

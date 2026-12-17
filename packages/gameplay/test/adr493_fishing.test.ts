@@ -20,10 +20,13 @@ function world() {
   return w;
 }
 const d = G.defaultDefs();
+// ADR-806 re-pin: the catch is a species now (the fake lake lands perch / pike / generic
+// fish), so "landed fish" counts every item any catch table can yield, not just `fish`.
+const CATCH_IDS = new Set([d.itemId("fish"), ...Object.values(d.fishing.species).flat().map((s) => s.item)]);
 const fishOf = (w: ReturnType<typeof makeWorld>, p: number): number => {
   const slots = G.readSlots(w, p);
   let n = 0;
-  for (let i = 0; i < slots.slotCount; i++) if (slots.item(i) === d.itemId("fish")) n += slots.count(i);
+  for (let i = 0; i < slots.slotCount; i++) if (CATCH_IDS.has(slots.item(i))) n += slots.count(i);
   return n;
 };
 /** Give the rod and put it in the main hand (slot 0); step once so equipmentSync derives mainHandItem. */

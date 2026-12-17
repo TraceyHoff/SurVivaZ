@@ -52,6 +52,21 @@ const layoutFor = (world: World, rx: number, ry: number): WaterFeatureLayout => 
   return layout;
 };
 
+/**
+ * ADR-806: the generator-SITED layout for a region (elevated lake placed by the noise-aware
+ * siter, spillway included) — the hash layout from layoutForRegion never carries a spillway.
+ * Used by the discovery scan to find the region's waterfall. On a live server the shared
+ * generator is already warm for any region a player can receive chunks from (generation
+ * sited it), so this is a memo lookup; the ADR-665 cold-build guard applies as elsewhere —
+ * a cold region under noColdBuilds reads as undefined rather than building mid-hook.
+ */
+export function sitedLayoutForRegion(world: World, rx: number, ry: number): WaterFeatureLayout | undefined {
+  const gen = seededGenerator(world);
+  const tx = rx * REGION_SIZE, ty = ry * REGION_SIZE;
+  if (sharedWorldGen(world)?.noColdBuilds && !gen.regionWarm(tx, ty)) return undefined;
+  return gen.regionLayout(tx, ty);
+}
+
 /** The region feature layout covering a region, with the region's seed (the layout is a pure function
  * of (seed, region), so it is memoised per world; cap 16, the generator's own cap). */
 export function layoutForRegion(world: World, rx: number, ry: number): { layout: WaterFeatureLayout; seed: number } {

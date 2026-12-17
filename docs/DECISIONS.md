@@ -18142,3 +18142,89 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   client 1,471 passed with only the known local adr393 items_preserve.png ENOENT,
   server 167/167, gameplay + client typechecks clean (test files included). No
   re-pins; render / persist untouched and not run.
+- ADR-806 Exploration pays: discovery payoff, named places, fish species (user
+  pick 2026-12-17 from the immersion audit: C3 + C4 + M1, the recommended trio;
+  C1 + C6 + M2 are queued as ADR-807). Everything rides hooks that already fire —
+  the ADR-498 first-chunk-send discovery scan, the fishing cast resolution, reads
+  at journal / map render — no new per-tick scans, no per-frame work, no entity
+  minting on chunk load, no schema change (all state rides the existing
+  Discoveries component), no new persistence.
+  (C3) Discoveries pay off — the two things ADR-498's own header deferred.
+  Waterfalls are a discovery kind: DiscoveryKind.Waterfall = 250 (the store is
+  u8; the ruin band ends at RuinBase + 59 kinds, and a guard test pins the
+  headroom). Detection runs inside the same once-per-chunk scan
+  (chunkDiscoveries): the generator-sited layout for each region the chunk's
+  corners touch (sitedLayoutForRegion over the memoised seededGenerator, behind
+  the ADR-665 noColdBuilds / regionWarm guard) contributes its spillway falls
+  tile; the network-river waterfall mouths are OUT of scope — the sited spillway
+  falls are the canonical waterfall. Every NEWLY recorded discovery emits
+  DiscoveryMade (recordChunkDiscoveries emits only for entries it actually
+  records, so a pre-recorded / save-loaded journal can never retro-pay, by
+  construction). Two subscribers: progression awards the new xp.json source
+  "discover" = 8 XP (survival tree; in line with the minor sources — gather 1,
+  craft 3, build 5) once per discovery for Progression holders, and the server
+  writes CHRONICLE.DISCOVERED = 17 (append-only, repeatable like DEATH; value =
+  the discovery kind, rendered client-side as "Discovered a lake." etc.). The
+  96-line chronicle cap accepts per-discovery lines — discoveries are rare,
+  player-paced events, and DEATH is the repeatable precedent.
+  (C4) Named places. placeName(seed, kind, cx, cy) is a PURE fnv1a hash of the
+  world seed + the exact identity the discovery store already keys on
+  (kind, chunk) over data-driven word lists (place_names.json: lake / river /
+  waterfall / ruin flavour words, ~24–28 each): "<word> Lake / River / Falls",
+  ruins "<word> <Kind Words> Ruins" (e.g. Mossback Lake, Elder Chapel Ruins).
+  ZERO stored state — the name is computed wherever it is read, so the journal
+  (Guide, seed-aware via GameMenus passing world.seed; the boot panel without a
+  seed keeps the plain labels), the world map (labels at chunk centres at
+  scale >= 1 in the existing stroke+fill label style, amber for ruins, blue for
+  water; the label set joins the repaint signature) and the ADR-731 ruin toast
+  (which now speaks the place name, keyed on the site origin's chunk — the same
+  chunk ADR-498 records) all agree on the same name for the same feature. The
+  map read is guarded by World.isRegistered(Discoveries) so bare-world map
+  consumers never throw.
+  (M1) Fish species by water and season. fishing.json gains per-class species
+  tables (weight x per-season multipliers; SeasonId order Summer/Fall/Winter/
+  Spring): lake = generic fish, lake_perch, pike; river = fish, river_trout,
+  run_salmon (fall-only, multiplier [0,1,0,0] — the ADR-785 fall run's surge now
+  lands a named species); deep = fish, eel, sturgeon. The cast already
+  classifies its tile (fishWaterClass: river > deep > lake, from the existing
+  isRiverAt / water-depth reads); the species roll consumes exactly one
+  rng.next() at EVERY bite resolution, bit or miss, on both peers, so the
+  prediction streams stay in sync — only the authority adds the item. Six real
+  items (hunger 6–12 in line with the generic fish's 6, the sturgeon the prize
+  at 1.4 kg / spoil 900 / stack 10), each with a code-painted 48x48 icon
+  (adr806-art.ts, ADR-790 install pattern, wired in view.ts; runtime-painted,
+  so no pack manifest entry — the ADR-790 precedent — and no ADR-110 fallback).
+  Recipe integration: the recipe system has NO group/tag mechanism (defs
+  validate literal item refs), so each species fillets into the generic `fish`
+  at the earliest existing prep point — a by-hand (station none) fillet recipe
+  (perch/trout/eel x1, pike/salmon x2, sturgeon x3) — and everything downstream
+  (cooked / salted / smoked / stew / canned / treat / rice bowl) keys off
+  `fish`, so the whole chain is covered with the least invention; species are
+  also real food raw (health -4 like fish) and join the ADR-470 "fish" diet
+  group in vitals.json. The generic `fish` stays in every table (existing saves
+  and stock untouched); no species is required for progression. Side finding:
+  ADR-723 hot springs already exist in this tree (isSpringAt), despite the
+  audit listing them as absent.
+  Gate (full suites solo, --fileParallelism=false, the ADR-803 lesson):
+  gameplay 3,495 passed / 0 failed (3 skipped; full run 3,494 + 1 failed on the
+  adr470 census pin, re-pinned and re-run solo 7/7 — see below), client 1,477
+  passed with only the known local adr393 items_preserve.png ENOENT, server
+  167/167, render 1,226 passed / 0 failed (3 skipped); gameplay + client +
+  server typechecks clean (test files included). Re-pins, all content-count
+  consequences of +6 items / +6 recipes: adr360 + adr371 schema hash
+  0xa09da9da -> 0x23a2d63b (the hash tracks the defs; no component change),
+  adr362 guide recipeCount 533 -> 539, adr470 diet census 109 -> 115;
+  source-model updates in the tests' own established style (the fishing tables
+  are a production system like the ADR-597 drying rack / ADR-790 fermenter):
+  balance + economy now seed the species from d.fishing.species; adr493's
+  fishOf helper counts every catch-table item (its three failures were purely
+  the helper); adr731's toast pins and adr498's GameMenus journal pins updated
+  to the named forms. ids.lock.json regenerated: additions only (items
+  667–672, recipes 536–541), zero changed. New tests: gameplay
+  adr806_exploration (18: waterfall found once at the probed seed-3 falls
+  chunk, XP paid once per discovery and never retro-paid for a pre-recorded
+  journal, chronicle code pinned, name purity / form / variety / seed
+  sensitivity, table resolution per class, salmon fall-only in rivers, season
+  weighting shifts, fillet chain, lake/deep/fall-river integration) and client
+  adr806_exploration (6: chronicle line, journal names with and without seed,
+  toast = journal name, species icons paint distinct 48x48 + CSS rules).

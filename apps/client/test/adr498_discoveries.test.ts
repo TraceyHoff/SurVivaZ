@@ -4,7 +4,7 @@
 // LB/RB cycles into it through the existing [data-tabs=tab] pattern.
 import { describe, expect, test } from "vitest";
 import { World } from "@engine/core";
-import { AbandonedKind, DiscoveryKind, discoveriesOf, discoveryLabel, installGameplay, recordChunkDiscoveries, spawnPlayer, type Discovery } from "@engine/gameplay";
+import { AbandonedKind, DiscoveryKind, discoveriesOf, discoveryLabel, discoveryName, installGameplay, recordChunkDiscoveries, spawnPlayer, type Discovery } from "@engine/gameplay";
 import { GameMenus, cycleTabs } from "../src/game-menus.js";
 import { buildGuidePanel } from "../src/guide-panel.js";
 import type { GameplaySource } from "../src/gameplay-panels.js";
@@ -92,7 +92,8 @@ describe("ADR-498 the in-game Guide carries the player's journal", () => {
     expect(sectionButton(document, "discoveries")).not.toBeNull();
     sectionButton(document, "discoveries").click();
     for (const d of mine) {
-      expect(detailText(document)).toContain(discoveryLabel(d.kind));
+      // ADR-806: the in-game Guide knows the world seed, so rows show place names.
+      expect(detailText(document)).toContain(discoveryName(w.seed, d));
       expect(detailText(document)).toContain(`(${d.cx}, ${d.cy})`);
     }
     // Gamepad: cycling forward from the first static section 15 times lands on Discoveries.

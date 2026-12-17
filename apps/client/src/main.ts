@@ -1150,7 +1150,7 @@ const checkDiscoveries = (): void => {
   const fresh = discoveryFeed.poll(seed, t.x, t.y);
   if (!fresh.length) return;
   fresh.sort((a, b) => siteDistance(a, t.x, t.y) - siteDistance(b, t.x, t.y));
-  farm?.toast(discoveryText(fresh[0]!.kind)); // nearest only: a town cluster discovers quietly beyond the first
+  farm?.toast(discoveryText(fresh[0]!, seed)); // nearest only: a town cluster discovers quietly beyond the first
 };
 function audioFrame(w: World, dayFrac: number | undefined): void {
   try {

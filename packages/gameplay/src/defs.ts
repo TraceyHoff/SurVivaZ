@@ -430,7 +430,13 @@ export interface FishingTuning {
   /** ADR-785: the seasonal fish run — in `runSeason` (SeasonId; -1 = no run), river casts
    *  gain runBiteBonus bite chance and runExtraFish extra fish per catch. */
   readonly runSeason: number; readonly runBiteBonus: number; readonly runExtraFish: number;
+  /** ADR-806: catch tables by water class (river > deep > lake). One weighted roll per bite:
+   *  weight x seasons[SeasonId]; a class with no positive total yields the generic fish. */
+  readonly species: { readonly lake: readonly FishSpeciesDef[]; readonly river: readonly FishSpeciesDef[]; readonly deep: readonly FishSpeciesDef[] };
 }
+
+/** ADR-806: one catch-table row (item id resolved; seasons are per-SeasonId multipliers). */
+export interface FishSpeciesDef { readonly item: number; readonly weight: number; readonly seasons: readonly [number, number, number, number] }
 
 /** resources.json `depletion` (ADR-134): respawn delay multiplier, tree stump time, and relocation rules (tiles). */
 export interface DepletionDef { respawnMul: number; stumpSeconds: number; minRadius: number; maxRadius: number; attempts: number; retrySeconds: number; maxTries: number; clearStructures: number; clearRoads: number; clearPlayers: number; clearNodes: number }
@@ -447,6 +453,8 @@ export interface RawItem extends RawVisual { key: string; name: string; category
   ranged?: Omit<RangedDef, "ammo" | "chargeSeconds" | "minChargeMul" | "staminaCost" | "structureMul"> & { ammo: string[]; chargeSeconds?: number; minChargeMul?: number; staminaCost?: number; structureMul?: number };
   thrown?: ThrownDef; ammo?: { damageMul: number; structureMul?: number; armorPierce?: number; ignite?: boolean; recoverable?: boolean }; explosive?: Omit<ExplosiveDef, "ignite"> & { ignite?: boolean } }
 export interface RawRecipe { key: string; station: string; seconds: number; ingredients: { item: string; count: number }[]; output: { item: string; count: number }; skill?: { key: string; level: number }; torch?: boolean }
+/** ADR-806: one raw catch-table row (item key; seasons = per-SeasonId multipliers, default all 1). */
+export interface RawFishSpecies { item: string; weight: number; seasons?: number[] }
 export interface RawResource extends RawVisual { key: string; requiredTool: string; minTier: number; capacity: number; respawnSeconds: number; cooldownSeconds: number; staminaCost: number; bonusPerTier: number; yields: { item: string; min: number; max: number; chance: number; seasonal?: boolean }[]; oneShot?: boolean }
 export interface RawWeather { kind: string; weight: number; durationSeconds: number[]; intensity: number[]; tempOffset: number; wetnessPerSec: number; thirstMul: number; staminaRegenMul: number; windSpeed?: number[] }
 export interface RawSeasonWeather { kind: string; weight: number; durationSeconds?: number[]; intensity?: number[]; tempOffset?: number; windSpeed?: number[] }
@@ -492,7 +500,7 @@ export interface RawDefs {
   zombies: { zombies: RawZombie[]; spawning: SpawnTuning; ai: AiTuning; noise: NoiseTuning; lightAvoid?: LightAvoidTuning };
   movement: Omit<MovementTuning, "swimTiles" | "swimSpeedMul" | "walkAnimRefSpeed" | "wadeSpeedMul" | "shallowRadius" | "deckStandHeight" | "floorStandHeight" | "stepRate" | "stepCatchUp"> & { deckStandHeight?: number; floorStandHeight?: number; stepRate?: number; stepCatchUp?: number; $comment?: string; swimTiles?: number[]; swimSpeedMul?: number; walkAnimRefSpeed?: number; wadeSpeedMul?: number; shallowRadius?: number; exhaustedSwimMul?: number; riverCurrentTilesPerSec?: number };
   worldgen: { bands: { max: number; tile: number; nodes: string[]; nodeChance: number; temp?: number; humidity?: number }[]; unbuildableTiles: number[]; unwalkableTiles: number[]; sunkenCacheChance?: number };
-  fishing: Omit<FishingTuning, "runSeason" | "runBiteBonus" | "runExtraFish"> & { runSeason?: number; runBiteBonus?: number; runExtraFish?: number; $comment?: string };
+  fishing: Omit<FishingTuning, "runSeason" | "runBiteBonus" | "runExtraFish" | "species"> & { runSeason?: number; runBiteBonus?: number; runExtraFish?: number; $comment?: string; species?: { lake?: RawFishSpecies[]; river?: RawFishSpecies[]; deep?: RawFishSpecies[] } };
 }
 
 export class DefsError extends Error {
@@ -831,7 +839,18 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
     zombieKinds: raw.zombies.zombies.map((z) => zomR.reg.id(z.key)), spoiledItem: spoiledItem ?? 0,
     spawning: raw.zombies.spawning, ai: raw.zombies.ai, noise: raw.zombies.noise, lightAvoid: raw.zombies.lightAvoid ?? DEFAULT_LIGHT_AVOID,
     vitals: strip(raw.vitals), environment: { ...envRest, weather, ...(seasons ? { seasons } : {}) }, movement: { ...strip(raw.movement), deckStandHeight: raw.movement.deckStandHeight ?? 0.75, floorStandHeight: raw.movement.floorStandHeight ?? 0.3125, stepRate: raw.movement.stepRate ?? 6, stepCatchUp: raw.movement.stepCatchUp ?? 8, swimTiles: new Set(raw.movement.swimTiles ?? []), swimSpeedMul: raw.movement.swimSpeedMul ?? 1, wadeSpeedMul: raw.movement.wadeSpeedMul ?? 1, shallowRadius: raw.movement.shallowRadius ?? 2, exhaustedSwimMul: raw.movement.exhaustedSwimMul ?? 0.5, riverCurrentTilesPerSec: raw.movement.riverCurrentTilesPerSec ?? 0.3, walkAnimRefSpeed: raw.movement.walkAnimRefSpeed ?? raw.movement.walkSpeed },
-    fishing: { ...strip(raw.fishing), runSeason: raw.fishing.runSeason ?? -1, runBiteBonus: raw.fishing.runBiteBonus ?? 0, runExtraFish: raw.fishing.runExtraFish ?? 0 },
+    fishing: { ...strip(raw.fishing), runSeason: raw.fishing.runSeason ?? -1, runBiteBonus: raw.fishing.runBiteBonus ?? 0, runExtraFish: raw.fishing.runExtraFish ?? 0, species: (() => {
+      // ADR-806: resolve the catch tables (item keys -> ids) with the same strictness as the
+      // rest of the loader; an absent table is an empty one (the catch falls back to fish).
+      const table = (rows: RawFishSpecies[] | undefined, where: string): FishSpeciesDef[] => (rows ?? []).map((r, i) => {
+        if (!(r.weight > 0)) err(`${where}[${i}].weight must be > 0`);
+        const seasons = r.seasons ?? [1, 1, 1, 1];
+        if (seasons.length !== 4 || seasons.some((s) => !(s >= 0))) err(`${where}[${i}].seasons must be 4 non-negative multipliers`);
+        return { item: itemRef(r.item, `${where}[${i}]`), weight: r.weight, seasons: seasons as [number, number, number, number] };
+      });
+      const sp = raw.fishing.species;
+      return { lake: table(sp?.lake, "fishing.species.lake"), river: table(sp?.river, "fishing.species.river"), deep: table(sp?.deep, "fishing.species.deep") };
+    })() },
     worldgen: { bands, unbuildableTiles: new Set(raw.worldgen.unbuildableTiles), unwalkableTiles: new Set(raw.worldgen.unwalkableTiles), sunkenCacheChance },
     lock, hashes: { items: itemsR.reg.hash, pieces: pieceHash, all }, bareHands, depletion,
     itemId: lookup(itemsR.reg), recipeId: lookup(recR.reg), resourceId: lookup(resR.reg), zombieId: lookup(zomR.reg),

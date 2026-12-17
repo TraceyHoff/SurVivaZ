@@ -3,7 +3,7 @@
 // distance, and the proximity rule (a site is discovered once, when the player gets
 // within RUIN_DISCOVERY_RADIUS of its footprint, and recorded per seed).
 import { describe, expect, it } from "vitest";
-import { ABANDONED_KIND_KEYS, mapAbandonedSites, type MapAbandonedSite } from "@engine/gameplay";
+import { ABANDONED_KIND_KEYS, DiscoveryKind, mapAbandonedSites, placeName, type MapAbandonedSite } from "@engine/gameplay";
 import { ProceduralGenerator } from "@engine/world";
 import { RUIN_DISCOVERY_RADIUS, discoveryText, discoveredRuinsFor, freshDiscoveries, markDiscovered, ruinKindName, siteDistance, siteKey } from "../src/discovery.js";
 
@@ -19,10 +19,17 @@ describe("ADR-731 ruin discovery", () => {
     expect(ruinKindName(9999)).toBe("Building"); // unknown kinds degrade gracefully
   });
 
-  it("the discovery toast names the building type", () => {
-    expect(discoveryText(ABANDONED_KIND_KEYS.indexOf("farmhouse"))).toBe("You discovered an abandoned farmhouse.");
-    expect(discoveryText(ABANDONED_KIND_KEYS.indexOf("apiary"))).toBe("You discovered an abandoned apiary.");
-    expect(discoveryText(ABANDONED_KIND_KEYS.indexOf("watchtower"))).toBe("You discovered an abandoned watchtower.");
+  it("the discovery toast names the place and the building type (ADR-806)", () => {
+    // ADR-806: the toast speaks the ruin's place name (the ADR-498 journal identity:
+    // kind + the site origin's chunk), then the building type as before.
+    const seed = 42;
+    const site = (kind: number): MapAbandonedSite => ({ originX: 10, originY: 20, kind: kind as MapAbandonedSite["kind"], width: 8, height: 8 });
+    const named = (kindKey: string): string =>
+      `You discovered ${placeName(seed, DiscoveryKind.RuinBase + ABANDONED_KIND_KEYS.indexOf(kindKey), 0, 0)} — an abandoned ${kindKey.replace(/_/g, " ")}.`;
+    expect(discoveryText(site(ABANDONED_KIND_KEYS.indexOf("farmhouse")), seed)).toBe(named("farmhouse"));
+    expect(discoveryText(site(ABANDONED_KIND_KEYS.indexOf("apiary")), seed)).toBe(named("apiary"));
+    expect(discoveryText(site(ABANDONED_KIND_KEYS.indexOf("watchtower")), seed)).toBe(named("watchtower"));
+    expect(discoveryText(site(ABANDONED_KIND_KEYS.indexOf("farmhouse")), seed)).toContain("an abandoned farmhouse.");
   });
 
   it("site distance is 0 inside the footprint and grows outside it", () => {

@@ -427,7 +427,7 @@ export class GameMenus {
     // and passes no journal, so it keeps the 15 static sections.
     const c = this.o.gameplay?.ctx();
     const journal = c ? discoveriesOf(c.world, c.player) : undefined;
-    const el = this.panel("guide", "Guide", [buildGuidePanel(undefined, journal, this.o.chronicle?.())]);
+    const el = this.panel("guide", "Guide", [buildGuidePanel(undefined, journal, this.o.chronicle?.(), c?.world.seed)]);
     // ADR-387: the Guide page header shows the book icon (runtime-painted, guide-art.ts) instead of
     // the bare heading — the same icon as the Guide's entry buttons.
     const h2 = el.querySelector("h2");

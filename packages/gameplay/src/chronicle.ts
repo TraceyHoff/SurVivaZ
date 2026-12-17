@@ -21,6 +21,7 @@ export const CHRONICLE = {
   SKILL_30: 14, // any skill reached 30
   SKILL_60: 15, // any skill reached 60 (mastery)
   FIRST_CATCH: 16, // first fish caught (reserved; hook lands with fishing events)
+  DISCOVERED: 17, // ADR-806: a place was discovered (repeatable; value = ADR-498 discovery kind)
 } as const;
 
 /** Codes recorded at most once per character (DEATH repeats). */

@@ -17,7 +17,7 @@
  * composed by ./task364-art.ts (GUIDE_ACTION_IMAGES) plus the caption. Tiles are spans, never `<img>` —
  * the same rule as the section icons — and every tile key is pinned to real pixels by the ADR-364 tests.
  */
-import { defaultDefs, discoveryLabel, getGuideSections, iconForItem, resolvedGuideSection, type ChronicleEntry, type Discovery, type GuideIconRef, type GuideRowIcon, type ResolvedGuideSection } from "@engine/gameplay";
+import { defaultDefs, discoveryLabel, discoveryName, getGuideSections, iconForItem, resolvedGuideSection, type ChronicleEntry, type Discovery, type GuideIconRef, type GuideRowIcon, type ResolvedGuideSection } from "@engine/gameplay";
 import { chronicleLine } from "./chronicle-text.js";
 import { conditionIconImg, iconImg } from "./game-icons.js";
 import { installGuideMenuIcon } from "./guide-art.js";
@@ -167,7 +167,7 @@ function renderGuideSection(s: ResolvedGuideSection, has: (k: string) => boolean
  * discovery's label with its chunk coords; an empty journal gets an invitation, not a blank page.
  * Uses the same .guide-fact rows as the static sections, so no new stylesheet is needed.
  */
-function renderJournal(journal: Discovery[]): Node[] {
+function renderJournal(journal: Discovery[], seed?: number): Node[] {
   const out: Node[] = [];
   const h = document.createElement("h3"); h.dataset["role"] = "guide-title"; h.append("Discoveries");
   const intro = document.createElement("p"); intro.className = "guide-intro"; intro.dataset["role"] = "guide-intro";
@@ -178,7 +178,9 @@ function renderJournal(journal: Discovery[]): Node[] {
   for (const d of journal) {
     const row = document.createElement("div"); row.className = "guide-fact"; row.dataset["role"] = "guide-discovery";
     const l = document.createElement("span"); l.className = "guide-fact-label";
-    l.append(document.createTextNode(discoveryLabel(d.kind)));
+    // ADR-806: with the world seed, the row carries the place's procedural name (a pure
+    // hash — nothing stored); without one (boot panel) the generic label stands.
+    l.append(document.createTextNode(seed !== undefined ? discoveryName(seed, d) : discoveryLabel(d.kind)));
     const v = document.createElement("b"); v.textContent = `(${d.cx}, ${d.cy})`;
     row.append(l, v); out.push(row);
   }
@@ -217,7 +219,7 @@ function renderChronicle(entries: ChronicleEntry[]): Node[] {
  * model is static data; a per-player journal cannot live there). The boot panel passes no journal,
  * so the main-menu Guide keeps its 15 static sections.
  */
-export function buildGuidePanel(initialId?: string, journal?: Discovery[], chronicle?: ChronicleEntry[]): HTMLElement {
+export function buildGuidePanel(initialId?: string, journal?: Discovery[], chronicle?: ChronicleEntry[], seed?: number): HTMLElement {
   installGuideCss();
   // ADR-387: opening the Guide ensures its book icon exists — the boot menu can show the Guide
   // before the view runs its startup installs, and this is idempotent (same pattern as installGuideCss).
@@ -242,7 +244,7 @@ export function buildGuidePanel(initialId?: string, journal?: Discovery[], chron
     if (id === "discoveries" && journal !== undefined) {
       selectedId = id;
       markSelected(id);
-      detail.replaceChildren(...renderJournal(journal));
+      detail.replaceChildren(...renderJournal(journal, seed));
       return;
     }
     if (id === "chronicle" && chronicle !== undefined) {

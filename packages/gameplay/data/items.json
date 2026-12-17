@@ -608,6 +608,84 @@
       "spoilSeconds": 600
     },
     {
+      "key": "lake_perch",
+      "name": "Lake Perch",
+      "category": "food",
+      "maxStack": 20,
+      "weight": 0.4,
+      "food": {
+        "hunger": 6,
+        "thirst": 0,
+        "health": -4
+      },
+      "spoilSeconds": 600
+    },
+    {
+      "key": "pike",
+      "name": "Pike",
+      "category": "food",
+      "maxStack": 20,
+      "weight": 0.8,
+      "food": {
+        "hunger": 9,
+        "thirst": 0,
+        "health": -4
+      },
+      "spoilSeconds": 600
+    },
+    {
+      "key": "river_trout",
+      "name": "River Trout",
+      "category": "food",
+      "maxStack": 20,
+      "weight": 0.4,
+      "food": {
+        "hunger": 7,
+        "thirst": 0,
+        "health": -4
+      },
+      "spoilSeconds": 600
+    },
+    {
+      "key": "run_salmon",
+      "name": "Run Salmon",
+      "category": "food",
+      "maxStack": 20,
+      "weight": 0.7,
+      "food": {
+        "hunger": 10,
+        "thirst": 0,
+        "health": -4
+      },
+      "spoilSeconds": 600
+    },
+    {
+      "key": "eel",
+      "name": "Eel",
+      "category": "food",
+      "maxStack": 20,
+      "weight": 0.5,
+      "food": {
+        "hunger": 8,
+        "thirst": 0,
+        "health": -4
+      },
+      "spoilSeconds": 600
+    },
+    {
+      "key": "sturgeon",
+      "name": "Sturgeon",
+      "category": "food",
+      "maxStack": 10,
+      "weight": 1.4,
+      "food": {
+        "hunger": 12,
+        "thirst": 0,
+        "health": -4
+      },
+      "spoilSeconds": 900
+    },
+    {
       "key": "cooked_fish",
       "name": "Cooked Fish",
       "category": "food",

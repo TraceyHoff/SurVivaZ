@@ -1,6 +1,6 @@
 {
  "$comment": "ADR-135: the single XP tunables table (server-authoritative; levels/points live in skills.json levels). sources = XP per unit of a small activity. kills = base XP by victim type x kindMul[key] x (1 + perLevel*(victimLevel-1)), capped by maxLevelMul. pvp = diminishing returns for killing the same victim. travel = tiles moved per award.",
-  "trees": {"gather": "survival", "chop": "survival", "mine": "survival", "dig": "survival", "walk": "survival", "farm": "homestead", "till": "homestead", "plant": "homestead", "water": "homestead", "fertilize": "homestead", "husbandry": "homestead", "tame": "homestead", "cook": "homestead", "heal": "medicine", "craft": "crafting", "build": "crafting", "road": "crafting", "combat": "combat", "kill": "combat", "hunt": "combat", "vehicle": "vehicles", "repair": "vehicles", "eat": "perks", "drink": "perks", "sign": "perks"},
+  "trees": {"gather": "survival", "chop": "survival", "mine": "survival", "dig": "survival", "walk": "survival", "discover": "survival", "farm": "homestead", "till": "homestead", "plant": "homestead", "water": "homestead", "fertilize": "homestead", "husbandry": "homestead", "tame": "homestead", "cook": "homestead", "heal": "medicine", "craft": "crafting", "build": "crafting", "road": "crafting", "combat": "combat", "kill": "combat", "hunt": "combat", "vehicle": "vehicles", "repair": "vehicles", "eat": "perks", "drink": "perks", "sign": "perks"},
  "aiHumanMul": 5,
  "sources": {
   "gather": 2,
@@ -25,6 +25,7 @@
   "repair": 5,
   "combat": 0.5,
   "walk": 1,
+  "discover": 8,
   "vehicle": 1,
   "kill": 15,
   "hunt": 8

@@ -16,7 +16,7 @@
  * Compass: a rose on the canvas (fixed N/E/S/W, needle = facing) plus the HUD compass strip (compass-hud.ts).
  */
 import { Transform, type Entity, type World } from "@engine/core";
-import { compassOf, mapAbandonedSites, placeMapMarkerIntent, removeMapMarkerIntent, visibleMarkers, type MapAbandonedSite, type MenuIntent } from "@engine/gameplay";
+import { Discoveries, DiscoveryKind, compassOf, discoveriesOf, discoveryLabel, discoveryName, mapAbandonedSites, placeMapMarkerIntent, removeMapMarkerIntent, visibleMarkers, type MapAbandonedSite, type MenuIntent } from "@engine/gameplay";
 import { TILE_COLORS } from "@engine/render";
 import { createIdleTracker, idleCompass } from "./compass-hud.js";
 import { CHUNK_SIZE, ProceduralGenerator, northUpToWorld, worldToNorthUp, type TileMap } from "@engine/world";
@@ -275,10 +275,14 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     }
     const mapSeed = src.seed?.();
     const ruins = discoveredRuins(ruinSites(), tiles, (x, y) => explored.coversTile(x, y), mapSeed !== undefined ? discoveredRuinsFor(mapSeed) : undefined);
+    // ADR-806: the player's named discoveries (the ADR-498 journal, replicated) — drawn as
+    // name labels at their chunk centres at reading zoom (scale >= 1), in the same
+    // stroke+fill label style as the marker pins. The name is a pure hash of the seed.
+    const discs = w && p !== undefined && w.isRegistered(Discoveries) ? discoveriesOf(w, p) : [];
     // ADR-668: member dots join the signature (position to 0.1 tile, hp, resolved name), so a
     // 2 Hz marker update — or a name arriving — repaints, and a steady group does not.
     const members = showMembers ? (src.members?.() ?? []) : [];
-    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, explored.revision, showStructures, showMembers, members.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : ""].join("|");
+    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, explored.revision, showStructures, showMembers, members.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : "", discs.map((d) => `${d.kind}:${d.cx},${d.cy}`).join("|")].join("|");
     rebuildList(markers);
     if (sig === lastSig) return;
     lastSig = sig;
@@ -347,6 +351,17 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     ctx.fillStyle = "#ffb347"; ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.lineWidth = 1;
     for (const site of ruins) { const { px, py } = worldToCanvas(site.originX + site.width / 2, site.originY + site.height / 2, W, H, c, s); if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
       ctx.beginPath(); ctx.moveTo(px, py - 5); ctx.lineTo(px + 5, py); ctx.lineTo(px, py + 5); ctx.lineTo(px - 5, py); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    // ADR-806: discovery name labels at chunk centres (reading zoom only — at far zoom the
+    // labels would smear into each other). Ruins take the structures' amber; water kinds a
+    // water blue. The label text is the procedural name (or the generic label without a seed).
+    if (s >= 1) {
+      ctx.font = "bold 11px system-ui,sans-serif"; ctx.lineWidth = 3;
+      for (const d of discs) { const { px, py } = worldToCanvas(d.cx * CHUNK_SIZE + CHUNK_SIZE / 2, d.cy * CHUNK_SIZE + CHUNK_SIZE / 2, W, H, c, s); if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
+        ctx.fillStyle = d.kind >= DiscoveryKind.RuinBase && d.kind !== DiscoveryKind.Waterfall ? "#ffb347" : "#7fb3ff";
+        ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
+        const label = mapSeed !== undefined ? discoveryName(mapSeed, d) : discoveryLabel(d.kind);
+        ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.strokeText(label, px + 7, py + 4); ctx.fillStyle = "#FFFAF0"; ctx.fillText(label, px + 7, py + 4); }
+    }
     // ADR-668: party/clan member dots — a filled disc in the group's pin colour with a white
     // ring (so a dot never reads as a placed pin), the member's name beside it, and their
     // health appended while they are hurt. Positions arrive at 2 Hz from the replicator, so

@@ -5,7 +5,7 @@
  * type and unlocks its marker on the in-game map. Discovery is client-side state,
  * persisted per world seed (localStorage), mirroring the chronicle / explored stores.
  */
-import { ABANDONED_KIND_KEYS, mapAbandonedSites, type MapAbandonedSite } from "@engine/gameplay";
+import { ABANDONED_KIND_KEYS, DiscoveryKind, mapAbandonedSites, placeName, type MapAbandonedSite } from "@engine/gameplay";
 import { CHUNK_SIZE, ProceduralGenerator } from "@engine/world";
 import { sitesParallel } from "./survey-parallel.js"; // ADR-732: worker-pool enumeration (ADR-712 machinery)
 
@@ -32,10 +32,16 @@ export function ruinKindName(kind: number): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Toast text for a discovery: "You discovered an abandoned farmhouse." */
-export function discoveryText(kind: number): string {
-  const name = ruinKindName(kind);
-  return `You discovered an abandoned ${name.charAt(0).toLowerCase() + name.slice(1)}.`;
+/**
+ * Toast text for a discovery. ADR-806: the toast speaks the ruin's procedural place
+ * name ("You discovered Elder Chapel Ruins — an abandoned chapel."), keyed on the
+ * site origin's chunk — the same identity the ADR-498 journal records, so the toast
+ * name matches the journal and map names for the same ruin.
+ */
+export function discoveryText(site: MapAbandonedSite, seed: number): string {
+  const name = ruinKindName(site.kind);
+  const place = placeName(seed, DiscoveryKind.RuinBase + site.kind, Math.floor(site.originX / CHUNK_SIZE), Math.floor(site.originY / CHUNK_SIZE));
+  return `You discovered ${place} — an abandoned ${name.charAt(0).toLowerCase() + name.slice(1)}.`;
 }
 
 const storeKey = (seed: number): string => `discovered-ruins-${seed}`;

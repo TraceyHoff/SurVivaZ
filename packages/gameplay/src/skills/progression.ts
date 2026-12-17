@@ -6,7 +6,7 @@
 import { DEFAULT_TICK_HZ, defineCommand, Membership, Transform, type CommandHandlers, type Entity, type Traits, type World } from "@engine/core";
 import { Animal, BuildPiece, Dead, Health, Progression, ResourceNode, Zombie } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
-import { CraftCompleted, Damaged, emit, ev, ItemConsumed, ItemGathered, PiecePlaced, WaterDrunk, XpActivity } from "../events.js";
+import { CraftCompleted, Damaged, DiscoveryMade, emit, ev, ItemConsumed, ItemGathered, PiecePlaced, WaterDrunk, XpActivity } from "../events.js";
 import { skillDescription, type SkillDescription } from "./describe.js";
 import { isAiHuman, killXpBase, pvpFactor, travelStep, victimType, XP } from "./xp.js";
 import { isCreativePlayer } from "../creative.js";
@@ -320,6 +320,9 @@ export function installProgression(world: World): void {
   });
   world.events.on(WaterDrunk, (p: { entity: Entity }) => { if (isPlayer(world, p.entity)) awardXp(world, p.entity, "drink"); });
   world.events.on(XpActivity, (p: { entity: Entity; source: string; units: number }) => { if (isPlayer(world, p.entity)) awardXp(world, p.entity, p.source as XpSource, p.units); });
+  // ADR-806: discovery payoff — one "discover" award per genuinely new discovery (the
+  // ADR-498 store dedupes, so pre-recorded discoveries never emit and never retro-pay).
+  world.events.on(DiscoveryMade, (p: { entity: Entity }) => { if (isPlayer(world, p.entity)) awardXp(world, p.entity, "discover"); });
   world.events.on(VehicleRepaired, (p: { entity: Entity }) => { if (isPlayer(world, p.entity)) awardXp(world, p.entity, "repair"); });
 }
 /** ADR-209: converts unmigrated Progression rows (legacy saves, fresh spawns) on the authority every tick. */

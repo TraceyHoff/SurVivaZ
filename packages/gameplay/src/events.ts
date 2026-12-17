@@ -70,6 +70,9 @@ export const CraftCompleted = ev<{ entity: Entity; recipe: number; item: number;
 export const CraftFailed = ev<{ entity: Entity; recipe: number; reason: CraftFail }>("gameplay.CraftFailed");
 /** ADR-135: a small XP-earning activity (source = data/xp.json sources key); progression awards it. */
 export const XpActivity = ev<{ entity: Entity; source: string; units: number }>("gameplay.XpActivity");
+/** ADR-806: a genuinely new discovery was recorded for a player (ADR-498 store dedupes, so this
+ *  fires exactly once per (kind, chunk) per player — never for pre-recorded discoveries). */
+export const DiscoveryMade = ev<{ entity: Entity; kind: number; cx: number; cy: number }>("gameplay.DiscoveryMade");
 export const ItemConsumed = ev<{ entity: Entity; item: number }>("gameplay.ItemConsumed");
 /** ADR-128: why a Use (eat/drink) was refused. */
 export const enum ConsumeFail { Cooldown = 1, Rotten = 2, Empty = 3, NotConsumable = 4, NoFire = 5, NotNeeded = 6 }

@@ -1,4 +1,4 @@
-import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes, Dead, CraftCompleted, PiecePlaced, ItemConsumed, Died, Respawned, CHRONICLE, CHRONICLE_ONCE, worldDays, hasDisease, maxSkillLevelOf, worldSeason, VitalsState, isBedKey, type ChronicleEntry } from "@engine/gameplay";
+import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes, Dead, CraftCompleted, PiecePlaced, ItemConsumed, Died, DiscoveryMade, Respawned, CHRONICLE, CHRONICLE_ONCE, worldDays, hasDisease, maxSkillLevelOf, worldSeason, VitalsState, isBedKey, type ChronicleEntry } from "@engine/gameplay";
 import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
@@ -541,6 +541,10 @@ export function createGameServer(o: GameServerOptions): GameServer {
     if (src) { const kpid = humanPid(src as Entity); if (kpid) chronAdd(kpid, CHRONICLE.FIRST_KILL); }
   });
   world.events.on(Respawned, (ev: { entity: Entity }) => { const pid = humanPid(ev.entity); if (pid) chronAdd(pid, CHRONICLE.BACK_FROM_DEAD); });
+  // ADR-806: every genuinely new discovery writes a story line (value = the discovery kind,
+  // so the client can word it via discoveryLabel). Repeatable like DEATH; the chronicle
+  // list cap (96) bounds it, and the ADR-498 store dedupes re-visits before this fires.
+  world.events.on(DiscoveryMade, (ev: { entity: Entity; kind: number }) => { const pid = humanPid(ev.entity); if (pid) chronAdd(pid, CHRONICLE.DISCOVERED, ev.kind); });
   world.addSystem("postSim", "server.chronicle", () => {
     // Load + join replay (once per player per server run).
     for (const [, p] of players) {

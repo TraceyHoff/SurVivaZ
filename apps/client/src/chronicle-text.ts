@@ -2,7 +2,7 @@
  * ADR-727: display text for survival-chronicle entries (codes in @engine/gameplay CHRONICLE).
  * The server sends {code, day, value}; all wording lives here.
  */
-import { CHRONICLE, type ChronicleEntry } from "@engine/gameplay";
+import { CHRONICLE, discoveryLabel, type ChronicleEntry } from "@engine/gameplay";
 
 /** DamageCause numbers (components.ts), mirrored like death-screen.ts does. */
 const CAUSE_TEXT: Record<number, string> = {
@@ -31,6 +31,8 @@ export function chronicleLine(e: ChronicleEntry): string {
     case CHRONICLE.SKILL_30: return `${d} — Reached level 30 in a skill.`;
     case CHRONICLE.SKILL_60: return `${d} — Mastered a skill (level 60).`;
     case CHRONICLE.FIRST_CATCH: return `${d} — Caught a first fish.`;
+    // ADR-806: value = the ADR-498 discovery kind ("Discovered a lake." / "Discovered Chapel ruins.").
+    case CHRONICLE.DISCOVERED: return `${d} — Discovered ${discoveryLabel(e.value).replace(/^A /, "a ")}.`;
     default: return `${d} — Something worth remembering happened.`;
   }
 }

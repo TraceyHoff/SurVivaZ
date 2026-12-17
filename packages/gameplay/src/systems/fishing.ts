@@ -3,7 +3,9 @@
  * farm-prompt Use button / QuickUse, with a fishing rod in hand and water in front) casts the
  * line; the cast then holds while the fisher stands still facing the same water tile: a cast
  * costs stamina, the wait rolls 4–8 s (shorter at dawn/dusk), then the bite rolls (dawn/dusk +
- * rain + deep water raise the chance) and a bite lands raw fish in the inventory. A miss
+ * rain + deep water raise the chance) and a bite lands fish in the inventory — ADR-806: of a
+ * species rolled from the water class's table (river / deep / lake, season-weighted; the
+ * generic raw fish is every table's fallback). A miss
  * re-casts on its own. Moving away, turning away, or switching the held item reels the line in.
  *
  * Why tap-to-cast, not hold-to-fish: PlayerIntent.action is wiped every tick by
@@ -34,6 +36,33 @@ import { WaterDepth } from "@engine/world";
 import { Anim, AnimState, Dead, Equipment, Fishing, IntentAction, Inventory, PlayerIntent, Survival } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, type FishingTuning } from "../defs.js";
+
+/** ADR-806: the water class a cast resolves against — river first (the ADR-785 run's
+ *  identity), then deep water, then everything else (lake / pond / shore shallows). */
+export type FishWaterClass = "river" | "deep" | "lake";
+export const fishWaterClass = (river: boolean, deep: boolean): FishWaterClass => (river ? "river" : deep ? "deep" : "lake");
+
+/**
+ * ADR-806: one weighted species roll for a bite. `roll` is a pre-drawn 0..1 from the
+ * fishing rng stream (drawn on BOTH peers at every bite resolution, bit or miss, so the
+ * streams never diverge — the same discipline as the count roll). Weights scale by the
+ * season multiplier; a table with no positive total (or no table) yields the generic
+ * fish id, so the pre-ADR-806 catch is the floor, never a progression gate.
+ */
+export function rollFishSpecies(tun: FishingTuning, cls: FishWaterClass, season: number, roll: number, fallbackFishId: number): number {
+  const rows = tun.species[cls];
+  let total = 0;
+  for (const r of rows) total += r.weight * (r.seasons[season] ?? 1);
+  if (!(total > 0)) return fallbackFishId;
+  let x = roll * total;
+  for (const r of rows) {
+    const w = r.weight * (r.seasons[season] ?? 1);
+    if (w <= 0) continue;
+    x -= w;
+    if (x < 0) return r.item;
+  }
+  return rows[rows.length - 1]!.item;
+}
 import { emit, InventoryOverflow } from "../events.js";
 import { currentPhaseKey } from "../combat/zombies.js";
 import { plantSpot } from "../farming.js";
@@ -93,17 +122,23 @@ export function fishingSystem(world: World, dt: number): void {
     // ADR-785: the seasonal fish run — in the run season the rivers fill with fish: casts
     // into river water bite more often and land an extra fish. Pure functions of the world
     // seed + calendar, so the predicting client rolls identically.
-    const run = tun.runSeason >= 0 && seasonAt(world).index === tun.runSeason && isRiverAt(world, at.x, at.y);
+    const river = isRiverAt(world, at.x, at.y);
+    const season = seasonAt(world).index;
+    const run = tun.runSeason >= 0 && season === tun.runSeason && river;
     const chance = Math.min(1, tun.biteChance + (phase === "dawn" || phase === "dusk" ? tun.dawnDuskBonus : 0) + (raining ? tun.rainBonus : 0) + (deep ? tun.deepWaterBonus : 0) + (run ? tun.runBiteBonus : 0));
     const bit = rng.next() < chance;
     const count = tun.fishMin + Math.floor(rng.next() * (tun.fishMax - tun.fishMin + 1)) + (deep ? tun.deepWaterExtraFish : 0) + (run ? tun.runExtraFish : 0);
+    // ADR-806: the species roll — drawn here, on both peers, bit or miss (stream discipline
+    // as above); only the authority spends it. In the run season the river table's fall
+    // weights make the run land run_salmon.
+    const species = rollFishSpecies(tun, fishWaterClass(river, deep), season, rng.next(), fishId);
     if (bit && authority) {
       // addItem returns the amount added (not the leftover); the lost fish are count - added.
       // No ItemGathered emit: that event names a ResourceNode (the progression handler reads its kind
       // for the XP source), and fishing has no node — fishing awards no XP in v1 (a "fish" source is a
       // follow-up). The inventory change is replicated, so the catch is visible.
-      const added = addItem(world, e, fishId, count);
-      if (added < count) emit(world, InventoryOverflow, { entity: e, item: fishId, lost: count - added });
+      const added = addItem(world, e, species, count);
+      if (added < count) emit(world, InventoryOverflow, { entity: e, item: species, lost: count - added });
       if (world.has(e, AnimState)) setAnimOf(world, e, Anim.Harvest);
     }
     // Re-cast (the line stays in while the fisher stands still) — pay again; an exhausted fisher

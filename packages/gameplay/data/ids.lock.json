@@ -661,8 +661,17 @@
     "stone_tomahawk": 659,
     "stone_war_pick": 660,
     "wooden_bat": 661,
-    "wooden_quarterstaff": 662
-    ,"berry_wine": 663, "ale": 664, "apple_cider": 665, "mead": 666
+    "wooden_quarterstaff": 662,
+    "berry_wine": 663,
+    "ale": 664,
+    "apple_cider": 665,
+    "mead": 666,
+    "eel": 667,
+    "lake_perch": 668,
+    "pike": 669,
+    "river_trout": 670,
+    "run_salmon": 671,
+    "sturgeon": 672
   },
   "resources": {
     "fallen_branches": 1,
@@ -1296,7 +1305,13 @@
     "stone_tomahawk": 532,
     "stone_war_pick": 533,
     "wooden_bat": 534,
-    "wooden_quarterstaff": 535
+    "wooden_quarterstaff": 535,
+    "fillet_eel": 536,
+    "fillet_lake_perch": 537,
+    "fillet_pike": 538,
+    "fillet_river_trout": 539,
+    "fillet_run_salmon": 540,
+    "fillet_sturgeon": 541
   },
   "pieces": {
     "anvil": 1,
@@ -1559,7 +1574,10 @@
     "copper_tank": 258,
     "steel_tank": 259,
     "reservoir_tank": 260,
-    "crew_board": 261, "snare_trap": 262, "bait_pile": 263, "fermentation_barrel": 264
+    "crew_board": 261,
+    "snare_trap": 262,
+    "bait_pile": 263,
+    "fermentation_barrel": 264
   },
   "zombies": {
     "zombie_brute": 1,

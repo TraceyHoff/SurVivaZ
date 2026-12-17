@@ -5,8 +5,16 @@
  * packages/net/src/tiles.ts fires on a first Full send; the server wires it to
  * recordChunkDiscoveries). Each chunk yields at most one discovery per kind: a ruin (the planned
  * kind for the chunk), a lake (any lake-family tile: lake / great lake / pond), a river (any river
- * tile). Waterfalls are a follow-up, not v1 — there is no runtime waterfall lookup, and the scope
- * settles ruins/lakes/rivers first. Journal only in v1 (no discovery XP).
+ * tile).
+ *
+ * ADR-806: the two v1 follow-ups land. (1) Waterfalls: a chunk holding a region's spillway
+ * falls tile (ADR-386 spillway.tiles[1], from the generator-sited layout — the hash layout
+ * never carries a spillway) yields a waterfall discovery, checked once per region the chunk
+ * touches, alongside the same scan. (2) Payoff: every genuinely new discovery emits
+ * DiscoveryMade, which the progression install turns into "discover" XP (xp.json) and the
+ * server turns into a chronicle line (CHRONICLE.DISCOVERED). Because the emit happens only
+ * for entries the store did not already hold, discoveries recorded before ADR-806 (loaded
+ * from a save) never retro-pay: a re-visit of a recorded chunk returns [] and emits nothing.
  *
  * Cost: the lake/river scan is 1,024 `waterFeatureAt` lookups per chunk, once per chunk per player,
  * at first-send time — never per tick, never per frame. The store is one entry per discovery,
@@ -22,16 +30,20 @@ import { entityIndex, type Entity, type World } from "@engine/core";
 import { CHUNK_SIZE, REGION_HALF, REGION_SIZE, waterFeatureAt, type WaterFeatureLayout } from "@engine/world";
 import { DISCOVERY_MAX, Discoveries } from "./components.js";
 import { ABANDONED_KIND_KEYS, planAbandonedChunk, settlementSiteInChunk } from "./building/abandoned.js";
-import { layoutForRegion } from "./river_current.js";
+import { layoutForRegion, sitedLayoutForRegion } from "./river_current.js";
+import { DiscoveryMade, emit } from "./events.js";
 
-/** Discovery kinds: 1 = a lake, 2 = a river, 3 + AbandonedKindId = a ruin of that kind. */
-export const DiscoveryKind = { Lake: 1, River: 2, RuinBase: 3 } as const;
+/** Discovery kinds: 1 = a lake, 2 = a river, 3 + AbandonedKindId = a ruin of that kind.
+ *  ADR-806: Waterfall sits at 250 — the store's kind field is u8 and the ruin band
+ *  (3..3 + ABANDONED_KIND_KEYS.length, 62 today) must never reach it (a test guards this). */
+export const DiscoveryKind = { Lake: 1, River: 2, RuinBase: 3, Waterfall: 250 } as const;
 export interface Discovery { kind: number; cx: number; cy: number }
 
 /** The journal label for a discovery kind ("Chapel ruins", "Fisher hut ruins", "A lake", "A river"). */
 export function discoveryLabel(kind: number): string {
   if (kind === DiscoveryKind.Lake) return "A lake";
   if (kind === DiscoveryKind.River) return "A river";
+  if (kind === DiscoveryKind.Waterfall) return "A waterfall";
   const key = ABANDONED_KIND_KEYS[kind - DiscoveryKind.RuinBase];
   if (!key) return "Ruins";
   return `${key.split("_").map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ")} ruins`;
@@ -61,6 +73,24 @@ export function chunkDiscoveries(world: World, cx: number, cy: number): Discover
   }
   if (lake) out.push({ kind: DiscoveryKind.Lake, cx, cy });
   if (river) out.push({ kind: DiscoveryKind.River, cx, cy });
+  // ADR-806: a waterfall — the falls tile (spillway.tiles[1]) of any region this chunk
+  // touches, from the generator-sited layout. A chunk spans at most 2x2 regions and its
+  // corners name them all; per chunk this is a handful of memoised layout lookups at
+  // first-send time, never per tick. Spillway tiles are region-local; region zero's
+  // locals are world coords (the same convention layoutForRegion's scan uses above).
+  const x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE, x1 = x0 + CHUNK_SIZE - 1, y1 = y0 + CHUNK_SIZE - 1;
+  const regions = new Set<string>();
+  for (const [tx, ty] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] as const) {
+    const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
+    const key = `${rx},${ry}`;
+    if (regions.has(key)) continue;
+    regions.add(key);
+    const sp = sitedLayoutForRegion(world, rx, ry)?.spillway;
+    if (!sp || sp.tiles.length < 2) continue;
+    const falls = sp.tiles[1]!;
+    const wx = falls.x + rx * REGION_SIZE, wy = falls.y + ry * REGION_SIZE;
+    if (wx >= x0 && wx <= x1 && wy >= y0 && wy <= y1) out.push({ kind: DiscoveryKind.Waterfall, cx, cy });
+  }
   return out;
 }
 
@@ -92,6 +122,9 @@ export function recordChunkDiscoveries(world: World, e: Entity, cx: number, cy: 
   }
   data.count![s] = all.length;
   st.markChanged(entityIndex(e));
+  // ADR-806: the payoff hook — one DiscoveryMade per genuinely new discovery (the dedupe
+  // above is what makes this exactly-once and retro-pay-proof).
+  for (const d of list) emit(world, DiscoveryMade, { entity: e, kind: d.kind, cx: d.cx, cy: d.cy });
   return list;
 }
 

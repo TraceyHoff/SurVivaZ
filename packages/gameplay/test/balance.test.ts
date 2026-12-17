@@ -14,6 +14,7 @@ function baseSources(): Set<number> {
   for (const it of d.items.values()) if (aiText.includes(`"${it.key}"`)) s.add(it.id);
   s.add(d.itemId("dung")); // ADR-352: produced by dungSystem (data/dung.json), not gathered / crafted / looted
   s.add(d.itemId("wet_wood")); // ADR-457: produced by the rain substitution in gathering.ts (wood yields become wet_wood while raining), not a data yield / recipe
+  for (const cls of ["lake", "river", "deep"] as const) for (const sp of d.fishing.species[cls]) s.add(sp.item); // ADR-806: produced by the fishing system (fishing.json species tables), not a node yield / recipe
   return s;
 }
 function reachable(): Set<number> {

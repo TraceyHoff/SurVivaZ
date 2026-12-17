@@ -52,6 +52,7 @@ describe("economy data", () => {
     gathered.add(id("wet_wood")); // ADR-457: produced by the rain substitution in gathering.ts (wood yields become wet_wood while raining), not a data yield / recipe
     for (const k of ["dried_fish", "dried_fruit", "dried_mushroom", "dried_tomato", "dried_squash", "dried_coconut", "dried_beans", "dried_potato", "dried_garlic", "dried_herbs", "dried_ginseng"]) gathered.add(id(k)); // ADR-597: produced by the drying rack / food dehydrator, not a recipe
     for (const k of ["berry_wine", "ale", "apple_cider", "mead"]) gathered.add(id(k)); // ADR-790: produced by the fermentation barrel processor, not a recipe
+    for (const cls of ["lake", "river", "deep"] as const) for (const sp of d.fishing.species[cls]) gathered.add(sp.item); // ADR-806: produced by the fishing system (fishing.json species tables), not a recipe
     const raw = JSON.stringify(DEFAULT_RAW_DEFS.resources);
     const missing = [...d.items.values()].filter((it) => !crafted.has(it.id) && !gathered.has(it.id) && !raw.includes(`"${it.key}"`) && it.key !== d.items.get(d.spoiledItem)?.key && it.key !== mod.KEY_ITEM && !(it.boilSource && (crafted.has(it.boilSource) || gathered.has(it.boilSource))) && !(it.wellSource && (crafted.has(it.wellSource) || gathered.has(it.wellSource)))); // boiled variants come from the Boil action on their raw form, not a vendor/craft/gather source; well variants come from drawing at a well (ADR-471) the same way
     expect(missing.map((m) => m.key)).toEqual([]);
