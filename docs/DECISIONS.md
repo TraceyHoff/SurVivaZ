@@ -18001,3 +18001,75 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   zombie block-and-kill. Final gate (this fix, full suites solo): gameplay 3,425 passed /
   0 failed (3 skipped), client 1,471 passed with only the known local adr393
   items_preserve.png ENOENT, server 167/167, gameplay + client typechecks clean.
+- ADR-804 Autonomy trio (user pick 2026-12-17: AI-autonomy menu items 3 + 10 + 11). All
+  three ride the bots' existing think / re-plan cadence and event hooks that already
+  fire — no new per-tick scans, no per-frame work, bounded lookups at decision moments
+  only. All state rides LifeState (identity.aiLife, flushed by flushAiLife): no new
+  components, no schema/hash change, no re-pins.
+  (3) Remembered places (ai/places.ts): per-bot bounded spots — resource / water /
+  danger, ≤8 per kind, merged within 3 tiles, expiring after ~3 days (216000 ticks).
+  Writes only inside the think-cadence sensor pass: a gather whose tracked node's
+  amount dropped records the node kind + position; a thirst jump ≥10 while standing
+  at remembered-probe water records the water spot; a fresh lastAttacker record with
+  an hp-fraction fall ≥0.15 since the last think records a danger spot; a same-tribe
+  entry in the ADR-801 grief log records a danger spot at the death place. Reads at
+  re-plan only: the gather pick scores a kind-matched remembered resource spot −6 and
+  a danger spot +10 (a penalty, not a wall — a starving bot, hunger < 30, ignores
+  danger entirely); idle exploration shifts a fresh goal out of a danger radius; the
+  water probe falls back to a remembered water spot only when its own grid finds
+  nothing (memory extends reach, the probe stays authoritative); chooseClaim
+  subtracts a flat bias for ruins near remembered resource/water country — the
+  CLAIM_DATA.scanRadius is untouched, memory only reorders inside the bounded scan,
+  and no memory or project can send a bot to build on empty land (ADR-803 stands).
+  (10) Seasonal preparation (ai/seasonal.ts): prep goals exist only in fall —
+  stockpile targets scaled to the capped household (1 + min(3, visible clan+party
+  mates), cap 4): cooked_meat ×10 and wood ×30 per member, counted against bag +
+  home storage by the existing Resolver, so a bot at target stops prepping that
+  resource (no hoarding loop). The goals merge into the plan's priority array behind
+  the saddle goal at the single makePlan call, homeowner path only, gated on home
+  storage existing and no fresh grief; hire tasks, self-care, flee/fight and grief
+  all still outrank them (a Defend worker's plan is never its stockpile — pinned by
+  test). Autumn also raises both repair bars: the autonomy home-repair bar 0.6 →
+  0.85 and the ruin repair fraction +0.25 (cap 0.95), so a 70%-hp piece counts as
+  damaged only in autumn. Spring multiplies the tend_garden want score ×1.8 where
+  ruin-home gardening already supports it. Honest scope: a homeless bot skips
+  stockpiling entirely — the baseless planner path returns before makePlan (no
+  ladder, no storage), so there is nothing to stockpile into; carry-only stockpiling
+  was not built. Spring gardening is a want-score nudge covered by the season unit
+  tests and the life suites, not a dedicated pick-level test.
+  (11) Self-set projects (ai/projects.ts + catalogue in ai_life.json): one project
+  at a time, picked deterministically (fnv1a of bot id + roll window + completions)
+  at a daily-scale re-roll (72000 ticks), situation-gated and trait-weighted.
+  Catalogue shipped: furnish ("furnishing my home", needs a home), defences
+  ("raising my defences", own claimed parcel only, ADR-803 rules), keepsake
+  ("crafting a keepsake", the ADR-336 keepsake want worked as a project), stockpile
+  ("laying in stores", needs a home; shares item 10's target machinery but is the
+  bot's own chosen instance, any season), gift ("making a gift", needs a remembered
+  relation at affinity ≥ 0.3). Steps map onto existing machinery: furnish reorders
+  the ladder's furnish goals to just after the bed (opt-in PlanInput.focusFurnish;
+  GOAL_LADDER itself unchanged), defences raises the planner's threat input so
+  planDefence runs on the bot's own claim, keepsake/gift boost the craft_keepsake
+  want, stockpile injects the target goals. Progress is a fingerprint re-derived
+  from the world each think (standing furniture count, wire/turret counts vs the
+  defence data caps, bag+storage vs targets, keepsake owned, gift stage); an
+  unmoved fingerprint for 144000 ticks, or a lost situation (home/claim/storage
+  gone, gift friendship fallen below the grudge line), abandons the project and the
+  replacement waits for the next roll window. Completion records projectsDone and
+  stamps lastProjectTick, which folds into deriveMood like a finished want. While
+  on a hire task the project pauses (steering rides the stashed own-life plan /
+  idle-gated life layer; the gift executor skips on-duty givers) and resumes in the
+  bot's own time. The gift is FULLY delivered, not the craft/hold cut: the sensor
+  pass publishes a gift intent, the registered "gameplay.gift" system runs on the
+  ADR-801 aid cadence (20 ticks), re-validates (off duty, alive, carrying, target
+  alive, ≤2.5 tiles) and transfers the item — a player can be the receiver — and a
+  gift log feeds both bots' social memory (new "gifted" event: trust +0.15,
+  affinity +0.25; the giver notes "gave_aid"). Bot-chat surface, stated plainly:
+  only the gift delivery speaks (deliver_gift carries chatOnStart "give_gift",
+  three lines in agents.json, the ADR-442/801 precedent); the other projects
+  execute inside base_work / life_want, which have no per-project chat hook, so no
+  surface was invented for them — view.project {id, label} is exposed for future
+  readers. Gate (full suites solo, the ADR-803 lesson): gameplay 3,458 passed /
+  0 failed (3 skipped; includes the new adr804 suite, 30 tests), client 1,471
+  passed with only the known local adr393 items_preserve.png ENOENT, server
+  167/167, gameplay + client typechecks clean. No re-pins; render/persist
+  untouched and not run.

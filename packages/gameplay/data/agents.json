@@ -22,6 +22,7 @@
     "rest": ["need some rest", "quiet night... hopefully"],
     "sick_rest": ["feeling rough — resting by the fire", "caught something. need to rest a while", "not working till this cold passes"],
     "needs_medicine": ["this wound's gone bad — I need a medicated bandage", "infection's setting in. anyone got medicine?", "no cure in my bag. resting till it passes — or till someone brings medicine"],
+    "give_gift": ["made this for you — here", "been working on something. it's yours", "for you. no, really, take it"],
     "idle": ["anyone around?", "this place is too quiet"]
   }
 }

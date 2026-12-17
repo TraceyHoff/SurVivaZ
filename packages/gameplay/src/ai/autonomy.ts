@@ -27,6 +27,8 @@ import { nearbyAbandonedWork } from "../building/abandoned.js";
 import { resolveAttachment } from "../building/links.js";
 import travelData from "../../data/travel.json";
 import { armCraft, goTo, bindAgentWorld, fillPlanSensors, noteTripWanted } from "./base_behaviors.js";
+import { placeScoreAdjust, rememberedWater } from "./places.js"; // ADR-804: remembered places steer the pick at re-plan time
+import { repairBar } from "./seasonal.js"; // ADR-804: autumn raises the home-repair bar
 import { fillClaimSensors } from "./claim_build.js"; // ADR-337: claim / rebuild leaves join the planner's needs
 
 export interface GoalSensors {
@@ -103,7 +105,7 @@ function homeScan(world: World, defs: GameDefs, hx: number, hy: number, fireType
     const ts = tf.slot(entityIndex(e)); const dx = tf.data.x[ts]! - hx, dy = tf.data.y[ts]! - hy, d2 = dx * dx + dy * dy; if (d2 > 64) continue;
     const type = world.getField(e, BuildPiece, "type")!;
     if (type === fireType && d2 < fd) { fd = d2; r.fire = e; }
-    if (r.repair === undefined) { const def = defs.pieces.get(type); if (def?.hp && world.getField(e, BuildPiece, "hp")! < maxHpOf(world, e) * 0.6) r.repair = e; }
+    if (r.repair === undefined) { const def = defs.pieces.get(type); if (def?.hp && world.getField(e, BuildPiece, "hp")! < maxHpOf(world, e) * repairBar(world)) r.repair = e; } // ADR-804: repairBar is 0.6 all year, higher in autumn (seasonal prep)
   }
   if (m.size > 256) m.clear(); m.set(key, r); return r;
 }
@@ -165,6 +167,7 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
   // ADR-259: employment replaces the personal building ladder, never survival food needs.
   const worker = world.get(self, Worker); const selected = Array.from(world.getArray(self, WorkerOrder, "selections") ?? []).filter(Boolean);
   const hungry = view.food === undefined && (world.getField(self, Survival, "hunger") ?? 100) < 55;
+  const starving = (world.getField(self, Survival, "hunger") ?? 100) < 30; // ADR-804: a starving bot ignores remembered danger (places.ts: penalty, not a wall)
   let jobItems: Set<number> | undefined;
   // ADR-327: leaves / hunt of the active saddle plan (built by the fillHireSensors call above, on the
   // employer's base) — the gather pick may serve them like job items when the worker is idle.
@@ -212,7 +215,7 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
     for (const p of a.memory.items.values()) {
       if (p.kind !== "node" || unreachable.has(p.id)) continue; const until = ban.get(p.id); if (until !== undefined) { if (until > world.tick) continue; ban.delete(p.id); }
       if (!world.isAlive(p.id) || !world.has(p.id, ResourceNode) || world.getField(p.id, ResourceNode, "amount") === 0) continue;
-      const def = defs.resources.get(world.getField(p.id, ResourceNode, "kind")!); if (!def) continue;
+      const kindId = world.getField(p.id, ResourceNode, "kind")!; const def = defs.resources.get(kindId); if (!def) continue;
       // ADR-500 / ADR-252: a node in deep water can never be gathered by a walking bot (ADR-181), so it is
       // not a gather candidate at all — scoring it first burns one of the 3 nav retries on a node the bot
       // can never reach, and a sunken cache near the base starved the sensor until the bot gave up and
@@ -249,7 +252,9 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
       if (newSlots > 0 && freePack === 0 && !def.yields.some((y) => have(y.item) > 0)) continue;
       // ADR-217: a wanted node's pull scales with how much of the needed items one swing is worth (an axe on a tree beats
       // picking twigs for an odd log; punching a tree only drops its first yield, at reduced rate and slower)
-      const s = Math.hypot(p.x - t.x, p.y - t.y) - (wanted ? 20 * Math.min(1, wantedYield(defs, def, needs, bare)) : 0) + newSlots * 5;
+      // ADR-804: remembered places adjust the pick — a known spot of this kind nearby is preferred,
+      // remembered danger nearby is penalized (unless the bot is starving: penalty, not a wall).
+      const s = Math.hypot(p.x - t.x, p.y - t.y) - (wanted ? 20 * Math.min(1, wantedYield(defs, def, needs, bare)) : 0) + newSlots * 5 + placeScoreAdjust(a, p.x, p.y, kindId, world.tick, starving);
       if (s < bs || (s === bs && best && p.id < best.id)) { bs = s; best = { id: p.id, x: p.x, y: p.y, wanted }; bestNeeds = bagTool !== undefined && bagTool.tier >= def.minTier ? bagTool : undefined; }
     }
     if (!best) break; // no candidate left (all banned / empty / tool-locked / unreachable)
@@ -265,6 +270,7 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
     let wb: { x: number; y: number } | undefined, wd = Infinity;
     for (let gy = -3; gy <= 3; gy++) for (let gx = -3; gx <= 3; gx++) { const x = t.x + gx * 2.5, y = t.y + gy * 2.5; const d = gx * gx + gy * gy; if (d < wd && nearWater(world, x, y)) { wd = d; wb = { x, y }; } }
     if (wb) view.waterAt = wb;
+    else { const rw = rememberedWater(a, t.x, t.y, world.tick); if (rw) view.waterAt = rw; } // ADR-804: the probe found nothing nearby — fall back to a place the bot has actually drunk from
   }
   // hold the best tool / weapon when the main hand is empty (gameplay.equip, the inventory "Equip" a player taps)
   if (view.equipSlot === undefined && (world.getField(self, Equipment, "mainHandSlot") ?? NO_SLOT) === NO_SLOT) {

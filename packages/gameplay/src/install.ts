@@ -34,6 +34,7 @@ import { floodSystem, installFlood } from "./flood.js"; // ADR-467: rivers that 
 import { installStanding, standingSystem } from "./ai/standing.js"; // ADR-791: standing with AI survivor groups
 import { installGrief } from "./ai/grief.js"; // ADR-801: grief log (Died subscription)
 import { aidSystem } from "./ai/mutual_aid.js"; // ADR-801: mutual-aid execution system
+import { giftSystem } from "./ai/projects.js"; // ADR-804: self-set project gift execution system
 import { installSmokeMarkers } from "./map_markers.js";
 import { AGING_EVERY, agingSystem, installCarrion } from "./population.js";
 import { recruitmentSystem } from "./recruitment.js";
@@ -106,6 +107,7 @@ export const GAMEPLAY_SYSTEM_ORDER: readonly (readonly [Phase, string, number?])
   ["simulation", "gameplay.pets"], // ADR-145 (after animal AI)
   ["simulation", "gameplay.standing", 20], // ADR-791: standing observer (hits / kills / decay on a 1 s cadence)
   ["simulation", "gameplay.aid", 20], // ADR-801: mutual-aid execution (same cadence as standing; adjacency transfers only)
+  ["simulation", "gameplay.gift", 20], // ADR-804: project gift execution (same cadence as aid; sensor intents only)
   ["simulation", "gameplay.mounts"], // ADR-319 / ADR-320: mount follow, regen, saddlebag, death drops
   ["simulation", "gameplay.rope"], // ADR-351: rope lead follow / balk / break / arrival (after animal AI)
   ["simulation", "gameplay.dung", DUNG_EVERY], // ADR-352: animal dung production (after animal AI; 1 s check)
@@ -176,7 +178,7 @@ export function installGameplay(world: World, options: GameplayOptions | number 
     "gameplay.spoilage": spoilageSystem, "gameplay.chunkSurface": chunkSurfaceSystem,
     "gameplay.recruitment": recruitmentSystem,
     "gameplay.clearIntents": clearIntentsSystem, "gameplay.equipmentSync": equipmentSyncSystem, "gameplay.noiseDecay": noiseDecaySystem,
-    "gameplay.pruneBuffs": (w) => pruneModifiers(w, Buffs), "gameplay.stallDisplay": stallDisplaySystem, "gameplay.storeFill": storeFillSystem, "gameplay.expression": expressionSystem, "gameplay.vehicles": vehicleSystem, "gameplay.mountGate": mountGateSystem, "gameplay.mounts": mountSystem, "gameplay.vehicleGuard": vehicleGuardSystem, "gameplay.animSettle": animSettleSystem, "gameplay.thinIce": thinIceSystem, "gameplay.abandonedStamps": (w) => { pumpAbandonedStamps(w); }, "gameplay.farmUse": farmUseSystem, "gameplay.crops": cropGrowthSystem, "gameplay.power": powerGridSystem, "gameplay.terrainFlow": terrainFlowSystem, "gameplay.flood": floodSystem, "gameplay.floodNodes": floodNodeSystem, "gameplay.husbandryUse": husbandryUseSystem, "gameplay.husbandry": husbandrySystem, "gameplay.standing": standingSystem, "gameplay.aid": aidSystem,
+    "gameplay.pruneBuffs": (w) => pruneModifiers(w, Buffs), "gameplay.stallDisplay": stallDisplaySystem, "gameplay.storeFill": storeFillSystem, "gameplay.expression": expressionSystem, "gameplay.vehicles": vehicleSystem, "gameplay.mountGate": mountGateSystem, "gameplay.mounts": mountSystem, "gameplay.vehicleGuard": vehicleGuardSystem, "gameplay.animSettle": animSettleSystem, "gameplay.thinIce": thinIceSystem, "gameplay.abandonedStamps": (w) => { pumpAbandonedStamps(w); }, "gameplay.farmUse": farmUseSystem, "gameplay.crops": cropGrowthSystem, "gameplay.power": powerGridSystem, "gameplay.terrainFlow": terrainFlowSystem, "gameplay.flood": floodSystem, "gameplay.floodNodes": floodNodeSystem, "gameplay.husbandryUse": husbandryUseSystem, "gameplay.husbandry": husbandrySystem, "gameplay.standing": standingSystem, "gameplay.aid": aidSystem, "gameplay.gift": giftSystem,
     "gameplay.hordes": hordeDirectorSystem, "gameplay.packs": packDirectorSystem, "gameplay.xpTravel": xpTravelSystem, "gameplay.progressionMigrate": progressionMigrateSystem, "gameplay.creativeStart": creativeStartSystem, "gameplay.equip": equipSystem, "gameplay.stance": stanceSystem, "gameplay.pets": petSystem, "gameplay.rope": ropeSystem, "gameplay.dung": dungSystem,
     ...installBuildingSystems(world), ...installCombatSystems(world),
   };

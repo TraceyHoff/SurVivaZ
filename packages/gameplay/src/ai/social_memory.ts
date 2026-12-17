@@ -32,6 +32,9 @@ export const SOCIAL_EVENTS = {
   // of its clanmates — is the deepest personal mark there is, short of the -1 clamp itself.
   healed: { trust: 0.25, affinity: 0.3 }, fed: { trust: 0.15, affinity: 0.2 }, aided: { trust: 0.2, affinity: 0.25 },
   gave_aid: { trust: 0.05, affinity: 0.1 }, killed: { trust: -0.9, affinity: -0.8 },
+  // ADR-804: receiving a self-set project's gift (ai/projects.ts writes the log this is
+  // noted from) — warmer than being fed, short of being healed: it was made on purpose.
+  gifted: { trust: 0.15, affinity: 0.25 },
 } as const;
 export type SocialEventKind = keyof typeof SOCIAL_EVENTS;
 /** ADR-444: forgiveness — on each lastSeen refresh (seenEveryTicks) negative trust keeps this fraction of

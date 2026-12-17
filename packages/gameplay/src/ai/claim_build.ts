@@ -57,6 +57,8 @@ import { planAbandonedSite, siteTerrainOk, siteUnclaimed, type AbandonedKindId, 
 import { aiMemoryOf, BASE_SLOTS, BUILD_STAND, bumpStat, claimBaseSite, markAiDirty, pickBaseSite, plannerIndex, scanBase, siteClaimOk, STATION_SLOTS, type Step } from "./planner.js";
 import { agentWorld, goTo } from "./base_behaviors.js";
 import { pieceAt, stuckOn } from "./autonomy.js";
+import { claimBias } from "./places.js"; // ADR-804: remembered country biases the ruin pick (never the scan)
+import { ruinRepairFrac } from "./seasonal.js"; // ADR-804: autumn raises the ruin repair fraction
 import type { AgentWorldView, GameBehavior } from "../agents.js";
 import claimData from "../../data/ai_claim.json";
 
@@ -223,7 +225,7 @@ function computeRuinLayout(world: World, marker: Entity): RuinLayout | undefined
   const { rot, plan, structural, score } = best!;
   const total = structural.length;
   const missingPlanned = structural.filter((p) => !match(p));
-  const frac = CLAIM_DATA.repairHpFrac;
+  const frac = ruinRepairFrac(world, CLAIM_DATA.repairHpFrac); // ADR-804: in autumn more of the ruin counts as damaged, so it is repaired before winter
   const damaged = live.filter((l) => l.max > 0 && l.hp < l.max * frac).map((l) => l.e);
   const damagedStructural = live.filter((l) => STRUCTURAL.has(plan.pieces.find((p) => p.key === l.key)?.role ?? "") && l.max > 0 && l.hp < l.max * frac).length;
   const presentSlots = structural.filter(match).map((p) => `ruin:${p.key}:${p.x},${p.y}`);
@@ -373,7 +375,10 @@ export function chooseClaim(world: World, self: Entity, agent: Agent, home?: { x
   const ruins = scanClaimRuins(world, anchor.x, anchor.y).filter((r) =>
     r.claimed === 0 && r.intact >= CLAIM_DATA.minIntact && r.damagedFrac <= CLAIM_DATA.maxDamagedFrac
     && siteClaimOk(world, self, r.originX, r.originY, flagR) && flagSlot(world, self, { x: r.originX, y: r.originY }) !== undefined);
-  ruins.sort((a, b) => a.dist - b.dist || b.intact - a.intact || a.originX - b.originX || a.originY - b.originY);
+  // ADR-804: remembered country biases the pick — a ruin near a place this bot has
+  // gathered from or drunk at reads as effectively nearer. The scan above is unchanged:
+  // memory reorders ruins already inside CLAIM_DATA.scanRadius, it never widens it.
+  ruins.sort((a, b) => (a.dist - claimBias(agent, a.originX, a.originY, world.tick)) - (b.dist - claimBias(agent, b.originX, b.originY, world.tick)) || b.intact - a.intact || a.originX - b.originX || a.originY - b.originY);
   const best = ruins[0];
   if (best) return { kind: "ruin", marker: best.marker, x: best.originX, y: best.originY };
   return undefined;

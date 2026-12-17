@@ -20,7 +20,8 @@
  * NOT wired here: fillLifeSensors must be called from buildAgentView (after the second fillHireSensors, last
  * sensor) and lifeBehaviors() added to the registry — see /tmp/task37-336-integration.md.
  */
-import { Transform, fnv1a, type Agent, type AgentContext, type Entity, type World } from "@engine/core";
+import { Transform, fnv1a, seasonAt, type Agent, type AgentContext, type Entity, type World } from "@engine/core";
+import { SEASONAL, SEASON_INDEX } from "./seasonal.js"; // ADR-804: spring gardening rides the season clock
 import { Health, Survival } from "../components.js";
 import type { AgentWorldView, GameBehavior } from "../agents.js";
 import { GameplayConfig } from "../config.js";
@@ -50,6 +51,19 @@ export interface LifeWantDef { id: string; kind: LifeWantKind; weight: number; t
  *  derived from the want's completion count, so no extra counter can drift; completing the
  *  aspiration is recorded in LifeState.aspirations and the next aspiration takes over. */
 export interface LifeAspirationDef { id: string; want: string; targetCount: number; weight: number; traits: Partial<Record<"sociability" | "industriousness" | "bravery" | "curiosity" | "greed", number>> }
+/** ADR-804: a self-set project from the ai_life.json catalogue — the aspirations' longer
+ *  sibling. One at a time per bot; its steps are existing planner / life behaviours and
+ *  ai/projects.ts owns selection, progress and abandonment. needsHome projects are never
+ *  offered to a homeless bot (ADR-803: no project sends a bot to build on empty land). */
+export interface LifeProjectDef { id: string; label: string; weight: number; traits: Partial<Record<"sociability" | "industriousness" | "bravery" | "curiosity" | "greed", number>>; needsHome?: boolean }
+/** ADR-804: one remembered place (ai/places.ts). kind = resource def id for resource
+ *  spots, 0 for water / danger spots. n = how many times the spot was re-confirmed. */
+export interface PlaceSpot { x: number; y: number; kind: number; tick: number; n: number }
+export interface LifePlaces { resource: PlaceSpot[]; water: PlaceSpot[]; danger: PlaceSpot[] }
+/** ADR-804: the bot's one current project. progress is a per-project fingerprint (pieces
+ *  standing / stores held / gift stage); progressTick is when it last changed — a project
+ *  whose fingerprint never moves is abandoned, not retried forever. */
+export interface LifeProject { id: string; since: number; progress: number; progressTick: number; targetPid?: number; itemKey?: string }
 export interface LifeWantTarget {
   id: string; kind: LifeWantKind; mood: MoodLabel;
   /** ADR-445: the long-term aspiration active while this want was picked (its want, when set). */
@@ -71,6 +85,19 @@ export interface LifeState {
   lastSocialTick: number; lastAttackedTick: number; restStartedTick?: number;
   /** ADR-801: tick of the most recent clanmate death (ai/grief.ts writes it; deriveMood reads it). */
   lastGriefTick: number;
+  /** ADR-804: remembered places (ai/places.ts writes them on events that already fire:
+   *  a successful gather or drink, a mauling, a witnessed death). */
+  places: LifePlaces;
+  /** ADR-804: the one current self-set project, when the bot has one (ai/projects.ts). */
+  project?: LifeProject;
+  /** ADR-804: completed projects (id -> last tick + count), recorded like aspirations. */
+  projectsDone: Record<string, { tick: number; count: number }>;
+  /** ADR-804: tick the last project completed — folded into deriveMood's lastWantTick at
+   *  the call sites, so finishing a project cheers (and its absence restlessens) exactly
+   *  like finishing a want. */
+  lastProjectTick: number;
+  /** ADR-804: tick of the last project selection roll (the daily-scale re-roll gate). */
+  projectRollTick: number;
 }
 
 const u01 = (h: number): number => h / 4294967296;
@@ -85,6 +112,7 @@ interface LifeData {
   rhythms: Record<LifeRhythm, { phases: readonly LifePhase[] }>;
   wants: readonly LifeWantDef[];
   aspirations: readonly LifeAspirationDef[];
+  projects: readonly LifeProjectDef[];
 }
 const PHASES: readonly LifePhase[] = ["night", "dawn", "day", "dusk"];
 const KINDS: readonly LifeWantKind[] = ["eat_favourite", "craft_keepsake", "visit_water", "socialize", "tend_garden", "rest"];
@@ -124,7 +152,14 @@ export function lifeData(): LifeData {
     if (a.traits && Object.keys(a.traits).some((k) => !TRAIT_KEYS.includes(k as (typeof TRAIT_KEYS)[number]) || typeof (a.traits as Record<string, unknown>)[k] !== "number")) err.push(`aspiration ${String(a.id)} traits must use personality trait names`);
   }
   if (err.length) throw new Error(`ai_life.json invalid: ${err.join("; ")}`);
-  lifeDataCache = { gating: g as unknown as LifeData["gating"], favouriteFoods: d.favouriteFoods as readonly string[], keepsakes: d.keepsakes as readonly string[], mood: m as unknown as LifeData["mood"], rhythms: rhythms as LifeData["rhythms"], wants: wants as readonly LifeWantDef[], aspirations: aspirations as readonly LifeAspirationDef[] };
+  const projects = d.projects as LifeProjectDef[] | undefined;
+  if (!Array.isArray(projects) || !projects.length) err.push("projects must be a non-empty list");
+  else for (const pr of projects) {
+    if (typeof pr.id !== "string" || typeof pr.label !== "string" || typeof pr.weight !== "number") err.push(`project ${String(pr.id)} must have id / label / weight`);
+    if (pr.traits && Object.keys(pr.traits).some((k) => !TRAIT_KEYS.includes(k as (typeof TRAIT_KEYS)[number]) || typeof (pr.traits as Record<string, unknown>)[k] !== "number")) err.push(`project ${String(pr.id)} traits must use personality trait names`);
+  }
+  if (err.length) throw new Error(`ai_life.json invalid: ${err.join("; ")}`);
+  lifeDataCache = { gating: g as unknown as LifeData["gating"], favouriteFoods: d.favouriteFoods as readonly string[], keepsakes: d.keepsakes as readonly string[], mood: m as unknown as LifeData["mood"], rhythms: rhythms as LifeData["rhythms"], wants: wants as readonly LifeWantDef[], aspirations: aspirations as readonly LifeAspirationDef[], projects: projects as readonly LifeProjectDef[] };
   return lifeDataCache;
 }
 
@@ -193,6 +228,30 @@ export function lifeStateOf(agent: Agent, tick = 0): LifeState {
       aspirations[k] = { tick: num(v.tick) };
     }
   }
+  // ADR-804: remembered places + project state ride the same record (validated like the
+  // rest: unknown project ids drop, malformed spots drop, lists stay bounded).
+  const spot = (v: unknown): PlaceSpot | undefined => {
+    if (!v || typeof v !== "object") return undefined;
+    const s = v as Partial<PlaceSpot>;
+    if (typeof s.x !== "number" || typeof s.y !== "number" || !Number.isFinite(s.x) || !Number.isFinite(s.y)) return undefined;
+    return { x: s.x, y: s.y, kind: Math.max(0, Math.floor(num(s.kind))), tick: num(s.tick), n: Math.max(1, Math.floor(num(s.n, 1))) };
+  };
+  const spotList = (v: unknown): PlaceSpot[] => (Array.isArray(v) ? v.map(spot).filter((s): s is PlaceSpot => s !== undefined).slice(-16) : []);
+  const places: LifePlaces = { resource: spotList(raw?.places?.resource), water: spotList(raw?.places?.water), danger: spotList(raw?.places?.danger) };
+  const projKnown = new Set(d.projects.map((p) => p.id));
+  const rp = raw?.project;
+  const project: LifeProject | undefined = rp && projKnown.has(rp.id) ? {
+    id: rp.id, since: num(rp.since), progress: num(rp.progress), progressTick: num(rp.progressTick, num(rp.since)),
+    ...(typeof rp.targetPid === "number" && rp.targetPid ? { targetPid: rp.targetPid } : {}),
+    ...(typeof rp.itemKey === "string" && rp.itemKey ? { itemKey: rp.itemKey } : {}),
+  } : undefined;
+  const projectsDone: LifeState["projectsDone"] = {};
+  if (raw && typeof raw.projectsDone === "object" && raw.projectsDone) {
+    for (const [k, v] of Object.entries(raw.projectsDone)) {
+      if (!projKnown.has(k) || !v || typeof v !== "object") continue;
+      projectsDone[k] = { tick: num(v.tick), count: Math.max(0, Math.floor(num(v.count))) };
+    }
+  }
   const st: LifeState = {
     v: 1, bornTick: num(raw?.bornTick, tick),
     ...(raw?.activeWant && known.has(raw.activeWant) ? { activeWant: raw.activeWant } : {}),
@@ -201,6 +260,9 @@ export function lifeStateOf(agent: Agent, tick = 0): LifeState {
     lastAttackedTick: num(raw?.lastAttackedTick, -1e9),
     lastGriefTick: num(raw?.lastGriefTick, -1e9),
     ...(typeof raw?.restStartedTick === "number" ? { restStartedTick: raw.restStartedTick } : {}),
+    places, ...(project ? { project } : {}), projectsDone,
+    lastProjectTick: num(raw?.lastProjectTick, -1e9),
+    projectRollTick: num(raw?.projectRollTick, -1e9),
   };
   Object.defineProperty(st, "__ok", { value: true, enumerable: false }); id.aiLife = st; return st;
 }
@@ -287,7 +349,9 @@ export function nearestWaterTile(world: World, home: { x: number; y: number }): 
 
 // ---------------- want selection ----------------
 export interface PickOpts { phase?: LifePhase; tick?: number }
-const traitAffinity = (p: LifePersonality, w: { traits: Partial<Record<"sociability" | "industriousness" | "bravery" | "curiosity" | "greed", number>> }): number => {
+/** Trait affinity 0..1 of a personality for a want / aspiration / project def (ADR-804:
+ *  exported so ai/projects.ts scores its catalogue with the same measure). */
+export const traitAffinity = (p: LifePersonality, w: { traits: Partial<Record<"sociability" | "industriousness" | "bravery" | "curiosity" | "greed", number>> }): number => {
   const entries = Object.entries(w.traits) as [keyof NonNullable<LifeWantDef["traits"]>, number][];
   if (!entries.length) return 0.5;
   let sum = 0, wsum = 0;
@@ -319,7 +383,7 @@ export function pickPersonalWant(agent: Agent, world: World, view: AgentWorldVie
 export function pickWithMood(agent: Agent, world: World, view: AgentWorldView & LifeSensors, p: LifePersonality, st: LifeState, tick: number, phase: LifePhase, ix: { itemId: Map<string, number>; handRecipe: Map<number, number> } | undefined, defs: GameDefs | undefined, vitals?: LifeVitals): LifeWantTarget | null {
   if (!routineAllows(p, phase)) return null;
   const d = lifeData(); const g = d.gating;
-  const mood = deriveMood(p, vitals ?? vitalsOf(world, agent.bb.get<Entity>("selfEntity")), { tick, lastSocialTick: st.lastSocialTick, lastAttackedTick: st.lastAttackedTick, lastWantTick: lastWantTick(st), lastGriefTick: st.lastGriefTick });
+  const mood = deriveMood(p, vitals ?? vitalsOf(world, agent.bb.get<Entity>("selfEntity")), { tick, lastSocialTick: st.lastSocialTick, lastAttackedTick: st.lastAttackedTick, lastWantTick: Math.max(lastWantTick(st), st.lastProjectTick), lastGriefTick: st.lastGriefTick });
   const self = agent.bb.get<Entity>("selfEntity");
   const aspiration = aspirationOf(agent, st);
   let best: LifeWantTarget | null = null; let bestScore = 0;
@@ -334,6 +398,12 @@ export function pickWithMood(agent: Agent, world: World, view: AgentWorldView & 
     // so a bot works toward one long-term goal instead of drifting between short wants.
     if (aspiration && aspiration.want === w.id) score *= 1 + aspiration.weight;
     if (st.activeWant === w.id) score *= 1.5;
+    // ADR-804: an active keepsake / gift project IS the keepsake want, worked on purpose —
+    // while the project lives, the want that crafts its item dominates the idle pick.
+    if ((st.project?.id === "keepsake" || st.project?.id === "gift") && w.kind === "craft_keepsake") score *= 4;
+    // ADR-804: spring is gardening season — the existing tend_garden want gains urgency
+    // while the season clock says spring (ai/seasonal.ts), no new calendar involved.
+    if (w.kind === "tend_garden" && seasonAt(world).index === SEASON_INDEX.spring) score *= SEASONAL.springGardenBoost;
     // ADR-477: a bot that has practiced a skill drifts toward the want that uses it — +0.1 per owned
     // node in the want's branch (a level-5 farmer scores gardening +0.5 over a level-0 bot: enough to
     // tip a tie, not enough to lock a bot into one want forever). Additive after the multipliers, so
@@ -349,7 +419,10 @@ export function pickWithMood(agent: Agent, world: World, view: AgentWorldView & 
       target = { id: w.id, kind: w.kind, mood: mood.label, slot, item };
     } else if (w.kind === "craft_keepsake") {
       if (!ix || !defs) continue;
-      const item = ix.itemId.get(p.keepsake); if (item === undefined) continue;
+      // ADR-804: a gift project crafts through this same hand-craft path, with the gift
+      // item standing in for the bot's own keepsake until it is made and delivered.
+      const keepKey = st.project?.id === "gift" && st.project.itemKey ? st.project.itemKey : p.keepsake;
+      const item = ix.itemId.get(keepKey); if (item === undefined) continue;
       if (self !== undefined && countItem(world, self, item) > 0) continue; // already owns one
       const recipe = ix.handRecipe.get(item); if (recipe === undefined) continue;
       const r = defs.recipes.get(recipe); if (!r) continue;
@@ -468,12 +541,14 @@ export function fillLifeSensors(world: World, self: Entity, view: AgentWorldView
     hunger: (sv?.hunger ?? 100) / 100, thirst: (sv?.thirst ?? 100) / 100,
     hp: hp ? hp.hp / Math.max(1, hp.max) : 1, cold: view.cold === true,
   };
-  const mood = deriveMood(personalityOf(agent), vitals, { tick, lastSocialTick: st.lastSocialTick, lastAttackedTick: st.lastAttackedTick, lastWantTick: lastWantTick(st), lastGriefTick: st.lastGriefTick });
+  const mood = deriveMood(personalityOf(agent), vitals, { tick, lastSocialTick: st.lastSocialTick, lastAttackedTick: st.lastAttackedTick, lastWantTick: Math.max(lastWantTick(st), st.lastProjectTick), lastGriefTick: st.lastGriefTick });
   view.lifeMood = mood;
   // ---- complete the active want when the world says so (eat/socialize/garden complete in the behaviour) ----
   if (st.activeWant === "keepsake" && self !== undefined) {
     const defs = world.getResource(GameplayConfig)?.defs;
-    const item = defs ? defIndex(defs).itemId.get(personalityOf(agent).keepsake) : undefined;
+    // ADR-804: under a gift project the want completes on the GIFT item, not the keepsake.
+    const keepKey = st.project?.id === "gift" && st.project.itemKey ? st.project.itemKey : personalityOf(agent).keepsake;
+    const item = defs ? defIndex(defs).itemId.get(keepKey) : undefined;
     if (item !== undefined && countItem(world, self, item) > 0) completeWant(agent, "keepsake", tick);
   } else if (st.activeWant === "visit_water") {
     const at = nearestWaterTile(world, view.home);

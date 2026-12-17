@@ -30,7 +30,9 @@ import { plantableBySeed } from "../farming.js";
 /** ADR-252 / ADR-247: a plantable seed / sapling (kept and stashed, never dropped as junk). */
 export const isSeedItem = (defs: GameDefs, item: number): boolean => { const k = defs.items.get(item)?.key; return !!k && plantableBySeed(k) > 0; };
 import { isWinter, BASE_SLOTS, DOOR_IN, DOOR_OUT, HEARTH_SIT, aiMemoryOf, baseHome, bumpStat, insideBase, makePlan, markAiDirty, claimBaseSite, pickParcelSite, plannerIndex, scanBase, type BaseState, type Plan } from "./planner.js";
-import { assessThreat, defenceMemoryOf, ownClaim } from "./defence_plan.js"; // ADR-341: threat level + memory for the planner's defence goal (leaf module: no input.ts cycle); ADR-803: ownClaim finds the parcel a ruin homeowner builds in
+import { assessThreat, defenceMemoryOf, ownClaim, DEFENCE_DATA } from "./defence_plan.js"; // ADR-341: threat level + memory for the planner's defence goal (leaf module: no input.ts cycle); ADR-803: ownClaim finds the parcel a ruin homeowner builds in
+import { lifeData, lifeStateOf } from "./life.js"; // ADR-804: grief stamp + the current project steer this pass
+import { householdOf, prepGoals, stockpileTargets, SEASONAL } from "./seasonal.js"; // ADR-804: fall prep goals + stockpile targets
 import { stuckOn } from "./autonomy.js";
 import { isHiredBot, ruinHomeAnchor } from "./claim_build.js"; // ADR-340: adopted ruin home anchors the planner (the autonomy <-> claim_build cycle already exists); ADR-803: ruin homes anchor any homeowner — isHiredBot remains only for the employer machinery (BotHome relocation, the own-life stash)
 import { GatherCmd, UpgradeCmd } from "../input.js";
@@ -160,7 +162,30 @@ export function fillPlanSensors(world: World, self: Entity, view: AgentWorldView
   // ADR-341: threat level + defence memory for the planner's defence goal (the sensor records the
   // events; the level here is from the previous sense pass — the same lag as every other sensor).
   const dmem = defenceMemoryOf(a); const threat = assessThreat(dmem.events, tick).level;
-  const plan = makePlan({ ...(sg ? { priority: [{ key: sg.key, count: 1 }], maxDepth: MOUNT_BOTS.planMaxDepth } : {}), ...(mem.earth ? { earth: mem.earth } : {}), ...(mem.ramp ? { ramp: mem.ramp } : {}), world, self, defs, ...(base ? { base } : {}), ...(homeBs ? { bs: homeBs } : {}), ...(ruin ? { ruinBase: ruin } : {}), threat, defenceMem: dmem, fails: mem.fails, hungry, freezing, evening, winter, ...(mem.snooze ? { snooze: mem.snooze } : {}) }); view.plan = plan; if (earthActive) markAiDirty(a, tick); a.bb.set("planGoal", plan.goal); a.bb.set("planStep", plan.step);
+  // ADR-804: seasonal preparation (item 10) and self-set project steering (item 11) ride
+  // this one makePlan call. Fall prep goals — and a stockpile project's goals, in any
+  // season — join the saddle chain in the priority list, behind makePlan's survival
+  // pre-goals (freezing / hungry / fire fuel): wants-tier by construction. A furnish
+  // project reorders the ladder; a defences project raises the threat input to the
+  // build threshold, so planDefence runs on the bot's own claimed parcel (ADR-803).
+  // Gates: this point is past the baseless return, so a homeless bot never stockpiles
+  // (no ladder, no home storage — it skips stockpiling entirely); home storage must
+  // exist; fresh grief (LifeState.lastGriefTick, the stamp that wearies the mood)
+  // suppresses prep and project steering like it suppresses every discretionary
+  // pursuit. For a hired bot this plan is the stashed own-life plan — fillHireSensors
+  // replaces it wholesale while the worker is on duty — so prep and projects pause
+  // on hire tasks and resume in the worker's own time, like the saddle chain.
+  const lst = lifeStateOf(a, tick);
+  const griefFresh = tick - lst.lastGriefTick < lifeData().gating.griefRecentTicks;
+  const household = householdOf((view.clanMembers?.length ?? 0) + (view.partyMates?.length ?? 0));
+  const extraGoals: { key: string; count: number }[] = [];
+  if (!griefFresh && homeBs?.storage) {
+    const prep = prepGoals(world, household);
+    if (prep) extraGoals.push(...prep);
+    if (lst.project?.id === "stockpile") extraGoals.push(...stockpileTargets(household));
+  }
+  const priorityGoals: { key: string; count: number }[] = [...(sg ? [{ key: sg.key, count: 1 }] : []), ...extraGoals];
+  const plan = makePlan({ ...(priorityGoals.length ? { priority: priorityGoals, maxDepth: sg ? MOUNT_BOTS.planMaxDepth : SEASONAL.planMaxDepth } : {}), ...(lst.project?.id === "furnish" && !griefFresh ? { focusFurnish: true } : {}), ...(mem.earth ? { earth: mem.earth } : {}), ...(mem.ramp ? { ramp: mem.ramp } : {}), world, self, defs, ...(base ? { base } : {}), ...(homeBs ? { bs: homeBs } : {}), ...(ruin ? { ruinBase: ruin } : {}), threat: lst.project?.id === "defences" && !griefFresh ? Math.max(threat, DEFENCE_DATA.buildThreatLevel) : threat, defenceMem: dmem, fails: mem.fails, hungry, freezing, evening, winter, ...(mem.snooze ? { snooze: mem.snooze } : {}) }); view.plan = plan; if (earthActive) markAiDirty(a, tick); a.bb.set("planGoal", plan.goal); a.bb.set("planStep", plan.step);
   // ADR-673: fillHireSensors wipes a worker's personal plan (ADR-259) and re-anchors the view on
   // the employer's base. A hired bot's own settling life rides the ADR-327 idle rule instead:
   // stash the own-life plan + the view anchors exactly as this pass left them, and

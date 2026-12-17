@@ -398,6 +398,18 @@ export const GOAL_LADDER: readonly Goal[] = [
   // Task 28: last of all, upgrade the home to the max tier (reinforced) one piece at a time.
   { k: "upgrade" },
 ];
+const isFurnishGoal = (g: Goal): boolean => g.k === "furnish" || (g.k === "item" && g.key === "animal_feed");
+/** ADR-804: the ladder with its furnish goals moved to just after the bed goal (the
+ *  shelter core — tools, fire, storage, workbench, base, hearth, bed — still comes
+ *  first; a furnish project borrows the bot's building time, never its shelter). */
+export function furnishFirst(ladder: readonly Goal[]): Goal[] {
+  const furn = ladder.filter(isFurnishGoal);
+  if (!furn.length) return [...ladder];
+  const rest = ladder.filter((g) => !isFurnishGoal(g));
+  const bed = rest.findIndex((g) => g.k === "bed");
+  if (bed < 0) return [...ladder];
+  return [...rest.slice(0, bed + 1), ...furn, ...rest.slice(bed + 1)];
+}
 /** Fire wood a bot never spends on planks / sticks / pieces (a night's first fuel load). */
 export const WOOD_RESERVE = 8;
 /** ADR-448: the stash step for a full-bag earthworks / ramp dig. Largest surplus stack wins (one freed
@@ -434,6 +446,10 @@ export interface PlanInput {
   priority?: readonly { key: string; count: number }[]; onlyPriority?: boolean;
   /** ADR-323: recursion cap of the backward chain (recipe depth); deeper = stuck. */
   maxDepth?: number;
+  /** ADR-804: an active furnish project — the ladder's furnish goals (and the animal-feed
+   *  item goal that belongs with the trough) run right after the bed instead of behind
+   *  the progression tail. Set by fillPlanSensors from LifeState.project. */
+  focusFurnish?: boolean;
   earth?: TerrainBasePlan; terrainOnly?: boolean; shelterOnly?: boolean; world: World; self: Entity; defs: GameDefs; base?: { x: number; y: number }; bs?: BaseState; fails: Record<string, number>; hungry?: boolean; snooze?: Record<string, number>; freezing?: boolean; evening?: boolean; /** ADR-252 / ADR-239: winter (cold all day): fire + a day's fuel come first */ winter?: boolean;
   /** ADR-419: a ramp plan for a >= 2-level step on a frequent route (found by fillPlanSensors). */
   ramp?: RampPlan;
@@ -547,7 +563,8 @@ export function makePlan(p: PlanInput): Plan {
   // fur -> fur_pelt -> fur_hat / fur_coat, or hunts fur when the bag is empty.
   if (p.winter && p.bs?.stations.has(StationKind.Workbench)) pre.push({ k: "wear", key: "fur_hat" }, { k: "wear", key: "fur_coat" });
   const prio: Goal[] = (p.priority ?? []).map((g) => ({ k: "item", key: g.key, count: g.count }));
-  const ladder: readonly Goal[] = p.onlyPriority ? prio : prio.length && !p.terrainOnly && !p.shelterOnly ? [...pre, ...prio, ...GOAL_LADDER] : p.terrainOnly ? [{ k: "earthworks" }] : p.shelterOnly ? [{ k: "earthworks" }, { k: "base" }, { k: "hearth" }, { k: "bed" }] : pre.length ? [...pre, ...GOAL_LADDER] : GOAL_LADDER; const woodId = ix.item.get("wood")?.id;
+  const ladderGoals: readonly Goal[] = p.focusFurnish ? furnishFirst(GOAL_LADDER) : GOAL_LADDER;
+  const ladder: readonly Goal[] = p.onlyPriority ? prio : prio.length && !p.terrainOnly && !p.shelterOnly ? [...pre, ...prio, ...ladderGoals] : p.terrainOnly ? [{ k: "earthworks" }] : p.shelterOnly ? [{ k: "earthworks" }, { k: "base" }, { k: "hearth" }, { k: "bed" }] : pre.length ? [...pre, ...ladderGoals] : ladderGoals; const woodId = ix.item.get("wood")?.id;
   let held = false; // ADR-252: a locked build goal holds the later ones (campfire -> box -> workbench order); item / tool goals go on
   for (const g of ladder) {
     if (p.snooze && (p.snooze[goalName(g)] ?? 0) > world.tick) continue; // gave up on it for now (no source found in time)
