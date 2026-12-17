@@ -3,7 +3,7 @@
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { Appearance, Transform, setTimeOfDay, type CosmeticCatalogLike, type Entity } from "@engine/core";
 import { MemoryWorldStore } from "@engine/persist";
-import { BASE_SLOTS, Health, StanceMode, setSpawnPoints, spawnZombie, Inventory, aiMemoryOf, TerrainRes, structures, EdgeSide, ContainerClosed, ContainerOpened, PiecePlaced, Stance, Worker, addItem, ensureWorker, gameplayDefs, grantSkillUnlocks, movementBlocked, pieceCost, isBaseStoragePiece } from "@engine/gameplay";
+import { AbandonedKind, AbandonedSite, BASE_SLOTS, Health, StanceMode, setSpawnPoints, spawnZombie, Inventory, aiMemoryOf, TerrainRes, drainAbandonedStamps, sitePadOk, stampAbandonedSite, structures, EdgeSide, ContainerClosed, ContainerOpened, PiecePlaced, Stance, Worker, addItem, ensureWorker, gameplayDefs, grantSkillUnlocks, movementBlocked, pieceCost, isBaseStoragePiece } from "@engine/gameplay";
 import { loadServerCatalog } from "@engine/server";
 import { createLocalServer, type LocalServer } from "../src/local.js";
 
@@ -15,6 +15,31 @@ async function pump(local: LocalServer, i: number): Promise<void> {
   else await Promise.resolve();
 }
 const KEYS = ["campfire", "basic_storage_box", "workbench"] as const;
+// ADR-803 (supersedes the 673 hire gate): settling is ruin-anchored — a bot settles only
+// by claiming an abandoned structure, and new pieces go on the claimed parcel; the old
+// empty-land homestead start this fixture used is retired for every bot. Ruins keep a
+// 96-tile clear of every player spawn point (ADR-623), so no claimable ruin can exist
+// inside the claim scan (24 tiles) of a spawn-anchored home. Each settling bot therefore
+// starts its life at a home out in the country (past HOME_MAX_DIST its home anchor
+// re-reads as where it lives): teleport it out, pre-roll 200 ticks so the country chunks
+// generate, and stamp an intact shed inside its claim scan. The homes are single
+// verified spots, not a search — teleporting a bot around candidate sites lets it live
+// a whole life at each (home anchors follow it, node memory pollutes, walls get crossed)
+// — both on gentle ground (the parcel ladder after the claim includes earthworks: a
+// raised pad / a dug pit, and rough country stalls the dig). A worldgen change should
+// fail loudly here, not time out below.
+//   bot0 (spawn 353,-101): offset (-150,+50) — the ADR-203 country, claim + fire verified.
+//   bot1 (spawn 1143,-700): offset (-110,-110) — fully gentle ground (walk share 1.00).
+const COUNTRY_HOMES: Readonly<Record<number, readonly [number, number]>> = { 0: [-150, 50], 1: [-110, -110] };
+async function settleCountryBot(local: LocalServer, e: Entity, botIndex: number): Promise<void> {
+  const W = local.game.world; const off = COUNTRY_HOMES[botIndex]; if (!off) return; // no verified home: the bot stays at its spawn
+  const t0 = W.get(e, Transform)!; const hx = Math.floor(t0.x) + off[0], hy = Math.floor(t0.y) + off[1];
+  W.set(e, Transform, { x: hx, y: hy, z: 0 });
+  for (let i = 0; i < 200; i++) await pump(local, i);
+  const res = stampAbandonedSite(W, hx + 8, hy + 3, { kind: AbandonedKind.Shed, rot: 0, ruin: 0, tier: 1 });
+  if (!sitePadOk(W, hx + 8, hy + 3, 3, 3) || res.skipped) throw new Error(`adr252 fixture: bot${botIndex}'s verified country home no longer stamps (padOk=${sitePadOk(W, hx + 8, hy + 3, 3, 3)} skipped=${res.skipped}) — re-survey the site`);
+  drainAbandonedStamps(W);
+}
 let local: LocalServer; let cat: CosmeticCatalogLike;
 const initialLooks = new Map<number, unknown>();
 const built = new Map<number, string[]>(); const cOps = new Map<string, number>(); const crossings: string[] = []; let opens = 0; const stances = new Set<number>();
@@ -25,8 +50,11 @@ describe("ADR-252 AI humans live", () => {
     local = await createLocalServer({ store: new MemoryWorldStore(), seed: 11, bots: 3, maxBots: 3, population: false, catalog: cat, aiSpawn: "starters" });
     const W = local.game.world; const d = gameplayDefs(W); setTimeOfDay(W, 8);
     const bots = local.bots.map((b) => local.game.players.get(b.client.clientId)!.entity);
+    // ADR-803: each bot starts at a country home with a claimable ruin beside it (see
+    // settleCountryBot); it claims the ruin, and the ladder below runs on the parcel.
+    for (const [bi, e] of bots.entries()) await settleCountryBot(local, e as Entity, bi);
     // ADR-673: settling is hired-only — these bots work for a fixture employer anchored at
-    // each bot's own spawn, so the building / storing / sleeping lives below are the hired path.
+    // each bot's country home, so the building / storing / sleeping lives below are the hired path.
     for (const e of bots) { const t = W.get(e, Transform)!; ensureWorker(W, e); W.setField(e, Worker, "owner", 9001); W.setField(e, Worker, "homeX", t.x); W.setField(e, Worker, "homeY", t.y); }
     const iid = (k: string) => [...d.items.values()].find((i) => i.key === k)!.id;
     for (const e of bots) {
@@ -94,17 +122,33 @@ describe("ADR-252 AI humans live: base, bed sleep (ADR-244), defence with block"
     try {
       const W = l.game.world; const d = gameplayDefs(W); setTimeOfDay(W, 8);
       const bots = l.bots.map((b) => l.game.players.get(b.client.clientId)!.entity);
+    // ADR-803: each bot starts at a country home with a claimable ruin beside it (see
+    // settleCountryBot); it claims the ruin, and the base below is built on the parcel.
+    for (const [bi, e] of bots.entries()) await settleCountryBot(l, e as Entity, bi);
     // ADR-673: settling is hired-only — these bots work for a fixture employer anchored at
-    // each bot's own spawn, so the building / storing / sleeping lives below are the hired path.
+    // each bot's country home, so the building / storing / sleeping lives below are the hired path.
     for (const e of bots) { const t = W.get(e, Transform)!; ensureWorker(W, e); W.setField(e, Worker, "owner", 9001); W.setField(e, Worker, "homeX", t.x); W.setField(e, Worker, "homeY", t.y); }
       const iid = (k: string) => [...d.items.values()].find((i) => i.key === k)!.id; const pc = (k: string) => [...d.pieces.values()].find((p) => p.key === k)!;
+      // ADR-803: the preload lands in two phases. Phase one is tools + the claim flag's
+      // materials only, and the fixture waits for both ruins to be claimed before the
+      // ladder materials arrive: the full one-shot preload fills all 16 pack slots, and
+      // a full pack junk-drops what the active plan does not use — the flag's dye is not
+      // a ladder item, so it was dropped and the claim starved before it began. A real
+      // bot never spawns holding a whole house; it claims first, then stocks up.
       for (const e of bots) { // a head start (skills + materials) so the ladder reaches the bed quickly; everything else is the bots' own doing
         // ADR-266: this fixture preloads the entire new terrain stage too; capacity refusal has focused coverage.
         W.set(e, Inventory, { maxWeight: 0 });
         grantSkillUnlocks(W, e); addItem(W, e, iid("stone_axe"), 1); addItem(W, e, iid("stone_pickaxe"), 1);
         addItem(W, e, iid("stone_shovel"), 1); addItem(W, e, iid("sticks"), 6);
+        for (const c of pieceCost(d, pc("claim_totem"), pc("claim_totem").fixedTier)) addItem(W, e, c.item, c.count); // ADR-673: the hired ladder is flag-first — the claim totem's materials ride along, as in the first suite
+      }
+      for (let i = 0; i < 1800; i++) { // both flags down + sites reclaimed before the stock-up
+        await pump(l, i);
+        if ([...W.query([AbandonedSite])].every((s) => (W.getField(s, AbandonedSite, "claimed") ?? 0) === 1)) break;
+      }
+      for (const e of bots) {
         addItem(W, e, iid("wood"), 10); addItem(W, e, iid("stone"), 4);
-        for (const k of ["claim_totem", "campfire", "basic_storage_box", "workbench", "bed", "campfire"]) for (const c of pieceCost(d, pc(k), pc(k).fixedTier)) addItem(W, e, c.item, c.count); // ADR-673: the hired ladder is flag-first — the claim totem's materials ride along, as in the first suite
+        for (const k of ["campfire", "basic_storage_box", "workbench", "bed", "campfire"]) for (const c of pieceCost(d, pc(k), pc(k).fixedTier)) addItem(W, e, c.item, c.count);
         for (const sl of BASE_SLOTS) for (const c of pieceCost(d, pc(sl.key), sl.tier ?? 0)) addItem(W, e, c.item, c.count);
         addItem(W, e, iid("wood"), 60); addItem(W, e, iid("stone"), 40);
       }

@@ -611,6 +611,21 @@ const step01 = { type: "step" as const, at: 0.5 };
 const cooled = (c: AgentContext<AgentWorldView>, k: string, n: number): boolean => c.self.tick - c.bb.num(k, -1e9) >= n;
 const stop = (o: { moveX: number; moveY: number }): void => { o.moveX = 0; o.moveY = 0; };
 const cv = (c: AgentContext<AgentWorldView>): ClaimView => c.world as unknown as ClaimView;
+/** A networked site piece for the reclaim command (see the reclaim branch below): the
+ * piece inside the site's footprint nearest its centre, lowest entity id on a tie —
+ * the same resolution the server's siteOf applies to the target it receives. */
+function reclaimTargetPiece(world: World, marker: Entity, cx: number, cy: number): Entity | undefined {
+  const ox = world.getField(marker, AbandonedSite, "originX") ?? 0, oy = world.getField(marker, AbandonedSite, "originY") ?? 0;
+  const w = world.getField(marker, AbandonedSite, "width") ?? 8, h = world.getField(marker, AbandonedSite, "height") ?? 8;
+  let best: Entity | undefined, bd = Infinity;
+  for (const e of world.query([BuildPiece, Transform])) {
+    const p = world.get(e, Transform)!;
+    if (p.x < ox - 0.6 || p.x > ox + w + 0.6 || p.y < oy - 0.6 || p.y > oy + h + 0.6) continue;
+    const d = Math.hypot(p.x - cx, p.y - cy);
+    if (d < bd || (d === bd && best !== undefined && e < best)) { bd = d; best = e; }
+  }
+  return best;
+}
 /** Drive the claim plan's step with the same action strings a human sends; gathering rides the planner's plan. */
 export function claimBuildBehaviors(): GameBehavior[] {
   return [
@@ -637,7 +652,17 @@ export function claimBuildBehaviors(): GameBehavior[] {
           if (goTo(c, o, tgt.mx, tgt.my, 0.8) > 2) { if (stuckOn(c, tgt.mx, tgt.my)) return fail(); return; }
           stop(o);
           if (!cooled(c, "claimAt", 30)) return;
-          o.actions.push(`reclaim:${s.marker}`); c.bb.set("claimAt", c.self.tick); return false;
+          // ADR-803 fix (CI #799): the AbandonedSite marker is not networked (ADR-300),
+          // so a bot's ReclaimCmd naming the marker is dropped at the wire — bot command
+          // entity fields are mapped to NetIds and the marker has none (sendAgentCommands:
+          // "unmapped targets are dropped"). The claim therefore stalled forever after
+          // the flag plant in the live game (the in-process suites drive intents directly
+          // and never saw it). Name a site piece instead: pieces are networked, and the
+          // server's siteOf resolves any piece inside the footprint back to the marker —
+          // exactly what a human's reclaim tap targets.
+          const piece = reclaimTargetPiece(w, s.marker, tgt.mx, tgt.my);
+          if (piece === undefined) return fail();
+          o.actions.push(`reclaim:${piece}`); c.bb.set("claimAt", c.self.tick); return false;
         }
         if (s.k === "repair") {
           if (!w || !w.isAlive(s.piece)) return fail();

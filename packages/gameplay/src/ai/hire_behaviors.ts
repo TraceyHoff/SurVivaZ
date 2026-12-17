@@ -393,7 +393,16 @@ export function fillHireSensors(world: World, self: Entity, view: AgentWorldView
       const sgKey = agent.bb.get<{ key: string } | null>("saddleGoal")?.key;
       if (own?.plan && own.plan.goal !== "idle" && (own.plan.goal !== sgKey || idle)) {
         view.plan = own.plan; view.needs = [...own.plan.leaves, ...own.plan.hunt];
-        if (own.base) view.base = own.base; else delete view.base;
+        // ADR-803 fix (CI #799): the anchor swap only applies when the own-life pass HAD an
+        // anchor of its own — its base replaces the employer's, its ruin home clears it
+        // (ADR-340: view.base stays unset for ruins). A baseless own life (no base, no ruin
+        // home — a hired bot that has not claimed a ruin, the normal state under
+        // ruin-anchored settling) restores its plan WITHOUT clearing the employer's anchor:
+        // the plan was built baseless, so no step builds at view.base, and the anchor is
+        // what noteTripWanted, storage and sleep read as the worker's working home
+        // (ADR-259/355). Clearing it froze local trips (adr346) and stripped the hire
+        // anchor from a claim-in-progress worker's view (adr337 claim wiring).
+        if (own.base) view.base = own.base; else if (own.ruinBase) delete view.base;
         // the employer's storage scan stays the fallback until the bot's own base actually
         // holds something (ADR-355: a hired worker fetches from the employer's stores; a bare
         // picked site must not blank that out before its first box exists)

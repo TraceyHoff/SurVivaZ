@@ -165,7 +165,14 @@ export function fillPlanSensors(world: World, self: Entity, view: AgentWorldView
   // the employer's base. A hired bot's own settling life rides the ADR-327 idle rule instead:
   // stash the own-life plan + the view anchors exactly as this pass left them, and
   // fillHireSensors restores them when the worker is idle (no job work pending, needs met).
-  if (hired) a.bb.set("ownLife", base || ruin ? { plan, ...(view.base ? { base: view.base } : {}), ...(view.bs ? { bs: view.bs } : {}), ...(view.ruinBase ? { ruinBase: view.ruinBase } : {}) } : undefined);
+  // ADR-803 fix (CI #799): the stash must carry the plan even when the worker has NO base
+  // and NO ruin home. Under ruin-anchored settling that is a hired bot's normal state until
+  // it claims a ruin (and forever, where none is in reach) — the old `base || ruin` condition
+  // left ownLife undefined, fillHireSensors wiped view.plan/needs for the employer's anchor
+  // and its restore had nothing to bring back, so the bot stood idle with its ladder plan
+  // erased every sense pass (adr203: zero gathers in 7,200 ticks). Anchors ride along when
+  // they exist; the plan always does.
+  if (hired) a.bb.set("ownLife", { plan, ...(view.base ? { base: view.base } : {}), ...(view.bs ? { bs: view.bs } : {}), ...(view.ruinBase ? { ruinBase: view.ruinBase } : {}) });
   // ADR-431: a clear step harvests a node — hold the tool that node needs (the axe for a fruit tree), so
   // instantChores equips it instead of whatever the gather sensor picked for a different target.
   if (plan.step?.k === "clear") {

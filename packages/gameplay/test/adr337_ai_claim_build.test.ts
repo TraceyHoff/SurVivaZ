@@ -336,7 +336,12 @@ describe("ADR-337 claim_build behavior", () => {
     r.w.set(r.p, Transform, { x: 8.5, y: 8.5 });
     c = ctxOf(r); (c.world as unknown as ClaimView).claimPlan = plan; (c.world as unknown as ClaimView).claimTarget = plan.target;
     o = out(); b.run(c, o);
-    expect(o.actions).toContain(`reclaim:${s.marker}`);
+    // ADR-803 fix (CI #799): the reclaim action names a site PIECE, not the marker — the
+    // marker is not networked (ADR-300), so a bot command naming it is dropped at the
+    // wire; the server's siteOf resolves the piece back to this site, as asserted here.
+    const reclaimAction = o.actions.find((a) => a.startsWith("reclaim:"));
+    expect(reclaimAction).toBeDefined();
+    expect(G.siteOf(r.w, Number(reclaimAction!.split(":")[1]) as Entity)).toBe(s.marker);
     expect(G.reclaimAbandonedSite(r.w, r.p, s.marker)).toBe(0);
     // repair
     const wall = piecesIn(r, 8, 8, 5, 5).find((e) => keyOf(r, e) === "wall")!;

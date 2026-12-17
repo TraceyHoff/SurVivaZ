@@ -135,11 +135,14 @@ describe("Task 22: AI-human recruitment", () => {
     // ADR-259 dropped the bot's own base plan for the employer's; ADR-673 superseded that for
     // an IDLE worker (its own life is unlocked). ADR-803 re-anchors the settling half of that
     // life to ruins: there is no abandoned structure near this hire spot, so the fresh worker
-    // has NO claim target and no homestead plan — settling no longer starts on empty land for
-    // anyone. Its own-life plan returns the moment there is a ruin to claim (or job work to
-    // do); in this bare rig there is neither, so no plan stands.
+    // has NO claim target — settling no longer starts on empty land for anyone. The survival
+    // half of its own life is NOT settling and stands regardless (CI #799 fix: ADR-803's first
+    // cut stashed the own-life plan only when a base/ruin anchor existed, and the hire sensor
+    // then wiped the plan every sense pass — a hired bot with no ruin in reach froze entirely,
+    // gathering and crafting nothing; the plan below is the bare ladder, goal "axe", and
+    // carries no base or claim of any kind).
     expect(v.world.claimTarget).toBeUndefined();
-    expect(v.world.plan).toBeUndefined();
+    expect(v.world.plan?.goal).toBe("axe");
     expect(v.world.tripWanted).toBeUndefined();
   });
   it("dismiss releases the worker, keeps the wanted item, and clears the hire tribe", () => {

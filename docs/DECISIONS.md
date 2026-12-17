@@ -17962,3 +17962,42 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   adr319_mounts + adr321_ai_mounts (a hired worker's tame is recorded under the bot itself —
   55/56/7, not the employer; adr321's long-trip test anchors home on a BotHome relocation site
   instead of a self-picked homestead).
+  ADDENDUM (CI #799 fix, 2026-12-16): the first push (8b83aa9b + e56e6c85) failed CI — the
+  local gate had run gameplay only, and two client suites (adr203, adr252-live) were red.
+  Three root causes, two of them genuine game bugs the in-process suites could not see:
+  (1) fillPlanSensors stashed a hired bot's own-life plan only when a base or ruin anchor
+  existed; ADR-803 made "hired, no ruin in reach, no base" a normal state, and
+  fillHireSensors then deleted the bot's plan every sense pass with nothing to restore —
+  a freshly hired bot anywhere without a ruin idled forever (zero gathers in 7,200 ticks).
+  The stash is now unconditional (anchors ride along when present) — and the restore in
+  fillHireSensors learned the matching anchor rule: it swaps view.base only when the stash
+  carries an anchor of the bot's own (its base replaces the employer's; its ruin home
+  clears it, ADR-340), while a baseless own life restores plan + needs and leaves the
+  employer's anchor standing as the worker's working home (ADR-259/355) — clearing it
+  froze local trips (adr346: noteTripWanted reads view.base) and stripped the hire anchor
+  from a claim-in-progress worker's view (adr337 claim wiring). task22's ADR-803 pin of
+  the wiped state ("no plan stands") is re-pinned to the corrected semantics: claimTarget
+  stays undefined on bare ground, and the bare ladder plan stands (goal "axe", no base or
+  claim in it — a Plan carries neither field). (2) A bot could never
+  complete a ruin reclaim in the live game: "reclaim" was missing from agent_output's
+  COMMAND_ACTIONS, so the reclaim action never became a ReclaimCmd; and the command named
+  the AbandonedSite marker, which is not networked (ADR-300), so it would have been dropped
+  at the wire anyway (bot command entity fields map to NetIds; the marker has none). The
+  reclaim action is now a command, and claim_build's reclaim step names a site PIECE (the
+  piece inside the footprint nearest the centre) — the server's siteOf resolves it back to
+  the marker, exactly what a human's reclaim tap targets. adr337's behaviour pin re-pinned
+  to assert the action resolves through siteOf. (3) Fixtures: adr203/adr252 drove the
+  retired empty-land ladder. Both now start their bots at verified country homes with a
+  claimable ruin stamped beside them (ruins keep ADR-623's 96-tile spawn clear, outside
+  the 24-tile claim scan of any spawn home; ADR-310's NeedClaim rule means no piece —
+  campfire included — is placed without claim cover, for players too, so the ladder
+  legitimately starts from a claim). adr203's country bot carries the flag materials +
+  its goal tools (the ADR-252 preload pattern: handed the flag's stone while its ladder
+  still wants tools, a bot eats the flag materials into tool crafts); adr252 suite 2
+  preloads in two phases (flag materials, wait for both claims, then the ladder stock)
+  because the one-shot preload fills all 16 pack slots and a full pack junk-drops the
+  flag's dye (not a ladder item). Every assertion survives in substance: gather/craft
+  windows, build order, one-action-per-tick containers, pad+pit, 2x2 base, bed sleep,
+  zombie block-and-kill. Final gate (this fix, full suites solo): gameplay 3,425 passed /
+  0 failed (3 skipped), client 1,471 passed with only the known local adr393
+  items_preserve.png ENOENT, server 167/167, gameplay + client typechecks clean.
