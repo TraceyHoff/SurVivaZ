@@ -27,7 +27,7 @@ export interface FarmPromptDeps {
 }
 /** Keyboard / gamepad QuickUse press: Harvest stays on Interact (gather), so only the Use actions fire here. */
 export const quickUseFires = (p: FarmPrompt | undefined): boolean => !!p && p.action !== "Harvest";
-export function mountFarmPrompt(root: HTMLElement, d: FarmPromptDeps): { destroy(): void; toast(text: string): void; trigger(): void } {
+export function mountFarmPrompt(root: HTMLElement, d: FarmPromptDeps): { destroy(): void; toast(text: string, kind?: string): void; trigger(): void } {
   const style = document.createElement("style");
   style.textContent = `#plant-inspect{position:absolute;left:50%;bottom:calc(110px + var(--sab,0px));transform:translateX(-50%);z-index:5;width:min(280px,calc(100% - 24px));display:flex;flex-direction:column;align-items:stretch;gap:6px;pointer-events:none}#farm-prompt{font:600 13px Fredoka,system-ui,sans-serif;color:#FFFAF0;background:rgba(20,16,12,.72);border:2px solid #E6C47E;border-radius:10px;padding:6px 12px;pointer-events:none;white-space:normal;overflow-wrap:anywhere;width:100%;box-sizing:border-box}
 #farm-prompt[data-touch="true"]{pointer-events:auto;min-height:44px;min-width:88px;cursor:pointer}#farm-prompt[data-fail]:not([data-fail="0"]){border-color:#C0584A;color:#FFD6C8}
@@ -62,7 +62,10 @@ export function mountFarmPrompt(root: HTMLElement, d: FarmPromptDeps): { destroy
     });
   };
   let cur: FarmPrompt | undefined; let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  const toast = (text: string): void => { toastEl.textContent = text; toastEl.style.opacity = "1"; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.style.opacity = "0"; }, 1800); };
+  // ADR-809: `kind` rides the toast element's dataset, where main.ts's toast-sound observer
+  // reads it — kinds it knows ("levelup", "track") show silently; a kindless toast clears any
+  // stale kind so the observer's notify decision is per-toast, not sticky from the last one.
+  const toast = (text: string, kind?: string): void => { if (kind) toastEl.dataset["kind"] = kind; else delete toastEl.dataset["kind"]; toastEl.textContent = text; toastEl.style.opacity = "1"; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.style.opacity = "0"; }, 1800); };
   const read = (): FarmPrompt | undefined => {
     const p = d.player(); if (p === undefined) return undefined;
     try {
@@ -74,7 +77,7 @@ export function mountFarmPrompt(root: HTMLElement, d: FarmPromptDeps): { destroy
   let lastLevels: number[] | undefined; // ADR-113/206 per-tree level-up toast (Progression replicates; polled with the prompt)
   const levelCheck = (): void => {
     const p = d.player(); const tr = p === undefined ? undefined : treesOf(d.world(), p); if (!tr) { lastLevels = undefined; return; }
-    if (lastLevels) for (let i = 0; i < tr.length; i++) { const t = tr[i]!; if (t.level > (lastLevels[i] ?? t.level)) { toastEl.dataset["kind"] = "levelup"; toast(`${treeShortName(i)} level ${t.level}! ${t.points} ${treeShortName(i)} point${t.points === 1 ? "" : "s"} — open Skills`); } }
+    if (lastLevels) for (let i = 0; i < tr.length; i++) { const t = tr[i]!; if (t.level > (lastLevels[i] ?? t.level)) { toast(`${treeShortName(i)} level ${t.level}! ${t.points} ${treeShortName(i)} point${t.points === 1 ? "" : "s"} — open Skills`, "levelup"); } }
     lastLevels = tr.map((t) => t.level);
   };
   const trigger = (): void => {

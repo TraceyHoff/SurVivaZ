@@ -18402,3 +18402,27 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   summer (a crappie-shaped arc in spring, bass in summer), a caught fish
   arcs at the cast spot for player and bot catches, no leaps on frozen
   winter lakes or in storms, new species in the bag with their own icons.
+- ADR-809 Remove the sound attached to tracking wounded animals (user ask
+  2026-12-17: just that cue; the tracking mechanic itself stays). Audit of
+  the ADR-724 blood-trail/track-reading loop found exactly ONE audio
+  attachment: there is no dedicated tracking cue in the sound bank (263
+  cues checked — no drip/heartbeat/trail key), no sound in footprints.ts
+  or the toast itself; the sound is the generic `ui.notify` blip that
+  main.ts's wireUiSounds MutationObserver plays whenever the #farm-toast
+  text changes. A track reading reaches the screen only through that
+  toast, so following a wounded animal's trail blipped on every fresh
+  stamp stepped on. The animal's own `animal.<species>.hurt` vocal is NOT
+  part of this loop (it fires at the moment of the hit — a combat sound)
+  and stays, as do the generic idle calls and footsteps. Fix, scoped to
+  the tracking call site only (the shared cue and every other toast keep
+  their notify): farm-prompt's toast takes an optional kind that rides
+  the toast element's dataset (a kindless toast now clears a stale kind,
+  so the decision is per-toast; the level-up path passes "levelup"
+  through the same parameter instead of setting the dataset itself),
+  main.ts drains trackNoteQueue with kind "track", and the observer
+  keeps "track" silent alongside "levelup". Blood decals, track stamps,
+  the reading text and its once-per-stamp rule are untouched. Gate:
+  client suite + client typecheck (see the batch report); new
+  adr809_track_toast_silent pins the kind plumbing. Phone check owed:
+  follow a wounded deer's blood trail — the reading toast appears with
+  no sound; other toasts (pet events, discoveries) still blip.
