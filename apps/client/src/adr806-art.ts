@@ -20,7 +20,9 @@ const shade = (c: RGBA, k: number): RGBA => [
   Math.max(0, Math.min(255, Math.round(c[2] * k))), c[3] ?? 255,
 ];
 
-export const ADR806_ITEM_KEYS = ["lake_perch", "pike", "river_trout", "run_salmon", "eel", "sturgeon"] as const;
+export const ADR806_ITEM_KEYS = ["lake_perch", "pike", "river_trout", "run_salmon", "eel", "sturgeon",
+  // ADR-808: the expansion species join the same icon install (one painter per species).
+  "sunfish", "catfish", "walleye", "spring_crappie", "summer_bass", "lake_trout", "burbot", "whitefish"] as const;
 
 interface FishProfile {
   x0: number; x1: number; cy: number; h: number;
@@ -128,8 +130,67 @@ function paintSturgeon(px: Px): void {
   });
 }
 
+function paintSunfish(px: Px): void { // deep round panfish: blue gill flap, orange breast, faint bars
+  const p: FishProfile = { x0: 10, x1: 36, cy: 24, h: 13, back: [110, 118, 62], flank: [146, 150, 84], belly: [226, 168, 96], fin: [196, 120, 54], tail: "round" };
+  paintFish(px, p, (px2, inside) => {
+    for (const bx of [20, 25, 30]) px2.shape(bx - 1, p.cy - p.h - 1, 3, p.h * 2 + 2, (x, y) => inside(x, y) && x >= bx - 1 && x <= bx + 1, [86, 94, 50], null);
+    px2.ellipse(15, 22, 3, 4, [52, 74, 110], null); // the blue-black gill flap
+    px2.ellipse(15, 22, 1.6, 2.2, [30, 34, 44], null);
+  });
+}
+
+function paintCatfish(px: Px): void { // slate and smooth, broad head, long whiskers
+  const p: FishProfile = { x0: 4, x1: 38, cy: 24, h: 9.4, back: [84, 94, 108], flank: [116, 128, 142], belly: [188, 194, 198], fin: [88, 98, 112], tail: "fork" };
+  paintFish(px, p, (px2, inside) => {
+    px2.line(5, 28, 1, 34, OUTLINE); px2.line(6, 29, 2, 37, OUTLINE); // chin whiskers
+    px2.line(7, 20, 1, 14, OUTLINE); // top whisker
+    spots(px2, inside, [[18, 21], [25, 27], [31, 22], [35, 26]], 1.3, [140, 152, 166]);
+  });
+}
+
+function paintWalleye(px: Px): void { // olive-gold, dark saddle blotches, glassy eye, white tail tip
+  const p: FishProfile = { x0: 5, x1: 37, cy: 24, h: 8.4, back: [102, 100, 58], flank: [142, 138, 84], belly: [208, 202, 158], fin: [108, 106, 66], tail: "fork" };
+  paintFish(px, p, (px2, inside) => {
+    for (const bx of [16, 23, 30]) px2.shape(bx - 1, p.cy - p.h - 1, 3.4, p.h * 1.15, (x, y) => inside(x, y) && x >= bx - 1 && x <= bx + 1.4, [74, 72, 44], null);
+    px2.ellipse(9, 21.6, 1.9, 1.9, [216, 200, 120], null); // the glassy eye over the painted one
+  });
+}
+
+function paintCrappie(px: Px): void { // deep silver-olive, heavy dark mottling
+  const p: FishProfile = { x0: 9, x1: 36, cy: 24, h: 12, back: [96, 104, 66], flank: [152, 158, 118], belly: [216, 216, 186], fin: [104, 112, 76], tail: "fork" };
+  paintFish(px, p, (px2, inside) => spots(px2, inside, [[16, 19], [21, 26], [25, 18], [29, 25], [33, 20], [19, 29], [28, 30], [34, 27], [23, 22]], 1.9, [62, 70, 44]));
+}
+
+function paintBass(px: Px): void { // green, bold dark lateral stripe, big jaw
+  const p: FishProfile = { x0: 5, x1: 37, cy: 24, h: 10.4, back: [88, 110, 54], flank: [128, 148, 76], belly: [208, 206, 156], fin: [96, 116, 60], tail: "fork" };
+  paintFish(px, p, (px2, inside) => {
+    px2.shape(p.x0, p.cy - 2, p.x1 - p.x0, 4.4, (x, y) => inside(x, y) && y >= p.cy - 1.7 && y <= p.cy + 1.7, [52, 66, 34], null);
+    px2.line(7, 28, 14, 29.6, OUTLINE); // jaw line
+  });
+}
+
+function paintLakeTrout(px: Px): void { // dark char — pale spots on deep grey-green
+  const p: FishProfile = { x0: 5, x1: 37, cy: 24, h: 9.2, back: [62, 76, 70], flank: [88, 104, 94], belly: [168, 176, 158], fin: [70, 84, 78], tail: "fork" };
+  paintFish(px, p, (px2, inside) => spots(px2, inside, [[13, 20], [19, 26], [24, 20], [29, 27], [33, 21], [16, 28], [26, 29], [34, 28]], 1.5, [216, 220, 190]));
+}
+
+function paintBurbot(px: Px): void { // long mottled-brown body, single chin barbel
+  const p: FishProfile = { x0: 4, x1: 39, cy: 24, h: 7.2, back: [102, 84, 58], flank: [134, 112, 78], belly: [196, 178, 140], fin: [110, 92, 64], tail: "round" };
+  paintFish(px, p, (px2, inside) => {
+    spots(px2, inside, [[13, 21], [20, 27], [27, 20], [33, 26], [37, 22], [17, 28], [30, 28]], 1.7, [84, 68, 44]);
+    px2.line(8, 29, 9, 34, OUTLINE); // the chin barbel
+  });
+}
+
+function paintWhitefish(px: Px): void { // bright silver, small mouth, pale fins
+  const p: FishProfile = { x0: 5, x1: 37, cy: 24, h: 8, back: [128, 140, 148], flank: [186, 196, 200], belly: [238, 240, 238], fin: [160, 170, 176], tail: "fork" };
+  paintFish(px, p, (px2, inside) => spots(px2, inside, [[15, 21], [22, 27], [30, 21], [34, 26]], 1.1, [150, 162, 170]));
+}
+
 const ITEM_PAINTERS: Readonly<Record<string, (px: Px) => void>> = {
   lake_perch: paintPerch, pike: paintPike, river_trout: paintTrout, run_salmon: paintSalmon, eel: paintEel, sturgeon: paintSturgeon,
+  sunfish: paintSunfish, catfish: paintCatfish, walleye: paintWalleye, spring_crappie: paintCrappie, summer_bass: paintBass,
+  lake_trout: paintLakeTrout, burbot: paintBurbot, whitefish: paintWhitefish,
 };
 
 function iconDataUrl(draw: (px: Px) => void, doc?: Document): string | undefined {

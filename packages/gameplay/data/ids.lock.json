@@ -671,7 +671,15 @@
     "pike": 669,
     "river_trout": 670,
     "run_salmon": 671,
-    "sturgeon": 672
+    "sturgeon": 672,
+    "burbot": 673,
+    "catfish": 674,
+    "lake_trout": 675,
+    "spring_crappie": 676,
+    "summer_bass": 677,
+    "sunfish": 678,
+    "walleye": 679,
+    "whitefish": 680
   },
   "resources": {
     "fallen_branches": 1,
@@ -1311,7 +1319,15 @@
     "fillet_pike": 538,
     "fillet_river_trout": 539,
     "fillet_run_salmon": 540,
-    "fillet_sturgeon": 541
+    "fillet_sturgeon": 541,
+    "fillet_burbot": 542,
+    "fillet_catfish": 543,
+    "fillet_lake_trout": 544,
+    "fillet_spring_crappie": 545,
+    "fillet_summer_bass": 546,
+    "fillet_sunfish": 547,
+    "fillet_walleye": 548,
+    "fillet_whitefish": 549
   },
   "pieces": {
     "anvil": 1,

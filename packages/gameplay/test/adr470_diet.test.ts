@@ -91,7 +91,7 @@ describe("ADR-470 varied diet bonus", () => {
       if (petTreats.has(item.key)) { expect(seen.has(item.key)).toBe(false); continue; }
       expect(seen.has(item.key)).toBe(true); // a real food is grouped
     }
-    expect(seen.size).toBe(115); // ADR-597: +dried_fish, +dried_fruit; preserved goods: +13 (dried_herbs is a medicine, ungrouped); ADR-806: +6 fish species in the fish group
+    expect(seen.size).toBe(123); // ADR-808: +8 fish species in the fish group. ADR-597: +dried_fish, +dried_fruit; preserved goods: +13 (dried_herbs is a medicine, ungrouped); ADR-806: +6 fish species in the fish group
   });
   it("dietGroupOf maps keys to group indices and returns undefined off the list", () => {
     expect(G.dietGroupOf(d, "cooked_meat")).toBe(0);

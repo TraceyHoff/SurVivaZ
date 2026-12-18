@@ -63,7 +63,7 @@ export function rollFishSpecies(tun: FishingTuning, cls: FishWaterClass, season:
   }
   return rows[rows.length - 1]!.item;
 }
-import { emit, InventoryOverflow } from "../events.js";
+import { emit, FishCaught, InventoryOverflow } from "../events.js";
 import { currentPhaseKey } from "../combat/zombies.js";
 import { plantSpot } from "../farming.js";
 import { addItem } from "../inventory.js";
@@ -132,6 +132,11 @@ export function fishingSystem(world: World, dt: number): void {
     // as above); only the authority spends it. In the run season the river table's fall
     // weights make the run land run_salmon.
     const species = rollFishSpecies(tun, fishWaterClass(river, deep), season, rng.next(), fishId);
+    // ADR-808: the catch presentation event — emitted on both peers (the rolls above are
+    // per-peer deterministic, so the predicted client leaps the same fish at the same
+    // moment); no state is written and no rng is drawn here, so the stream discipline
+    // above is untouched. Only the authority adds the item (below).
+    if (bit) emit(world, FishCaught, { entity: e, item: species, count, x: at.x, y: at.y });
     if (bit && authority) {
       // addItem returns the amount added (not the leftover); the lost fish are count - added.
       // No ItemGathered emit: that event names a ResourceNode (the progression handler reads its kind

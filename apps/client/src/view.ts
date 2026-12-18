@@ -17,7 +17,7 @@ import { showRenderError, glInfo, BlackFrameCheck } from "./glcheck.js";
  * gameplay defs' sprite keys. Terrain is the net TileClient's TileMap, drawn directly.
  */
 import { CorrectionSampler, type CorrectionSource } from "./correction-sampler.js";
-import { World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAtDays, seasonFromDays, Season, type SeasonInfo, timeOfDay } from "@engine/core";
+import { World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAt, seasonAtDays, seasonFromDays, Season, type SeasonInfo, timeOfDay } from "@engine/core";
 import { CHUNK_SIZE, ChunkedSpatialIndex, tileToChunk, tileToLocal, renderTileHeight, type TileMap } from "@engine/world";
 import { assetFetch, assetJsonGz, cacheBustUrl, setDayFraction, setSeasonState, resolveOffHandSprite, CharArtMapper, parseCharArt, type CharArt } from "@engine/render";
 import { dayCount, sunFraction } from "./day-clock.js";
@@ -25,7 +25,7 @@ import { clanPieceTint, clanPieceTintPair } from "./clan-tint.js";
 import { pieceVariantOpts } from "./piece-variant.js";
 import { DoorView, doorArt } from "./door-view.js";
 import { loadManifest, buildPieceVisual, quarterTurn, type AssetRegistry } from "@engine/assets";
-import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, animalEyeGlints, computeDayLighting, readDayFraction, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
+import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, animalEyeGlints, computeDayLighting, readDayFraction, FishLeapFx, fishSpriteKey, isWaterTile, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
 import { countFraction, partitionPhase } from "./load-progress.js";
 import { isWarmupCandidate, warmupPageBudget, type WarmupResult } from "@engine/render";
 import { WebGpuRenderer, detectCapabilities, parseGlFlags, type GpuEntryLike, type RenderError } from "@engine/render";
@@ -40,6 +40,7 @@ import { roadSpriteKeys, ROAD_FLAGS, signFrameId } from "./road-sign-view.js";
 import { Road, Sign, surfaceDef, signDef, walkAnimRate, petSits, facingAfterTravel } from "@engine/gameplay";
 import { HitReact, NodeRegrow, hitDirRad, Equipment, Worn, SlotDye, INVENTORY_SLOTS, wornCosmetics } from "@engine/gameplay";
 import { Mount, Riding, isHarnessed } from "@engine/gameplay";
+import { FishCaught, fishWaterClass, isRiverAt, isWaterFrozen, rollFishSpecies } from "@engine/gameplay"; // ADR-808: jumping fish (catch event + ambient species sampler)
 import { harnessOverlayKey, idleGrazing, LAYER_KEY, MOUNT_GAIT_ANIM, MOUNT_SHEET_WILD, mountActOf, mountForeKey, mountGait, mountSpriteKeyOf, riderPose, riderStartTick, saddleOverlayKey, screenNeutralShift, swimClipPx, type MountAct } from "./mount-render.js";
 import { AssetRegistry as AssetRegistryClass } from "@engine/assets";
 import { gameplayDefs, rotationSteps, rotParts, animalDefs, animalDrawScale, LootBag, Animal, Health, Survival, Zombie, ResourceNode, CraftingStation, Fuel, AnimState as GAnim, BuildPiece as GPiece, Dead, Wetness, BodyTemp, Emitter, PieceLink, STATION_LIGHT_RADIUS, StationKind, Crop, cropSpriteKey, wildSaplingKind, clutterForChunk, resolveSprite, despawnFadeAlpha, GrazedTile, InShaft, DoorState, AttachKind, resolveAttachment, StoreFill, isStorePieceKey, Power as GPower, Working as GWorking, POWER, type ResolvedSprite } from "@engine/gameplay";
@@ -114,6 +115,7 @@ import { installGuideMenuIcon } from "./guide-art.js";
 import { bloodAtlasSources, footprintAtlasSources, trackAtlasSources, BLOOD_SPRITE_KEY, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
 import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-721: sky-event light pools
 import { adr807AtlasSources, EYESHINE_SPRITE_KEY } from "./adr807-art.js"; // ADR-807: insect sprites + eyeshine glint
+import { adr808AtlasSources } from "./adr808-art.js"; // ADR-808: in-water fish sprites + leap splash
 import { rodAtlasSources } from "./fishing-rod-art.js"; // ADR-493: the fishing rod's held sprite
 import { weaponAtlasSources, installWeaponMenuIcons } from "./adr774-art.js"; // ADR-775: ADR-774 weapon held sprites + icons
 import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, noteTrackAtPlayer, snowCoverOf } from "./footprints.js"; // ADR-455
@@ -694,6 +696,7 @@ export class IsoView {
         paintGroup("rod", () => rodAtlasSources({}, paintPool)),
         paintGroup("adr774", () => weaponAtlasSources({}, paintPool)), // ADR-775
         paintGroup("adr807", () => adr807AtlasSources({}, paintPool)), // ADR-807
+        paintGroup("adr808", () => adr808AtlasSources({}, paintPool)), // ADR-808
       ]);
     } finally {
       paintPool?.terminate();
@@ -1314,6 +1317,46 @@ export class IsoView {
           }
           r.vfx.overlay = this.footprintOverlays;
         }
+        // ADR-808: jumping fish — catch leaps from the FishCaught presentation event
+        // (subscribed once per net world; the event fires on both peers at bite
+        // resolution, so the predicted catch leaps the same species at the same tile)
+        // plus ambient leaps over nearby water. The ambient species sampler reads the
+        // REAL fishing tables (rollFishSpecies over gameplayDefs(net).fishing) with a
+        // render-local roll — the sim's rng stream is never touched, and a species is
+        // only ever shown where the table at that tile + season could yield it.
+        // WebGL2 only (r.vfx), like the footprints/eyeshine above. No sim state.
+        if (r.vfx) {
+          if (this.fishLeapWorld !== net) {
+            this.fishLeapOff?.(); this.fishLeapQueue.length = 0;
+            this.fishLeapWorld = net;
+            this.fishLeapOff = net.events.on(FishCaught, (p: { entity: Entity; item: number; count: number; x: number; y: number }) => { if (this.fishLeapQueue.length < 8) this.fishLeapQueue.push({ x: p.x, y: p.y, item: p.item }); });
+          }
+          const idOf = (k: string): number | undefined => this.rs(k)?.id;
+          if (defs && tiles) {
+            for (const c of this.fishLeapQueue.splice(0)) {
+              const key = defs.items.get(c.item)?.key;
+              if (key) this.fishLeaps.catchLeap(r.vfx, idOf, c.x, c.y, groundZ(tiles, c.x, c.y, 0), key); // event x/y are the cast tile's centre already
+            }
+          } else this.fishLeapQueue.length = 0;
+          const nowMs = performance.now(); const ldt = this.fishLeapLastMs ? Math.min(0.1, (nowMs - this.fishLeapLastMs) / 1000) : 0; this.fishLeapLastMs = nowMs;
+          if (ldt > 0) {
+            let frozen = false;
+            try { frozen = isWaterFrozen(net); } catch { frozen = seasonAt(net).index === 2; }
+            this.fishLeaps.update(r.vfx, idOf, {
+              view: { x0: pt.x - 18, y0: pt.y - 14, x1: pt.x + 18, y1: pt.y + 14 },
+              kind: net.env(Weather).kind, frozen, outdoors: 1,
+              ...(defs && tiles ? { speciesAt: (x: number, y: number) => {
+                const tx = Math.floor(x), ty = Math.floor(y);
+                if (!isWaterTile(tiles.getTile(tx, ty))) return undefined;
+                let river = false; try { river = isRiverAt(net, tx, ty); } catch { river = false; }
+                const depth = waterDepthAt((gx, gy) => tiles.getTile(gx, gy), tx, ty, defs.movement.shallowRadius);
+                const id = rollFishSpecies(defs.fishing, fishWaterClass(river, depth === WaterDepth.Deep), seasonAt(net).index, Math.random(), defs.itemId("fish"));
+                const key = defs.items.get(id)?.key;
+                return key ? { key: fishSpriteKey(key), z: groundZ(tiles, x, y, 0) } : undefined;
+              } } : {}),
+            }, ldt);
+          }
+        }
       }
     }
     this.syncSpatialIndex();
@@ -1376,6 +1419,9 @@ export class IsoView {
   private readonly raid = new RaidFx(); private readonly raidPieces: RaidPiece[] = [];
   /** ADR-455: client-side transient footprints (snow/mud) + their one-frame VFX overlay (reused scratch). */
   private readonly footprints = new FootprintStore(); private readonly footprintOverlays: VfxSpawn[] = [];
+  /** ADR-808: jumping-fish driver + the FishCaught subscription (per net world) and its queue. */
+  private readonly fishLeaps = new FishLeapFx(); private fishLeapWorld: World | undefined; private fishLeapOff: (() => void) | undefined;
+  private readonly fishLeapQueue: { x: number; y: number; item: number }[] = []; private fishLeapLastMs = 0;
   private footprintSpriteId: number | undefined;
   /** ADR-501: the animal-track sprite id (undefined until resolved, like footprintSpriteId). */
   private trackSpriteId: number | undefined;

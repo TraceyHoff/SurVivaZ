@@ -62,6 +62,7 @@ export * from "./season.js";
 export * from "./groundArt.js";
 export * from "./weatherFx.js";
 export * from "./eyeshine.js";
+export * from "./fishLeap.js"; // ADR-808
 // ADR-653/654 (engine slice 3): WebGPU backend — selected only by ?renderer=webgpu (WebGL2 stays the default)
 export * from "./webgpu/gpuTypes.js";
 export * from "./webgpu/acquire.js";

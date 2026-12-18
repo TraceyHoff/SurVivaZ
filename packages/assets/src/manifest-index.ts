@@ -81,6 +81,9 @@ export const MANIFEST_INDEX: readonly ManifestFragmentRef[] = [
   // ADR-807: ambient insects + eyeshine glint (atlas painted at runtime by
   // apps/client/src/adr807-art.ts; the fragment carries layout only, no PNG files).
   { name: "adr807", url: "pack/adr807/manifest.adr807.json", optional: true },
+  // ADR-808: in-water fish sprites + leap splash (atlas painted at runtime by
+  // apps/client/src/adr808-art.ts; the fragment carries layout only, no PNG files).
+  { name: "adr808", url: "pack/adr808/manifest.adr808.json", optional: true },
   // ADR-724: blood-drop decal art (atlas painted at runtime by
   // apps/client/src/footprints-art.ts; the fragment carries layout only, no PNG files).
   { name: "adr724", url: "pack/adr724/manifest.adr724.json", optional: true },

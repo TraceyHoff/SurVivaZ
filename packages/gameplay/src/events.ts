@@ -65,6 +65,11 @@ export const GatherFailed = ev<{ entity: Entity; node: Entity; reason: GatherFai
 export const NodeDepleted = ev<{ node: Entity; kind: number }>("gameplay.NodeDepleted");
 export const NodeRespawned = ev<{ node: Entity; kind: number }>("gameplay.NodeRespawned");
 export const InventoryOverflow = ev<{ entity: Entity; item: number; lost: number }>("gameplay.InventoryOverflow");
+/** ADR-808: a fishing bite resolved as a catch — presentation only (the client's jumping-fish
+ *  leap). Emitted on BOTH peers at bite resolution (the bite/species rolls are deterministic
+ *  per peer, so each peer's presentation agrees); the item itself is added authority-only.
+ *  x/y are the cast water tile the fish came out of. */
+export const FishCaught = ev<{ entity: Entity; item: number; count: number; x: number; y: number }>("gameplay.FishCaught");
 export const CraftStarted = ev<{ entity: Entity; recipe: number; totalTicks: number }>("gameplay.CraftStarted");
 export const CraftCompleted = ev<{ entity: Entity; recipe: number; item: number; count: number }>("gameplay.CraftCompleted");
 export const CraftFailed = ev<{ entity: Entity; recipe: number; reason: CraftFail }>("gameplay.CraftFailed");

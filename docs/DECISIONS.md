@@ -18328,3 +18328,77 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   want fails cleanly, rodless bot never fishes, the full catch cycle through
   the real fishing machine landing a lake-table species in the bag, the
   fish action -> FishCmd plumbing, hire-duty gating).
+- ADR-808 Fish species expansion: fuller shallow/deep rosters, spring & summer
+  seasonals, unique art + jumping fish (user pick 2026-12-17, queued behind
+  ADR-807; scope rulings from the user: more species in shallow + deep water,
+  season-specific species for spring and summer, unique artwork per species
+  plus a jumping animation, no performance issues, and NO winter fish — no
+  winter-locked species, winter keeps the standard roster). Everything rides
+  ADR-806's tables and ADR-493's machine: catches stay one table lookup + the
+  same draws, ambient leaps are pure render VFX, zero sim state added.
+  Roster (+8 species, ids.lock additions only — items 673-680, recipes
+  542-549): LAKE (shallow) gains sunfish (w40, fillet x1, hunger 5 — the
+  panfish), catfish (w22, x2, hunger 10 — warm-shallow bottom feeder, summer-
+  rich/winter-poor), walleye (w18, x2, hunger 9 — spring/fall crepuscular
+  hunter), spring_crappie (w45, seasons [0,0,0,1] — SPRING-ONLY) and
+  summer_bass (w35, seasons [1,0,0,0] — SUMMER-ONLY). DEEP gains lake_trout
+  (w20, x3, hunger 12 — the big slow cold-water prize, spoil 900), burbot
+  (w25, x2, hunger 9 — cold-season deep dweller) and whitefish (w22, x2,
+  hunger 8 — the steady schooler, spring-leaning). River unchanged (the
+  user's ask was shallow + deep; run_salmon stays fall-only). Every species:
+  real item, by-hand fillet recipe into generic fish (yield scaled by size,
+  the ADR-806 route — no recipe group/tag mechanism exists), raw-edible on
+  the existing food scale (hunger 5-12, health -4), ADR-470 "fish" diet-group
+  member. Season index order is fishing.json's [summer, fall, winter, spring];
+  no row in any table is winter-locked (pinned by test).
+  Prediction discipline (HARD, from ADR-806) preserved exactly: the species
+  roll still consumes exactly one rng.next() at every bite resolution, bit or
+  miss — a bite resolution draws exactly 4 from the fishing stream (bite +
+  count + species + re-cast wait), pinned by a stream-wrapping test. The
+  catch presentation rides a new gameplay event, FishCaught {entity, item,
+  count, x, y} (the cast tile's centre), emitted when a bite lands on BOTH
+  peers (the rolls are per-peer deterministic) — zero draws, zero state, and
+  it covers bot catches for free because ADR-807 bots fish through the same
+  FishCmd/machine (a bot landing a new species is pinned by test).
+  Jumping fish (render + client, WebGL2 VfxLayer only — the same reach as
+  footprints/eyeshine; Canvas2D gets no leaps): render's FishLeapFx
+  (fishLeap.ts) arcs a species sprite out of the water (vz 4.4, gravity 7.4,
+  ~1.19 s airtime, apex ~1.3 z) with a splash where it leaves and where it
+  lands; cap FISH_LEAP_CAP = 6 airborne fish (quality-scaled like every
+  ambient bucket; splash motes ride the shared vfx budget). (a) Ambient
+  leaps: the view attempts one every ~2.5-6 s over the visible water, and
+  the species is rolled from the REAL sim tables — the view calls gameplay's
+  own rollFishSpecies with fishWaterClass(isRiverAt, depth === Deep) and
+  the live season index at the sampled tile, so a leaping fish is always a
+  species that tile + season could actually yield (render-local Math.random
+  only; the sim stream is never touched). (b) Catch leaps: the view's
+  FishCaught subscription arcs the caught species once at the cast tile —
+  player and bot catches alike, since it hooks the catch, not the input.
+  Gates: frozen water (ADR-450 predicate, via season/depth) and Storm /
+  Blizzard / Snow kinds ground the fish; rain does not (fish rise in rain).
+  Art (all runtime-painted in code, no binary assets): inventory icons for
+  the 8 new species join the ADR-806 icon install (adr806-art.ts painters —
+  sunfish's orange disc, catfish's whiskered slate, crappie's speckled
+  silver, bass's jaw and lateral line, lake_trout's pale spots on charcoal,
+  burbot's marbled eel-pout, whitefish's silvery hump — each a distinct
+  silhouette, pairwise-distinct renders pinned by test); in-water sprites
+  for ALL 14 species + a splash live on one new 512x64 strip
+  (adr808-art.ts, atlas key adr808_fish, 8x2 grid of 64x32 cells) with the
+  full registration discipline: pack/adr808/manifest.adr808.json fragment
+  (layout-only, ADR-807 precedent), manifest-index entry, vite pack regex
+  parity, adr548 painted-group pin (GROUPS 24 -> 25, +adr808).
+  Re-pins (each a direct consequence of +8 items / +8 recipes / bigger
+  tables): adr360 + adr371 schema hash 0x23a2d63b -> 0xbcd3b914 (defs are
+  hashed; no component change); adr362 guide recipeCount "539" -> "547";
+  adr470 diet census 115 -> 123 (+8 in the fish group); adr806's own table
+  pins updated to the expanded summer lake/deep sets, its perch
+  summer-over-winter share comparison replaced with fall-over-winter
+  (perch's row is unchanged — ADR-808's summer-heavy additions dilute its
+  summer SHARE below winter's; spring-over-winter still holds), and its
+  lake-integration species assertion widened to any named species (same
+  dilution). Balance/economy suites iterate the tables dynamically — no
+  pins moved there.
+  Phone checks owed: leaping fish visible at lakes/rivers in spring and
+  summer (a crappie-shaped arc in spring, bass in summer), a caught fish
+  arcs at the cast spot for player and bot catches, no leaps on frozen
+  winter lakes or in storms, new species in the bag with their own icons.

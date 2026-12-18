@@ -139,9 +139,11 @@ describe("ADR-806 fish species tables", () => {
   it("each class rolls only its own table (plus the generic fish)", () => {
     const fish = d.itemId("fish");
     const lake = rolls((r) => rollFishSpecies(d.fishing, "lake", 0, r, fish));
-    expect(lake).toEqual(new Set([fish, d.itemId("lake_perch"), d.itemId("pike")]));
+    // ADR-808: the summer lake set is the expanded roster (summer_bass is summer-only).
+    expect(lake).toEqual(new Set([fish, d.itemId("lake_perch"), d.itemId("pike"), d.itemId("sunfish"), d.itemId("catfish"), d.itemId("walleye"), d.itemId("summer_bass")]));
     const deep = rolls((r) => rollFishSpecies(d.fishing, "deep", 0, r, fish));
-    expect(deep).toEqual(new Set([fish, d.itemId("eel"), d.itemId("sturgeon")]));
+    // ADR-808: the deep set likewise (lake_trout/burbot/whitefish added).
+    expect(deep).toEqual(new Set([fish, d.itemId("eel"), d.itemId("sturgeon"), d.itemId("lake_trout"), d.itemId("burbot"), d.itemId("whitefish")]));
     const riverSummer = rolls((r) => rollFishSpecies(d.fishing, "river", 0, r, fish));
     expect(riverSummer).toEqual(new Set([fish, d.itemId("river_trout")])); // no salmon outside fall
   });
@@ -163,7 +165,10 @@ describe("ADR-806 fish species tables", () => {
       return n;
     };
     expect(count(3)).toBeGreaterThan(count(2)); // spring (3) over winter (2)
-    expect(count(0)).toBeGreaterThan(count(2)); // summer over winter too
+    expect(count(1)).toBeGreaterThan(count(2)); // fall over winter too
+    // ADR-808: the summer comparison no longer holds as a SHARE — perch's own row is
+    // unchanged, but ADR-808's summer-heavy lake additions (summer_bass, sunfish at
+    // 1.3) grow the summer total enough to dilute perch's share below winter's.
   });
 
   it("an empty table falls back to the generic fish; the generic fish is in every table", () => {
@@ -227,7 +232,9 @@ describe("ADR-806 fishing integration", () => {
     const total = [...caught.values()].reduce((a, b) => a + b, 0);
     expect(total).toBeGreaterThan(0);
     for (const id of caught.keys()) expect(tableIds("lake").has(id), `item ${id}`).toBe(true);
-    const species = (caught.get(d.itemId("lake_perch")) ?? 0) + (caught.get(d.itemId("pike")) ?? 0);
+    // ADR-808: any named species counts (the expanded roster dilutes perch+pike's share).
+    let species = 0;
+    for (const [id, n] of caught) if (id !== d.itemId("fish")) species += n;
     expect(species).toBeGreaterThan(0);
   });
 
