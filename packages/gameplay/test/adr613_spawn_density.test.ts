@@ -33,11 +33,11 @@ describe("ADR-613 creature spawn density", () => {
     expect(total).toBe(340); // was 453 before ADR-613
   });
 
-  it("zombies and bots keep their pre-ADR-613 numbers", () => {
+  it("zombies keep their pre-ADR-613 numbers; bots keep theirs except the ADR-814 scale-up", () => {
     const z = byKind("zombies");
     expect(z.get("zombie_walker")).toMatchObject({ density: 0.6, globalCap: 60 });
     expect(z.get("zombie_brute")).toMatchObject({ density: 0.08, globalCap: 8 });
     const h = byKind("humans");
-    expect(h.get("bot_gatherer")).toMatchObject({ density: 0.05, globalCap: 6 });
+    expect(h.get("bot_gatherer")).toMatchObject({ density: 0.05, globalCap: 18 }); // ADR-814: ambient human caps x3 (was 6)
   });
 });

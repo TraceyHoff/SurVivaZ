@@ -158,27 +158,50 @@ export class Agent {
   }
 }
 
-export interface ControllerOptions<B> { behaviors: BehaviorRegistry<B>; chat?: ChatProvider; /** Max agents thinking per tick. */ thinkBudget?: number; /** Ticks between an agent's thinks. */ thinkEvery?: number; tickHz?: number }
+export interface ControllerOptions<B> { behaviors: BehaviorRegistry<B>; chat?: ChatProvider; /** Max agents thinking per tick. */ thinkBudget?: number; /** Ticks between an agent's thinks. */ thinkEvery?: number; /** ADR-814: per-agent think interval in ticks (defaults to thinkEvery). Lets a host slow far-away agents down while near / engaged ones keep the full rate; the per-tick budget still caps the total thinks, so aggregate think cost never grows with population — when demand exceeds the budget the round-robin stretches intervals gracefully, exactly as the uniform cadence did past thinkBudget x thinkEvery agents. Sampled when the agent is selected to think (for its next interval) and when the tick's budget is sized. */ thinkEveryFor?: (a: Agent) => number; tickHz?: number }
 /**
  * Drives many agents. tick() is called once per agent tick with each agent's self/world view; it thinks at most
  * `thinkBudget` agents per tick (round robin, staggered), applies reaction delay to switches, and returns one
  * AgentOutput per agent.
  */
 export class AgentController<B = unknown> {
-  readonly agents: Agent[] = []; private cursor = 0; thinksLastTick = 0;
+  readonly agents: Agent[] = []; thinksLastTick = 0;
+  /** ADR-814: tick of each agent's last budgeted think (absent = never). Due-ness is measured against the
+   *  agent's CURRENT interval, so a host that shortens an agent's interval (it came near a player) makes it
+   *  due immediately once the shorter interval has elapsed since its last think. */
+  private lastThink = new Map<Agent, number>();
   constructor(readonly o: ControllerOptions<B>) {}
   add(a: Agent): Agent { this.agents.push(a); return a; }
-  remove(a: Agent): void { const i = this.agents.indexOf(a); if (i >= 0) this.agents.splice(i, 1); }
+  remove(a: Agent): void { const i = this.agents.indexOf(a); if (i >= 0) this.agents.splice(i, 1); this.lastThink.delete(a); }
+  private intervalFor(a: Agent): number { const v = this.o.thinkEveryFor ? this.o.thinkEveryFor(a) : this.o.thinkEvery ?? 10; return Math.max(1, Math.floor(v) || 1); }
   think(a: Agent, ctx: AgentContext<B>): string | undefined {
     const sched = scheduledAt(a.schedule, ctx.self.dayT); let best: string | undefined, bs = 0;
     for (const d of this.o.behaviors.list()) { const s = scoreBehavior(d, ctx, a.current, sched); if (s > bs) { bs = s; best = d.name; } }
     return best;
   }
   tick(tick: number, view: (a: Agent) => { self: AgentSelf; world: B } | undefined): Map<Agent, AgentOutput> {
-    const out = new Map<Agent, AgentOutput>(); const n = this.agents.length; const every = this.o.thinkEvery ?? 10;
-    const budget = Math.min(n, this.o.thinkBudget ?? 4, Math.ceil(n / every) || 0);
-    const thinking = new Set<Agent>(); for (let i = 0; i < budget; i++) thinking.add(this.agents[(this.cursor + i) % n]!);
-    this.cursor = n ? (this.cursor + budget) % n : 0; this.thinksLastTick = thinking.size;
+    const out = new Map<Agent, AgentOutput>(); const n = this.agents.length;
+    // ADR-814: the per-tick think budget is sized by the agents' average think rate (sum of 1/interval),
+    // capped by thinkBudget \u2014 with a uniform interval this is exactly the old min(n, thinkBudget,
+    // ceil(n / every)). Selection serves DUE agents (effective interval elapsed since their last think)
+    // most-overdue first (elapsed / interval, ties by agent order): under budget contention every
+    // interval stretches by the same factor, so a near agent keeps proportionally more thinks than a
+    // far one instead of the queue degenerating to plain round-robin. The effective interval is
+    // min(interval, ceil(n / budget)): the old window cadence \u2014 at small populations the window reached
+    // every agent faster than thinkEvery (a lone agent thought every tick), and that fill-the-budget
+    // behaviour is preserved, so existing small-population timing is unchanged; the cap only ever
+    // shortens a long interval when spare budget exists, never lengthens a short one.
+    let budget = 0; let cadenceCap = 1;
+    if (n) { let rate = 0; for (const a of this.agents) rate += 1 / this.intervalFor(a); budget = Math.min(n, this.o.thinkBudget ?? 4, Math.ceil(rate - 1e-9) || 0); cadenceCap = Math.max(1, Math.ceil(n / Math.max(1, budget))); }
+    const effInterval = (a: Agent): number => Math.min(this.intervalFor(a), cadenceCap);
+    const thinking = new Set<Agent>();
+    if (budget > 0) {
+      const due: { a: Agent; overdue: number; i: number }[] = [];
+      for (let i = 0; i < n; i++) { const a = this.agents[i]!; const last = this.lastThink.get(a); if (last === undefined) due.push({ a, overdue: Infinity, i }); else { const iv = effInterval(a); if (tick - last >= iv) due.push({ a, overdue: (tick - last) / iv, i }); } }
+      due.sort((x, y) => (y.overdue - x.overdue) || (x.i - y.i));
+      for (const d of due.slice(0, budget)) { thinking.add(d.a); this.lastThink.set(d.a, tick); }
+    }
+    this.thinksLastTick = thinking.size;
     for (const a of this.agents) {
       const v = view(a); if (!v) { out.set(a, idleOutput()); continue; }
       a.memory.decay(tick);

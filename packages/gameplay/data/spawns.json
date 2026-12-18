@@ -1348,7 +1348,7 @@
     "minPlayerDistance": 10,
     "maxPlayerDistance": 40,
     "perChunkCap": 1,
-    "globalCap": 6,
+    "globalCap": 18,
     "despawnDistance": 90,
     "group": [
      1,
@@ -1378,7 +1378,7 @@
     "minPlayerDistance": 10,
     "maxPlayerDistance": 40,
     "perChunkCap": 1,
-    "globalCap": 4,
+    "globalCap": 12,
     "despawnDistance": 90,
     "group": [
      1,
@@ -1407,7 +1407,7 @@
     "minPlayerDistance": 10,
     "maxPlayerDistance": 40,
     "perChunkCap": 1,
-    "globalCap": 2,
+    "globalCap": 6,
     "despawnDistance": 90,
     "group": [
      1,
@@ -1437,7 +1437,7 @@
     "minPlayerDistance": 10,
     "maxPlayerDistance": 40,
     "perChunkCap": 4,
-    "globalCap": 8,
+    "globalCap": 24,
     "despawnDistance": 90,
     "group": [
      2,
@@ -1468,7 +1468,7 @@
     "minPlayerDistance": 10,
     "maxPlayerDistance": 40,
     "perChunkCap": 1,
-    "globalCap": 3,
+    "globalCap": 9,
     "despawnDistance": 90,
     "group": [
      1,

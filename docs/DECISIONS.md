@@ -18856,3 +18856,112 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
     in build mode, aim at a foundation with a foundation selected
     and tap Snap repeatedly — the ghost walks the four neighbours
     and wraps, and placing puts the piece where the ghost stood.
+- ADR-814 AI-human scale-up: more bots, bounded cost (user pick
+  2026-12-18, after a feasibility check in-tree).
+  * Caps: every ambient human_bot globalCap in spawns.json is
+    tripled, proportions kept — gatherer 6 -> 18, builder 4 -> 12,
+    trader 2 -> 6, raider 8 -> 24, loner 3 -> 9 (total 23 -> 69).
+    Per-chunk caps and group sizes are deliberately unchanged: the
+    global cap is what scales the population, local clumping stays
+    as tuned (bots are placed at distributed spawn points, ADR-325,
+    and persist in the host). Density is unchanged (per-chunk fill
+    rate). Modes: the entries stay sp-flagged as before; a host
+    with AI humans on (singleplayer, or multiplayer with AI humans
+    on) consumes the "sp" table in installPopulation, so the same
+    tripled caps serve both modes. adr613's gatherer pin re-pinned
+    6 -> 18 with attribution; adr377's walled-base golden
+    re-pinned (455f0c08 -> d940d4de, stable across three runs)
+    for the route-budget timing drift described below.
+  * Think budget before: AgentController thinkBudget 4 /
+    thinkEvery 10 is a hard per-tick cap — the round-robin window
+    thinks at most 4 agents per tick regardless of population, so
+    past ~40 bots each bot simply thought less often (at 69, every
+    ~17 ticks), near and far alike. ADR-814 makes the interval
+    per-agent (ControllerOptions.thinkEveryFor) with due-based,
+    most-overdue-first selection: contention stretches every
+    interval by the same factor, so responsiveness stays
+    proportional to the interval. The budget is sized by the
+    average think rate (sum of 1/interval, epsilon-guarded ceil),
+    capped by thinkBudget, and the effective interval is
+    min(interval, ceil(n / budget)) — the old window cadence — so
+    small-population timing is bit-identical in shape (a lone bot
+    still thinks every tick; the cap only shortens long intervals
+    when spare budget exists).
+  * Distance bands (gameplay thinkIntervalFor, base = thinkEvery
+    10): <= 40 tiles from the nearest human player x1 (the ADR-105
+    near radius), <= 100 tiles x2 (20 ticks), beyond x4 (40 ticks).
+    Engaged overrides distance: a bot stamped engaged (hired and
+    on a task — view.hire present and not idle — or holding a
+    combat target lock) thinks at the full rate; the employer is
+    one of the human players the distance is measured to, so a
+    hired bot working at its employer's side is in the near band
+    by construction. The host (apps/client local.ts viewFor,
+    the only production agent host, both modes) stamps thinkDist /
+    thinkEngaged on the blackboard at every view; unstamped agents
+    (headless hosts, tests) keep the base interval.
+  * View period (the cost that actually scales): profiling the
+    bench scene showed full buildAgentView calls are ~96% of the
+    bot-brain cost (~2 ms each on the bench VM in a dense world;
+    Task 29 measured ~0.93 ms in a busy village), while budgeted
+    thinks are a rounding error. A far bot's view only feeds
+    decisions on its think ticks, so local.ts now rebuilds a far
+    bot's view on its banded think interval (20 / 40 ticks)
+    instead of the ADR-105 LOD period (4): full builds per tick at
+    69 bots fell 23.3 -> 10.1 in the bench scene. Near bots keep a
+    fresh view every tick — behaviour quality at the player's side
+    is unchanged. Bots already got no view at all while
+    off-screen travelling (ADR-324) or outside the active chunks.
+  * Pathfinding budget: creature_nav's route() (bounded A*,
+    NAV.maxNodes 1200) had NO per-tick budget — a structure change
+    invalidates every cached route (StructureIndex.version) and
+    every walker re-planned in the same tick. NAV gains
+    pathBudgetPerTick 4 + queueExpiryTicks 40: route requests
+    queue FIFO per world, at most 4 A* computations run per tick
+    (navRoutesComputed / navQueuedCount are the test hooks). A
+    deferred walker keeps following its stale route when it still
+    targets the same goal tile (body collision + the stall rule
+    cope for the few ticks until service); with no usable route it
+    stands still — it never steers pathless into an obstruction,
+    and it never teleports. A request whose owner stops asking for
+    40 ticks expires (it re-queues on the next ask), as does a dead
+    entity's. The zombie findPath A* is a separate path and is not
+    bot pathfinding; it is untouched. Worst-case route cost per
+    tick is now bounded at 4 x one bounded A*.
+  * Measured (PERF=1 bench, adr814_bench, this bench VM, bots
+    stationary — the conservative variant; production applies
+    outputs and measured lower, 16.3 vs 21.8 ms/tick in the
+    profile run): ambient distribution (bots spread over a
+    400-tile world, ~1/9 near the player): bot brain 8.4 ms/tick
+    at 23 bots -> 20.6 ms/tick at 69 (x2.44 for 3x the bots);
+    world step alongside 1.5 -> 3.2 ms/tick. The bench pins the
+    ambient 69 figure under 25 ms/tick (loose; the 20 Hz tick is
+    50 ms for the whole sim). Settlement scene (half the bots
+    within 40 tiles of the player), printed not pinned: 25.9 ->
+    52.0 ms/tick — near-bot per-tick views are the cost, driven by
+    clustering, which the ambient caps never controlled (a 23-bot
+    settlement already costs 25.9; hires and parties can cluster
+    bots at the old caps today). The 3x multiplier stands on the
+    ambient pin; the honest boundary is that packing dozens of
+    bots around one player stays expensive for the pre-existing
+    reason (fresh views), not because of anything ADR-814 added.
+  * Multiplayer: unchanged shape — bots are simulated by the
+    hosting world (the local server in both modes) and clients
+    replicate nearby entities only (interest-based); replication
+    is untouched. No schema change (spawn tuning is data; the
+    think/path knobs are code tuning next to their neighbours:
+    survivorController defaults, THINK_BANDS, NAV).
+  * Tests: packages/core/test/adr814_think_scaling.test.ts (3:
+    69-bot band mix — thinks/tick <= 4 always, near out-thinks
+    far, nobody starves; a far population costs ~1 think/tick and
+    speeds up when intervals shorten; uniform cadence parity +
+    determinism); packages/gameplay/test/adr814_scaleup.test.ts
+    (5: cap table + proportions + validation, spawner soak fills
+    to the new caps and holds, thinkIntervalFor bands + the
+    survivorController wiring, path-burst spread under the budget
+    with every queued walker arriving); PERF bench above.
+    Phone checks owed: the world should feel noticeably more
+    populated (more gatherers / builders / loners about, bigger
+    raider bands over time) with no new hitching when wandering;
+    a hired bot on a task should feel as responsive as before;
+    bots far away should not visibly freeze — they think and
+    re-view less often, but keep walking their routes.

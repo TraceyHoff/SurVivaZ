@@ -248,6 +248,28 @@ export function survivorController(opts: { seed: number; thinkBudget?: number; t
   ctl.tick = (t, view) => { const outs = tick(t, view); for (const o of outs.values()) emitAgentCommands(o); return outs; };
   return ctl;
 }
+/**
+ * ADR-814: distance-scaled thinking. Bands by distance (tiles) to the nearest human player: full rate
+ * inside nearTiles (the ADR-105 perception-LOD near radius), midMul x the base interval inside
+ * midTiles, farMul x beyond. An engaged bot — hired and on a task, holding a combat target lock, or in
+ * conversation range of a player (which is inside the near band anyway) — always thinks at the full
+ * rate: for a hired bot the employer is one of the human players the distance is measured to, so
+ * working at the employer's side is the near band by construction. The host stamps the inputs on the
+ * agent's blackboard at every view (apps/client local.ts viewFor: "thinkDist" = tiles to the nearest
+ * human, "thinkEngaged" = 1 while engaged); an unstamped agent (headless hosts, tests) keeps the base
+ * interval, exactly as before ADR-814. The AgentController's per-tick thinkBudget still caps the total
+ * thinks per tick, so tripling the population does not raise the per-tick think cost.
+ */
+export const THINK_BANDS = { nearTiles: 40, midTiles: 100, midMul: 2, farMul: 4 } as const;
+export function thinkIntervalFor(a: Agent, base: number): number {
+  if (a.bb.num("thinkEngaged", 0) > 0) return base;
+  const d = a.bb.num("thinkDist", -1);
+  if (d < 0 || d <= THINK_BANDS.nearTiles) return base;
+  if (d <= THINK_BANDS.midTiles) return base * THINK_BANDS.midMul;
+  return base * THINK_BANDS.farMul;
+}
+
 function makeSurvivorController(opts: Parameters<typeof survivorController>[0], rng: Rng): AgentController<AgentWorldView> {
-  return new AgentController<AgentWorldView>({ behaviors: survivorRegistry(opts.extra), chat: opts.chat ?? new ChatTemplates(AGENTS_DATA.chat, () => rng.next()), thinkBudget: opts.thinkBudget ?? 4, thinkEvery: opts.thinkEvery ?? 10 });
+  const every = opts.thinkEvery ?? 10;
+  return new AgentController<AgentWorldView>({ behaviors: survivorRegistry(opts.extra), chat: opts.chat ?? new ChatTemplates(AGENTS_DATA.chat, () => rng.next()), thinkBudget: opts.thinkBudget ?? 4, thinkEvery: every, thinkEveryFor: (a) => thinkIntervalFor(a, every) });
 }

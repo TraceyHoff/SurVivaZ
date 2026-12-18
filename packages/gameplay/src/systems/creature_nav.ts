@@ -32,12 +32,44 @@ import { bodyAxisMove, cornerPostBoxes, settleStandZ, solidCell, terrainBlocksWa
 /** Per-tile terrain veto of the caller (animals / pets: unwalkable population tiles). */
 export type TileBlocked = (tx: number, ty: number) => boolean;
 interface NavState { gtx: number; gty: number; ver: number; until: number; clear: boolean; path: number[]; i: number; reached: boolean; stall: number; strict: number; pj: number; pi: number; pexp: number; /** ADR-372: entity level + goal level the cached route was planned for (a climb re-plans). */ lvl: number; glvl: number }
-const NavRes = defineResource<Map<Entity, NavState>>("gameplay.CreatureNav");
-const nav = (w: World): Map<Entity, NavState> => { let m = w.getResource(NavRes); if (!m) w.setResource(NavRes, (m = new Map())); return m; };
+/** ADR-814: per-world nav system state: the route caches plus the pathfinding budget — a FIFO queue of
+ *  route requests and the per-tick computation counter. A burst of simultaneous re-plans (a wall placed
+ *  invalidates every cached route at once) used to run that many A* searches in a single tick; now at
+ *  most NAV.pathBudgetPerTick searches run per tick and the rest queue. */
+interface NavSys { states: Map<Entity, NavState>; queue: { e: Entity; at: number }[]; tick: number; used: number; totalRoutes: number }
+const NavRes = defineResource<NavSys>("gameplay.CreatureNav");
+const navSys = (w: World): NavSys => { let s = w.getResource(NavRes); if (!s) w.setResource(NavRes, (s = { states: new Map(), queue: [], tick: -1, used: 0, totalRoutes: 0 })); return s; };
+const nav = (w: World): Map<Entity, NavState> => navSys(w).states;
+/** ADR-814: total A* route computations run in this world (test / diag hook for the path budget). */
+export function navRoutesComputed(w: World): number { return navSys(w).totalRoutes; }
+/** ADR-814: route requests currently waiting for budget. */
+export function navQueuedCount(w: World): number { return navSys(w).queue.length; }
+/**
+ * ADR-814: may entity `e` run an A* route search this tick? FIFO: requests queue in arrival order and
+ * the first NAV.pathBudgetPerTick live requests per tick are served (counted when served). A request
+ * whose owner has not re-asked for NAV.queueExpiryTicks is dropped (it re-queues on its next ask), as
+ * is a dead entity's, so an abandoned request can only hold a slot for that long. Deterministic: the
+ * queue order is the call order, and service depends only on (tick, queue, used).
+ */
+function navRoutePermit(w: World, e: Entity, now: number): boolean {
+  const s = navSys(w);
+  if (s.tick !== now) { s.tick = now; s.used = 0; }
+  for (let i = s.queue.length - 1; i >= 0; i--) { const q = s.queue[i]!; if (!w.isAlive(q.e) || now - q.at > NAV.queueExpiryTicks) s.queue.splice(i, 1); }
+  const qi = s.queue.findIndex((q) => q.e === e);
+  if (qi < 0) {
+    if (s.queue.length === 0 && s.used < NAV.pathBudgetPerTick) { s.used++; s.totalRoutes++; return true; }
+    s.queue.push({ e, at: now }); return false;
+  }
+  s.queue[qi]!.at = now; // the owner is still asking: the slot stays live
+  if (qi < NAV.pathBudgetPerTick - s.used) { s.queue.splice(qi, 1); s.used++; s.totalRoutes++; return true; }
+  return false;
+}
 
 /** Route search bounds: radius (tiles) around the start, node budget and detour allowance (tiles over 2x the straight
- *  distance); cache lifetimes (ticks): open sight, unreached route, found route, string-pull pick; strict lanes after a stall. */
-export const NAV = { radius: 24, maxNodes: 1200, detour: 12, clearTicks: 60, repathTicks: 40, keepTicks: 120, pullTicks: 8, lookahead: 4, strictTicks: 40 } as const;
+ *  distance); cache lifetimes (ticks): open sight, unreached route, found route, string-pull pick; strict lanes after a stall.
+ *  ADR-814: pathBudgetPerTick = max A* route computations per tick across all creatures / walkers (the rest queue FIFO);
+ *  queueExpiryTicks = how long an un-refreshed route request keeps its queue slot. */
+export const NAV = { radius: 24, maxNodes: 1200, detour: 12, clearTicks: 60, repathTicks: 40, keepTicks: 120, pullTicks: 8, lookahead: 4, strictTicks: 40, pathBudgetPerTick: 4, queueExpiryTicks: 40 } as const;
 
 /** Structures OR a height-step across the segment require routing, even on an otherwise empty map. */
 export function navNeeded(world: World, x0: number, y0: number, x1: number, y1: number): boolean {
@@ -145,10 +177,24 @@ function waypoint(world: World, idx: StructureIndex, e: Entity, x: number, y: nu
     const strict = st && now < st.strict ? st.strict : 0;
     // ADR-372: straight sight is a same-floor shortcut only — an upstairs goal is never "in sight" from below.
     const clear = !strict && goalLevel === level && sight(idx, x, y, gx, gy, level, r, blocked);
-    st = { gtx, gty, ver: idx.version, until: now + (clear ? NAV.clearTicks : NAV.repathTicks), clear, path: [], i: 0, reached: true, stall: st?.stall ?? 0, strict, pj: -2, pi: -1, pexp: 0, lvl: level, glvl: goalLevel };
-    if (!clear) { const p = route(idx, Math.floor(x), Math.floor(y), gtx, gty, level, blocked, goalLevel); st.path = p.path; st.reached = p.reached; if (p.reached) st.until = now + NAV.keepTicks; } // a found route holds (a door shut on it shows up as a stall)
-    m.set(e, st);
-    if (m.size > 64 && (now & 63) === 0) for (const k of [...m.keys()]) if (!world.isAlive(k)) m.delete(k);
+    if (!clear && !navRoutePermit(world, e, now)) {
+      // ADR-814: the per-tick route budget is spent — this re-plan queues. Serve the stale route when it
+      // still targets this goal tile (body collision + the stall rule cope with a wall that appeared on
+      // it for the few ticks until the request is served); with no usable route, stand still rather than
+      // steer pathless into the obstruction. A placeholder state keeps navReachable honest (reached =
+      // false) while the request waits.
+      if (st && st.gtx === gtx && st.gty === gty && st.lvl === level && st.glvl === goalLevel && !st.clear && st.path.length > 0) {
+        // fall through to the path-following code below with the stale state untouched
+      } else {
+        if (!st) { st = { gtx, gty, ver: idx.version, until: now, clear: false, path: [], i: 0, reached: false, stall: 0, strict, pj: -2, pi: -1, pexp: 0, lvl: level, glvl: goalLevel }; m.set(e, st); }
+        return { x, y, final: false };
+      }
+    } else {
+      st = { gtx, gty, ver: idx.version, until: now + (clear ? NAV.clearTicks : NAV.repathTicks), clear, path: [], i: 0, reached: true, stall: st?.stall ?? 0, strict, pj: -2, pi: -1, pexp: 0, lvl: level, glvl: goalLevel };
+      if (!clear) { const p = route(idx, Math.floor(x), Math.floor(y), gtx, gty, level, blocked, goalLevel); st.path = p.path; st.reached = p.reached; if (p.reached) st.until = now + NAV.keepTicks; } // a found route holds (a door shut on it shows up as a stall)
+      m.set(e, st);
+      if (m.size > 64 && (now & 63) === 0) for (const k of [...m.keys()]) if (!world.isAlive(k)) m.delete(k);
+    }
   }
   if (st.clear) return { x: gx, y: gy, final: true };
   const p = st.path; const n = p.length >> 1;

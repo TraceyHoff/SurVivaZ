@@ -8,7 +8,7 @@
  */
 import { CommandRegistry, DEFAULT_TICK_HZ, FixedLoop, Owner, Transform, World, type CosmeticCatalogLike, type Agent, type AgentOutput, type Entity } from "@engine/core";
 import { Respawned, TRAVEL, markSpawnOffscreen, offscreenStep, setAiHomeLocator, spawnedOffscreen, travelKeepsHome, wantsOffscreen } from "@engine/gameplay";
-import { Animal, Dead, Health, ResourceNode, Zombie, agentOutputFrame, agentOutputIntents, applyAgentEmote, buildAgentSelf, buildAgentView, type AgentWorldView, flushSocialMemory, makeAgent, makeAgentIdentity, survivorController, HOME_MAX_DIST, aiMemoryOf, baseHome, flushAiMemory, flushAiLife, flushDefenceMemory, RespawnCmd, agentStanceInput, fillStanceSensors, stanceMode, StanceMode, GameplayEdgeBits } from "@engine/gameplay";
+import { Animal, Dead, Health, ResourceNode, Zombie, agentOutputFrame, agentOutputIntents, applyAgentEmote, buildAgentSelf, buildAgentView, type AgentWorldView, flushSocialMemory, makeAgent, makeAgentIdentity, survivorController, HOME_MAX_DIST, aiMemoryOf, baseHome, flushAiMemory, flushAiLife, flushDefenceMemory, RespawnCmd, agentStanceInput, fillStanceSensors, stanceMode, StanceMode, GameplayEdgeBits, targetLockOf, thinkIntervalFor } from "@engine/gameplay";
 import { ChatChannel, DirectClient, LoopbackNetwork, MultiServerTransport, NetClient, type ClientTransport, type ServerTransport } from "@engine/net";
 import { ClaimAccount, IndexedDbWorldStore, MemoryWorldStore, SetName, nameToWords, tokenToWords, type WorldStore } from "@engine/persist";
 import { detectDevice, isMobileHost, type DeviceHints } from "./p2p.js";
@@ -216,6 +216,17 @@ export async function createLocalServer(o: LocalServerOptions = {}): Promise<Loc
     for (const p of game.players.values()) { if (p.bot || !game.world.isAlive(p.entity)) continue; const t = game.world.get(p.entity, Transform); if (t) out.push({ x: t.x, y: t.y }); }
     return out;
   };
+  // ADR-814: stamp the think-band inputs the survivor controller's distance-scaled thinking reads
+  // (gameplay thinkIntervalFor): tiles to the nearest human player — the employer is one of the human
+  // players, so a hired bot working at its employer's side is in the near band by construction — and
+  // the engaged flag (hired and on a task, or holding a combat target lock), which forces the full
+  // think rate at any distance. No humans connected: distance 0 (near), the LOD rule below.
+  const stampThinkBand = (a: Agent, e: Entity, t: { x: number; y: number }, humans: readonly { x: number; y: number }[], view: AgentWorldView): void => {
+    let d = 0;
+    if (humans.length) { d = Infinity; for (const h of humans) { const dd = Math.hypot(h.x - t.x, h.y - t.y); if (dd < d) d = dd; } }
+    a.bb.set("thinkDist", d);
+    a.bb.set("thinkEngaged", (view.hire && view.hire.idle !== true) || targetLockOf(game.world, e) !== undefined ? 1 : 0);
+  };
   const viewFor = (a: Agent, tick: number, humans: readonly { x: number; y: number }[]): ReturnType<typeof buildAgentView> => {
     const vp = byAgent.get(a); const e = vp && serverEntityOf(vp.client.clientId); if (!vp || e === undefined) return undefined;
     const t = vp.world.get(e, Transform); if (!t) return undefined;
@@ -237,11 +248,17 @@ export async function createLocalServer(o: LocalServerOptions = {}): Promise<Loc
     let near = humans.length === 0; // no human: everyone is "near" (headless tests keep full fidelity)
     for (const h of humans) { const dx = h.x - t.x, dy = h.y - t.y; if (dx * dx + dy * dy <= AGENT_LOD_NEAR * AGENT_LOD_NEAR) { near = true; break; } }
     const cached = lodViews.get(vp);
-    let ph = lodPhase.get(vp); if (ph === undefined) lodPhase.set(vp, (ph = lodSlot++ % LOD_EVERY));
-    if (!near && cached && tick - cached.tick < LOD_EVERY && (tick + ph) % LOD_EVERY !== 0) {
-      const self = buildAgentSelf(vp.world, e, a); if (self) fillStanceSensors(game.world, e, cached.world); return self ? { self, world: cached.world } : undefined; // ADR-252: own stance stays fresh
+    let ph = lodPhase.get(vp); if (ph === undefined) lodPhase.set(vp, (ph = lodSlot++ % 64));
+    // ADR-814: a far bot's view only feeds decisions on its think ticks, so its rebuild period is its
+    // (distance-banded) think interval when that is longer than the ADR-105 LOD period — at the tripled
+    // population a far bot rebuilds every ~20-40 ticks instead of every 4, which is where the population
+    // cost actually lives (a full buildAgentView is ~1 ms in a busy village; the think itself is
+    // budget-capped). Near bots are untouched: fresh view every tick, as before.
+    const period = Math.max(LOD_EVERY, thinkIntervalFor(a, 10));
+    if (!near && cached && tick - cached.tick < period && (tick + ph) % period !== 0) {
+      const self = buildAgentSelf(vp.world, e, a); if (self) { fillStanceSensors(game.world, e, cached.world); stampThinkBand(a, e, t, humans, cached.world); } return self ? { self, world: cached.world } : undefined; // ADR-252: own stance stays fresh
     }
-    const v = buildAgentView(game.world, e, a, vp.home, undefined, nearby(t.x, t.y)); if (v) lodViews.set(vp, { world: v.world, tick }); else lodViews.delete(vp);
+    const v = buildAgentView(game.world, e, a, vp.home, undefined, nearby(t.x, t.y)); if (v) { lodViews.set(vp, { world: v.world, tick }); stampThinkBand(a, e, t, humans, v.world); } else lodViews.delete(vp);
     return v;
   };
   // Perception candidates (ADR-105): one spatial hash per agent tick over perceivable kinds (zombie / node / animal /
