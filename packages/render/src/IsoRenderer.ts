@@ -52,7 +52,8 @@ import { clampDrawingBuffer, detectCapabilities, parseGlFlags, type GlFlag, type
 import { RENDER_COMPONENTS } from "./components.js";
 import { DEFAULT_STYLE, mergeStyle, type StyleConfig, type StylePatch } from "./style.js";
 import { readDayFraction, readDayNumber, readWeather, readWind } from "./env.js";
-import { WeatherFx, fireflyHabitat } from "./weatherFx.js";
+import { WeatherFx, fireflyHabitat, butterflyHabitat, dragonflyHabitat } from "./weatherFx.js";
+import { LightSource } from "./components.js";
 import { seasonVisual } from "./season.js";
 import type { TransformSource } from "./transformSource.js";
 import { VfxLayer } from "./vfx.js";
@@ -675,7 +676,15 @@ export class IsoRenderer implements Renderer {
       const tm = this.tilemap;
       this.weatherFx.update(this.vfx, (k) => reg?.ids.sprites.tryId(k), wr.kind, ws, day.daylight, { x: Math.cos(wDir) * wv, y: Math.sin(wDir) * wv },
         { x0: Math.min(a[0], b[0], c[0], d[0]), x1: Math.max(a[0], b[0], c[0], d[0]), y0: Math.min(a[1], b[1], c[1], d[1]), y1: Math.max(a[1], b[1], c[1], d[1]), tiles: ((r.x1 - r.x0) * (r.y1 - r.y0)) / (2 * hw0 * hh0) }, dt, undefined,
-        { summer: sv.summer, fall: sv.fall, spring: sv.spring, windLevel: ws.wind, outdoors: 1 - this.underground, ...(tm ? { habitat: (x: number, y: number) => fireflyHabitat(tm.getTile(Math.floor(x), Math.floor(y))) } : {}) }); }
+        { summer: sv.summer, fall: sv.fall, spring: sv.spring, windLevel: ws.wind, outdoors: 1 - this.underground,
+          // ADR-807: insect habitat samplers ride the same one-tile-read-per-spawn-attempt
+          // discipline; moth light spots are collected from the LightSource store only
+          // when a moth spawn is attempted (the callback runs on spawn, not per frame).
+          lightSpots: () => { const ls = world.store(LightSource); const tr = world.store(Transform); const out: { x: number; y: number }[] = [];
+            for (let k = 0; k < ls.size && out.length < 24; k++) { if (!(ls.data.intensity[k]! > 0) || !(ls.data.radius[k]! > 0)) continue; const ts = tr.slot(entityIndex(ls.dense[k]!)); if (ts < 0) continue; out.push({ x: tr.data.x[ts]!, y: tr.data.y[ts]! }); } return out; },
+          ...(tm ? { habitat: (x: number, y: number) => fireflyHabitat(tm.getTile(Math.floor(x), Math.floor(y))),
+            butterflyHabitat: (x: number, y: number) => butterflyHabitat(tm.getTile(Math.floor(x), Math.floor(y))),
+            dragonflyHabitat: (x: number, y: number) => dragonflyHabitat(tm.getTile(Math.floor(x), Math.floor(y))) } : {}) }); }
 
     { const up = this.fallback.recover(this.totalFrames); if (up !== null) this.recoverFallback(up); }
     // texel footprint from zoom x device DPR, not the governor's resScale: a quality tier change must never trigger an atlas re-tier

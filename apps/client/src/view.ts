@@ -25,7 +25,7 @@ import { clanPieceTint, clanPieceTintPair } from "./clan-tint.js";
 import { pieceVariantOpts } from "./piece-variant.js";
 import { DoorView, doorArt } from "./door-view.js";
 import { loadManifest, buildPieceVisual, quarterTurn, type AssetRegistry } from "@engine/assets";
-import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
+import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, animalEyeGlints, computeDayLighting, readDayFraction, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
 import { countFraction, partitionPhase } from "./load-progress.js";
 import { isWarmupCandidate, warmupPageBudget, type WarmupResult } from "@engine/render";
 import { WebGpuRenderer, detectCapabilities, parseGlFlags, type GpuEntryLike, type RenderError } from "@engine/render";
@@ -113,6 +113,7 @@ import { installGuideArt } from "./task364-art.js";
 import { installGuideMenuIcon } from "./guide-art.js";
 import { bloodAtlasSources, footprintAtlasSources, trackAtlasSources, BLOOD_SPRITE_KEY, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
 import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-721: sky-event light pools
+import { adr807AtlasSources, EYESHINE_SPRITE_KEY } from "./adr807-art.js"; // ADR-807: insect sprites + eyeshine glint
 import { rodAtlasSources } from "./fishing-rod-art.js"; // ADR-493: the fishing rod's held sprite
 import { weaponAtlasSources, installWeaponMenuIcons } from "./adr774-art.js"; // ADR-775: ADR-774 weapon held sprites + icons
 import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, noteTrackAtPlayer, snowCoverOf } from "./footprints.js"; // ADR-455
@@ -692,6 +693,7 @@ export class IsoView {
         paintGroup("sky", () => skyGlowAtlasSources({}, paintPool)), // ADR-721
         paintGroup("rod", () => rodAtlasSources({}, paintPool)),
         paintGroup("adr774", () => weaponAtlasSources({}, paintPool)), // ADR-775
+        paintGroup("adr807", () => adr807AtlasSources({}, paintPool)), // ADR-807
       ]);
     } finally {
       paintPool?.terminate();
@@ -1274,7 +1276,8 @@ export class IsoView {
         if (this.trackSpriteId === undefined) this.trackSpriteId = this.rs(TRACK_SPRITE_KEY)?.id;
         if (this.bloodSpriteId === undefined) this.bloodSpriteId = this.rs(BLOOD_SPRITE_KEY)?.id; // ADR-724
         if (this.skyGlowSpriteId === undefined) this.skyGlowSpriteId = this.rs(SKY_GLOW_SPRITE_KEY)?.id; // ADR-721
-        if (r.vfx && (this.footprintSpriteId !== undefined || this.skyGlowSpriteId !== undefined)) {
+        if (this.eyeshineSpriteId === undefined) this.eyeshineSpriteId = this.rs(EYESHINE_SPRITE_KEY)?.id; // ADR-807
+        if (r.vfx && (this.footprintSpriteId !== undefined || this.skyGlowSpriteId !== undefined || this.eyeshineSpriteId !== undefined)) {
           if (this.footprintSpriteId !== undefined) {
             collectFootprintOverlays(this.footprints, { boot: this.footprintSpriteId, ...(this.trackSpriteId === undefined ? {} : { track: this.trackSpriteId }), ...(this.bloodSpriteId === undefined ? {} : { blood: this.bloodSpriteId }) }, net.tick, Math.max(1, Math.round(ft.fadeSeconds * 20)), this.footprintOverlays, 128, (x, y) => groundZ(tiles, x, y, 0)); // ADR-794: decals take the same terrain lift as entities
           } else this.footprintOverlays.length = 0;
@@ -1287,6 +1290,26 @@ export class IsoView {
               const px = pt.x + (meteor ? p.dirX * (p.phase - 0.5) * 140 : p.dirX * 38);
               const py = pt.y + (meteor ? p.dirY * (p.phase - 0.5) * 140 : p.dirY * 38);
               this.footprintOverlays.push({ spriteId: this.skyGlowSpriteId, x: px, y: py, z: groundZ(tiles, px, py, 0), anim: 0, lifetime: 1 / 20, scale: meteor ? 10 : 26, facing: 0, emissive: true, alpha: (meteor ? 0.4 : 0.13) * p.strength, flat: true }); // ADR-794: ground pools take the terrain lift too
+            }
+          }
+          // ADR-807: animal eyeshine — two tiny glints per animal the view already mirrors,
+          // only in darkness and only where a view-world light actually reaches (the same
+          // LightSource list the light pass shades from, the same falloff). An animal the
+          // light does not touch gets nothing, so eyeshine reveals nothing the light
+          // does not already show. Rides this same one-frame overlay; no sim state.
+          if (this.eyeshineSpriteId !== undefined) {
+            const daylight = computeDayLighting(readDayFraction(v)).daylight;
+            if (daylight < 0.55) {
+              const lights: { x: number; y: number; radius: number; intensity: number }[] = [];
+              for (const le of v.query([Transform, LightSource])) { const lt = v.get(le, Transform)!; const ls = v.get(le, LightSource)!; if (ls.intensity > 0 && ls.radius > 0) lights.push({ x: lt.x, y: lt.y, radius: ls.radius, intensity: ls.intensity }); }
+              if (lights.length > 0) for (const [ne, ve] of this.map) {
+                if (!net.has(ne, Animal) || net.has(ne, Dead)) continue;
+                const sp = v.get(ve, Sprite); const ct = v.get(ve, Transform); if (!sp || !ct) continue;
+                const pv = v.get(ve, PrevTransform) ?? ct;
+                let def: ReturnType<typeof this.registry.sprite>; try { def = this.registry.sprite(sp.spriteId); } catch { continue; }
+                const glints = animalEyeGlints({ x: pv.x + (ct.x - pv.x) * alpha, y: pv.y + (ct.y - pv.y) * alpha, z: pv.z + (ct.z - pv.z) * alpha, facing: ct.facing, frameW: def.atlas.frameW, frameH: def.atlas.frameH, anchorX: def.anchor.x, anchorY: def.anchor.y, scale: sp.scale || 1 }, lights, daylight);
+                for (const g of glints) this.footprintOverlays.push({ spriteId: this.eyeshineSpriteId, x: g.x, y: g.y, z: g.z, anim: 0, lifetime: 1 / 20, scale: g.scale, facing: 0, emissive: true, alpha: g.alpha, flat: false });
+              }
             }
           }
           r.vfx.overlay = this.footprintOverlays;
@@ -1361,6 +1384,8 @@ export class IsoView {
   /** ADR-721: the sky-glow sprite id + scratch pool list (reused per frame). */
   private skyGlowSpriteId: number | undefined;
   private readonly skyPoolScratch: SkyPool[] = [];
+  /** ADR-807: the eyeshine glint sprite id (undefined until resolved, like skyGlowSpriteId). */
+  private eyeshineSpriteId: number | undefined;
   private syncRaid(net: World, e: Entity, ve: Entity): void {
     const v = this.view; const bp = net.get(e, GPiece); const t = v.get(ve, Transform); if (!bp || !t) return;
     this.raidPieces.push({ e, x: Math.floor(t.x) + 0.5, y: Math.floor(t.y) + 0.5, z: floorToTerrainZ(v.getField(ve, VPiece, "level") ?? 0, t.z), hp: bp.hp, tier: bp.tier });

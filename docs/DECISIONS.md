@@ -18228,3 +18228,103 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   weighting shifts, fillet chain, lake/deep/fall-river integration) and client
   adr806_exploration (6: chronicle line, journal names with and without seed,
   toast = journal name, species icons paint distinct 48x48 + CSS rules).
+- ADR-807 The world notices you back: ambient insects, animal eyeshine, bots
+  fish (user pick 2026-12-17 from the immersion audit: C1 + C6 + M2, the
+  runner-up trio queued behind ADR-806). C1/C6 are client/render work riding
+  the existing ambient particle buckets and the existing animal draw/light
+  passes — no new per-frame cost beyond the capped budgets, tier-aware via
+  QualityTier.particles, zero sim state. M2 rides the bots' existing think
+  cadence and reuses the player's fishing state machine — no new fishing
+  system, no per-tick scans.
+  (C1) Ambient insects in the ADR-799 WeatherFx machinery (weatherFx.ts):
+  butterflies over meadows in spring/summer daylight (habitat by ground tile —
+  grass 1, forest 0.75, dirt 0.45; the tile set has no flower-bed tile, flower
+  beds are pieces/crops, so grass is the meadow stand-in), dragonflies skimming
+  water on warm-season days (water/shallow 1, banks 0.25, dry land 0), moths
+  around lit lamps/torches after dark on the firefly darkness gate (their light
+  gate is the spawn sampler: the renderer hands WeatherFx a lightSpots callback
+  over the view world's LightSource store, sampled only on a moth spawn
+  attempt — no lit spot in view, no moth). All three are grounded by
+  precipitation like the fireflies, ride the same QualityTier.particles scale,
+  and SHARE one cap (INSECT_FX_CAP = 28 live across the three kinds) inside the
+  existing ambient budget rather than each adding an uncapped bucket. Movement
+  is spawn parameters only (the VfxLayer has no per-particle steering):
+  butterflies slow/high/long-lived, dragonflies fast/low/short, moths spawned
+  on a light spot with a tangential velocity that reads as an orbit. New
+  sprites are code-painted (adr807-art.ts, one 128x32 strip: butterfly /
+  dragonfly / moth / eyeshine glint) in a layout-only fragment
+  (pack/adr807, ADR-721 pattern) with the full registration discipline:
+  manifest-index entry + vite mount (the adr248/adr555 parity pair) + the
+  adr548 painted-group pin; no ids.lock entry (runtime-painted fragments
+  assign ids at merge, the ADR-721/790 precedent) and no ADR-110 fallback —
+  WeatherFx spawns nothing while a key is unregistered.
+  (C6) Animal eyeshine (render eyeshine.ts + IsoView.render): two tiny glints
+  per animal the view already mirrors, appended to the same one-frame
+  VfxSpawn overlay as the ADR-455 footprints (WebGL2 only, like footprints).
+  Gates: darkness (full at daylight <= 0.2, gone by 0.55, the firefly family)
+  AND an actual light — the strongest lightFalloff at the animal's position
+  (the same falloff the light pass shades with) times that light's intensity
+  must clear a floor, computed over the view world's LightSource list. An
+  unlit animal at the same distance gets nothing, so eyeshine reveals nothing
+  the light does not already show (verified in the tests: same animal, same
+  distance, lamp radius shortened or intensity zeroed -> no glints). Eye
+  anchor derivation: AnimalDef and the sprite defs carry NO per-kind eye
+  data, so the anchor is derived from the resolved sprite's own frame
+  geometry — world width = frameW px at 64 px/tile x draw scale; head centre
+  0.30 of that width ahead of the foot point along facing; eye height =
+  (anchorY - 0.32) x frameH px converted at 16 px per z level x scale; the
+  pair split 0.16 of the world width along the facing perpendicular. Subtle
+  by construction: a single pale dot sprite with a brighter core and NO halo,
+  drawn at 0.38–0.56 scale, alpha <= 0.9 scaled by darkness x lit factor.
+  (M2) Bots fish (ai/fishing.ts + autonomy sensor/behaviour + agent_output
+  plumbing). A rod carrier that is hungry (or idle: nothing needed, nothing
+  to gather) gets a fishSpot from the goal sensors: ADR-804 remembered water
+  spots first (nearest unexpired spot, its neighbourhood re-probed for a
+  stand/water pair), falling back to findFishShore — the findDrinkShore
+  expanding-ring walk returning the PAIR (stand point + water tile centre),
+  bounded at 26 tiles; no shore in reach, no spot, the want simply fails for
+  that think. The search is blackboard-cached for 1200 ticks (positive and
+  negative), revalidated by one water-tile read. The go_fish behaviour is
+  wants-tier: it lives in autonomyBehaviors, NOT in withHireDuty's survival
+  pass-through, so hire duty gates it and a hired bot fishes only in its own
+  time (tested: Follow-duty catch-up zeroes its first consideration). Rod
+  access follows the game's own rules — rod in hand or in the bag (the
+  behaviour equips it through the normal equip action; crafting one is the
+  gear/ladder system's business, no special path). Two live-world details
+  the build had to respect: Equip TOGGLES, and the sensor cache can lag the
+  hand by a few ticks, so the run re-checks mainHandItem against the live
+  world before ever pushing an equip (a stale fishRodSlot would otherwise
+  un-equip the rod the equip behaviour just put in hand); and sim facing
+  follows movement only, so after reaching the stand tile the bot keeps
+  stepping toward the water until the tile in front IS water (plantSpot's
+  own cast rule — any water tile, not just the spot's recorded one) before
+  it stops and casts. The cast is the one-shot "fish" action ->
+  emitAgentCommands -> the player's own FishCmd -> ADR-493's Fishing state
+  sustains and re-casts itself; ADR-806's species tables apply unchanged (a
+  bot on a river in fall can land run salmon). Bite windows EXIST in
+  fishing.json (dawnDuskBonus 0.15, dawnDuskDelayMul 0.75 — not flat), so
+  go_fish scores a dawn/dusk bonus through the phase the self view already
+  carries; no tuning was invented. The catch lands in the bot's bag via the
+  fishing system's own addItem and flows into the existing eat/store/aid
+  behaviours unchanged.
+  Gate (full suites solo, --fileParallelism=false, the ADR-803 lesson):
+  gameplay 3,503 passed / 0 failed (3 skipped), client 1,477 passed with
+  only the known local adr393 items_preserve.png ENOENT, server 167/167,
+  render 1,237 passed / 0 failed (3 skipped); assets 328 passed with 3
+  pack.test failures verified IDENTICAL with the ADR-807 fragment and
+  registrations removed (PNG-grid mismatch on a stale local atlas,
+  season_x_tall.png missing locally, KEYS.md ENOENT — the known local-only
+  art-infra class, not this batch). Typechecks clean: render, gameplay,
+  assets, client (test files included). Re-pins: adr548 painted-group pin
+  (GROUPS 23 -> 24, +adr807) — a consequence of the new paint group, in the
+  pin's own style. No schema hash, census or ids.lock changes (no new
+  components, items or recipes). New tests: render adr807_insects_eyeshine
+  (11: per-kind habitat/season/light gates open and close, weather
+  suppression, habitat starvation, moth light-spot gate, shared cap at full
+  and quarter quality scale; eyeshine night-only, light-radius-only, no
+  glint for an unlit animal at the same distance, anchor position/rotation/
+  subtlety) and gameplay adr807_bots_fish (7: shore pair + dry-land failure,
+  remembered-water preference over the nearer unremembered shore, no-shore
+  want fails cleanly, rodless bot never fishes, the full catch cycle through
+  the real fishing machine landing a lake-table species in the bag, the
+  fish action -> FishCmd plumbing, hire-duty gating).

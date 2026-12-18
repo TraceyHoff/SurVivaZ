@@ -42,12 +42,20 @@ export const SEASON_FX: Readonly<Record<"leafTurn" | "flurry" | "drip" | "petal"
  * All four ride the existing quality scale (QualityTier.particles via `scale`), so the
  * device tiers govern their cost exactly like snow/haze.
  */
-export const AMBIENT_FX: Readonly<Record<"firefly" | "leafFall" | "petal" | "dust", WeatherFxKind>> = {
+export const AMBIENT_FX: Readonly<Record<"firefly" | "leafFall" | "petal" | "dust" | "butterfly" | "dragonfly" | "moth", WeatherFxKind>> = {
   firefly: { key: "fx_firefly", rate: 1.1, cap: 26 },
   leafFall: { key: "fx_leaf", rate: 1.1, cap: 20 },
   petal: { key: "fx_sx_petal", rate: 1.0, cap: 16 },
   dust: { key: "fx_dust", rate: 2.2, cap: 22 },
+  // ADR-807: the three insect kinds share INSECT_FX_CAP live instances between them
+  // (enforced in the spawn loop); these per-kind caps only shape the mix.
+  butterfly: { key: "fx_butterfly", rate: 0.9, cap: 18 },
+  dragonfly: { key: "fx_dragonfly", rate: 0.8, cap: 14 },
+  moth: { key: "fx_moth", rate: 0.7, cap: 16 },
 };
+/** ADR-807: hard ceiling on live insect particles across butterfly + dragonfly + moth,
+ *  scaled by the same QualityTier.particles scale as every other ambient bucket. */
+export const INSECT_FX_CAP = 28;
 export interface AmbientInput {
   /** SeasonVisual weights 0..1 (blends, so the air fades across season boundaries). */
   summer: number; fall: number; spring: number;
@@ -57,6 +65,13 @@ export interface AmbientInput {
   outdoors: number;
   /** Firefly habitat 0..1 at a tile-space point; sampled only on spawn attempts. */
   habitat?: (x: number, y: number) => number;
+  /** ADR-807: butterfly habitat 0..1 at a tile-space point (meadow / forest floor). */
+  butterflyHabitat?: (x: number, y: number) => number;
+  /** ADR-807: dragonfly habitat 0..1 at a tile-space point (water and its banks). */
+  dragonflyHabitat?: (x: number, y: number) => number;
+  /** ADR-807: lit points in tile space moths gather around (lamp / torch / campfire
+   *  positions the renderer already knows). Sampled only on moth spawn attempts. */
+  lightSpots?: () => readonly { x: number; y: number }[];
 }
 /** Firefly habitat by ground tile id: forest best, open water and grass good, sand/mud
  *  middling, everything else poor. One tile read per spawn attempt — never per frame. */
@@ -70,9 +85,30 @@ export function fireflyHabitat(tileId: number): number {
     default: return 0.1;
   }
 }
+/** ADR-807: butterfly habitat by ground tile id — open grass is the meadow stand-in
+ *  (the tile set has no flower-bed tile; flower beds are pieces/crops, not ground),
+ *  forest floor good, dirt middling, everything else poor. */
+export function butterflyHabitat(tileId: number): number {
+  switch (tileId) {
+    case TileId.Grass: return 1;
+    case TileId.Forest: return 0.75;
+    case TileId.Dirt: return 0.45;
+    case TileId.Mud: return 0.3;
+    default: return 0.05;
+  }
+}
+/** ADR-807: dragonfly habitat by ground tile id — open and shallow water are the
+ *  skim surface; banks (sand/mud) weak; dry land none. */
+export function dragonflyHabitat(tileId: number): number {
+  switch (tileId) {
+    case TileId.Water: case TileId.ShallowWater: return 1;
+    case TileId.Sand: case TileId.Mud: return 0.25;
+    default: return 0;
+  }
+}
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 /** Target level 0..1 per ambient effect. Pure: season x time-of-day x kind x wind. */
-export function ambientFxLevels(kind: number, a: Pick<AmbientInput, "summer" | "fall" | "spring" | "windLevel" | "outdoors">, daylight: number): { firefly: number; leafFall: number; petal: number; dust: number } {
+export function ambientFxLevels(kind: number, a: Pick<AmbientInput, "summer" | "fall" | "spring" | "windLevel" | "outdoors">, daylight: number): { firefly: number; leafFall: number; petal: number; dust: number; butterfly: number; dragonfly: number; moth: number } {
   const out = clamp01(a.outdoors);
   // Fireflies: high summer, dark (full below daylight 0.2, gone by 0.5 — fades in at dusk,
   // out at dawn), and grounded by any precipitation kind.
@@ -85,7 +121,15 @@ export function ambientFxLevels(kind: number, a: Pick<AmbientInput, "summer" | "
   // Dust: the dry-hot kinds; a summer Windy raises half as much. Stronger with more wind.
   const dry = kind === WeatherKindId.Heat || kind === WeatherKindId.HeatLightning ? 1 : kind === WeatherKindId.Windy ? 0.5 * a.summer : 0;
   const dust = dry * (0.3 + 0.7 * clamp01(a.windLevel)) * out;
-  return { firefly, leafFall, petal, dust };
+  // ADR-807 insects: all grounded by precipitation, like the fireflies. Butterflies are
+  // spring/summer daylight (full past daylight 0.65, gone below 0.35); dragonflies skim
+  // water on warm-season days (summer strongest, spring/fall trailing); moths are the
+  // night shift on the firefly darkness gate — their light gate is the spawn sampler
+  // (no lit spot in view, no moth), not this level.
+  const butterfly = wet ? 0 : clamp01(a.spring * 0.8 + a.summer) * clamp01((daylight - 0.35) / 0.3) * out;
+  const dragonfly = wet ? 0 : clamp01(a.summer + a.spring * 0.55 + a.fall * 0.25) * clamp01((daylight - 0.25) / 0.5) * out;
+  const moth = wet ? 0 : clamp01(a.summer + a.spring * 0.6 + a.fall * 0.5) * clamp01((0.5 - daylight) / 0.3) * out;
+  return { firefly, leafFall, petal, dust, butterfly, dragonfly, moth };
 }
 
 /**
@@ -118,8 +162,8 @@ export function dustDevilLevel(kind: number, a: Pick<AmbientInput, "summer" | "w
 export interface WeatherFxView { /** visible tile-space box */ x0: number; y0: number; x1: number; y1: number; tiles: number }
 
 export class WeatherFx {
-  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [] };
-  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0 };
+  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [], butterfly: [], dragonfly: [], moth: [] };
+  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0, butterfly: 0, dragonfly: 0, moth: 0 };
   /** ADR-800: the one live dust devil (position in tile space), plus the wait until the next formation attempt. */
   private devil: { x: number; y: number; ox: number; oy: number; age: number; life: number; spin: number } | undefined;
   private devilWait = 0;
@@ -137,6 +181,8 @@ export class WeatherFx {
   counts(): { snow: number; blizzard: number; haze: number } { this.prune(); return { snow: this.live.snow!.length, blizzard: this.live.blizzard!.length, haze: this.live.haze!.length }; }
   /** ADR-799: live ambient counts (diag / tests). */
   ambientCounts(): { firefly: number; leafFall: number; petal: number; dust: number } { this.prune(); return { firefly: this.live.firefly!.length, leafFall: this.live.leafFall!.length, petal: this.live.petalDrift!.length, dust: this.live.dust!.length }; }
+  /** ADR-807: live insect counts (diag / tests); total never exceeds INSECT_FX_CAP x scale. */
+  insectCounts(): { butterfly: number; dragonfly: number; moth: number; total: number } { this.prune(); const b = this.live.butterfly!.length, d = this.live.dragonfly!.length, m = this.live.moth!.length; return { butterfly: b, dragonfly: d, moth: m, total: b + d + m }; }
   private prune(): void { for (const k in this.live) { const a = this.live[k]!; let w = 0; for (const v of a) if (!v.dead) a[w++] = v; a.length = w; } }
 
   update(vfx: VfxLayer, idOf: (key: string) => number | undefined, kind: number, ws: Pick<WeatherLevels, "snow" | "wind">, daylight: number,
@@ -201,6 +247,50 @@ export class WeatherFx {
             if (name === "leafFall") live.push(vfx.spawn({ spriteId: id, x, y, z: 3 + rnd() * 3, vz: -(0.6 + rnd() * 0.4), vx: wind.x * (0.4 + rnd() * 0.5), vy: wind.y * (0.4 + rnd() * 0.5), lifetime: 4 + rnd() * 2, age: rnd() * 0.5, scale: 0.7 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.95 }));
             else if (name === "petal") live.push(vfx.spawn({ spriteId: id, x, y, z: 2.5 + rnd() * 3, vz: -(0.45 + rnd() * 0.35), vx: wind.x * (0.5 + rnd() * 0.5), vy: wind.y * (0.5 + rnd() * 0.5), lifetime: 4 + rnd() * 2, age: rnd() * 0.5, scale: 0.55 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.9 }));
             else live.push(vfx.spawn({ spriteId: id, x, y, z: 0.2 + rnd() * 0.8, vx: wind.x * (1.2 + rnd() * 0.8), vy: wind.y * (1.2 + rnd() * 0.8), lifetime: 1.6 + rnd(), age: rnd() * 0.5, scale: 0.8 + rnd() * 0.7, emissive: false, fade: true, alpha: 0.3 }));
+          }
+        }
+      }
+      // ADR-807: ambient insects — the daytime / lit-night counterpart to the fireflies.
+      // One capped bucket family: the three kinds share INSECT_FX_CAP live instances
+      // (scaled by the same quality scale), so insects can never stack three full
+      // buckets on top of the existing ambient budget. Behaviour differs only by spawn
+      // parameters (the VfxLayer has no per-particle steering): butterflies flutter
+      // slow and high over meadow habitat, dragonflies skim fast and low over water,
+      // moths spawn on a lit spot with a tangential velocity that reads as an orbit.
+      {
+        const sharedCap = Math.round(INSECT_FX_CAP * this.scale);
+        for (const name of ["butterfly", "dragonfly", "moth"] as const) {
+          const k = AMBIENT_FX[name]; const level = lv[name]; const live = this.live[name]!;
+          if (level <= 0.02) { this.acc[name] = 0; continue; }
+          const id = idOf(k.key); if (id === undefined) continue;
+          const cap = Math.round(k.cap * this.scale * level); this.acc[name]! += k.rate * this.scale * level * area * Math.min(0.1, dt);
+          while (this.acc[name]! >= 1) {
+            this.acc[name]! -= 1;
+            const total = this.live.butterfly!.length + this.live.dragonfly!.length + this.live.moth!.length;
+            if (live.length >= cap || total >= sharedCap) { this.acc[name] = 0; break; }
+            if (name === "moth") {
+              // Light gate: no lit spot in view, no moth (the spawn is spent).
+              const spots = ambient.lightSpots?.() ?? [];
+              if (spots.length === 0) continue;
+              const s = spots[Math.min(spots.length - 1, Math.floor(rnd() * spots.length))]!;
+              const ang = rnd() * Math.PI * 2, rad = 0.25 + Math.sqrt(rnd()) * 0.95;
+              const px = s.x + Math.cos(ang) * rad, py = s.y + Math.sin(ang) * rad;
+              live.push(vfx.spawn({ spriteId: id, x: px, y: py, z: 0.9 + rnd() * 1.1, vx: -Math.sin(ang) * (0.35 + rnd() * 0.3), vy: Math.cos(ang) * (0.35 + rnd() * 0.3), vz: (rnd() - 0.5) * 0.06, lifetime: 4 + rnd() * 3, age: rnd() * 0.5, scale: 0.45 + rnd() * 0.25, emissive: true, fade: true, alpha: 0.8 }));
+            } else {
+              // Habitat rejection sampling: butterflies get the firefly budget of
+              // attempts; dragonflies get more, since open water can be a small
+              // fraction of the view. A refused spawn is spent, never banked.
+              const sampler = name === "butterfly" ? ambient.butterflyHabitat : ambient.dragonflyHabitat;
+              const tries = name === "dragonfly" ? 8 : 3;
+              let px: number | undefined, py = 0;
+              for (let i = 0; i < tries; i++) {
+                const cx = view.x0 + rnd() * (view.x1 - view.x0), cy = view.y0 + rnd() * (view.y1 - view.y0);
+                if (sampler === undefined || rnd() < sampler(cx, cy)) { px = cx; py = cy; break; }
+              }
+              if (px === undefined) continue;
+              if (name === "butterfly") live.push(vfx.spawn({ spriteId: id, x: px, y: py, z: 0.8 + rnd() * 1.4, vx: (rnd() - 0.5) * 0.9, vy: (rnd() - 0.5) * 0.9, vz: (rnd() - 0.5) * 0.12, lifetime: 5 + rnd() * 4, age: rnd() * 0.5, scale: 0.6 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.95 }));
+              else live.push(vfx.spawn({ spriteId: id, x: px, y: py, z: 0.25 + rnd() * 0.55, vx: (rnd() - 0.5) * 2.4 + wind.x * 0.3, vy: (rnd() - 0.5) * 2.4 + wind.y * 0.3, vz: (rnd() - 0.5) * 0.05, lifetime: 3 + rnd() * 3, age: rnd() * 0.5, scale: 0.55 + rnd() * 0.25, emissive: false, fade: true, alpha: 0.95 }));
+            }
           }
         }
       }

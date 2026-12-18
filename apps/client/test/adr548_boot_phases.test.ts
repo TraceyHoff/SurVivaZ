@@ -20,6 +20,7 @@ import { paintBloodPixels, paintFootprintPixels, paintTrackPixels } from "../src
 import { paintSkyGlowPixels } from "../src/sky-art.js";
 import { paintRodPixels } from "../src/fishing-rod-art.js";
 import { paintWeaponAtlases } from "../src/adr774-art.js";
+import { paintAdr807Pixels } from "../src/adr807-art.js";
 
 /**
  * ADR-548: the painted bracket is split into per-group phase() marks in view.ts (+ blob.size per
@@ -31,7 +32,7 @@ import { paintWeaponAtlases } from "../src/adr774-art.js";
  * so the VM numbers are lower bounds — the phone split is what apportions paint vs encode).
  */
 
-const GROUPS = ["task34", "task256", "task355", "task361", "task410", "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702", "adr707", "adr763", "adr784", "adr790", "footprint", "track", "blood", "sky", "rod", "adr774"] as const; // ADR-636: +adr636 // ADR-702: +adr702 // ADR-707: +adr707 // ADR-763: +adr763 // ADR-724: +blood // ADR-721: +sky // ADR-775: +adr774 // ADR-784: +adr784 // ADR-790: +adr790
+const GROUPS = ["task34", "task256", "task355", "task361", "task410", "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702", "adr707", "adr763", "adr784", "adr790", "footprint", "track", "blood", "sky", "rod", "adr774", "adr807"] as const; // ADR-636: +adr636 // ADR-702: +adr702 // ADR-707: +adr707 // ADR-763: +adr763 // ADR-724: +blood // ADR-721: +sky // ADR-775: +adr774 // ADR-784: +adr784 // ADR-790: +adr790 // ADR-807: +adr807
 
 describe("ADR-548 partitionPhase (painted split)", () => {
   it("one entry per painter group (+ icons) summing to the painted total, residual in painted.other", () => {
@@ -69,7 +70,7 @@ describe("ADR-548 view.ts / main.ts wiring (source pins)", () => {
     expect(calls.map(([, fn]) => fn)).toEqual([
       "task34", "task256", "task355", "task361", "task410",
       "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702",
-      "adr707", "adr763", "adr784", "adr790", "footprint", "track", "blood", "skyGlow", "rod", "weapon",
+      "adr707", "adr763", "adr784", "adr790", "footprint", "track", "blood", "skyGlow", "rod", "weapon", "adr807",
     ]);
     // ADR-551: the groups start together (one Promise.all) instead of one after another;
     // the pool is created before the phase and terminated once it closes.
@@ -148,6 +149,7 @@ describe("ADR-548 per-group painter timings (VM, paint-only — indicative only)
       { name: "sky", ms: time(() => paintSkyGlowPixels()), atlases: 1 }, // ADR-721
       { name: "rod", ms: time(() => paintRodPixels()), atlases: 1 },
       { name: "adr774", ms: time(() => paintWeaponAtlases()), atlases: 2 }, // ADR-775
+      { name: "adr807", ms: time(() => paintAdr807Pixels()), atlases: 1 }, // ADR-807
     ];
     const total = groups.reduce((s, g) => s + g.ms, 0);
     console.log(`[adr548] VM paint-only per-group (median of 3, no PNG encode — the phone split apportions paint vs encode):\n` +

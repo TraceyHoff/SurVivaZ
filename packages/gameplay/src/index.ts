@@ -178,6 +178,7 @@ export * from "./ai/self_care.js"; // ADR-801: bot self-bandage + infection rest
 export * from "./ai/mutual_aid.js"; // ADR-801: mutual aid between clanmates (sensor, behaviour, execution system)
 export * from "./ai/seasonal.js"; // ADR-804: seasonal preparation (fall stockpile, autumn repair, spring gardening)
 export * from "./ai/places.js"; // ADR-804: remembered places (resource / water / danger spots in life state)
+export * from "./ai/fishing.js"; // ADR-807: bot fishing spots (remembered water first, then the shore ring search)
 export * from "./ai/projects.js"; // ADR-804: self-set projects (catalogue lifecycle, gift intent / system / log)
 export * from "./ai/gear.js"; // ADR-805: gear self-improvement (worn-gear repair target + next-tier upgrade goal)
 export * from "./ai/bonds.js"; // ADR-805: friendships & rivalries derived from social-memory affinity

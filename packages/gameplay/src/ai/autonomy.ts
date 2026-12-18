@@ -26,8 +26,9 @@ import { maxHpOf } from "../building/integrity.js";
 import { nearbyAbandonedWork } from "../building/abandoned.js";
 import { resolveAttachment } from "../building/links.js";
 import travelData from "../../data/travel.json";
-import { armCraft, goTo, bindAgentWorld, fillPlanSensors, noteTripWanted } from "./base_behaviors.js";
+import { agentWorld, armCraft, goTo, bindAgentWorld, fillPlanSensors, noteTripWanted } from "./base_behaviors.js";
 import { placeScoreAdjust, rememberedWater } from "./places.js"; // ADR-804: remembered places steer the pick at re-plan time
+import { fishSpotFor, isFishWater, type FishSpot } from "./fishing.js"; // ADR-807: bot fishing spots
 import { BONDS, rivalNear } from "./bonds.js"; // ADR-805: gathering steers out of a remembered rival's space
 import { repairBar } from "./seasonal.js"; // ADR-804: autumn raises the home-repair bar
 import { fillClaimSensors } from "./claim_build.js"; // ADR-337: claim / rebuild leaves join the planner's needs
@@ -35,6 +36,11 @@ import { fillClaimSensors } from "./claim_build.js"; // ADR-337: claim / rebuild
 export interface GoalSensors {
   gatherNode?: { id: number; x: number; y: number; wanted: boolean };
   waterAt?: { x: number; y: number };
+  /** ADR-807: the fishing pair (stand point + water tile to face) for a rod carrier
+   *  that is hungry or idle; absent = no rod, no want, or no shore in reach. */
+  fishSpot?: FishSpot;
+  /** ADR-807: bag slot of the fishing rod when it is carried but not in hand. */
+  fishRodSlot?: number;
   equipSlot?: number;
   repairTarget?: { id: number; x: number; y: number };
   reclaimTarget?: { id: number; x: number; y: number };
@@ -110,7 +116,7 @@ function homeScan(world: World, defs: GameDefs, hx: number, hy: number, fireType
   }
   if (m.size > 256) m.clear(); m.set(key, r); return r;
 }
-const SENSOR_KEYS = ["plan", "base", "bs", "ruinBase", "craftCount", "craftTicks", "huntTarget", "panel", "tripWanted", "surplus", "woodTotal", "stoneTotal", "junk", "winter", "craftRecipe", "buildPlan", "gatherNode", "gatherScanned", "waterAt", "equipSlot", "repairTarget", "reclaimTarget", "claimTarget", "claimPlan", "needs", "cold", "chill", "weather", "fire", "fireMissing", "woodSlot"] as const;
+const SENSOR_KEYS = ["plan", "base", "bs", "ruinBase", "craftCount", "craftTicks", "huntTarget", "panel", "tripWanted", "surplus", "woodTotal", "stoneTotal", "junk", "winter", "craftRecipe", "buildPlan", "gatherNode", "gatherScanned", "waterAt", "fishSpot", "fishRodSlot", "equipSlot", "repairTarget", "reclaimTarget", "claimTarget", "claimPlan", "needs", "cold", "chill", "weather", "fire", "fireMissing", "woodSlot"] as const;
 const sensed = new WeakMap<Agent, { tick: number; home: string; s: Partial<GoalSensors> }>();
 export function fillGoalSensors(world: World, self: Entity, view: AgentWorldView, a: Agent): void {
   const wk = world.get(self, Worker); const order = world.getArray(self, WorkerOrder, "selections");
@@ -274,6 +280,34 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
     if (wb) view.waterAt = wb;
     else { const rw = rememberedWater(a, t.x, t.y, world.tick); if (rw) view.waterAt = rw; } // ADR-804: the probe found nothing nearby — fall back to a place the bot has actually drunk from
   }
+  // ADR-807: fishing spot — a rod carrier that is hungry (or idle: nothing needed and
+  // nothing to gather) gets a shore pair. Rod access follows the game's own rules: the
+  // rod must be in hand or in the bag (crafting one is the gear/ladder system's
+  // business, never a special path here). The shore search is cached on the blackboard
+  // for 1200 ticks (positive AND negative), revalidated by a single water-tile read,
+  // so the bounded ring walk runs at most once a minute per bot.
+  {
+    const rod = item("fishing_rod");
+    if (rod) {
+      const heldId = world.getField(self, Equipment, "mainHandItem") ?? 0;
+      let rodSlot: number | undefined;
+      if (heldId !== rod.id) for (let i = 0; i < slots.items.length; i++) if (slots.items[i] === rod.id && slots.counts[i]) { rodSlot = i; break; }
+      if (heldId === rod.id || rodSlot !== undefined) {
+        const hungerNow = world.getField(self, Survival, "hunger") ?? 100;
+        if (hungerNow < 70 || (view.needs === undefined && view.gatherNode === undefined)) {
+          const cache = a.bb.get<{ tick: number; spot?: FishSpot }>("fishSpotCache");
+          if (cache && world.tick - cache.tick < 1200 && (cache.spot === undefined || isFishWater(world, cache.spot.wx, cache.spot.wy))) {
+            if (cache.spot) view.fishSpot = cache.spot;
+          } else {
+            const spot = fishSpotFor(world, a, self, world.tick);
+            a.bb.set("fishSpotCache", { tick: world.tick, ...(spot ? { spot } : {}) });
+            if (spot) view.fishSpot = spot;
+          }
+          if (view.fishSpot && rodSlot !== undefined) view.fishRodSlot = rodSlot;
+        }
+      }
+    }
+  }
   // hold the best tool / weapon when the main hand is empty (gameplay.equip, the inventory "Equip" a player taps)
   if (view.equipSlot === undefined && (world.getField(self, Equipment, "mainHandSlot") ?? NO_SLOT) === NO_SLOT) {
     let bi = -1, bsc = 0;
@@ -430,6 +464,57 @@ export function autonomyBehaviors(): GameBehavior[] {
         const r = c.world.reclaimTarget; if (!r) return false;
         if (goTo(c, o, r.x, r.y, 0.8) > 2) { if (stuckOn(c, r.x, r.y)) { c.bb.set("reclaimAt", c.self.tick); return false; } return; }
         o.moveX = 0; o.moveY = 0; o.actions.push(`reclaim:${r.id}`); c.bb.set("reclaimAt", c.self.tick); return false;
+      } },
+    // ADR-807: go fishing — wants-tier (it lives in this registry, never in the hire-duty
+    // survival pass-through, so a hired bot fishes only in its own time). The sensor has
+    // already proven the rod (in hand or bag) and found a shore; the run walks to the
+    // stand point on a heading toward the water (sim facing follows movement, and the
+    // cast needs the water tile in front), then fires the one-shot "fish" action — the
+    // ADR-493 Fishing state sustains and re-casts itself while the bot stands there.
+    // Dawn/dusk score higher: fishing.json's bite windows are real (dawnDuskBonus 0.15,
+    // dawnDuskDelayMul 0.75), read through the phase the self view already carries.
+    { name: "go_fish", inertia: 0.3, considerations: [
+        { name: "spotKnown", curve: { type: "step", at: 0.5 }, input: (c) => (c.world.fishSpot ? 1 : 0) },
+        { name: "want", curve: { type: "linear" }, input: (c) => (c.self.hunger < 0.7 ? 0.35 + 0.65 * (0.7 - c.self.hunger) / 0.7 : c.world.needs === undefined && c.world.gatherNode === undefined ? 0.3 : 0) },
+        { name: "biteWindow", curve: { type: "linear" }, input: (c) => (c.self.phase === "dawn" || c.self.phase === "dusk" ? 1 : 0.8) },
+        { name: "calm", curve: { type: "step", at: 0.5 }, input: (c) => (c.memory.nearest("zombie", c.self.x, c.self.y, 0.3) ? 0 : 1) }],
+      run: (c, o) => {
+        const s = c.world.fishSpot; if (!s) return false;
+        // The sensor cache can lag the hand by a few ticks, and Equip toggles: re-check
+        // the rod against the LIVE world before ever pushing an equip, or a stale
+        // fishRodSlot would un-equip the rod the equip behaviour just put in hand.
+        const w = agentWorld(c); const selfE = c.bb.get<Entity>("selfEntity");
+        const rodId = w?.getResource(GameplayConfig)?.defs.itemId("fishing_rod");
+        const heldRod = w !== undefined && selfE !== undefined && rodId !== undefined && w.getField(selfE, Equipment, "mainHandItem") === rodId;
+        if (!heldRod) {
+          if (c.world.fishRodSlot === undefined) return false; // sensor and world disagree: fail this think, the sensor refreshes
+          if (cooled(c.self.tick, c.bb.num("fishEquipAt", -1e9), 100)) { o.actions.push(`equip:${c.world.fishRodSlot}`); c.bb.set("fishEquipAt", c.self.tick); }
+          return false;
+        }
+        // Approach on a heading toward the water: aim past the stand point so the bot
+        // arrives facing the cast tile. Sim facing follows movement only, and the cast
+        // reads the tile in front (plantSpot), so arrival is not enough: once inside
+        // the stand tile, keep stepping toward the water until the tile in front IS
+        // the water tile, then stop and cast.
+        const dx = s.wx - s.x, dy = s.wy - s.y;
+        if (Math.hypot(s.x - c.self.x, s.y - c.self.y) >= 0.45) {
+          goTo(c, o, s.x + dx * 0.35, s.y + dy * 0.35, 0.85);
+          if (stuckOn(c, s.x, s.y)) return false;
+          return;
+        }
+        const frontX = Math.floor(c.self.x + Math.cos(c.self.facing)), frontY = Math.floor(c.self.y + Math.sin(c.self.facing));
+        // Aligned = the tile in front is water (the fishing system's own cast rule —
+        // any water tile will do, not just the spot's recorded one: a diagonal
+        // approach can face the neighbouring water tile instead).
+        if (!(w !== undefined && isFishWater(w, frontX + 0.5, frontY + 0.5))) {
+          goTo(c, o, s.x + dx * 0.35, s.y + dy * 0.35, 0.85);
+          if (stuckOn(c, s.x + dx * 0.35, s.y + dy * 0.35)) return false;
+          return;
+        }
+        o.moveX = 0; o.moveY = 0;
+        const wd = Math.max(1e-6, Math.hypot(s.wx - c.self.x, s.wy - c.self.y));
+        o.aimX = (s.wx - c.self.x) / wd; o.aimY = (s.wy - c.self.y) / wd;
+        if (cooled(c.self.tick, c.bb.num("fishCastAt", -1e9), 30)) { o.actions.push("fish"); c.bb.set("fishCastAt", c.self.tick); }
       } },
   ];
 }
