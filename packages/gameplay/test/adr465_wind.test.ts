@@ -81,26 +81,29 @@ describe("ADR-465 stepVehicleKinematics windMul", () => {
 });
 
 describe("ADR-465 wind dries wet clothes", () => {
-  // dryWetness bands: 1.0→0.7 at 0.25× the 0.02/s base rate, 0.7→0.3 at 0.5×. 60 s calm dries 0.30
-  // (to 0.70); wind 12 gives 1 + 0.5*12/12 = 1.5× the rate, so 60 s windy crosses the top band
-  // in 40 s and dries 0.30 more in the middle band (to 0.40).
+  // ADR-811: both worlds are pinned to Clear noon so the sun factor (clear skies only) and the
+  // summer-noon warmth factor are identical — only the wind speed differs, which is what this
+  // suite isolates. (Pre-ADR-811 the windy world used the Windy kind; the sun factor is
+  // kind-gated, so that pairing no longer isolates wind.)
+  // Rates: calm = 0.02 x 0.5 humidity (ADR-488) x ~1.54 warmth x ~2 sun ~= 0.031/s; wind 12
+  // multiplies by 1 + 0.5*12/12 = 1.5 (~0.046/s), drying a soaked player fully inside 60 s.
   it("a soaked player dries faster in a strong wind than in calm air", () => {
     const windy = makeWorld(); const wp = G.spawnPlayer(windy, { x: 0, y: 0 });
     const calm = makeWorld(); const cp = G.spawnPlayer(calm, { x: 0, y: 0 });
-    pinWeather(windy, G.WeatherKind.Windy, 12);
+    pinWeather(windy, G.WeatherKind.Clear, 12);
     pinWeather(calm, G.WeatherKind.Clear, 0);
     windy.setField(wp, G.Exposure, "wetness", 1);
     calm.setField(cp, G.Exposure, "wetness", 1);
     run(windy, 60); run(calm, 60);
-    expect(wetnessOf(windy, wp)).toBeCloseTo(0.775, 1); // ADR-488: humidity halves the drying rate (0.5 at the default 50% humidity)
-    expect(wetnessOf(calm, cp)).toBeCloseTo(0.85, 1); // ADR-488: same halving in calm air
+    expect(wetnessOf(windy, wp)).toBeCloseTo(0, 1); // ADR-811: fully dry in 60 s (was 0.775 pre-ADR-811)
+    expect(wetnessOf(calm, cp)).toBeCloseTo(0.38, 1); // ADR-811: warmth x sun on the ADR-488 rate (was 0.85)
     expect(wetnessOf(windy, wp)).toBeLessThan(wetnessOf(calm, cp));
   });
-  it("no wind, no extra drying (control: calm air dries at the base rate)", () => {
+  it("no wind, no extra drying (control: calm air dries at the weather's rate)", () => {
     const w = makeWorld(); const p = G.spawnPlayer(w, { x: 0, y: 0 });
     pinWeather(w, G.WeatherKind.Clear, 0);
     w.setField(p, G.Exposure, "wetness", 1);
     run(w, 60);
-    expect(wetnessOf(w, p)).toBeCloseTo(0.85, 1); // ADR-488: humidity halves the drying rate (0.5 at the default 50% humidity)
+    expect(wetnessOf(w, p)).toBeCloseTo(0.38, 1); // ADR-811: same noon rate as the calm world above (was 0.85 under ADR-488 alone)
   });
 });

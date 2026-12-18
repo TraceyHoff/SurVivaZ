@@ -65,7 +65,7 @@ describe("ADR-488 humidity that matters", () => {
     expect(dry).toBeLessThan(mid);
     expect(mid).toBeLessThan(wet);
     expect(wet - dry).toBeGreaterThan(0.05);
-    expect(wet).toBeGreaterThan(0.9); // still soaked after 40 s in the lowlands
+    expect(wet).toBeGreaterThan(0.8); // still soaked after 40 s in the lowlands (ADR-811: the shared warmth x sun factors lift every band's rate, so the lowland value is ~0.85 now, was >0.9)
   });
 
   it("the drying floor: humidity 1.0 dries exactly as fast as humidity 0.9 — and slower than the 0.5 default", () => {

@@ -370,7 +370,7 @@
    },
    "aggro": {
     "mode": "hostile",
-    "range": 2.5,
+    "range": 1.75,
     "leashRange": 7
    },
    "flee": {
@@ -439,7 +439,7 @@
    },
    "aggro": {
     "mode": "hostile",
-    "range": 4,
+    "range": 2.8,
     "leashRange": 12
    },
    "flee": {
@@ -507,7 +507,7 @@
    },
    "aggro": {
     "mode": "hostile",
-    "range": 3,
+    "range": 2.1,
     "leashRange": 10
    },
    "flee": {
@@ -1123,14 +1123,14 @@
    },
    "aggro": {
     "mode": "territorial",
-    "range": 5,
+    "range": 3.5,
     "leashRange": 14
    },
    "zombiesOff": {
     "$comment": "ADR-536: with zombies off the bear hunts instead of holding territory — hostile mode (anyone close, not just near home), a longer reach, and it never flees. The base territorial values above still apply whenever zombies are on. Applied by animalDefsZombiesOff(); the tameable-initiation guard (ADR-354) and the safe-radius acquisition ban are untouched (a bear is not tameable).",
     "aggro": {
      "mode": "hostile",
-     "range": 8,
+     "range": 5.6,
      "leashRange": 20
     },
     "fleeHpFrac": 0
@@ -1774,7 +1774,7 @@
    },
    "aggro": {
     "mode": "territorial",
-    "range": 1.6,
+    "range": 1.1,
     "leashRange": 4
    },
    "flee": {

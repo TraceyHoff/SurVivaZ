@@ -87,23 +87,24 @@ describe("ADR-536 predator spawn boost when zombies are off", () => {
 });
 
 describe("ADR-536 bear aggression when zombies are off", () => {
-  it("the boosted defs turn only the bear hostile (range 8, leash 20, never flees); base defs unchanged", () => {
+  it("the boosted defs turn only the bear hostile (range 5.6, leash 20, never flees); base defs unchanged", () => {
     const base = new Map(G.animalDefs().map((a) => [a.key, a]));
     const boosted = new Map(G.animalDefsZombiesOff().map((a) => [a.key, a]));
-    expect(base.get("animal_bear")!.aggro).toMatchObject({ mode: "territorial", range: 5, leashRange: 14 });
+    expect(base.get("animal_bear")!.aggro).toMatchObject({ mode: "territorial", range: 3.5, leashRange: 14 }); // ADR-811: 5 -> 3.5
     expect(base.get("animal_bear")!.fleeHpFrac).toBe(0.1);
-    expect(boosted.get("animal_bear")!.aggro).toMatchObject({ mode: "hostile", range: 8, leashRange: 20 });
+    expect(boosted.get("animal_bear")!.aggro).toMatchObject({ mode: "hostile", range: 5.6, leashRange: 20 }); // ADR-811: 8 -> 5.6
     expect(boosted.get("animal_bear")!.fleeHpFrac).toBe(0);
     // every other species is the same def in both arrays (no override)
     for (const [k, def] of base) {
       if (k === "animal_bear") continue;
       expect(boosted.get(k)).toEqual(def);
     }
-    expect(boosted.get("animal_wolf")!.aggro).toMatchObject({ mode: "hostile", range: 2.5, leashRange: 7 });
+    expect(boosted.get("animal_wolf")!.aggro).toMatchObject({ mode: "hostile", range: 1.75, leashRange: 7 }); // ADR-811: 2.5 -> 1.75
   });
 
-  /** Bear at home (0,0), player `dist` tiles away at night: outside the territorial range 5 but
-   * inside the boosted hostile range 8. The hold keeps the distance exactly `dist` — a wandering
+  /** Bear at home (0,0), player `dist` tiles away at night: outside the territorial range 3.5 but
+   * inside the boosted hostile range 5.6 (8.4 at night with the ADR-538 window; ranges as of
+   * ADR-811). The hold keeps the distance exactly `dist` — a wandering
    * bear would otherwise drift into (or out of) range and make the control flaky. */
   const huntRig = (zombies: boolean, dist = 7): { w: World; p: Entity; bear: Entity } => {
     const w = makeWorld({ worldRules: { zombies } });
@@ -118,7 +119,7 @@ describe("ADR-536 bear aggression when zombies are off", () => {
   const holdAt = (w: World, bear: Entity, p: Entity, chunks: number, dist = 7, pinThink = false): void => {
     for (let i = 0; i < chunks; i++) {
       w.set(bear, Transform, { x: 0, y: 0 }); w.set(p, Transform, { x: dist, y: 0 });
-      // ADR-538: the control sits 0.5 tiles outside the new 7.5 night range, so a single wander
+      // ADR-538/811: the control sits outside the 5.25 night range, so a single wander
       // step toward the player could cross it — pin thinkAt so the bear never takes a think tick.
       if (pinThink) w.setField(bear, G.Animal, "thinkAt", w.tick + 10000);
       steps(w, 20);
@@ -128,7 +129,7 @@ describe("ADR-536 bear aggression when zombies are off", () => {
   it("a bear hunts a player 7 tiles away when zombies are off, and closes in to bite", () => {
     const { w, p, bear } = huntRig(false);
     const hp0 = hpOf(w, p);
-    holdAt(w, bear, p, 2); // held at 7 tiles: already inside the boosted range 8
+    holdAt(w, bear, p, 2); // held at 7 tiles: already inside the boosted night range 8.4 (5.6 x 1.5)
     expect(stateOf(w, bear)).toBe(ATTACK);
     // released, the bear closes the 7 tiles at full speed and bites (24 damage)
     steps(w, 120);
@@ -139,7 +140,7 @@ describe("ADR-536 bear aggression when zombies are off", () => {
   it("control: the same bear at 8 tiles holds its territory when zombies are on", () => {
     const { w, p, bear } = huntRig(true, 8);
     const hp0 = hpOf(w, p);
-    holdAt(w, bear, p, 5, 8, true); // 5 s held at 8 tiles — outside the ADR-538 night range 7.5
+    holdAt(w, bear, p, 5, 8, true); // 5 s held at 8 tiles — outside the ADR-538/811 night range 5.25
     expect(stateOf(w, bear)).not.toBe(ATTACK);
     expect(hpOf(w, p)).toBe(hp0);
   });

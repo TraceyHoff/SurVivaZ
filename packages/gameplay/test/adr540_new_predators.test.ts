@@ -70,17 +70,18 @@ const tableRig = (zombies: boolean): { w: World; sp: ReturnType<typeof G.install
 describe("ADR-540 new predators: defs", () => {
   it("cougar + wolverine load as hostile predators with their own stats, not wolf/bear copies", () => {
     const c = defOf(COUGAR), v = defOf(WOLVERINE);
-    expect(c.aggro).toEqual({ mode: "hostile", range: 4, leashRange: 12 });
+    expect(c.aggro).toEqual({ mode: "hostile", range: 2.8, leashRange: 12 }); // ADR-811: range 4 -> 2.8
     expect(c.hp).toBe(120); expect(c.speed).toBeCloseTo(3.8 * 0.45, 5); // animalDefs stores wander speed
     expect(c.fleeSpeed).toBe(3.8); expect(c.attack).toMatchObject({ damage: 10, range: 1.2, cooldownSeconds: 1.3 });
     expect(c.fleeHpFrac).toBe(0.3); expect(c.fleeRange).toBe(10);
     expect(c.hearingMul).toBe(1.5); expect(c.pack).toBe(false);
-    expect(v.aggro).toEqual({ mode: "hostile", range: 3, leashRange: 10 });
+    expect(v.aggro).toEqual({ mode: "hostile", range: 2.1, leashRange: 10 }); // ADR-811: range 3 -> 2.1
     expect(v.hp).toBe(90); expect(v.fleeSpeed).toBe(3.2); expect(v.attack).toMatchObject({ damage: 8, range: 1.0, cooldownSeconds: 1.2 });
     expect(v.fleeHpFrac).toBe(0.2); expect(v.fleeRange).toBe(8);
     expect(v.hearingMul).toBe(1.3); expect(v.pack).toBe(false);
-    // Both are new species: distinct hp / speed / damage / range from the wolf (70 / 3.4 / 4 / 2.5)
-    // and the bear (260 / 3.3 / 24 / 5); the wolf stays goofy and the bear stays territorial.
+    // Both are new species: distinct hp / speed / damage / range from the wolf (70 / 3.4 / 4 / 1.75)
+    // and the bear (260 / 3.3 / 24 / 3.5); the wolf stays goofy and the bear stays territorial.
+    // (Ranges as of ADR-811.)
     const wolf = defOf("animal_wolf"), bear = defOf("animal_bear");
     expect([c.hp, v.hp]).not.toContain(wolf.hp);
     expect([c.attack!.damage, v.attack!.damage]).not.toContain(wolf.attack!.damage);
@@ -105,11 +106,11 @@ describe("ADR-540 new predators: defs", () => {
       expect(G.activityMul(d, "day")).toBe(0.4);
       expect(d.nightFleeHpFrac).toBe(0);
     }
-    // Effective ranges: cougar 4 -> 6.0 at night, 1.0 by day; wolverine 3 -> 4.5 / 0.75.
-    expect(defOf(COUGAR).aggro.range * G.aggroActivityMul(defOf(COUGAR), "night")).toBeCloseTo(6, 5);
-    expect(defOf(COUGAR).aggro.range * G.aggroActivityMul(defOf(COUGAR), "day")).toBeCloseTo(1, 5);
-    expect(defOf(WOLVERINE).aggro.range * G.aggroActivityMul(defOf(WOLVERINE), "night")).toBeCloseTo(4.5, 5);
-    expect(defOf(WOLVERINE).aggro.range * G.aggroActivityMul(defOf(WOLVERINE), "day")).toBeCloseTo(0.75, 5);
+    // Effective ranges (ADR-811 base cut): cougar 2.8 -> 4.2 at night, 0.7 by day; wolverine 2.1 -> 3.15 / 0.525.
+    expect(defOf(COUGAR).aggro.range * G.aggroActivityMul(defOf(COUGAR), "night")).toBeCloseTo(4.2, 5);
+    expect(defOf(COUGAR).aggro.range * G.aggroActivityMul(defOf(COUGAR), "day")).toBeCloseTo(0.7, 5);
+    expect(defOf(WOLVERINE).aggro.range * G.aggroActivityMul(defOf(WOLVERINE), "night")).toBeCloseTo(3.15, 5);
+    expect(defOf(WOLVERINE).aggro.range * G.aggroActivityMul(defOf(WOLVERINE), "day")).toBeCloseTo(0.525, 5);
   });
 
   it("solo hunters: neither joins packs, and the pack director composition is still wolf:bear 4:1", () => {
@@ -154,7 +155,7 @@ describe("ADR-540 new predators: spawn table", () => {
 
 describe("ADR-540 new predators: senses (ADR-537)", () => {
   it("a cougar hears a walk at 12 x 1.5 = 18 tiles and investigates", () => {
-    const w = rig(true, 12); // day: aggro range 1.0, so the 10-tile player is far outside it
+    const w = rig(true, 12); // day: aggro range 0.7 (ADR-811), so the 10-tile player is far outside it
     const p = quietPlayer(w, 400, 0);
     const cougar = G.spawnAnimal(w, COUGAR, 410, 0);
     G.makeNoise(w, p, 12); // walk: heard at 12 x 1.5 = 18 tiles
@@ -194,8 +195,8 @@ describe("ADR-540 new predators: senses (ADR-537)", () => {
 });
 
 describe("ADR-540 new predators: live hunts", () => {
-  it("a cougar engages at 5 tiles at night (inside 6.0) but not at 6.5 (outside)", () => {
-    for (const [px, attacks] of [[405, true], [406.5, false]] as const) {
+  it("a cougar engages at 4 tiles at night (inside 4.2, ADR-811) but not at 4.5 (outside)", () => {
+    for (const [px, attacks] of [[404, true], [404.5, false]] as const) {
       const w = rig(true, 0);
       const p = playerAt(w, px);
       const cougar = G.spawnAnimal(w, COUGAR, 400, 0);
@@ -209,8 +210,8 @@ describe("ADR-540 new predators: live hunts", () => {
     }
   });
 
-  it("a wolverine engages at 4 tiles at night (inside 4.5) but not at 5 (outside)", () => {
-    for (const [px, attacks] of [[404, true], [405, false]] as const) {
+  it("a wolverine engages at 3 tiles at night (inside 3.15, ADR-811) but not at 3.5 (outside)", () => {
+    for (const [px, attacks] of [[403, true], [403.5, false]] as const) {
       const w = rig(true, 0);
       const p = playerAt(w, px);
       const v = G.spawnAnimal(w, WOLVERINE, 400, 0);

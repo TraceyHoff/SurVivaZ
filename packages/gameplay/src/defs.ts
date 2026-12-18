@@ -118,7 +118,13 @@ export interface DiseasesTuning {
     /** ADR-726: enclosed-space spread — carriers in the same enclosed space expose at roomRadiusTiles
      *  and accumulate contact roomMul times faster. Absent = room spread off. */
     readonly roomRadiusTiles?: number; readonly roomMul?: number };
-  readonly exposure: { readonly coldSeconds: number; readonly heatSeconds: number; readonly sprintSeconds: number; readonly restSeconds: number };
+  readonly exposure: { readonly coldSeconds: number; readonly heatSeconds: number; readonly sprintSeconds: number; readonly restSeconds: number;
+    /** ADR-811: at/above this ambient air temperature (deg C; 23.9 = 75F) wetness alone accrues no
+     * cold/flu exposure — only a sustained cold body or prolonged immersion can sicken. Absent = 23.9. */
+    readonly warmAmbientC?: number;
+    /** ADR-811: continuous immersion (seconds in a water tile, hot springs excluded) after which a
+     * common cold is contracted even in warm weather. Absent = 600. */
+    readonly immersionSeconds?: number };
 }
 export interface ItemCount { readonly item: number; readonly count: number }
 export interface RecipeDef { readonly id: number; readonly key: string; readonly station: StationKind; readonly seconds: number; readonly ingredients: readonly ItemCount[]; readonly output: ItemCount; readonly skill: { readonly key: string; readonly level: number } | null; /** ADR-262: also craftable while holding the beginning torch */ readonly torch?: boolean }
@@ -172,6 +178,9 @@ export interface SeasonsTuning {
 export interface EnvironmentTuning {
   readonly dayLengthSeconds: number; readonly startTimeOfDay: number; readonly baseTemp: number; readonly dayNightAmplitude: number;
   readonly nightThreatMul: number; readonly wetChill: number; readonly dryPerSec: number; readonly heatDryMul: number;
+  /** ADR-811: drying-rate sun factor — rate x (1 + drySunMul x sunLevel), sunLevel 0..1 from the
+   * clear-sky daylight curve times the spot's sun exposure. Absent = 1. */
+  readonly drySunMul?: number;
   /** ADR-708: extra felt-temperature chill while standing in a water tile (deep water full, shallows
    *  half) — immersion strips heat far faster than wet clothes. Absent = 10. */
   readonly immersionChill?: number;

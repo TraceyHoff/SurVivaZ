@@ -13,8 +13,11 @@ import { secondsToTicks, type GameDefs } from "../defs.js";
 import { ConsumeFail, ConsumeFailed, emit } from "../events.js";
 import { readSlots, slotItem, writeSlots } from "../inventory.js";
 import { shelterAt } from "../building/shelter.js";
-import { contractDisease, cureDisease, ensureDiseases, hasDisease, activeDiseases, nearLitCampfire, wearsMask, CARE_CURE_SECONDS, FLU_AFTER_SECONDS, careStatus, coldContractedTick, infectionTier, isBleedingStaunched } from "../diseases.js";
+import { contractDisease, cureDisease, ensureDiseases, hasDisease, activeDiseases, nearLitCampfire, wearsMask, CARE_CURE_SECONDS, FLU_AFTER_SECONDS, IMMERSION_ILLNESS_SECONDS, WARM_AMBIENT_C, careStatus, coldContractedTick, infectionTier, isBleedingStaunched } from "../diseases.js";
 import { wetIllnessTimeMul, wetnessStage } from "../exposure-stages.js";
+import { ambientTemperature } from "./environment.js";
+import { inWater } from "./movement.js";
+import { isSpringAt } from "../river_current.js"; // ADR-723
 import { pendingReady } from "../ready.js";
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -132,13 +135,32 @@ export function diseaseSystem(world: World, dt: number): void {
     const wet = world.getField(e, Exposure, "wetness") ?? 0;
     const illnessTimeMul = wetIllnessTimeMul(wet);
     // ADR-278: continuous cold OR continuous wetness is an illness exposure; brief wetting dries before the long threshold.
-    if (body < vt.hypothermiaBelow || wetnessStage(wet) !== undefined) {
+    // ADR-811: wetness alone is an exposure only in cold air. At/above warmAmbientC (75F) a soaking is
+    // not a flu risk — the risk follows a sustained cold BODY (which is what fall/spring/winter
+    // wetness actually produces, via wet chill and lost insulation), plus prolonged immersion below.
+    const tf = world.get(e, Transform)!;
+    const coldBody = body < vt.hypothermiaBelow;
+    const wetExposure = !coldBody && wetnessStage(wet) !== undefined
+      && ambientTemperature(world, tf.x, tf.y) < (tun.exposure.warmAmbientC ?? WARM_AMBIENT_C);
+    if (coldBody || wetExposure) {
       world.setField(e, Diseases, "coldTicks", (world.getField(e, Diseases, "coldTicks") ?? 0) + 1);
       if ((world.getField(e, Diseases, "coldTicks") ?? 0) >= secondsToTicks(tun.exposure.coldSeconds * illnessTimeMul, dt)) {
         world.setField(e, Diseases, "coldTicks", 0);
         if (!hasDisease(world, e, "common_cold")) contractDisease(world, e, "common_cold", dt);
       }
     } else world.setField(e, Diseases, "coldTicks", 0);
+    // ADR-811: prolonged immersion — continuous time standing in a water tile (the exposure system's
+    // own immersion test: z guard so a deck over water is not immersion, hot springs excluded
+    // because spring water warms the bather, ADR-723) sickens even in warm weather once it passes
+    // immersionSeconds. Leaving the water resets the clock.
+    const immersed = tf.z < 0.5 && inWater(world, tf.x, tf.y) && !isSpringAt(world, tf.x, tf.y);
+    if (immersed) {
+      const it = (world.getField(e, Diseases, "immersionTicks") ?? 0) + 1;
+      if (it >= secondsToTicks(tun.exposure.immersionSeconds ?? IMMERSION_ILLNESS_SECONDS, dt)) {
+        world.setField(e, Diseases, "immersionTicks", 0);
+        if (!hasDisease(world, e, "common_cold")) contractDisease(world, e, "common_cold", dt);
+      } else world.setField(e, Diseases, "immersionTicks", it);
+    } else if ((world.getField(e, Diseases, "immersionTicks") ?? 0) !== 0) world.setField(e, Diseases, "immersionTicks", 0);
     // Heatstroke retains its original independent timer even while wet.
     if (body > vt.hyperthermiaAbove) {
       world.setField(e, Diseases, "heatTicks", (world.getField(e, Diseases, "heatTicks") ?? 0) + 1);

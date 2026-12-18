@@ -120,6 +120,13 @@ export const DISEASES_INFECTION_CLOCK_MIGRATIONS: readonly AddedFields[] = [
   { component: "Diseases", fields: ["infectionHz"] },
   { component: "Diseases", fields: ["careTicks", "infectionHz"] },
 ];
+/** ADR-811: Diseases gained immersionTicks (0 = legacy: no prolonged-immersion progress yet), one
+ * entry per prior layout era (current, pre-infectionHz, pre-careTicks). */
+export const DISEASES_IMMERSION_MIGRATIONS: readonly AddedFields[] = [
+  { component: "Diseases", fields: ["immersionTicks"] },
+  { component: "Diseases", fields: ["immersionTicks", "infectionHz"] },
+  { component: "Diseases", fields: ["immersionTicks", "careTicks", "infectionHz"] },
+];
 /** ADR-287: finite fertilizer timer; legacy fertilized flags receive one dose in gameplay. */
 export const CROP_FERTILIZER_MIGRATION: AddedFields = { component: "Crop", fields: ["fertilizerUntilTick"] };
 /** ADR-411: TerrainEdit.dig widened i8 -> i16 (the shovel's ±300-level range does not fit a byte); old values
@@ -129,7 +136,7 @@ export const TERRAIN_EDIT_WIDEN_MIGRATION: AddedFields = { component: "TerrainEd
 export const WELL_LEVEL_WIDEN_MIGRATION: AddedFields = { component: "Well", fields: [], widened: { level: "u8" } };
 /** ADR-519: Vehicle gained paint (0 = unpainted; gameplay's vehicleSystem assigns a pick on the next tick). */
 export const VEHICLE_PAINT_MIGRATION: AddedFields = { component: "Vehicle", fields: ["paint"] };
-export const DEFAULT_MIGRATIONS: readonly AddedFields[] = [VEHICLE_PAINT_MIGRATION, ...CRAFTER_ID_MIGRATIONS, APPEARANCE_VERSION_MIGRATION, ...CONTAINER_96_MIGRATIONS, ...INVENTORY_24_MIGRATIONS, ...APPEARANCE_HANDS_MIGRATIONS, APPEARANCE_SKIN_SCHEME_MIGRATION, PROGRESSION_TREES_MIGRATION, LOOTBAG_DESPAWN_MIGRATION, WORLD_RULES_AI_HUMANS_MIGRATION, ...WORLD_RULES_ZOMBIES_MIGRATIONS, ...WORLD_RULES_CREATIVE_MIGRATIONS, ...WORLD_RULES_HARDCORE_MIGRATIONS, ...QUALITY_MIGRATIONS, ...CROP_SOIL_MIGRATIONS, ...CROP_VIGOR_MIGRATIONS, GROWNPLANT_VIGOR_MIGRATION, DISEASES_CARE_TICKS_MIGRATION, ...DISEASES_INFECTION_CLOCK_MIGRATIONS, CROP_FERTILIZER_MIGRATION, TERRAIN_EDIT_WIDEN_MIGRATION, WELL_LEVEL_WIDEN_MIGRATION];
+export const DEFAULT_MIGRATIONS: readonly AddedFields[] = [VEHICLE_PAINT_MIGRATION, ...CRAFTER_ID_MIGRATIONS, APPEARANCE_VERSION_MIGRATION, ...CONTAINER_96_MIGRATIONS, ...INVENTORY_24_MIGRATIONS, ...APPEARANCE_HANDS_MIGRATIONS, APPEARANCE_SKIN_SCHEME_MIGRATION, PROGRESSION_TREES_MIGRATION, LOOTBAG_DESPAWN_MIGRATION, WORLD_RULES_AI_HUMANS_MIGRATION, ...WORLD_RULES_ZOMBIES_MIGRATIONS, ...WORLD_RULES_CREATIVE_MIGRATIONS, ...WORLD_RULES_HARDCORE_MIGRATIONS, ...QUALITY_MIGRATIONS, ...CROP_SOIL_MIGRATIONS, ...CROP_VIGOR_MIGRATIONS, GROWNPLANT_VIGOR_MIGRATION, DISEASES_CARE_TICKS_MIGRATION, ...DISEASES_INFECTION_CLOCK_MIGRATIONS, ...DISEASES_IMMERSION_MIGRATIONS, CROP_FERTILIZER_MIGRATION, TERRAIN_EDIT_WIDEN_MIGRATION, WELL_LEVEL_WIDEN_MIGRATION];
 
 const BYTES: Record<FieldType, number> = { f32: 4, f64: 8, i8: 1, u8: 1, i16: 2, u16: 2, i32: 4, u32: 4 };
 export const oldSchemaOf = (s: Schema, added: readonly string[], grown: Readonly<Record<string, number>> = {}, oldDefaults: Readonly<Record<string, number>> = {}, widened: Readonly<Record<string, FieldType>> = {}): Schema =>

@@ -91,7 +91,7 @@ describe("ADR-494 wolves hunt in packs", () => {
 
   it("a wolf with its own target keeps it instead of sharing", () => {
     const w = worldWithAnimalAI();
-    setTimeOfDay(w, 0, 0); // ADR-538: night, so B engages P2 at 1 tile (inside the 3.75 night range; by day it is outside 0.625 and B would share instead)
+    setTimeOfDay(w, 0, 0); // ADR-538/811: night, so B engages P2 at 1 tile (inside the 2.625 night range; by day it is outside 0.4375 and B would share instead)
     G.spawnPlayer(w, { x: 400, y: 0, maxWeight: 0, clientId: 1 }); // P1: A's prey
     G.spawnPlayer(w, { x: 407, y: 0, maxWeight: 0, clientId: 2 }); // P2: B's own prey, 1 tile away
     G.spawnAnimal(w, WOLF, 401, 0); // A attacks P1

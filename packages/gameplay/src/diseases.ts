@@ -82,7 +82,7 @@ export function clearAfflictions(world: World, e: Entity): void {
     if (s >= 0) {
       for (let i = 0; i < MAX_DISEASES; i++) { st.data.disease[s * MAX_DISEASES + i] = 0; st.data.untilTick[s * MAX_DISEASES + i] = 0; }
       st.data.coldTicks[s] = 0; st.data.heatTicks[s] = 0; st.data.sprintTicks[s] = 0; st.data.restTicks[s] = 0;
-      st.data.contactTicks[s] = 0; st.data.careTicks[s] = 0; st.data.infectionHz[s] = DEFAULT_TICK_HZ;
+      st.data.contactTicks[s] = 0; st.data.careTicks[s] = 0; st.data.immersionTicks[s] = 0; st.data.infectionHz[s] = DEFAULT_TICK_HZ;
       st.markChanged(entityIndex(e));
     }
   }
@@ -174,6 +174,14 @@ export const CARE_CURE_SECONDS = 240;
 export const CARE_DRY_MAX = 0.05;
 /** Task 31: seconds of untreated cold before it develops into flu. Care (240s) beats it when started promptly. */
 export const FLU_AFTER_SECONDS = 300;
+/** ADR-811: 75F in the game's Celsius. At/above this ambient air temperature, wetness alone accrues
+ * no cold/flu exposure — illness follows a sustained cold body, not the wet flag (diseases.json
+ * exposure.warmAmbientC overrides). */
+export const WARM_AMBIENT_C = 23.9;
+/** ADR-811: continuous immersion (seconds standing in a water tile, hot springs excluded) that
+ * contracts a common cold even in warm weather — a long extended swim/wade, far beyond the ~7s it
+ * takes to get soaked (diseases.json exposure.immersionSeconds overrides). */
+export const IMMERSION_ILLNESS_SECONDS = 600;
 
 /** Care-cure state for an entity: whether it is sick, seconds of care still needed, and which conditions are unmet. */
 export interface CareStatus { sick: boolean; secondsLeft: number; missing: string[] }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Weather } from "@engine/core";
+import { setSeason, Weather } from "@engine/core";
 import * as G from "../src/index.js";
 import { makeWorld } from "./helpers.js";
 
@@ -89,13 +89,15 @@ describe("ADR-278 wetness worsens illness, never directly damages HP", () => {
     }
   });
   it.each([false, true])("wetness alone also requires several continuous minutes (AI human %s)", ai => {
+    // ADR-811: the wet-alone exposure path now requires cold air, so the world is pinned to winter
+    // (the default test world is hot summer, where wetness alone no longer accrues — see adr811 tests).
     for(const [wet,seconds] of [[.2,342],[.5,324],[1,306]] as const){
-      const w=makeWorld(),p=G.spawnPlayer(w,{x:0,y:0});if(ai)G.setAiHumanPredicate(w,e=>e===p);
+      const w=makeWorld();setSeason(w,2);const p=G.spawnPlayer(w,{x:0,y:0});if(ai)G.setAiHumanPredicate(w,e=>e===p);
       w.set(p,G.Exposure,{wetness:wet});G.ensureDiseases(w,p);w.setField(p,G.Diseases,"coldTicks",seconds*20-2);
       G.diseaseSystem(w,0.05);expect(G.hasDisease(w,p,"common_cold")).toBe(false);G.diseaseSystem(w,0.05);expect(G.hasDisease(w,p,"common_cold")).toBe(true);
       expect(w.getField(p,G.Health,"hp")).toBe(100);
     }
-    const w=makeWorld(),p=G.spawnPlayer(w,{x:0,y:0});G.ensureDiseases(w,p);w.setField(p,G.Diseases,"coldTicks",360*20-1);
+    const w=makeWorld();setSeason(w,2);const p=G.spawnPlayer(w,{x:0,y:0});G.ensureDiseases(w,p);w.setField(p,G.Diseases,"coldTicks",360*20-1);
     G.diseaseSystem(w,0.05);expect(G.hasDisease(w,p,"common_cold")).toBe(false);expect(w.getField(p,G.Diseases,"coldTicks")).toBe(0);
   });
   it.each([false, true])("untreated cold becomes flu faster when wetter (AI human %s)", ai => {

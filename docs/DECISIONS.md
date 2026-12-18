@@ -18524,3 +18524,87 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   line shows a `menu` stage. If a hang remains, the same readout says
   which stage stopped (menu not shown yet / hash-gate state / boot
   sub-phases) — that readout is the next diagnosis input.
+- ADR-811 Wet-illness rules, weather-driven drying, smaller aggro range
+  (user ask 2026-12-18: no flu/cold from being wet when it is warm —
+  75F or higher, especially summer — unless the body stays cold for a
+  long stretch (fall/spring/winter) or the character stays in the water
+  a long extended period; drenched characters should dry much faster
+  with summer heat, warm air, wind and sun, slower when overcast, cold
+  or calm; aggressive animals should have a smaller aggro range).
+  * Illness (systems/diseases.ts, diseases.ts, diseases.json): the
+    ADR-278 rule accrued coldTicks from sustained cold body OR any
+    wetness (threshold coldSeconds 360 x wetIllnessTimeMul 1/0.95/0.9/
+    0.85 by stage). The wetness disjunct is now gated on the ambient
+    air temperature at the entity (ambientTemperature): wetness alone
+    accrues only below exposure.warmAmbientC = 23.9 (75F in the game's
+    Celsius; summer runs 21.1–31.1C, so summer soakings are exempt).
+    The body-cold path (bodyTemp < hypothermiaBelow 35C) is unchanged
+    and not warm-gated — in cold seasons wetness still sickens, via
+    the cold body it actually produces. Prolonged immersion is the one
+    warm exception: a new networked+persistent Diseases field
+    immersionTicks counts continuous ticks standing in a water tile
+    (z < 0.5 guard as in exposureSystem; hot springs excluded via
+    isSpringAt, ADR-723 — spring water warms the bather) and contracts
+    common_cold at exposure.immersionSeconds = 600 (10 continuous
+    minutes — a long extended swim/wade, vs ~7 s to get soaked and
+    306–360 s for the cold paths); leaving the water resets it, and
+    clearAfflictions zeroes it. Cold->flu progression (FLU_AFTER_
+    SECONDS with the wet mul) and transmission are unchanged — the
+    ruling governs acquisition. Players and AI humans share the path
+    (diseaseSystem queries Survival+Health+Transform for both).
+    Persistence: DISEASES_IMMERSION_MIGRATIONS (three layout eras) in
+    persist/migrate.ts; schema hash 0xbcd3b914 -> 0x7d474c94, re-pinned
+    in adr360/adr371 with attribution. diseases.json exposure gains
+    warmAmbientC/immersionSeconds (defs type optional with code
+    fallbacks 23.9/600, so defs overrides that replace the exposure
+    object wholesale keep working).
+  * Drying (systems/environment.ts exposureSystem, exposure-stages.ts,
+    ui/menus.ts): the rate was dryPerSec 0.02 x fire (x3 near heat) x
+    wind (1 + 0.5 x windSpeed/12 when wind-exposed) x humidity
+    (max(0.25, 1 - humidity), ADR-488). It is now one shared formula,
+    entityDryRate: base x fire x wind x humidity x temperatureDryMul
+    (ambient warmth) x (1 + drySunMul x sunLevel). temperatureDryMul
+    anchors (deg C -> x): -10 -> 0.5, 0 -> 0.65, 10 -> 0.85, 20 ->
+    1.1, 30 -> 1.5, 38 -> 1.7 (piecewise-linear, clamped). sunLevel =
+    dryingSunCurve (clear/heat skies only, solar-noon peak — the
+    chunk-surface sun curve) x the spot's sun exposure (shelterAt
+    .sun; a roof zeroes it); environment.json drySunMul = 1. Full dry
+    from soaked (115 s at product 1.0, humidity 0.5): hot sunny windy
+    summer midday (31C, sun 1, wind 12) rate x4.62 of the cold-calm
+    product — ~50 s; cold overcast calm (0C, no sun, no wind) x0.65 —
+    ~353 s; by a fire x3 on top of either. Rain and standing in water
+    still wet instead of drying (the branches above the drying branch
+    are untouched), so the rate never applies in water and never goes
+    negative. The character sheet's dry-time estimate now calls the
+    same entityDryRate (it previously used fire only), so the sheet
+    quotes the sim's own clock.
+  * Aggro (data/ai.json only — acquisition range = aggro.range x fog
+    x aggroActivity as before; leashRange, chase, speeds, damage,
+    pack behaviour and the Task 15 retaliation path untouched):
+    wolf hostile 2.5 -> 1.75, cougar hostile 4 -> 2.8, wolverine
+    hostile 3 -> 2.1, bear territorial 5 -> 3.5, bear zombies-off
+    hostile 8 -> 5.6, snake territorial 1.6 -> 1.1 (all -30/31%).
+    Effective ADR-538 windows move with them (wolf night 3.75 ->
+    2.625, day 0.625 -> 0.4375; bear night 7.5 -> 5.25; boosted bear
+    night 12 -> 8.4). Defensive kinds (boar/elk/moose/bison/goose/
+    goat/cow/yak/dogs/cats/bee) keep their ranges — they engage only
+    when hurt, so their range is the close-range fight-back radius;
+    zombies and bot raiders are not animals and are untouched. A hurt
+    animal still engages its attacker within leashRange regardless of
+    the smaller acquisition range (pinned by test).
+  * Tests: new adr811_wet_illness_drying_aggro.test.ts (17: warm-wet
+    no accrual for player + bot over 700 s; cold body contracts in
+    warm air; wet-alone contracts in winter for player + bot;
+    immersion contracts at threshold in warm weather for player +
+    bot, resets on exit, never accrues in a hot spring; temperature
+    table + rate-ratio pins; live hot-vs-cold drying; rain/in-water
+    never dry; aggro defs, old-range no-acquire vs new-range acquire,
+    hurt-animal retaliation, deer unchanged). Re-pins: exposure-stages
+    wet-alone test pinned to winter (its default world is warm
+    summer, where the path is now correctly off); adr270 exposure
+    object gains the two new keys; task31 fire-drying (near 0.25 ->
+    0, far 0.425 -> 0.24) and sheet dry times (45–46 -> 29–31 s,
+    by-fire 15–16 -> 9–11 s) at the new rates; task33 step-out drying
+    (0.2 left -> fully dry in the hot sunny test world); adr538 +
+    adr540 effective-range tables and live engagement distances;
+    animals/adr494 comments updated to the new windows.

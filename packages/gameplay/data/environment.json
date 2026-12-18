@@ -13,6 +13,7 @@
   "springHealPerSec": 0.5,
   "dryPerSec": 0.02,
   "heatDryMul": 3,
+  "drySunMul": 1,
   "shelterTempBonus": 4,
   "weather": [
     {

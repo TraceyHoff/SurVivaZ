@@ -37,6 +37,22 @@ export function dryWetness(wet: number, seconds: number, baseRate: number): numb
   }
   return value < 1e-8 ? 0 : value;
 }
+/** ADR-811: ambient-air warmth factor on the drying rate — warm air pulls moisture out, cold air
+ * barely dries. Piecewise-linear anchors (deg C -> multiplier): freezing air halves the base rate,
+ * a mild day is near-neutral, hot summer air is half again as fast. Pure, so the character sheet
+ * and the exposure system share one table. */
+const TEMP_DRY_ANCHORS: readonly (readonly [number, number])[] = [[-10, 0.5], [0, 0.65], [10, 0.85], [20, 1.1], [30, 1.5], [38, 1.7]];
+export function temperatureDryMul(ambientC: number): number {
+  const a = TEMP_DRY_ANCHORS;
+  if (ambientC <= a[0]![0]) return a[0]![1];
+  for (let i = 1; i < a.length; i++) {
+    if (ambientC <= a[i]![0]) {
+      const [x0, y0] = a[i - 1]!; const [x1, y1] = a[i]!;
+      return y0 + (y1 - y0) * (ambientC - x0) / (x1 - x0);
+    }
+  }
+  return a[a.length - 1]![1];
+}
 /** Time to fully dry, including the progressively faster lower stages. Fire multiplies baseRate. */
 export function wetDrySeconds(wet: number, baseRate: number): number {
   let seconds = 0, bottom = 0;

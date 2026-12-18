@@ -32,10 +32,11 @@ import { PowerToggleCmd } from "../power/commands.js";
 import { POWER, poweredTierAllowed, poweredTierIndex, powerWhyText } from "../power/data.js";
 import { CancelQueuedCraftCmd, MAX_CRAFT_COUNT, QueueCraftCmd, craftQueueReason, owedOf } from "../systems/craft_queue.js";
 import { pieceCost, pieceGates, zonesAt } from "../building/place.js";
+import { shelterAt } from "../building/shelter.js";
 import { isCreativePlayer } from "../creative.js";
 import { hasSkillUnlock, unlockRequirement, xpToNext } from "../skills/tree.js";
 import { activeDiseases, careStatus, diseasePresentation, CARE_DRY_MAX } from "../diseases.js";
-import { ambientTemperature, effectiveInsulation, heatAt, shelteredAirTemp, weatherDef, worldSeason } from "../systems/environment.js";
+import { ambientHumidity, ambientTemperature, dryingSunCurve, effectiveInsulation, entityDryRate, heatAt, shelteredAirTemp, weatherDef, worldSeason } from "../systems/environment.js";
 import { BoilCmd, DepositCmd, EquipCmd, PaintCmd, PlaceCmd, ToggleDoorCmd, ToggleFireCmd, UseCmd, WearCmd, WithdrawCmd } from "../input.js";
 import { AttachKind, Equipment, PieceLink, Power, PowerInfo, PowerStore, Worn } from "../components.js";
 import { pieceOf, resolveAttachment } from "../building/links.js";
@@ -399,14 +400,16 @@ export function characterSheetView(c: MenuCtx): CharacterSheetView | undefined {
   const air = t ? shelteredAirTemp(w, t.x, t.y, t.z, undefined, w.getField(p, RoomHeat, "heat") ?? 0) : undefined;
   const ambient = t ? ambientTemperature(w, t.x, t.y) : ambientTemperature(w);
   const si = worldSeason(w);
-  // Task 31: wetness + care timers for the sheet. Drying rate matches exposureSystem (dryPerSec, x3 by a fire);
-  // in rain while exposed the player is still getting wetter, so there is no dry time to show.
+  // Task 31: wetness + care timers for the sheet. Drying rate is exposureSystem's own entityDryRate
+  // (ADR-811: fire, wind, humidity, air warmth and sun all count); in rain while exposed the player
+  // is still getting wetter, so there is no dry time to show.
   const wet = w.getField(p, Exposure, "wetness") ?? 0;
   const heat = t ? heatAt(w, t.x, t.y, t.z) : 0;
   const env = gameplayDefs(w).environment;
   const wdef = weatherDef(env, w.env(Weather).kind as WeatherKind);
   const gettingWetter = wdef.wetnessPerSec > 0 && (air?.exposure ?? 1) > 0;
-  const dryRate = env.dryPerSec * (heat > 0 ? env.heatDryMul : 1);
+  const sh = t ? shelterAt(w, t.x, t.y, t.z) : undefined;
+  const dryRate = entityDryRate(env, { heat, windExposure: sh?.wind ?? 0, windSpeed: w.env(Weather).windSpeed, humidity: t ? ambientHumidity(w, t.x, t.y) : 0.5, ambientC: ambient, sunLevel: dryingSunCurve(w) * (sh?.sun ?? 0) });
   const care = careStatus(w, p);
   const insClothing = w.getField(p, Exposure, "insulation") ?? 0;
   return {

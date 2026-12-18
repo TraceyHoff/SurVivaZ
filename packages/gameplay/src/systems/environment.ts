@@ -22,7 +22,7 @@ import { DayPhase, DayPhaseChanged, emit, WeatherChanged } from "../events.js";
 import { EmitterKind, isRaining } from "../realism.js";
 import { shelterAt, roomOpennessAt, type Shelter } from "../building/shelter.js";
 import { waterproofOf } from "../combat/arms.js";
-import { dryWetness } from "../exposure-stages.js";
+import { dryWetness, temperatureDryMul } from "../exposure-stages.js";
 import { inDeepWater, inWater } from "./movement.js";
 import { FREEZING_C, isWaterFrozen } from "../frozen.js"; // ADR-450: the constant lives in frozen.ts (cycle-free home)
 import { TerrainRes, ChunkSurfaces, ensureChunkSurface, snowRemainder } from "../world.js"; // ADR-466: snow remainder + chunk-centre water check
@@ -447,6 +447,28 @@ export function ambientHumidity(world: World, x = 0, y = 0): number {
  * dampest lowlands (humidity 0.9) runs at a quarter rate instead of stalling at a tenth. */
 export function humidityDryMul(humidity: number): number { return Math.max(0.25, 1 - humidity); }
 
+/** ADR-811: how much drying sun the sky offers right now (0..1): clear or heat skies only, peaking
+ * at solar noon on the same curve chunkSurfaceSystem dries the ground with. A spot's local sun
+ * level is this times its sun exposure (shelterAt().sun — a roof zeroes it). */
+export function dryingSunCurve(world: World): number {
+  const kind = world.env(Weather).kind as WeatherKind;
+  if (kind !== WeatherKind.Clear && kind !== WeatherKind.Heat) return 0;
+  return Math.max(0, -Math.cos(2 * Math.PI * sunFractionOf(timeOfDay(world))));
+}
+
+/** ADR-811: an entity's drying rate (wetness per second, before dryWetness's staged band
+ * multipliers): base x fire heat (ADR-465) x wind (ADR-465) x humidity (ADR-488) x air warmth x
+ * sun. Single home for the formula — exposureSystem (the sim) and the character sheet's dry-time
+ * estimate both call it, so the sheet never quotes a different clock than the sim runs. */
+export function entityDryRate(env: EnvironmentTuning, f: { heat: number; windExposure: number; windSpeed: number; humidity: number; ambientC: number; sunLevel: number }): number {
+  return env.dryPerSec
+    * (f.heat > 0 ? env.heatDryMul : 1)
+    * (f.windExposure > 0 ? 1 + env.surface.windDryMul * f.windSpeed / env.surface.windDryRefSpeed : 1)
+    * humidityDryMul(f.humidity)
+    * temperatureDryMul(f.ambientC)
+    * (1 + (env.drySunMul ?? 1) * f.sunLevel);
+}
+
 /** ADR-488: damp air rots food faster — decay x `(1 + humidity)`, up to twice as fast in the dampest places. */
 export function humiditySpoilMul(humidity: number): number { return 1 + humidity; }
 
@@ -549,6 +571,7 @@ export function exposureSystem(world: World, dt: number): void {
   // (~3.7us a call: gameplayDefs + env + timeOfDay + worldSeason + seasonalTemperature).
   const hasClimate = !!world.getResource(ClimateRes);
   const ambient0 = hasClimate ? undefined : ambientTemperature(world);
+  const drySun = dryingSunCurve(world); // ADR-811: per-run sky sun for the drying rate (per-entity exposure scales it)
   const hasRoomHeat = world.isRegistered(RoomHeat);
   const emitters = world.getResource(EmitterIndexRes);
   const expires = world.tick + EXPOSURE_EVERY * 2 + 1;
@@ -580,6 +603,7 @@ export function exposureSystem(world: World, dt: number): void {
       if (world.has(e, RoomHeat)) world.setField(e, RoomHeat, "heat", roomHeat);
       else world.add(e, RoomHeat, { heat: roomHeat });
     }
+    const ambient = isUnderground(world, x, y) ? TERRAIN.undergroundTempC : ambient0 ?? sample!.temperature; // ADR-263
     let wet = ex.data.wetness[s]!;
     // Task 33: standing in a water tile wets you (and your worn gear, which shares your wetness) even when
     // it is not raining. Drying afterwards follows the existing rules below (indoors / by a fire).
@@ -592,9 +616,12 @@ export function exposureSystem(world: World, dt: number): void {
     // ground wind-drying in chunkSurfaceSystem (surface.windDryMul), so a windy day dries wet clothes.
     // ADR-488: damp air dries clothes slower (humidityDryMul, floored at 0.25); no ClimateRes reads
     // the 0.5 band default. Clothes only in v1 — ground drying (chunkSurfaceSystem) is untouched.
-    else wet = dryWetness(wet, dt, env.dryPerSec * (heat > 0 ? env.heatDryMul : 1) * (sh.wind > 0 ? 1 + env.surface.windDryMul * w.windSpeed / env.surface.windDryRefSpeed : 1) * humidityDryMul(sample?.humidity ?? 0.5));
+    // ADR-811: warm air and sun dry too (entityDryRate) — a drenched character on a hot, sunny,
+    // windy summer day dries several times faster than in cold overcast calm. Standing in water and
+    // being rained on still wet instead of drying (the branches above), so the rate never goes
+    // negative and never applies in the water.
+    else wet = dryWetness(wet, dt, entityDryRate(env, { heat, windExposure: sh.wind, windSpeed: w.windSpeed, humidity: sample?.humidity ?? 0.5, ambientC: ambient, sunLevel: drySun * sh.sun }));
     wet = Math.min(1, Math.max(0, wet));
-    const ambient = isUnderground(world, x, y) ? TERRAIN.undergroundTempC : ambient0 ?? sample!.temperature; // ADR-263
     // Task 23: clothing insulation pulls felt toward the comfort band — it warms in the cold and shades in the heat
     // (a fur coat no longer cooks its wearer in a heat wave); higher tiers insulate more (items.json).
     // Task 31: wet clothing insulates less (effectiveInsulation); all worn insulation contributes continuously.

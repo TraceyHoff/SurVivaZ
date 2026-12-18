@@ -83,8 +83,8 @@ describe("Task 31: rain wetting", () => {
     w.setField(near, G.Exposure, "wetness", 0.5); w.setField(far, G.Exposure, "wetness", 0.5);
     G.spawnStation(w, G.StationKind.Campfire, 1, 0); // lit by default
     steps(w, 15 * SEC);
-    expect(wetOf(w, near)).toBeCloseTo(0.25, 1); // ADR-488: humidity halves the drying rate (0.5 at the default 50% humidity) — 0.5 dries to ~0.25 in 15 s by a fire instead of ~0; still faster than the open
-    expect(wetOf(w, far)).toBeCloseTo(0.425, 1); // ADR-488: 0.02/s in the open, halved by humidity (staged band 0.5)
+    expect(wetOf(w, near)).toBeCloseTo(0, 1); // ADR-811: the default world is a hot sunny summer day (~31C, full sun), so by a fire a 0.5 soaking now dries fully inside 15 s (was ~0.25 under ADR-488's humidity-only rate)
+    expect(wetOf(w, far)).toBeCloseTo(0.24, 1); // ADR-811: in the open the warmth x sun factors roughly double the ADR-488 rate — 0.5 dries to ~0.24 in 15 s (was 0.425); still slower than by the fire
   });
 });
 
@@ -178,18 +178,19 @@ describe("Task 31: character sheet timers", () => {
     let s = sheetFor(w, p);
     expect(s.wetness).toBe(0); expect(s.drySeconds).toBeUndefined(); expect(s.careSecondsLeft).toBeUndefined();
     expect(s.careMissing).toEqual([]); expect(s.diseases).toEqual([]);
-    // wet in clear weather: 0.6 crosses Wet and Damp: ~45s to dry
+    // wet in clear weather: 0.6 crosses Wet and Damp. ADR-811: summer noon (hot air + full sun via
+    // entityDryRate) dries it in ~30s — the sheet quotes the sim's own rate (was ~45s pre-ADR-811).
     w.setField(p, G.Exposure, "wetness", 0.6);
     s = sheetFor(w, p);
     expect(s.wetness).toBeCloseTo(0.6, 2);
-    expect(s.drySeconds).toBeGreaterThanOrEqual(45); expect(s.drySeconds).toBeLessThanOrEqual(46);
+    expect(s.drySeconds).toBeGreaterThanOrEqual(29); expect(s.drySeconds).toBeLessThanOrEqual(31);
     expect(s.dryByFire).toBe(false);
     // next to a lit campfire the same wetness dries ~3x faster
     G.spawnStation(w, G.StationKind.Campfire, 1, 0);
     steps(w, 8); // emitter index picks the lit fire up
     s = sheetFor(w, p);
     expect(s.dryByFire).toBe(true);
-    expect(s.drySeconds).toBeGreaterThanOrEqual(15); expect(s.drySeconds).toBeLessThanOrEqual(16);
+    expect(s.drySeconds).toBeGreaterThanOrEqual(9); expect(s.drySeconds).toBeLessThanOrEqual(11);
     // sick with 120s of care banked: 120s left, nothing missing (dry again after the fire dried us)
     expect(G.contractDisease(w, p, "common_cold")).toBe(true);
     w.setField(p, G.Exposure, "wetness", 0);

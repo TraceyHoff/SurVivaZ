@@ -2,11 +2,14 @@
 // The aggro range now uses its own per-phase window (`aggroActivity`, ai.json) instead of the
 // wander/activity window: wolf and bear engage at 1.5x range at night (wolf 2.5 -> 3.75, bear
 // 5 -> 7.5) and at 0.25x by day (wolf 0.625, bear 1.25), so the day/night contrast reads.
+// ADR-811: the base ranges were cut ~30% (wolf 1.75, bear 3.5, zombies-off bear 5.6), so the
+// effective windows are now wolf 2.625 night / 0.4375 day, bear 5.25 / 0.875, boosted bear
+// 8.4 / 1.4 — the phase multipliers themselves are unchanged.
 // The wander share still uses `activity` (wolf night 1.0, day 0.4), so night hunters are not
 // also night restless wanderers. Wolves never flee at night (`nightFleeHpFrac` 0); by day they
 // still break off at 70% hp. This slice is NOT gated on the zombies toggle — night predators
 // are scarier whether zombies are on or off — and it composes with ADR-536: a zombies-off
-// bear's boosted range 8 is 12 at night and 2 by day. Zombies are out of scope (their
+// bear's boosted range 8 was 12 at night and 2 by day (5.6 -> 8.4 / 1.4 since ADR-811). Zombies are out of scope (their
 // day/night temperament already exists in `zombieAggressive()`); defensive/passive animals
 // are unchanged (their aggro window defaults to their activity window).
 import { describe, expect, it } from "vitest";
@@ -64,26 +67,26 @@ describe("ADR-538 night aggression: tables", () => {
       expect(G.activityMul(defOf(k), "day")).toBe(0.4);
       expect(G.activityMul(defOf(k), "dawn")).toBe(0.4);
     }
-    // Effective ranges: wolf 2.5 -> 3.75 at night, 0.625 by day; bear 5 -> 7.5 / 1.25.
-    expect(defOf("animal_wolf").aggro.range * G.aggroActivityMul(defOf("animal_wolf"), "night")).toBeCloseTo(3.75, 5);
-    expect(defOf("animal_wolf").aggro.range * G.aggroActivityMul(defOf("animal_wolf"), "day")).toBeCloseTo(0.625, 5);
-    expect(defOf("animal_bear").aggro.range * G.aggroActivityMul(defOf("animal_bear"), "night")).toBeCloseTo(7.5, 5);
-    expect(defOf("animal_bear").aggro.range * G.aggroActivityMul(defOf("animal_bear"), "day")).toBeCloseTo(1.25, 5);
+    // Effective ranges (ADR-811 base cut): wolf 1.75 -> 2.625 at night, 0.4375 by day; bear 3.5 -> 5.25 / 0.875.
+    expect(defOf("animal_wolf").aggro.range * G.aggroActivityMul(defOf("animal_wolf"), "night")).toBeCloseTo(2.625, 5);
+    expect(defOf("animal_wolf").aggro.range * G.aggroActivityMul(defOf("animal_wolf"), "day")).toBeCloseTo(0.4375, 5);
+    expect(defOf("animal_bear").aggro.range * G.aggroActivityMul(defOf("animal_bear"), "night")).toBeCloseTo(5.25, 5);
+    expect(defOf("animal_bear").aggro.range * G.aggroActivityMul(defOf("animal_bear"), "day")).toBeCloseTo(0.875, 5);
     // Night flee: only the wolf commits at night; the bear keeps its 0.1 by-day threshold.
     expect(defOf("animal_wolf").nightFleeHpFrac).toBe(0);
     expect(defOf("animal_bear").nightFleeHpFrac).toBeUndefined();
   });
 
-  it("composition with ADR-536: the zombies-off bear's boosted range 8 is 12 at night, 2 by day", () => {
+  it("composition with ADR-536: the zombies-off bear's boosted range 5.6 is 8.4 at night, 1.4 by day (ADR-811)", () => {
     const boosted = defOf("animal_bear", true);
-    expect(boosted.aggro).toMatchObject({ mode: "hostile", range: 8, leashRange: 20 });
+    expect(boosted.aggro).toMatchObject({ mode: "hostile", range: 5.6, leashRange: 20 });
     expect(G.aggroActivityMul(boosted, "night")).toBe(1.5);
-    expect(boosted.aggro.range * G.aggroActivityMul(boosted, "night")).toBeCloseTo(12, 5);
-    expect(boosted.aggro.range * G.aggroActivityMul(boosted, "day")).toBeCloseTo(2, 5);
-    // The night range (12) still fits inside the boosted leash (20) and the chase limit (18),
+    expect(boosted.aggro.range * G.aggroActivityMul(boosted, "night")).toBeCloseTo(8.4, 5);
+    expect(boosted.aggro.range * G.aggroActivityMul(boosted, "day")).toBeCloseTo(1.4, 5);
+    // The night range (8.4) still fits inside the boosted leash (20) and the chase limit (18),
     // so the threat scan (max(fleeRange, leashRange)) always sees a target it could engage.
-    expect(12).toBeLessThan(boosted.aggro.leashRange);
-    expect(defOf("animal_wolf", true).aggro.range * G.aggroActivityMul(defOf("animal_wolf", true), "night")).toBeCloseTo(3.75, 5);
+    expect(8.4).toBeLessThan(boosted.aggro.leashRange);
+    expect(defOf("animal_wolf", true).aggro.range * G.aggroActivityMul(defOf("animal_wolf", true), "night")).toBeCloseTo(2.625, 5);
   });
 
   it("aggroActivity defaults to activity for every other species (defensive/passive unchanged)", () => {
@@ -114,8 +117,8 @@ describe("ADR-538 night aggression: tables", () => {
 });
 
 describe("ADR-538 live: wolf aggro range by phase", () => {
-  it("a wolf engages at 3.5 tiles at night (inside 3.75) but not at 4.0 (outside)", () => {
-    for (const [px, attacks] of [[403.5, true], [404, false]] as const) {
+  it("a wolf engages at 2.5 tiles at night (inside 2.625, ADR-811) but not at 3.0 (outside)", () => {
+    for (const [px, attacks] of [[402.5, true], [403, false]] as const) {
       const w = rig(true, 0);
       const p = playerAt(w, px);
       const wolf = G.spawnAnimal(w, "animal_wolf", 400, 0);
@@ -131,14 +134,14 @@ describe("ADR-538 live: wolf aggro range by phase", () => {
 
   it("the same night range applies with zombies off (not gated on the toggle)", () => {
     const w = rig(false, 0);
-    const p = playerAt(w, 403.5);
+    const p = playerAt(w, 402.5);
     const wolf = G.spawnAnimal(w, "animal_wolf", 400, 0);
-    holdAt(w, wolf, p, 400, 0, 403.5, 0, 3);
+    holdAt(w, wolf, p, 400, 0, 402.5, 0, 3);
     expect(stateOf(w, wolf)).toBe(ATTACK);
   });
 
-  it("by day a wolf engages at 0.5 tiles (inside 0.625) but not at 1.0 (outside)", () => {
-    for (const [px, attacks] of [[400.5, true], [401, false]] as const) {
+  it("by day a wolf engages at 0.4 tiles (inside 0.4375, ADR-811) but not at 0.5 (outside)", () => {
+    for (const [px, attacks] of [[400.4, true], [400.5, false]] as const) {
       const w = rig(true, 12);
       const p = playerAt(w, px);
       const wolf = G.spawnAnimal(w, "animal_wolf", 400, 0);
@@ -163,12 +166,12 @@ describe("ADR-538 live: wolf aggro range by phase", () => {
     }
   });
 
-  it("a night wolf still bites: released from 3.5 tiles it closes in and draws blood", () => {
+  it("a night wolf still bites: released from 2.5 tiles it closes in and draws blood", () => {
     const w = rig(true, 0);
-    const p = playerAt(w, 403.5);
+    const p = playerAt(w, 402.5);
     const wolf = G.spawnAnimal(w, "animal_wolf", 400, 0);
     const hp0 = hpOf(w, p);
-    holdAtLive(w, wolf, p, 400, 0, 403.5, 0, 2);
+    holdAtLive(w, wolf, p, 400, 0, 402.5, 0, 2);
     expect(stateOf(w, wolf)).toBe(ATTACK);
     steps(w, 120);
     expect(hpOf(w, p)).toBeLessThan(hp0);
@@ -191,11 +194,11 @@ describe("ADR-538 live: wolf aggro range by phase", () => {
 });
 
 describe("ADR-538 live: bear aggro range by phase", () => {
-  it("a bear engages at 7 tiles at night (inside 7.5, outside the old 5) but not at 2 by day", () => {
+  it("a bear engages at 5 tiles at night (inside 5.25, ADR-811) but not at 2 by day", () => {
     const night = rig(true, 0);
-    const pn = playerAt(night, 407);
+    const pn = playerAt(night, 405);
     const bn = G.spawnAnimal(night, "animal_bear", 400, 0);
-    holdAt(night, bn, pn, 400, 0, 407, 0, 3);
+    holdAt(night, bn, pn, 400, 0, 405, 0, 3);
     expect(stateOf(night, bn)).toBe(ATTACK);
     const day = rig(true, 12);
     const pd = playerAt(day, 402);
@@ -206,11 +209,11 @@ describe("ADR-538 live: bear aggro range by phase", () => {
     expect(hpOf(day, pd)).toBe(hp0);
   });
 
-  it("a zombies-off bear engages at 11 tiles at night (inside 8 x 1.5 = 12) but not at 3 by day", () => {
+  it("a zombies-off bear engages at 8 tiles at night (inside 5.6 x 1.5 = 8.4, ADR-811) but not at 3 by day", () => {
     const night = rig(false, 0);
-    const pn = playerAt(night, 411);
+    const pn = playerAt(night, 408);
     const bn = G.spawnAnimal(night, "animal_bear", 400, 0);
-    holdAt(night, bn, pn, 400, 0, 411, 0, 3);
+    holdAt(night, bn, pn, 400, 0, 408, 0, 3);
     expect(stateOf(night, bn)).toBe(ATTACK);
     const day = rig(false, 12);
     const pd = playerAt(day, 403);
@@ -232,7 +235,7 @@ describe("ADR-538 defensive / territorial animals unchanged", () => {
     expect(stateOf(w, boar)).toBe(ATTACK);
   });
 
-  it("a snake still will not strike at 1.0 tile at night (range 1.6 x 0.4) but does by day", () => {
+  it("a snake still will not strike at 1.0 tile at night (range 1.1 x 0.4, ADR-811) but does by day (1.1 x 1)", () => {
     for (const [hour, attacks] of [[0, false], [12, true]] as const) {
       const w = rig(true, hour);
       const p = playerAt(w, 401);

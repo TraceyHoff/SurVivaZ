@@ -33,7 +33,7 @@ describe("animals (spawns.json -> PopulationSpawner, ai.json behavior)", () => {
   it("goofy wolf: bites only at close range, flees once lightly hurt", () => {
     const wolfAi = G.populationData().ai.archetypes.animal_wolf!;
     expect(wolfAi.aggro.range).toBeLessThanOrEqual(3); expect(wolfAi.flee.hpFrac).toBeGreaterThanOrEqual(0.6);
-    const w = makeWorld(); setTimeOfDay(w, 0, 0); // ADR-495: wolves hunt at night. ADR-538: the night aggro range is 3.75 (2.5 x 1.5), so the far wolf at 6 tiles still does not attack and the near wolf at 1.2 bites — but a hurt wolf no longer flees at night, so the flee half runs by day (day range 0.625, flee at 70% hp).
+    const w = makeWorld(); setTimeOfDay(w, 0, 0); // ADR-495: wolves hunt at night. ADR-538/811: the night aggro range is 2.625 (1.75 x 1.5), so the far wolf at 6 tiles still does not attack and the near wolf at 1.2 bites — but a hurt wolf no longer flees at night, so the flee half runs by day (day range 0.4375, flee at 70% hp).
     const p = G.spawnPlayer(w, { x: 0, y: 0, maxWeight: 0, clientId: 1 });
     const far = G.spawnAnimal(w, "animal_wolf", 6, 0); const hp0 = w.get(p, Health)!.hp;
     steps(w, 10); expect(w.get(far, G.Animal)!.state).not.toBe(G.AnimalState.Attack); expect(w.get(p, Health)!.hp).toBe(hp0);
