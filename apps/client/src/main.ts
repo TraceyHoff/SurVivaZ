@@ -26,8 +26,8 @@ let camEntrySeen = false; // ADR-781: the current player entity has had its entr
 import { mountUi } from "./ui-root.js";
 import { showRenderError, glInfo } from "./glcheck.js";
 import { BUILD_HASH, errorLog, installGlobalErrorCapture, logRecoverable } from "./error-log.js";
-import { dynImport } from "./stale-build.js"; // ADR-681: lazy imports heal deploy skew by reloading once
-import { assetBytes, assetCacheName, versionedAssetUrl, setAssetCacheVersion, loadAssetContentHashes, contentHashOf, setRenderErrorSink, Sprite } from "@engine/render";
+import { dynImport, raceDeadline } from "./stale-build.js"; // ADR-681: lazy imports heal deploy skew by reloading once
+import { assetBytes, assetCacheName, assetHashGate, versionedAssetUrl, setAssetCacheVersion, loadAssetContentHashes, contentHashOf, setRenderErrorSink, Sprite } from "@engine/render";
 import { startDiag } from "./diag.js";
 import { installFullscreenRestore, exitFullscreen } from "./fullscreen.js";
 import { uiRoot, safeAreaInsets } from "./ui-root.js";
@@ -137,6 +137,12 @@ const loadCost = new LoadCostBreakdown();
 /** ADR-543: where the singleplayer server runs — set once singleplayer starts; ?diag=1 shows it (undefined on the menu / before start). */
 let serverLocation: string | undefined;
 const bootT0 = performance.now();
+/** ADR-810: ms from module eval until the main menu was shown (undefined while still on the
+ *  loading screen) — the number the Xbox report is about; rides buildingReport so ?diag=1
+ *  shows it even before the renderer exists. */
+let menuShownMs: number | undefined;
+/** ADR-810: deadline for the p2p chunk on the menu's critical path (see the boot IIFE). */
+const P2P_MENU_IMPORT_MS = 3000;
 { const w = globalThis as { __survivazLoadCost?: () => string }; w.__survivazLoadCost = () => loadCost.format(); }
 const onStage = (id: string, f: number, label?: string): void => { const v = loadProgress.update(id, f, label); boot?.progress(v, loadProgress.label); };
 onStage("renderer", 0);
@@ -392,7 +398,9 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
   // ADR-600: which build / asset bucket / atlas pages this phone has, plus the nearest building's wall-vs-roof numbers per face.
   buildingReport: () => {
     try {
-      const L: string[] = [`build ${BUILD_HASH} assetCache ${assetCacheName()} urls ${contentHashOf(new URL(`${import.meta.env.BASE_URL}art/manifests.index.json`, location.href).href) ? "content-hashed" : versionedAssetUrl("x") === "x" ? "bare" : "versioned"}`];
+      const gate = assetHashGate();
+      const L: string[] = [`front menu ${menuShownMs !== undefined ? `${menuShownMs}ms` : "not shown yet"} hashes ${gate.state}${gate.ms ? ` ${gate.ms}ms` : ""}`,
+        `build ${BUILD_HASH} assetCache ${assetCacheName()} urls ${contentHashOf(new URL(`${import.meta.env.BASE_URL}art/manifests.index.json`, location.href).href) ? "content-hashed" : versionedAssetUrl("x") === "x" ? "bare" : "versioned"}`];
       const ats = iso?.registry.atlases; if (ats) L.push(`atlases ${[...ats.values()].filter((a) => /^building_t\d/.test(a.key)).map((a) => `${a.key} ${a.columns}x${a.rows}@${a.frameW}x${a.frameH}`).join(" ")}`);
       const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined; const tiles = session.client?.tiles.tiles;
       if (!pt || !tiles || !world.isRegistered(BuildPiece)) return L;
@@ -899,7 +907,18 @@ if (creatorShot) {
     loadProgress.complete(); await boot.finish("Ready");
     let notice: string | undefined, page: string | null = null;
     try { notice = sessionStorage.getItem(P2P_NOTICE_KEY) ?? undefined; sessionStorage.removeItem(P2P_NOTICE_KEY); page = sessionStorage.getItem(MENU_PAGE_KEY); sessionStorage.removeItem(MENU_PAGE_KEY); } catch { /* ignore */ }
-    const { hostPlayerCap, detectDevice } = await dynImport(() => import("./p2p.js")); const hc = hostPlayerCap(detectDevice(), settings.hostCap);
+    // ADR-810: the menu used to await the p2p chunk unconditionally — a chunk fetch that
+    // stalls without rejecting (dynImport only heals rejections) would hold the loading
+    // screen forever. Race it: the only value needed pre-menu is the host-cap label, which
+    // is display-only (the real cap is computed from p2p.js again when a host starts), so
+    // on timeout/failure the menu proceeds with the desktop default label and a diag note.
+    const p2pT0 = performance.now();
+    const p2pMod = await raceDeadline(dynImport(() => import("./p2p.js")), P2P_MENU_IMPORT_MS);
+    if (p2pMod) loadCost.note(`p2p import ${Math.round(performance.now() - p2pT0)}ms`);
+    else loadCost.note(`p2p import not ready in ${P2P_MENU_IMPORT_MS}ms (menu proceeded with the default host-cap label; hosting re-imports it)`);
+    const hc = p2pMod ? p2pMod.hostPlayerCap(p2pMod.detectDevice(), settings.hostCap) : { cap: 12, mobile: false };
+    menuShownMs = Math.round(performance.now() - bootT0);
+    loadCost.record("menu", menuShownMs);
     const choice = await boot.menu({ slot: SLOT, hostedStatic: import.meta.env["VITE_DEFAULT_OFFLINE"] === "1", defaultUrl, ...(notice ? { notice } : {}), ...(page === "multiplayer" ? { page } : {}),
       ...(params.has("seed") ? { initialSeed: params.get("seed")! } : {}),
       savedSeed: async (mode) => {
@@ -990,7 +1009,14 @@ if (creatorShot) {
       }
     });
     enteredWorld = true; tutorialUi?.update(); // ADR-620: entry (and its loading screen) is over — the tutorial may show now
-  })().catch((e: unknown) => console.error("start failed", e));
+  })().catch((e: unknown) => {
+    console.error("start failed", e);
+    // ADR-810: a failure before the menu ever showed used to leave the loading screen up
+    // forever with the error only in the console. The loading screen must always resolve:
+    // surface the failure on the boot screen itself (menu-less flows keep the console path —
+    // their own error screens take over once a session starts).
+    if (menuShownMs === undefined) boot?.fail(`Startup failed: ${e instanceof Error ? e.message : String(e)} — reload the page to try again.`);
+  });
 } else if (!serverParam && (params.get("offline") === "1" || (params.get("menu") === "0" && import.meta.env["VITE_DEFAULT_OFFLINE"] === "1"))) {
   startMenus(); startSingleplayer().then(async () => { await signalReady(); enteredWorld = true; tutorialUi?.update(); }).catch((e: unknown) => console.error("local server failed", e));
 } else {

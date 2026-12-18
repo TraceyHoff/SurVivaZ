@@ -45,6 +45,24 @@ export function versionedAssetUrl(url: string, ver: string = version): string {
 export const ASSET_CONTENT_CACHE = "survivaz-artc-v1";
 let contentHashes: Map<string, string> | null = null;
 let contentHashesLoad: Promise<void> | null = null;
+/**
+ * ADR-810: EVERY art fetch (doFetch / gzText below) awaits this one gate, so the gate must
+ * always settle. The hashes fetch itself is a plain `fetch` with no deadline: a stalled
+ * connection or an Edge cache quirk that leaves it pending forever would otherwise brick the
+ * whole boot behind it — every manifest, atlas and audio fetch waiting on a 300 KB table
+ * that never arrives, the loading screen up forever, a browser refresh (a fresh fetch) the
+ * only cure. That is the exact shape of the user's Xbox report (long variable loading-screen
+ * pauses, often cured by a refresh). The gate now races the fetch against a deadline; on
+ * timeout it settles as "no table" — the ADR-600 build-stamped URL path, identical to the
+ * missing-table behaviour — and a late response is dropped, so one boot never mixes the two
+ * addressing schemes part-way through.
+ */
+export const ASSET_HASH_GATE_TIMEOUT_MS = 4000;
+export type AssetHashGateState = "pending" | "loaded" | "unavailable" | "timed-out";
+let hashGateState: AssetHashGateState = "pending";
+let hashGateMs = 0;
+/** ADR-810: how the content-hash gate settled this boot, and how long it took (?diag=1). */
+export function assetHashGate(): { state: AssetHashGateState; ms: number } { return { state: hashGateState, ms: hashGateMs }; }
 /** The path of an art URL below `/art/` (query/fragment stripped), or null when it is not an art URL. */
 export function artRelPath(url: string): string | null {
   const i = url.indexOf("/art/"); if (i < 0) return null;
@@ -62,19 +80,36 @@ export function setAssetContentHashes(table: Record<string, string> | null): voi
  * build-versioned (?v=<build>), so a deploy's table is never served stale. Missing (dev server) or unreadable:
  * no table, the ADR-600 path stays in force. Art fetches started meanwhile wait for it (doFetch / gzText).
  */
-export function loadAssetContentHashes(artBase: string): Promise<void> {
+export function loadAssetContentHashes(artBase: string, opts?: { timeoutMs?: number }): Promise<void> {
   if (contentHashesLoad) return contentHashesLoad;
-  if (typeof fetch === "undefined") return (contentHashesLoad = Promise.resolve());
+  if (typeof fetch === "undefined") { hashGateState = "unavailable"; return (contentHashesLoad = Promise.resolve()); }
   const url = `${artBase}hashes.json`;
-  contentHashesLoad = (async () => {
-    try {
-      const v = version && version !== "dev" ? `?v=${encodeURIComponent(version)}` : "";
-      const r = await fetch(url + v, { cache: v ? "force-cache" : "no-store" });
-      if (!r.ok) return;
-      const t = await r.json() as { files?: Record<string, string> };
-      if (t && typeof t === "object" && t.files && typeof t.files === "object") setAssetContentHashes(t.files);
-    } catch { /* no table: build-versioned URLs */ }
-  })();
+  const timeoutMs = Math.max(0, opts?.timeoutMs ?? ASSET_HASH_GATE_TIMEOUT_MS);
+  const t0 = nowMs();
+  contentHashesLoad = new Promise<void>((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (state: AssetHashGateState, table?: Record<string, string>): void => {
+      if (settled) return; // ADR-810: a late fetch after the deadline is dropped (see gate note)
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      hashGateState = state;
+      hashGateMs = Math.round(nowMs() - t0);
+      if (table) setAssetContentHashes(table);
+      resolve();
+    };
+    timer = setTimeout(() => settle("timed-out"), timeoutMs);
+    void (async () => {
+      try {
+        const v = version && version !== "dev" ? `?v=${encodeURIComponent(version)}` : "";
+        const r = await fetch(url + v, { cache: v ? "force-cache" : "no-store" });
+        if (!r.ok) { settle("unavailable"); return; }
+        const t = await r.json() as { files?: Record<string, string> };
+        if (t && typeof t === "object" && t.files && typeof t.files === "object") settle("loaded", t.files);
+        else settle("unavailable");
+      } catch { settle("unavailable"); /* no table: build-versioned URLs */ }
+    })();
+  });
   return contentHashesLoad;
 }
 /** ADR-661: max stale content-cache entries one boot deletes (bounded, idle, never blocks a fetch). */
@@ -97,6 +132,7 @@ export function setAssetCacheVersion(v: string): Promise<void> { version = v || 
 export function setAssetFetchConcurrency(n: number): void { limit = Math.max(1, n | 0); }
 export function resetAssetFetchForTests(): void {
   version = "dev"; limit = ASSET_FETCH_CONCURRENCY; active = 0; waiters.length = 0; inflight.clear(); inflightText.clear(); contentHashes = null; contentHashesLoad = null;
+  hashGateState = "pending"; hashGateMs = 0;
   assetSlotStats.waitMs = 0; assetSlotStats.waits = 0; assetSlotStats.inFlight = 0; assetSlotStats.peak = 0;
   assetSourceStats.cacheHits = 0; assetSourceStats.networkFetches = 0;
   decodeLimit = ASSET_DECODE_CONCURRENCY; decodeActive = 0; decodeWaiters.length = 0;

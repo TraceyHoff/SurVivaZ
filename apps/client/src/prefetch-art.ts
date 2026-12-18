@@ -12,6 +12,26 @@ const get = async (u: string): Promise<unknown> => {
   try { const r = await assetFetch(u); return r.ok ? await r.json() : undefined; } catch { return undefined; }
 };
 
+/**
+ * ADR-810: the bulk warm below (customization shard gz + the resident/first-view image
+ * downloads and their Cache Storage writes — measured on the current build at ~37 MB of
+ * downloads plus ~40 MB of manifest text) used to start the moment this script ran, racing
+ * the main bundle's download + parse on the way to the main menu. On Xbox-class network/CPU
+ * that race is the long, variable loading-screen pause the user reported; on a warm cache
+ * every warm hit is cheap, which is why the same page was "sometimes quick". The manifest
+ * fetches above stay immediate (small JSON, and view.ts joins them), but the bulk warm now
+ * waits until the page itself has loaded (bundle in) — or a grace deadline, so a hung
+ * subresource can never starve the warm — and still lands ahead of the renderer build,
+ * which only starts on first interaction / idle (ADR-761/767). Nothing is skipped or
+ * shrunk; the same bytes warm, just after the menu's critical path instead of across it.
+ */
+export const PREFETCH_WARM_GRACE_MS = 4000;
+const pageSettled = (ms: number = PREFETCH_WARM_GRACE_MS): Promise<void> => new Promise((res) => {
+  if (typeof document !== "undefined" && document.readyState === "complete") { res(); return; }
+  const t = setTimeout(res, ms);
+  addEventListener("load", () => { clearTimeout(t); res(); }, { once: true });
+});
+
 void (async () => {
   try {
     const idx = await get(`${art}manifests.index.json`) as { fragments?: { url: string; stream?: boolean }[]; gz?: boolean } | undefined;
@@ -25,6 +45,10 @@ void (async () => {
       const m = await getManifest(url);
       if (m) { urls.push(...collectPrefetchUrls(m, url)); warmUrls.push(...collectWarmupPrefetchUrls(m, url)); shardUrls.push(...collectShardManifestUrls(m, url)); }
     }));
+    // ADR-810: the bulk warm waits for the page to settle (see pageSettled) — the bundle's
+    // download + parse gets the network and CPU first; the warm still precedes the deferred
+    // renderer build in practice.
+    await pageSettled();
     // ADR-549: warm the customization shards + ids.lock (fetch + gunzip only, no JSON.parse) so view.ts's
     // manifest load starts from Cache Storage hits. Gz builds only: the dev server serves plain JSON,
     // where the shards are local and fast. Runs before the image warm — the manifest phase precedes

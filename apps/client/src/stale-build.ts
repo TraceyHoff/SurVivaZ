@@ -52,3 +52,26 @@ export async function dynImport<T>(load: () => Promise<T>): Promise<T> {
     throw e;
   }
 }
+
+/**
+ * ADR-810: race a promise against a deadline — resolves with the value, or with `undefined`
+ * when the deadline wins. The underlying promise keeps running (a late chunk fetch still
+ * lands in the module cache for the next import); rejections after the deadline are
+ * swallowed here so an abandoned race never surfaces as an unhandled rejection. Used where
+ * a lazy import sits on a path that must always resolve — the main menu may not wait
+ * forever on a chunk fetch that stalled without ever rejecting.
+ */
+export async function raceDeadline<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<undefined>((res) => { timer = setTimeout(() => res(undefined), Math.max(0, ms)); }),
+    ]);
+  } catch {
+    return undefined;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    p.catch(() => { /* abandoned race: never an unhandled rejection */ });
+  }
+}

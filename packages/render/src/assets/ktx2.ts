@@ -66,10 +66,27 @@ const WORKER_SRC = `let B=null;const load=(js,wasm)=>B??=Promise.all([fetch(js).
 onmessage=async(e)=>{const d=e.data;try{const m=await load(d.js,d.wasm);const f=new m.KTX2File(new Uint8Array(d.data));try{if(!f.isValid()||!f.startTranscoding())throw new Error("invalid KTX2");
 const fmt=d.op==="rgba"?13:d.fmt;const n=d.op==="rgba"?1:f.getLevels();const lv=[];for(let l=0;l<n;l++){const dst=new Uint8Array(f.getImageTranscodedSizeInBytes(l,0,0,fmt));if(!f.transcodeImage(dst,l,0,0,fmt,0,-1,-1))throw new Error("transcode level "+l);lv.push(dst.buffer);}
 postMessage({id:d.id,ok:true,width:f.getWidth(),height:f.getHeight(),levels:lv},lv);}finally{f.close();f.delete();}}catch(err){postMessage({id:d.id,ok:false,error:String(err&&err.message||err)});}};`;
-interface Pool { workers: Worker[]; next: number; waiting: Map<number, (o: WorkerOut) => void>; id: number }
+interface PoolJob { res: (o: WorkerOut) => void; timer: ReturnType<typeof setTimeout> }
+interface Pool { workers: Worker[]; next: number; waiting: Map<number, PoolJob>; id: number }
 let pool: Pool | null | undefined;
 /** Worker count: 2 (one decodes while the other finishes), 1 on <=4 logical cores. */
 export function transcodeWorkerCount(cores: number | undefined): number { return (cores ?? 4) <= 4 ? 1 : 2; }
+/**
+ * ADR-810: a worker job used to wait forever for its response. `onerror` flushes the queue,
+ * but a worker that loads and then wedges never errors and never answers — its WORKER_SRC
+ * shares one basis load promise, so a stalled basis js/wasm fetch inside the worker hangs
+ * every job routed to it, and a worker silently killed under memory pressure (Xbox-class
+ * Edge) does the same. Those atlas pages then simply never land. The palette worker pool
+ * (ADR-649) already carries the fix pattern — a per-job deadline, the job failed (callers
+ * fall back to the PNG / in-thread path), and the wedged worker terminated and removed so
+ * round-robin never feeds it again. Same deadline here: 60 s is generous for a transcode
+ * (tens of ms) plus a cold wasm fetch on slow wifi, and only ever fires on a worker that
+ * has stopped answering entirely.
+ */
+export const KTX2_WORKER_JOB_TIMEOUT_MS = 60_000;
+let workerJobTimeoutMs = KTX2_WORKER_JOB_TIMEOUT_MS;
+/** Tests: shrink the per-job worker deadline (mirrors setKtx2Workers). */
+export function setKtx2WorkerTimeoutMs(ms: number): void { workerJobTimeoutMs = Math.max(1, Math.floor(ms) || 1); }
 function workerPool(): Pool | null {
   if (pool !== undefined) return pool;
   pool = null;
@@ -80,8 +97,8 @@ function workerPool(): Pool | null {
     const n = transcodeWorkerCount(typeof navigator !== "undefined" ? navigator.hardwareConcurrency : undefined);
     for (let i = 0; i < n; i++) {
       const w = new Worker(url);
-      w.onmessage = (e: MessageEvent<WorkerOut>) => { const r = p.waiting.get(e.data.id); p.waiting.delete(e.data.id); r?.(e.data); };
-      w.onerror = () => { pool = null; for (const r of p.waiting.values()) r({ id: -1, ok: false, error: "worker failed" }); p.waiting.clear(); };
+      w.onmessage = (e: MessageEvent<WorkerOut>) => { const j = p.waiting.get(e.data.id); if (j) { p.waiting.delete(e.data.id); clearTimeout(j.timer); j.res(e.data); } };
+      w.onerror = () => { pool = null; for (const j of p.waiting.values()) { clearTimeout(j.timer); j.res({ id: -1, ok: false, error: "worker failed" }); } p.waiting.clear(); };
       p.workers.push(w);
     }
     pool = p;
@@ -94,7 +111,20 @@ function inWorker(data: ArrayBuffer, job: Job): Promise<WorkerOut> | null {
   const p = workerPool(); if (!p) return null;
   const id = ++p.id; const w = p.workers[p.next++ % p.workers.length]!;
   const js = new URL("../../vendor/basis/basis_transcoder.js", import.meta.url).href, wasm = new URL("../../vendor/basis/basis_transcoder.wasm", import.meta.url).href;
-  return new Promise((res) => { p.waiting.set(id, res); w.postMessage({ id, js, wasm, data, ...job }, [data]); });
+  return new Promise((res) => {
+    const timer = setTimeout(() => {
+      if (!p.waiting.delete(id)) return;
+      // ADR-810: the worker never answered — fail the job (PNG / in-thread fallback upstream),
+      // terminate the worker and drop it from the pool; an emptied pool disables itself.
+      const i = p.workers.indexOf(w);
+      if (i >= 0) p.workers.splice(i, 1);
+      try { w.terminate(); } catch { /* already gone */ }
+      if (!p.workers.length && pool === p) pool = null;
+      res({ id, ok: false, error: `transcode worker timed out after ${workerJobTimeoutMs}ms` });
+    }, workerJobTimeoutMs);
+    p.waiting.set(id, { res, timer });
+    w.postMessage({ id, js, wasm, data, ...job }, [data]);
+  });
 }
 
 /** Default transcoder: vendored Basis, all mip levels of layer 0 (worker pool when available, ADR-186). */

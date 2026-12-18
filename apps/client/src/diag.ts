@@ -192,7 +192,13 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
         const rep = typeof rr.diagReport === "function" ? rr.diagReport() : cd;
         if (rep !== undefined) L.push(`report: ${typeof rep === "string" ? rep : JSON.stringify(rep)}`);
       } catch (e) { L.push(`report error: ${String(e)}`); }
-    } else L.push("renderer: not created (debug view)");
+    } else {
+      L.push("renderer: not created (debug view)");
+      // ADR-810: the load-cost line (menu stage, hash gate, p2p note) matters most exactly
+      // when the renderer does not exist yet — a boot stuck before IsoView.create must still
+      // be able to say how far it got.
+      const lc = src.loadCost?.(); if (lc) L.push(lc);
+    }
     const s = src.snapshot();
     const sd = r?.sceneDiag; if (sd) L.push(`view entities ${sd.entities} player eid ${sd.playerEid ?? "none"} cam target ${sd.cameraTarget ? `${sd.cameraTarget.kind} ${sd.cameraTarget.x.toFixed(1)},${sd.cameraTarget.y.toFixed(1)}` : "none"} local server ${sd.localServer ?? "?"} snapshots ${sd.snapshots ?? "?"}${sd.lastError ? ` scene error: ${sd.lastError}` : ""}`);
     L.push(`entities ${src.entities()} player ${src.player() !== undefined ? "yes" : "no"} snapshot ${s ? `${s.received ? "yes" : "NO"} tick ${s.latestTick} n=${s.snapshots}` : "no session"}`);

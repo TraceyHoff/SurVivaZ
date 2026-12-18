@@ -18426,3 +18426,101 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
   adr809_track_toast_silent pins the kind plumbing. Phone check owed:
   follow a wounded deer's blood trail — the reading toast appears with
   no sound; other toasts (pet events, discoveries) still blip.
+- ADR-810 Xbox browser loading + stability (user report 2026-12-17: on the
+  Xbox browser the game pauses for long periods on the loading screen,
+  takes forever to reach the main menu, often needs a browser refresh —
+  but sometimes it's quick). DIAGNOSIS-LED; stage-by-stage evidence from
+  the tree plus a fresh local production build at aaaf35b4:
+  * Stage 0 (index.html): no inline boot UI — a black canvas until the
+    main bundle executes. Bundle measured 3,623 KB (1,184 KB gzip) +
+    330 KB CSS. Dist measured 569 MB total (art ~563 MB: PNG 224 MB,
+    KTX2 313 MB, manifest gz 2.5 MB); only ~35 MB is touched at page
+    open, so total size is not the boot blocker (the ~898 MB figure in
+    the report predates / differs from this build's accounting).
+  * Stage 1 (prefetch-art cascade, GUILTY of contention): starts at page
+    open and races the bundle — hashes -> manifests.index (3.6 KB) ->
+    34 fragment manifests (4.5 MB parsed) -> customization shard warm
+    (10 shards, 2.0 MB gz / 35.4 MB parsed, + ids.lock) -> resident
+    image warm (192 files / 33.8 MB) -> first-view warm (4 files /
+    1.1 MB), every byte also written into Cache Storage. Cold cache =
+    the long, variable pause; warm cache = "sometimes quick".
+  * Stage 2 (content-hash gate, GUILTY — the hang-forever): EVERY art
+    fetch (asset-fetch doFetch / gzText) awaits
+    loadAssetContentHashes — one fetch of hashes.json (338 KB, 5,119
+    entries in the shipped build) with NO timeout. A fetch that never
+    settles blocks every manifest / atlas / audio fetch in the game
+    forever; IsoView.create never finishes and the loading screen never
+    resolves. A refresh starts a fresh fetch — the reported cure.
+  * Stage 3 (eval -> menu): bounded except the p2p chunk — boot.finish
+    has its own snap fallback, but `await dynImport(p2p.js)` sat on the
+    menu critical path and dynImport only heals REJECTIONS; a stalled
+    chunk fetch would hold the menu forever. And the boot IIFE's catch
+    only console.error'd, so any pre-menu failure left the loading
+    screen up with no message.
+  * Stage 4 (IsoView.create, deferred past the menu by ADR-761/767):
+    the manifest load is bounded by the ADR-405/406 retry schedules
+    once the gate settles; the registry rebuild's failures reject into
+    the safe-retry / debug fallback. RESIDUAL, deliberately not timed
+    out: individual small-JSON fetches inside create (piece_variants /
+    hands / render_tuning) have no per-fetch deadline — a slow-but-fine
+    fetch on bad wifi must not null the lighting/variant tables and
+    change the look; the shared gate was the single point that could
+    hang ALL of them at once.
+  * Stage 5 (KTX2 worker pool, GUILTY): inWorker jobs had no response
+    deadline. WORKER_SRC shares one basis load promise, so a stalled
+    basis js/wasm fetch inside the worker — or a worker silently killed
+    under memory pressure — hangs every job routed to it forever and
+    onerror never fires; those atlas pages never land (masked at entry
+    by the 25 s drain cap, which then always burns in full). The
+    palette pool (ADR-649) already had the correct pattern.
+  * Stage 6 (menu -> world): NOT guilty — worker-server start has a
+    15 s timeout + in-tab fallback, waitForWorldReady 30 s, first-view
+    drain 25 s cap, entry errors surface. No service worker exists.
+  FIXES (no graphics / look / play traded; same bytes, same art):
+  1. asset-fetch: the hash gate races ASSET_HASH_GATE_TIMEOUT_MS
+     (4 s); on timeout it settles "timed-out" onto the ADR-600
+     build-stamped URLs — identical to the missing-table path — and a
+     late table is dropped, so one boot never mixes addressing
+     schemes. assetHashGate() exposes {state, ms} for diag.
+  2. ktx2: per-job deadline KTX2_WORKER_JOB_TIMEOUT_MS (60 s, the
+     ADR-649 palette precedent) — the job fails (PNG / in-thread
+     fallback upstream), the wedged worker is terminated and removed
+     from the pool, and an emptied pool disables itself.
+     setKtx2WorkerTimeoutMs is the test hook.
+  3. prefetch-art: the bulk warm (shard gz + both image warms) waits
+     for pageSettled() — window load OR PREFETCH_WARM_GRACE_MS (4 s),
+     whichever first — while hashes + index + fragment manifests stay
+     immediate. The same bytes warm; they just stop racing the bundle,
+     and still land ahead of the deferred renderer build.
+  4. main.ts + stale-build: raceDeadline() races the p2p import
+     (P2P_MENU_IMPORT_MS, 3 s) off the menu path — the only pre-menu
+     value is the display-only host-cap label (the real cap is
+     computed from p2p.js again when a host starts); fallback is the
+     desktop default label plus a load-cost note. A pre-menu failure
+     now calls boot.fail(...) — the loading screen always resolves, to
+     the menu or to a visible error.
+  5. Diag: LoadCostBreakdown gains a "menu" stage (module eval ->
+     menu shown) and the p2p note; buildingReport gains a `front`
+     line (menu ms + hash-gate state/ms) that prints even before the
+     renderer exists, and diag.ts now prints the load-cost line in the
+     no-renderer branch too. ADR-802 collapsed-panel behaviour
+     unchanged.
+  Tests: render adr810_boot_stall (gate timeout releases art fetches
+  onto the build-stamped path, a slow table inside the deadline
+  installs, a late table is dropped, a missing table is unchanged; a
+  wedged KTX2 worker's job times out, the worker is terminated and
+  dropped, an emptied pool falls back in-thread) + client
+  adr810_boot_front (raceDeadline semantics; prefetch/main source
+  pins). Gate: client 1,490 passed with only the known local adr393
+  items_preserve.png ENOENT (314 files, run from the repo root, solo);
+  render 1,255 passed / 0 failed; tsc client + render rc=0; production
+  build rc=0 with the fixes in the bundle (main bundle 3,626,062 B,
+  dist 569 MB — no size change of consequence). No re-pins.
+  DEVICE-VERIFICATION PENDING (only the user's Xbox can settle it):
+  open the game with ?diag=1 on the Xbox browser, cold (first open
+  after this deploy). Expected: the menu appears without a refresh;
+  the readout's `front` line shows `menu <ms>` and `hashes loaded
+  <ms>` (or `timed-out`, which is now survivable), and the load-cost
+  line shows a `menu` stage. If a hang remains, the same readout says
+  which stage stopped (menu not shown yet / hash-gate state / boot
+  sub-phases) — that readout is the next diagnosis input.
