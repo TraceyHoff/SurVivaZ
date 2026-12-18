@@ -56,12 +56,26 @@ const unzz = (n: number): number => (n >>> 1) ^ -(n & 1);
 
 export interface GroupReplicatorOptions {
   groups: GroupSource;
-  /** Persistent player id of a session. Default: core PlayerId on the owned entity, else clientId. */
-  playerIdOf?: (session: ClientSession) => number;
+  /** Persistent player id of a session (undefined = no player yet; the session is skipped).
+   * Default: core PlayerId on the owned entity, else clientId. */
+  playerIdOf?: (session: ClientSession) => number | undefined;
   markerHz?: number;
   markerBudgetBytes?: number;
   /** Health percent 0..100 for a member marker (gameplay; e.g. Health.hp/max). Undefined = unknown (255 on the wire). */
   markerHealth?: (entity: Entity) => number | undefined;
+  /** ADR-813: the viewer's own hired AI humans (gameplay supplies them: Worker.owner === viewer).
+   * They ride the same marker message at the same cadence, flagged as hires so the client draws
+   * them apart from real players. Same AOI rule as members: a bot inside the viewer's interest
+   * area is replicated normally and gets no marker. */
+  hiredBots?: (viewer: number) => Iterable<{ player: number; x: number; y: number; hp: number }>;
+  /** ADR-813: claimed abandoned sites (gameplay: AbandonedSite markers with claimed = 1), world
+   * state every viewer may know — the map only ever draws claims for ruins the viewer has
+   * discovered, so this reveals nothing about undiscovered ruins. `by` is the claimant's
+   * persistent PlayerId; `bot` marks an AI-human claimant. Called once per marker tick; the
+   * nearest claims to each viewer win the byte budget. */
+  claimedSites?: () => Iterable<{ ox: number; oy: number; by: number; bot: boolean }>;
+  /** ADR-813: byte budget for the claimed-sites section of a marker message (default 1024). */
+  claimBudgetBytes?: number;
 }
 
 export class GroupReplicator implements GroupScopeResolver {
@@ -153,16 +167,22 @@ export class GroupReplicator implements GroupScopeResolver {
     if (this.tickCount++ % every === 0) this.markers(this.clientOfPlayer());
   }
 
+  /** ADR-813: per client, whether the last marker message carried any content — so a feed that
+   * empties (last hire dismissed, last claim lapsed) still sends one clearing message. */
+  private markerSent = new Map<number, boolean>();
+
   private markers(byP: Map<number, number>): void {
     const w0 = this.server.world; const tf = w0.store(Transform); const budget = (this.opts.markerBudgetBytes ?? 512) * 8;
     const posOf = (clientId: number): { x: number; y: number; e: Entity } | undefined => {
       for (const e of this.server.ownedEntities(clientId)) if (w0.isAlive(e) && w0.has(e, Transform)) { const t = w0.get(e, Transform)!; return { x: t.x, y: t.y, e }; }
       return undefined;
     };
+    const claims = this.opts.claimedSites ? [...this.opts.claimedSites()] : [];
+    const claimBudget = (this.opts.claimBudgetBytes ?? 1024) * 8;
     for (const s of this.server.connected()) {
       const p = this.playerOf(s.clientId); if (p === undefined) continue;
       const me = posOf(s.clientId);
-      const cands: { player: number; x: number; y: number; hp: number; pri: number }[] = [];
+      const cands: { player: number; x: number; y: number; hp: number; pri: number; bot: boolean }[] = [];
       const done = new Set<number>([p]);
       for (const g of this.opts.groups.groupsOf(p)) for (const m of g.members.keys()) {
         if (done.has(m)) continue; done.add(m);
@@ -171,35 +191,75 @@ export class GroupReplicator implements GroupScopeResolver {
         if (this.server.interest?.covers(s.clientId, pos.x, pos.y)) continue; // in AOI: replicated normally
         const hp = this.opts.markerHealth?.(pos.e);
         const d = me ? (pos.x - me.x) ** 2 + (pos.y - me.y) ** 2 : 0;
-        cands.push({ player: m, x: pos.x, y: pos.y, hp: hp === undefined ? 255 : Math.max(0, Math.min(100, Math.round(hp))), pri: (g.kind === GroupKind.Party ? 0 : 1e12) + d });
+        cands.push({ player: m, x: pos.x, y: pos.y, hp: hp === undefined ? 255 : Math.max(0, Math.min(100, Math.round(hp))), pri: (g.kind === GroupKind.Party ? 0 : 1e12) + d, bot: false });
       }
-      if (!cands.length) continue;
+      // ADR-813: the viewer's own hired bots — after party members, before clan, nearest first.
+      if (this.opts.hiredBots) for (const b of this.opts.hiredBots(p)) {
+        if (done.has(b.player)) continue; done.add(b.player);
+        if (this.server.interest?.covers(s.clientId, b.x, b.y)) continue; // in AOI: replicated normally
+        const d = me ? (b.x - me.x) ** 2 + (b.y - me.y) ** 2 : 0;
+        cands.push({ player: b.player, x: b.x, y: b.y, hp: Math.max(0, Math.min(255, Math.round(b.hp))), pri: 5e11 + d, bot: true });
+      }
+      // ADR-813: claimed sites, nearest first, under their own budget.
+      const myClaims = claims.map((c) => ({ ...c, d: me ? (c.ox + 0.5 - me.x) ** 2 + (c.oy + 0.5 - me.y) ** 2 : 0 })).sort((a, b) => a.d - b.d || a.ox - b.ox || a.oy - b.oy);
+      const hasContent = cands.length > 0 || myClaims.length > 0;
+      if (!hasContent && !this.markerSent.get(s.clientId)) continue; // nothing to say, and the client already holds nothing
       cands.sort((a, b) => a.pri - b.pri);
-      const w = new BitWriter(); writeHeader(w, MsgType.Markers); w.writeBits(this.server.world.tick, 32);
-      for (const c of cands) {
-        if (w.bitLength + 100 > budget) break;
-        w.writeBool(true); w.writeVarUint(c.player); w.writeVarUint(zz(Math.round(c.x * 4))); w.writeVarUint(zz(Math.round(c.y * 4))); w.writeBits(c.hp, 8);
-      }
-      w.writeBool(false);
-      const b = w.finish(); this.stats.markerBytes += b.length; this.server.sendRaw(s.clientId, b, "unreliable");
+      const b = writeMarkerMessage(this.server.world.tick, cands, budget, myClaims, claimBudget);
+      this.markerSent.set(s.clientId, hasContent);
+      this.stats.markerBytes += b.length; this.server.sendRaw(s.clientId, b, "unreliable");
     }
+    for (const c of [...this.markerSent.keys()]) if (!this.server.sessions.get(c)?.conn) this.markerSent.delete(c);
   }
 }
 
+/** ADR-813: one Markers message: header + tick, the position records (party first, then the
+ * viewer's hired bots flagged `bot`, then clan — the caller's priority order), a terminator,
+ * then the claimed-site rows under their own budget. The claim count precedes its rows, so the
+ * rows are measured on a scratch writer first and only the ones that fit are written. */
+export interface MarkerRecord { player: number; x: number; y: number; hp: number; bot: boolean }
+export interface ClaimRecord { ox: number; oy: number; by: number; bot: boolean }
+export function writeMarkerMessage(tick: number, records: readonly MarkerRecord[], budgetBits: number, claims: readonly ClaimRecord[], claimBudgetBits: number): Uint8Array {
+  const scratch = new BitWriter();
+  let nClaims = 0;
+  for (const c of claims) { scratch.writeVarUint(zz(c.ox)); scratch.writeVarUint(zz(c.oy)); scratch.writeVarUint(c.by); scratch.writeBool(c.bot); nClaims++; if (scratch.bitLength > claimBudgetBits) break; }
+  const w = new BitWriter(); writeHeader(w, MsgType.Markers); w.writeBits(tick, 32);
+  for (const c of records) {
+    if (w.bitLength + 108 > budgetBits) break;
+    w.writeBool(true); w.writeVarUint(c.player); w.writeBool(c.bot); w.writeVarUint(zz(Math.round(c.x * 4))); w.writeVarUint(zz(Math.round(c.y * 4))); w.writeBits(c.hp, 8);
+  }
+  w.writeBool(false);
+  w.writeVarUint(nClaims);
+  for (let i = 0; i < nClaims; i++) { const c = claims[i]!; w.writeVarUint(zz(c.ox)); w.writeVarUint(zz(c.oy)); w.writeVarUint(c.by); w.writeBool(c.bot); }
+  return w.finish();
+}
+
 export interface MemberMarker { player: number; x: number; y: number; /** 0..100, 255 = unknown */ hp: number; tick: number }
+/** ADR-813: a claimed abandoned site as the map needs it, keyed by the map's site key
+ * (`${originX},${originY}`, the ADR-731 discovery key). `by` = claimant PlayerId. */
+export interface ClaimMarker { ox: number; oy: number; by: number; /** claimant is an AI human */ bot: boolean }
+export const claimSiteKey = (ox: number, oy: number): string => `${ox},${oy}`;
 /** Client mirror of the viewer's own groups + member markers. */
 export class GroupClient {
   readonly groups = new Map<number, { kind: number; members: Map<number, number>; banner?: BannerLike }>();
   readonly markers = new Map<number, MemberMarker>();
+  /** ADR-813: the viewer's own hired AI humans (same record shape as member markers). */
+  readonly hires = new Map<number, MemberMarker>();
+  /** ADR-813: claimed abandoned sites by site key; replaced wholesale with every marker message. */
+  readonly claims = new Map<string, ClaimMarker>();
   private listeners: ((c: GroupChangeLike) => void)[] = [];
   /** Optional core GroupRegistry (or anything with apply) that also receives every change. */
   into: { apply(c: GroupChangeLike): void } | undefined;
   constructor(client: { onRawMessage(type: number, fn: (r: BitReader) => void): void }) {
     client.onRawMessage(MsgType.Groups, (r) => { const n = r.readVarUint(); for (let i = 0; i < n; i++) this.apply(readGroupChange(r)); });
     client.onRawMessage(MsgType.Markers, (r) => {
-      const tick = r.readBits(32); const fresh = new Map<number, MemberMarker>();
-      while (r.readBool()) { const player = r.readVarUint(); const x = unzz(r.readVarUint()) / 4, y = unzz(r.readVarUint()) / 4; fresh.set(player, { player, x, y, hp: r.readBits(8), tick }); }
+      const tick = r.readBits(32); const fresh = new Map<number, MemberMarker>(); const freshHires = new Map<number, MemberMarker>();
+      while (r.readBool()) { const player = r.readVarUint(); const bot = r.readBool(); const x = unzz(r.readVarUint()) / 4, y = unzz(r.readVarUint()) / 4; const m = { player, x, y, hp: r.readBits(8), tick }; (bot ? freshHires : fresh).set(player, m); }
       this.markers.clear(); for (const [k, v] of fresh) this.markers.set(k, v);
+      this.hires.clear(); for (const [k, v] of freshHires) this.hires.set(k, v);
+      const freshClaims = new Map<string, ClaimMarker>();
+      if (r.remainingBits >= 8) { const n = r.readVarUint(); for (let i = 0; i < n; i++) { const ox = unzz(r.readVarUint()), oy = unzz(r.readVarUint()); freshClaims.set(claimSiteKey(ox, oy), { ox, oy, by: r.readVarUint(), bot: r.readBool() }); } }
+      this.claims.clear(); for (const [k, v] of freshClaims) this.claims.set(k, v);
     });
   }
   on(fn: (c: GroupChangeLike) => void): () => void { this.listeners.push(fn); return () => { const i = this.listeners.indexOf(fn); if (i >= 0) this.listeners.splice(i, 1); }; }

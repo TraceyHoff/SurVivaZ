@@ -9,11 +9,11 @@
 import { poweredTierAllowed, poweredTierIndex } from "../power/data.js";
 import { Transform, type Entity, type World } from "@engine/core";
 import { gameplayDefs } from "../config.js";
-import { Placement } from "../defs.js";
+import { Placement, SocketKind } from "../defs.js";
 import { claimOverlap } from "../building/zones.js";
 import { BuildFail } from "../events.js";
-import { hasOwnClaim, outerCornerRots, pieceCost, pieceUnlocked, snapPlacement, validatePlacement, type Snapped } from "../building/place.js";
-import { isFineRot, isLCorner, rotParts, rotatedSize, structures, FINE_ROT, type StructureIndex } from "../building/structure.js";
+import { hasOwnClaim, outerCornerRots, pieceCost, pieceUnlocked, snapPlacement, triCandidates, validatePlacement, type Snapped } from "../building/place.js";
+import { isFineRot, isLCorner, lCornerTile, rotParts, rotatedSize, structures, FINE_ROT, StructureIndex as SIdx, edgeKey, gridRot, type StructureIndex } from "../building/structure.js";
 import { maxHpOf } from "../building/integrity.js";
 import { BuildPiece, Dead, EdgeSide, PieceSlot, PrivilegeZone } from "../components.js";
 import { DemolishCmd, MoveCmd, ReclaimCmd, RepairCmd, UpgradeCmd } from "../input.js";
@@ -322,6 +322,96 @@ function fitCorner(world: World, player: Entity, sel: BuildSelection, rot: numbe
   let r = rot;
   if (sel.autoRot !== false && rot < 4) { const fits = cornerFitRots(idx, c.x, c.y, level); if (fits.length && !fits.includes(rot & 3)) r = fits[0]!; }
   return rawPreview(world, player, sel, r, { mode: 1, x: c.x, y: c.y }, level);
+}
+
+// ---- ADR-813: snap points on an existing piece (the snap button cycles these) --------------------------------
+/**
+ * The snap points `anchor` — a placed piece — offers the selected piece: every attachment slot
+ * on that piece the selected piece could snap to, as full previews in a stable cycle order
+ * (by angle around the anchor's centre, then distance, then position/rotation — so repeated
+ * presses walk around the piece and wrap). A point counts when the snapped slot actually
+ * attaches to the anchor (its parent, its support graph, or plain geometric adjacency for
+ * ground decks, which are roots and support nothing), and the slot is not already occupied
+ * and is a legal attachment for this piece kind (Occupied / CornerSlot / NoSocket are
+ * excluded). Any other validation failure (terrain, cost, claim, range) does NOT exclude a
+ * point — the ghost shows it red with the usual reason, exactly as a free aim there would.
+ * Free (non-vertex) pieces snap to nothing and return []. Pure over the local replica, like
+ * the rest of this module; used by BuildMode for every input device.
+ */
+export function snapPointPreviews(world: World, player: Entity, sel: BuildSelection, rot: number, anchor: Entity, level = 0): BuildPreview[] {
+  const d = gameplayDefs(world); const def = d.pieces.get(sel.piece); if (!def || sel.moving !== undefined) return [];
+  const idx = structures(world); const aSlot = idx.slotOf(anchor); const aDef = idx.def(anchor); if (!aSlot || !aDef) return [];
+  const at0 = world.get(anchor, Transform); if (!at0) return [];
+  const z = level;
+  // The anchor's tiles: an edge piece borders two tiles; anything else stands on its footprint.
+  const aTiles: [number, number][] = aSlot.side !== EdgeSide.None ? SIdx.edgeTiles(aSlot.tx, aSlot.ty, aSlot.side) : idx.tilesOf(anchor);
+  if (!aTiles.length) return [];
+  const edgeSet = new Set<number>(); const vertexSet = new Set<string>();
+  for (const [tx, ty] of aTiles) {
+    for (const [ex, ey, side] of SIdx.tileEdges(tx, ty)) edgeSet.add(edgeKey(ex, ey, z, side));
+    for (const [vx, vy] of [[tx, ty], [tx + 1, ty], [tx, ty + 1], [tx + 1, ty + 1]] as const) vertexSet.add(`${vx},${vy}`);
+  }
+  if (aSlot.side !== EdgeSide.None) { // an edge anchor's own edge + the edges meeting at its endpoints
+    edgeSet.add(edgeKey(aSlot.tx, aSlot.ty, z, aSlot.side));
+    const verts: [number, number][] = aSlot.side === EdgeSide.North ? [[aSlot.tx, aSlot.ty], [aSlot.tx + 1, aSlot.ty]] : [[aSlot.tx, aSlot.ty], [aSlot.tx, aSlot.ty + 1]];
+    for (const [vx, vy] of verts) for (const [ex, ey, side] of [[vx, vy, EdgeSide.North], [vx - 1, vy, EdgeSide.North], [vx, vy, EdgeSide.West], [vx, vy - 1, EdgeSide.West]] as [number, number, EdgeSide][]) edgeSet.add(edgeKey(ex, ey, z, side));
+  }
+  interface Cand { x: number; y: number; rot?: number; lcorner?: boolean }
+  const cands: Cand[] = []; const seenAim = new Set<string>();
+  const push = (x: number, y: number, extra?: Partial<Cand>): void => { const k = `${x},${y},${extra?.rot ?? ""}`; if (seenAim.has(k)) return; seenAim.add(k); cands.push({ x, y, ...extra }); };
+  const pushEdge = (tx: number, ty: number, side: EdgeSide): void => { if (side === EdgeSide.North) push(tx + 0.5, ty); else push(tx, ty + 0.5); };
+  if (isLCorner(def)) {
+    // ADR-211: an L corner's snap points are the anchor deck's outer corners (vertex + fitted rot).
+    for (const [tx, ty] of aTiles) for (const vs of [[tx, ty], [tx + 1, ty], [tx, ty + 1], [tx + 1, ty + 1]] as const)
+      for (const r of outerCornerRots(idx, vs[0], vs[1], z)) { const [cx, cy] = lCornerTile(vs[0], vs[1], r); if (cx === tx && cy === ty) push(vs[0], vs[1], { rot: r, lcorner: true }); }
+  } else if (def.placement === Placement.Tri) {
+    for (const c of triCandidates(idx, at0.x, at0.y, z)) if (c.fx !== undefined && c.fy !== undefined) push(c.fx, c.fy);
+  } else if (def.snap === "vertex") {
+    for (const k of vertexSet) { const [vx, vy] = k.split(",").map(Number); push(vx!, vy!); }
+  } else if (def.placement === Placement.Opening) {
+    // An opening snaps into its frame and nowhere else: the anchor frame is the only point.
+    if (def.fits !== SocketKind.Hatch && aSlot.side !== EdgeSide.None && aDef.opening === def.fits) push(at0.x, at0.y);
+  } else if (def.features.mount) {
+    if (aSlot.side !== EdgeSide.None) pushEdge(aSlot.tx, aSlot.ty, aSlot.side); // hung on the anchor wall's face
+  } else if (def.placement === Placement.Edge) {
+    if (aSlot.side !== EdgeSide.None) {
+      const verts: [number, number][] = aSlot.side === EdgeSide.North ? [[aSlot.tx, aSlot.ty], [aSlot.tx + 1, aSlot.ty]] : [[aSlot.tx, aSlot.ty], [aSlot.tx, aSlot.ty + 1]];
+      for (const [vx, vy] of verts) for (const [ex, ey, side] of [[vx, vy, EdgeSide.North], [vx - 1, vy, EdgeSide.North], [vx, vy, EdgeSide.West], [vx, vy - 1, EdgeSide.West]] as [number, number, EdgeSide][]) pushEdge(ex, ey, side);
+    } else for (const [tx, ty] of aTiles) for (const [ex, ey, side] of SIdx.tileEdges(tx, ty)) pushEdge(ex, ey, side);
+  } else if (def.placement === Placement.Cell) {
+    for (const [tx, ty] of aTiles) for (const [dx, dy] of NB) push(tx + dx + 0.5, ty + dy + 0.5);
+    if (aSlot.side !== EdgeSide.None) for (const [tx, ty] of aTiles) push(tx + 0.5, ty + 0.5); // a deck in a tile the anchor wall borders
+  } else return []; // Free (non-vertex) pieces snap to nothing on a piece
+  const attached = (sn: Snapped): boolean => {
+    if (sn.parent === anchor) return true;
+    if (idx.supportsAt(def, sn.slot, sn.parent).list.some(([e]) => e === anchor)) return true;
+    if (def.placement === Placement.Cell) {
+      const tiles = idx.grid.footprintTiles(def.id, sn.slot.tx, sn.slot.ty, gridRot(def, sn.slot.rot));
+      const set = new Set(aTiles.map(([x, y]) => `${x},${y}`));
+      return tiles.some(([x, y]) => set.has(`${x},${y}`) || set.has(`${x + 1},${y}`) || set.has(`${x - 1},${y}`) || set.has(`${x},${y + 1}`) || set.has(`${x},${y - 1}`));
+    }
+    if (def.placement === Placement.Edge) return edgeSet.has(edgeKey(sn.slot.tx, sn.slot.ty, z, sn.slot.side));
+    if (def.snap === "vertex") return vertexSet.has(`${sn.slot.tx},${sn.slot.ty}`);
+    return false; // Tri / Opening attach via parent or the support graph only
+  };
+  const out: BuildPreview[] = []; const seenSlot = new Set<string>();
+  for (const c of cands) {
+    const r = c.rot ?? rot;
+    const p = rawPreview(world, player, sel, r, { mode: 1, x: c.x, y: c.y }, level); if (!p) continue;
+    if (p.reason === BuildFail.Occupied || p.reason === BuildFail.CornerSlot || p.reason === BuildFail.NoSocket) continue;
+    if (c.lcorner) { if (p.x !== c.x || p.y !== c.y || p.rot !== c.rot) continue; }
+    else {
+      const t0 = placementTarget(world, player, { mode: 1, x: c.x, y: c.y }); if (!t0) continue;
+      const at = withinSnapReach(world, player, t0);
+      const sn = snapPlacement(world, { piece: sel.piece, x: at.x, y: at.y, level, rot: r, tier: sel.tier, variant: sel.variant });
+      if (typeof sn === "number" || !attached(sn)) continue;
+    }
+    const key = `${p.x}|${p.y}|${p.rot}`;
+    if (seenSlot.has(key)) continue; seenSlot.add(key); out.push(p);
+  }
+  const ang = (p: BuildPreview): number => Math.atan2(p.y - at0.y, p.x - at0.x);
+  out.sort((a, b) => ang(a) - ang(b) || ((a.x - at0.x) ** 2 + (a.y - at0.y) ** 2) - ((b.x - at0.x) ** 2 + (b.y - at0.y) ** 2) || a.x - b.x || a.y - b.y || a.rot - b.rot);
+  return out;
 }
 
 /** ADR-347: the snapped slot the hologram shows — the Place/Move command carries this, not the raw aim, so the

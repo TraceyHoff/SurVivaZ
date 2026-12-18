@@ -1,4 +1,4 @@
-import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes, Dead, CraftCompleted, PiecePlaced, ItemConsumed, Died, DiscoveryMade, Respawned, CHRONICLE, CHRONICLE_ONCE, worldDays, hasDisease, maxSkillLevelOf, worldSeason, VitalsState, isBedKey, type ChronicleEntry } from "@engine/gameplay";
+import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes, Dead, CraftCompleted, PiecePlaced, ItemConsumed, Died, DiscoveryMade, Respawned, CHRONICLE, CHRONICLE_ONCE, worldDays, hasDisease, maxSkillLevelOf, worldSeason, VitalsState, isBedKey, AbandonedSite, Health, Worker, type ChronicleEntry } from "@engine/gameplay";
 import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
@@ -11,7 +11,7 @@ import { ChannelRegistry, CommandRejected, DEFAULT_TICK_HZ, FixedLoop, installCo
 import { CHUNK_SIZE, ChunkManager, DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, ProceduralGenerator, DRAINAGE_GEN, computeSpawnPoints, chunkKeyOf, type BuildingGrid, type PopulationSpawner } from "@engine/world";
 import { computeAiSpawnPoints, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, addTemporarySafeSpawnPoint, GAMEPLAY_COMMANDS, ARMS_COMMANDS, DISEASE_COMMANDS, HOTBAR_COMMANDS, RECLAIM_COMMANDS, MOVE_COMMANDS, stampAbandonedChunk, drainAbandonedStamps, ARMS_EVENT_RELIABILITY, Exploded, Reloaded, VehicleStationOpened, installPartyCommands, PartyInvitePending, installClanCommands, ClanInvitePending, ClanStatus, syncSocialMembership, clanState, encodeClanState, decodeClanState, loadClanState, queueCommand, edgeCommands, spawnPlayer, spawnResourceNode, isSunkenCacheNode, setSpawnPoints, spawnPoints as worldSpawnPoints, pickSpawnPoint, spawnPointAt, gameplayDefs, worldgenBands, computeWildCropTopUp, setIntent, IntentAction, nearestAttackTarget, targetLockOf, setTargetLock, cycleTargetLock, TargetMark, ResourceNode, PlayerIntent, registerGameplayCommands, installEconomy, installPopulation, installCustomization,
   appearanceServerHooks, applyReplication, installStallBuyHook, installViewBonus, setHitValidator, installPvp, PVP, installBedRespawn, installCraftQueue, installExpressionCommands, installVehicleCommands, installVehicleCraftCommands, installVehicleGuard, requestEmote, CraftQueue, CraftQueuesRes, playerNames, stallListing, listingRevision, stallOf, tillOf, StallHeader, StallOwnerKind, installMapMarkerCommands, MapMarker } from "@engine/gameplay";
-import { AppearanceServer, ChatServer, NameSync, NetServer, StallResult, StallServer, TileSync, validateHit, type ClientSession, type ServerTransport, type StallHooks } from "@engine/net";
+import { AppearanceServer, ChatServer, GroupReplicator, NameSync, NetServer, StallResult, StallServer, TileSync, validateHit, type ClientSession, type ServerTransport, type StallHooks } from "@engine/net";
 import { createAgentStore, type AgentIdentityStore } from "./agents.js";
 import { AccountAssigned, ClaimAccount, SetName, WorldPersistence, loadChunkBurns, loadPendingStrikes, loadSocial, loadWeatherSpells, tokenToHex, tokenToWords, wordsToName, wordsToToken, type SocialState, type WorldStore } from "@engine/persist";
 import { giveRandomAppearance } from "./appearance.js";
@@ -620,6 +620,39 @@ export function createGameServer(o: GameServerOptions): GameServer {
 
   // Clan roster (owner-scoped, members only) + online-player directory: see social_sync.ts.
   new SocialSync({ net, world, groups: permissions.groups, names: nameSync, claimed: function* () { for (const [c, p] of players) if (p.claimed) yield [c, p.entity] as [number, Entity]; } });
+  // ADR-813: the group replicator (ADR-668's marker channel) — installed here so party/clan
+  // member markers actually flow, extended with the world map's two new feeds at the same
+  // 2 Hz cadence: the viewer's own hired AI humans (Worker.owner === viewer; a bot counts as a
+  // bot because its player entity carries Worker) and claimed abandoned sites (AbandonedSite
+  // claimed/claimedBy — world state, drawn only for ruins the viewer has discovered).
+  const hpPct = (e: Entity): number => { const hp = world.getField(e, Health, "hp"), mx = world.getField(e, Health, "max"); return hp === undefined || !mx ? 255 : Math.max(0, Math.min(100, Math.round((100 * hp) / mx))); };
+  new GroupReplicator(net, {
+    groups: permissions.groups,
+    playerIdOf: (s) => { const p = players.get(s.clientId); if (!p?.claimed) return undefined; const id = world.getField(p.entity, PlayerId, "id") ?? 0; return id || undefined; },
+    markerHealth: (e) => { const v = hpPct(e); return v === 255 ? undefined : v; },
+    hiredBots: (viewer) => {
+      const out: { player: number; x: number; y: number; hp: number }[] = [];
+      if (!world.isRegistered(Worker)) return out;
+      for (const e of world.query([Worker, PlayerId, Transform])) {
+        if ((world.getField(e, Worker, "owner") ?? 0) !== viewer) continue;
+        const t = world.get(e, Transform)!; const pid = world.getField(e, PlayerId, "id") ?? 0; if (!pid) continue;
+        out.push({ player: pid, x: t.x, y: t.y, hp: hpPct(e) });
+      }
+      return out;
+    },
+    claimedSites: () => {
+      const out: { ox: number; oy: number; by: number; bot: boolean }[] = [];
+      if (!world.isRegistered(AbandonedSite)) return out;
+      const botPids = new Set<number>();
+      if (world.isRegistered(Worker)) for (const e of world.query([Worker, PlayerId])) { const pid = world.getField(e, PlayerId, "id") ?? 0; if (pid) botPids.add(pid); }
+      for (const e of world.query([AbandonedSite])) {
+        if ((world.getField(e, AbandonedSite, "claimed") ?? 0) !== 1) continue;
+        const by = world.getField(e, AbandonedSite, "claimedBy") ?? 0; if (!by) continue;
+        out.push({ ox: world.getField(e, AbandonedSite, "originX") ?? 0, oy: world.getField(e, AbandonedSite, "originY") ?? 0, by, bot: botPids.has(by) });
+      }
+      return out;
+    },
+  });
   // ADR-498: a first chunk receipt is a first visit — record the chunk's discoveries (ruin / lake /
   // river) into the player's journal. The gameplay store dedups re-visits.
   new TileSync(net, { tiles: chunks, onFirstChunk: (clientId, key) => {

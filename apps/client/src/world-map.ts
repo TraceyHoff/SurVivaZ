@@ -37,11 +37,39 @@ export interface WorldMapSource {
   /** ADR-668: live party/clan member dots (positions already replicated by the net layer's
    * GroupReplicator; this is only the drawing feed). Absent = no dots. */
   members?(): MemberDot[];
+  /** ADR-813: the viewer's own hired AI humans, on the same GroupReplicator marker channel
+   * (flagged as hires server-side, so they never mix with real players). Absent = no dots. */
+  hires?(): HireDot[];
+  /** ADR-813: claimed abandoned sites by site key (ADR-731's `${originX},${originY}`), from
+   * the same marker channel. Only discovered ruins are ever drawn, so a claim entry for an
+   * undiscovered ruin simply never matches a drawn site. Absent = everything unclaimed. */
+  claims?: () => ReadonlyMap<string, ClaimMarkLike>;
 }
 /** ADR-668: one group member to draw on the map. `kind` uses the net GroupKind numbering
  * (1 party, 2 clan), which matches MarkerVisibility, so dots reuse the pin colours.
  * `hp` is 0..100, or 255 when the server did not know it. */
 export interface MemberDot { player: number; name: string; x: number; y: number; hp: number; kind: number }
+/** ADR-813: one of the viewer's hired AI humans to draw. Same record shape as a member
+ * marker; the drawing is deliberately different (violet triangle, below). */
+export interface HireDot { player: number; name: string; x: number; y: number; hp: number }
+/** ADR-813: a claimed site's claimant as the map needs it: `by` PlayerId, `bot` = AI human. */
+export interface ClaimMarkLike { by: number; bot: boolean }
+/** ADR-813: the AI-human colour across the map — hired-bot triangles and bot-claimed ruins.
+ * No player marker uses it (party green, clan orange, private blue), so violet reads as
+ * "AI human" at a glance. */
+export const HIRED_BOT_COLOR = "#c792ff";
+/** ADR-813: a claimed ruin's diamond colour: party green for a player claimant (the map's
+ * "one of ours" colour), violet for an AI-human claimant. Unclaimed ruins stay amber. */
+export const ruinClaimColor = (bot: boolean): string => bot ? HIRED_BOT_COLOR : "#7dff9b";
+/** ADR-813: join the replicated hire markers to dots (the replicator only ever sends the
+ * viewer's own hires, so no roster join is needed — unlike memberDotsFrom). Sorted by
+ * player id so the draw signature is stable. */
+export function hireDotsFrom(markers: ReadonlyMap<number, MemberMarkerLike>, nameOf: (player: number) => string): HireDot[] {
+  const out: HireDot[] = [];
+  for (const [player, m] of markers) out.push({ player, name: nameOf(player), x: m.x, y: m.y, hp: m.hp });
+  out.sort((a, b) => a.player - b.player);
+  return out;
+}
 /** Structural minimum of the net layer's MemberMarker (kept local so the map module does
  * not grow a net dependency; main.ts passes GroupClient's live maps straight in). */
 export interface MemberMarkerLike { x: number; y: number; hp: number }
@@ -88,6 +116,8 @@ export function discoveredRuins<T extends { originX: number; originY: number; wi
 }
 /** Pin colour by MarkerVisibility (0 private, 1 party, 2 clan). */
 export const markerPinColor = (visibility: number): string => visibility === 1 ? "#7dff9b" : visibility === 2 ? "#ffb347" : "#7fb3ff";
+/** ADR-813: shared empty claims map for sources without a claims feed. */
+const NO_CLAIMS: ReadonlyMap<string, ClaimMarkLike> = new Map();
 export const MARKER_VISIBILITY_LABELS = ["Private", "Party", "Clan"] as const;
 /** World tile coords of a canvas pixel. Centre = world point at canvas centre; scale = px per tile. */
 export function canvasToWorld(px: number, py: number, w: number, h: number, centre: { x: number; y: number }, scale: number): { x: number; y: number } {
@@ -163,7 +193,7 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
   let showMembers = loadShowMembers();
   const membersBtn = btn("", () => { showMembers = !showMembers; saveShowMembers(showMembers); membersBtn.textContent = showMembers ? "Members: shown" : "Members: hidden"; draw(); }, { key: "members" });
   membersBtn.textContent = showMembers ? "Members: shown" : "Members: hidden";
-  const note = doc.createElement("p"); note.dataset["role"] = "map-note"; note.style.cssText = "margin:0;font-size:13px"; note.textContent = "North is up ↑. Dark areas are ones you have never explored — explored areas stay on your map for good, and the map reopens where you left it. Amber diamonds mark abandoned structures in areas you have discovered (the Structures button shows or hides them). Tap a spot on the map (or use Mark here / Mark my location) to place a marker. Markers are small pins; tap one in the list to remove it. Coloured dots with names are your party (green) and clan (orange) members, shown live as they move (the Members button shows or hides them).";
+  const note = doc.createElement("p"); note.dataset["role"] = "map-note"; note.style.cssText = "margin:0;font-size:13px"; note.textContent = "North is up ↑. Dark areas are ones you have never explored — explored areas stay on your map for good, and the map reopens where you left it. Amber diamonds mark abandoned structures in areas you have discovered (the Structures button shows or hides them). A discovered structure that has been claimed shows a white dot in its diamond: green when a player claimed it, violet when an AI human claimed it. Tap a spot on the map (or use Mark here / Mark my location) to place a marker. Markers are small pins; tap one in the list to remove it. Coloured dots with names are your party (green) and clan (orange) members, shown live as they move (the Members button shows or hides them). Violet triangles with names are your own hired AI humans, shown live the same way.";
   // Marker creation form (hidden until a spot is picked).
   const form = doc.createElement("div"); form.dataset["role"] = "marker-form"; form.hidden = true; form.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center";
   const labelInput = doc.createElement("input"); labelInput.type = "text"; labelInput.maxLength = 24; labelInput.placeholder = "Marker name"; labelInput.setAttribute("aria-label", "Marker name");
@@ -282,7 +312,11 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     // ADR-668: member dots join the signature (position to 0.1 tile, hp, resolved name), so a
     // 2 Hz marker update — or a name arriving — repaints, and a steady group does not.
     const members = showMembers ? (src.members?.() ?? []) : [];
-    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, explored.revision, showStructures, showMembers, members.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : "", discs.map((d) => `${d.kind}:${d.cx},${d.cy}`).join("|")].join("|");
+    // ADR-813: hired-bot dots ride the same toggle and signature rules as member dots;
+    // claimed sites join the signature by key + claimant, so a claim or a lapse repaints.
+    const hires = showMembers ? (src.hires?.() ?? []) : [];
+    const claims = src.claims?.() ?? NO_CLAIMS;
+    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, explored.revision, showStructures, showMembers, members.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), hires.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), [...claims].map(([k, v]) => `${k}:${v.by}:${v.bot ? 1 : 0}`).join("|"), ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : "", discs.map((d) => `${d.kind}:${d.cx},${d.cy}`).join("|")].join("|");
     rebuildList(markers);
     if (sig === lastSig) return;
     lastSig = sig;
@@ -348,9 +382,15 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       ctx.font = "bold 11px system-ui,sans-serif"; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.lineWidth = 3; ctx.strokeText(m.label || "Marker", px + 8, py); ctx.fillStyle = "#FFFAF0"; ctx.fillText(m.label || "Marker", px + 8, py); }
     // ADR-586/588: abandoned structures as amber diamonds at their footprint centres —
     // discovered areas only, and only while the Structures toggle is on.
-    ctx.fillStyle = "#ffb347"; ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.lineWidth = 1;
+    // ADR-813: a claimed structure keeps the diamond but changes colour (green = claimed by
+    // a player, violet = claimed by an AI human) and gains a white centre dot, so claimed
+    // reads differently from unclaimed at a glance.
+    ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.lineWidth = 1;
     for (const site of ruins) { const { px, py } = worldToCanvas(site.originX + site.width / 2, site.originY + site.height / 2, W, H, c, s); if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
-      ctx.beginPath(); ctx.moveTo(px, py - 5); ctx.lineTo(px + 5, py); ctx.lineTo(px, py + 5); ctx.lineTo(px - 5, py); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      const claim = claims.get(siteKey(site));
+      ctx.fillStyle = claim ? ruinClaimColor(claim.bot) : "#ffb347";
+      ctx.beginPath(); ctx.moveTo(px, py - 5); ctx.lineTo(px + 5, py); ctx.lineTo(px, py + 5); ctx.lineTo(px - 5, py); ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (claim) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(px, py, 1.6, 0, Math.PI * 2); ctx.fill(); } }
     // ADR-806: discovery name labels at chunk centres (reading zoom only — at far zoom the
     // labels would smear into each other). Ruins take the structures' amber; water kinds a
     // water blue. The label text is the procedural name (or the generic label without a seed).
@@ -369,6 +409,15 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     for (const d of members) { const { px, py } = worldToCanvas(d.x, d.y, W, H, c, s); if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
       ctx.fillStyle = markerPinColor(d.kind); ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.stroke();
+      const label = d.hp !== 255 && d.hp < 100 ? `${d.name} · ${d.hp}%` : d.name;
+      ctx.font = "bold 11px system-ui,sans-serif"; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.lineWidth = 3; ctx.strokeText(label, px + 8, py + 4); ctx.fillStyle = "#FFFAF0"; ctx.fillText(label, px + 8, py + 4); }
+    // ADR-813: hired AI humans — a violet TRIANGLE (a shape no player marker uses: members are
+    // discs, placed markers are pins, ruins are diamonds) with the same white ring and name
+    // label treatment as member dots, health appended while hurt, so a hire reads as a person
+    // on the map but never as a player.
+    for (const d of hires) { const { px, py } = worldToCanvas(d.x, d.y, W, H, c, s); if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
+      ctx.fillStyle = HIRED_BOT_COLOR; ctx.beginPath(); ctx.moveTo(px, py - 6); ctx.lineTo(px + 5.5, py + 4.5); ctx.lineTo(px - 5.5, py + 4.5); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
       const label = d.hp !== 255 && d.hp < 100 ? `${d.name} · ${d.hp}%` : d.name;
       ctx.font = "bold 11px system-ui,sans-serif"; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.lineWidth = 3; ctx.strokeText(label, px + 8, py + 4); ctx.fillStyle = "#FFFAF0"; ctx.fillText(label, px + 8, py + 4); }
     // Player arrow (always the true facing) + compass rose (settles north when standing still, like the HUD compass).

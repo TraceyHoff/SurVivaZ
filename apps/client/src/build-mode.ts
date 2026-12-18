@@ -21,7 +21,7 @@ import { buildFailText } from "./build-hud.js";
  * ADR-318 move: Build.Move (F / hold Y / HUD "Move") lifts a fully repaired own piece into the normal hologram; confirm
  * sends one server-validated MoveCmd (same entity, state kept), Cancel puts it back (nothing was sent).
  */
-import { BuildPiece, moveIntent, validateMove, snapPlacement, validatePlacement, buildPreviewFor, fineEligible, FINE_ROT, FINE_ROT_STEPS, rotationSteps, buildView, demolishIntent, gameplayDefs, moveVector, pieceFootprintOutline, pieceTargetAt, placementTarget, placePreviewIntent, previewSlot, reclaimIntent, repairIntent, rotateStep, structures, upgradeIntent,
+import { BuildPiece, moveIntent, validateMove, snapPlacement, snapPointPreviews, validatePlacement, buildPreviewFor, fineEligible, FINE_ROT, FINE_ROT_STEPS, rotationSteps, buildView, demolishIntent, gameplayDefs, moveVector, pieceFootprintOutline, pieceTargetAt, placementTarget, placePreviewIntent, previewSlot, reclaimIntent, repairIntent, rotateStep, structures, upgradeIntent,
   type BuildPreview, type BuildSelection, type ItemCount, type MenuCtx, type MenuIntent, type PieceTarget, type PlacementAim, type SnapSegment } from "@engine/gameplay";
 import { Transform, type Entity } from "@engine/core";
 import { rotateScreenVec } from "@engine/input";
@@ -68,6 +68,8 @@ const HINTS: Record<BuildDevice, Record<BuildActionId, string>> = {
 const DEMOLISH_MODE_HINT: Record<BuildDevice, string> = { keyboardMouse: "Aim at a piece · click / X demolish · F move · Del / Esc exit", gamepad: "Aim at a piece · A / hold X demolish · hold Y move · B exit", touch: "Tap a piece to select it · ✓ / Demolish confirms" };
 export const demolishModeHint = (d: BuildDevice): string => DEMOLISH_MODE_HINT[d];
 const label = (k: string): string => k.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
+/** ADR-813: identity of a ghost's snapped slot (position + rotation + level) for snap cycling. */
+const snapSlotKey = (p: BuildPreview): string => `${p.x}|${p.y}|${p.fine ? FINE_ROT | p.rot : p.rot}|${p.level}`;
 
 export class BuildMode {
   private sel: BuildSelection | undefined; rot = 0; level = 0;
@@ -98,6 +100,36 @@ export class BuildMode {
     const c = this.o.ctx(); const n = this.sel && c ? rotationSteps(c.world, this.sel.piece) : 16; // keep the heading across the switch
     if (this.snap) this.fineRot = Math.round((this.rot * FINE_ROT_STEPS) / n) % FINE_ROT_STEPS; else this.rot = Math.round((this.fineRot * n) / FINE_ROT_STEPS) % n;
     this.snap = !this.snap; this.toast = this.snap ? "Snap on" : "Snap off"; this.refresh(); }
+  /** ADR-813: the cycled snap point the player picked on an anchor piece (slot key + anchor);
+   * refresh() holds the ghost on it while the aim stays on that piece and clears it when the
+   * anchor changes or the slot stops being offered (placed, occupied, rotated away). */
+  private snapPick: { anchor: Entity; key: string } | undefined;
+  /**
+   * ADR-813: the snap button while the piece indicator is on a placed piece — cycle the ghost
+   * through that piece's available snap points (gameplay's snapPointPreviews, the shared
+   * placement code for keyboard, gamepad and touch), one press per point, wrapping. Returns
+   * false when the press should fall through to the ADR-169 toggle: not placing, a move in
+   * flight, the aim not on a piece, or the piece offering this selection no snap points.
+   * Exactly one available point consumes the press and changes nothing (no toggle, no flicker).
+   */
+  cycleSnapPoint(): boolean {
+    const c = this.o.ctx(); if (!c || !this.sel || this.moveFrom) return false;
+    this.refresh();
+    const anchor = this.target?.entity; if (anchor === undefined) return false;
+    const opts = snapPointPreviews(c.world, c.player, { ...this.sel, autoRot: this.rotLockAt === undefined }, this.requestRot, anchor, this.level);
+    if (!opts.length) return false;
+    if (opts.length === 1) return true;
+    const cur = this.snapPick && this.snapPick.anchor === anchor ? this.snapPick.key : this.preview ? snapSlotKey(this.preview) : "";
+    const i = opts.findIndex((p) => snapSlotKey(p) === cur);
+    const next = opts[(i + 1) % opts.length]!;
+    this.snapPick = { anchor, key: snapSlotKey(next) };
+    this.toast = `Snap ${((i + 1) % opts.length) + 1} of ${opts.length}`;
+    this.refresh();
+    return true;
+  }
+  /** The snap button on every device (Build.ToggleSnap, the HUD Snap chip): cycle snap points
+   * when the indicator is on a piece; toggle snap assist otherwise (ADR-169, unchanged). */
+  pressSnap(): void { if (!this.cycleSnapPoint()) this.toggleSnap(); }
   /** Last action feedback for the HUD ("Repaired", "Press X again to demolish", ...). */
   toast = "";
   constructor(private readonly o: BuildModeOptions) {}
@@ -145,7 +177,7 @@ export class BuildMode {
   startMove(): boolean {
     this.refresh(); const t = this.target; const c = this.o.ctx(); if (!t || !c || this.moveFrom) return false;
     if (t.moveReason) { this.toast = buildFailText(t.moveReason); return false; }
-    this.editing = true; this.moveFrom = t; this.disarm(); this.confirmLatch = true; this.rotLockAt = { x: NaN, y: NaN }; this.level = t.level;
+    this.editing = true; this.moveFrom = t; this.snapPick = undefined; this.disarm(); this.confirmLatch = true; this.rotLockAt = { x: NaN, y: NaN }; this.level = t.level;
     if (t.rot >= FINE_ROT) { this.snap = false; this.fineRot = t.rot & ~FINE_ROT; } else this.rot = t.rot;
     if (this.device() === "touch") { const tr = c.world.get(t.entity, Transform); if (tr) this.touchPoint = { x: tr.x, y: tr.y }; }
     this.sel = { piece: t.piece, tier: t.tier, variant: t.variant, paint: t.paint, moving: t.entity };
@@ -153,7 +185,7 @@ export class BuildMode {
   }
   /** ADR-318: cancel a move: the piece never left (nothing was sent), back to demolish mode. */
   cancelMove(): void { if (!this.moveFrom) return; this.sel = undefined; this.preview = undefined; this.moveFrom = undefined; this.toast = "Move cancelled"; this.refresh(); }
-  stop(): void { if (!this.active) return; this.editing = false; this.moveFrom = undefined; this.sel = undefined; this.preview = undefined; this.target = undefined; this.touchPoint = undefined; this.padOffset = undefined; this.disarm(); this.o.input.pop("Building"); this.o.onActiveChange?.(false); }
+  stop(): void { if (!this.active) return; this.editing = false; this.moveFrom = undefined; this.sel = undefined; this.preview = undefined; this.target = undefined; this.snapPick = undefined; this.touchPoint = undefined; this.padOffset = undefined; this.disarm(); this.o.input.pop("Building"); this.o.onActiveChange?.(false); }
   rotate(dir: 1 | -1): void { const c = this.o.ctx(); if (!this.sel || !c) return; if (this.freePlacing) { this.fineRot = (this.fineRot + dir + FINE_ROT_STEPS) % FINE_ROT_STEPS; this.refresh(); return; } // ADR-211: step from the rotation shown (a corner may have auto-fitted it); RB then overrides auto-fit at this junction
     const shown = this.preview?.request.rot; if (this.preview?.magnet !== undefined && shown !== undefined && shown < FINE_ROT) this.rot = shown;
     this.rot = rotateStep(c.world, this.sel.piece, this.rot, dir); this.rotLockAt = this.preview ? { x: Math.round(this.preview.x), y: Math.round(this.preview.y) } : { x: NaN, y: NaN }; this.refresh(); }
@@ -274,6 +306,16 @@ export class BuildMode {
     const at = placementTarget(c.world, c.player, aim);
     const prev = this.target?.entity; this.target = pieceTargetAt(c.world, c.player, at, this.level);
     if (this.target?.entity !== prev) this.disarm();
+    // ADR-813: hold the ghost on the cycled snap point while the aim stays on its anchor piece.
+    if (this.snapPick) {
+      const anchor = this.target?.entity;
+      if (anchor !== this.snapPick.anchor) this.snapPick = undefined;
+      else {
+        const opts = snapPointPreviews(c.world, c.player, { ...this.sel, autoRot: this.rotLockAt === undefined }, this.requestRot, anchor!, this.level);
+        const hit = opts.find((p) => snapSlotKey(p) === this.snapPick!.key);
+        if (hit) this.preview = hit; else this.snapPick = undefined;
+      }
+    }
   }
   private padCursor(c: MenuCtx): void {
     const v = this.o.input.vector?.("Build.Nudge"); const t = this.now(); const dt = this.lastT === undefined ? 0 : Math.min(0.1, (t - this.lastT) / 1000); this.lastT = t;
@@ -293,7 +335,7 @@ export class BuildMode {
     if (i.pressed("Build.RoadTool")) { this.tool("road"); return; } if (i.pressed("Build.PlaceSign")) { this.tool("sign"); return; }
     // ADR-316: Delete / LB+B toggles: placing or moving -> demolish mode; demolish mode -> normal play
     if (i.pressed("ToggleDemolish")) { if (this.demolishMode) this.stop(); else this.startDemolish(); return; }
-    if (i.pressed("Build.ToggleSnap")) this.toggleSnap();
+    if (i.pressed("Build.ToggleSnap")) this.pressSnap();
     if (c && dev === "gamepad") this.padCursor(c);
     if (!this.sel) { // ADR-316 demolish mode: floor, aim, contextual actions; confirm arms then demolishes (pad hold X confirms at once)
       const lv = i.pressed("Build.LevelUp") ? 1 : i.pressed("Build.LevelDown") ? -1 : 0; if (lv) this.setLevel(lv); else this.refresh(true);

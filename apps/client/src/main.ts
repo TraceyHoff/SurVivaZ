@@ -76,7 +76,9 @@ import { mountMinimap } from "./minimap.js";
 import { mountGatherFx } from "./gather-fx.js";
 import { panelIcon } from "./gameplay-panels.js";
 import { mountHotbar, hotbarCells, hotbarCycle } from "./hotbar.js";
-import { createWorldMap, memberDotsFrom } from "./world-map.js";
+import { createWorldMap, hireDotsFrom, memberDotsFrom, type ClaimMarkLike } from "./world-map.js";
+/** ADR-813: stable empty claims map for the map source when no client is connected. */
+const EMPTY_CLAIMS: ReadonlyMap<string, ClaimMarkLike> = new Map();
 import { mountCompassHud, createIdleTracker, idleCompass } from "./compass-hud.js";
 import { CLIENT_FRAME_MAPPING, gateEdges } from "./frame-mapping.js";
 import { buildSignEditor } from "./sign-editor.js";
@@ -283,7 +285,7 @@ function startMenus(): void {
   menus = new GameMenus({ root, input, tutorial: { active: () => tutorialProgress().active, replay: () => { tutorialProgress().start(true); tutorialUi?.update(); }, next: () => { tutorialProgress().next(); tutorialUi?.update(); }, skip: () => { tutorialProgress().skip(); tutorialUi?.update(); } }, audio: audio.mixer, fx: { get: () => fxLayer.settings(), set: (v) => { saveFx(v); fxLayer.apply(v); }, click: () => audio.ui("ui.click") }, worldRules: () => (world.isRegistered(WorldRules) && world.has(world.environment, WorldRules) ? worldRules(world) : undefined), chronicle: () => chronicleEntries, onQuit: quitToMenu, session: () => sessionInfo?.(), deleteProgress: () => deleteInfo?.(), setQuality: (p) => iso?.renderer.setQualityPreset(p), qualityInfo: () => (iso && "quality" in iso.renderer ? (iso.renderer as { quality: { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } }).quality : undefined), gameplay: { ctx: menuCtx, send: sendIntent, social, clanTint: (t) => iso?.registry.clanPaletteForTint(t)?.primary, clanTint2: (t) => iso?.registry.clanPaletteForTint(t)?.secondary, onBuildSelect: (sel) => buildMode.select(sel), startPlacing: (sel) => buildMode.start(sel, { fromMenu: true }), startDemolish: () => buildMode.startDemolish(), roofForms: () => rfxFormsWithArt(iso?.registry), worldTools: worldToolsApi, renamePet, renameMount },
     onChat: (text, channel, to) => { if (!session.client?.chat.send(channel as ChatChannel, text, to ? { to } : {})) menus?.pushChat("(not connected — message not sent)"); },
     onUiShield: (open) => { sendIntent(uiShieldIntent(open)); },
-    mapBody: () => { const m = createWorldMap({ world: () => world, player: () => session.player, tiles: () => session.client?.tiles.tiles, send: sendIntent, seed: () => menuWorldSeed, members: () => { const c = session.client; if (!c) return []; return memberDotsFrom(c.groups.markers, c.groups.groups.values(), (id) => c.names.display(id)); } }); return [m.el]; } });
+    mapBody: () => { const m = createWorldMap({ world: () => world, player: () => session.player, tiles: () => session.client?.tiles.tiles, send: sendIntent, seed: () => menuWorldSeed, members: () => { const c = session.client; if (!c) return []; return memberDotsFrom(c.groups.markers, c.groups.groups.values(), (id) => c.names.display(id)); }, hires: () => { const c = session.client; if (!c) return []; return hireDotsFrom(c.groups.hires, (id) => c.names.display(id)); }, claims: () => session.client?.groups.claims ?? EMPTY_CLAIMS }); return [m.el]; } });
 }
 /** Live data for the gameplay panels: the replicated world + local player; names via NetClient's NamesClient. */
 function menuCtx(): MenuCtx | undefined {

@@ -129,7 +129,7 @@ export function mountBuildHud(root: HTMLElement, o: BuildHudOptions): { update()
   el.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-bh]"); if (!b || b.disabled) return; e.stopPropagation();
     const id = b.dataset.bh!; const bm = o.buildMode;
-    if (id === "road" || id === "sign") { bm.tool(id); update(); return; } if (id === "snap") bm.toggleSnap(); else if (id === "level-up") bm.setLevel(1); else if (id === "level-down") bm.setLevel(-1);
+    if (id === "road" || id === "sign") { bm.tool(id); update(); return; } if (id === "snap") bm.pressSnap(); else if (id === "level-up") bm.setLevel(1); else if (id === "level-down") bm.setLevel(-1);
     else if (id === "exit") bm.stop(); else if (id === "demolish-mode") bm.startDemolish(); else if (id === "cancel-move") bm.cancelMove(); else if (id === "deselect") bm.selectAt(undefined); else if (id === "move") bm.startMove();
     else bm.act(id as "repair" | "upgrade" | "demolish" | "reclaim", id === "demolish" && o.device() === "touch" && bm.demolishMode); // ADR-316: the touch strip button is the confirmation
     update();

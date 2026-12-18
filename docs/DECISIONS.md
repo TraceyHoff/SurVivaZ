@@ -18762,3 +18762,97 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
     predator going for a bot when no prey is around (and for the
     prey when the prey is closer); prey numbers visibly recovering
     after heavy hunting — no kind disappears for good.
+- ADR-813 Hired bots on the world map, claimed ruins on the world
+  map, and the snap button cycling snap points (user pick
+  2026-12-18, three slices).
+  * Marker feed before: the ADR-668 GroupReplicator (net/groups.ts)
+    already carried party/clan member markers (position + hp) at
+    2 Hz over MsgType.Markers with a 512-byte budget, party-first,
+    skipping members inside the viewer's AOI — and the client
+    already drew those (world-map.ts member dots). But the
+    replicator was NEVER INSTALLED in production: only net tests
+    constructed it, so in the shipped game no member markers ever
+    flowed. ADR-813 installs it in createGameServer
+    (apps/server/src/game.ts), which every play mode runs through
+    (dedicated server and the client's loopback local server), so
+    ADR-668 party/clan dots now work in production as a side effect,
+    in single play exactly as in net play.
+  * Slice 1 (hired bots): the same Markers message now also carries,
+    per viewer, that viewer's OWN current hires (Worker.owner ===
+    viewer pid, from the server world — hire state never crosses
+    from another player's records), in the replicator's priority
+    order after party members and before clan (budgeted like the
+    rest; a hire inside the viewer's AOI gets no marker, like
+    members). The client keeps them in GroupClient.hires, separate
+    from the member map, so a hire can never render as a player.
+    Style: a filled upward TRIANGLE in violet #c792ff with the
+    member dots' white ring and name label (health appended while
+    hurt) — different shape AND colour from every player marker
+    (member discs, placed pins, the self arrow), readable at map
+    zoom, gated by the same Members toggle. Dismissal, death or a
+    lapsed hire empties the per-viewer list server-side, and one
+    clearing message wipes the client map, so no stale ghost marker
+    survives. Hire identity is the bot's PlayerId; its name resolves
+    through the existing NamesClient like any player's.
+  * Slice 3 (claimed ruins): the same message gains a claims
+    section (own varuint budget, default 1024 bytes, nearest-first
+    per viewer): every claimed AbandonedSite's origin, claimant pid
+    and a bot flag (claimant carries Worker). The map already only
+    shows DISCOVERED ruins (ADR-731); a discovered site whose key is
+    in GroupClient.claims draws its diamond in the claimant colour —
+    green #7dff9b for a player claimant, violet #c792ff for an AI
+    claimant (the owner-kind distinction ships, not just claimed vs
+    unclaimed) — plus a small white centre dot. Unclaimed keeps the
+    amber diamond, unchanged. Claims are replaced wholesale per
+    message, so a claim made after discovery appears on the 2 Hz
+    cadence and a removed claim reverts to amber with no staleness.
+    No new message type, no schema change: the Markers payload is a
+    versionless bitstream the two ends ship together.
+  * Slice 2 (snap cycling): before, Build.ToggleSnap (ADR-169:
+    G / gamepad R3 / HUD Snap chip) only toggled grid-snap assist
+    on/off. Now BuildMode.pressSnap — the one path all three input
+    surfaces funnel through — first asks gameplay's new
+    snapPointPreviews(world, player, sel, rot, anchor, level) for
+    the snap points the piece under the indicator offers the
+    selected piece, and cycles the ghost through them (one press per
+    point, wrapping, toast "Snap N of M"), holding the pick across
+    refreshes while the aim stays on the anchor; the PlaceCmd still
+    carries the ghost's snapped slot (ADR-347), so confirming places
+    exactly the cycled point. A point counts when its snapped slot
+    attaches to the anchor (parent, support graph, or geometric
+    adjacency for ground decks) and is not Occupied, not a reserved
+    CornerSlot, and not NoSocket; any other validation failure
+    (terrain, cost, claim, range) stays in the cycle and shows red
+    with its usual reason. Cycle order is by angle around the
+    anchor's centre, then distance, position, rotation. With zero
+    points the press falls through to the ADR-169 toggle, unchanged;
+    with exactly one point the press is consumed and nothing changes
+    (no toggle, no flicker). Rotation controls are untouched.
+    snapPointPreviews covers cell neighbours, edge continuations and
+    turns at an edge anchor's endpoints, openings (their frame only),
+    mounts (the anchor wall's face), vertex pieces (anchor corners),
+    L corners (the anchor deck's outer corners with fitted rot) and
+    triangle pieces; free non-vertex pieces offer nothing.
+  * Tests: new packages/net/test/adr813_map_feed.test.ts (4:
+    per-viewer hires never in the member map, in-AOI hire unmarked,
+    dismissal clears, claims keyed by site with bot flag + lapse
+    clears); new packages/gameplay/test/adr813_snap_points.test.ts
+    (7: four neighbours in cycle order, occupied skipped, wall edges
+    on a foundation, edge-anchor continuations, door = exactly its
+    frame, free piece = none, unaffordable points still cycle red);
+    new apps/client/test/adr813_snap_cycle.test.ts (5: cycle order +
+    wrap, occupied skipped, placement lands at the cycled point,
+    single point is a no-op, off-piece toggle unchanged); new
+    apps/client/test/adr813_hired_map.test.ts (5: hireDotsFrom join
+    + sort, claim colours, violet triangle + name drawn while a
+    member stays a disc, claimed ruin colours + centre dot for
+    player and bot claimants, lapse reverts to amber). No re-pins:
+    no schema hash moved (no persisted or component fields added).
+  * Phone checks owed: open the world map with a hired bot far
+    away — a violet triangle with the bot's name, moving on the
+    marker cadence; dismiss the bot and watch the triangle vanish;
+    discover a ruin, have a bot (or another player) claim it, and
+    see the amber diamond turn violet (or green) with a white dot;
+    in build mode, aim at a foundation with a foundation selected
+    and tap Snap repeatedly — the ghost walks the four neighbours
+    and wraps, and placing puts the piece where the ghost stood.
