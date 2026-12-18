@@ -18608,3 +18608,157 @@ First of the four medium depth items the user picked 2026-12-14. A fermentation 
     (0.2 left -> fully dry in the hot sunny test world); adr538 +
     adr540 effective-range tables and live engagement distances;
     animals/adr494 comments updated to the new windows.
+- ADR-812 Real predator/prey dynamics: hunger, hunting, satiation,
+  living populations (user pick 2026-12-18: the immersion menu's
+  flagged-big B3 — predators hunt/eat prey and AI humans when hungry
+  to satiate themselves, populations genuinely move, "add anything
+  else to make this feel as realistic and natural as possible"; plus
+  two user rulings recorded below).
+  * Hunger (CORE 1; population.ts animalAISystem + components.ts):
+    each hunting predator kind (ai.json `predator` blocks: wolf,
+    cougar, wolverine, bear) carries Animal.fedTick — the tick it last
+    ate its fill (appended u32; Animal is networked but NOT persistent,
+    ADR-777 precedent, so no migration; schema hash 0x7d474c94 ->
+    0x82242a9f, re-pinned in adr360/adr371). Hunger fraction =
+    (now - fedTick) / fullTicks, fullTicks = fullHours x 3600 x 20 x
+    (winter ? tuning.predation.winterMul 0.7 : 1) — the current
+    season's multiplier applies to the whole span (a deliberate
+    one-number approximation). fullHours: wolf 30, cougar 40,
+    wolverine 24, bear 60. States: satiated < hungryAt 0.55 <= hungry
+    < 1 <= starving. Absence default (the ADR-798 lesson): fedTick 0
+    lazily initialises to 0.35 on first read — a normally-fed animal,
+    never starving; no entity is minted for the absence. Fresh spawns
+    roll a starting fraction 0.15-0.65 on the seeded "pred.hunger"
+    stream so hunts stagger. All decisions ride the existing think
+    slot: new targets only on think ticks; an active hunt/feed is a
+    runtime HuntRecord (WeakMap, migration precedent — forgotten on
+    reload, the predator re-decides from its persisted fedTick).
+  * Hunting: a hungry predator selects prey over the already-built
+    live list (the packShareTarget precedent): weak first — wounded
+    +2, old (age frac >= 0.7) or young (< 0.25) +1 via ADR-777 aging —
+    then nearest, then lowest entity id, within huntRadius (wolf 26,
+    cougar 28, wolverine 22, bear 24). Prey lists are data (wolf:
+    rabbit/hare/deer/red deer/stag/elk/turkey/goose/duck/chicken;
+    cougar: rabbit/hare/deer/red deer/stag/turkey; wolverine:
+    rabbit/hare/squirrel/turkey/chicken/duck; bear: deer/red
+    deer/stag/rabbit/hare); validation forbids prey that are predator
+    kinds or the kind itself — predators never hunt predators. Tamed
+    animals and mounts are never prey. The chase rides the existing
+    movement/bite machinery (state Attack, goal re-pinned per pass,
+    bites on the animal's own cooldown); the give-up bounds are the
+    existing ones (1.75 x huntRadius, pressHome). A kill transitions
+    to the new AnimalState.Feed = 7 (appended value in the existing
+    u8 field; Anim.Feed already existed): the predator stands at the
+    carcass — which IS the loot bag the dead sweep drops, no new
+    entity — for preyMaxHp x feedSecondsPerHp 0.3 s, then satiation
+    returns in proportion to the share actually eaten (an interrupted
+    feed earns a partial fill) and the bag's spoilable (meat) items
+    are eaten down by the same share. A second hungry predator may
+    share the same bag (competition = shared feeding). A predator
+    that kills a PERSON satiates directly (people leave no animal
+    carcass; their own death handling owns what they drop). A
+    hibernating bear in winter abandons any hunt to den. Scared
+    predators never hunt; pack members keep their ADR-539 driver.
+  * STARVING target rule (USER RULING, 2026-12-18, superseding the
+    brief's humans-as-fallback): at starving level the target pool is
+    unified — prey animals, AI humans and players are all simply
+    food, and the predator takes the CLOSEST one, whatever kind it
+    is; no human preference, no human avoidance. The merely-hungry
+    level keeps prey-first: people are engaged only by the ordinary
+    hostile rules (ADR-811 ranges), never by hunger. Person validity
+    is the existing hostile path's: Creative players are never hunted
+    (ADR-581 ruling), UI-shielded and spawn-safe-radius survivors are
+    never targets, the dead are not food. Bots get no waiver.
+  * Proximity (CORE 2; USER RULING, 2026-12-18): satiation switches
+    off hunting at range, but a FED predator still has a chance to
+    attack a person who comes too close — a defensive/territorial
+    reaction distinct from hunting and from hurt-retaliation (which is
+    unchanged). Per kind (radius tiles / chance per think / leash
+    from the trigger point): wolf 3 / 0.25 / 8, cougar 3.5 / 0.3 / 9,
+    wolverine 2.5 / 0.35 / 7, bear 4 / 0.3 / 10. The roll is the
+    seeded "pred.prox" stream, one roll per think while the person
+    stays inside; when the person moves past the leash from the
+    trigger point the record drops — it is never a pursuit.
+  * Prey flight (extra, shipped): until now animals only fled
+    survivors, so a hunted deer stood still for a wolf. A
+    non-aggressive animal whose recent attacker (lastAttacker, the
+    retaliation window) is a predator kind now flees it on the normal
+    flee branch; herd deer (HERD_DEER_KEYS) also take the alarm from
+    a fleeing herd-mate within 8 tiles whose attacker is a predator
+    (checked on the animal's own think tick; the flee direction is
+    each animal's own away-vector from the same threat point, so the
+    herd bunches and runs together rather than scattering).
+  * Populations (CORE 3): the daily director ONLY — a 1 Hz system
+    (gameplay.predation, every = DEFAULT_TICK_HZ, pinned by test)
+    that reads the clock and acts only on a day change, the
+    migrationTick pattern; no per-tick coupling, no new world scans.
+    State is runtime-only (WeakMap): per-kind density multipliers,
+    base densities captured at first contact, a protected-kind set,
+    and a kill tally fed by one Died subscription (installPredation).
+    A reload re-derives everything from the spawner's live tracked
+    counts — nothing but a day of smoothing is lost, so director
+    state is deliberately NOT added to the save (hunger itself
+    persists exactly as far as Animal already persists: wild animals
+    are networked, not saved; pets/mounts are not predators). The
+    daily update is a pure function (predationDailyUpdate): prey
+    below floorFrac 0.18 of their globalCap — or killed faster than
+    34% of the standing count in a day — become PROTECTED (predators
+    stop selecting the kind; they switch prey instead of finishing
+    it off) and their spawn density is boosted x preyBoost 1.6 until
+    they recover past recoverFrac 0.35; prey below 45% of cap drift
+    toward 1.25 x density, prey over 95% trim toward x preyTrim 0.6;
+    spring adds x springMul 1.3 to prey densities (spring births);
+    predator multipliers lag toward 0.55 + 0.75 x mean prey ratio
+    (25% per day) with a floor-boost of their own. Multipliers scale
+    DENSITIES ONLY — spawner caps, per-chunk caps and groups (the
+    spawns.json envelope) are never touched, so dynamics redistribute
+    inside the existing budget and can never inflate it. Tallies are
+    WORLD-level (the spawner's tracked counts), not regional — the
+    spawn system keeps no regional tallies, and that scope is stated
+    plainly rather than faked. A kind at zero gets an immigration
+    group (up to tuning.predation.immigrants 3, capped by its spawn
+    group) walking in from the resident area's edge on the ADR-800
+    migration pattern, so no kind can be permanently extinguished.
+    Immigrants spawn directly (like migrants), so sp.count adopts
+    them through the spawner's own step over time. Unloaded regions
+    never tick: the director reads only the loaded tracked counts,
+    which is the catch-up pattern the world already uses.
+  * Extras verdicts: scavengers to carcasses ALREADY EXIST —
+    ADR-463's carrion crows subscribe to any animal/zombie Died near
+    a survivor and circle the loot bag, which is exactly the carcass
+    a hunt leaves; no new code (a hunted kill near a player draws
+    crows today). Carcass competition ships as shared feeding only;
+    owner-defence is CUT — predator-vs-predator fights over a bag
+    risk cascading kills between the only four predator kinds and
+    the target-selection code has no cheap way to bound them.
+    Predator-vs-predator hunting is likewise excluded by data
+    validation (above).
+  * Gate: gameplay 3,548 passed / 2 failed on first run — both
+    adr377 golden hashes, re-pinned (open 226e001c, base 455f0c08)
+    with drift attribution in that file's comment, verified stable
+    across two further runs; client / server / persist suites and
+    typechecks per the batch gate (counts in the ship report).
+  * Tests: new adr812_predation.test.ts (21: hunger rate + winter
+    multiplier; absence default 0.35; satiated does not hunt; weak
+    prey first; kill -> feed -> satiation + bag eaten down + no
+    re-hunt; prey flees predator + herd alarm; starving takes the
+    nearer prey over a person and the nearer person over prey
+    (the unified-pool ruling, both directions); merely-hungry never
+    hunger-hunts people; Creative player never hunted; proximity
+    trigger inside the radius (seeded stream), never outside it,
+    leash ends it; director floor/hysteresis/over-hunt/trim/predator
+    lag as pure-function pins; floor stops selection live;
+    immigration spawns at the edge; director day never moves caps;
+    the one-1 Hz-system performance pin; a 730-day soak over the
+    pure daily update asserting no kind hits permanent zero and
+    totals stay inside the cap envelope). Re-pins: schema hash
+    0x7d474c94 -> 0x82242a9f in adr360 + adr371 (Animal.fedTick).
+  * Phone check owed: a hungry wolf stalking and killing prey (a
+    rabbit, or an old or cornered deer — a healthy adult deer at
+    fleeSpeed 3.6 outruns a lone wolf at 3.4, which is the realistic
+    outcome; the weak-first selection exists for exactly this) and
+    feeding at the carcass; a fed wolf ignoring distant prey but
+    snapping at the player who walks right up to it; a starving
+    predator going for a bot when no prey is around (and for the
+    prey when the prey is closer); prey numbers visibly recovering
+    after heavy hunting — no kind disappears for good.

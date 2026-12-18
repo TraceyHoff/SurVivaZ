@@ -86,6 +86,14 @@ export interface AnimalDef {
   lifespanYears: number;
   /** ADR-785: beds down at home through winter (ai.json `hibernates`). */
   hibernates: boolean;
+  /** ADR-812: predator ecology (ai.json `predator`), prey kinds resolved to Animal.kind indices.
+   * Undefined = not a hunting predator: the animal never hungers, hunts or proximity-defends. */
+  predator?: PredatorDef;
+}
+/** ADR-812: resolved predator data — `preyKinds` are Animal.kind indices into animalDefs(). */
+export interface PredatorDef {
+  preyKeys: readonly string[]; preyKinds: ReadonlySet<number>;
+  fullHours: number; huntRadius: number; proxRadius: number; proxChance: number; proxLeash: number;
 }
 /** ADR-495: the activity multiplier for this animal in this phase — 1.0 when the species has no
  * window. Multipliers are soft: a sluggish animal can still flee (flee is never windowed) and an
@@ -97,7 +105,9 @@ export const activityMul = (def: AnimalDef, phase: PhaseKey): number => def.acti
  * defensive range at night, and an unwindowed species is still 1.0 at every phase). */
 export const aggroActivityMul = (def: AnimalDef, phase: PhaseKey): number => def.aggroActivity?.[phase] ?? activityMul(def, phase);
 let animalsCache: AnimalDef[] | undefined;
-export const animalDefs = (): readonly AnimalDef[] => (animalsCache ??= Object.entries(populationData().ai.archetypes)
+export const animalDefs = (): readonly AnimalDef[] => (animalsCache ??= buildAnimalDefs());
+function buildAnimalDefs(): AnimalDef[] {
+  const defs: AnimalDef[] = Object.entries(populationData().ai.archetypes)
   .filter(([, a]) => a.kind === "animal").map(([key]) => {
     const b = resolveBehavior(key);
     return { key, spriteKey: key, hp: b.hp, speed: b.speed * 0.45, fleeSpeed: b.speed, fleeRange: b.flee.range, fleeHpFrac: b.flee.hpFrac, wanderRadius: b.wander.radius,
@@ -108,7 +118,16 @@ export const animalDefs = (): readonly AnimalDef[] => (animalsCache ??= Object.e
       ...(b.nightFleeHpFrac === undefined ? {} : { nightFleeHpFrac: b.nightFleeHpFrac }),
       ...(b.zombiesOff === undefined ? {} : { zombiesOff: { aggro: b.zombiesOff.aggro ?? b.aggro, fleeHpFrac: b.zombiesOff.fleeHpFrac ?? b.flee.hpFrac } }),
       oldLoot: b.oldLoot ?? [], oldScaleMul: oldVariantTuning().scaleMul, pack: b.pack === true, lifespanYears: b.lifespanYears ?? 10, hibernates: b.hibernates === true };
-  }));
+  });
+  // ADR-812: resolve each predator's prey kind keys to Animal.kind indices (this array's order).
+  const idx = new Map(defs.map((d, i) => [d.key, i] as const));
+  for (const d of defs) {
+    const raw = resolveBehavior(d.key).predator; if (!raw) continue;
+    d.predator = { preyKeys: raw.prey, preyKinds: new Set(raw.prey.map((k) => idx.get(k)!).filter((i) => i !== undefined)),
+      fullHours: raw.fullHours, huntRadius: raw.huntRadius, proxRadius: raw.proxRadius, proxChance: raw.proxChance, proxLeash: raw.proxLeash };
+  }
+  return defs;
+}
 export const animalKindOf = (key: string): number => { const i = animalDefs().findIndex((a) => a.key === key); if (i < 0) throw new Error(`unknown animal ${key}`); return i; };
 let boostedAnimalsCache: AnimalDef[] | undefined;
 /** ADR-536: the animal defs with each species' `zombiesOff` override applied (today only the bear:
@@ -131,7 +150,7 @@ export function animalDrawScale(key: string | undefined): number {
 /** Data-driven defaults (data/spawns.json). */
 export const POPULATION_DATA = { get intervalSeconds(): number { return populationData().spawns.intervalSeconds; }, spawns: (mode: GameMode) => toSpawnEntries(mode) };
 
-export const enum AnimalState { Idle = 0, Wander = 1, Flee = 2, Attack = 3, Dead = 4, Drink = 5, Investigate = 6 }
+export const enum AnimalState { Idle = 0, Wander = 1, Flee = 2, Attack = 3, Dead = 4, Drink = 5, Investigate = 6, /** ADR-812: feeding on a carcass (appended value in the existing u8 field — no schema change). */ Feed = 7 }
 /** ADR-537: Investigate is a new enum value in the existing u8 `state` field — the component schema
  * is unchanged (same fields, same types), so no migration: an investigating animal walks to a heard
  * noise or a smelled source at wander speed and only bites through its own `wants` check once the
@@ -150,6 +169,13 @@ export function spawnAnimal(world: World, kind: number | string, x: number, y: n
   // ADR-777: every animal is born with an individually rolled lifespan, at age zero — the wild
   // spawn paths back-date it to a mixed adult age via applyWildAge.
   initAnimalAge(world, e, 0);
+  // ADR-812: a fresh predator starts somewhere on the fed→hungry road (never starving, never just-fed)
+  // so hunts begin staggered rather than in a world-wide wave. Seeded per entity; no other stream moves.
+  if (def.predator) {
+    const full = predatorFullTicks(world, def);
+    const frac = 0.15 + 0.5 * world.rngFor("pred.hunger", e).next();
+    world.setField(e, Animal, "fedTick", Math.max(0, world.tick - Math.floor(full * frac)));
+  }
   indexEntity(world, e); return e;
 }
 /** ADR-462: wild-animal drink/shade tuning (ai.json tuning.animalDrink; defaults when absent). */
@@ -289,6 +315,247 @@ export interface CarrionTuning { crowsPerKill: number; circleRadius: number; max
 export function carrionTuning(): CarrionTuning {
   const t = populationData().ai.tuning?.carrion;
   return { crowsPerKill: t?.crowsPerKill ?? 2, circleRadius: t?.circleRadius ?? 2.5, maxSeconds: t?.maxSeconds ?? 120, nearPlayerTiles: t?.nearPlayerTiles ?? 40 };
+}
+
+// ── ADR-812: predator/prey dynamics ────────────────────────────────────────────────────────────────
+// Hunger lives on the predator itself (Animal.fedTick — the tick it last ate its fill; 0 = never
+// recorded, which lazily reads as normally fed, never starving: no entity is minted or migrated for
+// the absence, per the ADR-798 lesson). Population state is runtime-only (migration precedent —
+// WeakMap keyed by world): the daily director re-derives it from the spawner's live tracked counts,
+// so a reload loses nothing but a day of smoothing. Per-animal decisions ride the existing think
+// slot only; the director runs on the day-change check inside a 1 Hz system — no per-tick coupling.
+
+/** ADR-812 tuning from ai.json (all optional with code defaults). */
+export function predationTuning() {
+  const t = populationData().ai.tuning?.predation;
+  return { hungryAt: t?.hungryAt ?? 0.55, winterMul: t?.winterMul ?? 0.7, feedSecondsPerHp: t?.feedSecondsPerHp ?? 0.3,
+    floorFrac: t?.floorFrac ?? 0.18, recoverFrac: t?.recoverFrac ?? 0.35, preyBoost: t?.preyBoost ?? 1.6,
+    preyTrim: t?.preyTrim ?? 0.6, springMul: t?.springMul ?? 1.3, immigrants: t?.immigrants ?? 3 };
+}
+
+/** ADR-812: ticks for this predator to go from fully fed to starving (winter shortens it — prey is
+ * leaner then, so hunger returns faster). The current season's multiplier applies to the whole span;
+ * a deliberate one-number approximation, not a per-day integral. */
+export function predatorFullTicks(world: World, def: AnimalDef): number {
+  const t = predationTuning();
+  const mul = seasonAt(world).index === SeasonId.Winter ? t.winterMul : 1;
+  return Math.max(1, Math.round((def.predator?.fullHours ?? 30) * 3600 * DEFAULT_TICK_HZ * mul));
+}
+
+/** ADR-812: hunger fraction 0 (just fed) → 1 (starving). A predator with no recorded feed (fedTick 0)
+ * is lazily initialised to a normal 0.35 on first read — the absence default, never starving. */
+export function hungerFrac(world: World, e: Entity, def: AnimalDef): number {
+  if (!def.predator) return 0;
+  const full = predatorFullTicks(world, def);
+  let fed = world.getField(e, Animal, "fedTick") ?? 0;
+  if (fed <= 0 || fed > world.tick) { fed = Math.max(0, world.tick - Math.floor(full * 0.35)); world.setField(e, Animal, "fedTick", fed); }
+  return Math.min(1.5, Math.max(0, (world.tick - fed) / full));
+}
+
+/** ADR-812 runtime hunt state (WeakMap like migrant drives — forgotten on reload, which is fine: a
+ * reloaded predator simply re-decides on its next think from its persisted fedTick). */
+export interface HuntRecord {
+  /** prey = hungry hunt of an animal; food = STARVING unified-pool hunt (nearest edible creature,
+   * human or animal — user ruling 2026-12-18); prox = fed predator's close-range defensive
+   * reaction; feed = eating a killed prey animal's carcass. */
+  mode: "prey" | "food" | "prox" | "feed";
+  target: Entity;
+  /** prox: the point the reaction triggered at (the leash is measured from here). */
+  anchorX: number; anchorY: number;
+  /** feed: the carcass loot bag being eaten (0 = bag gone/never found) and where it lies. */
+  bag: Entity; feedX: number; feedY: number;
+  feedStartTick: number; feedUntilTick: number; fracBefore: number;
+  /** hunt modes: the target's max hp (sizes the feed that follows a kill), whether the target is
+   * an animal (people satiate directly — they leave no animal carcass), and its last seen spot. */
+  preyMaxHp: number; targetAnimal: boolean; lastX: number; lastY: number;
+}
+const huntRecords = new WeakMap<World, Map<Entity, HuntRecord>>();
+export const huntRecordOf = (world: World, e: Entity): HuntRecord | undefined => huntRecords.get(world)?.get(e);
+export function setHuntRecord(world: World, e: Entity, rec: HuntRecord): void {
+  let m = huntRecords.get(world); if (!m) { m = new Map(); huntRecords.set(world, m); } m.set(e, rec);
+}
+export function clearHuntRecord(world: World, e: Entity): void { huntRecords.get(world)?.delete(e); }
+
+/** ADR-812 director state (runtime-only, migration precedent). `mul`/`baseDensity` are per spawn
+ * kind; `kills` tallies Animal deaths since the last daily update (the Died subscription below). */
+export interface PredationState {
+  lastDay: number; mul: Map<string, number>; baseDensity: Map<string, number>;
+  protectedKinds: Set<string>; kills: Map<string, number>;
+}
+const predationStates = new WeakMap<World, PredationState>();
+export function predationStateOf(world: World): PredationState {
+  let s = predationStates.get(world);
+  if (!s) { s = { lastDay: -1, mul: new Map(), baseDensity: new Map(), protectedKinds: new Set(), kills: new Map() }; predationStates.set(world, s); }
+  return s;
+}
+/** ADR-812: the kinds predators currently may NOT select (daily director floor protection). */
+export const predationProtectedKinds = (world: World): ReadonlySet<string> => predationStateOf(world).protectedKinds;
+
+const predationInstalled = new WeakSet<World>();
+/** ADR-812: tally animal deaths per kind for the daily director (one Died subscription per world). */
+export function installPredation(world: World): void {
+  if (predationInstalled.has(world)) return; predationInstalled.add(world);
+  world.events.on(Died, (p: { entity: Entity }) => {
+    if (!world.has(p.entity, Animal)) return;
+    const kind = world.getField(p.entity, Animal, "kind"); if (kind === undefined) return;
+    const def = animalDefs()[kind]; if (!def) return;
+    const s = predationStateOf(world); s.kills.set(def.key, (s.kills.get(def.key) ?? 0) + 1);
+  });
+}
+
+/** ADR-812: one row of the daily population update. Pure — the soak test drives this directly. */
+export interface PredationRow { kind: string; alive: number; cap: number; kills: number; isPrey: boolean; isPredator: boolean }
+export interface PredationDayResult { mul: number; protected: boolean }
+/** ADR-812: the daily population model. Prey under the floor (or being killed faster than they can
+ * stand) are protected and their spawn density boosted until they recover past recoverFrac; prey
+ * over carrying level are trimmed; predators lag toward the level prey abundance supports (with a
+ * floor-boost so a crashed predator kind also recovers). Multipliers only ever scale densities —
+ * the spawner's caps (the spawns.json envelope) are never touched. */
+export function predationDailyUpdate(rows: readonly PredationRow[], prevMul: ReadonlyMap<string, number>, prevProtected: ReadonlySet<string>, t: ReturnType<typeof predationTuning>): Map<string, PredationDayResult> {
+  const out = new Map<string, PredationDayResult>();
+  const preyRows = rows.filter((r) => r.isPrey);
+  const preyMean = preyRows.length ? preyRows.reduce((s, r) => s + (r.cap > 0 ? r.alive / r.cap : 0), 0) / preyRows.length : 0.5;
+  for (const r of rows) {
+    let mul = prevMul.get(r.kind) ?? 1; let prot = false;
+    const ratio = r.cap > 0 ? r.alive / r.cap : 0;
+    if (r.isPrey) {
+      const overhunted = r.alive > 0 && r.kills > r.alive * 0.34;
+      if (ratio < t.floorFrac || overhunted || (prevProtected.has(r.kind) && ratio < t.recoverFrac)) { prot = true; mul = t.preyBoost; }
+      else { const target = ratio < 0.45 ? 1.25 : ratio > 0.95 ? t.preyTrim : 1; mul += (target - mul) * 0.5; mul = Math.min(t.preyBoost, Math.max(t.preyTrim, mul)); }
+    } else if (r.isPredator) {
+      const target = 0.55 + 0.75 * preyMean;
+      mul += (target - mul) * 0.25;
+      if (ratio < t.floorFrac) mul = Math.max(mul, 1.2);
+      mul = Math.min(1.6, Math.max(0.4, mul));
+    } else mul = 1;
+    out.set(r.kind, { mul, protected: prot });
+  }
+  return out;
+}
+
+/** ADR-812: a small immigration group walks in from the resident area's edge (the ADR-800 migration
+ * machinery's pattern) so a kind at zero is never permanently gone from the world. */
+export function spawnImmigrantGroup(world: World, kindKey: string, vp: { x: number; y: number }, buildings: BuildingGrid | undefined, count: number): number {
+  const def = animalDefs().find((d) => d.key === kindKey); if (!def || count <= 0) return 0;
+  const dayN = timeOfDay(world).day;
+  const h = migrationHash(world.seed, dayN * 131 + 17, kindKey.length * 7919 + kindKey.charCodeAt(0));
+  const ang = (h % 628) / 100, edge = 44;
+  const sx = Math.round(vp.x + Math.cos(ang) * edge), sy = Math.round(vp.y + Math.sin(ang) * edge);
+  const gx = Math.round(vp.x - Math.cos(ang) * edge), gy = Math.round(vp.y - Math.sin(ang) * edge);
+  let spawned = 0;
+  for (let i = 0; i < count; i++) {
+    const x = sx + (i % 3) - 1, y = sy + Math.floor(i / 3);
+    if (populationBlocked(world, x, y, buildings)) continue;
+    const e = spawnAnimal(world, kindKey, x, y);
+    applyWildAge(world, e);
+    maybeMarkOld(world, e);
+    setMigrantDrive(world, e, { gx, gy, untilTick: world.tick + Math.round(timeOfDay(world).dayLengthTicks / 12) });
+    spawned++;
+  }
+  return spawned;
+}
+
+/** ADR-812: the daily director — runs on day change only (checked inside the 1 Hz predation system,
+ * the migrationTick pattern). Reads the spawner's live tracked tallies, adjusts per-kind spawn
+ * densities within the existing caps, and immigrates any animal kind that has hit zero. */
+export function predationDirectorDay(world: World, sp: PopulationSpawner, viewpoints: readonly { x: number; y: number }[], buildings?: BuildingGrid): void {
+  const state = predationStateOf(world);
+  const t = predationTuning();
+  const defs = animalDefs();
+  const preyKeys = new Set<string>(); const predKeys = new Set<string>();
+  for (const d of defs) if (d.predator) { predKeys.add(d.key); for (const k of d.predator.preyKeys) preyKeys.add(k); }
+  const rows: PredationRow[] = [];
+  for (const en of sp.entries) {
+    if (en.category !== "animal") continue;
+    rows.push({ kind: en.kind, alive: sp.count(en.kind), cap: en.globalCap, kills: state.kills.get(en.kind) ?? 0, isPrey: preyKeys.has(en.kind), isPredator: predKeys.has(en.kind) });
+  }
+  const results = predationDailyUpdate(rows, state.mul, state.protectedKinds, t);
+  state.protectedKinds = new Set([...results].filter(([, r]) => r.protected).map(([k]) => k));
+  const spring = seasonAt(world).index === SeasonId.Spring;
+  for (const en of sp.entries) {
+    if (en.category !== "animal") continue;
+    if (!state.baseDensity.has(en.kind)) state.baseDensity.set(en.kind, en.density);
+    const r = results.get(en.kind); const mul = r?.mul ?? 1;
+    state.mul.set(en.kind, mul);
+    en.density = (state.baseDensity.get(en.kind) ?? en.density) * mul * (spring && preyKeys.has(en.kind) ? t.springMul : 1);
+    if (sp.count(en.kind) === 0 && viewpoints.length) spawnImmigrantGroup(world, en.kind, viewpoints[0]!, buildings, Math.min(t.immigrants, Math.max(1, en.group?.[1] ?? 1)));
+  }
+  state.kills.clear();
+}
+
+/** ADR-812: pick a prey animal for a hungry predator (think ticks only, over the already-built live
+ * list — the packShareTarget precedent). Weak first: wounded (+2), old or young (+1); then nearest;
+ * then lowest entity id. Director-protected kinds are never selected — the predator switches prey
+ * instead of finishing a kind off. Tamed animals and mounts are not prey. */
+export function predatorPreyTarget(world: World, self: Entity, def: AnimalDef, tx: number, ty: number, animals: readonly Entity[]): { target: Entity; x: number; y: number; d2: number; maxHp: number } | undefined {
+  const pd = def.predator; if (!pd) return undefined;
+  const protectedKinds = predationProtectedKinds(world);
+  const defs = animalDefs();
+  const r2 = pd.huntRadius * pd.huntRadius;
+  let best: { target: Entity; x: number; y: number; d2: number; maxHp: number } | undefined; let bestScore = -1;
+  for (const o of animals) {
+    if (o === self) continue;
+    const ok = world.getField(o, Animal, "kind"); if (ok === undefined || !pd.preyKinds.has(ok)) continue;
+    const odef = defs[ok]; if (!odef || protectedKinds.has(odef.key)) continue;
+    if (world.has(o, Tamed) || (world.isRegistered(Mount) && world.has(o, Mount))) continue;
+    const ot = world.get(o, Transform); if (!ot) continue;
+    const ddx = ot.x - tx, ddy = ot.y - ty; const d2 = ddx * ddx + ddy * ddy; if (d2 > r2) continue;
+    const oh = world.get(o, Health); if (!oh || oh.hp <= 0) continue;
+    let score = 0;
+    if (oh.hp < oh.max) score += 2; // already wounded — the classic weak target
+    const age = animalAge(world, o); if (age) { if (age.frac >= 0.7 || age.frac < 0.25) score += 1; } // old, or young
+    if (!best || score > bestScore || (score === bestScore && (d2 < best.d2 || (d2 === best.d2 && o < best.target)))) { best = { target: o, x: ot.x, y: ot.y, d2, maxHp: oh.max }; bestScore = score; }
+  }
+  return best;
+}
+
+/** ADR-812: nearest person a predator may treat as food / a proximity threat — same validity rules
+ * as the existing hostile path: Creative players are ignored (standing ruling), UI-shielded and
+ * spawn-safe-radius survivors are never targets, the dead are not food. */
+export function nearestFoodSurvivor(world: World, tx: number, ty: number, radius: number, few: boolean, index: ReturnType<typeof installSpatialIndex>): { target: Entity; x: number; y: number; d2: number } | undefined {
+  let best: { target: Entity; x: number; y: number; d2: number } | undefined;
+  const consider = (p: Entity, px: number, py: number): void => {
+    if (isCreativePlayer(world, p) || isUiShielded(world, p) || inSpawnSafeRadius(world, px, py)) return;
+    const ddx = px - tx, ddy = py - ty; const d2 = ddx * ddx + ddy * ddy;
+    if (d2 > radius * radius) return;
+    if (!best || d2 < best.d2 || (d2 === best.d2 && p < best.target)) best = { target: p, x: px, y: py, d2 };
+  };
+  if (few) { for (let i = 0; i < THREATS.length; i += 3) consider(THREATS[i]! as Entity, THREATS[i + 1]!, THREATS[i + 2]!); }
+  else for (const p of index.queryRadius(tx, ty, radius)) { if (!world.has(p, Survival) || world.has(p, Dead)) continue; const pt = world.get(p, Transform)!; consider(p, pt.x, pt.y); }
+  return best;
+}
+
+/** ADR-812: finish a feed — satiation returns in proportion to how much of the carcass the predator
+ * actually got through (fracBefore × the uneaten share remains), and the bag's spoilable (meat)
+ * items are eaten down by the same share, so a fed-on carcass yields less loot. Other hungry
+ * predators may share the same bag (competition = shared feeding; owner-defence was cut — see
+ * DECISIONS ADR-812). */
+export function finishFeeding(world: World, e: Entity, def: AnimalDef, rec: HuntRecord, earned: number): void {
+  const full = predatorFullTicks(world, def);
+  const newFrac = Math.min(1, Math.max(0, rec.fracBefore * (1 - earned)));
+  world.setField(e, Animal, "fedTick", Math.max(0, world.tick - Math.round(newFrac * full)));
+  if (rec.bag !== 0 && world.isAlive(rec.bag) && earned > 0) {
+    const defs = gameplayDefs(world);
+    const slots = readSlots(world, rec.bag);
+    let changed = false;
+    for (let i = 0; i < slots.slotCount; i++) {
+      const id = slots.item(i); if (!id || defs.items.get(id)?.spoilSeconds === undefined) continue;
+      const eat = Math.round(slots.count(i) * earned); if (eat <= 0) continue;
+      slots.put(i, id, slots.count(i) - eat); changed = true;
+    }
+    if (changed) writeSlots(world, rec.bag, slots, defs);
+  }
+}
+
+function predationDirectorTick(world: World, sp: PopulationSpawner, viewpoints: () => readonly { x: number; y: number }[], buildings?: BuildingGrid): void {
+  if (!isAuthority(world) || world.isReplaying) return;
+  const day = timeOfDay(world).day;
+  const state = predationStateOf(world);
+  if (state.lastDay === day) return;
+  const first = state.lastDay < 0;
+  state.lastDay = day;
+  if (first) return; // first contact only anchors the day — densities start at the data values
+  predationDirectorDay(world, sp, viewpoints(), buildings);
 }
 
 /** ADR-475: wild-deer herds graze and move on when the patch is bare. The scope's migrationSystem /
@@ -887,6 +1154,36 @@ export function animalAISystem(world: World, dt: number): void {
         }
       }
     }
+    // ADR-812: prey flees its PREDATOR attacker — until now animals only ever fled survivors
+    // (the threat scan above), so a hunted deer stood still for a wolf. A non-aggressive animal
+    // whose recent attacker is a predator kind runs from it; herd deer also take the alarm from
+    // a fleeing herd-mate whose attacker is a predator (bunch-and-flee instead of scattering —
+    // the flee direction is each animal's own away-vector from the same threat point).
+    let predFlee: { x: number; y: number } | undefined;
+    if (!tame && !aggressive) {
+      const fleeR2 = (def.fleeRange * fog) * (def.fleeRange * fog);
+      const recent = gameplayDefs(world).ai.retaliateSeconds * DEFAULT_TICK_HZ;
+      const predAt = (ent: Entity): { x: number; y: number } | undefined => {
+        if (!world.has(ent, Animal)) return undefined;
+        const k = world.getField(ent, Animal, "kind"); const kd = k === undefined ? undefined : defs[k];
+        if (!kd?.predator) return undefined;
+        const at = world.get(ent, Transform); if (!at) return undefined;
+        const ddx = at.x - tx, ddy = at.y - ty; if (ddx * ddx + ddy * ddy > fleeR2) return undefined;
+        return { x: at.x, y: at.y };
+      };
+      const la = lastAttacker(world, e);
+      if (la && world.tick - la.tick <= recent) predFlee = predAt(la.e);
+      if (!predFlee && HERD_DEER_KEYS.has(def.key) && world.tick >= aThinkAt) {
+        for (const o of animals) {
+          if (o === e) continue;
+          const os = aStore.slot(entityIndex(o)); if (os < 0 || aD.kind[os] !== aKind || aD.state[os] !== AnimalState.Flee) continue;
+          const ots = tfStore.slot(entityIndex(o)); if (ots < 0) continue;
+          const odx = tfD.x[ots]! - tx, ody = tfD.y[ots]! - ty; if (odx * odx + ody * ody > 64) continue;
+          const ola = lastAttacker(world, o); if (!ola || world.tick - ola.tick > recent) continue;
+          const p = predAt(ola.e); if (p) { predFlee = p; break; }
+        }
+      }
+    }
     const engaged = state === AnimalState.Attack;
     // Task 33: aggressive animals do not engage survivors standing inside a spawn safe radius. Retaliation
     // (the attacker overrides the scanned threat above) still applies, so the zone is not a free shooting
@@ -930,8 +1227,10 @@ export function animalAISystem(world: World, dt: number): void {
       }
     } else if (threat && threat.d2 <= (def.fleeRange * fog) * (def.fleeRange * fog) && (!aggressive || scared || def.aggro.mode === "passive" || !def.attack)) {
       state = AnimalState.Flee; const ang = Math.atan2(ty - threat.y, tx - threat.x); gx = tx + Math.cos(ang) * 4; gy = ty + Math.sin(ang) * 4;
+    } else if (predFlee) { // ADR-812: run from the predator (direction away from it, like the survivor flee)
+      state = AnimalState.Flee; const ang = Math.atan2(ty - predFlee.y, tx - predFlee.x); gx = tx + Math.cos(ang) * 4; gy = ty + Math.sin(ang) * 4;
     } else if (scared && state === AnimalState.Flee) { /* keep running to the last goal */ }
-    else if (world.tick >= aThinkAt || state === AnimalState.Flee || state === AnimalState.Attack) {
+    else if (world.tick >= aThinkAt || state === AnimalState.Flee || state === AnimalState.Attack || state === AnimalState.Feed) {
       const rng = world.rngFor("animal.think", e);
       // ADR-463: carrion crows circle the kill on the ground (no flight logic) — successive points on
       // a circle around the kill's loot bag (or the death spot when there is no bag). Expiry is checked
@@ -1009,6 +1308,99 @@ export function animalAISystem(world: World, dt: number): void {
           sensed = true;
         }
       }
+      // ADR-812: predation — hunger-driven hunting, carcass feeding, and the fed predator's
+      // close-range defensive reaction (the user's proximity ruling). All of it rides this think
+      // slot: NEW targets are chosen only on real think ticks; an active hunt/feed record re-pins
+      // its goal every pass (the pack-share keep-alive pattern), so between thinks the predator
+      // simply keeps walking at its quarry. A hibernating animal in winter abandons any hunt to
+      // den (the denning block below owns its idle decisions). Scared predators never hunt.
+      let hunted = false;
+      if (!tame && !scared && def.predator) {
+        const pd = def.predator;
+        const denningNow = def.hibernates && seasonNow === SeasonId.Winter;
+        const rec = huntRecordOf(world, e);
+        if (denningNow) { if (rec) clearHuntRecord(world, e); }
+        else if (rec?.mode === "feed") {
+          const bagGone = rec.bag !== 0 && !world.isAlive(rec.bag);
+          if (world.tick >= rec.feedUntilTick || bagGone) {
+            const total = rec.feedUntilTick - rec.feedStartTick;
+            const earned = total > 0 ? Math.min(1, Math.max(0, (Math.min(world.tick, rec.feedUntilTick) - rec.feedStartTick) / total)) : 1;
+            finishFeeding(world, e, def, rec, earned);
+            clearHuntRecord(world, e);
+            state = AnimalState.Idle; gx = tx; gy = ty; hunted = true;
+          } else { state = AnimalState.Feed; gx = rec.feedX; gy = rec.feedY; hunted = true; }
+        } else if (rec) {
+          const tgt = rec.target;
+          const alive = world.isAlive(tgt);
+          const tPos = alive ? world.get(tgt, Transform) : undefined;
+          const dead = !alive || world.has(tgt, Dead) || (world.getField(tgt, Health, "hp") ?? 1) <= 0;
+          if (dead) {
+            if (rec.mode === "prox") clearHuntRecord(world, e); // the person is gone — the reaction is over
+            else if (rec.targetAnimal) {
+              // Prey killed (or its corpse already swept): feed on the carcass where it fell. The
+              // carcass IS the loot bag the dead sweep just dropped — no new entity is invented.
+              const fx = tPos?.x ?? rec.lastX, fy = tPos?.y ?? rec.lastY;
+              let bag: Entity = 0; for (const q of index.queryRadius(fx, fy, 4)) if (world.has(q, LootBag)) { bag = q; break; }
+              const feedTicks = Math.max(1, Math.round(rec.preyMaxHp * predationTuning().feedSecondsPerHp * DEFAULT_TICK_HZ));
+              setHuntRecord(world, e, { mode: "feed", target: tgt, anchorX: rec.anchorX, anchorY: rec.anchorY, bag, feedX: fx, feedY: fy, feedStartTick: world.tick, feedUntilTick: world.tick + feedTicks, fracBefore: hungerFrac(world, e, def), preyMaxHp: rec.preyMaxHp, targetAnimal: true, lastX: fx, lastY: fy });
+              state = AnimalState.Feed; gx = fx; gy = fy; hunted = true;
+            } else {
+              // A person was killed: the predator ate — satiation directly (people leave no animal
+              // carcass to linger over; their own death handling owns what they drop).
+              world.setField(e, Animal, "fedTick", world.tick);
+              clearHuntRecord(world, e);
+              state = AnimalState.Idle; gx = tx; gy = ty; hunted = true;
+            }
+          } else if (tPos) {
+            rec.lastX = tPos.x; rec.lastY = tPos.y;
+            const ddx = tPos.x - tx, ddy = tPos.y - ty; const d2 = ddx * ddx + ddy * ddy;
+            let drop = false;
+            if (rec.mode === "prox") { const adx = tPos.x - rec.anchorX, ady = tPos.y - rec.anchorY; if (adx * adx + ady * ady > pd.proxLeash * pd.proxLeash) drop = true; }
+            else if (d2 > (pd.huntRadius * 1.75) * (pd.huntRadius * 1.75) || homeD2 > pressHome2) drop = true;
+            if (drop) clearHuntRecord(world, e);
+            else {
+              state = AnimalState.Attack; gx = tPos.x; gy = tPos.y; hunted = true;
+              if (def.attack && d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && world.tick >= aThinkAt) {
+                applyDamage(world, tgt, def.attack.damage, e); animAt(world, e, Anim.Attack);
+                world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
+              }
+            }
+          }
+        } else if (world.tick >= aThinkAt) {
+          const pt = predationTuning();
+          const frac = hungerFrac(world, e, def);
+          let chosen: { target: Entity; x: number; y: number; maxHp: number; animal: boolean; mode: "prey" | "food" } | undefined;
+          if (frac >= 1) {
+            // STARVING — the unified pool (user ruling, 2026-12-18): prey animals, AI humans and
+            // players are all simply food; the CLOSEST one wins, no preference either way.
+            const prey = predatorPreyTarget(world, e, def, tx, ty, animals);
+            const surv = nearestFoodSurvivor(world, tx, ty, pd.huntRadius, few, index);
+            if (prey && surv) chosen = prey.d2 <= surv.d2 ? { target: prey.target, x: prey.x, y: prey.y, maxHp: prey.maxHp, animal: true, mode: "food" } : { target: surv.target, x: surv.x, y: surv.y, maxHp: 0, animal: false, mode: "food" };
+            else if (prey) chosen = { target: prey.target, x: prey.x, y: prey.y, maxHp: prey.maxHp, animal: true, mode: "food" };
+            else if (surv) chosen = { target: surv.target, x: surv.x, y: surv.y, maxHp: 0, animal: false, mode: "food" };
+          } else if (frac >= pt.hungryAt) {
+            // Merely hungry: prey first (weak first, inside predatorPreyTarget); people are taken
+            // only by the ordinary hostile rules above, never by hunger.
+            const prey = predatorPreyTarget(world, e, def, tx, ty, animals);
+            if (prey) chosen = { target: prey.target, x: prey.x, y: prey.y, maxHp: prey.maxHp, animal: true, mode: "prey" };
+          } else {
+            // FED — no hunting at range. But a person who comes too close may still get snapped
+            // at: a chance roll per think while they stay inside the close radius; the leash in
+            // the record handling above ends it when they back away.
+            const surv = nearestFoodSurvivor(world, tx, ty, pd.proxRadius, few, index);
+            if (surv && world.rngFor("pred.prox", e).next() < pd.proxChance) {
+              setHuntRecord(world, e, { mode: "prox", target: surv.target, anchorX: tx, anchorY: ty, bag: 0, feedX: 0, feedY: 0, feedStartTick: 0, feedUntilTick: 0, fracBefore: 0, preyMaxHp: 0, targetAnimal: false, lastX: surv.x, lastY: surv.y });
+              state = AnimalState.Attack; gx = surv.x; gy = surv.y; hunted = true;
+              world.setField(e, Animal, "thinkAt", world.tick + Math.round(rng.range(2, 4) * DEFAULT_TICK_HZ));
+            }
+          }
+          if (chosen) {
+            setHuntRecord(world, e, { mode: chosen.mode, target: chosen.target, anchorX: tx, anchorY: ty, bag: 0, feedX: 0, feedY: 0, feedStartTick: 0, feedUntilTick: 0, fracBefore: 0, preyMaxHp: chosen.maxHp, targetAnimal: chosen.animal, lastX: chosen.x, lastY: chosen.y });
+            state = AnimalState.Attack; gx = chosen.x; gy = chosen.y; hunted = true;
+            world.setField(e, Animal, "thinkAt", world.tick + Math.round(rng.range(2, 4) * DEFAULT_TICK_HZ));
+          }
+        }
+      }
       // ADR-494: pack share — a target-less pack wolf joins a packmate's hunt. The scan runs only
       // on a real think tick (over `animals`, the already-built live list). The share sets state
       // Attack + the packmate's goal, so the wolf closes at attack speed and bites through its own
@@ -1019,7 +1411,7 @@ export function animalAISystem(world: World, dt: number): void {
       // drink/wander re-roll below and gives up. A wolf with its own target never reaches this
       // branch (the attack branch above takes it), so only target-less wolves share.
       let shared = false;
-      if (def.pack && !tame && !wants && !sensed && state !== AnimalState.Flee) {
+      if (def.pack && !tame && !wants && !sensed && !hunted && state !== AnimalState.Flee) {
         if (world.tick >= aThinkAt) {
           const mate = packShareTarget(world, e, aKind, tx, ty, def.aggro.leashRange, animals);
           if (mate) {
@@ -1055,7 +1447,7 @@ export function animalAISystem(world: World, dt: number): void {
         world.setField(e, Animal, "thinkAt", world.tick + Math.round(rng.range(4, 8) * DEFAULT_TICK_HZ));
       }
       let baited = false;
-      if (!tame && !shared && !sensed && !denning) {
+      if (!tame && !shared && !sensed && !denning && !hunted) {
         const bait = nearestBait(world, def.key, tx, ty);
         if (bait) {
           baited = true;
@@ -1076,7 +1468,7 @@ export function animalAISystem(world: World, dt: number): void {
       // with its home here; the window closing far from every survivor despawns it — it
       // walked off the resident area for good. Checked on the animal's own think tick only.
       let migrated = false;
-      if (!tame && !shared && !sensed && !baited && !denning) {
+      if (!tame && !shared && !sensed && !baited && !denning && !hunted) {
         const drv = migrantDriveOf(world, e);
         if (drv) {
           const ddx = drv.gx - tx, ddy = drv.gy - ty;
@@ -1096,7 +1488,7 @@ export function animalAISystem(world: World, dt: number): void {
         }
       }
       let decided = false;
-      if (!tame && !shared && !sensed && !baited && !denning && !migrated) {
+      if (!tame && !shared && !sensed && !baited && !denning && !migrated && !hunted) {
         const near2 = drinkCfg.nearPlayerTiles * drinkCfg.nearPlayerTiles;
         let nearPlayer = false;
         if (few) { for (let i = 0; i < THREATS.length; i += 3) { const dx = THREATS[i + 1]! - tx, dy = THREATS[i + 2]! - ty; if (dx * dx + dy * dy <= near2) { nearPlayer = true; break; } } }
@@ -1159,7 +1551,7 @@ export function animalAISystem(world: World, dt: number): void {
           }
         }
       }
-      if (!shared && !decided && !sensed && !baited && !denning && !migrated) {
+      if (!shared && !decided && !sensed && !baited && !denning && !migrated && !hunted) {
         // ADR-475: a wild deer standing on bare ground checks whether the patch is grazed out (the
         // completion check below cannot fire when no graze can start — e.g. a tame herd stripped it).
         if (!tame && HERD_DEER_KEYS.has(def.key)) {
@@ -1182,7 +1574,7 @@ export function animalAISystem(world: World, dt: number): void {
       } // end else (not a carrion crow)
     }
     let moving = false;
-    if (state !== AnimalState.Idle && state !== AnimalState.Drink) { // ADR-462: drinking animals stand still
+    if (state !== AnimalState.Idle && state !== AnimalState.Drink && state !== AnimalState.Feed) { // ADR-462: drinking animals stand still; ADR-812: feeding animals stand at the carcass
       const dx = gx - tx, dy = gy - ty, d = Math.hypot(dx, dy); const sp = (state === AnimalState.Wander || state === AnimalState.Investigate ? def.speed : def.fleeSpeed) * swimSpeedMulAt(world, tx, ty) * dt; // ADR-537: Investigate walks, like Wander — a cautious approach, not a charge
       if (d < 0.1) {
         // ADR-462: arrived at the shore on a wander — drink (one drink per trip; the next think resumes
@@ -1211,7 +1603,7 @@ export function animalAISystem(world: World, dt: number): void {
     // write on change, add the component if missing), without the per-call getField/store lookups.
     const curAnim = anSlot >= 0 ? anD.anim[anSlot]! : undefined;
     if (curAnim !== Anim.Attack || !moving) {
-      const want = moving ? (state === AnimalState.Wander || state === AnimalState.Investigate ? Anim.Walk : Anim.Run) : state === AnimalState.Attack ? (curAnim as Anim) : state === AnimalState.Drink ? Anim.Drink : Anim.Idle;
+      const want = moving ? (state === AnimalState.Wander || state === AnimalState.Investigate ? Anim.Walk : Anim.Run) : state === AnimalState.Attack ? (curAnim as Anim) : state === AnimalState.Drink ? Anim.Drink : state === AnimalState.Feed ? Anim.Feed : Anim.Idle;
       if (anSlot >= 0) { if (curAnim !== Anim.Hurt && curAnim !== want) { anD.anim[anSlot] = want; anD.startTick[anSlot] = world.tick; anStore.markChanged(ei); } }
       else animAt(world, e, want);
     }
@@ -1386,5 +1778,9 @@ export function installPopulation(world: World, o: InstallPopulationOptions): Po
   world.addSystem("simulation", "gameplay.population", () => { if (isAuthority(world) && !world.isReplaying) sp.step(); }, { every });
   world.addSystem("simulation", "gameplay.animalAI", animalAISystem);
   world.addSystem("simulation", "gameplay.migration", () => migrationTick(world, o.viewpoints, o.buildings), { every: DEFAULT_TICK_HZ }); // ADR-800: day-boundary migration director (1 Hz clock read)
+  // ADR-812: kill tallies + the daily predation director (day-change checked inside a 1 Hz system —
+  // the migrationTick pattern; nothing per-tick).
+  installPredation(world);
+  world.addSystem("simulation", "gameplay.predation", () => predationDirectorTick(world, sp, o.viewpoints, o.buildings), { every: DEFAULT_TICK_HZ });
   return sp;
 }

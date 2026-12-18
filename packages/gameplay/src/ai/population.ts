@@ -71,8 +71,18 @@ export interface ArchetypeBehavior {
    * instead of holding territory). Fields present replace the base values; absent fields keep them.
    * The base values still apply whenever zombies are on. */
   zombiesOff?: { aggro?: { mode: AggroMode; range: number; leashRange: number }; fleeHpFrac?: number };
+  /** ADR-812: predator ecology block (animals only; today wolf / cougar / wolverine / bear). `prey`
+   * = the wild animal kinds this predator hunts when hungry; `fullHours` = hours from fully fed
+   * to starving; `huntRadius` = prey search radius on think ticks; `proxRadius` / `proxChance` /
+   * `proxLeash` = the fed predator's close-range defensive reaction to people (radius in tiles,
+   * chance per think while the person stays inside, pursuit leash from the trigger point). */
+  predator?: PredatorData;
 }
-export interface AiData { archetypes: Record<string, ArchetypeBehavior>; tuning?: { chaseLimitTiles?: number; /** ADR-462: wild-animal drink/shade (cosmetic). */ animalDrink?: { chance?: number; radius?: number; nearPlayerTiles?: number; drinkSeconds?: [number, number] }; /** ADR-463: carrion crows circling a fresh kill (ground only). */ carrion?: { crowsPerKill?: number; circleRadius?: number; maxSeconds?: number; nearPlayerTiles?: number }; /** ADR-475: wild-deer herds graze and move on when the patch is bare. */ herd?: { grazeCooldownSeconds?: number; bareRadius?: number; bareFrac?: number; moveMinTiles?: number; moveMaxTiles?: number }; /** ADR-496: rare old animals — 2% of spawns of the eligible species are old (bigger, tougher, extra loot). `eligible` is the only species list: real-art species only (boar/wolf in the live pack — deer has the only other animal_* art, but deer is a mount species, so the tameable exclusion removes it), never a tameable species. */ old?: { chance?: number; scaleMul?: number; hpMul?: number; eligible?: string[] }; /** ADR-782: old-age decline multipliers by life stage (Old / Elderly). */ ageDecline?: { old?: { speed?: number; damage?: number; produce?: number; fertility?: number }; elderly?: { speed?: number; damage?: number; produce?: number; fertility?: number } } } }
+/** ADR-812: the per-predator hunting / hunger data (ai.json `predator`). */
+export interface PredatorData {
+  prey: string[]; fullHours: number; huntRadius: number; proxRadius: number; proxChance: number; proxLeash: number;
+}
+export interface AiData { archetypes: Record<string, ArchetypeBehavior>; tuning?: { chaseLimitTiles?: number; /** ADR-462: wild-animal drink/shade (cosmetic). */ animalDrink?: { chance?: number; radius?: number; nearPlayerTiles?: number; drinkSeconds?: [number, number] }; /** ADR-463: carrion crows circling a fresh kill (ground only). */ carrion?: { crowsPerKill?: number; circleRadius?: number; maxSeconds?: number; nearPlayerTiles?: number }; /** ADR-475: wild-deer herds graze and move on when the patch is bare. */ herd?: { grazeCooldownSeconds?: number; bareRadius?: number; bareFrac?: number; moveMinTiles?: number; moveMaxTiles?: number }; /** ADR-496: rare old animals — 2% of spawns of the eligible species are old (bigger, tougher, extra loot). `eligible` is the only species list: real-art species only (boar/wolf in the live pack — deer has the only other animal_* art, but deer is a mount species, so the tameable exclusion removes it), never a tameable species. */ old?: { chance?: number; scaleMul?: number; hpMul?: number; eligible?: string[] }; /** ADR-782: old-age decline multipliers by life stage (Old / Elderly). */ ageDecline?: { old?: { speed?: number; damage?: number; produce?: number; fertility?: number }; elderly?: { speed?: number; damage?: number; produce?: number; fertility?: number } }; /** ADR-812: predator/prey ecology — hungryAt = hunger fraction where hunting starts (0..1); winterMul = fullHours multiplier in winter (hunger rises faster); feedSecondsPerHp = seconds spent feeding per point of the prey's max hp; floorFrac / recoverFrac = the director's per-kind protection floor and recovery threshold (share of globalCap); preyBoost / preyTrim = prey density multipliers at the floor / over carrying level; springMul = extra prey density multiplier in spring; immigrants = animals per immigration group at the world edge. */ predation?: { hungryAt?: number; winterMul?: number; feedSecondsPerHp?: number; floorFrac?: number; recoverFrac?: number; preyBoost?: number; preyTrim?: number; springMul?: number; immigrants?: number } } }
 /** Fully resolved behavior (zombie fields merged from zombies.json). */
 export interface ResolvedBehavior extends ArchetypeBehavior { hp: number; speed: number; perception: Perception; attack: AttackData | null }
 
@@ -184,6 +194,23 @@ export function validateAiData(d: AiData): string[] {
     }
     if (a.oldLoot !== undefined && !(d.tuning?.old?.eligible ?? []).includes(k)) err.push(`${k}: oldLoot needs the species in tuning.old.eligible`);
     if (a.pack !== undefined && typeof a.pack !== "boolean") err.push(`${k}: pack must be boolean`);
+    // ADR-812: predator block — animals only, prey are other animal archetypes (never itself,
+    // never another predator kind: predators do not hunt predators in this model), sane ranges.
+    const pd = a.predator;
+    if (pd !== undefined) {
+      if (a.kind !== "animal") err.push(`${k}: predator block is animals only`);
+      if (!Array.isArray(pd.prey) || pd.prey.length === 0) err.push(`${k}: predator.prey must be a non-empty list`);
+      for (const p of pd.prey ?? []) {
+        const pa = d.archetypes[p];
+        if (!pa || pa.kind !== "animal") err.push(`${k}: predator prey ${p} is not an animal archetype`);
+        else if (p === k) err.push(`${k}: predator prey cannot be itself`);
+        else if (pa.predator !== undefined) err.push(`${k}: predator prey ${p} is itself a predator kind`);
+      }
+      if (!(num(pd.fullHours) && pd.fullHours > 0)) err.push(`${k}: predator.fullHours must be > 0`);
+      if (!(num(pd.huntRadius) && pd.huntRadius > 0)) err.push(`${k}: predator.huntRadius must be > 0`);
+      if (!(num(pd.proxRadius) && pd.proxRadius > 0) || !(num(pd.proxLeash) && pd.proxLeash >= pd.proxRadius)) err.push(`${k}: predator proxRadius/proxLeash`);
+      if (!frac(pd.proxChance)) err.push(`${k}: predator.proxChance must be in [0, 1]`);
+    }
     // ADR-536: zombies-off behaviour override — same shape rules as the base aggro/flee, and a
     // hostile override still needs an attack (it hunts, so it must be able to bite).
     const zo = a.zombiesOff;
@@ -208,6 +235,19 @@ export function validateAiData(d: AiData): string[] {
       if (!a || a.kind !== "animal") err.push(`tuning.old.eligible: ${k} is not an animal archetype`);
       else if (isTameableAnimalKey(k)) err.push(`tuning.old.eligible: ${k} is tameable — old variants exclude tameable species`);
     }
+  }
+  // ADR-812: predation tuning — fractions in range, multipliers positive.
+  const pr = d.tuning?.predation;
+  if (pr !== undefined) {
+    if (pr.hungryAt !== undefined && !frac(pr.hungryAt)) err.push("tuning.predation.hungryAt must be in [0, 1]");
+    if (pr.winterMul !== undefined && !(num(pr.winterMul) && pr.winterMul > 0 && pr.winterMul <= 1)) err.push("tuning.predation.winterMul must be in (0, 1]");
+    if (pr.feedSecondsPerHp !== undefined && !nonNeg(pr.feedSecondsPerHp)) err.push("tuning.predation.feedSecondsPerHp");
+    if (pr.floorFrac !== undefined && !frac(pr.floorFrac)) err.push("tuning.predation.floorFrac must be in [0, 1]");
+    if (pr.recoverFrac !== undefined && !frac(pr.recoverFrac)) err.push("tuning.predation.recoverFrac must be in [0, 1]");
+    if (pr.preyBoost !== undefined && !(num(pr.preyBoost) && pr.preyBoost >= 1)) err.push("tuning.predation.preyBoost must be >= 1");
+    if (pr.preyTrim !== undefined && !(num(pr.preyTrim) && pr.preyTrim > 0 && pr.preyTrim <= 1)) err.push("tuning.predation.preyTrim must be in (0, 1]");
+    if (pr.springMul !== undefined && !(num(pr.springMul) && pr.springMul >= 1)) err.push("tuning.predation.springMul must be >= 1");
+    if (pr.immigrants !== undefined && !(Number.isInteger(pr.immigrants) && pr.immigrants >= 0)) err.push("tuning.predation.immigrants must be an integer >= 0");
   }
   return err;
 }
