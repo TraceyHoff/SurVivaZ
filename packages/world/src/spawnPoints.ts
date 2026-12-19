@@ -101,7 +101,7 @@ function computeSpawnPointsUncached(passed: ProceduralGenerator, o: SpawnPointOp
   const hasNode = (tx: number, ty: number): boolean => {
     const cx = Math.floor(tx / CHUNK_SIZE), cy = Math.floor(ty / CHUNK_SIZE), k = `${cx},${cy}`;
     let set = nodeChunks.get(k);
-    if (!set) { set = new Set(); for (const n of gen.load(cx, cy).nodes) set.add((n.ty - cy * CHUNK_SIZE) * CHUNK_SIZE + (n.tx - cx * CHUNK_SIZE)); nodeChunks.set(k, set); }
+    if (!set) { set = new Set(); for (const n of gen.nodesInChunk(cx, cy)) set.add((n.ty - cy * CHUNK_SIZE) * CHUNK_SIZE + (n.tx - cx * CHUNK_SIZE)); nodeChunks.set(k, set); }
     return set.has((ty - cy * CHUNK_SIZE) * CHUNK_SIZE + (tx - cx * CHUNK_SIZE));
   };
   const gentlePatch = (tx: number, ty: number): boolean => {

@@ -635,7 +635,7 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     // ADR-254: ?seed=N forces a reproducible world; otherwise createLocalServer picks a random seed for a new save.
     const seedParam = params.get("seed"); const seedOpt = chosenSeed !== undefined ? { seed: chosenSeed } : seedParam != null && seedParam !== "" && Number.isFinite(Number(seedParam)) ? { seed: Number(seedParam) } : {};
     let local: import("./local-bridge.js").LocalServerHandle | undefined = params.get("worker") === "0" ? undefined
-      : await startWorkerServer({ dbName, bots, devSandbox, worldRules: newWorldRules(fresh), catalog, status: localStatus, log, timeoutMs: 15000, ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}) });
+      : await startWorkerServer({ dbName, bots, devSandbox, worldRules: newWorldRules(fresh), catalog, status: localStatus, log, timeoutMs: 45000, ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}) });
     if (!local) {
       const store = await openBrowserStore(dbName);
       localStatus.state = "starting";

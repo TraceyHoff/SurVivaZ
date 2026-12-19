@@ -233,7 +233,7 @@ export class WorldPersistence {
     this.tickHz = hz;
     this.autosaveTicks = Math.round((opts.autosaveSeconds ?? 30) * hz);
     this.playerTicks = Math.round((opts.playerSaveSeconds ?? 60) * hz);
-    this.mapCacheTicks = Math.round((opts.mapCacheSeconds ?? 10) * hz);
+    this.mapCacheTicks = Math.round((opts.mapCacheSeconds ?? 60) * hz);
     this.mc = opts.store.readChunkAsync && opts.store.mapCache?.bound ? opts.store.mapCache : undefined;
     this.nextMapFlush = this.mapCacheTicks;
     this.budget = opts.encodeBudgetMs ?? 1.5;
@@ -325,13 +325,16 @@ export class WorldPersistence {
     }
     const inflight = this.reads.get(key); if (inflight) return inflight; // dedup (also a re-request after a drop)
     this.stats.asyncReads++;
-    // ADR-827: a saved chunk whose resource nodes are regenerated takes them from the map cache row instead of rerunning worldgen
-    const cachedRow = this.mc?.hasChunk(key) ? this.mc.readChunk(key) : undefined;
+    // ADR-829: saved (dirty) chunks only fetch mc_chunks alongside store.readChunkAsync when regenerateNodes is
+    // unconditionally true; when it is false or a predicate (production), avoid opening a speculative 2nd IDB
+    // transaction on every saved chunk load and use any in-memory pending row synchronously.
+    const alwaysRegen = this.opts.regenerateNodes === undefined || this.opts.regenerateNodes === true;
+    const cachedRow = alwaysRegen && this.mc?.hasChunk(key) ? this.mc.readChunk(key) : undefined;
     const p = Promise.all([this.store.readChunkAsync!(key), cachedRow]).then(([rec, cached]) => {
       this.reads.delete(key);
       // Late result: ChunkManager no longer waits for this chunk. Do not decode (it would spawn entities nobody owns).
       if (this.chunks && !this.chunks.isPending(key)) { this.stats.asyncLateDropped++; return undefined; }
-      return this.fromRecord(cx, cy, rec, cached);
+      return this.fromRecord(cx, cy, rec, cached ?? this.mc?.peekChunk(key));
     }, (err: unknown) => { this.reads.delete(key); throw err; });
     this.reads.set(key, p);
     return p;
@@ -551,7 +554,7 @@ export class WorldPersistence {
       for (const c of this.chunks.loadedChunks()) if (!this.chunks.isActive(c.key) && (this.dirty.has(c.key) || this.versionChanged(c.key))) { this.beginRound(); break; }
     }
     if (this.round) this.continueRound(this.budget);
-    if (this.mc && this.mapCacheTicks > 0 && t >= this.nextMapFlush) { this.nextMapFlush = t + this.mapCacheTicks; void this.flushMapCache(false); }
+    if (this.mc && this.mapCacheTicks > 0 && !this.round && t >= this.nextMapFlush) { this.nextMapFlush = t + this.mapCacheTicks; void this.flushMapCache(false); }
   }
   /**
    * ADR-827: queues the region plans built since the last flush (one per call unless `all`, so the structured-clone
@@ -560,16 +563,17 @@ export class WorldPersistence {
   flushMapCache(all: boolean): Promise<void> {
     const mc = this.mc; if (!mc) return Promise.resolve();
     const src = this.opts.regionPlans;
-    if (src) {
-      let n = 0;
+    // ADR-829: only export & structured-clone ~850 KB region plans on explicit saveAll/shutdown (all=true),
+    // never on periodic background ticks during active walking; periodic ticks trickle at most 16 chunks (~45 KB).
+    if (src && all) {
       for (const key of this.touchedRegions) {
         const [rx, ry] = key.split(",").map(Number) as [number, number];
         const tag = src.regionPlanTag(rx, ry); if (!tag || tag === mc.regionTag(rx, ry)) continue;
         const plan = src.exportRegionPlan(rx, ry); if (!plan) continue;
-        mc.putRegionPlan(rx, ry, plan, tag); if (!all && ++n >= 1) break;
+        mc.putRegionPlan(rx, ry, plan, tag);
       }
     }
-    return mc.dirty || all ? mc.commit(all) : Promise.resolve();
+    return mc.dirty || all ? mc.commit(all, all ? Infinity : 16) : Promise.resolve();
   }
 
   /** Starts an autosave round (no-op if one is running). Returns false if there was nothing to save. */

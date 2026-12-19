@@ -378,7 +378,10 @@ export class TileTerrain {
     const other = w0 >= 0 ? (s === w0 ? w1 : s === w1 ? w0 : -1) : -1;
     atlas.groundPinSeason = NAMES[s]!; atlas.groundPinSeason2 = other >= 0 ? NAMES[other]! : undefined; // ADR-251: pinned at 1x on the next rebuild
     const want = other >= 0 ? [s, other] : [s];
-    for (const w of want) if (!this.sets.has(w)) { const ids = g.pageSprites(w); ids.forEach((id) => atlas.retainSprite(id)); this.sets.set(w, { ids, ready: false }); }
+    for (const w of want) {
+      if (!this.sets.has(w)) { const ids = g.pageSprites(w); ids.forEach((id) => atlas.retainSprite(id)); this.sets.set(w, { ids, ready: false }); }
+      if (typeof atlas.markUsed === "function") for (const id of this.sets.get(w)!.ids) atlas.markUsed(id); // ADR-829: active season ground pages stay hot/pinned on reload
+    }
     const ready = (ids: readonly number[]): boolean => { let ok = true; for (const id of ids) if (atlas.pageInfo(id).state !== "resident") { atlas.streamNear(id, true); ok = false; } return ok; };
     let all = true; for (const w of want) { const e = this.sets.get(w)!; e.ready = ready(e.ids); all &&= e.ready; }
     for (const [w, e] of this.sets) if (!want.includes(w)) { // previous season's art until every wanted set is resident (no hole)

@@ -55,7 +55,7 @@ export async function startWorkerServer(o: { dbName: string; bots: number; devSa
   };
   worker.onerror = (ev) => { o.log?.(`worker error: ${ev.message}`); settle?.(false, ev.message || "worker error"); };
   const ok = await new Promise<boolean>((resolve) => {
-    const to = setTimeout(() => { o.log?.("worker start timed out"); resolve(false); }, o.timeoutMs ?? 15000);
+    const to = setTimeout(() => { o.log?.("worker start timed out"); resolve(false); }, o.timeoutMs ?? 45000);
     settle = (good, err) => { clearTimeout(to); settle = undefined; if (!good && err) o.log?.(`worker failed: ${err}`); resolve(good); };
     let catalog;
     try { catalog = o.catalog ? snapshotCatalog(o.catalog) : undefined; } catch (e) { o.log?.(`catalog snapshot failed: ${String(e)}`); }

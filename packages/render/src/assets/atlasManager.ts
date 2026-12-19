@@ -1159,9 +1159,22 @@ export class AtlasManager {
     const at = this.retierScale.get(a.key); return at !== undefined && this.scaleOf(a) < at;
   }
   /** True when an atlas drawn near the camera is stored downscaled (cold tier): a re-tier would make it crisp again. */
+  /** ADR-829: drawn season ground pin signature recorded at the end of rebuild() so a season change (e.g. reloading a winter save) triggers one crisp re-tier. */
+  private builtGroundPin = "";
+  private get groundRetierDue(): boolean {
+    if (!this.registry) return false;
+    const sig = `${this.groundPinSeason}|${this.groundPinSeason2 ?? ""}`;
+    if (this.builtGroundPin === sig) return false;
+    return this.atlases.some((a) => {
+      if (a.lazy || !RESIDENT_GROUND_RE.test(a.key) || !this.groundPinOk(a.key)) return false;
+      const wantPage = this.pickScale(this.registry!.atlases.get(a.key), a.source);
+      return a.scale < wantPage || this.scaleOf(a) < 1;
+    });
+  }
   get needsRetier(): boolean {
     const own = this.tailPools().find((p) => p.own && !p.own.palette)?.own; if (own && own.levels < this.ownLevelsFor(this.tailPools())) return true; // zoomed out past the sampled mip range (more levels needed; fewer is never worth a rebuild)
     const wp = this.wearPool(); if (wp && wp.k <= 1 && wp.k < this.wearScale() && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(this.wearScale())) return true; // zoomed in: wear needs a crisper scale (a smaller one never triggers a rebuild)
+    if (this.groundRetierDue) return true; // ADR-829: winter/fall/spring ground pages booted unpinned at 1x/0.5x lift to crisp @2x/1x on reload
     if (this.coldDownscale >= 1 && this.downscale >= 1) return false;
     return this.atlases.some((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1 && this.liftable(a));
   }
@@ -1209,7 +1222,7 @@ export class AtlasManager {
     if (!this.needsRetier) { this.retierWant = 0; return false; }
     // ADR-660: the fast path skips RETIER_CONFIRM but not a short spacing (RETIER_FAST_GAP_FRAMES); `force` (the
     // pre-entry settle, settleForEntry) skips both — the loading screen is up, nothing is on screen to hold.
-    const fast = this.creatureRetierDue || this.charRetierDue; // ADR-605: char sheets take the fast path too
+    const fast = this.creatureRetierDue || this.charRetierDue || this.groundRetierDue; // ADR-605/829: char & active-season ground sheets take the fast path
     if (!force && (fast ? frame - this.retierAt < Math.min(minGap, RETIER_FAST_GAP_FRAMES) : (++this.retierWant < RETIER_CONFIRM || frame - this.retierAt < minGap))) return false;
     this.retierWant = 0; this.retierAt = frame; this.retierBusy = true;
     let done!: () => void; this.retierInflight = new Promise<void>((r) => { done = r; });
@@ -1390,6 +1403,7 @@ export class AtlasManager {
 
   private async rebuild(registry: AssetRegistry, sources: Map<string, AtlasSource>): Promise<void> {
     this.packMemo.clear(); // ADR-554: pack placements are memoised per rebuild only
+    this.builtGroundPin = `${this.groundPinSeason}|${this.groundPinSeason2 ?? ""}`;
     // ADR-380: per-phase ms for the ?diag=1 boot split (fetchDecode = fetch + decode + fitToPage of the resident
     // set; layout = pack/plan + the sort/rect/classify planning around the rescale steps; tables = the sprite
     // runtime tables + tint rows + resolve* passes). Cleared here so a failed rebuild leaves no stale split.

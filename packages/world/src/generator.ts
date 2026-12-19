@@ -511,21 +511,45 @@ export const NODE_GUARANTEE_RADIUS = 160;
  *  isBiomeSea mask. */
 class LatticeField {
   private readonly lat: Float32Array; private readonly lx0: number; private readonly ly0: number; private readonly lw: number; private readonly scale: number;
+  private readonly xi: Int32Array; private readonly sx: Float64Array;
+  private readonly yj: Int32Array; private readonly sy: Float64Array;
   constructor(seed: number, scale: number, x0: number, y0: number, w: number, h: number) {
     this.scale = scale;
     this.lx0 = Math.floor(x0 / scale); this.ly0 = Math.floor(y0 / scale);
     const lx1 = Math.floor((x0 + w - 1) / scale) + 1, ly1 = Math.floor((y0 + h - 1) / scale) + 1;
     this.lw = lx1 - this.lx0 + 1;
-    this.lat = new Float32Array(this.lw * (ly1 - this.ly0 + 1));
-    for (let j = 0; j < ly1 - this.ly0 + 1; j++) for (let i = 0; i < this.lw; i++)
+    const lh = ly1 - this.ly0 + 1;
+    this.lat = new Float32Array(this.lw * lh);
+    for (let j = 0; j < lh; j++) for (let i = 0; i < this.lw; i++)
       this.lat[j * this.lw + i] = hash2(seed, this.lx0 + i, this.ly0 + j);
+    // ADR-829: precompute 1D lattice index + smoothstep tables (bit-identical to valueNoise, ~30x faster).
+    this.xi = new Int32Array(w); this.sx = new Float64Array(w);
+    for (let dx = 0; dx < w; dx++) {
+      const fx = (x0 + dx) / scale, ix = Math.floor(fx), tx = fx - ix;
+      this.xi[dx] = ix - this.lx0;
+      this.sx[dx] = tx * tx * (3 - 2 * tx);
+    }
+    this.yj = new Int32Array(h); this.sy = new Float64Array(h);
+    for (let dy = 0; dy < h; dy++) {
+      const fy = (y0 + dy) / scale, iy = Math.floor(fy), ty = fy - iy;
+      this.yj[dy] = (iy - this.ly0) * this.lw;
+      this.sy[dy] = ty * ty * (3 - 2 * ty);
+    }
   }
   at(x: number, y: number): number {
     const fx = x / this.scale, fy = y / this.scale, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
-    const s = (t: number) => t * t * (3 - 2 * t);
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
     const i = x0 - this.lx0, j = y0 - this.ly0, lw = this.lw, lat = this.lat;
-    const a = lat[j * lw + i]!, b = lat[j * lw + i + 1]!, c = lat[(j + 1) * lw + i]!, d = lat[(j + 1) * lw + i + 1]!;
-    return a + (b - a) * s(tx) + (c - a) * s(ty) + (a - b - c + d) * s(tx) * s(ty);
+    const idx = j * lw + i;
+    const a = lat[idx]!, b = lat[idx + 1]!, c = lat[idx + lw]!, d = lat[idx + lw + 1]!;
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  }
+  atLocal(dx: number, dy: number): number {
+    const idx = this.yj[dy]! + this.xi[dx]!;
+    const lw = this.lw, lat = this.lat;
+    const a = lat[idx]!, b = lat[idx + 1]!, c = lat[idx + lw]!, d = lat[idx + lw + 1]!;
+    const sx = this.sx[dx]!, sy = this.sy[dy]!;
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
   }
 }
 
@@ -1531,7 +1555,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    *  in so the inner zone stays byte-identical. Pure in (seed, tx, ty) — the grid is a
    *  memoised function of the region, so there is no call-order dependence. */
   private shoreBlend(tx: number, ty: number, natural: number): number {
-    if (natural === 0) return 0;
+    if (natural === 0 || (natural >= -1 && natural <= 1)) return natural;
     const distance = Math.max(Math.abs(tx), Math.abs(ty));
     const fade = Math.max(0, Math.min(1, (distance - 160) / 128));
     if (fade === 0) return natural;
@@ -1604,104 +1628,98 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const seed = this.opts.seed >>> 0;
     const n48 = new LatticeField(seed, 48, gx0, gy0, CS * 2, CS * 2), n12 = new LatticeField(seed ^ 0xabc, 12, gx0, gy0, CS * 2, CS * 2);
     const o512 = new LatticeField(seed ^ OCEAN_SALT, OCEAN_SCALE, gx0, gy0, CS * 2, CS * 2), o128 = new LatticeField(seed ^ OCEAN_SALT ^ 0x77, 128, gx0, gy0, CS * 2, CS * 2);
-    const seaAt = (x: number, y: number, thrFixed?: number): boolean => {
+    const seaMax = this.seaMax;
+    const seaAt = (dx: number, dy: number, thrFixed: number): boolean => {
       let thr = thrFixed;
-      if (thr === undefined) {
-        thr = this.seaMax;
-        if (Math.max(Math.abs(x), Math.abs(y)) > REGION_HALF && 0.7 * o512.at(x, y) + 0.3 * o128.at(x, y) > OCEAN_FIELD_THRESHOLD) thr = OCEAN_SEA_MAX;
+      if (thr < 0) {
+        thr = seaMax;
+        const x = gx0 + dx, y = gy0 + dy;
+        if ((x > REGION_HALF || x < -REGION_HALF || y > REGION_HALF || y < -REGION_HALF) && 0.7 * o512.atLocal(dx, dy) + 0.3 * o128.atLocal(dx, dy) > OCEAN_FIELD_THRESHOLD) thr = OCEAN_SEA_MAX;
       }
-      return 0.65 * n48.at(x, y) + 0.35 * n12.at(x, y) < thr;
+      return 0.65 * n48.atLocal(dx, dy) + 0.35 * n12.atLocal(dx, dy) < thr;
     };
     const hasSea = new Uint8Array(CS * CS), hasLand = new Uint8Array(CS * CS);
     const maskCell = (ci: number, cj: number): void => {
-      const k = cj * CS + ci, x = gx0 + ci * 2, y = gy0 + cj * 2;
-      const nA = 0.65 * n48.at(x, y) + 0.35 * n12.at(x, y);
-      let thrA = this.seaMax, uniform = false;
-      if (Math.max(Math.abs(x), Math.abs(y)) <= REGION_HALF) uniform = Math.abs(nA - thrA) >= 0.1;
+      const k = cj * CS + ci, dx = ci * 2, dy = cj * 2, x = gx0 + dx, y = gy0 + dy;
+      const nA = 0.65 * n48.atLocal(dx, dy) + 0.35 * n12.atLocal(dx, dy);
+      let thrA = seaMax, uniform = false;
+      const ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+      if (ax <= REGION_HALF && ay <= REGION_HALF) uniform = Math.abs(nA - thrA) >= 0.1;
       else {
-        const ofA = 0.7 * o512.at(x, y) + 0.3 * o128.at(x, y);
+        const ofA = 0.7 * o512.atLocal(dx, dy) + 0.3 * o128.atLocal(dx, dy);
         if (ofA > OCEAN_FIELD_THRESHOLD) thrA = OCEAN_SEA_MAX;
         uniform = Math.abs(nA - thrA) >= 0.1 && Math.abs(ofA - OCEAN_FIELD_THRESHOLD) >= 0.02;
       }
-      if (uniform) { const s = nA < thrA; hasSea[k] = s ? 1 : 0; hasLand[k] = s ? 0 : 1; return; }
-      // The ocean threshold is constant across this cell whenever the first tile's ocean
-      // field clears the sector threshold by >= 0.02 (the field drifts <= ~0.008 over 2
-      // tiles) — hoist it out of the per-tile checks then; in the narrow boundary band
-      // (|ofA - threshold| < 0.02, where this cell may be non-uniform BECAUSE of the
-      // ocean field) seaAt still evaluates it per tile, so the mask is unchanged.
-      let thrFixed: number | undefined;
-      const nearX = x + (x < 0 ? 1 : 0), nearY = y + (y < 0 ? 1 : 0); // tile of the cell closest to the origin
-      const farX = x + (x < 0 ? 0 : 1), farY = y + (y < 0 ? 0 : 1); // tile farthest from the origin
-      if (Math.max(Math.abs(farX), Math.abs(farY)) <= REGION_HALF) thrFixed = this.seaMax; // fully inside region zero: no ocean sector
-      else if (Math.max(Math.abs(nearX), Math.abs(nearY)) > REGION_HALF) { // fully outside: one ocean verdict for all 4 tiles
-        const ofA = 0.7 * o512.at(x, y) + 0.3 * o128.at(x, y);
-        if (Math.abs(ofA - OCEAN_FIELD_THRESHOLD) >= 0.02) thrFixed = ofA > OCEAN_FIELD_THRESHOLD ? OCEAN_SEA_MAX : this.seaMax;
-      } // else the cell straddles the region-zero boundary: seaAt decides per tile, as before
+      if (uniform) { const s = nA < thrA ? 1 : 0; hasSea[k] = s; hasLand[k] = s ^ 1; return; }
+      let thrFixed = -1;
+      const nearX = x + (x < 0 ? 1 : 0), nearY = y + (y < 0 ? 1 : 0);
+      const farX = x + (x < 0 ? 0 : 1), farY = y + (y < 0 ? 0 : 1);
+      if (Math.max(Math.abs(farX), Math.abs(farY)) <= REGION_HALF) thrFixed = seaMax;
+      else if (Math.max(Math.abs(nearX), Math.abs(nearY)) > REGION_HALF) {
+        const ofA = 0.7 * o512.atLocal(dx, dy) + 0.3 * o128.atLocal(dx, dy);
+        if (Math.abs(ofA - OCEAN_FIELD_THRESHOLD) >= 0.02) thrFixed = ofA > OCEAN_FIELD_THRESHOLD ? OCEAN_SEA_MAX : seaMax;
+      }
       let hs = 0, hl = 0;
-      for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) { if (seaAt(x + di, y + dj, thrFixed)) hs = 1; else hl = 1; }
+      if (seaAt(dx, dy, thrFixed)) hs = 1; else hl = 1;
+      if (seaAt(dx + 1, dy, thrFixed)) hs = 1; else hl = 1;
+      if (seaAt(dx, dy + 1, thrFixed)) hs = 1; else hl = 1;
+      if (seaAt(dx + 1, dy + 1, thrFixed)) hs = 1; else hl = 1;
       hasSea[k] = hs; hasLand[k] = hl;
     };
-    // Quarter pre-pass (4x4 tiles per quarter cell): the mask pass is the build's dominant
-    // cost (~0.3 us per cell over ~666k cells), and most of a region is far from any
-    // threshold. The blend's true drift over 4 tiles is <= ~0.17 (the per-octave Lipschitz
-    // bounds the 2-tile shortcut's 0.09 comes from, doubled) and the ocean field's is
-    // <= ~0.015, so a quarter cell whose first tile clears the thresholds by 0.2 / 0.04
-    // is uniform over all 16 tiles and its 4 cells are filled without evaluating them;
-    // anything nearer a threshold falls through to the exact per-cell pass above, so the
-    // resulting mask is identical to evaluating every cell.
+    // Quarter pre-pass (4x4 tiles per quarter cell; ADR-829: uses precomputed 1D LatticeField tables via atLocal).
     const QS = CS / 2;
     for (let qj = 0; qj < QS; qj++) for (let qi = 0; qi < QS; qi++) {
-      const x = gx0 + qi * 4, y = gy0 + qj * 4;
-      const nA = 0.65 * n48.at(x, y) + 0.35 * n12.at(x, y);
-      let thrA = this.seaMax, uniformQ = false;
-      if (Math.max(Math.abs(x), Math.abs(y)) <= REGION_HALF) uniformQ = Math.abs(nA - thrA) >= 0.2;
+      const dx = qi * 4, dy = qj * 4, x = gx0 + dx, y = gy0 + dy;
+      const nA = 0.65 * n48.atLocal(dx, dy) + 0.35 * n12.atLocal(dx, dy);
+      let thrA = seaMax, uniformQ = false;
+      const ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+      if (ax <= REGION_HALF && ay <= REGION_HALF) uniformQ = Math.abs(nA - thrA) >= 0.2;
       else {
-        const ofA = 0.7 * o512.at(x, y) + 0.3 * o128.at(x, y);
+        const ofA = 0.7 * o512.atLocal(dx, dy) + 0.3 * o128.atLocal(dx, dy);
         if (ofA > OCEAN_FIELD_THRESHOLD) thrA = OCEAN_SEA_MAX;
         uniformQ = Math.abs(nA - thrA) >= 0.2 && Math.abs(ofA - OCEAN_FIELD_THRESHOLD) >= 0.04;
       }
       if (uniformQ) {
-        const s = nA < thrA ? 1 : 0;
-        for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) {
-          const k = (qj * 2 + dj) * CS + (qi * 2 + di);
-          hasSea[k] = s; hasLand[k] = s ? 0 : 1;
-        }
+        const s = nA < thrA ? 1 : 0, l = s ^ 1;
+        const k0 = (qj * 2) * CS + qi * 2;
+        hasSea[k0] = s; hasLand[k0] = l;
+        hasSea[k0 + 1] = s; hasLand[k0 + 1] = l;
+        hasSea[k0 + CS] = s; hasLand[k0 + CS] = l;
+        hasSea[k0 + CS + 1] = s; hasLand[k0 + CS + 1] = l;
         continue;
       }
-      for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) maskCell(qi * 2 + di, qj * 2 + dj);
+      const ci = qi * 2, cj = qj * 2;
+      maskCell(ci, cj); maskCell(ci + 1, cj); maskCell(ci, cj + 1); maskCell(ci + 1, cj + 1);
     }
-    // Speck cleanup: the biome mask's fine octave dots whole water bodies with tiny
-    // land specks (and plains with tiny ponds). Measured raw, distance-to-waterline is
-    // then a few tiles everywhere and the cap would raise every deep bed toward the
-    // nearest speck. Components smaller than SHORE_SPECK_CELLS are flipped to the
-    // surrounding class before the transform, so distance measures to real shorelines;
-    // a flipped speck's own tiles then read distance to the real opposite shore, which
-    // leaves a mid-sea islet's height alone and shelves a tiny pond's bed up.
-    // Two-pass connected-component labelling over the hasSea class (a flood fill with JS
-    // array stacks cost ~0.2-0.3 us per cell — as much as the mask pass; CCL's raster
-    // pass touches each cell once with typed-array ops and unions only on class runs).
-    // Semantics identical to the flood fill: components are 4-connected runs of equal
-    // hasSea, and a component smaller than SHORE_SPECK_CELLS is flipped.
+    // Speck cleanup: typed-array two-pass CCL (ADR-829: Int32Array avoids boxed JS array growth).
     const label = new Int32Array(CS * CS);
-    const parent: number[] = [], compSize: number[] = [];
+    let cap = 4096, nLabs = 0;
+    let parent = new Int32Array(cap), compSize = new Int32Array(cap);
     const find = (a: number): number => { let r = a; while (parent[r] !== r) r = parent[r]!; while (parent[a] !== r) { const n = parent[a]!; parent[a] = r; a = n; } return r; };
-    for (let cj = 0; cj < CS; cj++) for (let ci = 0; ci < CS; ci++) {
-      const k = cj * CS + ci, sea = hasSea[k] === 1;
-      let lab = -1;
-      if (ci > 0 && (hasSea[k - 1] === 1) === sea) lab = find(label[k - 1]!);
-      if (cj > 0 && (hasSea[k - CS] === 1) === sea) {
-        const lt = find(label[k - CS]!);
-        if (lab === -1) lab = lt;
-        else if (lt !== lab) { // union: smaller root index wins (deterministic), sizes add
-          const keep = Math.min(lab, lt), drop = Math.max(lab, lt);
-          parent[drop] = keep; compSize[keep] = compSize[keep]! + compSize[drop]!; lab = keep;
+    for (let cj = 0; cj < CS; cj++) {
+      const row = cj * CS;
+      for (let ci = 0; ci < CS; ci++) {
+        const k = row + ci, sea = hasSea[k]!;
+        let lab = -1;
+        if (ci > 0 && hasSea[k - 1] === sea) lab = find(label[k - 1]!);
+        if (cj > 0 && hasSea[k - CS] === sea) {
+          const lt = find(label[k - CS]!);
+          if (lab === -1) lab = lt;
+          else if (lt !== lab) {
+            const keep = lab < lt ? lab : lt, drop = lab < lt ? lt : lab;
+            parent[drop] = keep; compSize[keep] = compSize[keep]! + compSize[drop]!; lab = keep;
+          }
         }
+        if (lab === -1) {
+          lab = nLabs++;
+          if (nLabs > cap) { cap <<= 1; const np = new Int32Array(cap); np.set(parent); parent = np; const ns = new Int32Array(cap); ns.set(compSize); compSize = ns; }
+          parent[lab] = lab; compSize[lab] = 0;
+        }
+        label[k] = lab; compSize[lab] = compSize[lab]! + 1;
       }
-      if (lab === -1) { lab = parent.length; parent.push(lab); compSize.push(0); }
-      label[k] = lab; compSize[lab] = compSize[lab]! + 1;
     }
-    const small = new Uint8Array(parent.length);
-    for (let l = 0; l < parent.length; l++) if (compSize[find(l)]! < SHORE_SPECK_CELLS) small[l] = 1;
+    const small = new Uint8Array(nLabs);
+    for (let l = 0; l < nLabs; l++) if (compSize[find(l)]! < SHORE_SPECK_CELLS) small[l] = 1;
     for (let k = 0; k < CS * CS; k++) {
       if (!small[label[k]!]) continue;
       if (hasSea[k] === 1) { hasSea[k] = 0; hasLand[k] = 1; } else { hasSea[k] = 1; hasLand[k] = 0; }

@@ -29,14 +29,14 @@ export const AI_SPAWN = raw as unknown as {
 };
 const P = AI_SPAWN.points, K = AI_SPAWN.pick;
 export interface AiSpawnPoint extends SpawnPointXY { source: "starter" | "world" | "site" }
-interface GenLike { tileAt(tx: number, ty: number): number; load(cx: number, cy: number): GeneratedChunk | undefined | Promise<GeneratedChunk | undefined> }
+interface GenLike { tileAt(tx: number, ty: number): number; load(cx: number, cy: number): GeneratedChunk | undefined | Promise<GeneratedChunk | undefined>; nodesInChunk?(cx: number, cy: number): readonly { tx: number; ty: number }[] }
 
 /** Deterministic world-wide AI spawn points (pure function of the generator / seed). */
 export function computeAiSpawnPoints(gen: GenLike, seed: number, starters: readonly SpawnPointXY[], unwalkable: ReadonlySet<number>): AiSpawnPoint[] {
   const nodes = new Map<string, Set<number> | undefined>();
   const hasNode = (tx: number, ty: number): boolean => {
     const cx = Math.floor(tx / CHUNK_SIZE), cy = Math.floor(ty / CHUNK_SIZE), k = `${cx},${cy}`;
-    if (!nodes.has(k)) { const c = gen.load(cx, cy); nodes.set(k, c && !(c instanceof Promise) ? new Set(c.nodes.map((n) => (n.ty - cy * CHUNK_SIZE) * CHUNK_SIZE + (n.tx - cx * CHUNK_SIZE))) : undefined); }
+    if (!nodes.has(k)) { const list = gen.nodesInChunk ? gen.nodesInChunk(cx, cy) : (() => { const c = gen.load(cx, cy); return c && !(c instanceof Promise) ? c.nodes : undefined; })(); nodes.set(k, list ? new Set(list.map((n) => (n.ty - cy * CHUNK_SIZE) * CHUNK_SIZE + (n.tx - cx * CHUNK_SIZE))) : undefined); }
     return !!nodes.get(k)?.has((ty - cy * CHUNK_SIZE) * CHUNK_SIZE + (tx - cx * CHUNK_SIZE));
   };
   const clear = (tx: number, ty: number): boolean => {

@@ -29,7 +29,7 @@ export interface MapCacheLimits {
   /** Max encoded chunk bytes waiting in memory for the next commit; more are simply not cached. */
   maxPendingBytes: number;
 }
-export const DEFAULT_MAP_CACHE_LIMITS: MapCacheLimits = { maxChunks: 1024, maxChunkBytes: 8 << 20, maxRegions: 8, maxPendingBytes: 1 << 20 };
+export const DEFAULT_MAP_CACHE_LIMITS: MapCacheLimits = { maxChunks: 1024, maxChunkBytes: 8 << 20, maxRegions: 4, maxPendingBytes: 256 << 10 };
 
 /** The header row: what the rows were built under. */
 export interface MapCacheHead { format: number; sig: WorldgenSignature }
@@ -200,26 +200,36 @@ export class MapCache {
   private pendDelete = new Set<string>();
   private dropIndexed(key: string): void { const e = this.chunkIdx.get(key); if (e) { this.chunkBytes -= e.bytes; this.chunkIdx.delete(key); this.sync(); } }
 
-  /** True when a commit has something to write (rows, a signature change, or enough LRU touches). */
-  get dirty(): boolean { return this.bound && (this.pendChunks.size > 0 || this.pendRegions.size > 0 || this.spawnDirty || this.auxDirty.size > 0 || this.headDirty || this.pendDelete.size > 0 || this.touched >= 32 || this.overCap()); }
+  /** True when a commit has real rows or metadata to write (ADR-829: LRU touches alone wait for final/shutdown commit to avoid mid-walk IDB write storms). */
+  get dirty(): boolean { return this.bound && (this.pendChunks.size > 0 || this.pendRegions.size > 0 || this.spawnDirty || this.auxDirty.size > 0 || this.headDirty || this.pendDelete.size > 0 || this.overCap()); }
   get pendingChunks(): number { return this.pendChunks.size; }
 
   /**
    * Writes everything queued (+ evictions + the index) in one transaction. Serialised; never rejects. final = also
    * persist LRU touches however few (shutdown).
    */
-  commit(final = false): Promise<void> {
-    this.chain = this.chain.then(() => this.doCommit(final));
+  commit(final = false, maxBatchChunks = Infinity): Promise<void> {
+    this.chain = this.chain.then(() => this.doCommit(final, maxBatchChunks));
     return this.chain;
   }
   private overCap(): boolean { return this.chunkIdx.size + this.pendChunks.size > this.limits.maxChunks || this.chunkBytes + this.pendBytes > this.limits.maxChunkBytes || this.regionIdx.size + this.pendRegions.size > this.limits.maxRegions; }
 
-  private async doCommit(final: boolean): Promise<void> {
+  private async doCommit(final: boolean, maxBatchChunks: number): Promise<void> {
     if (!this.bound || !this.sig) return;
     if (!this.dirty && !(final && this.touched > 0)) return;
-    let puts = [...this.pendChunks]; const putRegions = [...this.pendRegions];
+    let puts: [string, Uint8Array][];
+    if (!final && Number.isFinite(maxBatchChunks) && this.pendChunks.size > maxBatchChunks) {
+      puts = [];
+      for (const entry of this.pendChunks) {
+        puts.push(entry); this.pendChunks.delete(entry[0]); this.pendBytes -= entry[1].length;
+        if (puts.length >= maxBatchChunks) break;
+      }
+    } else {
+      puts = [...this.pendChunks]; this.pendChunks = new Map(); this.pendBytes = 0;
+    }
+    const putRegions = [...this.pendRegions];
     const deleteChunks = [...this.pendDelete];
-    this.inflight = new Map(puts); this.pendChunks = new Map(); this.pendBytes = 0; this.pendRegions = new Map(); this.pendDelete = new Set();
+    this.inflight = new Map(puts); this.pendRegions = new Map(); this.pendDelete = new Set();
     // Evict: shadowed rows first, then oldest. Chunk rows being written now are the newest (stamped below).
     const stamp = ++this.clock;
     const newChunks = new Map(puts.map(([k, b]) => [k, { used: stamp, bytes: b.length }] as const));
