@@ -34,6 +34,7 @@ import { assessThreat, defenceMemoryOf, ownClaim, DEFENCE_DATA } from "./defence
 import { lifeData, lifeStateOf } from "./life.js"; // ADR-804: grief stamp + the current project steer this pass
 import { householdOf, prepGoals, stockpileTargets, SEASONAL } from "./seasonal.js"; // ADR-804: fall prep goals + stockpile targets
 import { stuckOn } from "./autonomy.js";
+import { raidAttackVector, shouldRelocateBase } from "./places.js";
 import { isHiredBot, ruinHomeAnchor } from "./claim_build.js"; // ADR-340: adopted ruin home anchors the planner (the autonomy <-> claim_build cycle already exists); ADR-803: ruin homes anchor any homeowner — isHiredBot remains only for the employer machinery (BotHome relocation, the own-life stash)
 import { GatherCmd, UpgradeCmd } from "../input.js";
 import type { AgentOutputWithCommands } from "./agent_output.js";

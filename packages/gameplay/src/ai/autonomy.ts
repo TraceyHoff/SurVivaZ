@@ -27,7 +27,8 @@ import { nearbyAbandonedWork } from "../building/abandoned.js";
 import { resolveAttachment } from "../building/links.js";
 import travelData from "../../data/travel.json";
 import { agentWorld, armCraft, goTo, bindAgentWorld, fillPlanSensors, noteTripWanted } from "./base_behaviors.js";
-import { placeScoreAdjust, rememberedWater } from "./places.js"; // ADR-804: remembered places steer the pick at re-plan time
+import { placeScoreAdjust, rememberedWater } from "./places.js";
+import { personalityProfileOf } from "./personalities.js"; // ADR-804: remembered places steer the pick at re-plan time
 import { fishSpotFor, isFishWater, type FishSpot } from "./fishing.js"; // ADR-807: bot fishing spots
 import { BONDS, rivalNear } from "./bonds.js"; // ADR-805: gathering steers out of a remembered rival's space
 import { repairBar } from "./seasonal.js"; // ADR-804: autumn raises the home-repair bar
@@ -410,14 +411,25 @@ export function defendAction(c: Ctx): "gather" | "block" {
 export function autonomyBehaviors(): GameBehavior[] {
   return [
     { name: "defend", inertia: 0.3, traits: { bravery: 1 }, considerations: [
-        { name: "zombieClose", curve: { type: "inverse" }, input: (c) => { const z = c.memory.nearest("zombie", c.self.x, c.self.y, 0.3); return z ? Math.hypot(z.x - c.self.x, z.y - c.self.y) / 8 : 1; } },
-        { name: "healthy", curve: { type: "step", at: 0.45 }, input: (c) => c.self.hp }],
+        { name: "zombieClose", curve: { type: "inverse" }, input: (c) => { const z = c.memory.nearest("zombie", c.self.x, c.self.y, 0.3); const rng = 8 * Math.max(1, personalityProfileOf(c.agent).combat.fightRangeMul) * (c.world.settlement?.role === "guard" ? 1.25 : 1); return z ? Math.hypot(z.x - c.self.x, z.y - c.self.y) / rng : 1; } },
+        { name: "healthy", curve: { type: "step", at: 0.5 }, input: (c) => (c.self.hp >= personalityProfileOf(c.agent).combat.fleeHpFrac ? 1 : 0) }],
       run: (c, o) => {
-        const z = c.memory.nearest("zombie", c.self.x, c.self.y, 0.3); if (!z || c.self.hp < 0.35) return false;
-        const d = goTo(c, o, z.x, z.y, 1); if (d > 10) return false;
-        if (d < 1.3) {
-          o.moveX = 0; o.moveY = 0; o.aimX = (z.x - c.self.x) / Math.max(d, 1e-6); o.aimY = (z.y - c.self.y) / Math.max(d, 1e-6);
-          o.actions.push(defendAction(c) === "block" ? "block" : `attack:${z.id}`);
+        const prof = personalityProfileOf(c.agent);
+        const z = c.memory.nearest("zombie", c.self.x, c.self.y, 0.3); if (!z || c.self.hp < prof.combat.fleeHpFrac * 0.85) return false;
+        const maxEngage = 10 * prof.combat.fightRangeMul;
+        const d = goTo(c, o, z.x, z.y, 1); if (d > maxEngage) return false;
+        const strikeRange = prof.combat.style === "kite" ? 1.75 : 1.3;
+        if (d < strikeRange) {
+          const act = defendAction(c);
+          if (act !== "block" && prof.combat.style === "kite" && d < 1.05) {
+            // Kiting archetype (nomad / hunter / opportunist): step back while striking, stand firm while blocking
+            o.moveX = -(z.x - c.self.x) / Math.max(d, 1e-6) * 0.7;
+            o.moveY = -(z.y - c.self.y) / Math.max(d, 1e-6) * 0.7;
+          } else {
+            o.moveX = 0; o.moveY = 0;
+          }
+          o.aimX = (z.x - c.self.x) / Math.max(d, 1e-6); o.aimY = (z.y - c.self.y) / Math.max(d, 1e-6);
+          o.actions.push(act === "block" ? "block" : `attack:${z.id}`);
         } // Dedicated combat primary, not the hand/interact gather action; then guard.
         else if (c.self.tick - c.bb.num("fightSeen", -1e9) > DEFEND_CYCLE) c.bb.set("fightFrom", undefined);
       } },

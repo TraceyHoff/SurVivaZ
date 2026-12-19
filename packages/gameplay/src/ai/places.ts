@@ -41,6 +41,7 @@ import { GRIEF, GriefLogRes } from "./grief.js";
 import { lifeStateOf, markAiLifeDirty, type LifePlaces, type PlaceSpot } from "./life.js";
 import { tribeOf } from "../building/place.js";
 import type { AgentWorldView } from "../agents.js";
+import { personalityProfileOf } from "./personalities.js";
 
 export const PLACES = {
   /** Spots kept per kind; the weakest (fewest confirmations, then oldest) is forgotten. */
@@ -183,6 +184,9 @@ export function fillPlaceSensors(world: World, self: Entity, view: AgentWorldVie
     const prevHp = a.bb.num("placeHp", 1);
     if (prevHp - hpFrac >= PLACES.seriousHpDrop && tick - hit.tick <= GRIEF.goalWindowTicks) {
       recordPlace(a, "danger", t.x, t.y, 0, tick); // where the bot stands now is where it got mauled out of
+      if (Math.hypot(t.x - view.home.x, t.y - view.home.y) <= 18) {
+        recordHomeRaid(a, t.x - view.home.x, t.y - view.home.y, tick);
+      }
     }
   }
   a.bb.set("placeHp", hpFrac);
@@ -223,4 +227,65 @@ export function fillPlaceSensors(world: World, self: Entity, view: AgentWorldVie
   }
   a.bb.set("placeThirst", thirst);
   if (view.waterAt) a.bb.set("placeWaterAt", view.waterAt);
+}
+
+// ---------------- ADR-822: home raid memory, targeted defence vector & relocation trigger ----------------
+export interface HomeRaidEvent { tick: number; dx: number; dy: number }
+export const RAID_MEMORY = {
+  maxEntries: 6,
+  windowTicks: 20 * 60 * 30, // 30 minutes
+  baseRelocateCount: 3,
+} as const;
+
+/** Record an attack/raid near the bot's home (capped ring on blackboard). */
+export function recordHomeRaid(agent: Agent, dx: number, dy: number, tick: number): void {
+  const list = (agent.bb.get<HomeRaidEvent[]>("homeRaids") ?? []).filter((r) => tick - r.tick <= RAID_MEMORY.windowTicks);
+  const mag = Math.hypot(dx, dy);
+  list.push({ tick, dx: mag > 0.01 ? dx / mag : 1, dy: mag > 0.01 ? dy / mag : 0 });
+  if (list.length > RAID_MEMORY.maxEntries) list.splice(0, list.length - RAID_MEMORY.maxEntries);
+  agent.bb.set("homeRaids", list);
+}
+
+/** Recent home raids within RAID_MEMORY.windowTicks. */
+export function recentHomeRaids(agent: Agent, tick: number): HomeRaidEvent[] {
+  const list = agent.bb.get<HomeRaidEvent[]>("homeRaids");
+  if (!list?.length) return [];
+  return list.filter((r) => tick - r.tick <= RAID_MEMORY.windowTicks);
+}
+
+/** Weighted unit vector pointing toward recent attack directions near home (for targeted fortification). */
+export function raidAttackVector(agent: Agent, tick: number): { dx: number; dy: number; count: number } | undefined {
+  const raids = recentHomeRaids(agent, tick);
+  if (!raids.length) return undefined;
+  let sx = 0, sy = 0;
+  for (const r of raids) {
+    const recency = Math.max(0.25, 1 - (tick - r.tick) / RAID_MEMORY.windowTicks);
+    sx += r.dx * recency;
+    sy += r.dy * recency;
+  }
+  const mag = Math.hypot(sx, sy);
+  if (mag < 1e-4) return undefined;
+  return { dx: sx / mag, dy: sy / mag, count: raids.length };
+}
+
+/**
+ * True when an unhired bot's home has suffered enough recent raids to trigger base relocation
+ * to a safer area. Scaled by the bot's personality archetype relocateThresholdMul
+ * (nomads relocate early, guardians hold their ground longest).
+ */
+export function shouldRelocateBase(agent: Agent, tick: number): boolean {
+  const raids = recentHomeRaids(agent, tick);
+  if (!raids.length) return false;
+  const profile = personalityProfileOf(agent);
+  const needed = Math.max(2, Math.round(RAID_MEMORY.baseRelocateCount * profile.relocateThresholdMul));
+  return raids.length >= needed;
+}
+
+/** ADR-822: personality-scaled danger score adjustment (brave archetypes tolerate more danger than cautious ones). */
+export function personalityPlaceScoreAdjust(agent: Agent, x: number, y: number, resourceKind: number, tick: number, desperate: boolean): number {
+  const base = placeScoreAdjust(agent, x, y, resourceKind, tick, desperate);
+  if (desperate || base <= 0) return base;
+  const brv = personalityProfileOf(agent).combat.fightRangeMul;
+  const dangerScale = brv > 1.1 ? 0.65 : brv < 0.9 ? 1.35 : 1.0;
+  return base * dangerScale;
 }

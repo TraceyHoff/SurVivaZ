@@ -49,6 +49,8 @@
  */
 import { PlayerId, Transform, type Agent, type AgentContext, type Entity, type World } from "@engine/core";
 import { AbandonedSite, BuildPiece, PieceSlot, Survival, Worker } from "../components.js";
+import { installSpatialIndex } from "@engine/world";
+import { PrivilegeZone } from "../components.js";
 import { GameplayConfig, gameplayDefs } from "../config.js";
 import { countItem } from "../inventory.js";
 import { maxHpOf } from "../building/integrity.js";
@@ -58,6 +60,7 @@ import { aiMemoryOf, BASE_SLOTS, BUILD_STAND, bumpStat, claimBaseSite, markAiDir
 import { agentWorld, goTo } from "./base_behaviors.js";
 import { pieceAt, stuckOn } from "./autonomy.js";
 import { claimBias } from "./places.js"; // ADR-804: remembered country biases the ruin pick (never the scan)
+import { personalityProfileOf } from "./personalities.js"; // ADR-822: hermit / social claim crowd bias
 import { claimBondBias } from "./bonds.js"; // ADR-805: a friend's / rival's standing claim biases the same pick
 import { ruinRepairFrac } from "./seasonal.js"; // ADR-804: autumn raises the ruin repair fraction
 import type { AgentWorldView, GameBehavior } from "../agents.js";
@@ -382,7 +385,15 @@ export function chooseClaim(world: World, self: Entity, agent: Agent, home?: { x
   // ADR-805: bonds bias it the same way — a ruin near a FRIEND's claim flag reads
   // nearer (settle by your friends), a ruin beside a RIVAL's claim reads farther
   // (any other candidate wins; if all are rival-adjacent the least-bad still does).
-  const eff = (r: (typeof ruins)[number]): number => r.dist - claimBias(agent, r.originX, r.originY, world.tick) - claimBondBias(world, self, agent, r.originX, r.originY);
+  const crowdBias = personalityProfileOf(agent).claimCrowdBias;
+  const eff = (r: (typeof ruins)[number]): number => {
+    let crowdTerm = 0;
+    if (crowdBias !== 0) {
+      const nearClaims = installSpatialIndex(world).queryRadius(r.originX, r.originY, 32).filter((e: Entity) => world.has(e, PrivilegeZone)).length;
+      crowdTerm = nearClaims * 8 * crowdBias; // negative crowdBias (hermit) makes crowded ruins read farther away
+    }
+    return r.dist - claimBias(agent, r.originX, r.originY, world.tick) - claimBondBias(world, self, agent, r.originX, r.originY) - crowdTerm;
+  };
   ruins.sort((a, b) => eff(a) - eff(b) || b.intact - a.intact || a.originX - b.originX || a.originY - b.originY);
   const best = ruins[0];
   if (best) return { kind: "ruin", marker: best.marker, x: best.originX, y: best.originY };

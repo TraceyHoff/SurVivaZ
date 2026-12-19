@@ -14,6 +14,7 @@
 import { defineResource, Membership, PlayerId, Transform, type Agent, type Entity, type World } from "@engine/core";
 import { ClanStatus, Worker } from "../components.js";
 import { lastAttacker } from "../combat/combat.js";
+import { personalitySocialDeltaMul } from "./personalities.js";
 
 export interface NotableEvent { tick: number; kind: SocialEventKind }
 export interface Relation { trust: number; affinity: number; lastSeen: number; notableEvents: NotableEvent[] }
@@ -99,6 +100,16 @@ export const SOCIAL_AFFINITY = { grudgeBelow: -0.2, friendAt: 0.3, friendDefendB
 export function affinityOf(agent: Agent, player: number): number {
   const r = player ? socialMemoryOf(agent).relationships[String(player)] : undefined;
   return r ? r.affinity : 0;
+}
+/** ADR-822: personality-weighted effective trust (-1..1) — scales positive trust by trustGainMul and negative trust by grudgeGainMul. */
+export function effectiveTrustOf(agent: Agent, player: number): number {
+  const raw = trustOf(agent, player);
+  return clamp(raw * personalitySocialDeltaMul(agent, raw));
+}
+/** ADR-822: personality-weighted effective affinity (-1..1) — scales positive affinity by trustGainMul and grudges by grudgeGainMul. */
+export function effectiveAffinityOf(agent: Agent, player: number): number {
+  const raw = affinityOf(agent, player);
+  return clamp(raw * personalitySocialDeltaMul(agent, raw));
 }
 
 /**

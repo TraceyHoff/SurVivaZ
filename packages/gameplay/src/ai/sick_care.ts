@@ -121,7 +121,7 @@ export function sickCareBehaviors(): GameBehavior[] {
  * `gather` is the one conditional exemption — a hungry bot with no food in its bag may gather (that
  * is how it gets the food the cure needs); the gate closes again the moment it carries food.
  */
-const SICK_EXEMPT = new Set(["flee", "eat", "drink", "drink_water", "warm_up", "cool_down", "seek_shelter", "sleep", "rest", "tend_fire", "seek_care", "work_forage", "tend_wound", "infection_rest"]); // ADR-801: wound care is survival, not work
+const SICK_EXEMPT = new Set(["flee", "eat", "drink", "drink_water", "warm_up", "cool_down", "seek_shelter", "shelter_storm", "evacuate_fire", "sleep", "rest", "tend_fire", "seek_care", "work_forage", "tend_wound", "infection_rest"]); // ADR-801: wound care is survival, not work
 export function withSickRest(b: GameBehavior): GameBehavior {
   if (SICK_EXEMPT.has(b.name)) return b;
   const [first, ...rest] = b.considerations; if (!first) return b;

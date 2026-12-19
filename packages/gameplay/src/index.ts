@@ -183,6 +183,10 @@ export * from "./ai/fishing.js"; // ADR-807: bot fishing spots (remembered water
 export * from "./ai/projects.js"; // ADR-804: self-set projects (catalogue lifecycle, gift intent / system / log)
 export * from "./ai/gear.js"; // ADR-805: gear self-improvement (worn-gear repair target + next-tier upgrade goal)
 export * from "./ai/bonds.js"; // ADR-805: friendships & rivalries derived from social-memory affinity
+export * from "./ai/personalities.js"; // ADR-822: 8 deterministic personality archetypes
+export * from "./ai/hazards.js"; // ADR-822: fire evacuation, severe weather sheltering, campfire maintenance
+export * from "./ai/settlements.js"; // ADR-822: organic settlements, role-splitting, rally, surplus trading
+export * from "./ai/opportunistic.js"; // ADR-822: opportunistic multitasking en route
 export * from "./inventory_ops.js"; // ADR-204
 export * from "./stance.js"; // ADR-244
 export * from "./building/terrain-hatch.js"; // ADR-299

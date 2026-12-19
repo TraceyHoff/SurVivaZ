@@ -442,6 +442,8 @@ const EVENING = (have: number): Goal[] => [{ k: "item", key: "wood", count: Math
 const spendsFuel = (g: Goal): boolean => (g.k === "item" && (g.key === "wood" || g.key === "stone")) || (g.k === "piece" && g.key === "campfire") || g.k === "hearth" || g.k === "cook";
 
 export interface PlanInput {
+  /** ADR-822: weighted direction of recent raids near home. */
+  attackVec?: { dx: number; dy: number };
   /** ADR-323: extra item goals planned right after the survival pre-goals (the AI's saddle chain); onlyPriority = plan just those. */
   priority?: readonly { key: string; count: number }[]; onlyPriority?: boolean;
   /** ADR-323: recursion cap of the backward chain (recipe depth); deeper = stuck. */
@@ -640,7 +642,7 @@ export function makePlan(p: PlanInput): Plan {
       // are the current pass's gather leaves: any unmet earlier goal returns first, so they are
       // empty by construction — later comfort goals do not reserve materials against defence.
       if (p.threat === undefined || !p.defenceMem || !home) continue;
-      const t = planDefence({ world, self, defs, base: home, ...(p.bs ? { bs: p.bs } : {}), threat: p.threat, leaves: new Set<number>(), mem: p.defenceMem });
+      const t = planDefence({ world, self, defs, base: home, ...(p.bs ? { bs: p.bs } : {}), threat: p.threat, leaves: new Set<number>(), mem: p.defenceMem, ...(p.attackVec ? { attackVec: p.attackVec } : {}) });
       if (!t) continue;
       const def = ix.piece.get(t.key);
       if (!def) { blocked.push(name); continue; }

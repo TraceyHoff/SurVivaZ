@@ -66,7 +66,8 @@ import { countDefences, ownClaim, DEFENCE_DATA } from "./defence_plan.js";
 import { RUIN_DATA } from "./planner.js";
 import { householdOf, stockpileTargets } from "./seasonal.js";
 import { bestToolTier, gearComplete, gearTarget } from "./gear.js"; // ADR-805: the gear project's target + fingerprint
-import { bestFriend } from "./bonds.js"; // ADR-805: the gift project's target is the bot's best friend, named as such
+import { bestFriend } from "./bonds.js";
+import { personalityProjectWeight } from "./personalities.js"; // ADR-805: the gift project's target is the bot's best friend, named as such
 import { goTo } from "./base_behaviors.js";
 import { stuckOn } from "./autonomy.js";
 import type { AgentWorldView, GameBehavior } from "../agents.js";
@@ -304,7 +305,7 @@ function rollProject(world: World, self: Entity, view: AgentWorldView, agent: Ag
     if (def.needsHome && !view.base && !view.ruinBase) continue; // ADR-803: no home projects for a homeless bot
     const el = projectEligible(world, self, view, agent, defs, def.id);
     if (!el) continue;
-    options.push({ id: def.id, score: def.weight * (0.35 + 0.65 * traitAffinity(p, def)), ...el });
+    options.push({ id: def.id, score: def.weight * personalityProjectWeight(agent, def.id) * (0.35 + 0.65 * traitAffinity(p, def)), ...el });
   }
   if (!options.length) return;
   const doneTotal = Object.values(st.projectsDone).reduce((a, c) => a + c.count, 0);

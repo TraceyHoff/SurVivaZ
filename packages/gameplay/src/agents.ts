@@ -35,6 +35,10 @@ import { fillSelfCareSensors, selfCareBehaviors, type SelfCareSensors } from "./
 import { aidBehaviors, fillAidSensors, observeAidMemory, type AidSensors } from "./ai/mutual_aid.js"; // ADR-801: mutual aid between clanmates
 import { dangerShift, fillPlaceSensors } from "./ai/places.js"; // ADR-804: remembered places (writes on existing events, reads at re-plan)
 import { fillProjectSensors, observeGiftMemory, projectBehaviors, type ProjectSensors } from "./ai/projects.js"; // ADR-804: self-set projects + the gift handoff
+import { archetypeChatLine, personalityArchetypeOf, personalityProfileOf, shapeTraitsForArchetype, type PersonalityArchetype } from "./ai/personalities.js"; // ADR-822: 8 deterministic personality archetypes
+import { fillHazardSensors, hazardBehaviors, type HazardSensors } from "./ai/hazards.js"; // ADR-822: fire evacuation, severe weather shelter, campfire maintenance
+import { fillSettlementSensors, flushTradeIntent, observeSettlementMemory, settlementBehaviors, type SettlementSensors } from "./ai/settlements.js"; // ADR-822: organic settlements, role-splitting, rally, surplus trading
+import { fillOpportunisticSensors, opportunisticBehaviors, type OpportunisticSensors } from "./ai/opportunistic.js"; // ADR-822: opportunistic multitasking en route
 
 export interface AgentsData {
   archetypes: Record<string, { perception: PerceptionConfig; imperfections: Imperfections; schedule: ScheduleSlot[]; goals: string[]; chatMinSeconds: number }>;
@@ -43,7 +47,7 @@ export interface AgentsData {
 export const AGENTS_DATA: AgentsData = raw as unknown as AgentsData;
 
 export interface SeenThing { id: number; kind: "zombie" | "player" | "node" | "animal"; x: number; y: number }
-export interface AgentWorldView extends AgentSensors, GoalSensors, StanceSensors, PlanSensors, PartySensors, ClanSensors, VehicleSensors, MountSensors, TravelSensors, LifeSensors, SharedMealSensors, SickSensors, DefenceSensors, RopeSensors, RhythmSensors, GriefSensors, SelfCareSensors, AidSensors, ProjectSensors, ClaimView {
+export interface AgentWorldView extends AgentSensors, GoalSensors, StanceSensors, PlanSensors, PartySensors, ClanSensors, VehicleSensors, MountSensors, TravelSensors, LifeSensors, SharedMealSensors, SickSensors, DefenceSensors, RopeSensors, RhythmSensors, GriefSensors, SelfCareSensors, AidSensors, ProjectSensors, HazardSensors, SettlementSensors, OpportunisticSensors, ClaimView {
   seen: SeenThing[]; home: { x: number; y: number }; playerName: string;
   /** Optional sensors (0..1 / plans) the host fills from the bot's replica; missing = neutral. */
   invSpaceFree?: number; craftRecipe?: number; buildPlan?: { piece: number; x: number; y: number };
@@ -123,7 +127,7 @@ export function buildAgentView(world: World, self: Entity, a: Agent, home: { x: 
   }
   const tod = timeOfDay(world);
   const view: AgentWorldView = { seen, home, playerName }; fillAgentSensors(world, self, view, (sv?.hunger ?? 100) < 50); fillPartySensors(world, self, view); fillClanSensors(world, self, view); if ((treesOf(world, self) ?? []).some((t) => t.points > 0)) { // ADR-221: per-tree points since ADR-209 (global points is always 0)
-    const p = pickSkillNode(world, self, a.identity.traits); if (p !== undefined) view.skillPick = p; } fillVehicleSensors(world, self, view); fillStanceSensors(world, self, view); fillGoalSensors(world, self, view, a); fillPlaceSensors(world, self, view, a); observeSocialMemory(world, self, a); observeAidMemory(world, self, a); observeGiftMemory(world, self, a); fillHireSensors(world, self, view, a); fillDefenceSensors(world, self, view, a); fillMountSensors(world, self, view, a); fillRopeSensors(world, self, view, a); fillTravelSensors(world, self, view, a); fillGriefSensors(world, self, view, a); fillSelfCareSensors(world, self, view); fillLifeSensors(world, self, view, a); fillProjectSensors(world, self, view, a); fillSharedMealSensors(world, self, view, a); fillSickSensors(world, self, view); fillRhythmSensors(world, self, view); fillAidSensors(world, self, view, a); // ADR-327: hire before mount — the saddle gate reads the hire sensors (idle flag) and the employer's base scan, both set by fillHireSensors. ADR-341: defence after hire — it records threat events and translates the planner's defence step (view.base / view.ruinBase / view.plan) into view.defenceTarget; it plans nothing itself. ADR-336: life LAST — it reads the final view.plan / view.hire.idle / view.travel / view.farm / view.mount. ADR-446: shared meal after life — it reads view.fire / view.food / view.bs / view.clanMembers / view.partyMates. ADR-444: social memory before hire — the hire sensors read the trust observeSocialMemory just recorded (an attack this tick already shortens the defend radius), not last tick's. ADR-442: sick care last — it reads only the world (careStatus + the Fuel scan), and nothing reads sickCare except seek_care / withSickRest. ADR-801: grief / self-care fills run just before life — the grief stamp lands in the same think's mood, and the life layer yields its want pick while a death is unmourned; the aid fill runs last (it reads only the world and the clan/party lists). ADR-804: places right after the goal sensors (they read this think's waterAt and the gather blackboard the behaviours left), gift memory next to aid memory, projects after life (the project lifecycle reads the final home / hire / storage state; its steering lands next think, the lag every sensor here lives with).
+    const p = pickSkillNode(world, self, a.identity.traits); if (p !== undefined) view.skillPick = p; } fillVehicleSensors(world, self, view); fillStanceSensors(world, self, view); fillGoalSensors(world, self, view, a); fillPlaceSensors(world, self, view, a); observeSocialMemory(world, self, a); observeAidMemory(world, self, a); observeGiftMemory(world, self, a); fillHireSensors(world, self, view, a); fillDefenceSensors(world, self, view, a); fillMountSensors(world, self, view, a); fillRopeSensors(world, self, view, a); fillTravelSensors(world, self, view, a); fillGriefSensors(world, self, view, a); fillSelfCareSensors(world, self, view); fillLifeSensors(world, self, view, a); fillProjectSensors(world, self, view, a); fillSharedMealSensors(world, self, view, a); fillSickSensors(world, self, view); fillRhythmSensors(world, self, view); fillAidSensors(world, self, view, a); fillHazardSensors(world, self, view, a); observeSettlementMemory(world, self, a); flushTradeIntent(world, self, a); fillSettlementSensors(world, self, view, a); fillOpportunisticSensors(world, self, view, a); // ADR-327: hire before mount — the saddle gate reads the hire sensors (idle flag) and the employer's base scan, both set by fillHireSensors. ADR-341: defence after hire — it records threat events and translates the planner's defence step (view.base / view.ruinBase / view.plan) into view.defenceTarget; it plans nothing itself. ADR-336: life LAST — it reads the final view.plan / view.hire.idle / view.travel / view.farm / view.mount. ADR-446: shared meal after life — it reads view.fire / view.food / view.bs / view.clanMembers / view.partyMates. ADR-444: social memory before hire — the hire sensors read the trust observeSocialMemory just recorded (an attack this tick already shortens the defend radius), not last tick's. ADR-442: sick care last — it reads only the world (careStatus + the Fuel scan), and nothing reads sickCare except seek_care / withSickRest. ADR-801: grief / self-care fills run just before life — the grief stamp lands in the same think's mood, and the life layer yields its want pick while a death is unmourned; the aid fill runs last (it reads only the world and the clan/party lists). ADR-804: places right after the goal sensors (they read this think's waterAt and the gather blackboard the behaviours left), gift memory next to aid memory, projects after life (the project lifecycle reads the final home / hire / storage state; its steering lands next think, the lag every sensor here lives with).
   return {
     self: { x: t.x, y: t.y, facing, hp: hp ? hp.hp / Math.max(1, hp.max) : 1, hunger: (sv?.hunger ?? 100) / 100, thirst: (sv?.thirst ?? 100) / 100, stamina: sv ? sv.stamina / Math.max(1, sv.maxStamina) : 1, tick: world.tick, dayT: sunFractionOf(tod), phase: currentPhaseKey(world) },
     world: view,
@@ -142,7 +146,7 @@ const gatherGoal = (c: AgentContext<AgentWorldView>): { id: number; x: number; y
 export function referenceBehaviors(): GameBehavior[] {
   return [
     { name: "flee", chatOnStart: "flee", inertia: 0.3, traits: { bravery: -1.2 },
-      considerations: [{ name: "zombieNear", curve: { type: "inverse" }, input: (c) => { const z = c.memory.nearest("zombie", c.self.x, c.self.y, 0.3); return z ? Math.hypot(z.x - c.self.x, z.y - c.self.y) / 12 : 1; } }],
+      considerations: [{ name: "zombieNear", curve: { type: "inverse" }, input: (c) => { const z = c.memory.nearest("zombie", c.self.x, c.self.y, 0.3); if (!z) return 1; const pf = personalityProfileOf(c.agent); const hpBias = c.self.hp < pf.combat.fleeHpFrac ? 0.55 : 1.0; return Math.min(1, (Math.hypot(z.x - c.self.x, z.y - c.self.y) * hpBias) / 12); } }],
       run: (c, o) => { const z = c.memory.nearest("zombie", c.self.x, c.self.y, 0.3); if (!z) return false; toward(o, z.x, z.y, c.self.x * 2 - z.x, c.self.y * 2 - z.y); o.sprint = c.self.stamina > 0.2; o.aimX = -o.aimX; o.aimY = -o.aimY; } },
     { name: "gather", chatOnStart: "gather", scheduleBonus: 0.25, traits: { industriousness: 0.8, greed: 0.4 },
       considerations: [
@@ -167,7 +171,7 @@ export function referenceBehaviors(): GameBehavior[] {
       considerations: [{ name: "base", curve: { type: "linear", m: 0, b: 0.35 }, input: () => 0 }],
       run: (c, o) => {
         instantChores(c, o); let g = c.bb.get<{ x: number; y: number }>("exploreGoal");
-        if (!g || Math.hypot(g.x - c.self.x, g.y - c.self.y) < 1.5 || stuckOn(c, g.x, g.y)) { const a = c.rng.range(-Math.PI, Math.PI), r = c.rng.range(4, 14); g = { x: c.world.home.x + Math.cos(a) * r, y: c.world.home.y + Math.sin(a) * r }; const shifted = dangerShift(c.agent, g.x, g.y, c.self.tick); if (shifted) g = shifted; c.bb.set("exploreGoal", g); } // ADR-804: a fresh explore goal is shifted out of remembered danger
+        if (!g || Math.hypot(g.x - c.self.x, g.y - c.self.y) < 1.5 || stuckOn(c, g.x, g.y)) { const a = c.rng.range(-Math.PI, Math.PI), rMul = personalityProfileOf(c.agent).exploreRadiusMul, r = c.rng.range(4 * rMul, 14 * rMul); g = { x: c.world.home.x + Math.cos(a) * r, y: c.world.home.y + Math.sin(a) * r }; const shifted = dangerShift(c.agent, g.x, g.y, c.self.tick); if (shifted) g = shifted; c.bb.set("exploreGoal", g); } // ADR-804: a fresh explore goal is shifted out of remembered danger
         goTo(c, o, g.x, g.y, 0.7); c.bb.set("facing", Math.atan2(o.aimY, o.aimX));
       } },
     { name: "return_home", chatOnStart: "return_home", scheduleBonus: 0.4,
@@ -209,7 +213,7 @@ export const skillPickBehavior: GameBehavior = { name: "skill_pick", inertia: 0,
   run: (c, o) => { o.actions.push(`skill:${c.world.skillPick}`); c.bb.set("skillPickAt", c.self.tick); return false; } };
 
 export function survivorRegistry(extra: readonly GameBehavior[] = []): BehaviorRegistry<AgentWorldView> {
-  const r = new BehaviorRegistry<AgentWorldView>(); for (const b of [...referenceBehaviors(), ...survivalBehaviors(), ...autonomyBehaviors(), ...claimBuildBehaviors(), ...partyBehaviors(), ...clanBehaviors(), ...vehicleBehaviors(), ...mountBehaviors(), ...travelBehaviors(), ...baseBehaviors(), ...hireBehaviors(), ...defenceBehaviors(), ...lifeBehaviors(), ...sharedMealBehaviors(), ...sickCareBehaviors(), ...ropeBehaviors(), ...rhythmBehaviors(), ...griefBehaviors(), ...selfCareBehaviors(), ...aidBehaviors(), ...projectBehaviors(), skillPickBehavior, ...extra]) {
+  const r = new BehaviorRegistry<AgentWorldView>(); for (const b of [...referenceBehaviors(), ...survivalBehaviors(), ...autonomyBehaviors(), ...claimBuildBehaviors(), ...partyBehaviors(), ...clanBehaviors(), ...vehicleBehaviors(), ...mountBehaviors(), ...travelBehaviors(), ...baseBehaviors(), ...hireBehaviors(), ...defenceBehaviors(), ...lifeBehaviors(), ...sharedMealBehaviors(), ...sickCareBehaviors(), ...ropeBehaviors(), ...rhythmBehaviors(), ...griefBehaviors(), ...selfCareBehaviors(), ...aidBehaviors(), ...projectBehaviors(), ...hazardBehaviors(), ...settlementBehaviors(), ...opportunisticBehaviors(), skillPickBehavior, ...extra]) {
     const run = b.name === "sleep" ? (c: AgentContext<AgentWorldView>, o: Parameters<GameBehavior["run"]>[1]) => (c.world.base && c.world.hire?.job !== WorkerJob.Follow ? baseSleepRun(c, o) : b.run(c, o)) : b.run;
     r.register(withBotUtility(withHireDuty(withSickRest({ ...b, run: (c, o) => { const res = run(c, o); stancePolicy(c, o, b.name); mountPolicy(c, o, b.name); return res; } })))); // ADR-252: sleep stillness + sneak crouch; ADR-321: auto mount / dismount; ADR-442: sick rest inside the hire-duty wrap, so a sick bot rests instead of working
   }
@@ -219,7 +223,7 @@ export function survivorRegistry(extra: readonly GameBehavior[] = []): BehaviorR
  * Deterministic identity for virtual player #slot of a world seed. archetype = a bots.json archetype (picked by the
  * seed when omitted); traits come from rollTraits within that archetype's ranges, goals from its goal weights.
  */
-export function makeAgentIdentity(seed: number, slot: number, archetype?: string): AgentIdentity {
+export function makeAgentIdentity(seed: number, slot: number, archetype?: string, personality?: PersonalityArchetype): AgentIdentity {
   const rng = new Rng((seed * 2654435761 + slot * 40503) >>> 0); const bots = populationData().bots; const keys = Object.keys(bots.archetypes);
   const arch = archetype ?? keys[rng.int(0, keys.length)]!; const b = bots.archetypes[arch]; if (!b) throw new Error(`unknown bot archetype ${arch}`);
   // unique per world for the first names.length slots: a per-seed offset, then one name per slot (the rng draw is kept so
@@ -227,7 +231,11 @@ export function makeAgentIdentity(seed: number, slot: number, archetype?: string
   const N = AGENTS_DATA.names.length; rng.int(0, N); const off = ((seed * 2246822519) >>> 0) % N;
   const name = AGENTS_DATA.names[(off + slot) % N]!;
   const goals = Object.entries(b.goals).sort((x, y) => y[1] - x[1]).map(([g]) => ({ name: g, progress: 0 }));
-  return { id: `bot-${seed}-${slot}`, name, relationship: 0, traits: rollTraits(arch, () => rng.next()), archetype: arch, goals };
+  const id = `bot-${seed}-${slot}`;
+  const baseTraits = rollTraits(arch, () => rng.next());
+  const pers = personality ?? personalityArchetypeOf(id);
+  const traits = personality ? shapeTraitsForArchetype(baseTraits, pers) : baseTraits;
+  return { id, name, relationship: 0, traits, archetype: arch, goals, ...(personality ? { personality: pers } : {}) } as AgentIdentity;
 }
 /** Agent from an identity: bots.json archetypes use their routine (as behavior names) + imperfections; others agents.json. */
 export function makeAgent(identity: AgentIdentity, seed: number, tickHz = 20): Agent {
@@ -271,5 +279,5 @@ export function thinkIntervalFor(a: Agent, base: number): number {
 
 function makeSurvivorController(opts: Parameters<typeof survivorController>[0], rng: Rng): AgentController<AgentWorldView> {
   const every = opts.thinkEvery ?? 10;
-  return new AgentController<AgentWorldView>({ behaviors: survivorRegistry(opts.extra), chat: opts.chat ?? new ChatTemplates(AGENTS_DATA.chat, () => rng.next()), thinkBudget: opts.thinkBudget ?? 4, thinkEvery: every, thinkEveryFor: (a) => thinkIntervalFor(a, every) });
+  return new AgentController<AgentWorldView>({ behaviors: survivorRegistry(opts.extra), chat: opts.chat ?? (() => { const fallback = new ChatTemplates(AGENTS_DATA.chat, () => rng.next()); return { line: (sit: string, vars: Record<string, string>, agent: Agent) => archetypeChatLine(agent, sit, vars, () => rng.next()) ?? fallback.line(sit, vars) }; })(), thinkBudget: opts.thinkBudget ?? 4, thinkEvery: every, thinkEveryFor: (a) => thinkIntervalFor(a, every) });
 }

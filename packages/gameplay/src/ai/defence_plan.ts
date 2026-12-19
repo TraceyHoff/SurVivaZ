@@ -178,6 +178,8 @@ export interface DefenceTarget {
   slot: string; stand: { x: number; y: number }; threat: number;
 }
 export interface DefencePlanInput {
+  /** ADR-822: weighted direction of recent raids near home. */
+  attackVec?: { dx: number; dy: number };
   world: World; self: Entity; defs: GameDefs; base: { x: number; y: number }; bs?: BaseState;
   threat: number; leaves?: ReadonlySet<number>; mem: DefenceMemory;
 }
@@ -205,8 +207,16 @@ export function planDefence(p: DefencePlanInput, data: DefenceData = DEFENCE_DAT
   };
   if (counts.wire < data.maxWire) {
     const r = claim.radius - data.wireRingInset;
-    for (let k = 0; k < data.wireSlots; k++) {
-      const i = (mem.wireIndex + k) % data.wireSlots; const slot = `wire${i}`;
+    const order = Array.from({ length: data.wireSlots }, (_, k) => (mem.wireIndex + k) % data.wireSlots);
+    if (p.attackVec) {
+      const vx = p.attackVec.dx, vy = p.attackVec.dy;
+      order.sort((aIdx, bIdx) => {
+        const aa = (aIdx / data.wireSlots) * Math.PI * 2, ba = (bIdx / data.wireSlots) * Math.PI * 2;
+        return (Math.cos(ba) * vx + Math.sin(ba) * vy) - (Math.cos(aa) * vx + Math.sin(aa) * vy);
+      });
+    }
+    for (const i of order) {
+      const slot = `wire${i}`;
       if ((mem.fails[slot] ?? 0) >= 4) continue;
       const a = (i / data.wireSlots) * Math.PI * 2;
       const t = tryPiece("barbed_wire", claim.x + Math.cos(a) * r, claim.y + Math.sin(a) * r, slot);
@@ -217,8 +227,17 @@ export function planDefence(p: DefencePlanInput, data: DefenceData = DEFENCE_DAT
   if (totalTurrets < data.maxTurrets) {
     for (const key of data.turretOrder) {
       if ((counts.turrets.get(key) ?? 0) > 0) continue;
-      for (let k = 0; k < data.turretOffsets.length; k++) {
-        const i = (mem.turretIndex + k) % data.turretOffsets.length; const slot = `turret${i}`;
+      const tOrder = Array.from({ length: data.turretOffsets.length }, (_, k) => (mem.turretIndex + k) % data.turretOffsets.length);
+      if (p.attackVec) {
+        const vx = p.attackVec.dx, vy = p.attackVec.dy;
+        tOrder.sort((aIdx, bIdx) => {
+          const ao = data.turretOffsets[aIdx]!, bo = data.turretOffsets[bIdx]!;
+          const ad = Math.hypot(ao.x, ao.y) || 1, bd = Math.hypot(bo.x, bo.y) || 1;
+          return ((bo.x / bd) * vx + (bo.y / bd) * vy) - ((ao.x / ad) * vx + (ao.y / ad) * vy);
+        });
+      }
+      for (const i of tOrder) {
+        const slot = `turret${i}`;
         if ((mem.fails[slot] ?? 0) >= 4) continue;
         const off = data.turretOffsets[i]!; if (!off) continue;
         const t = tryPiece(key, p.base.x + off.x, p.base.y + off.y, slot);

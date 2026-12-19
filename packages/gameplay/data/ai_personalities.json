@@ -1,0 +1,719 @@
+{
+  "$comment": "ADR-822: 8 deterministic AI human personality archetypes that shape traits, planning, combat, weather tolerance, social dynamics, settlement roles, and dialogue. Leaf data file consumed by src/ai/personalities.ts.",
+  "archetypes": {
+    "homesteader": {
+      "label": "Homesteader",
+      "preferredRole": "farmer",
+      "traitRanges": {
+        "bravery": [
+          0.3,
+          0.65
+        ],
+        "sociability": [
+          0.45,
+          0.8
+        ],
+        "greed": [
+          0.3,
+          0.6
+        ],
+        "industriousness": [
+          0.65,
+          0.98
+        ],
+        "chattiness": [
+          0.35,
+          0.7
+        ]
+      },
+      "projectWeights": {
+        "furnish": 1.6,
+        "defences": 1.35,
+        "keepsake": 1,
+        "stockpile": 1.3,
+        "gift": 1.1,
+        "gear": 0.95
+      },
+      "exploreRadiusMul": 0.75,
+      "claimCrowdBias": 0.35,
+      "relocateThresholdMul": 1.25,
+      "combat": {
+        "fleeHpFrac": 0.44,
+        "fightRangeMul": 0.95,
+        "style": "melee",
+        "nightRiskTolerance": 0.3
+      },
+      "stormTolerance": 0.35,
+      "shareGenerosity": 0.68,
+      "social": {
+        "trustGainMul": 1.2,
+        "grudgeGainMul": 0.85,
+        "receptivity": 1.25,
+        "joinsSettlements": true
+      },
+      "chat": {
+        "greet": [
+          "Welcome by the hearth, {player}!",
+          "Always room for a good neighbor.",
+          "Keeping the garden tidy today."
+        ],
+        "flee": [
+          "Back behind the walls!",
+          "Too many of them — retreating to camp!"
+        ],
+        "gather": [
+          "Stocking up for the homestead.",
+          "Good timber for the walls.",
+          "Time to harvest and store."
+        ],
+        "combat": [
+          "Stay off our land!",
+          "I built this place — you're not wrecking it!"
+        ],
+        "trade": [
+          "Got extra harvest if you want to swap.",
+          "Fair trade helps the whole camp."
+        ],
+        "shelter": [
+          "Weather's turning rough — getting under a roof.",
+          "Better wait this storm out by the fire."
+        ],
+        "fire_evac": [
+          "Fire! Get out of the wood structures!",
+          "The timber's catching — fall back!"
+        ],
+        "rally": [
+          "Hold on, I'm coming to help!",
+          "Neighbors stick together!"
+        ],
+        "idle": [
+          "Walls look solid, crops look green.",
+          "Just one more shelf and this place is cozy."
+        ]
+      }
+    },
+    "nomad": {
+      "label": "Nomad",
+      "preferredRole": "gatherer",
+      "traitRanges": {
+        "bravery": [
+          0.45,
+          0.85
+        ],
+        "sociability": [
+          0.35,
+          0.7
+        ],
+        "greed": [
+          0.35,
+          0.7
+        ],
+        "industriousness": [
+          0.4,
+          0.75
+        ],
+        "chattiness": [
+          0.4,
+          0.8
+        ]
+      },
+      "projectWeights": {
+        "furnish": 0.5,
+        "defences": 0.65,
+        "keepsake": 1.1,
+        "stockpile": 0.75,
+        "gift": 0.9,
+        "gear": 1.65
+      },
+      "exploreRadiusMul": 1.65,
+      "claimCrowdBias": -0.25,
+      "relocateThresholdMul": 0.65,
+      "combat": {
+        "fleeHpFrac": 0.34,
+        "fightRangeMul": 1.15,
+        "style": "kite",
+        "nightRiskTolerance": 0.75
+      },
+      "stormTolerance": 0.8,
+      "shareGenerosity": 0.45,
+      "social": {
+        "trustGainMul": 1,
+        "grudgeGainMul": 0.9,
+        "receptivity": 0.95,
+        "joinsSettlements": true
+      },
+      "chat": {
+        "greet": [
+          "Passing through, {player}. Roads are wild today.",
+          "Good to see a friendly face on the trail."
+        ],
+        "flee": [
+          "Time to move on — fast!",
+          "Not dying in this ditch!"
+        ],
+        "gather": [
+          "Grabbing supplies for the road.",
+          "Travel light, pack smart."
+        ],
+        "combat": [
+          "Keep moving, wear 'em down!",
+          "You picked the wrong traveler!"
+        ],
+        "trade": [
+          "Picked up extras on the road — wanna trade?",
+          "Lightening my pack, want a swap?"
+        ],
+        "shelter": [
+          "Even I'm not walking through a blizzard like this.",
+          "Finding cover till the wind drops."
+        ],
+        "fire_evac": [
+          "Wildfire! Moving upwind!",
+          "Whole treeline's burning — move out!"
+        ],
+        "rally": [
+          "On my way! Hold the line!",
+          "Road's clear, coming in hot!"
+        ],
+        "idle": [
+          "Wonder what's over the next ridge.",
+          "Boots are itching to move."
+        ]
+      }
+    },
+    "guardian": {
+      "label": "Guardian",
+      "preferredRole": "guard",
+      "traitRanges": {
+        "bravery": [
+          0.72,
+          1
+        ],
+        "sociability": [
+          0.5,
+          0.85
+        ],
+        "greed": [
+          0.15,
+          0.45
+        ],
+        "industriousness": [
+          0.5,
+          0.85
+        ],
+        "chattiness": [
+          0.3,
+          0.65
+        ]
+      },
+      "projectWeights": {
+        "furnish": 0.75,
+        "defences": 1.85,
+        "keepsake": 0.8,
+        "stockpile": 1,
+        "gift": 1,
+        "gear": 1.55
+      },
+      "exploreRadiusMul": 0.9,
+      "claimCrowdBias": 0.5,
+      "relocateThresholdMul": 1.8,
+      "combat": {
+        "fleeHpFrac": 0.18,
+        "fightRangeMul": 1.35,
+        "style": "melee",
+        "nightRiskTolerance": 0.8
+      },
+      "stormTolerance": 0.65,
+      "shareGenerosity": 0.75,
+      "social": {
+        "trustGainMul": 1.15,
+        "grudgeGainMul": 1.05,
+        "receptivity": 1.35,
+        "joinsSettlements": true
+      },
+      "chat": {
+        "greet": [
+          "Stay behind me if trouble shows up, {player}.",
+          "Perimeter's clear for now."
+        ],
+        "flee": [
+          "Regrouping — too hurt to hold!",
+          "Tactical pullback!"
+        ],
+        "gather": [
+          "Need materials for stronger defences.",
+          "Resupplying for the watch."
+        ],
+        "combat": [
+          "I've got this — stay back!",
+          "Come on then!"
+        ],
+        "trade": [
+          "Sharing spare gear keeps everyone alive.",
+          "Take what you need for the watch."
+        ],
+        "shelter": [
+          "Storm's too thick to patrol — hunker down.",
+          "Taking shelter till visibility returns."
+        ],
+        "fire_evac": [
+          "Everyone out of the fire zone, NOW!",
+          "Evacuate the burning structures!"
+        ],
+        "rally": [
+          "I hear you — rushing in!",
+          "Hold fast, Guardian incoming!"
+        ],
+        "idle": [
+          "Keeping an eye on the treeline.",
+          "Quiet watch is a good watch."
+        ]
+      }
+    },
+    "merchant": {
+      "label": "Merchant",
+      "preferredRole": "gatherer",
+      "traitRanges": {
+        "bravery": [
+          0.2,
+          0.55
+        ],
+        "sociability": [
+          0.65,
+          0.98
+        ],
+        "greed": [
+          0.6,
+          0.95
+        ],
+        "industriousness": [
+          0.55,
+          0.88
+        ],
+        "chattiness": [
+          0.65,
+          0.98
+        ]
+      },
+      "projectWeights": {
+        "furnish": 1.1,
+        "defences": 0.9,
+        "keepsake": 1.2,
+        "stockpile": 1.85,
+        "gift": 1.2,
+        "gear": 0.9
+      },
+      "exploreRadiusMul": 1.15,
+      "claimCrowdBias": 0.6,
+      "relocateThresholdMul": 0.9,
+      "combat": {
+        "fleeHpFrac": 0.52,
+        "fightRangeMul": 0.75,
+        "style": "cautious",
+        "nightRiskTolerance": 0.35
+      },
+      "stormTolerance": 0.45,
+      "shareGenerosity": 0.55,
+      "social": {
+        "trustGainMul": 1.1,
+        "grudgeGainMul": 1.1,
+        "receptivity": 1.4,
+        "joinsSettlements": true
+      },
+      "chat": {
+        "greet": [
+          "{player}! Looking to trade? I've got surplus!",
+          "Best bargains this side of the river!"
+        ],
+        "flee": [
+          "Bad for business — running!",
+          "Not losing my inventory today!"
+        ],
+        "gather": [
+          "Building up trade stock.",
+          "High-demand goods right here."
+        ],
+        "combat": [
+          "Hands off my merchandise!",
+          "Guard! Little help here!"
+        ],
+        "trade": [
+          "Got surplus to swap — fair deal!",
+          "Let's make a trade that helps us both!"
+        ],
+        "shelter": [
+          "Can't do business in a blizzard — heading indoors.",
+          "Keeping the stock dry!"
+        ],
+        "fire_evac": [
+          "My stock! Get away from the flames!",
+          "Fire! Save yourself first!"
+        ],
+        "rally": [
+          "Coming — don't let our camp go under!",
+          "Helping out a trading partner!"
+        ],
+        "idle": [
+          "Counting inventory...",
+          "Always looking for the next good swap."
+        ]
+      }
+    },
+    "hermit": {
+      "label": "Hermit",
+      "preferredRole": "gatherer",
+      "traitRanges": {
+        "bravery": [
+          0.35,
+          0.75
+        ],
+        "sociability": [
+          0.02,
+          0.28
+        ],
+        "greed": [
+          0.25,
+          0.6
+        ],
+        "industriousness": [
+          0.55,
+          0.92
+        ],
+        "chattiness": [
+          0.05,
+          0.25
+        ]
+      },
+      "projectWeights": {
+        "furnish": 1.2,
+        "defences": 1.2,
+        "keepsake": 1.35,
+        "stockpile": 1.4,
+        "gift": 0.25,
+        "gear": 1.15
+      },
+      "exploreRadiusMul": 1.25,
+      "claimCrowdBias": -1,
+      "relocateThresholdMul": 0.85,
+      "combat": {
+        "fleeHpFrac": 0.42,
+        "fightRangeMul": 0.95,
+        "style": "cautious",
+        "nightRiskTolerance": 0.55
+      },
+      "stormTolerance": 0.55,
+      "shareGenerosity": 0.2,
+      "social": {
+        "trustGainMul": 0.7,
+        "grudgeGainMul": 1.25,
+        "receptivity": 0.2,
+        "joinsSettlements": false
+      },
+      "chat": {
+        "greet": [
+          "...hmph. Don't stay long.",
+          "Too crowded around here already."
+        ],
+        "flee": [
+          "Back to the woods.",
+          "Leave me be!"
+        ],
+        "gather": [
+          "Self-sufficient. Need nobody.",
+          "Quiet work."
+        ],
+        "combat": [
+          "Stay away from my camp.",
+          "Shouldn't have come here."
+        ],
+        "trade": [
+          "Quick swap, then I'm gone.",
+          "Fine. Take it."
+        ],
+        "shelter": [
+          "Storm's rolling in. Inside.",
+          "Fire and four walls — all I need."
+        ],
+        "fire_evac": [
+          "Woods are burning — moving clear.",
+          "Fire's too close."
+        ],
+        "rally": [
+          "...fine. I'll lend a hand.",
+          "Don't expect a speech."
+        ],
+        "idle": [
+          "Nice and quiet.",
+          "Peace at last."
+        ]
+      }
+    },
+    "hunter": {
+      "label": "Hunter",
+      "preferredRole": "gatherer",
+      "traitRanges": {
+        "bravery": [
+          0.55,
+          0.92
+        ],
+        "sociability": [
+          0.25,
+          0.65
+        ],
+        "greed": [
+          0.3,
+          0.65
+        ],
+        "industriousness": [
+          0.5,
+          0.85
+        ],
+        "chattiness": [
+          0.2,
+          0.55
+        ]
+      },
+      "projectWeights": {
+        "furnish": 0.65,
+        "defences": 1,
+        "keepsake": 0.9,
+        "stockpile": 1.15,
+        "gift": 0.7,
+        "gear": 1.75
+      },
+      "exploreRadiusMul": 1.4,
+      "claimCrowdBias": -0.35,
+      "relocateThresholdMul": 0.95,
+      "combat": {
+        "fleeHpFrac": 0.28,
+        "fightRangeMul": 1.3,
+        "style": "kite",
+        "nightRiskTolerance": 0.7
+      },
+      "stormTolerance": 0.78,
+      "shareGenerosity": 0.42,
+      "social": {
+        "trustGainMul": 0.95,
+        "grudgeGainMul": 1.05,
+        "receptivity": 0.85,
+        "joinsSettlements": true
+      },
+      "chat": {
+        "greet": [
+          "Tracks are fresh out here, {player}.",
+          "Watch the wind — game's spooked."
+        ],
+        "flee": [
+          "Outmatched — breaking contact!",
+          "Pulling back to reset!"
+        ],
+        "gather": [
+          "Tracking game and leather.",
+          "Good hunting grounds nearby."
+        ],
+        "combat": [
+          "Got you in my sights!",
+          "Clean strike!"
+        ],
+        "trade": [
+          "Got spare meat and hides to trade.",
+          "Fresh hunt — want to swap?"
+        ],
+        "shelter": [
+          "Blizzard's wiping out the tracks — taking cover.",
+          "Waiting out the whiteout."
+        ],
+        "fire_evac": [
+          "Wildfire! Game's bolting — move out!",
+          "Flames ahead, pulling clear!"
+        ],
+        "rally": [
+          "Flanking in to help!",
+          "I've got your back!"
+        ],
+        "idle": [
+          "Listening for footsteps.",
+          "Checking my blade."
+        ]
+      }
+    },
+    "caretaker": {
+      "label": "Caretaker",
+      "preferredRole": "farmer",
+      "traitRanges": {
+        "bravery": [
+          0.25,
+          0.6
+        ],
+        "sociability": [
+          0.68,
+          0.98
+        ],
+        "greed": [
+          0.05,
+          0.35
+        ],
+        "industriousness": [
+          0.6,
+          0.92
+        ],
+        "chattiness": [
+          0.55,
+          0.9
+        ]
+      },
+      "projectWeights": {
+        "furnish": 1.3,
+        "defences": 1,
+        "keepsake": 1.1,
+        "stockpile": 1.45,
+        "gift": 1.85,
+        "gear": 0.75
+      },
+      "exploreRadiusMul": 0.8,
+      "claimCrowdBias": 0.55,
+      "relocateThresholdMul": 1.2,
+      "combat": {
+        "fleeHpFrac": 0.48,
+        "fightRangeMul": 0.8,
+        "style": "cautious",
+        "nightRiskTolerance": 0.25
+      },
+      "stormTolerance": 0.3,
+      "shareGenerosity": 0.95,
+      "social": {
+        "trustGainMul": 1.35,
+        "grudgeGainMul": 0.7,
+        "receptivity": 1.45,
+        "joinsSettlements": true
+      },
+      "chat": {
+        "greet": [
+          "Hey {player}! Have you eaten enough today?",
+          "Let me know if you need food or bandages."
+        ],
+        "flee": [
+          "Need to stay safe so I can help others!",
+          "Getting out of harm's way!"
+        ],
+        "gather": [
+          "Gathering herbs and food for camp.",
+          "Keeping the fire and pantry full."
+        ],
+        "combat": [
+          "Leave everyone alone!",
+          "Back off!"
+        ],
+        "trade": [
+          "Here, take some extra supplies!",
+          "Always glad to share what we have."
+        ],
+        "shelter": [
+          "Too cold out here — everyone by the fire!",
+          "Getting indoors before anyone catches a chill."
+        ],
+        "fire_evac": [
+          "Fire! Make sure everyone gets out safely!",
+          "Away from the flames!"
+        ],
+        "rally": [
+          "Hold on, bringing help!",
+          "You're not alone — I'm coming!"
+        ],
+        "idle": [
+          "Checking if anyone's hungry.",
+          "Fire's warm and steady."
+        ]
+      }
+    },
+    "opportunist": {
+      "label": "Opportunist",
+      "preferredRole": "builder",
+      "traitRanges": {
+        "bravery": [
+          0.5,
+          0.88
+        ],
+        "sociability": [
+          0.2,
+          0.58
+        ],
+        "greed": [
+          0.72,
+          1
+        ],
+        "industriousness": [
+          0.35,
+          0.72
+        ],
+        "chattiness": [
+          0.35,
+          0.75
+        ]
+      },
+      "projectWeights": {
+        "furnish": 0.6,
+        "defences": 1.15,
+        "keepsake": 0.8,
+        "stockpile": 1.75,
+        "gift": 0.3,
+        "gear": 1.6
+      },
+      "exploreRadiusMul": 1.35,
+      "claimCrowdBias": -0.1,
+      "relocateThresholdMul": 0.75,
+      "combat": {
+        "fleeHpFrac": 0.35,
+        "fightRangeMul": 1.15,
+        "style": "kite",
+        "nightRiskTolerance": 0.75
+      },
+      "stormTolerance": 0.6,
+      "shareGenerosity": 0.15,
+      "social": {
+        "trustGainMul": 0.65,
+        "grudgeGainMul": 1.5,
+        "receptivity": 0.6,
+        "joinsSettlements": true
+      },
+      "chat": {
+        "greet": [
+          "What've you got on you, {player}?",
+          "Keeping my eyes open for good salvage."
+        ],
+        "flee": [
+          "Not worth the risk — I'm out!",
+          "Live to loot another day!"
+        ],
+        "gather": [
+          "Finders keepers.",
+          "Good salvage right here."
+        ],
+        "combat": [
+          "Easy pickings!",
+          "Let's see what you drop!"
+        ],
+        "trade": [
+          "Only if it's worth my while.",
+          "Sure, I'll take the better end of that deal."
+        ],
+        "shelter": [
+          "Not freezing to death for scraps — heading in.",
+          "Waiting out the worst of it."
+        ],
+        "fire_evac": [
+          "Too hot to salvage — bailing!",
+          "Flames everywhere, getting clear!"
+        ],
+        "rally": [
+          "Fine, I'll jump in — you owe me one!",
+          "On my way!"
+        ],
+        "idle": [
+          "Always an angle if you look closely.",
+          "Wonder what's left in those ruins."
+        ]
+      }
+    }
+  }
+}
