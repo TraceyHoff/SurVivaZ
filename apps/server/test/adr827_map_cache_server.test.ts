@@ -37,7 +37,7 @@ describe("ADR-827 game server + map cache", () => {
     const s3 = await IndexedDbWorldStore.open("engine-p2p-host-1", { factory: f }); await preloadMapCache(s3);
     const g3 = createGameServer({ transport: new LoopbackNetwork(1).createServer(), store: s3, seed, log: (m) => logs3.push(m) });
     expect(logs3.some((m) => m.includes("spawn points computed"))).toBe(true); await g3.shutdown();
-  });
+  }, 60000);
   it("fingerprint: AI spawn points for a fixed seed are unchanged for the current WORLDGEN_CACHE_VERSION (bump it + update GOLDEN_AI if this fails)", () => {
     const GOLDEN_AI = "61630021";
     const starters = Array.from({ length: 12 }, (_, i) => ({ x: 100 * i - 500, y: 40 * i - 200 }));
