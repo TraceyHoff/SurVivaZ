@@ -41,7 +41,14 @@ const CSS = `.guide{display:flex;flex-direction:column;gap:10px}
 .guide-image{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}
 .guide-img-tile{display:inline-block;flex:none;width:44px;height:44px;background:var(--cz-icon,none) var(--cz-ipos,center)/var(--cz-isize,contain) no-repeat}
 .guide-img-join{font:700 18px Fredoka,system-ui,sans-serif;color:#74432C}
-.guide-image figcaption{font-size:14px;line-height:1.4}`;
+.guide-image figcaption{font-size:14px;line-height:1.4}
+/* ADR-821: PC / Xbox wide-screen Guide — scrollable section sidebar on the left, spacious reading pane on the right. */
+@media (min-width:960px) and (min-height:600px){
+  .guide{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;align-items:start}
+  .guide-sections{display:flex;flex-direction:column;gap:6px;max-height:min(68vh,620px);overflow-y:auto;padding:4px 8px 4px 2px;overscroll-behavior:contain}
+  .guide-sections button{justify-content:flex-start;width:100%;text-align:left}
+  .guide-detail{max-height:min(68vh,620px);overflow-y:auto;padding:12px 16px;border-radius:10px;background:rgba(255,250,240,.65);border:2px solid #E6C47E;overscroll-behavior:contain}
+}`;
 
 /** Inject the guide stylesheet once (same pattern as GameMenus' `#gm-style`). */
 export function installGuideCss(doc: Document = document): void {

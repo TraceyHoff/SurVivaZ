@@ -1607,3 +1607,179 @@ html[data-slot-dragging] .gm-modal .gm-panel [data-role=inv-layout] button[data-
 [data-icon="build_door_t1"],[data-icon="build_door_t3"]{--cz-icon:image-set(url("../../../packages/assets/pack/items/atlases/items_build.png") 1x, url("../../../packages/assets/pack/items/atlases/items_build@2x.png") 2x);--cz-isize:1600% 1900%}
 [data-icon="build_door_t1"]{--cz-ipos:46.67% 16.67%}
 [data-icon="build_door_t3"]{--cz-ipos:53.33% 16.67%}
+
+/* ---- ADR-821: Dedicated PC & Xbox wide-screen multi-column gameplay layouts (>= 960x600) ----
+   Mobile phones (412x915 portrait, 915x412 landscape, and all viewports < 960px wide or < 600px tall)
+   never enter this media query and remain 100% identical to before. */
+@media (min-width:960px) and (min-height:600px){
+  /* Consistent wide Hub width across all tabs (overrides ADR-235 :has() caps) */
+  .gm-modal .gm-panel.gm-hub{width:min(1340px,95vw);max-width:min(1340px,95vw)}
+  .gm-modal .gm-panel.gm-hub[data-active-tab="map"]{width:min(1440px,96vw);max-width:min(1440px,96vw)}
+
+  /* Inventory (non-container): 3-zone wide layout — Pack+Hotbar (8-wide) & Paper-Doll Equipment on left, dedicated Item Details & Actions card on right */
+  .gm-modal .gm-panel:has([data-role=inv-layout]:not([data-mode=container])){max-width:min(1340px,95vw)}
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=inv-layout]:not([data-mode=container])){
+    display:grid;
+    grid-template-columns:minmax(0,1fr) 248px;
+    gap:10px 14px;
+    align-items:start;
+    align-content:start;
+  }
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=inv-layout]:not([data-mode=container])) > *{grid-column:1 / -1}
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=inv-layout]:not([data-mode=container])) > [data-role=inv-layout]{
+    grid-column:1;
+    gap:12px;
+    --inv-t:52px;
+  }
+  .gm-modal .gm-panel [data-role=inv-layout]:not([data-mode=container]) [data-role=inv-hotbar]{width:fit-content;max-width:100%;overflow-x:auto}
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=inv-layout]:not([data-mode=container])) > [data-role=inv-details]{
+    grid-column:2;
+    margin-top:0;
+    padding:12px 14px;
+    min-height:220px;
+    border-radius:12px;
+    background:linear-gradient(180deg,#FFFAF0 0%,#F9EFD9 100%);
+    border:2px solid #D8B26E;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 2px 8px rgba(59,36,51,.10);
+    gap:8px;
+  }
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=inv-layout]:not([data-mode=container])) > [data-role=inv-details] [data-role=inv-name]{
+    font-size:16px;
+    color:#5A2F22;
+    padding-bottom:4px;
+    border-bottom:1px solid rgba(116,67,44,.20);
+  }
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=inv-layout]:not([data-mode=container])) > [data-role=inv-details] .gm-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:6px;
+    margin-top:auto;
+  }
+  .gm-modal .gm-panel [data-role=inv-layout]:not([data-mode=container]) [data-role=inv-grid]{
+    max-height:min(52vh,460px);
+    padding:6px;
+    border:2px solid rgba(116,67,44,.20);
+  }
+  .gm-modal .gm-panel [data-role=inv-layout]:not([data-mode=container]) [data-role=equipment]{
+    width:236px;
+    grid-template-columns:1fr 56px 1fr;
+    padding:8px;
+    border-radius:12px;
+    background:rgba(116,67,44,.08);
+    border:2px solid rgba(116,67,44,.18);
+  }
+
+  /* Container / Storage mode: generous side-by-side pack + storage grids with clean framing */
+  .gm-modal .gm-panel:has([data-role=inv-layout][data-mode=container]){max-width:min(1380px,96vw)}
+  .gm-modal .gm-panel [data-role=inv-layout][data-mode=container]{
+    --inv-t:min(56px,calc(((min(1380px,96vw) - 240px) / 2 - 48px) / 8));
+    gap:16px;
+  }
+  .gm-modal .gm-panel [data-role=inv-layout][data-mode=container] [data-role=inv-grid],
+  .gm-modal .gm-panel [data-role=container-grid]{
+    max-height:min(48vh,430px);
+    padding:6px;
+    border:2px solid rgba(116,67,44,.20);
+  }
+  .gm-modal .gm-panel [data-role=inv-layout][data-mode=container] ~ [data-role=inv-details]{
+    padding:10px 14px;
+    border-radius:12px;
+    background:linear-gradient(180deg,#FFFAF0 0%,#F9EFD9 100%);
+    border:2px solid #D8B26E;
+  }
+
+  /* Crafting & Crafting Stations: 2-column split — scrollable recipe grid on left, dedicated recipe details card on right */
+  .gm-modal .gm-panel:not(.gm-hub):has([data-role=recipe-grid]){width:min(1240px,95vw);max-width:min(1240px,95vw)}
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=recipe-grid]):has(> [data-role=craft-details]){
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(280px,330px);
+    gap:10px 16px;
+    align-items:start;
+    align-content:start;
+  }
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=recipe-grid]):has(> [data-role=craft-details]) > *{grid-column:1 / -1}
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=recipe-grid]):has(> [data-role=craft-details]) > [data-role=recipe-grid]{
+    grid-column:1;
+    grid-template-columns:repeat(auto-fill,92px);
+    gap:6px;
+    padding:6px;
+    max-height:min(54vh,470px);
+    border:2px solid rgba(116,67,44,.20);
+  }
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=recipe-grid]):has(> [data-role=craft-details]) > [data-role=recipe-grid] button[data-role=recipe]{
+    width:92px;
+    min-height:92px;
+  }
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=recipe-grid]):has(> [data-role=craft-details]) > [data-role=craft-details]{
+    grid-column:2;
+    padding:12px 14px;
+    min-height:180px;
+    border-radius:12px;
+    background:linear-gradient(180deg,#FFFAF0 0%,#F9EFD9 100%);
+    border:2px solid #D8B26E;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 2px 8px rgba(59,36,51,.10);
+    gap:8px;
+  }
+  .gm-modal .gm-panel [data-role=craft-details] [data-role=craft-name]{
+    font-size:16px;
+    color:#5A2F22;
+    padding-bottom:5px;
+    border-bottom:1px solid rgba(116,67,44,.20);
+  }
+  .gm-modal .gm-panel [data-role=craft-details] [data-role=craft-need]{
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    margin:0;
+    font-size:14px;
+  }
+
+  /* Build window: 2-column split — spacious piece grid on left, dedicated build details & variants card on right */
+  .gm-modal .gm-panel:not(.gm-hub):has([data-role=build-cats]){width:min(1280px,95vw);max-width:min(1280px,95vw)}
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=piece-grid]):has(> [data-role=build-details]){
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(280px,330px);
+    gap:10px 16px;
+    align-items:start;
+    align-content:start;
+  }
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=piece-grid]):has(> [data-role=build-details]) > *{grid-column:1 / -1}
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=piece-grid]):has(> [data-role=build-details]) > [data-role=piece-grid]{
+    grid-column:1;
+    grid-template-columns:repeat(auto-fill,minmax(108px,1fr));
+    gap:7px;
+    padding:8px;
+    max-height:min(54vh,470px);
+    border:2px solid rgba(116,67,44,.20);
+  }
+  .gm-modal .gm-panel [data-role=body]:has(> [data-role=piece-grid]):has(> [data-role=build-details]) > [data-role=build-details]{
+    grid-column:2;
+    margin-top:0;
+    padding:12px 14px;
+    min-height:180px;
+    border-radius:12px;
+    background:linear-gradient(180deg,#FFFAF0 0%,#F9EFD9 100%);
+    border:2px solid #D8B26E;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 2px 8px rgba(59,36,51,.10);
+    gap:8px;
+  }
+  .gm-modal .gm-panel [data-role=build-details] [data-role=build-name]{
+    font-size:16px;
+    color:#5A2F22;
+    padding-bottom:5px;
+    border-bottom:1px solid rgba(116,67,44,.20);
+  }
+
+  /* Character sheet: clean 2-column grid of vitals and status plates */
+  .gm-modal[data-menu=character] [data-role=body]{
+    display:grid !important;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:8px 14px;
+    align-items:start;
+  }
+  .gm-modal[data-menu=character] [data-role=body] > [data-role=status],
+  .gm-modal[data-menu=character] [data-role=body] > h3,
+  .gm-modal[data-menu=character] [data-role=body] > [data-role=temp-strip]{grid-column:1 / -1}
+
+  /* Skills tree: taller viewport inside the wide Hub so far more of the tree is visible at once */
+  .gm-modal .gm-panel [data-role=skill-tree]{height:min(52vh,460px) !important}
+}

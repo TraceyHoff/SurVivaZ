@@ -4,6 +4,8 @@
  * fullscreen subtree: an element outside it is not rendered in fullscreen and can't receive taps.
  * Exposes the safe-area insets as `--sat/--sar/--sab/--sal` for HUD/menu placement.
  */
+import { installWideScreenWatcher } from "./widescreen.js";
+
 export const ROOT_ID = "game-root";
 const STYLE_ID = "game-root-style";
 const CSS = `#${ROOT_ID}{position:fixed;inset:0;overflow:hidden;background:#111;
@@ -43,6 +45,7 @@ export function uiRoot(doc: Document = document): HTMLElement {
     if (c?.parentElement) { c.parentElement.insertBefore(r, c); r.append(c); } else doc.body.append(r);
   }
   if (!doc.getElementById(STYLE_ID)) { const st = doc.createElement("style"); st.id = STYLE_ID; st.textContent = CSS; doc.head.append(st); blockLongPressMenus(doc); }
+  installWideScreenWatcher(doc);
   return r;
 }
 /** Mount UI (HUD, overlays, modals) inside the root so it is visible and tappable in fullscreen. */

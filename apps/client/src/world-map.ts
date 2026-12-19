@@ -24,6 +24,26 @@ import { iconImg } from "./game-icons.js";
 import { ExploredStore, type ChunkLike } from "./explored-map.js";
 import { loadMapView, loadShowMembers, loadShowStructures, saveMapView, saveShowMembers, saveShowStructures } from "./map-prefs.js";
 import { discoveredRuinsFor, siteKey } from "./discovery.js"; // ADR-731
+import { computeMapCanvasSize, isWideScreenViewport } from "./widescreen.js";
+
+const WORLD_MAP_STYLE_ID = "world-map-style";
+const WORLD_MAP_CSS = `[data-role=world-map]{display:flex;flex-direction:column;gap:8px}
+[data-role=world-map] [data-role=map-stage],[data-role=world-map] [data-role=map-sidebar]{display:contents}
+[data-role=world-map] canvas[data-role=map-canvas]{display:block;width:100%;height:auto;aspect-ratio:4/3;box-sizing:border-box;touch-action:none;background:#1b1f1a;border:2px solid #74432C;border-radius:8px;cursor:crosshair}
+[data-role=world-map] [data-role=marker-form][hidden]{display:none !important}
+/* ADR-821: PC / Xbox wide-screen world map — huge map stage on the left, controls + markers + legend in a sleek sidebar on the right. */
+@media (min-width:960px) and (min-height:600px){
+  [data-role=world-map]{display:grid;grid-template-columns:minmax(0,1fr) 272px;gap:12px;flex:1 1 auto;min-height:0;height:100%;align-items:stretch}
+  [data-role=world-map] [data-role=map-stage]{display:flex;min-width:0;min-height:0;height:100%;align-items:stretch;justify-content:stretch}
+  [data-role=world-map] canvas[data-role=map-canvas]{width:100%;height:100% !important;aspect-ratio:auto !important;min-height:420px}
+  [data-role=world-map] [data-role=map-sidebar]{display:flex;flex-direction:column;gap:10px;min-height:0;overflow-y:auto;padding:12px 14px;border-radius:12px;background:linear-gradient(180deg,#FFFAF0 0%,#F9EFD9 100%);border:2px solid #D8B26E;box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 2px 8px rgba(59,36,51,.10);overscroll-behavior:contain;box-sizing:border-box}
+  [data-role=world-map] [data-role=map-note]{font-size:12px;line-height:1.35;opacity:.92;order:4}
+}`;
+function installWorldMapCss(doc: Document): void {
+  if (doc.getElementById(WORLD_MAP_STYLE_ID)) return;
+  const st = doc.createElement("style"); st.id = WORLD_MAP_STYLE_ID; st.textContent = WORLD_MAP_CSS; doc.head.append(st);
+}
+
 
 export interface WorldMapSource {
   world(): World | undefined;
@@ -152,7 +172,10 @@ export function pinchStep(o: { centre: { x: number; y: number }; scale: number; 
 }
 
 export function createWorldMap(src: WorldMapSource, doc: Document = document): { el: HTMLElement; destroy(): void } {
-  const el = doc.createElement("div"); el.dataset["role"] = "world-map"; el.style.cssText = "display:flex;flex-direction:column;gap:8px";
+  installWorldMapCss(doc);
+  const el = doc.createElement("div"); el.dataset["role"] = "world-map";
+  const stage = doc.createElement("div"); stage.dataset["role"] = "map-stage";
+  const sidebar = doc.createElement("div"); sidebar.dataset["role"] = "map-sidebar";
   const canvas = doc.createElement("canvas"); canvas.dataset["role"] = "map-canvas"; canvas.width = 480; canvas.height = 360;
   canvas.style.cssText = "display:block;width:100%;height:auto;aspect-ratio:4/3;box-sizing:border-box;touch-action:none;background:#1b1f1a;border:2px solid #74432C;border-radius:8px;cursor:crosshair";
   canvas.setAttribute("aria-label", "World map — drag to pan, pinch to zoom, tap a spot to place a marker");
@@ -219,7 +242,9 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       const rm = doc.createElement("button"); rm.type = "button"; rm.className = "alt"; rm.textContent = "Remove"; rm.dataset["marker"] = String(m.entity);
       rm.addEventListener("click", () => { const ok = src.send(removeMapMarkerIntent(m.entity)); note.textContent = ok ? "Marker removed." : "Could not remove marker (only the owner can remove it)."; src.status?.(note.textContent); });
       row.append(rm); list.append(row); } };
-  el.append(canvas, controls, note, form, list);
+  stage.append(canvas);
+  sidebar.append(controls, note, form, list);
+  el.append(stage, sidebar);
   // Pointer: one finger/mouse drag pans; two fingers pinch-zoom (and pan together); a tap without drag opens the form.
   // (touch-action:none on the canvas keeps the browser from hijacking the pinch for page zoom.)
   const toCanvasPx = (clientX: number, clientY: number): { px: number; py: number } => { const r = canvas.getBoundingClientRect(); return { px: (clientX - r.left) * canvas.width / Math.max(1, r.width), py: (clientY - r.top) * canvas.height / Math.max(1, r.height) }; };
@@ -277,7 +302,19 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
   // player pos/facing/idle, visible markers, visible chunks' versions); the rAF loop stays so a moving
   // player, a new chunk, or a marker change still repaints promptly. lastSig starts empty: first draw runs.
   let lastSig = "";
-  const draw = (): void => { const ctx = canvas.getContext("2d"); if (!ctx) return; const w = src.world(), p = src.player();
+  const syncCanvasSize = (): void => {
+    const wide = isWideScreenViewport(doc.defaultView ?? undefined);
+    const sr = wide ? stage.getBoundingClientRect?.() : undefined;
+    const cr = wide ? canvas.getBoundingClientRect?.() : undefined;
+    const rw = (sr && sr.width > 120) ? sr.width : (cr && cr.width > 120 ? cr.width : 0);
+    const rh = (sr && sr.height > 120) ? sr.height : (cr && cr.height > 120 ? cr.height : 0);
+    const expand = wide && rw > 480 && rh > 360;
+    const next = computeMapCanvasSize(expand, rw, rh);
+    if (canvas.width !== next.width || canvas.height !== next.height) {
+      canvas.width = next.width; canvas.height = next.height; lastSig = "";
+    }
+  };
+  const draw = (): void => { syncCanvasSize(); const ctx = canvas.getContext("2d"); if (!ctx) return; const w = src.world(), p = src.player();
     const t = w && p !== undefined ? w.get(p, Transform) : undefined;
     if (t && state.following) state.centre = { x: t.x, y: t.y };
     const markers = w && p !== undefined ? visibleMarkers(w, p) : [];

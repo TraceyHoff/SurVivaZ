@@ -142,6 +142,26 @@ box-shadow:0 4px 0 #2D5A2E;cursor:pointer;touch-action:manipulation;text-shadow:
 @media (orientation:portrait),(max-width:480px){.boot .lane{margin-left:auto;margin-right:auto}.boot .lbl{display:block;box-sizing:border-box;width:min(420px,76vw);margin-left:auto;margin-right:auto;text-align:center;overflow-wrap:anywhere}.boot .tip{max-width:min(420px,calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));margin-left:auto;margin-right:auto}}
 @media (max-height:860px){.boot[data-page=multiplayer]{justify-content:flex-start;gap:8px;padding-top:max(8px,env(safe-area-inset-top,0px))}.boot[data-page=multiplayer] .title{font-size:28px}.boot[data-page=multiplayer] .title small{display:none}.boot[data-page=multiplayer] .logo{max-height:56px}.boot[data-page=multiplayer] .lane,.boot[data-page=multiplayer] .lbl{display:none}}
 @media (max-height:860px),(max-width:480px){.boot[data-page=multiplayer] .panel{padding:12px 14px}.boot[data-page=multiplayer] button{font-size:17px;padding:8px 14px}}
+/* ADR-821: PC / Xbox wide-screen world-generation & guide screens — 2-column side-by-side map + controls so the survey map fills most of the screen without scrolling. Mobile (<960px or <600px height) stays 100% untouched. */
+@media (min-width:960px) and (min-height:600px){
+  .boot[data-page=world-seed]{justify-content:center;gap:8px;padding-top:max(10px,env(safe-area-inset-top,0px))}
+  .boot[data-page=world-seed] .logo{max-height:56px}
+  .boot[data-page=world-seed] .title{font-size:28px}
+  .boot[data-page=world-seed] .title small,.boot[data-page=world-seed] .lane,.boot[data-page=world-seed] .lbl{display:none}
+  .boot[data-page=world-seed] .panel{width:min(1360px,95vw);max-width:95vw;max-height:calc(100dvh - 88px);padding:16px 20px;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:auto auto auto auto auto auto 1fr auto;column-gap:20px;row-gap:8px;align-items:start}
+  .boot[data-page=world-seed] .panel > h2{grid-column:2;grid-row:1}
+  .boot[data-page=world-seed] .panel > [data-ws=label]{grid-column:2;grid-row:2}
+  .boot[data-page=world-seed] .panel > [data-ws=seed]{grid-column:2;grid-row:3}
+  .boot[data-page=world-seed] .panel > [data-ws=zoom]{grid-column:2;grid-row:4}
+  .boot[data-page=world-seed] .panel > [data-ws=spawn]{grid-column:2;grid-row:5}
+  .boot[data-page=world-seed] .panel > [data-ws=chosen]{grid-column:2;grid-row:6;max-width:none}
+  .boot[data-page=world-seed] .panel > [data-ws=footer]{grid-column:2;grid-row:8;position:static;border-top:2px solid #74432C;padding:10px 0 0;margin-top:auto;align-self:end}
+  .boot[data-page=world-seed] .panel > [data-ws=preview]{grid-column:1;grid-row:1 / 8;align-self:stretch;display:flex;align-items:center;justify-content:center;min-height:0}
+  .boot[data-page=world-seed] .world-preview{width:100%;height:min(68vh,660px);max-height:calc(100dvh - 180px);object-fit:contain}
+  .boot[data-page=world-seed] .panel > [data-ws=note]{grid-column:1;grid-row:8;max-width:none;font-size:12px;line-height:1.3;align-self:center}
+  .boot[data-page=guide] .panel{width:min(1120px,94vw);max-width:94vw}
+  .boot[data-page=multiplayer] .panel{width:min(760px,94vw);max-width:94vw}
+}
 ${artCss(base)}`;
 const KEYS: Record<string, string> = { Singleplayer: "singleplayer", Multiplayer: "multiplayer", Settings: "settings", Save: "settings", Back: "quit" };
 function artCss(base: string): string {
@@ -578,7 +598,15 @@ export class BootUI {
         const random = mpButton("Random", "random-seed", () => { generated = randomWorldSeed(); seed.value = String(generated); update(); });
         seed.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); next(); } });
         const footer = document.createElement("div"); footer.className = "sticky-footer"; footer.dataset["role"] = "sticky-footer";
-        this.screen([["Create world", next], ["Back", back, "alt"]], back, "<h2>New world</h2>", label, mpRow(seed, random), previewWrap, mpRow(zoomOut, zoomIn), mpRow(spawnBtn), note, chosen, footer);
+        label.dataset["ws"] = "label";
+        const seedRow = mpRow(seed, random); seedRow.dataset["ws"] = "seed";
+        previewWrap.dataset["ws"] = "preview";
+        const zoomRow = mpRow(zoomOut, zoomIn); zoomRow.dataset["ws"] = "zoom";
+        const spawnRow = mpRow(spawnBtn); spawnRow.dataset["ws"] = "spawn";
+        note.dataset["ws"] = "note";
+        chosen.dataset["ws"] = "chosen";
+        footer.dataset["ws"] = "footer";
+        this.screen([["Create world", next], ["Back", back, "alt"]], back, "<h2>New world</h2>", label, seedRow, previewWrap, zoomRow, spawnRow, note, chosen, footer);
         this.root.dataset["page"] = "world-seed";
         this.cleanup = () => { clearTimeout(previewTimer); clearTimeout(surveyTimer); surveyRun++; delete this.root.dataset["page"]; };
       };
@@ -601,6 +629,8 @@ export class BootUI {
         // ADR-387: the boot Guide screen header shows the book icon, like the in-game Guide panel
         // (buildGuidePanel above lazily installed it, so iconUrl serves the painted PNG here).
         this.screen([["Back", main, "alt"]], main, `<h2><img src="${iconUrl(GUIDE_BOOK_ICON_FILE)}" alt="Guide" style="width:24px;height:24px;image-rendering:pixelated;vertical-align:middle"> Guide</h2>`, el);
+        this.root.dataset["page"] = "guide";
+        this.cleanup = () => { delete this.root.dataset["page"]; };
       };
       // ADR-236: one Multiplayer page holds everything the old in-game connect / P2P boxes did: host, join a room code,
       // dedicated server address + live reachability/ping, and why the last session ended. In-game only Pause → Session

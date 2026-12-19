@@ -94,7 +94,34 @@ padding:12px 14px;display:flex;flex-direction:column;gap:10px;font:600 15px Fred
 #game-menubar button[data-badge]{position:relative}#game-menubar button[data-badge]::after{content:attr(data-badge);position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 3px;box-sizing:border-box;border-radius:8px;background:#D9412B;color:#fff;font:700 11px/16px system-ui,sans-serif;pointer-events:none}
 /* ADR-133: on phones (coarse pointer, short landscape) only the primary menus + "More" + Menu show; the rest fold behind More */
 @media (pointer:coarse) and (max-height:500px),(max-width:700px){#game-menubar{gap:4px}#game-menubar button{width:44px;height:44px;font-size:18px;background:rgba(246,234,210,.72)}
-#game-menubar .gm-more{display:block}#game-menubar:not([data-expanded=true]) .gm-secondary{display:none}}`;
+#game-menubar .gm-more{display:block}#game-menubar:not([data-expanded=true]) .gm-secondary{display:none}}
+/* ADR-821: Dedicated PC & Xbox wide-screen layouts (>= 960x600). Mobile phones (< 960px wide or < 600px tall) never match and stay 100% untouched. */
+@media (min-width:960px) and (min-height:600px){
+  .gm-modal{padding:14px 18px;background:rgba(12,9,7,.62)}
+  .gm-panel{padding:16px 20px;gap:12px;border-radius:16px;box-shadow:0 6px 0 #432C24,0 16px 38px rgba(0,0,0,.48)}
+  .gm-panel header{padding-bottom:8px;border-bottom:2px solid rgba(116,67,44,.28)}
+  .gm-panel h2{font-size:22px;letter-spacing:.2px}
+  .gm-panel .hint{padding-top:6px;border-top:1px solid rgba(116,67,44,.22);font-size:12.5px;opacity:.9}
+  /* Unified Game Hub: balanced wide shell with framed left tab rail and generous workspace */
+  .gm-panel.gm-hub{width:min(1340px,95vw);max-width:min(1340px,95vw);max-height:calc(100dvh - 28px)}
+  .gm-panel.gm-hub .gm-hub-wrap{gap:16px}
+  .gm-panel.gm-hub .gm-hub-rail{flex:0 0 172px;gap:7px;padding-right:14px;border-right:2px solid rgba(116,67,44,.26)}
+  .gm-panel.gm-hub .gm-hub-rail button{padding:8px 12px;min-height:46px;font-size:15.5px;border-radius:12px}
+  .gm-panel.gm-hub .gm-hub-body{gap:10px;padding-right:2px}
+  /* World Map tab & standalone map: fill almost the entire viewport so PC/Xbox players see far more of the world */
+  .gm-panel.gm-hub[data-active-tab="map"]{width:min(1440px,96vw);max-width:min(1440px,96vw);height:min(880px,calc(100dvh - 28px))}
+  .gm-panel.gm-hub[data-active-tab="map"] .gm-hub-body{overflow-y:hidden;padding-right:0}
+  .gm-panel.gm-hub[data-active-tab="map"] .gm-hub-body > [data-role=world-map]{flex:1 1 auto;min-height:0}
+  .gm-modal[data-menu="map"] .gm-panel{width:min(1380px,96vw);max-width:min(1380px,96vw);height:min(860px,calc(100dvh - 28px))}
+  .gm-modal[data-menu="map"] .gm-panel > [data-role=body]{flex:1 1 auto;min-height:0;overflow:hidden}
+  /* Standalone wide modals: Guide, Character, Trade, Wardrobe, Worker, Camper, Settings, Chat */
+  .gm-modal[data-menu="guide"] .gm-panel{width:min(1140px,94vw);max-width:min(1140px,94vw)}
+  .gm-modal[data-menu="character"] .gm-panel{width:min(940px,94vw);max-width:min(940px,94vw)}
+  .gm-modal[data-menu="trade"] .gm-panel,.gm-modal[data-menu="wardrobe"] .gm-panel,.gm-modal[data-menu="worker"] .gm-panel,.gm-panel[data-panel="camper-station"]{width:min(1160px,95vw);max-width:min(1160px,95vw)}
+  .gm-modal[data-menu="settings"] .gm-panel,.gm-modal[data-menu="chat"] .gm-panel{width:min(780px,94vw);max-width:min(780px,94vw)}
+  .gm-modal[data-menu="pause"] .gm-panel{width:min(540px,90vw);max-width:min(540px,90vw)}
+  .gm-modal[data-menu="pause"] .gm-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+}`;
 /** Menu bar entries that stay visible on phones; the rest fold behind "More" (ADR-133). */
 export const PRIMARY_BAR_MENUS: ReadonlySet<string> = new Set(["inventory", "build"]);
 
@@ -364,6 +391,8 @@ export class GameMenus {
   private setHubTab(tab: string): void {
     this.hubTab = tab;
     const root = this.o.root;
+    const hubEl = root.querySelector<HTMLElement>('[data-menu="hub"] .gm-panel.gm-hub');
+    if (hubEl) hubEl.dataset["activeTab"] = tab;
     root.querySelectorAll<HTMLElement>("[data-hub-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset["hubTab"] === tab)));
     const m = GAME_MENUS.find((d) => d.id === tab);
     this.applyHubTitle(tab === "inventory" ? this.panelTitle("inventory", "Inventory") : (m?.title ?? "Game"));
@@ -383,6 +412,7 @@ export class GameMenus {
     modal.addEventListener("pointerdown", (e) => { if (e.target === modal) this.nav.close(); });
     const p = document.createElement("div"); p.className = "gm-panel gm-hub";
     const tab = this.hubTab;
+    p.dataset["activeTab"] = tab;
     const m0 = GAME_MENUS.find((d) => d.id === tab);
     p.setAttribute("aria-label", tab === "inventory" ? this.panelTitle("inventory", "Inventory") : (m0?.title ?? "Game"));
     const h = document.createElement("header");
