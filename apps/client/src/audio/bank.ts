@@ -10,6 +10,7 @@ export interface SoundDef {
   bus: Exclude<BusName, "master">; files?: string[]; volume: number; pitchJitter: number; volumeJitter: number; loop: boolean;
   stream?: boolean; priority: number; maxVoices: number; synth?: SynthSpec;
   /** Distance (tiles) at which a positional sound is inaudible; default 18. */ maxDist?: number;
+  /** ADR-824: minimum ms between triggers of this key (non-loop one-shots). */ cooldownMs?: number;
 }
 export interface SoundBankJson { version: number; basePath: string; formats: AudioFormat[]; sounds: Record<string, SoundDef> }
 export interface Resolved { key: string; def: SoundDef; /** Index into def.files (-1 = synth placeholder). */ variant: number; urls: string[]; pitch: number; gain: number }
@@ -23,6 +24,8 @@ export function playableFormats(prefs: readonly AudioFormat[], canPlay: (mime: s
 
 export class SoundBank {
   private last = new Map<string, number>();
+  /** ADR-823: per-key Fisher-Yates shuffle bag so every variant plays before any repeats. */
+  private bags = new Map<string, number[]>();
   constructor(readonly json: SoundBankJson, private formats: AudioFormat[] = json.formats, private rng: () => number = Math.random) {}
   setFormats(f: AudioFormat[]): void { this.formats = f; }
   /** Exact key, then dotted parents ("footstep.grass.run" -> "footstep.grass" -> "footstep"); undefined = fail silently. */
@@ -34,11 +37,33 @@ export class SoundBank {
   keys(): string[] { return Object.keys(this.json.sounds); }
   /** Candidate URLs for one file in format preference order. */
   urlsFor(file: string, base = ""): string[] { return this.formats.map((f) => `${base}${this.json.basePath}${file}.${f}`); }
-  /** Pick a variant (no immediate repeat when >1) and randomized pitch/gain. */
+  /** Draw next variant from a per-key Fisher-Yates shuffle bag with zero back-to-back repeats across bag boundaries. */
+  private drawVariant(key: string, n: number): number {
+    if (n <= 1) return 0;
+    let bag = this.bags.get(key);
+    if (!bag || bag.length === 0) {
+      bag = Array.from({ length: n }, (_, i) => i);
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1)) % (i + 1);
+        const tmp = bag[i]!; bag[i] = bag[j]!; bag[j] = tmp;
+      }
+      const prev = this.last.get(key);
+      // Last element is popped first; ensure it does not repeat the previous draw.
+      if (prev !== undefined && bag[bag.length - 1] === prev) {
+        const swap = Math.floor(this.rng() * (n - 1)) % (n - 1);
+        const tmp = bag[bag.length - 1]!; bag[bag.length - 1] = bag[swap]!; bag[swap] = tmp;
+      }
+      this.bags.set(key, bag);
+    }
+    const v = bag.pop()!;
+    this.last.set(key, v);
+    return v;
+  }
+  /** Pick a variant (shuffle-bag anti-repeat when >1) and randomized pitch/gain. */
   resolve(key: string, base = ""): Resolved | undefined {
     const hit = this.lookup(key); if (!hit) return undefined;
-    const { def } = hit; const n = def.files?.length ?? 0; let variant = -1;
-    if (n > 0) { variant = Math.floor(this.rng() * n) % n; const prev = this.last.get(hit.key); if (n > 1 && variant === prev) variant = (variant + 1) % n; this.last.set(hit.key, variant); }
+    const { def } = hit; const n = def.files?.length ?? 0;
+    const variant = n > 0 ? this.drawVariant(hit.key, n) : -1;
     const pitch = 1 + (this.rng() * 2 - 1) * def.pitchJitter;
     const gain = Math.max(0, def.volume * (1 + (this.rng() * 2 - 1) * def.volumeJitter));
     return { key: hit.key, def, variant, urls: variant >= 0 ? this.urlsFor(def.files![variant]!, base) : [], pitch, gain };

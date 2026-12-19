@@ -94,6 +94,7 @@ import { Health, Zombie, Progression, hasDisease, worldDays } from "@engine/game
 import { sunFractionOf, timeOfDay } from "@engine/core";
 import { Survival, PlayerIntent, HotbarSelection, heldTool, ResourceNode, toolHint, Animal, LootBag, openContainer } from "@engine/gameplay";
 import { AudioSystem } from "./audio/index.js";
+import { commandAudioKey } from "./audio/events.js";
 import { mountDeathScreen, type DeathScreen } from "./death-screen.js";
 import { mountPadDebug } from "./pad-input.js";
 import { RespawnCmd, partyView, clanView } from "@engine/gameplay";
@@ -316,14 +317,16 @@ function sendIntent(i: MenuIntent): boolean {
   tutProber.command(i.cmd.name);
   try {
     const def = gameplayNet(i.cmd); const args = intentPayload(i.args as Record<string, number | number[]>, i.entities, (def as unknown as { entityFields: readonly string[] }).entityFields, (e) => netIdOf(world, e as never));
-    return args !== undefined && c.sendCommand(def, args as never) !== false;
+    const ok = args !== undefined && c.sendCommand(def, args as never) !== false;
+    if (ok) { const ak = commandAudioKey(i.cmd.name); if (ak) audio.ui(ak); }
+    return ok;
   } catch { return false; }
 }
 let chatWired: unknown;
 /** Hook NetClient.chat (core ChatServer, already run by the server) into the chat panel once per client. */
 function wireChat(): void {
   const c = session.client; if (!c || chatWired === c || !menus) return; chatWired = c; social.reset();
-  c.chat.on((m: ChatDelivered) => { const me = session.player !== undefined ? world.getField(session.player, PlayerId, "id") : undefined; menus?.pushChat(chatLine(m.channel, chatSender(m.fromPlayer, (id) => c.names.get(id)), m.text), m.channel, m.fromPlayer !== me); });
+  c.chat.on((m: ChatDelivered) => { const me = session.player !== undefined ? world.getField(session.player, PlayerId, "id") : undefined; menus?.pushChat(chatLine(m.channel, chatSender(m.fromPlayer, (id) => c.names.get(id)), m.text), m.channel, m.fromPlayer !== me); if (m.fromPlayer !== me) audio.ui("ui.chat"); });
   // owner-scoped social replication (Netcode SocialSync) → clan roster, invite lists, whisper picker
   c.onEvent(ClanRoster, (e) => social.onRoster(e)); c.onEvent(ClanRosterMember, (e) => social.onMember(e)); c.onEvent(OnlinePlayer, (e) => social.onOnline(e));
   // camper interior station used (server VehicleStationOpened, owner only) → camper station panel
@@ -346,7 +349,13 @@ function wireChat(): void {
   c.onEvent(MountEventEvt, (e) => { const t = mountEventText(e.result, e.value); if (t) farm?.toast(t); if (e.result === 2 && e.mount) menus?.openMount(e.mount); else menus?.refresh(); });
   c.onEvent(WorkerEventEvt, (e) => { const t = workerEventText(world, e.worker as never, e.result, e.value); if (t) farm?.toast(t); menus?.refresh(); });
   // ADR-205 / ADR-264: inventory ops and shovel edits rejected by the server -> specific panel text + toast
-  onGameplayRejected(c, (r) => { const t = inventoryOpRejectText(r.command, r.reason) ?? terrainRejectText(r.command, r.reason) ?? mountRejectText(r.command.name, r.reason); if (t) { menus?.notice(t); farm?.toast(t); } });
+  onGameplayRejected(c, (r) => {
+    const t = inventoryOpRejectText(r.command, r.reason) ?? terrainRejectText(r.command, r.reason) ?? mountRejectText(r.command.name, r.reason);
+    if (r.command.name === "gameplay.toggleDoor" && /lock/i.test(String(r.reason))) audio.ui("door.locked");
+    else if (r.command.name === "gameplay.place") audio.ui("build.ghost_invalid");
+    else if (r.command.name === "gameplay.attack" && /ammo|empty/i.test(String(r.reason))) audio.ui("weapon.dry");
+    if (t) { menus?.notice(t); farm?.toast(t); }
+  });
   c.chat.onReject((ch, reason) => menus?.pushChat(`(${CHAT_TAG[ch] ?? "?"} message rejected: ${reason})`));
 }
 /** Pause menu "Quit to main menu": leave fullscreen, end the session, back to the main menu. */
@@ -431,7 +440,7 @@ function toggleClaimView(flag: Entity): void { const on = claimView.toggle(flag)
 const buildMode = new BuildMode({ input, ctx: () => menuCtx(), send: (i) => sendIntent(i), onPlaced: (p) => { if (p.claim) claimView.placed(p.x, p.y, p.claim.radius, performance.now()); }, device: () => promptDevice(), onPickPiece: () => menus?.open("build"), onBack: () => menus?.open("build"),
   tools: { road: () => worldTools?.road(), sign: () => { if (!worldTools?.editNearestSign()) worldTools?.placeSign(); } },
   aim: () => { const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined; return p !== undefined && pt ? aim.resolve(world, p, pt) : undefined; },
-  onActiveChange: (on) => { const c = browserInput.controls; if (c) c.layout = on ? buildTouchLayout : gameplayTouchLayout(); } });
+  sound: (k) => audio.ui(k), onActiveChange: (on) => { const c = browserInput.controls; if (c) c.layout = on ? buildTouchLayout : gameplayTouchLayout(); } });
 const buildHud = mountBuildHud(root, { buildMode, device: () => promptDevice(), target: canvas,
   screenToWorld: (x, y) => iso ? iso.renderer.camera.cssToWorld(x, y) : screenToWorld(x - innerWidth / 2 + cam.sx, y - innerHeight / 2 + cam.sy),
   blocked: (x, y) => onTouchControl(buildTouchLayout, x, y, innerWidth, innerHeight) });
@@ -1097,7 +1106,7 @@ vehicleCtl = mountVehicleControls(root, { world: () => world, player: () => sess
   toast: (t) => farm?.toast(t), onDrivingChange: () => { const c = browserInput.controls; if (c && !buildMode.active) c.layout = gameplayTouchLayout(); } });
 mountCtl = mountMountControls(root, { world: () => world, player: () => session.player, send: (i) => sendIntent(i), input, toast: (t) => farm?.toast(t), openMenu: (m) => menus?.openMount(m) }); // ADR-319
 ropeCtl = mountRopeControls({ world: () => world, player: () => session.player, send: (i) => sendIntent(i), input, toast: (t) => farm?.toast(t) }); // ADR-351
-worldTools = mountWorldTools(root, { world: () => world, player: () => session.player, camera: () => iso?.renderer.camera, tiles: () => session.client?.tiles.tiles, send: (i) => sendIntent(i), hidden: () => !!menus?.nav.isOpen || buildMode.active || !!vehicleCtl?.driving, sound: (k) => audio.mixer.play(k),
+worldTools = mountWorldTools(root, { world: () => world, player: () => session.player, camera: () => iso?.renderer.camera, tiles: () => session.client?.tiles.tiles, send: (i) => sendIntent(i), hidden: () => !!menus?.nav.isOpen || buildMode.active || !!vehicleCtl?.driving, sound: (k) => audio.ui(k),
   input, device: promptDevice, canvas,
   openModal: (id, el, onClose) => menus ? menus.nav.open(id, el, onClose) : (root.append(el), { close: () => el.remove() }),
   onControl: (x, y) => { const r = canvas.getBoundingClientRect(); return !!browserInput.controls?.geometry().some((g) => g.visible && Math.hypot(g.x - (x - r.left), g.y - (y - r.top)) <= g.r + 8); } });
@@ -1184,19 +1193,19 @@ function audioFrame(w: World, dayFrac: number | undefined): void {
   try {
     audio.mixer.pollGamepadUnlock(navigator.getGamepads?.() as never);
     const inGame = session.player !== undefined; const paused = !!menus?.nav.isOpenId("pause") && !!spStatus; // singleplayer pause: world audio stops, UI stays live
-    audio.frame(w, session.player, session.client?.tiles.tiles, dayFrac, !inGame ? "menu" : paused ? "off" : "game", performance.now() / 1000, session.client?.serverTickEstimate);
+    audio.frame(w, session.player, session.client?.tiles.tiles, dayFrac, !inGame ? "menu" : "game", performance.now() / 1000, session.client?.serverTickEstimate, paused);
   } catch { /* audio must never break a frame */ }
 }
 /** UI sounds: button clicks (touch/mouse/gamepad A all dispatch click), hover/focus, toasts. */
 function wireUiSounds(a: AudioSystem): void {
   let hoverAt = 0; const hover = (t: EventTarget | null): void => { const now = performance.now(); if (now - hoverAt < 60 || !(t instanceof HTMLElement) || !t.closest("button,select,[role=button]")) return; hoverAt = now; a.ui("ui.hover"); };
-  document.addEventListener("click", (e) => { const b = e.target instanceof HTMLElement ? e.target.closest("button") : null; if (!b || /^(vol-|mute-|audio-)/.test(b.dataset["key"] ?? "")) return; a.ui(/back|close|cancel/i.test(b.textContent ?? "") ? "ui.back" : "ui.click"); }, true);
+  document.addEventListener("click", (e) => { const b = e.target instanceof HTMLElement ? e.target.closest("button") : null; if (!b || /^(vol-|mute-|audio-)/.test(b.dataset["key"] ?? "")) return; a.ui(b.closest('[data-menu="guide"]') && (b.getAttribute("role") === "tab" || /next|prev|page|chapter|chronicle/i.test(b.textContent ?? "")) ? "ui.page_turn" : /compass/i.test(b.dataset["role"] ?? b.getAttribute("aria-label") ?? "") ? "ui.compass" : /back|close|cancel/i.test(b.textContent ?? "") ? "ui.back" : "ui.click"); }, true);
   document.addEventListener("pointerover", (e) => hover(e.target), true);
   document.addEventListener("focusin", (e) => hover(e.target), true);
   document.addEventListener("keydown", (e) => { if (e.code === "KeyH" && !e.repeat && a.driving && !menus?.nav.isOpen && !(e.target instanceof HTMLInputElement)) a.horn(); });
   // ADR-809: "levelup" and "track" toasts are silent — the track reading (ADR-724) is a
   // visual note only now; every other toast keeps its ui.notify.
-  new MutationObserver((ms) => { for (const m of ms) { const el = m.target; if (el instanceof HTMLElement && el.id === "farm-toast" && el.textContent) { if (el.dataset["kind"] !== "levelup" && el.dataset["kind"] !== "track") a.ui("ui.notify"); return; } } })
+  new MutationObserver((ms) => { for (const m of ms) { const el = m.target; if (el instanceof HTMLElement && el.id === "farm-toast" && el.textContent) { if (el.dataset["kind"] === "warn") a.ui("ui.toast.warn"); else if (el.dataset["kind"] !== "levelup" && el.dataset["kind"] !== "track") a.ui("ui.notify"); return; } } })
     .observe(document.body, { childList: true, subtree: true });
 }
 function frame(now: number): void { requestAnimationFrame(frame); const dt = Math.min(now - last, 250); last = now; frameNo++; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n, "track"); } if (frameNo % 30 === 0) checkDiscoveries(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }

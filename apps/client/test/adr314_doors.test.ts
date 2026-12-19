@@ -103,7 +103,8 @@ describe("ADR-314 swing sequence", () => {
 
 describe("ADR-314 door SFX", () => {
   it("swing set for doors, hatches, shutters and the hall door; gate set for fence and clan gates", () => {
-    for (const k of ["door", "hatch_wood", "window_shutters", "clan_hall_door"]) { expect(doorSfxKey(k, true)).toBe("door.open.swing"); expect(doorSfxKey(k, false)).toBe("door.close.swing"); }
+    for (const k of ["door", "window_shutters", "clan_hall_door"]) { expect(doorSfxKey(k, true)).toBe("door.open.swing"); expect(doorSfxKey(k, false)).toBe("door.close.swing"); }
+    expect(doorSfxKey("hatch_wood", true)).toBe("door.hatch"); expect(doorSfxKey("hatch_wood", false)).toBe("door.hatch");
     for (const k of ["fence_gate", "gate_clan"]) { expect(doorSfxKey(k, true)).toBe("door.open.gate"); expect(doorSfxKey(k, false)).toBe("door.close.gate"); }
     const bank = JSON.parse(readFileSync(resolve(root, "apps/client/src/audio/bank.json"), "utf8"));
     for (const k of ["door.open.swing", "door.close.swing", "door.open.gate", "door.close.gate"]) expect(bank[k] ?? bank.events?.[k] ?? bank.sounds?.[k], k).toBeDefined();

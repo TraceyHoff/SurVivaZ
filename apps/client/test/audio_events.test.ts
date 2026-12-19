@@ -10,7 +10,7 @@ function settled(): AudioDirector { const d = new AudioDirector(); d.settleSec =
 const keys = (r: { events: { key: string }[] }): string[] => r.events.map((e) => e.key);
 describe("ADR-117 event mapping", () => {
   test("helpers: surface, weapon class, tier material", () => {
-    expect(surfaceOf(1)).toBe("water"); expect(surfaceOf(9)).toBe("dirt"); expect(surfaceOf(8)).toBe("water"); expect(surfaceOf(2)).toBe("sand"); expect(surfaceOf(5)).toBe("stone"); expect(surfaceOf(3, "wood")).toBe("wood");
+    expect(surfaceOf(1)).toBe("water"); expect(surfaceOf(9)).toBe("mud"); expect(surfaceOf(8)).toBe("water"); expect(surfaceOf(2)).toBe("sand"); expect(surfaceOf(5)).toBe("stone"); expect(surfaceOf(3, "wood")).toBe("wood");
     expect(weaponClass("machete")).toBe("blade"); expect(weaponClass("maul")).toBe("blunt"); expect(weaponClass(undefined)).toBe("fists"); expect(weaponClass("rifle")).toBe("rifle");
     expect(tierMaterial(0)).toBe("wood"); expect(tierMaterial(2)).toBe("stone"); expect(tierMaterial(4)).toBe("metal");
   });
@@ -67,7 +67,7 @@ describe("ADR-117 event mapping", () => {
     const d = new AudioDirector(); d.settleSec = 1; const door = { id: 2, kind: "piece" as const, x: 1, y: 0, z: 0, sub: "door_metal", door: 0, material: "metal" };
     expect(keys(d.step([door, { id: 30, kind: "piece", x: 2, y: 0, z: 0, sub: "wall", material: "wood" }], { now: 0, listener: L }))).toEqual([]);
     expect(keys(d.step([door], { now: 0.5, listener: L }))).toEqual([]); // despawn before settle: silent
-    expect(keys(d.step([{ ...door, door: 1 }, { id: 31, kind: "explosive", x: 3, y: 0, z: 0, sub: "" }], { now: 2, listener: L }))).toEqual(["door.open.swing"]); // ADR-314: Art's swing set (was door.open.metal)
+    expect(keys(d.step([{ ...door, door: 1 }, { id: 31, kind: "explosive", x: 3, y: 0, z: 0, sub: "" }], { now: 2, listener: L }))).toEqual(["door.open.metal"]); // ADR-824: tier-specific metal door SFX
     expect(keys(d.step([{ ...door, door: 1 }], { now: 2.1, listener: L }))).toContain("explosion");
     expect(keys(d.step([{ ...door, door: 1 }, { id: 40, kind: "piece", x: 2, y: 2, z: 0, sub: "wall", material: "stone" }], { now: 3, listener: L }))).toContain("build.place.stone");
     const bulk = Array.from({ length: 10 }, (_, i): EntSnap => ({ id: 100 + i, kind: "piece", x: 1, y: 1, z: 0, sub: "wall" }));
@@ -80,9 +80,9 @@ describe("ADR-117 music + ambience", () => {
     const m = new MusicDirector(() => 0.5, [10, 10], [5, 5], 1);
     for (let i = 0; i < 20; i++) m.step({ mode: "menu", night: false, threat: 0, dt: 0.1 }); expect(m.gains["music.menu"]).toBe(1);
     for (let i = 0; i < 20; i++) m.step({ mode: "game", night: false, threat: 0, dt: 0.1 }); expect(m.gains["music.menu"]).toBe(0); expect(m.gains["music.explore"]).toBe(1);
-    for (let i = 0; i < 20; i++) m.step({ mode: "game", night: true, threat: 0, dt: 0.1 }); expect(m.gains["music.night"]).toBe(1); expect(m.gains["music.explore"]).toBe(0);
-    for (let i = 0; i < 100; i++) m.step({ mode: "game", night: true, threat: 0, dt: 0.1 }); expect(m.phase).toBe("gap"); expect(m.gains["music.night"]).toBe(0);
-    for (let i = 0; i < 40; i++) m.step({ mode: "game", night: true, threat: 1, dt: 0.1 }); expect(m.gains["music.combat.low"]).toBe(1); expect(m.gains["music.combat.high"]).toBeGreaterThan(0.5);
+    for (let i = 0; i < 60; i++) m.step({ mode: "game", night: true, threat: 0, dt: 0.1 }); expect(m.gains["music.night"]).toBe(1); expect(m.gains["music.explore"]).toBe(0);
+    for (let i = 0; i < 40; i++) m.step({ mode: "game", night: true, threat: 0, dt: 0.1 }); expect(m.phase).toBe("gap"); expect(m.gains["music.night"]).toBe(0);
+    for (let i = 0; i < 40; i++) m.step({ mode: "game", night: true, threat: 1, dt: 0.1 }); expect(m.gains["music.combat.high"]).toBe(1);
   });
   test("ambience: day/night beds, biome pick, rain indoor variant, storm thunder", () => {
     expect(daylight(0)).toBe(0); expect(daylight(0.5)).toBe(1); expect(daylight(0.25)).toBeCloseTo(0.5);

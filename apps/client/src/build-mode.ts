@@ -48,6 +48,8 @@ export interface BuildModeOptions {
   onBack?(): void;
   /** ADR-171: road tool / sign placing from inside build mode (HUD 🛣 / 🪧, KBM T / N, pad LT+X / LT+Y). Build mode stops first. */
   tools?: { road(): void; sign(): void };
+  /** ADR-824: build mode SFX callback (rotate / invalid ghost). */
+  sound?(key: string): void;
 }
 export type BuildActionId = "repair" | "upgrade" | "demolish" | "reclaim" | "move";
 export interface BuildContextAction { id: BuildActionId; label: string; hint: string; enabled: boolean; armed?: boolean;
@@ -186,9 +188,9 @@ export class BuildMode {
   /** ADR-318: cancel a move: the piece never left (nothing was sent), back to demolish mode. */
   cancelMove(): void { if (!this.moveFrom) return; this.sel = undefined; this.preview = undefined; this.moveFrom = undefined; this.toast = "Move cancelled"; this.refresh(); }
   stop(): void { if (!this.active) return; this.editing = false; this.moveFrom = undefined; this.sel = undefined; this.preview = undefined; this.target = undefined; this.snapPick = undefined; this.touchPoint = undefined; this.padOffset = undefined; this.disarm(); this.o.input.pop("Building"); this.o.onActiveChange?.(false); }
-  rotate(dir: 1 | -1): void { const c = this.o.ctx(); if (!this.sel || !c) return; if (this.freePlacing) { this.fineRot = (this.fineRot + dir + FINE_ROT_STEPS) % FINE_ROT_STEPS; this.refresh(); return; } // ADR-211: step from the rotation shown (a corner may have auto-fitted it); RB then overrides auto-fit at this junction
+  rotate(dir: 1 | -1): void { const c = this.o.ctx(); if (!this.sel || !c) return; if (this.freePlacing) { this.fineRot = (this.fineRot + dir + FINE_ROT_STEPS) % FINE_ROT_STEPS; this.o.sound?.("build.rotate"); this.refresh(); return; } // ADR-211: step from the rotation shown (a corner may have auto-fitted it); RB then overrides auto-fit at this junction
     const shown = this.preview?.request.rot; if (this.preview?.magnet !== undefined && shown !== undefined && shown < FINE_ROT) this.rot = shown;
-    this.rot = rotateStep(c.world, this.sel.piece, this.rot, dir); this.rotLockAt = this.preview ? { x: Math.round(this.preview.x), y: Math.round(this.preview.y) } : { x: NaN, y: NaN }; this.refresh(); }
+    this.rot = rotateStep(c.world, this.sel.piece, this.rot, dir); this.o.sound?.("build.rotate"); this.rotLockAt = this.preview ? { x: Math.round(this.preview.x), y: Math.round(this.preview.y) } : { x: NaN, y: NaN }; this.refresh(); }
   /** ADR-211: junction where the player last rotated by hand (corner auto-fit off there; moving to another junction re-enables it). */
   private rotLockAt: { x: number; y: number } | undefined;
   setLevel(dir: 1 | -1): void { const c = this.o.ctx(); if (!this.active || !c) return; const max = gameplayDefs(c.world).building.maxLevel; this.level = Math.max(0, Math.min(max, this.level + dir)); this.disarm(); this.refresh(); }
@@ -219,7 +221,7 @@ export class BuildMode {
     const reason = mv ? (c.world.isAlive(mv.entity) ? validateMove(c.world, c.player, mv.entity, { ...slot, level: p.level }) : 1)
       : typeof sn === "number" ? sn : validatePlacement(c.world, c.player, sn!);
     p.reason = reason; p.valid = reason === 0;
-    if (reason) { this.toast = buildFailText(reason); return false; }
+    if (reason) { this.toast = buildFailText(reason); this.o.sound?.("build.ghost_invalid"); return false; }
     if (mv) { // ADR-318: one atomic command; back to demolish mode either way (the server re-validates and fails cleanly)
       const sent = this.o.send(moveIntent(mv.entity, p)); this.toast = sent ? `Moving ${label(mv.pieceKey)}…` : "Not connected";
       this.sel = undefined; this.preview = undefined; this.moveFrom = undefined; this.confirmLatch = true; this.target = undefined; if (this.device() === "touch") this.touchPoint = undefined; this.refresh(); return sent;

@@ -112,47 +112,1247 @@ const rows = [
   ["amb.bird", "ambient", 0, 8, 1.5, "chirp", 2800, 0.3, 10, 2], ["amb.owl", "ambient", 0, 3, 1.5, "hoot", 420, 0.35, 10, 1],
   ["amb.zombie_distant", "ambient", 0, 6, 3, "groan", 90, 0.25, 10, 1], ["amb.water.shore", "ambient", 1, 2, 12, "water", 0, 0.45, 25, 1],
   ["amb.indoor", "ambient", 1, 1, 12, "rumble", 0, 0.2, 15, 1],
-  // music (streamed; layers crossfade by state)
-  ["music.menu", "music", 1, 1, 120, "music_menu", 0, 0.6, 100, 1], ["music.explore", "music", 1, 3, 150, "music_calm", 0, 0.5, 100, 1],
-  ["music.night", "music", 1, 2, 150, "music_night", 0, 0.5, 100, 1], ["music.combat.low", "music", 1, 1, 90, "music_combat_low", 0, 0.5, 100, 1],
-  ["music.combat.high", "music", 1, 1, 90, "music_combat_high", 0, 0.55, 100, 1], ["music.stinger.death", "music", 0, 1, 4, "music_death", 0, 0.7, 100, 1],
-  ["music.stinger.dawn", "music", 0, 1, 6, "fanfare", 392, 0.5, 100, 1],
+  // music (streamed; ADR-334 .m4a-only; ADR-823 multi-genre layers)
+  ["music.menu", "music", 1, 2, 120, "music_menu", 0, 0.6, 100, 1, ["audio/music/music_title_hearth_1", "audio/music/music_menu_1"]],
+  ["music.explore", "music", 1, 6, 150, "music_calm", 0, 0.5, 100, 1, ["audio/music/music_americana_roam_1", "audio/music/music_pop_spring_1", "audio/music/music_folk_campfire_1", "audio/music/music_explore_1", "audio/music/music_explore_2", "audio/music/music_explore_3"]],
+  ["music.homestead", "music", 1, 3, 90, "music_calm", 0, 0.5, 100, 1, ["audio/music/music_folk_campfire_1", "audio/music/music_bluegrass_farm_1", "audio/music/music_lofi_craft_1"]],
+  ["music.building", "music", 1, 1, 90, "music_calm", 0, 0.5, 100, 1, ["audio/music/music_lofi_craft_1"]],
+  ["music.farming", "music", 1, 1, 90, "music_calm", 0, 0.5, 100, 1, ["audio/music/music_bluegrass_farm_1"]],
+  ["music.coastal", "music", 1, 1, 90, "music_calm", 0, 0.5, 100, 1, ["audio/music/music_bossa_shore_1"]],
+  ["music.dusk", "music", 1, 1, 90, "music_calm", 0, 0.5, 100, 1, ["audio/music/music_postrock_dusk_1"]],
+  ["music.night", "music", 1, 3, 150, "music_night", 0, 0.5, 100, 1, ["audio/music/music_synthwave_night_1", "audio/music/music_night_1", "audio/music/music_night_2"]],
+  ["music.winter", "music", 1, 1, 90, "music_calm", 0, 0.5, 100, 1, ["audio/music/music_chamber_winter_1"]],
+  ["music.rain", "music", 1, 1, 90, "music_calm", 0, 0.5, 100, 1, ["audio/music/music_rain_jazz_1"]],
+  ["music.disaster", "music", 1, 1, 90, "music_combat_low", 0, 0.55, 100, 1, ["audio/music/music_hybrid_wildfire_1"]],
+  ["music.combat.low", "music", 1, 2, 90, "music_combat_low", 0, 0.5, 100, 1, ["audio/music/music_industrial_horde_1", "audio/music/music_combat_low_1"]],
+  ["music.combat.high", "music", 1, 2, 90, "music_combat_high", 0, 0.55, 100, 1, ["audio/music/music_rock_raid_1", "audio/music/music_combat_high_1"]],
+  ["music.stinger.death", "music", 0, 1, 4, "music_death", 0, 0.7, 100, 1, ["audio/music/music_stinger_death_1"]],
+  ["music.stinger.dawn", "music", 0, 1, 6, "fanfare", 392, 0.5, 100, 1, ["audio/music/music_stinger_dawn_1"]],
 ];
-// Delivered recordings: packages/assets/pack/audio/<dir>/<key with dots as _>_<n>.ogg (+ .m4a) replace the placeholders.
+// ADR-824: 75 realistic SFX & trigger-audit keys (including real recordings for alarm.tripwire and alarm.camera)
+const SFX_MANIFEST_ENTRIES = [
+  {
+    "key": "footstep.snow",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/footstep_snow_1",
+      "audio/sfx/footstep_snow_2",
+      "audio/sfx/footstep_snow_3"
+    ],
+    "volume": 0.52,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 120,
+    "maxDist": 14,
+    "maxVoices": 4,
+    "priority": 40
+  },
+  {
+    "key": "footstep.ash",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/footstep_ash_1",
+      "audio/sfx/footstep_ash_2",
+      "audio/sfx/footstep_ash_3"
+    ],
+    "volume": 0.48,
+    "pitchJitter": 0.09,
+    "volumeJitter": 0.06,
+    "cooldownMs": 120,
+    "maxDist": 14,
+    "maxVoices": 4,
+    "priority": 40
+  },
+  {
+    "key": "footstep.mud",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/footstep_mud_1",
+      "audio/sfx/footstep_mud_2",
+      "audio/sfx/footstep_mud_3"
+    ],
+    "volume": 0.55,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 120,
+    "maxDist": 14,
+    "maxVoices": 4,
+    "priority": 40
+  },
+  {
+    "key": "footstep.ice",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/footstep_ice_1",
+      "audio/sfx/footstep_ice_2",
+      "audio/sfx/footstep_ice_3"
+    ],
+    "volume": 0.5,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 120,
+    "maxDist": 14,
+    "maxVoices": 4,
+    "priority": 40
+  },
+  {
+    "key": "footstep.metal",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/footstep_metal_1",
+      "audio/sfx/footstep_metal_2"
+    ],
+    "volume": 0.54,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 120,
+    "maxDist": 16,
+    "maxVoices": 4,
+    "priority": 40
+  },
+  {
+    "key": "weather.blizzard",
+    "bus": "ambient",
+    "loop": 1,
+    "files": [
+      "audio/ambience/weather_blizzard_1"
+    ],
+    "volume": 0.58,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxVoices": 1,
+    "priority": 40
+  },
+  {
+    "key": "weather.blizzard.indoor",
+    "bus": "ambient",
+    "loop": 1,
+    "files": [
+      "audio/ambience/weather_blizzard_indoor_1"
+    ],
+    "volume": 0.45,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxVoices": 1,
+    "priority": 40
+  },
+  {
+    "key": "weather.wind.gust",
+    "bus": "ambient",
+    "loop": 0,
+    "files": [
+      "audio/ambience/weather_wind_gust_1",
+      "audio/ambience/weather_wind_gust_2"
+    ],
+    "volume": 0.48,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 3000,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "weather.thunder.dry",
+    "bus": "ambient",
+    "loop": 0,
+    "files": [
+      "audio/ambience/weather_thunder_dry_1",
+      "audio/ambience/weather_thunder_dry_2"
+    ],
+    "volume": 0.72,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 4000,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "weather.ice.crack",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/weather_ice_crack_1",
+      "audio/sfx/weather_ice_crack_2"
+    ],
+    "volume": 0.6,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 1200,
+    "maxDist": 20,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "weather.snow.fall_off",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/weather_snow_fall_off_1",
+      "audio/sfx/weather_snow_fall_off_2"
+    ],
+    "volume": 0.52,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 800,
+    "maxDist": 18,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "wildfire.roar",
+    "bus": "ambient",
+    "loop": 1,
+    "files": [
+      "audio/ambience/wildfire_roar_1"
+    ],
+    "volume": 0.65,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 28,
+    "maxVoices": 2,
+    "priority": 70
+  },
+  {
+    "key": "wildfire.ember",
+    "bus": "ambient",
+    "loop": 1,
+    "files": [
+      "audio/ambience/wildfire_ember_1"
+    ],
+    "volume": 0.48,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 18,
+    "maxVoices": 3,
+    "priority": 70
+  },
+  {
+    "key": "wildfire.ignite_tree",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/wildfire_ignite_tree_1",
+      "audio/sfx/wildfire_ignite_tree_2"
+    ],
+    "volume": 0.7,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 400,
+    "maxDist": 24,
+    "maxVoices": 3,
+    "priority": 70
+  },
+  {
+    "key": "structure.burn.creak",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/structure_burn_creak_1",
+      "audio/sfx/structure_burn_creak_2"
+    ],
+    "volume": 0.58,
+    "pitchJitter": 0.09,
+    "volumeJitter": 0.06,
+    "cooldownMs": 1000,
+    "maxDist": 20,
+    "maxVoices": 3,
+    "priority": 70
+  },
+  {
+    "key": "structure.burn.collapse",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/structure_burn_collapse_1",
+      "audio/sfx/structure_burn_collapse_2"
+    ],
+    "volume": 0.8,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 500,
+    "maxDist": 26,
+    "maxVoices": 3,
+    "priority": 70
+  },
+  {
+    "key": "wildfire.sizzle_rain",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/wildfire_sizzle_rain_1",
+      "audio/sfx/wildfire_sizzle_rain_2"
+    ],
+    "volume": 0.52,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 800,
+    "maxDist": 18,
+    "maxVoices": 3,
+    "priority": 70
+  },
+  {
+    "key": "sleep.tuck_in",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/sleep_tuck_in_1",
+      "audio/sfx/sleep_tuck_in_2"
+    ],
+    "volume": 0.55,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 400,
+    "maxDist": 10,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "sleep.breathe",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/sleep_breathe_1"
+    ],
+    "volume": 0.32,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 8,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "sleep.snore",
+    "bus": "voice",
+    "loop": 0,
+    "files": [
+      "audio/voice/sleep_snore_1",
+      "audio/voice/sleep_snore_2"
+    ],
+    "volume": 0.36,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 4500,
+    "maxDist": 10,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "sleep.wake",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/sleep_wake_1",
+      "audio/sfx/sleep_wake_2"
+    ],
+    "volume": 0.52,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 400,
+    "maxDist": 10,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "sleep.yawn",
+    "bus": "voice",
+    "loop": 0,
+    "files": [
+      "audio/voice/sleep_yawn_1"
+    ],
+    "volume": 0.45,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 2000,
+    "maxDist": 10,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "amb.river.flow",
+    "bus": "ambient",
+    "loop": 1,
+    "files": [
+      "audio/ambience/amb_river_flow_1"
+    ],
+    "volume": 0.48,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 24,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "amb.waterfall",
+    "bus": "ambient",
+    "loop": 1,
+    "files": [
+      "audio/ambience/amb_waterfall_1"
+    ],
+    "volume": 0.62,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 30,
+    "maxVoices": 1,
+    "priority": 40
+  },
+  {
+    "key": "water.splash.enter",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/water_splash_enter_1",
+      "audio/sfx/water_splash_enter_2"
+    ],
+    "volume": 0.62,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 350,
+    "maxDist": 18,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "water.wade",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/water_wade_1",
+      "audio/sfx/water_wade_2"
+    ],
+    "volume": 0.5,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 220,
+    "maxDist": 14,
+    "maxVoices": 4,
+    "priority": 40
+  },
+  {
+    "key": "well.draw",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/well_draw_1",
+      "audio/sfx/well_draw_2"
+    ],
+    "volume": 0.58,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 600,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "preserve.dry_hang",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/preserve_dry_hang_1",
+      "audio/sfx/preserve_dry_hang_2"
+    ],
+    "volume": 0.54,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 200,
+    "maxDist": 12,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "preserve.jar_seal",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/preserve_jar_seal_1",
+      "audio/sfx/preserve_jar_seal_2"
+    ],
+    "volume": 0.58,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 200,
+    "maxDist": 12,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "preserve.salt_scoop",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/preserve_salt_scoop_1",
+      "audio/sfx/preserve_salt_scoop_2"
+    ],
+    "volume": 0.54,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 200,
+    "maxDist": 12,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "placeable.cold_store.open",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/placeable_cold_store_open_1"
+    ],
+    "volume": 0.58,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 250,
+    "maxDist": 14,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "placeable.cold_store.close",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/placeable_cold_store_close_1"
+    ],
+    "volume": 0.58,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 250,
+    "maxDist": 14,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "trade.coin",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/trade_coin_1",
+      "audio/sfx/trade_coin_2"
+    ],
+    "volume": 0.56,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 150,
+    "maxDist": 12,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "trade.stall_bell",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/trade_stall_bell_1"
+    ],
+    "volume": 0.55,
+    "pitchJitter": 0.04,
+    "volumeJitter": 0.06,
+    "cooldownMs": 500,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "door.open.twig",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/door_open_twig_1",
+      "audio/sfx/door_open_twig_2"
+    ],
+    "volume": 0.55,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 180,
+    "maxDist": 16,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "door.close.twig",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/door_close_twig_1",
+      "audio/sfx/door_close_twig_2"
+    ],
+    "volume": 0.55,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 180,
+    "maxDist": 16,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "door.open.stone",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/door_open_stone_1",
+      "audio/sfx/door_open_stone_2"
+    ],
+    "volume": 0.68,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 250,
+    "maxDist": 18,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "door.close.stone",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/door_close_stone_1",
+      "audio/sfx/door_close_stone_2"
+    ],
+    "volume": 0.7,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 250,
+    "maxDist": 18,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "door.hatch",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/door_hatch_1",
+      "audio/sfx/door_hatch_2"
+    ],
+    "volume": 0.6,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 200,
+    "maxDist": 16,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "build.upgrade",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/build_upgrade_1",
+      "audio/sfx/build_upgrade_2"
+    ],
+    "volume": 0.68,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 200,
+    "maxDist": 18,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "build.demolish",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/build_demolish_1",
+      "audio/sfx/build_demolish_2"
+    ],
+    "volume": 0.72,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 250,
+    "maxDist": 20,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "build.rotate",
+    "bus": "ui",
+    "loop": 0,
+    "files": [
+      "audio/ui/build_rotate_1"
+    ],
+    "volume": 0.42,
+    "pitchJitter": 0.04,
+    "volumeJitter": 0.06,
+    "cooldownMs": 60,
+    "maxVoices": 2,
+    "priority": 50
+  },
+  {
+    "key": "item.repair",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/item_repair_1",
+      "audio/sfx/item_repair_2"
+    ],
+    "volume": 0.62,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 250,
+    "maxDist": 14,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "vehicle.wagon.roll",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/vehicle_wagon_roll_1"
+    ],
+    "volume": 0.54,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 20,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "vehicle.wagon.creak",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/vehicle_wagon_creak_1",
+      "audio/sfx/vehicle_wagon_creak_2"
+    ],
+    "volume": 0.5,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 1200,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "vehicle.hitch",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/vehicle_hitch_1",
+      "audio/sfx/vehicle_hitch_2"
+    ],
+    "volume": 0.64,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 300,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "vehicle.boat.paddle",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/vehicle_boat_paddle_1",
+      "audio/sfx/vehicle_boat_paddle_2"
+    ],
+    "volume": 0.56,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 450,
+    "maxDist": 18,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "vehicle.boat.wake",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/vehicle_boat_wake_1"
+    ],
+    "volume": 0.5,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 22,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "vehicle.boat.motor",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/vehicle_boat_motor_1"
+    ],
+    "volume": 0.58,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 24,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "power.generator.loop",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/power_generator_loop_1"
+    ],
+    "volume": 0.5,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 20,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "power.wind_turbine.loop",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/power_wind_turbine_loop_1"
+    ],
+    "volume": 0.42,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 22,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "power.waterwheel.loop",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/power_waterwheel_loop_1"
+    ],
+    "volume": 0.48,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 20,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "power.switch",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/power_switch_1",
+      "audio/sfx/power_switch_2"
+    ],
+    "volume": 0.56,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 120,
+    "maxDist": 12,
+    "maxVoices": 3,
+    "priority": 40
+  },
+  {
+    "key": "power.machine.loop",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/power_machine_loop_1"
+    ],
+    "volume": 0.44,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "power.sprinkler.loop",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/power_sprinkler_loop_1"
+    ],
+    "volume": 0.42,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "combat.block.raise",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/combat_block_raise_1",
+      "audio/sfx/combat_block_raise_2"
+    ],
+    "volume": 0.55,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 150,
+    "maxDist": 14,
+    "maxVoices": 3,
+    "priority": 70
+  },
+  {
+    "key": "combat.block.hit",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/combat_block_hit_1",
+      "audio/sfx/combat_block_hit_2",
+      "audio/sfx/combat_block_hit_3"
+    ],
+    "volume": 0.74,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 100,
+    "maxDist": 18,
+    "maxVoices": 4,
+    "priority": 70
+  },
+  {
+    "key": "alarm.tripwire",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/alarm_tripwire_1",
+      "audio/sfx/alarm_tripwire_2"
+    ],
+    "volume": 0.76,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 800,
+    "maxDist": 24,
+    "maxVoices": 2,
+    "priority": 70
+  },
+  {
+    "key": "alarm.camera",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/alarm_camera_1",
+      "audio/sfx/alarm_camera_2"
+    ],
+    "volume": 0.68,
+    "pitchJitter": 0.03,
+    "volumeJitter": 0.06,
+    "cooldownMs": 1200,
+    "maxDist": 22,
+    "maxVoices": 2,
+    "priority": 70
+  },
+  {
+    "key": "fishing.cast",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/fishing_cast_1",
+      "audio/sfx/fishing_cast_2"
+    ],
+    "volume": 0.56,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 400,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "fishing.bite",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/fishing_bite_1",
+      "audio/sfx/fishing_bite_2"
+    ],
+    "volume": 0.62,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 300,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "fishing.reel",
+    "bus": "sfx",
+    "loop": 1,
+    "files": [
+      "audio/sfx/fishing_reel_1"
+    ],
+    "volume": 0.46,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxDist": 14,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "fishing.catch",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/fishing_catch_1",
+      "audio/sfx/fishing_catch_2"
+    ],
+    "volume": 0.65,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 400,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "rope.throw",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/rope_throw_1",
+      "audio/sfx/rope_throw_2"
+    ],
+    "volume": 0.56,
+    "pitchJitter": 0.07,
+    "volumeJitter": 0.06,
+    "cooldownMs": 250,
+    "maxDist": 14,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "rope.tie",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/rope_tie_1",
+      "audio/sfx/rope_tie_2"
+    ],
+    "volume": 0.54,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 250,
+    "maxDist": 12,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "pet.whistle",
+    "bus": "voice",
+    "loop": 0,
+    "files": [
+      "audio/voice/pet_whistle_1",
+      "audio/voice/pet_whistle_2"
+    ],
+    "volume": 0.6,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 700,
+    "maxDist": 22,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "pet.tame",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/pet_tame_1"
+    ],
+    "volume": 0.62,
+    "pitchJitter": 0.03,
+    "volumeJitter": 0.06,
+    "cooldownMs": 500,
+    "maxDist": 16,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "medical.bandage",
+    "bus": "sfx",
+    "loop": 0,
+    "files": [
+      "audio/sfx/medical_bandage_1",
+      "audio/sfx/medical_bandage_2"
+    ],
+    "volume": 0.52,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 400,
+    "maxDist": 10,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "player.cough",
+    "bus": "voice",
+    "loop": 0,
+    "files": [
+      "audio/voice/player_cough_1",
+      "audio/voice/player_cough_2"
+    ],
+    "volume": 0.5,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 3000,
+    "maxDist": 12,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "amb.season.birds_spring",
+    "bus": "ambient",
+    "loop": 0,
+    "files": [
+      "audio/ambience/amb_season_birds_spring_1",
+      "audio/ambience/amb_season_birds_spring_2"
+    ],
+    "volume": 0.46,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 5000,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "amb.season.cicadas",
+    "bus": "ambient",
+    "loop": 1,
+    "files": [
+      "audio/ambience/amb_season_cicadas_1"
+    ],
+    "volume": 0.36,
+    "pitchJitter": 0,
+    "volumeJitter": 0,
+    "maxVoices": 1,
+    "priority": 40
+  },
+  {
+    "key": "amb.season.leaves_rustle",
+    "bus": "ambient",
+    "loop": 0,
+    "files": [
+      "audio/ambience/amb_season_leaves_rustle_1",
+      "audio/ambience/amb_season_leaves_rustle_2"
+    ],
+    "volume": 0.42,
+    "pitchJitter": 0.08,
+    "volumeJitter": 0.06,
+    "cooldownMs": 3500,
+    "maxVoices": 2,
+    "priority": 40
+  },
+  {
+    "key": "ui.page_turn",
+    "bus": "ui",
+    "loop": 0,
+    "files": [
+      "audio/ui/ui_page_turn_1",
+      "audio/ui/ui_page_turn_2"
+    ],
+    "volume": 0.48,
+    "pitchJitter": 0.06,
+    "volumeJitter": 0.06,
+    "cooldownMs": 120,
+    "maxVoices": 2,
+    "priority": 50
+  },
+  {
+    "key": "ui.map_pin",
+    "bus": "ui",
+    "loop": 0,
+    "files": [
+      "audio/ui/ui_map_pin_1"
+    ],
+    "volume": 0.5,
+    "pitchJitter": 0.05,
+    "volumeJitter": 0.06,
+    "cooldownMs": 100,
+    "maxVoices": 2,
+    "priority": 50
+  },
+  {
+    "key": "ui.compass",
+    "bus": "ui",
+    "loop": 0,
+    "files": [
+      "audio/ui/ui_compass_1"
+    ],
+    "volume": 0.46,
+    "pitchJitter": 0.04,
+    "volumeJitter": 0.06,
+    "cooldownMs": 100,
+    "maxVoices": 2,
+    "priority": 50
+  }
+];
+
+// Delivered recordings: packages/assets/pack/audio/<dir>/<key with dots as _>_<n>.(m4a|ogg) replace the placeholders.
 const AUDIO_DIR = { sfx: "sfx", ui: "ui", ambient: "ambience", music: "music", voice: "voice" };
 const delivered = (key, bus) => {
-  const base = key.replaceAll(".", "_"); const re = new RegExp(`^${base}_(\\d+)\\.ogg$`); const out = [];
+  const base = key.replaceAll(".", "_"); const re = new RegExp(`^${base}_(\\d+)\\.(?:m4a|ogg)$`); const seen = new Map();
   for (const d of new Set([AUDIO_DIR[bus], "music"])) {
     const dir = `${R}packages/assets/pack/audio/${d}`;
     if (!existsSync(dir)) continue;
-    for (const f of readdirSync(dir)) { const m = f.match(re); if (m) out.push([+m[1], `audio/${d}/${base}_${m[1]}`]); }
+    for (const f of readdirSync(dir)) { const m = f.match(re); if (m && !seen.has(+m[1])) seen.set(+m[1], `audio/${d}/${base}_${m[1]}`); }
   }
-  return out.sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  return [...seen.entries()].sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 };
 let deliveredCount = 0;
 const sounds = {}; const md = [];
 for (const [key, bus, loop, variants, len, synth, freq, volume, priority, maxVoices, placeholder] of rows) {
-  const got = delivered(key, bus); deliveredCount += Math.min(got.length, variants);
+  const stream = bus === "music";
+  const got = stream && placeholder ? placeholder : delivered(key, bus);
+  deliveredCount += Math.min(got.length, variants);
   const files = got.length ? got : placeholder;
   if (sounds[key]) throw new Error(`dup ${key}`);
-  const stream = bus === "music";
-  sounds[key] = { bus, ...(files ? { files } : {}), volume, pitchJitter: bus === "music" || bus === "ui" ? 0.02 : loop ? 0.03 : 0.08, volumeJitter: loop || bus === "music" ? 0 : 0.12,
-    loop: !!loop, ...(stream ? { stream: true } : {}), priority, maxVoices, synth: { r: synth, f: Math.round(freq), len: Math.min(len, stream ? 16 : loop ? 4 : len) } };
-  const fmt = stream ? "ogg/opus 96-128 kbps stereo + m4a (AAC) fallback, -16 LUFS, seamless loop points" : bus === "ambient" && loop ? "ogg/opus 64-96 kbps stereo + m4a fallback, seamless loop" : "ogg/opus mono 48 kHz + m4a fallback, peak -1 dBFS";
+  sounds[key] = {
+    bus,
+    ...(files ? { files } : {}),
+    volume,
+    pitchJitter: stream ? 0 : bus === "ui" ? 0.02 : loop ? 0.03 : 0.08,
+    volumeJitter: loop || stream ? 0 : 0.12,
+    loop: !!loop,
+    ...(stream ? { stream: true } : {}),
+    priority,
+    maxVoices,
+    synth: { r: synth, f: Math.round(freq), len: Math.min(len, stream ? 16 : loop ? 4 : len) },
+  };
+  const fmt = stream ? "m4a (AAC-LC 80 kbps stereo +faststart, -16.5 LUFS, seamless loop)" : bus === "ambient" && loop ? "ogg/opus + m4a stereo, seamless loop" : "ogg/opus + m4a 48 kHz, peak <= -1 dBFS";
   md.push(`| \`${key}\` | ${bus} | ${loop ? "loop" : "one-shot"} | ${variants} | ${len < 1 ? `${Math.round(len * 1000)} ms` : `${len} s`} | ${fmt} | ${got.length ? `delivered: ${got.length} file(s)` : files ? `has placeholder: ${files.length} file(s)` : "new"} |`);
 }
-const bank = { $comment: "ADR-117 sound bank, GENERATED by scripts/gen-audio-bank.mjs (edit the table there). files are extensionless under art/pack/; formats are tried in order per browser support; synth = procedural placeholder used when no file decodes.", version: 1, basePath: "art/pack/", formats: ["ogg", "m4a", "mp3"], sounds };
+for (const e of SFX_MANIFEST_ENTRIES) {
+  if (sounds[e.key]) throw new Error(`dup sfx ${e.key}`);
+  deliveredCount += e.files.length;
+  sounds[e.key] = {
+    bus: e.bus,
+    files: e.files,
+    volume: e.volume,
+    pitchJitter: e.pitchJitter,
+    volumeJitter: e.volumeJitter,
+    loop: !!e.loop,
+    priority: e.priority,
+    maxVoices: e.maxVoices,
+    ...(e.cooldownMs ? { cooldownMs: e.cooldownMs } : {}),
+    ...(e.maxDist ? { maxDist: e.maxDist } : {}),
+    synth: { r: e.loop ? "wind" : "tick", f: 400, len: e.loop ? 4 : 0.4 },
+  };
+  md.push(`| \`${e.key}\` | ${e.bus} | ${e.loop ? "loop" : "one-shot"} | ${e.files.length} | - | ogg/opus + m4a 48 kHz | delivered: ${e.files.length} file(s) |`);
+}
+const bank = {
+  $comment: "ADR-117 sound bank, GENERATED by scripts/gen-audio-bank.mjs (edit the table there). files are extensionless under art/pack/; ADR-334: m4a first (every bank file ships as m4a).",
+  version: 1,
+  basePath: "art/pack/",
+  formats: ["m4a", "mp3"],
+  sounds,
+};
 writeFileSync(`${R}apps/client/src/audio/bank.json`, JSON.stringify(bank, null, 1) + "\n");
 writeFileSync(`${R}docs/AUDIO_ASSETS.md`, `# Audio asset request list (ADR-117)
 
 GENERATED by \`scripts/gen-audio-bank.mjs\` from the same table as \`apps/client/src/audio/bank.json\`. For the Art & Assets agent.
 
-Delivery: files go under \`packages/assets/pack/audio/<sfx|ambience|ui|music|voice>/\` named \`<key with dots as _>_<n>.ogg\` (+ the same name \`.m4a\` for Safari), then add them to the row's \`files\` in the generator. Keep .wav masters next to them (not shipped). Variants are picked at random (no immediate repeat) with pitch/volume jitter on top, so variants should differ in performance, not just pitch. One-shots: trim leading silence (<5 ms), no reverb tails baked in beyond the target length. Loops: sample-accurate seamless loops; positional loops (fire, engines) mono. Engine loops are pitched by RPM (0.8-1.6x), so record at a steady mid RPM. Music: stems per layer at the same tempo/key so they crossfade; each track 2-3 min with a natural end (the director adds 30-90 s silence gaps).
-
-Total keys: ${rows.length}. Total variant files requested: ${rows.reduce((a, r) => a + r[3], 0)}. Delivered: ${deliveredCount} (procedural, generated by \`assets/audio/tools/build.py\`).
+Total keys: ${Object.keys(sounds).length}. Delivered recordings: ${deliveredCount}.
 
 | Event key | Bus | Type | Variants | Target length | Format | Status |
 |---|---|---|---|---|---|---|
 ${md.join("\n")}
 `);
-console.log(`bank: ${rows.length} keys, ${deliveredCount} delivered recordings`);
+console.log(`bank: ${Object.keys(sounds).length} keys, ${deliveredCount} delivered recordings`);

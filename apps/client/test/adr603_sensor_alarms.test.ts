@@ -31,10 +31,10 @@ describe("ADR-603 sensor alarm sounds", () => {
     expect(fired("arrow_turret")).toContain("turret.fire");
     expect(fired("bear_trap")).toContain("trap.snap");
   });
-  test("the alarm bank entries are synth-only and resolve as placeholders", () => {
+  test("the alarm bank entries resolve to delivered recordings with synth fallback (ADR-824)", () => {
     const b = new SoundBank(bank as unknown as SoundBankJson);
-    const tw = b.resolve("alarm.tripwire", "")!; expect(tw.variant).toBe(-1); expect(tw.def.synth).toEqual({ r: "bell", f: 1100, len: 1.4 }); expect(tw.def.maxDist).toBe(30);
-    const cam = b.resolve("alarm.camera", "")!; expect(cam.variant).toBe(-1); expect(cam.def.synth).toEqual({ r: "alarm", f: 880, len: 1.6 });
+    const tw = b.resolve("alarm.tripwire", "")!; expect(tw.variant).toBeGreaterThanOrEqual(0); expect(tw.def.files?.length).toBeGreaterThan(0); expect(tw.def.maxDist).toBeGreaterThanOrEqual(24);
+    const cam = b.resolve("alarm.camera", "")!; expect(cam.variant).toBeGreaterThanOrEqual(0); expect(cam.def.files?.length).toBeGreaterThan(0);
   });
   test("the two-tone alarm synth renders audible, alternating tones", () => {
     const sr = 22050; const buf = synthesize({ r: "alarm", f: 880, len: 1.6 }, sr);

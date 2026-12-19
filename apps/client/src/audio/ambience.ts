@@ -1,35 +1,109 @@
 /**
- * ADR-117 ambience: weather beds (rain / storm / wind / snow, indoor rain-on-roof variant), day/night biome beds
- * picked from the tiles around the listener, shoreline water, and sparse random one-shots (birds by day, owls and
- * distant zombie moans at night, thunder in storms). Pure: returns desired loops + one-shots.
+ * ADR-117 / ADR-824 dynamic ambient beds and periodic nature one-shots from time-of-day, weather, biome,
+ * season, and rivers/waterfalls. Pure (no WebAudio): returns the desired ambient loops and any one-shots due this frame.
  */
 import type { LoopSpec, SoundEvent } from "./events.js";
-export interface AmbienceInput { dayFrac: number; weather: number; intensity: number; windSpeed: number; indoors: boolean;
-  /** Fractions 0..1 of nearby tiles: water, sand, forest (dirt/trees), stone. */ biome: { water: number; sand: number; forest: number; stone: number }; dt: number; inGame: boolean }
-export const WEATHER = { Clear: 0, Rain: 1, Storm: 2, Snow: 3, Fog: 4 } as const;
-/** 0 at night, 1 at day, smooth over dawn (0.2-0.3) and dusk (0.7-0.8); dayFrac 0 = midnight, 0.5 = noon. */
-export function daylight(f: number): number { const x = ((f % 1) + 1) % 1; if (x < 0.2 || x > 0.8) return 0; if (x > 0.3 && x < 0.7) return 1; return x <= 0.3 ? (x - 0.2) / 0.1 : (0.8 - x) / 0.1; }
-export function dayBedKey(b: AmbienceInput["biome"]): string { const m = Math.max(b.sand, b.forest, b.stone); if (m < 0.3) return "amb.day"; return m === b.forest ? "amb.day.forest" : m === b.sand ? "amb.day.beach" : "amb.day.rocky"; }
+
+/** WeatherKind ids (matches WeatherKindId 0..10 in packages/render & gameplay). */
+export const WEATHER = {
+  Clear: 0,
+  Rain: 1,
+  Storm: 2,
+  Snow: 3,
+  Fog: 4,
+  Overcast: 5,
+  Heat: 6,
+  Blizzard: 7,
+  Windy: 8,
+  ColdSnap: 9,
+  HeatLightning: 10,
+} as const;
+
+export interface AmbienceInput {
+  /** 0..1 fraction of day (0.25 dawn, 0.5 noon, 0.75 dusk, 0 midnight). */ dayFrac: number;
+  /** WeatherKind id (0..10). */ weather: number; intensity: number; windSpeed: number;
+  indoors: boolean;
+  biome: { water: number; sand: number; forest: number; stone: number };
+  /** SeasonId: 0=Summer, 1=Fall, 2=Winter, 3=Spring. */ season?: number;
+  /** 0..1 proximity to flowing river current. */ river?: number;
+  /** 0..1 proximity to a waterfall. */ waterfall?: number;
+  dt: number; inGame: boolean;
+}
+
+/** 0 at night, 1 at day, smooth crossfade at dawn (0.20..0.30) and dusk (0.70..0.80). */
+export function daylight(dayFrac: number): number {
+  const f = ((dayFrac % 1) + 1) % 1;
+  if (f < 0.2 || f > 0.8) return 0;
+  if (f < 0.3) return (f - 0.2) / 0.1;
+  if (f > 0.7) return (0.8 - f) / 0.1;
+  return 1;
+}
+/** Dominant daytime ambient bed for the biome mix around the listener. */
+export function dayBedKey(b: AmbienceInput["biome"]): string {
+  if (b.forest > 0.3) return "amb.day.forest";
+  if (b.sand > 0.25 || b.water > 0.2) return "amb.day.beach";
+  if (b.stone > 0.35) return "amb.day.rocky";
+  return "amb.day";
+}
+
 export class AmbienceDirector {
-  private next: Record<string, number> = {}; private t = 0;
+  private next = new Map<string, number>(); private t = 0;
   constructor(private rng: () => number = Math.random) {}
-  private due(k: string, lo: number, hi: number): boolean { const n = this.next[k]; if (n === undefined) { this.next[k] = this.t + lo * 0.5 + this.rng() * (hi - lo) * 0.5; return false; } if (this.t < n) return false; this.next[k] = this.t + lo + this.rng() * (hi - lo); return true; }
+  private due(id: string, min: number, max: number): boolean {
+    let at = this.next.get(id); if (at === undefined) { at = this.t + min + this.rng() * (max - min); this.next.set(id, at); return false; }
+    if (this.t < at) return false; this.next.set(id, this.t + min + this.rng() * (max - min)); return true;
+  }
   step(i: AmbienceInput): { loops: LoopSpec[]; events: SoundEvent[] } {
     this.t += i.dt; const loops: LoopSpec[] = []; const events: SoundEvent[] = []; if (!i.inGame) return { loops, events };
-    const day = daylight(i.dayFrac); const wet = i.weather === WEATHER.Rain || i.weather === WEATHER.Storm;
-    const wx = Math.max(0.25, Math.min(1, i.intensity || 0.6)); const inside = i.indoors ? 0.45 : 1;
-    if (day > 0) loops.push({ id: "bed.day", key: dayBedKey(i.biome), gain: day * (wet ? 0.5 : 1) * inside });
-    if (day < 1) loops.push({ id: "bed.night", key: i.biome.forest > 0.3 ? "amb.night.forest" : "amb.night", gain: (1 - day) * (wet ? 0.5 : 1) * inside });
-    if (i.biome.water > 0.08) loops.push({ id: "bed.shore", key: "amb.water.shore", gain: Math.min(1, i.biome.water * 2.5) * inside });
+    const day = daylight(i.dayFrac);
+    const wet = i.weather === WEATHER.Rain || i.weather === WEATHER.Storm;
+    const blizzard = i.weather === WEATHER.Blizzard;
+    const windy = i.weather === WEATHER.Windy;
+    const coldSnap = i.weather === WEATHER.ColdSnap;
+    const heatLightning = i.weather === WEATHER.HeatLightning;
+    const heat = i.weather === WEATHER.Heat;
+    const fog = i.weather === WEATHER.Fog;
+    const wx = Math.max(0.25, Math.min(1, i.intensity || 0.6));
+    const inside = i.indoors ? 0.45 : 1;
+    const season = i.season ?? 0; // 0=Summer, 1=Fall, 2=Winter, 3=Spring
+
+    // Day / Night biome beds
+    if (day > 0) loops.push({ id: "bed.day", key: dayBedKey(i.biome), gain: day * (wet || blizzard ? 0.45 : fog ? 0.7 : 1) * inside });
+    if (day < 1) loops.push({ id: "bed.night", key: i.biome.forest > 0.3 ? "amb.night.forest" : "amb.night", gain: (1 - day) * (wet || blizzard ? 0.45 : 1) * inside });
+
+    // Water beds: shore, flowing river, and waterfall
+    const river = Math.max(0, Math.min(1, i.river ?? 0));
+    const waterfall = Math.max(0, Math.min(1, i.waterfall ?? 0));
+    if (i.biome.water > 0.08 && river < 0.35) loops.push({ id: "bed.shore", key: "amb.water.shore", gain: Math.min(1, i.biome.water * 2.5) * inside });
+    if (river > 0.05) loops.push({ id: "bed.river", key: "amb.river.flow", gain: Math.min(1, river) * inside });
+    if (waterfall > 0.05) loops.push({ id: "bed.waterfall", key: "amb.waterfall", gain: Math.min(1, waterfall) * inside });
+
+    // Weather beds (all WeatherKind 0..10 handled)
     if (wet) loops.push({ id: "wx.rain", key: i.indoors ? "weather.rain.indoor" : "weather.rain", gain: wx * (i.weather === WEATHER.Storm ? 1 : 0.75) });
     if (i.weather === WEATHER.Snow) loops.push({ id: "wx.snow", key: "weather.snow", gain: wx * inside });
-    const wind = Math.min(1, (i.windSpeed || 0) / 8 + (i.weather === WEATHER.Storm ? 0.5 : 0));
-    if (wind > 0.15) loops.push({ id: "wx.wind", key: "weather.wind", gain: wind * inside });
+    if (blizzard) loops.push({ id: "wx.blizzard", key: i.indoors ? "weather.blizzard.indoor" : "weather.blizzard", gain: wx * (i.indoors ? 0.85 : 1) });
+    const wind = Math.min(1, (i.windSpeed || 0) / 8 + (i.weather === WEATHER.Storm ? 0.5 : windy ? 0.65 : fog ? 0.2 : 0));
+    if (wind > 0.15 && !blizzard) loops.push({ id: "wx.wind", key: "weather.wind", gain: wind * inside });
     if (i.indoors) loops.push({ id: "bed.indoor", key: "amb.indoor", gain: 0.6 });
+
+    // Summer / Heat cicadas bed
+    if ((heat || (season === 0 && day > 0.65)) && !wet && !blizzard && !coldSnap) {
+      loops.push({ id: "bed.cicadas", key: "amb.season.cicadas", gain: (heat ? 0.85 : 0.5) * day * inside });
+    }
+
+    // Weather one-shots
     if (i.weather === WEATHER.Storm && this.due("thunder", 12, 35)) events.push({ key: "weather.thunder", gain: 0.6 + this.rng() * 0.4 });
-    if (!i.indoors && !wet) {
-      if (day > 0.6 && this.due("bird", 6, 18)) events.push({ key: "amb.bird", gain: 0.5 + this.rng() * 0.5 });
+    if (heatLightning && this.due("dry_thunder", 10, 28)) events.push({ key: "weather.thunder.dry", gain: 0.55 + this.rng() * 0.4 });
+    if ((blizzard || windy) && this.due("wind_gust", 7, 18)) events.push({ key: "weather.wind.gust", gain: (0.55 + this.rng() * 0.45) * inside });
+    if (blizzard && wx > 0.55 && !i.indoors && this.due("snow_fall_off", 16, 36)) events.push({ key: "weather.snow.fall_off", gain: 0.5 + this.rng() * 0.35 });
+    if (coldSnap && (i.biome.water > 0.04 || season === 2) && !i.indoors && this.due("ice_crack", 12, 30)) events.push({ key: "weather.ice.crack", gain: 0.55 + this.rng() * 0.4 });
+
+    // Nature & seasonal one-shots
+    if (!i.indoors && !wet && !blizzard) {
+      if (day > 0.6 && this.due("bird", 6, 18)) events.push({ key: "amb.bird", gain: (fog ? 0.35 : 0.5) + this.rng() * 0.5 });
       if (day < 0.3 && this.due("owl", 20, 50)) events.push({ key: "amb.owl", gain: 0.6 });
+      if (season === 3 && day > 0.55 && this.due("spring_birds", 14, 30)) events.push({ key: "amb.season.birds_spring", gain: 0.5 + this.rng() * 0.4 });
+      if (season === 1 && day > 0.45 && this.due("autumn_leaves", 12, 26)) events.push({ key: "amb.season.leaves_rustle", gain: 0.45 + this.rng() * 0.4 });
     }
     if (day < 0.5 && this.due("moan", 25, 70)) events.push({ key: "amb.zombie_distant", gain: (i.indoors ? 0.4 : 0.8) });
     return { loops, events };
