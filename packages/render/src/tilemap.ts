@@ -47,7 +47,7 @@ export const WATERFALL_ART_MAX_DROP = 8;
  *  procedural streaks (and no season / wet overlay tint, exactly like flag 6..9 faces). */
 export const WATERFALL_QUIET_PX = 10, WATERFALL_QUIET_PY = 11, WATERFALL_QUIET_NX = 12, WATERFALL_QUIET_NY = 13;
 /** ADR-254: dim shade for cliff faces turned away from the camera (was 0 / collapsed). Keeps far-side ledges readable. */
-export const CLIFF_HIDDEN_SHADE = 0.28;
+export const CLIFF_HIDDEN_SHADE = 0.62; // ADR-826: was 0.28; visible far-side faces read as solid black
 /** Cliff face shade by its normal in view space: +u (screen lower-right) 0.62, +v (screen lower-left) 0.8,
  *  else ADR-254 CLIFF_HIDDEN_SHADE (far-side silhouette instead of collapsing the face). Waterfall
  *  faces (6..9) share their cliff normal's shade (flag - 4). */
@@ -106,7 +106,7 @@ void main() {
     int nf = fl >= 10 ? fl - 8 : fl >= 6 ? fl - 4 : fl; // ADR-386/569: waterfall (6..9) and quiet-waterfall (10..13) faces share the cliff normals (2..5)
     vec2 n = nf == 2 ? vec2(1, 0) : nf == 3 ? vec2(0, 1) : nf == 4 ? vec2(-1, 0) : vec2(0, -1);
     vec2 nv = vec2(uRot.x * n.x - uRot.y * n.y, uRot.y * n.x + uRot.x * n.y);
-    float sh = nv.x > 0.5 ? 0.62 : nv.y > 0.5 ? 0.8 : 0.28; // 0.28 = CLIFF_HIDDEN_SHADE
+    float sh = nv.x > 0.5 ? 0.62 : nv.y > 0.5 ? 0.8 : 0.62; // 0.62 = CLIFF_HIDDEN_SHADE (ADR-826)
     vColor *= sh; fl = fl >= 10 ? 7 : fl >= 6 ? 6 : 2; // ADR-569: quiet faces reach the fragment shader as 7
   }
   gl_Position = vec4(isoToClip(iso), keyToNdc(key), 1.0);

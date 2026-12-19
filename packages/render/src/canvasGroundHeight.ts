@@ -62,7 +62,7 @@ export interface C2DGroundGeom {
 }
 
 /** Cliff-face shade by side (tilemap.ts cliffShade: +u 0.62, +v 0.8, far sides CLIFF_HIDDEN_SHADE 0.28). */
-export const C2D_CLIFF_SHADE_U = 0.62, C2D_CLIFF_SHADE_V = 0.8, C2D_CLIFF_SHADE_FAR = 0.28;
+export const C2D_CLIFF_SHADE_U = 0.62, C2D_CLIFF_SHADE_V = 0.8, C2D_CLIFF_SHADE_FAR = 0.62; // ADR-826: matches tilemap.ts CLIFF_HIDDEN_SHADE
 export function c2dCliffShade(side: C2DSide): number { return side === 0 ? C2D_CLIFF_SHADE_U : side === 2 ? C2D_CLIFF_SHADE_V : C2D_CLIFF_SHADE_FAR; }
 
 /** Render height of one world tile (tilemap.ts tileHeight, but undefined instead of NO_TILE_HEIGHT when missing / empty). Water reads its flat surface height (0). */

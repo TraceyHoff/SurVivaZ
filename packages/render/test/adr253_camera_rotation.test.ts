@@ -63,8 +63,8 @@ describe("ADR-253 tiles, decks, attach points", () => {
     expect(cliffShade(CLIFF_NY, 1)).toBe(0.62); expect(cliffShade(CLIFF_PX, 1)).toBe(0.8);
     for (let q = 0; q < 4; q++) {
       const shades = [CLIFF_PX, CLIFF_PY, CLIFF_NX, CLIFF_NY].map((f) => cliffShade(f, q));
-      expect(shades.filter((s) => s >= 0.62).length).toBe(2);
-      expect(shades.filter((s) => s === CLIFF_HIDDEN_SHADE).length).toBe(2);
+      expect(shades.filter((s) => s >= 0.62).length).toBe(4); // ADR-826: far faces share the 0.62 +u shade
+      expect(shades.filter((s) => s === CLIFF_HIDDEN_SHADE).length).toBe(3);
     }
   });
   it("deck side masks rotate with the view", () => {

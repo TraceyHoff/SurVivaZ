@@ -11,7 +11,7 @@ describe("ADR-254 / Task 35 ledge visibility", () => {
         expect(cliffShade(f, q)).toBeGreaterThan(0);
       }
       const shades = [CLIFF_PX, CLIFF_PY, CLIFF_NX, CLIFF_NY].map((f) => cliffShade(f, q));
-      expect(shades.filter((s) => s === CLIFF_HIDDEN_SHADE).length).toBe(2);
+      expect(shades.filter((s) => s === CLIFF_HIDDEN_SHADE).length).toBe(3); // ADR-826: far shade == +u shade 0.62
       expect(Math.min(...shades)).toBe(CLIFF_HIDDEN_SHADE);
       expect(Math.max(...shades)).toBeGreaterThanOrEqual(0.62);
     }

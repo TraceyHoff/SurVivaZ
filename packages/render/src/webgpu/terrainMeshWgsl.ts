@@ -31,7 +31,7 @@ struct V { @builtin(position) pos: vec4f, @location(0) vColor: vec3f, @location(
     let nf = select(select(fl, fl - 4, fl >= 6), fl - 8, fl >= 10); // ADR-386/569 waterfall / quiet faces share the cliff normals
     let n = select(select(select(vec2f(0.0, -1.0), vec2f(-1.0, 0.0), nf == 4), vec2f(0.0, 1.0), nf == 3), vec2f(1.0, 0.0), nf == 2);
     let nv = vec2f(rot.x * n.x - rot.y * n.y, rot.y * n.x + rot.x * n.y);
-    let sh = select(select(0.28, 0.8, nv.y > 0.5), 0.62, nv.x > 0.5); // 0.28 = CLIFF_HIDDEN_SHADE
+    let sh = select(select(0.62, 0.8, nv.y > 0.5), 0.62, nv.x > 0.5); // 0.62 = CLIFF_HIDDEN_SHADE (ADR-826)
     col *= sh; fl = select(select(2, 6, fl >= 6), 7, fl >= 10); // ADR-569: quiet faces reach the fragment shader as 7
   }
   o.vColor = col;

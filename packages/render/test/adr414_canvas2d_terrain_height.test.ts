@@ -97,9 +97,9 @@ describe("ADR-414 Canvas2D ground heights", () => {
     expect(g2.faces).toEqual([]); // no giant void faces at the load edge (the mesh draws to NO_TILE_HEIGHT there)
   });
 
-  it("cliff shades match the mesh (tilemap.ts cliffShade): +u 0.62, +v 0.8, far sides 0.28", () => {
+  it("cliff shades match the mesh (tilemap.ts cliffShade): +u 0.62, +v 0.8, far sides 0.62 (ADR-826)", () => {
     expect(c2dCliffShade(0)).toBe(0.62); expect(c2dCliffShade(2)).toBe(0.8);
-    expect(c2dCliffShade(1)).toBe(0.28); expect(c2dCliffShade(3)).toBe(0.28);
+    expect(c2dCliffShade(1)).toBe(0.62); expect(c2dCliffShade(3)).toBe(0.62);
   });
 
   it("gt height clamp + pads: worldgen relief is never clamped, shovel extremes compress monotonically", () => {
@@ -214,9 +214,9 @@ describe("ADR-414 Canvas2DRenderer.render() end-to-end (flat fallback, no regist
     expect(tops.some((f) => JSON.stringify(f.pts) === JSON.stringify([[0, -64], [32, -48], [0, -32], [-32, -48]]))).toBe(true);
     // Tile (-1,0), flat ground next to it: the old unlifted diamond.
     expect(tops.some((f) => JSON.stringify(f.pts) === JSON.stringify([[-32, -32], [0, -16], [-32, 0], [-64, -16]]))).toBe(true);
-    // The plateau edge tile (0,0)'s -u cliff face (grass [112,84,56] x the 0.28 far-side shade),
+    // The plateau edge tile (0,0)'s -u cliff face (grass [112,84,56] x the 0.62 far-side shade (ADR-826)),
     // spanning the full 3-level drop from y -64 down to y 0.
-    expect(fills.some((f) => f.style === "rgb(31,24,16)" && JSON.stringify(f.pts) === JSON.stringify([[0, -64], [-32, -48], [-32, 0], [0, -16]]))).toBe(true);
+    expect(fills.some((f) => f.style === "rgb(69,52,35)" && JSON.stringify(f.pts) === JSON.stringify([[0, -64], [-32, -48], [-32, 0], [0, -16]]))).toBe(true);
     expect(fills.some((f) => f.style !== top)).toBe(true); // a cliff-face fill, not just tops
   });
 
