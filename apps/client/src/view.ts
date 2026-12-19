@@ -17,7 +17,7 @@ import { showRenderError, glInfo, BlackFrameCheck } from "./glcheck.js";
  * gameplay defs' sprite keys. Terrain is the net TileClient's TileMap, drawn directly.
  */
 import { CorrectionSampler, type CorrectionSource } from "./correction-sampler.js";
-import { World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAt, seasonAtDays, seasonFromDays, Season, type SeasonInfo, timeOfDay } from "@engine/core";
+import { lerpAngle, World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAt, seasonAtDays, seasonFromDays, Season, type SeasonInfo, timeOfDay } from "@engine/core";
 import { CHUNK_SIZE, ChunkedSpatialIndex, tileToChunk, tileToLocal, renderTileHeight, type TileMap } from "@engine/world";
 import { assetFetch, assetJsonGz, cacheBustUrl, setDayFraction, setSeasonState, resolveOffHandSprite, CharArtMapper, parseCharArt, type CharArt } from "@engine/render";
 import { dayCount, sunFraction } from "./day-clock.js";
@@ -1248,7 +1248,7 @@ export class IsoView {
     this.syncHatchBottoms(net, tiles);
     this.syncClutter(tiles, ground);
     this.syncMounts(net);
-    this.syncVehicles(net, player, ground, frac);
+    this.syncVehicles(net, player, ground, frac, alpha);
     const camE = CAM_ANIMAL && this.camAnimal !== undefined ? this.camAnimal : player;
     const pv = camE !== undefined ? this.map.get(camE) : undefined;
     let want: { x: number; y: number; z: number } | undefined;
@@ -1269,6 +1269,12 @@ export class IsoView {
     const hadErr = this.camGuard.error; const tgt = this.camGuard.resolve(want, camE !== player ? "follow" : "player", why);
     if (this.camGuard.error && !hadErr) console.warn(`[render] ${this.camGuard.error}`);
     r.camera.lookAt(tgt.x + this.camShake.x, tgt.y + this.camShake.y, tgt.z); // ADR-214: screen shake offset (tiles; 0 when off)
+    // ADR-825: sub-pixel camera center while moving; snap to whole device pixels once settled.
+    const camNow = performance.now();
+    const camStep = Number.isFinite(this.prevCamX) ? Math.hypot(r.camera.x - this.prevCamX, r.camera.y - this.prevCamY) : 0;
+    this.prevCamX = r.camera.x; this.prevCamY = r.camera.y;
+    if (camStep > 0.05) { this.camPanSettleAt = camNow + 150; r.camera.panMoving = true; }
+    else if (camNow >= this.camPanSettleAt) r.camera.panMoving = false;
     r.sceneDiag = { entities: this.map.size, playerEid: player, cameraTarget: tgt, localServer: st?.localServer, snapshots: st?.snapshots, lastError: st?.error ?? this.camGuard.error };
     v.runPhase("renderPrep", 0);
     const held0 = r.heldFrames;
@@ -1601,6 +1607,8 @@ export class IsoView {
   /** ADR-170: vehicles were never drawn in the client (render's VehicleView had no caller). Mirror every net Vehicle as a
    * VehicleSnapshot (key = NetId) into VehicleView, which owns the segment sprites + headlight lights in the view World. */
   private vehicleView: VehicleView | undefined; private vehAt = 0;
+  /** ADR-825: track camera iso-px velocity so IsoCamera.panMoving uses sub-pixel center during motion and re-snaps when settled. */
+  private prevCamX = NaN; private prevCamY = NaN; private camPanSettleAt = 0;
   readonly vehicleSnaps: VehicleSnapshot[] = [];
   /** ADR-319 rider gait per rider view entity (anim chain ride_idle / ride_walk / ride_gallop). */
   private rideOf = new Map<number, 0 | 1 | 2>();
@@ -1692,16 +1700,21 @@ export class IsoView {
     const r = this.renderer.camera.visibleRect(VEH_VIEW_MARGIN); const iso = this.renderer.iso;
     return (x, y) => { const p = worldToScreen(x, y, 0, iso); return p.sx >= r.x0 && p.sx <= r.x1 && p.sy >= r.y0 && p.sy <= r.y1; };
   }
-  private syncVehicles(net: World, player: Entity | undefined, ground: (x: number, y: number, z: number) => number, frac: number | undefined): void {
+  private syncVehicles(net: World, player: Entity | undefined, ground: (x: number, y: number, z: number) => number, frac: number | undefined, alpha = 1): void {
     if (!net.isRegistered(GVehicle)) return;
     const list = this.vehicleSnaps; list.length = 0;
     for (const e of net.query([GVehicle, Transform])) {
       const d = vehicleDefOf(net, e); if (!d) continue;
       const t = net.get(e, Transform)!, vh = net.get(e, GVehicle)!; const key = netIdOf(net, e) ?? entityIndex(e) + 1;
+      // ADR-825: interpolate vehicle transform at render alpha so VehicleView and rider seats stay locked smoothly every frame.
+      const hasPrev = net.isRegistered(PrevTransform) && net.has(e, PrevTransform);
+      const pt = hasPrev ? net.get(e, PrevTransform)! : t;
+      const vx = pt.x + (t.x - pt.x) * alpha, vy = pt.y + (t.y - pt.y) * alpha, vz = pt.z + (t.z - pt.z) * alpha;
+      const heading = hasPrev ? lerpAngle(pt.facing, vh.heading, alpha) : vh.heading;
       const seats = net.has(e, VehicleSeats) ? Array.from((net.get(e, VehicleSeats) as unknown as { occupant: ArrayLike<number> }).occupant) : undefined;
       const parent = net.has(e, Hitch) ? net.getField(e, Hitch, "parentNetId") ?? 0 : 0;
       const state = net.has(e, VehicleState) ? net.getField(e, VehicleState, "flags") ?? 0 : undefined;
-      list.push({ key, def: d as unknown as VehicleRenderDef, x: t.x, y: t.y, z: ground(t.x, t.y, t.z), heading: vh.heading, drift: vh.drift, speed: vh.speed, paint: (vh as { paint?: number }).paint ?? 0,
+      list.push({ key, def: d as unknown as VehicleRenderDef, x: vx, y: vy, z: ground(vx, vy, vz), heading, drift: vh.drift, speed: vh.speed, paint: (vh as { paint?: number }).paint ?? 0,
         ...(seats ? { occupants: seats } : {}), ...(parent ? { parent } : {}), ...(state !== undefined ? { state } : {}) });
     }
     if (!list.length && !this.vehicleView) return;

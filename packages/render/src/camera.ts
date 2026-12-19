@@ -21,7 +21,11 @@ export class IsoCamera {
   /** Snap the effective device scale (zoom x dpr) to quarter steps >= 1 so non-integer zooms (ADR-100 ~1.4) x
    *  fractional DPRs (2.625) sample the atlas on a stable grid; the view center snaps to whole device pixels. */
   snap = true;
-  get scale(): number { const s = this.zoom * this.dpr; return this.snap && s >= 1 ? Math.round(s * 4) / 4 : s; }
+  /** ADR-825: true while the camera is actively panning/following; uses sub-pixel center to eliminate 1-device-px stair-stepping and re-snaps when settled. */
+  panMoving = false;
+  /** ADR-825: true while zoom is actively transitioning (indoor/build/wheel/pinch/pad); uses continuous scale to eliminate quarter-step pulsing and re-snaps when settled. */
+  zoomMoving = false;
+  get scale(): number { const s = this.zoom * this.dpr; return this.snap && !this.zoomMoving && s >= 1 ? Math.round(s * 4) / 4 : s; }
   /** Effective CSS zoom actually drawn (zoom after scale snapping). */
   get drawZoom(): number { return this.scale / this.dpr; }
 
@@ -75,7 +79,7 @@ export class IsoCamera {
   /** Uniform for GLSL_COMMON's uView. */
   viewUniform(out: Float32Array): Float32Array {
     const k = this.scale; let cx = this.x, cy = this.y;
-    if (this.snap && k > 0) { cx = Math.round(cx * k) / k + ((this.viewW & 1) ? 0.5 / k : 0); cy = Math.round(cy * k) / k + ((this.viewH & 1) ? 0.5 / k : 0); }
+    if (this.snap && !this.panMoving && k > 0) { cx = Math.round(cx * k) / k + ((this.viewW & 1) ? 0.5 / k : 0); cy = Math.round(cy * k) / k + ((this.viewH & 1) ? 0.5 / k : 0); }
     out[0] = cx; out[1] = cy; out[2] = (2 * this.scale) / this.viewW; out[3] = (-2 * this.scale) / this.viewH;
     return out;
   }

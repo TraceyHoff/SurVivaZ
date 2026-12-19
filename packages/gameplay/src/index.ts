@@ -47,6 +47,7 @@ export * from "./systems/spoilage.js";
 export * from "./systems/movement.js";
 export { fishWaterClass, rollFishSpecies, type FishWaterClass } from "./systems/fishing.js"; // ADR-808: the client's jumping-fish sampler rolls the same tables
 export * from "./systems/creature_nav.js";
+export * from "./systems/steering.js";
 export * from "./building/structure.js";
 export * from "./building/links.js";
 export * from "./building/place.js";

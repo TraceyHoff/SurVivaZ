@@ -562,8 +562,8 @@ function render(w: World, alpha: number): void {
   }
 }
 
-let loop: FixedLoop = createGameLoop(world, { render });
-function useWorld(w: World): void { world = w; loop = createGameLoop(w, { render }); sendStoredLook(); }
+let loop: FixedLoop = createGameLoop(world, { render, smoothVsync: true });
+function useWorld(w: World): void { world = w; loop = createGameLoop(w, { render, smoothVsync: true }); sendStoredLook(); }
 
 // ---- ADR-114 character creator (after the mode choice, before entering the world) ----
 async function runCreatorShot(shot: NonNullable<typeof creatorShot>): Promise<void> {

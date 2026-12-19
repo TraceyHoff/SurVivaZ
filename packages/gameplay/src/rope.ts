@@ -1,3 +1,4 @@
+import { dampCreatureFacing } from "./systems/steering.js";
 /**
  * ADR-351 rope leading. A player or AI human with rope in their hotbar and equipped can lead a tamed or wild
  * farm animal (and, where sensible, a mount) back to their fenced-in area — their claim, else their home
@@ -191,11 +192,11 @@ function leadStep(world: World, e: Entity, gx: number, gy: number, speed: number
   const unwalk = gameplayDefs(world).worldgen.unwalkableTiles; const k = Math.min(sp, d - stopAt) / d;
   const nx = t.x + dx * k, ny = t.y + dy * k;
   if (unwalk.has(populationTile(world, Math.floor(nx), Math.floor(ny)))) {
-    if (!unwalk.has(populationTile(world, Math.floor(nx), Math.floor(t.y)))) world.set(e, Transform, { x: nx, facing: Math.atan2(dy, dx) });
-    else if (!unwalk.has(populationTile(world, Math.floor(t.x), Math.floor(ny)))) world.set(e, Transform, { y: ny, facing: Math.atan2(dy, dx) });
+    if (!unwalk.has(populationTile(world, Math.floor(nx), Math.floor(t.y)))) world.set(e, Transform, { x: nx, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) });
+    else if (!unwalk.has(populationTile(world, Math.floor(t.x), Math.floor(ny)))) world.set(e, Transform, { y: ny, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) });
     else return false; return true;
   }
-  world.set(e, Transform, { x: nx, y: ny, facing: Math.atan2(dy, dx) }); return true;
+  world.set(e, Transform, { x: nx, y: ny, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) }); return true;
 }
 /** Authority, every tick: follow the holder, balk at danger, break when too far / stuck, release on arrival. */
 export function ropeSystem(world: World, dt: number): void {

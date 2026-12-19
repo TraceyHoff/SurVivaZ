@@ -17,6 +17,7 @@ import { wildfireVegetationSprite, fireStructOverlayKey, fireStructAnimState } f
 import { SEASON_SPRITE_GLSL, SEASON_FOLIAGE, SEASON_SNOWCAP, SEASON_GROUND, SEASON_ROOFSNOW, SUMMER_VISUAL, SeasonArt, type SeasonVisual } from "./season.js";
 import { AnimState as CoreAnimState, entityIndex, lerpAngle, PrevTransform, Transform, sxResourceStage, SxFamily, type ComponentDef, type World } from "@engine/core";
 import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, fromView, viewRect, chunkKey, floorToTerrainZ, terrainZToFloor, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig } from "@engine/world";
+import { FacingHysteresis } from "./facingHysteresis.js";
 import { createProgram, GLSL_COMMON, type FrameStats, type Program } from "./gl/util.js";
 import { SUN_LOW_MIN_CASTER } from "./sun.js";
 import { Sprite, Shadow, Occluder, SpriteFlag, LightSource, TintSecondary, SpriteAlpha, TintNeutral } from "./components.js";
@@ -856,6 +857,8 @@ export class SpriteBatch {
     { occAmount: () => 0, peek: () => 0, overlapsFocus: () => false, occOn: false, fk: 0 };
   /** Character layer cache (per entity; re-resolved on Appearance change or facing bucket change). */
   layerCache: LayerCache | null = null;
+  /** ADR-825: per-entity facing-angle hysteresis (~12° deadzone) to stop 4/8-way boundary flicker. */
+  private facingHyst?: FacingHysteresis;
   /** Character layers: outline mode ("union" = one outline around body+layers, "body" = body only); crowd LOD zoom. */
   characterOpts = { outline: "union" as "union" | "body", minorLayerMinZoom: 0.75,
     /** ADR-269: character-only union silhouette outline (atlas texels; 0 = off) + RGBA colour, drawn even with the global
@@ -1295,6 +1298,7 @@ export class SpriteBatch {
       else if (ps >= 0) { x = px[ps]! + (x - px[ps]!) * alpha; y = py[ps]! + (y - py[ps]!) * alpha; z = pz[ps]! + (z - pz[ps]!) * alpha; f = lerpAngle(pf[ps]!, f, alpha); }
       if (e !== this.focusEntity && hideOtherStory(x, y, z)) return;
       const vu = vc * x - vs * y, vv = vs * x + vc * y; f += vFace; // ADR-253: view position + art facing
+      if (ps >= 0 || (src && src.entities.has(e))) f = (this.facingHyst ??= new FacingHysteresis()).filter(i, f, this.frameNo); // ADR-825
       const sx = (vu - vv) * hw, sy = (vu + vv) * hh - z * zs;
       let sid = sp.data.spriteId[k]!;
       const spk = this.seasonPick(atlas, sid, x, y); const seasonGr = spk.sid === sid && this.season.fall + this.season.winter > 0.002 ? SEASON_GROUND : 0; sid = spk.sid; const seasonFl = spk.flags;

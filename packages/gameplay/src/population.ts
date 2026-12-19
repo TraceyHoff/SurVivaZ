@@ -1,3 +1,5 @@
+import { dampSteerStep, type SteerScratch } from "./systems/steering.js";
+const _popSteer: SteerScratch = { dx: 0, dy: 0, facing: 0 };
 /**
  * Gameplay side of the ambient population: the spawn table (data/spawns.json via toSpawnEntries), animal defs (ai.json) + an
  * idle/wander/flee/attack AI with loot drops, and installPopulation(), which wires @engine/world's PopulationSpawner to gameplay rules
@@ -966,8 +968,10 @@ function packMemberTick(world: World, e: Entity, def: AnimalDef, tx: number, ty:
       const nav = creatureStep(world, e, gx, gy, sp, 0, tileBlocked, dt);
       if (nav !== undefined) { moving = nav; /* stalled at a wall/closed door: a watcher keeps watching */ }
       else {
-        const nx = tx + (dx / d) * Math.min(sp, d), ny = ty + (dy / d) * Math.min(sp, d);
-        if (!unwalk.has(populationTile(world, Math.floor(nx), Math.floor(ny)))) { world.set(e, Transform, { x: nx, y: ny, facing: Math.atan2(dy, dx) }); moving = true; }
+        dampSteerStep(world.getField(e, Transform, "facing") ?? 0, dx, dy, d, sp, dt, _popSteer);
+        const mv = Math.min(sp, d); let nx = tx + _popSteer.dx * mv, ny = ty + _popSteer.dy * mv;
+        if (unwalk.has(populationTile(world, Math.floor(nx), Math.floor(ny)))) { nx = tx + (dx / d) * mv; ny = ty + (dy / d) * mv; }
+        if (!unwalk.has(populationTile(world, Math.floor(nx), Math.floor(ny)))) { world.set(e, Transform, { x: nx, y: ny, facing: _popSteer.facing }); moving = true; }
         else state = AnimalState.Idle;
       }
     }
@@ -1593,8 +1597,10 @@ export function animalAISystem(world: World, dt: number): void {
         const nav = creatureStep(world, e, gx, gy, sp, 0, tileBlocked, dt); // ADR-215: collide with / path around structures
         if (nav !== undefined) { moving = nav; if (!nav && state !== AnimalState.Attack) state = AnimalState.Idle; }
         else {
-          const nx = tx + (dx / d) * Math.min(sp, d), ny = ty + (dy / d) * Math.min(sp, d);
-          if (!unwalk.has(populationTile(world, Math.floor(nx), Math.floor(ny)))) { world.set(e, Transform, { x: nx, y: ny, facing: Math.atan2(dy, dx) }); moving = true; }
+          dampSteerStep(world.getField(e, Transform, "facing") ?? 0, dx, dy, d, sp, dt, _popSteer);
+          const mv = Math.min(sp, d); let nx = tx + _popSteer.dx * mv, ny = ty + _popSteer.dy * mv;
+          if (unwalk.has(populationTile(world, Math.floor(nx), Math.floor(ny)))) { nx = tx + (dx / d) * mv; ny = ty + (dy / d) * mv; }
+          if (!unwalk.has(populationTile(world, Math.floor(nx), Math.floor(ny)))) { world.set(e, Transform, { x: nx, y: ny, facing: _popSteer.facing }); moving = true; }
           else state = AnimalState.Idle;
         }
       }

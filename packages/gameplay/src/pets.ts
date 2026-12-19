@@ -1,3 +1,4 @@
+import { dampCreatureFacing } from "./systems/steering.js";
 /**
  * ADR-145 companion pets (data/pets.json). A wild pet-species animal (dogs, cats, birds, rabbit, ferret) is tamed by
  * offering a treat (PetTameCmd; chance = baseTame x the species' preference for that treat; hated treats are refused and
@@ -423,11 +424,11 @@ function step(world: World, e: Entity, gx: number, gy: number, speed: number, dt
   const nx = t.x + dx * k, ny = t.y + dy * k;
   if (unwalk.has(populationTile(world, Math.floor(nx), Math.floor(ny)))) {
     // slide along one axis
-    if (!unwalk.has(populationTile(world, Math.floor(nx), Math.floor(t.y)))) world.set(e, Transform, { x: nx, facing: Math.atan2(dy, dx) });
-    else if (!unwalk.has(populationTile(world, Math.floor(t.x), Math.floor(ny)))) world.set(e, Transform, { y: ny, facing: Math.atan2(dy, dx) });
+    if (!unwalk.has(populationTile(world, Math.floor(nx), Math.floor(t.y)))) world.set(e, Transform, { x: nx, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) });
+    else if (!unwalk.has(populationTile(world, Math.floor(t.x), Math.floor(ny)))) world.set(e, Transform, { y: ny, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) });
     else return false; return true;
   }
-  world.set(e, Transform, { x: nx, y: ny, facing: Math.atan2(dy, dx) }); return true;
+  world.set(e, Transform, { x: nx, y: ny, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) }); return true;
 }
 /** ADR-215: within followDistance of the owner but walled off, the pet paths round until this close (or in sight). */
 const WALLED_STOP = 0.8;

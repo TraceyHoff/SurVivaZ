@@ -48,6 +48,10 @@ export interface NetClientOptions {
   sampleInput?: () => Omit<InputCmd, "seq">;
   /** Remote entities render this many server ticks in the past (default 2). */
   interpDelayTicks?: number;
+  /** ADR-825: smoothly widen/narrow remote interpolation delay based on snapshot arrival jitter (default true). */
+  adaptiveInterp?: boolean;
+  /** ADR-825: upper bound (ticks) for adaptive interpolation delay (default (interpDelayTicks ?? 2) + 4). */
+  maxInterpDelayTicks?: number;
   /** Max unacked inputs repeated in each input packet (default 8). */
   inputRedundancy?: number;
   /** Decoded states kept as possible delta baselines (default 64). */
@@ -126,7 +130,8 @@ export class NetClient {
   private welcome: { resolve: (w: WelcomeMsg) => void; reject: (e: Error) => void } | undefined;
   private readonly interpIndex: number | undefined;
   private readonly interpStore: ComponentStore;
-  stats = { snapshots: 0, dropped: 0, reconciliations: 0, lastCorrection: 0, maxCorrection: 0, snaps: 0 };
+  stats = { snapshots: 0, dropped: 0, reconciliations: 0, lastCorrection: 0, maxCorrection: 0, snaps: 0, jitterTicks: 0 };
+  private ticksSinceSnap = 0; private jitterEwma = 0; private adaptiveDelay = 0;
   private readonly opts: NetClientOptions;
   readonly commands: MessageRegistry;
   readonly events: MessageRegistry;
@@ -196,8 +201,10 @@ export class NetClient {
   /** Handshake hashes sent in Hello. */
   get hashes(): NamedHashes { return { ...this.opts.hashes, schema: this.world.getSchemaHash(), netdefs: this.events.hash(this.commands.hash()) }; }
 
+  /** ADR-825: effective interpolation delay in server ticks (base delay + smoothed adaptive jitter margin). */
+  get interpDelayTicks(): number { return (this.opts.interpDelayTicks ?? 2) + (this.opts.adaptiveInterp !== false ? this.adaptiveDelay : 0); }
   /** Interpolation (render) tick for remote entities, in server ticks. Play events with tick <= renderTick. */
-  get renderTick(): number { return this.serverTickEstimate - (this.opts.interpDelayTicks ?? 2); }
+  get renderTick(): number { return this.serverTickEstimate - this.interpDelayTicks; }
 
   /** Local entity for a netId / netId for a local entity. */
   entityOf(netId: number): Entity | undefined { return this.entities.get(netId); }
@@ -338,6 +345,7 @@ export class NetClient {
       const v = w.isAlive(e) ? this.interpStore.get(entityIndex(e)) : undefined; if (v) this.predictedBefore.set(e, this.interpStore.fields.map((f) => v[f]!));
     }
     this.serverTickEstimate += 1;
+    this.ticksSinceSnap += 1;
     const sin = this.staticInbox; this.staticInbox = [];
     for (const bytes of sin) { const r = new BitReader(bytes); readHeader(r); this.statics.handle(r, bytes.length); } // reliable, in order
     const inbox = this.inbox; this.inbox = [];
@@ -352,6 +360,12 @@ export class NetClient {
       const prevState = this.latestTick >= 0 ? this.history.get(this.latestTick) : undefined;
       this.history.set(tick, d.state);
       for (const t of this.history.keys()) if (t <= tick - (this.opts.historySize ?? 64)) this.history.delete(t);
+      if (this.latestTick >= 0) {
+        const j = Math.abs(this.ticksSinceSnap - (tick - this.latestTick));
+        this.jitterEwma += (j - this.jitterEwma) * 0.15;
+        this.stats.jitterTicks = this.jitterEwma;
+      }
+      this.ticksSinceSnap = 0;
       this.latestTick = tick; this.stats.snapshots++;
       this.applyState(w, tick, prevState, d.state, base);
       if (processed !== NONE_U32) reconcileSeq = processed; else reconcileSeq ??= -1;
@@ -361,6 +375,14 @@ export class NetClient {
     if (this.latestTick >= 0) {
       if (this.serverTickEstimate < this.latestTick) this.serverTickEstimate = this.latestTick;
       else if (this.serverTickEstimate - this.latestTick > 4) this.serverTickEstimate = this.latestTick + 4;
+      if (this.opts.adaptiveInterp !== false) {
+        const base = this.opts.interpDelayTicks ?? 2;
+        const maxExtra = Math.max(0, (this.opts.maxInterpDelayTicks ?? base + 4) - base);
+        const wantExtra = this.jitterEwma > 0.35 ? Math.min(maxExtra, (this.jitterEwma - 0.35) * 1.5) : 0;
+        if (wantExtra > this.adaptiveDelay) this.adaptiveDelay = Math.min(wantExtra, this.adaptiveDelay + 0.15);
+        else if (wantExtra < this.adaptiveDelay) this.adaptiveDelay = Math.max(wantExtra, this.adaptiveDelay - 0.03);
+        if (this.adaptiveDelay < 1e-4) this.adaptiveDelay = 0;
+      }
     }
     const tau = this.opts.correctionSmoothingSec ?? 0.1;
     if (tau > 0) {

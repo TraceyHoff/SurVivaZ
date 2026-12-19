@@ -114,7 +114,7 @@ export interface ZoomControl { readonly user: number; /** ADR-206 current indoor
  * are never pinch pointers: the touch overlay is pointer-events:none, so those taps land on this canvas too,
  * and tracking them as pinch #2 zoomed the view whenever the player moved while tapping a button. When
  * `controls` is undefined (non-coarse devices) pinch behaves as before — every touch pointer counts. */
-export function attachZoom(camera: { zoom: number }, el: HTMLElement, opts: { storage?: KV; viewport?: () => { w: number; h: number }; enabled?: () => boolean; controls?: () => VirtualControls | undefined } = {}): ZoomControl {
+export function attachZoom(camera: { zoom: number; zoomMoving?: boolean }, el: HTMLElement, opts: { storage?: KV; viewport?: () => { w: number; h: number }; enabled?: () => boolean; controls?: () => VirtualControls | undefined } = {}): ZoomControl {
   const vp = opts.viewport ?? (() => ({ w: innerWidth, h: innerHeight }));
   const on = opts.enabled ?? (() => true);
   migrateStoredZoom(opts.storage); // ADR-542: one-time reset of any pre-change stored zoom multiplier
@@ -122,18 +122,24 @@ export function attachZoom(camera: { zoom: number }, el: HTMLElement, opts: { st
   let user = loadUserZoom(opts.storage); let saveT: ReturnType<typeof setTimeout> | undefined;
   let indoor = 1, want = false, pend = false, pendMs = 0;
   let build = 1;
+  let indoorMoving = false, buildMoving = false, userZoomMoving = false;
+  let zoomSettleT: ReturnType<typeof setTimeout> | undefined;
+  const syncZoomMoving = (): void => { if ("zoomMoving" in camera) camera.zoomMoving = indoorMoving || buildMoving || userZoomMoving; };
   const zoom = (): number => { const v = vp(); return defaultZoom(v.w, v.h, phone) * user * indoor * build; };
   const setIndoor = (on: boolean, dtMs: number): void => {
     if (on !== want) { if (on !== pend) { pend = on; pendMs = 0; } pendMs += Math.max(0, dtMs || 0); if (pendMs >= INDOOR_DEBOUNCE_MS) want = on; } else { pend = want; pendMs = 0; }
-    const n = indoorStep(indoor, want, dtMs); if (n !== indoor) { indoor = n; apply(); }
+    const n = indoorStep(indoor, want, dtMs); const tgt = want ? INDOOR_GAIN : 1;
+    indoorMoving = n !== tgt; syncZoomMoving();
+    if (n !== indoor) { indoor = n; apply(); }
   };
   const setBuild = (on: boolean, dtMs: number): void => {
     const tgt = on ? BUILD_GAIN : 1; const dt = Math.max(0, Math.min(250, dtMs || 0));
     const n = build + (tgt - build) * (1 - Math.exp(-dt / INDOOR_TAU_MS)); const m = Math.abs(n - tgt) < 1e-4 ? tgt : n;
+    buildMoving = m !== tgt; syncZoomMoving();
     if (m !== build) { build = m; apply(); }
   };
   const apply = (): void => { camera.zoom = zoom(); };
-  const setUser = (z: number): void => { user = clampUserZoom(z); apply(); clearTimeout(saveT); saveT = setTimeout(() => saveUserZoom(user, opts.storage), 300); };
+  const setUser = (z: number): void => { const next = clampUserZoom(z); if (next !== user) { userZoomMoving = true; syncZoomMoving(); clearTimeout(zoomSettleT); zoomSettleT = setTimeout(() => { userZoomMoving = false; syncZoomMoving(); }, 180); } user = next; apply(); clearTimeout(saveT); saveT = setTimeout(() => saveUserZoom(user, opts.storage), 300); };
   const wheel = (e: WheelEvent): void => { if (!on() || e.ctrlKey) return; e.preventDefault(); setUser(user * Math.exp(-Math.max(-100, Math.min(100, e.deltaY)) * 0.0015)); };
   const pts = new Map<number, { x: number; y: number }>(); let pinch0 = 0, user0 = 1;
   const dist = (): number => { const [a, b] = [...pts.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
@@ -150,5 +156,5 @@ export function attachZoom(camera: { zoom: number }, el: HTMLElement, opts: { st
   addEventListener("keydown", key); addEventListener("resize", apply); apply();
   const nudge = (axis: number, dtMs: number): void => { if (!on() || !axis) return; const n = padZoomStep(user, axis, dtMs); if (n !== user) setUser(n); };
   return { get user() { return user; }, get indoor() { return indoor; }, get build() { return build; }, setIndoor, setBuild, zoom, setUser, apply, nudge,
-    dispose: () => { el.removeEventListener("wheel", wheel); el.removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); removeEventListener("keydown", key); removeEventListener("resize", apply); clearTimeout(saveT); } };
+    dispose: () => { el.removeEventListener("wheel", wheel); el.removeEventListener("pointerdown", down); removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); removeEventListener("keydown", key); removeEventListener("resize", apply); clearTimeout(saveT); clearTimeout(zoomSettleT); userZoomMoving = false; indoorMoving = false; buildMoving = false; syncZoomMoving(); } };
 }

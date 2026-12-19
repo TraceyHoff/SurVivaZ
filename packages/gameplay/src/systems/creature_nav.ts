@@ -1,3 +1,4 @@
+import { dampCreatureFacing } from "./steering.js";
 import { TerrainRes } from "../world.js";
 import { terrainMoveBlocked } from "../building/terrain-ladder.js";
 /**
@@ -100,7 +101,7 @@ export function creatureStep(world: World, e: Entity, gx: number, gy: number, sp
   const st = nav(world).get(e);
   if (d < Math.min(sp, 0.05) * 0.2) { if (st) { st.stall++; if (st.stall > 2) { st.clear = false; st.until = 0; st.strict = world.tick + NAV.strictTicks; } } return false; } // stalled: re-plan, tile lanes only for a while
   if (st) st.stall = 0;
-  world.set(e, Transform, { x, y, facing: Math.atan2(y - t.y, x - t.x) }); settleStandZ(world, e, dt);
+  world.set(e, Transform, { x, y, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(y - t.y, x - t.x), dt) }); settleStandZ(world, e, dt);
   return true;
 }
 

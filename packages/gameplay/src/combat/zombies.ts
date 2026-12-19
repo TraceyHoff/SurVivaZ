@@ -1,3 +1,5 @@
+import { dampSteerStep, type SteerScratch } from "../systems/steering.js";
+const _zSteer: SteerScratch = { dx: 0, dy: 0, facing: 0 };
 /**
  * Zombies (authority only; clients see Transform/Zombie/AnimState/Health by replication).
  *
@@ -426,10 +428,12 @@ function stepBlockerCached(world: World, x: number, y: number, nx: number, ny: n
 /** Moves toward (gx,gy) by up to `step`; returns true when arrived. */
 function moveToward(world: World, e: Entity, gx: number, gy: number, step: number, ts: number): boolean {
   const tf = world.store(Transform); const x = tf.data.x[ts]!, y = tf.data.y[ts]!; const dx = gx - x, dy = gy - y; const d = Math.hypot(dx, dy);
-  const arrive = d <= step || d === 0; let tx = arrive ? gx : x + (dx / d) * step, ty = arrive ? gy : y + (dy / d) * step;
+  const arrive = d <= step || d === 0;
+  let tx = gx, ty = gy, nextFacing = tf.data.facing[ts]!;
+  if (!arrive) { dampSteerStep(tf.data.facing[ts]!, dx, dy, d, step, 1 / 20, _zSteer); tx = x + _zSteer.dx * step; ty = y + _zSteer.dy * step; nextFacing = _zSteer.facing; }
   // ADR-212: zombies collide like walkers (body vs walls / closed doors / solid pieces); a blocked step is attacked via stepBlocker
   if (structures(world).count) { tx = bodyAxisMove(world, x, y, tx, 0, 0, false); ty = bodyAxisMove(world, tx, y, ty, 1, 0, false); }
-  tf.data.x[ts] = tx; tf.data.y[ts] = ty; if (!arrive) tf.data.facing[ts] = Math.atan2(dy, dx); tf.markChanged(entityIndex(e));
+  tf.data.x[ts] = tx; tf.data.y[ts] = ty; if (!arrive) tf.data.facing[ts] = nextFacing; tf.markChanged(entityIndex(e));
   if (structures(world).count) settleStandZ(world, e, 1 / 20);
   return arrive && tx === gx && ty === gy;
 }
