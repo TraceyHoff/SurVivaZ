@@ -9,7 +9,7 @@ export interface SynthSpec { r: string; f: number; len: number }
 export interface SoundDef {
   bus: Exclude<BusName, "master">; files?: string[]; volume: number; pitchJitter: number; volumeJitter: number; loop: boolean;
   stream?: boolean; priority: number; maxVoices: number; synth?: SynthSpec;
-  /** Distance (tiles) at which a positional sound is inaudible; default 18. */ maxDist?: number;
+  /** ADR-828: optional explicit audible limit (tiles) pinning ONE key; normally unset, the centralised tier table in distance.ts decides. */ maxDist?: number;
   /** ADR-824: minimum ms between triggers of this key (non-loop one-shots). */ cooldownMs?: number;
 }
 export interface SoundBankJson { version: number; basePath: string; formats: AudioFormat[]; sounds: Record<string, SoundDef> }

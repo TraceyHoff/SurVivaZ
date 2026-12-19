@@ -39,6 +39,12 @@ function powerKindOf(pieceKey: string): PowerAudioKind {
 }
 
 /** `now` (ADR-172): server tick for server-stamped expiries (a replica's world.tick counts from its join). */
+/**
+ * ADR-828: emitters that can make LOUD sounds are snapshotted beyond the base ring (26 tiles) up to this many tiles, found
+ * with small per-component queries (never a scan of every entity). Matches events.ts REACH; veryLoud 64 = server loadRadius (2 chunks).
+ */
+export const FAR_RADIUS = { player: 64, explosive: 64, vehicle: 40, animal: 40, fire: 40 } as const;
+const farScratch: Entity[] = [];
 export function snapshotWorld(w: World, local: Entity | undefined, tiles: Tiles, radius = 26, now = w.tick): WorldAudioState {
   let defs: ReturnType<typeof gameplayDefs> | undefined; try { defs = gameplayDefs(w); } catch { defs = undefined; }
   const lt = local !== undefined ? w.get(local, Transform) : undefined;
@@ -68,8 +74,22 @@ export function snapshotWorld(w: World, local: Entity | undefined, tiles: Tiles,
   const hasFishing = w.isRegistered(Fishing);
   const zDefs = defs ? [...defs.zombies.values()] : []; const aDefs = animalDefs();
 
-  for (const e of w.query([Transform])) {
-    const t = w.get(e, Transform)!; const dx = t.x - listener.x, dy = t.y - listener.y; if (dx * dx + dy * dy > r2) continue;
+  // ADR-828: far ring candidates (loud emitters only), collected with component-specific queries, then walked after the base ring.
+  farScratch.length = 0;
+  const addFar = (q: readonly unknown[], rad: number, skipPieces = false): void => {
+    const rr = rad * rad;
+    for (const e of w.query(q as never) as Iterable<Entity>) {
+      const t = w.get(e, Transform); if (!t) continue; const dx = t.x - listener.x, dy = t.y - listener.y, d2 = dx * dx + dy * dy;
+      if (d2 > r2 && d2 <= rr && !(skipPieces && w.has(e, BuildPiece)) && !farScratch.includes(e)) farScratch.push(e);
+    }
+  };
+  addFar([Transform, PlayerId], FAR_RADIUS.player); addFar([Transform, LiveExplosive], FAR_RADIUS.explosive);
+  addFar([Transform, Vehicle], FAR_RADIUS.vehicle); addFar([Transform, Animal], FAR_RADIUS.animal);
+  addFar([Transform, Burning], FAR_RADIUS.fire, true);
+  for (const e of w.query([Transform])) { const t = w.get(e, Transform)!; const dx = t.x - listener.x, dy = t.y - listener.y; if (dx * dx + dy * dy <= r2) farScratch.push(e); }
+  for (let ci = 0; ci < farScratch.length; ci++) {
+    const e = farScratch[ci]!;
+    const t = w.get(e, Transform)!; const dx = t.x - listener.x, dy = t.y - listener.y;
     const dist = Math.hypot(dx, dy);
     const s: EntSnap = { id: e as unknown as number, kind: "piece", x: t.x, y: t.y, z: t.z ?? 0, sub: "" };
     const anim = w.get(e, AnimState); if (anim) { s.anim = anim.anim; s.animStart = anim.startTick; }

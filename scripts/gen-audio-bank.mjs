@@ -144,7 +144,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 120,
-    "maxDist": 14,
     "maxVoices": 4,
     "priority": 40
   },
@@ -161,7 +160,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.09,
     "volumeJitter": 0.06,
     "cooldownMs": 120,
-    "maxDist": 14,
     "maxVoices": 4,
     "priority": 40
   },
@@ -178,7 +176,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 120,
-    "maxDist": 14,
     "maxVoices": 4,
     "priority": 40
   },
@@ -195,7 +192,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 120,
-    "maxDist": 14,
     "maxVoices": 4,
     "priority": 40
   },
@@ -211,7 +207,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 120,
-    "maxDist": 16,
     "maxVoices": 4,
     "priority": 40
   },
@@ -283,7 +278,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 1200,
-    "maxDist": 20,
     "maxVoices": 2,
     "priority": 40
   },
@@ -299,7 +293,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 800,
-    "maxDist": 18,
     "maxVoices": 3,
     "priority": 40
   },
@@ -313,7 +306,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.65,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 28,
     "maxVoices": 2,
     "priority": 70
   },
@@ -327,7 +319,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.48,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 18,
     "maxVoices": 3,
     "priority": 70
   },
@@ -343,7 +334,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 400,
-    "maxDist": 24,
     "maxVoices": 3,
     "priority": 70
   },
@@ -359,7 +349,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.09,
     "volumeJitter": 0.06,
     "cooldownMs": 1000,
-    "maxDist": 20,
     "maxVoices": 3,
     "priority": 70
   },
@@ -375,7 +364,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 500,
-    "maxDist": 26,
     "maxVoices": 3,
     "priority": 70
   },
@@ -391,7 +379,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 800,
-    "maxDist": 18,
     "maxVoices": 3,
     "priority": 70
   },
@@ -407,7 +394,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 400,
-    "maxDist": 10,
     "maxVoices": 2,
     "priority": 40
   },
@@ -421,7 +407,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.32,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 8,
     "maxVoices": 2,
     "priority": 40
   },
@@ -437,7 +422,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 4500,
-    "maxDist": 10,
     "maxVoices": 2,
     "priority": 40
   },
@@ -453,7 +437,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 400,
-    "maxDist": 10,
     "maxVoices": 2,
     "priority": 40
   },
@@ -468,7 +451,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 2000,
-    "maxDist": 10,
     "maxVoices": 2,
     "priority": 40
   },
@@ -482,7 +464,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.48,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 24,
     "maxVoices": 2,
     "priority": 40
   },
@@ -496,7 +477,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.62,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 30,
     "maxVoices": 1,
     "priority": 40
   },
@@ -512,7 +492,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 350,
-    "maxDist": 18,
     "maxVoices": 3,
     "priority": 40
   },
@@ -528,7 +507,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 220,
-    "maxDist": 14,
     "maxVoices": 4,
     "priority": 40
   },
@@ -544,7 +522,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 600,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -560,7 +537,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 200,
-    "maxDist": 12,
     "maxVoices": 3,
     "priority": 40
   },
@@ -576,7 +552,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 200,
-    "maxDist": 12,
     "maxVoices": 3,
     "priority": 40
   },
@@ -592,7 +567,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 200,
-    "maxDist": 12,
     "maxVoices": 3,
     "priority": 40
   },
@@ -607,7 +581,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 250,
-    "maxDist": 14,
     "maxVoices": 2,
     "priority": 40
   },
@@ -622,7 +595,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 250,
-    "maxDist": 14,
     "maxVoices": 2,
     "priority": 40
   },
@@ -638,7 +610,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 150,
-    "maxDist": 12,
     "maxVoices": 3,
     "priority": 40
   },
@@ -653,7 +624,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.04,
     "volumeJitter": 0.06,
     "cooldownMs": 500,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -669,7 +639,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 180,
-    "maxDist": 16,
     "maxVoices": 3,
     "priority": 40
   },
@@ -685,7 +654,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 180,
-    "maxDist": 16,
     "maxVoices": 3,
     "priority": 40
   },
@@ -701,7 +669,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 250,
-    "maxDist": 18,
     "maxVoices": 2,
     "priority": 40
   },
@@ -717,7 +684,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 250,
-    "maxDist": 18,
     "maxVoices": 2,
     "priority": 40
   },
@@ -733,7 +699,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 200,
-    "maxDist": 16,
     "maxVoices": 3,
     "priority": 40
   },
@@ -749,7 +714,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 200,
-    "maxDist": 18,
     "maxVoices": 3,
     "priority": 40
   },
@@ -765,7 +729,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 250,
-    "maxDist": 20,
     "maxVoices": 3,
     "priority": 40
   },
@@ -795,7 +758,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 250,
-    "maxDist": 14,
     "maxVoices": 2,
     "priority": 40
   },
@@ -809,7 +771,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.54,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 20,
     "maxVoices": 2,
     "priority": 40
   },
@@ -825,7 +786,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 1200,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -841,7 +801,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 300,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -857,7 +816,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 450,
-    "maxDist": 18,
     "maxVoices": 3,
     "priority": 40
   },
@@ -871,7 +829,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.5,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 22,
     "maxVoices": 2,
     "priority": 40
   },
@@ -885,7 +842,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.58,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 24,
     "maxVoices": 2,
     "priority": 40
   },
@@ -899,7 +855,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.5,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 20,
     "maxVoices": 2,
     "priority": 40
   },
@@ -913,7 +868,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.42,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 22,
     "maxVoices": 2,
     "priority": 40
   },
@@ -927,7 +881,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.48,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 20,
     "maxVoices": 2,
     "priority": 40
   },
@@ -943,7 +896,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 120,
-    "maxDist": 12,
     "maxVoices": 3,
     "priority": 40
   },
@@ -957,7 +909,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.44,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -971,7 +922,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.42,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -987,7 +937,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 150,
-    "maxDist": 14,
     "maxVoices": 3,
     "priority": 70
   },
@@ -1004,7 +953,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 100,
-    "maxDist": 18,
     "maxVoices": 4,
     "priority": 70
   },
@@ -1020,7 +968,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 800,
-    "maxDist": 24,
     "maxVoices": 2,
     "priority": 70
   },
@@ -1036,7 +983,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.03,
     "volumeJitter": 0.06,
     "cooldownMs": 1200,
-    "maxDist": 22,
     "maxVoices": 2,
     "priority": 70
   },
@@ -1052,7 +998,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 400,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -1068,7 +1013,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 300,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -1082,7 +1026,6 @@ const SFX_MANIFEST_ENTRIES = [
     "volume": 0.46,
     "pitchJitter": 0,
     "volumeJitter": 0,
-    "maxDist": 14,
     "maxVoices": 2,
     "priority": 40
   },
@@ -1098,7 +1041,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 400,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -1114,7 +1056,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.07,
     "volumeJitter": 0.06,
     "cooldownMs": 250,
-    "maxDist": 14,
     "maxVoices": 2,
     "priority": 40
   },
@@ -1130,7 +1071,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 250,
-    "maxDist": 12,
     "maxVoices": 2,
     "priority": 40
   },
@@ -1146,7 +1086,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.05,
     "volumeJitter": 0.06,
     "cooldownMs": 700,
-    "maxDist": 22,
     "maxVoices": 2,
     "priority": 40
   },
@@ -1161,7 +1100,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.03,
     "volumeJitter": 0.06,
     "cooldownMs": 500,
-    "maxDist": 16,
     "maxVoices": 2,
     "priority": 40
   },
@@ -1177,7 +1115,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.06,
     "volumeJitter": 0.06,
     "cooldownMs": 400,
-    "maxDist": 10,
     "maxVoices": 2,
     "priority": 40
   },
@@ -1193,7 +1130,6 @@ const SFX_MANIFEST_ENTRIES = [
     "pitchJitter": 0.08,
     "volumeJitter": 0.06,
     "cooldownMs": 3000,
-    "maxDist": 12,
     "maxVoices": 2,
     "priority": 40
   },

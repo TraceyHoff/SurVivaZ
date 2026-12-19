@@ -4,6 +4,7 @@
  * plain per-frame entity snapshots (see snapshot.ts) and returns one-shot events + the set of desired loops.
  */
 import type { Vec2 } from "./spatial.js";
+import { isAudibleAt, type SoundTier } from "./distance.js";
 
 export type EntKind = "player" | "zombie" | "animal" | "vehicle" | "piece" | "node" | "crop" | "explosive" | "fire" | "lootbag";
 export type PowerAudioKind = "generator" | "wind_turbine" | "waterwheel" | "machine" | "sprinkler" | "switch";
@@ -22,8 +23,15 @@ export interface EntSnap {
   crafting?: { recipe: number; start: number; total: number; cooking: boolean; pickling?: boolean };
   hunger?: number; thirst?: number; level?: number; combatTag?: boolean; local?: boolean; surface?: string; explosiveFire?: boolean; coughing?: boolean;
 }
-export interface SoundEvent { key: string; pos?: Vec2; indoors?: boolean; gain?: number; pitch?: number; delay?: number; /** ADR-214: EntSnap id of the emitter (VFX facing / attribution). */ src?: number }
-export interface LoopSpec { id: string; key: string; pos?: Vec2; indoors?: boolean; gain: number; pitch?: number }
+export interface SoundEvent { key: string; pos?: Vec2; indoors?: boolean; gain?: number; pitch?: number; delay?: number; /** ADR-214: EntSnap id of the emitter (VFX facing / attribution). */ src?: number;
+  /** ADR-828: contextual loudness tier override (e.g. running / crouched footsteps). */ tier?: SoundTier }
+export interface LoopSpec { id: string; key: string; pos?: Vec2; indoors?: boolean; gain: number; pitch?: number; tier?: SoundTier }
+/**
+ * ADR-828: how far (tiles) the director listens for each emitter kind. Quiet/normal sounds are only ever audible within the
+ * 26-tile snapshot ring; kinds that can make LOUD sounds are snapshotted farther (see snapshot.ts FAR_RADIUS) and heard that far.
+ * Whether a particular sound is actually audible is decided per key by distance.ts (tier table), not by this reach.
+ */
+export const REACH: Readonly<Partial<Record<EntKind, number>>> = { player: 64, explosive: 64, vehicle: 40, animal: 40, fire: 40 };
 
 /** Anim ids (core AnimState, wire-stable). */
 export const A = {
@@ -107,7 +115,12 @@ export class AudioDirector {
     const out: SoundEvent[] = []; const loops: LoopSpec[] = [];
     const curMap = new Map(cur.map((e) => [e.id, e]));
     const near = (e: { x: number; y: number }, r = hear): boolean => Math.hypot(e.x - c.listener.x, e.y - c.listener.y) <= r;
-    const at = (e: EntSnap, key: string, extra: Partial<SoundEvent> = {}): void => { out.push({ key, pos: { x: e.x, y: e.y }, indoors: !!e.indoors, src: e.id, ...extra }); };
+    const reach = (e: EntSnap): number => Math.max(hear, REACH[e.kind] ?? 0);
+    /** ADR-828: events beyond their key's audible range are never emitted (saves the per-frame event budget and mixer work). */
+    const at = (e: EntSnap, key: string, extra: Partial<SoundEvent> = {}): void => {
+      if (!isAudibleAt(key, Math.hypot(e.x - c.listener.x, e.y - c.listener.y), undefined, extra.tier)) return;
+      out.push({ key, pos: { x: e.x, y: e.y }, indoors: !!e.indoors, src: e.id, ...extra });
+    };
     const vocalKey = (e: EntSnap, what: string): string | undefined => e.kind === "player" ? `player.${what}` : e.kind === "zombie" ? `zombie.${e.sub}.${what}` : e.kind === "animal" ? `animal.${e.sub}.${what}` : undefined;
     const attackers: EntSnap[] = [];
     let spawnCount = 0; for (const e of cur) if (!this.prev.has(e.id)) spawnCount++;
@@ -118,7 +131,7 @@ export class AudioDirector {
     let firstWildfire: EntSnap | undefined;
     for (const e of cur) {
       if ((e.kind === "fire" && e.lit) || (e.kind === "piece" && e.burning)) {
-        if (near(e, hear)) { burningFires++; firstWildfire ??= e; }
+        if (near(e, reach(e))) { burningFires++; firstWildfire ??= e; }
       }
     }
     if (burningFires >= 3 && firstWildfire) {
@@ -130,7 +143,7 @@ export class AudioDirector {
     if (rainStarted && firstWildfire) at(firstWildfire, "wildfire.sizzle_rain", { gain: 0.85 });
 
     for (const e of cur) {
-      const p = this.prev.get(e.id); const mem = this.m(e, now, rng); const audible = near(e);
+      const p = this.prev.get(e.id); const mem = this.m(e, now, rng); const audible = near(e, reach(e));
       const animStarted = p !== undefined && e.anim !== undefined && (e.anim !== p.anim || e.animStart !== p.animStart);
       const fresh = !p && settled && !bulkSpawn && near(e, 12);
 
@@ -169,7 +182,9 @@ export class AudioDirector {
               : surf === "water" ? "water.wade"
               : `footstep.${surf}`;
             const crouch = e.anim === A.Crouch;
-            if (e.kind !== "animal" || near(e, 8)) at(e, key, { gain: crouch ? CROUCH_STEP_GAIN : run ? 1.15 : 1 });
+            // ADR-828: crouched steps carry less (intimate), running steps carry farther (normal) than the default walking (quiet) tier.
+            const tier: SoundTier | undefined = crouch ? "intimate" : run && !mounted && !swim && e.kind !== "animal" ? "normal" : undefined;
+            if (e.kind !== "animal" || near(e, 8)) at(e, key, { gain: crouch ? CROUCH_STEP_GAIN : run ? 1.15 : 1, ...(tier ? { tier } : {}) });
           }
         } else if (d >= 3) mem.stepAcc = 0;
       }
@@ -260,7 +275,7 @@ export class AudioDirector {
       // ---- vocals: zombie groans/growls, animal calls ----
       if ((e.kind === "zombie" || e.kind === "animal") && !e.dead) {
         if (e.kind === "zombie" && e.anim === A.Run && p?.anim !== A.Run && now - mem.lastChase > 4) { mem.lastChase = now; at(e, `zombie.${e.sub}.chase`); mem.nextVocal = now + 4 + rng() * 6; }
-        else if (now >= mem.nextVocal) { mem.nextVocal = now + (e.kind === "zombie" ? 5 + rng() * 10 : 10 + rng() * 20); if (e.kind === "zombie" || near(e, 12)) at(e, `${e.kind}.${e.sub}.idle`); }
+        else if (now >= mem.nextVocal) { mem.nextVocal = now + (e.kind === "zombie" ? 5 + rng() * 10 : 10 + rng() * 20); at(e, `${e.kind}.${e.sub}.idle`); } // ADR-828: range is the key's tier (rabbit quiet, deer normal, bear loud), not a flat 12
       }
 
       // ---- doors (tier-aware: twig/wood/stone/metal/gate/hatch) ----
@@ -345,17 +360,20 @@ export class AudioDirector {
     // ---- despawns: explosions (+ debris), burning structure collapse, broken pieces, picked-up loot ----
     let gone = 0; for (const id of this.prev.keys()) if (!curMap.has(id)) gone++;
     if (settled && gone <= 6) for (const [id, p] of this.prev) {
-      if (curMap.has(id) || !near(p)) continue;
+      if (curMap.has(id) || !near(p, reach(p))) continue;
       if (p.kind === "explosive") {
         at(p, p.explosiveFire ? "explosion.fire" : "explosion", { gain: 1 });
         at(p, "explosion.debris", { gain: 0.75, delay: 0.22 });
-      } else if (p.kind === "piece" && near(p, 14) && !p.sub.includes("crop")) {
+      } else if (p.kind === "piece" && !p.sub.includes("crop")) {
         if (p.burning && p.material !== "stone" && p.material !== "metal") at(p, "structure.burn.collapse", { gain: 0.95 });
         else at(p, `build.break.${p.material ?? "wood"}`);
       } else if (p.kind === "lootbag" && near(p, 2.5)) at(p, "item.pickup");
     }
     for (const id of this.mem.keys()) if (!curMap.has(id)) this.mem.delete(id);
     this.prev = curMap;
+    // ADR-828: positional loops beyond their key's audible range are dropped here (LoopSet fades a live one out and restarts it on return).
+    let kept = 0; for (const l of loops) if (!l.pos || isAudibleAt(l.key, Math.hypot(l.pos.x - c.listener.x, l.pos.y - c.listener.y), undefined, l.tier)) loops[kept++] = l;
+    loops.length = kept;
     return { events: out, loops };
   }
 }

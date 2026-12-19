@@ -9,16 +9,19 @@ import { logRecoverable } from "../error-log.js";
 import { BUSES, playableFormats, SoundBank, type BusName, type Resolved, type SoundBankJson } from "./bank.js";
 import { loadAudioSettings, saveAudioSettings, type AudioSettings } from "./settings.js";
 import { spatialize, OPEN_HZ, type Vec2 } from "./spatial.js";
+import { profileOf, type DistanceProfile, type SoundTier } from "./distance.js";
 import { synthesize } from "./synth.js";
 
 type Ctx = AudioContext;
-export interface PlayOpts { pos?: Vec2; indoors?: boolean; gain?: number; pitch?: number; maxDist?: number; delay?: number }
+export interface PlayOpts { pos?: Vec2; indoors?: boolean; gain?: number; pitch?: number; delay?: number;
+  /** Explicit audible limit in tiles for this one sound (beats the table tier and the bank def.maxDist). */ maxDist?: number;
+  /** ADR-828: contextual loudness tier (e.g. a crouched step is "intimate", a run step "normal"); beats the table. */ tier?: SoundTier }
 export interface MixerDeps {
   createContext?: () => Ctx | undefined; fetchBytes?: (url: string) => Promise<ArrayBuffer>; canPlay?: (mime: string) => string;
   createMedia?: (url: string) => HTMLAudioElement | undefined; storage?: Pick<Storage, "getItem" | "setItem">; lowEnd?: boolean; base?: string; rng?: () => number;
 }
 interface Chain { gain: GainNode; pan: StereoPannerNode | undefined; filter: BiquadFilterNode | undefined }
-interface Voice { id: number; key: string; bus: Exclude<BusName, "master">; priority: number; started: number; loop: boolean; src: AudioBufferSourceNode | undefined; media?: HTMLAudioElement | undefined; mediaNode?: MediaElementAudioSourceNode | undefined; chain: Chain; baseGain: number; ended: boolean; opts: PlayOpts }
+interface Voice { id: number; key: string; bus: Exclude<BusName, "master">; priority: number; started: number; loop: boolean; src: AudioBufferSourceNode | undefined; media?: HTMLAudioElement | undefined; mediaNode?: MediaElementAudioSourceNode | undefined; chain: Chain; baseGain: number; ended: boolean; opts: PlayOpts; prof: DistanceProfile }
 
 const setP = (p: AudioParam | undefined, v: number, t: number, tc = 0.03): void => {
   if (!p) return;
@@ -31,6 +34,8 @@ const cancelP = (p: AudioParam | undefined, t: number): void => {
 const isIndoorOnlyAmbient = (key: string): boolean => key === "amb.indoor" || key.endsWith(".indoor");
 const FIRST_PLAY_MAX_DELAY_MS = 120;
 const MAX_MUSIC_STREAMS = 2;
+/** ADR-828: a culled positional loop restarts only once the listener is back inside this fraction of maxDistance (no flapping at the edge). */
+const LOOP_RESUME = 0.95;
 
 export class AudioMixer {
   readonly bank: SoundBank;
@@ -249,10 +254,24 @@ export class AudioMixer {
     if (!victim || victim.priority > priority) return false;
     this.release(victim); return true;
   }
-  private spatial(v: { opts: PlayOpts; def?: { maxDist?: number | undefined } }): { gain: number; pan: number; hz: number } {
-    if (!v.opts.pos) return { gain: 1, pan: 0, hz: OPEN_HZ };
-    const s = spatialize(v.opts.pos, this.listener, { maxDist: v.opts.maxDist ?? v.def?.maxDist ?? 18, indoors: this.indoors, sourceIndoors: v.opts.indoors ?? false, view: this.view });
-    return { gain: s.gain, pan: s.pan, hz: s.lowpassHz };
+  /** ADR-828: distance profile (ref/max tiles) of a bank hit under per-call opts: opts.tier > opts.maxDist > def.maxDist pin > centralised table. */
+  profileFor(hit: { key: string; def: { bus: string; maxDist?: number | undefined } }, opts: Pick<PlayOpts, "tier" | "maxDist"> = {}): DistanceProfile {
+    return profileOf(hit.key, hit.def.bus, opts.tier, opts.maxDist ?? hit.def.maxDist);
+  }
+  private spatial(v: { opts: PlayOpts; prof: DistanceProfile }): { gain: number; pan: number; hz: number; dist: number } {
+    if (!v.opts.pos) return { gain: 1, pan: 0, hz: OPEN_HZ, dist: 0 };
+    const p = v.prof;
+    const s = spatialize(v.opts.pos, this.listener, { refDist: p.refDistance, maxDist: p.maxDistance, global: p.tier === "global", air: !this.lowCpu, indoors: this.indoors, sourceIndoors: v.opts.indoors ?? false, view: this.view });
+    return { gain: s.gain, pan: s.pan, hz: s.lowpassHz, dist: s.dist };
+  }
+  /** ADR-828: could a sound with this key be heard from pos right now? (pre-playback cull test; loops use the resume margin). No pos = non-spatial = always. */
+  canHear(key: string, pos: Vec2 | undefined, opts: Pick<PlayOpts, "tier" | "maxDist"> = {}): boolean {
+    const hit = this.bank.lookup(key); if (!hit) return false; if (!pos) return true;
+    return this.inRange(this.profileFor(hit, opts), pos, hit.def.loop);
+  }
+  private inRange(p: DistanceProfile, pos: Vec2, loop: boolean): boolean {
+    if (p.tier === "global") return true;
+    return Math.hypot(pos.x - this.listener.x, pos.y - this.listener.y) < (loop ? p.maxDistance * LOOP_RESUME : p.maxDistance);
   }
   private startBufferVoice(r: Resolved, buf: AudioBuffer, opts: PlayOpts): number {
     const c = this.ctx; if (!c || !this.unlocked || this.suspended) return 0;
@@ -263,7 +282,7 @@ export class AudioMixer {
       src.connect(chain.filter ?? chain.pan ?? chain.gain);
       const useOutdoor = r.def.loop && r.def.bus === "ambient" && !opts.pos && !isIndoorOnlyAmbient(r.key);
       chain.gain.connect(useOutdoor ? this.outdoorIn! : this.buses.get(r.def.bus)!);
-      const v: Voice = { id: this.nextId++, key: r.key, bus: r.def.bus, priority: r.def.priority, started: c.currentTime, loop: r.def.loop, src, chain, baseGain: r.gain * (opts.gain ?? 1), ended: false, opts };
+      const v: Voice = { id: this.nextId++, key: r.key, bus: r.def.bus, priority: r.def.priority, started: c.currentTime, loop: r.def.loop, src, chain, baseGain: r.gain * (opts.gain ?? 1), ended: false, opts, prof: this.profileFor(r, opts) };
       this.applySpatial(v, true);
       src.onended = () => this.release(v);
       src.start(c.currentTime + (opts.delay ?? 0)); this.voices.push(v); return v.id;
@@ -272,8 +291,11 @@ export class AudioMixer {
   /** Play an event key. Returns a voice id (0 = dropped: missing key, locked, inaudible, cooldown, over budget or loading). */
   play(key: string, opts: PlayOpts = {}): number {
     if (!this.ctx || !this.unlocked || this.suspended) return 0;
+    // ADR-828: cull before anything is resolved, decoded or allocated (zero voices/chains for sounds beyond their audible range).
+    const hit = this.bank.lookup(key); if (!hit) return 0;
+    if (opts.pos && !this.inRange(this.profileFor(hit, opts), opts.pos, hit.def.loop)) return 0;
     const r = this.bank.resolve(key, this.deps.base ?? ""); if (!r) return 0;
-    const sp = this.spatial({ opts, def: r.def }); if (sp.gain <= 0.005) return 0;
+    const sp = this.spatial({ opts, prof: this.profileFor(r, opts) }); if (sp.gain <= 0.005) return 0;
     // ADR-824: per-key cooldownMs gating for non-loop one-shots
     const nowMs = this.ctx.currentTime * 1000;
     if (!r.def.loop && r.def.cooldownMs) {
@@ -327,7 +349,7 @@ export class AudioMixer {
       media.loop = r.def.loop; const node = c.createMediaElementSource(media); const chain = this.chain(); node.connect(chain.gain); chain.gain.connect(this.buses.get(r.def.bus)!);
       // try the fallback formats if the first one fails to load
       let i = 0; media.onerror = () => { i++; if (i < r.urls.length) { media.src = r.urls[i]!; if (!this.musicPaused || r.def.bus !== "music") void media.play().catch((e: unknown) => logRecoverable("audio play", e)); } };
-      const v: Voice = { id: this.nextId++, key: r.key, bus: r.def.bus, priority: r.def.priority, started: c.currentTime, loop: r.def.loop, src: undefined, media, mediaNode: node, chain, baseGain: r.gain * (opts.gain ?? 1), ended: false, opts };
+      const v: Voice = { id: this.nextId++, key: r.key, bus: r.def.bus, priority: r.def.priority, started: c.currentTime, loop: r.def.loop, src: undefined, media, mediaNode: node, chain, baseGain: r.gain * (opts.gain ?? 1), ended: false, opts, prof: this.profileFor(r, opts) };
       media.onended = () => this.release(v); this.applySpatial(v, true);
       if (!(r.def.bus === "music" && this.musicPaused)) void media.play().catch((e: unknown) => logRecoverable("audio play", e));
       this.voices.push(v); return v.id;
@@ -355,7 +377,17 @@ export class AudioMixer {
     setP(v.chain.gain.gain, 0, c.currentTime, fade / 3); v.loop = false; v.priority = -1;
     setTimeout(() => this.release(v), fade * 1000 + 50);
   }
-  /** Re-spatialize every positional voice (call each frame after setListener). */
-  tick(): void { for (const v of this.voices) if (v.opts.pos) this.applySpatial(v); }
+  /**
+   * Re-spatialize every positional voice (call each frame after setListener). ADR-828: a voice whose source is now at or beyond
+   * its maxDistance is released (its Web Audio nodes return to the pool); LoopSet sees the voice gone and restarts the loop
+   * (play() is a cheap no-op until the listener is back inside range), so out-of-range loops cost nothing.
+   */
+  tick(): void {
+    for (let i = this.voices.length - 1; i >= 0; i--) {
+      const v = this.voices[i]!; if (!v.opts.pos) continue;
+      if (v.prof.tier !== "global" && Math.hypot(v.opts.pos.x - this.listener.x, v.opts.pos.y - this.listener.y) >= v.prof.maxDistance) { this.release(v); continue; }
+      this.applySpatial(v);
+    }
+  }
   stopAll(): void { for (const v of [...this.voices]) this.release(v); }
 }

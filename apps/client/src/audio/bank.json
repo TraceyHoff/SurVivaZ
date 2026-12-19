@@ -5063,7 +5063,6 @@
    "priority": 40,
    "maxVoices": 4,
    "cooldownMs": 120,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5084,7 +5083,6 @@
    "priority": 40,
    "maxVoices": 4,
    "cooldownMs": 120,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5105,7 +5103,6 @@
    "priority": 40,
    "maxVoices": 4,
    "cooldownMs": 120,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5126,7 +5123,6 @@
    "priority": 40,
    "maxVoices": 4,
    "cooldownMs": 120,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5146,7 +5142,6 @@
    "priority": 40,
    "maxVoices": 4,
    "cooldownMs": 120,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5238,7 +5233,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 1200,
-   "maxDist": 20,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5258,7 +5252,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 800,
-   "maxDist": 18,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5276,7 +5269,6 @@
    "loop": true,
    "priority": 70,
    "maxVoices": 2,
-   "maxDist": 28,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -5294,7 +5286,6 @@
    "loop": true,
    "priority": 70,
    "maxVoices": 3,
-   "maxDist": 18,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -5314,7 +5305,6 @@
    "priority": 70,
    "maxVoices": 3,
    "cooldownMs": 400,
-   "maxDist": 24,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5334,7 +5324,6 @@
    "priority": 70,
    "maxVoices": 3,
    "cooldownMs": 1000,
-   "maxDist": 20,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5354,7 +5343,6 @@
    "priority": 70,
    "maxVoices": 3,
    "cooldownMs": 500,
-   "maxDist": 26,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5374,7 +5362,6 @@
    "priority": 70,
    "maxVoices": 3,
    "cooldownMs": 800,
-   "maxDist": 18,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5394,7 +5381,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 400,
-   "maxDist": 10,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5412,7 +5398,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 8,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -5432,7 +5417,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 4500,
-   "maxDist": 10,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5452,7 +5436,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 400,
-   "maxDist": 10,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5471,7 +5454,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 2000,
-   "maxDist": 10,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5489,7 +5471,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 24,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -5507,7 +5488,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 1,
-   "maxDist": 30,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -5527,7 +5507,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 350,
-   "maxDist": 18,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5547,7 +5526,6 @@
    "priority": 40,
    "maxVoices": 4,
    "cooldownMs": 220,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5567,7 +5545,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 600,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5587,7 +5564,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 200,
-   "maxDist": 12,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5607,7 +5583,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 200,
-   "maxDist": 12,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5627,7 +5602,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 200,
-   "maxDist": 12,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5646,7 +5620,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 250,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5665,7 +5638,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 250,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5685,7 +5657,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 150,
-   "maxDist": 12,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5704,7 +5675,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 500,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5724,7 +5694,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 180,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5744,7 +5713,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 180,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5764,7 +5732,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 250,
-   "maxDist": 18,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5784,7 +5751,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 250,
-   "maxDist": 18,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5804,7 +5770,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 200,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5824,7 +5789,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 200,
-   "maxDist": 18,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5844,7 +5808,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 250,
-   "maxDist": 20,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5882,7 +5845,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 250,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5900,7 +5862,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 20,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -5920,7 +5881,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 1200,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5940,7 +5900,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 300,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5960,7 +5919,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 450,
-   "maxDist": 18,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -5978,7 +5936,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 22,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -5996,7 +5953,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 24,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -6014,7 +5970,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 20,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -6032,7 +5987,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 22,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -6050,7 +6004,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 20,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -6070,7 +6023,6 @@
    "priority": 40,
    "maxVoices": 3,
    "cooldownMs": 120,
-   "maxDist": 12,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6088,7 +6040,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 16,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -6106,7 +6057,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 16,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -6126,7 +6076,6 @@
    "priority": 70,
    "maxVoices": 3,
    "cooldownMs": 150,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6147,7 +6096,6 @@
    "priority": 70,
    "maxVoices": 4,
    "cooldownMs": 100,
-   "maxDist": 18,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6167,7 +6115,6 @@
    "priority": 70,
    "maxVoices": 2,
    "cooldownMs": 800,
-   "maxDist": 24,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6187,7 +6134,6 @@
    "priority": 70,
    "maxVoices": 2,
    "cooldownMs": 1200,
-   "maxDist": 22,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6207,7 +6153,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 400,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6227,7 +6172,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 300,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6245,7 +6189,6 @@
    "loop": true,
    "priority": 40,
    "maxVoices": 2,
-   "maxDist": 14,
    "synth": {
     "r": "wind",
     "f": 400,
@@ -6265,7 +6208,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 400,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6285,7 +6227,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 250,
-   "maxDist": 14,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6305,7 +6246,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 250,
-   "maxDist": 12,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6325,7 +6265,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 700,
-   "maxDist": 22,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6344,7 +6283,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 500,
-   "maxDist": 16,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6364,7 +6302,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 400,
-   "maxDist": 10,
    "synth": {
     "r": "tick",
     "f": 400,
@@ -6384,7 +6321,6 @@
    "priority": 40,
    "maxVoices": 2,
    "cooldownMs": 3000,
-   "maxDist": 12,
    "synth": {
     "r": "tick",
     "f": 400,

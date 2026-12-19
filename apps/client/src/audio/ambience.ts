@@ -28,6 +28,7 @@ export interface AmbienceInput {
   /** 0..1 proximity to flowing river current. */ river?: number;
   /** 0..1 proximity to a waterfall. */ waterfall?: number;
   dt: number; inGame: boolean;
+  /** ADR-828: a real living zombie roughly 8-22 tiles away; the "distant moan" is that zombie. Absent = no zombie nearby = no moan. */ zombieMoan?: { x: number; y: number };
 }
 
 /** 0 at night, 1 at day, smooth crossfade at dawn (0.20..0.30) and dusk (0.70..0.80). */
@@ -105,7 +106,8 @@ export class AmbienceDirector {
       if (season === 3 && day > 0.55 && this.due("spring_birds", 14, 30)) events.push({ key: "amb.season.birds_spring", gain: 0.5 + this.rng() * 0.4 });
       if (season === 1 && day > 0.45 && this.due("autumn_leaves", 12, 26)) events.push({ key: "amb.season.leaves_rustle", gain: 0.45 + this.rng() * 0.4 });
     }
-    if (day < 0.5 && this.due("moan", 25, 70)) events.push({ key: "amb.zombie_distant", gain: (i.indoors ? 0.4 : 0.8) });
+    // ADR-828: the distant moan is a real zombie's, played from its position under the normal tier; with none near, no phantom moan.
+    if (day < 0.5 && i.zombieMoan && this.due("moan", 25, 70)) events.push({ key: "amb.zombie_distant", pos: { x: i.zombieMoan.x, y: i.zombieMoan.y }, tier: "normal", gain: (i.indoors ? 0.4 : 0.8) });
     return { loops, events };
   }
 }

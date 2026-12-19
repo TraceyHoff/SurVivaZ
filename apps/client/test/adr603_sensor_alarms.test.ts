@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { AudioDirector, type EntSnap } from "../src/audio/events.js";
+import { profileOf } from "../src/audio/distance.js";
 import { SoundBank, type SoundBankJson } from "../src/audio/bank.js";
 import { synthesize } from "../src/audio/synth.js";
 import bank from "../src/audio/bank.json";
@@ -33,7 +34,7 @@ describe("ADR-603 sensor alarm sounds", () => {
   });
   test("the alarm bank entries resolve to delivered recordings with synth fallback (ADR-824)", () => {
     const b = new SoundBank(bank as unknown as SoundBankJson);
-    const tw = b.resolve("alarm.tripwire", "")!; expect(tw.variant).toBeGreaterThanOrEqual(0); expect(tw.def.files?.length).toBeGreaterThan(0); expect(tw.def.maxDist).toBeGreaterThanOrEqual(24);
+    const tw = b.resolve("alarm.tripwire", "")!; expect(tw.variant).toBeGreaterThanOrEqual(0); expect(tw.def.files?.length).toBeGreaterThan(0); expect(profileOf("alarm.tripwire", tw.def.bus).maxDistance).toBeGreaterThanOrEqual(32); /* ADR-828: alarms are loud-tier */
     const cam = b.resolve("alarm.camera", "")!; expect(cam.variant).toBeGreaterThanOrEqual(0); expect(cam.def.files?.length).toBeGreaterThan(0);
   });
   test("the two-tone alarm synth renders audible, alternating tones", () => {

@@ -24,6 +24,12 @@ const PRELOAD = [
 const MUSIC_DUCK_EVENTS = new Set(["ui.levelup", "horde.warning", "horde.spawn", "horde.defeated"]);
 const EXPLOSION_DUCK_EVENTS = new Set(["explosion", "explosion.fire", "structure.burn.collapse"]);
 
+/** ADR-828: nearest living zombie 8-22 tiles from the listener (the source of the ambient "distant moan"), if any. */
+export function zombieMoanSource(s: WorldAudioState): { x: number; y: number } | undefined {
+  let best: { x: number; y: number } | undefined; let bd = 22;
+  for (const e of s.ents) { if (e.kind !== "zombie" || e.dead) continue; const d = Math.hypot(e.x - s.listener.x, e.y - s.listener.y); if (d >= 8 && d < bd) { bd = d; best = { x: e.x, y: e.y }; } }
+  return best;
+}
 export class AudioSystem {
   readonly mixer: AudioMixer; private director = new AudioDirector(); private amb = new AmbienceDirector(); private music: MusicDriver; private loops: LoopSet; private ambLoops: LoopSet;
   private last = 0; driving = false; maxEventsPerFrame = 12;
@@ -85,6 +91,8 @@ export class AudioSystem {
     const { events, loops } = step;
     let n = 0;
     for (const e of events) {
+      // ADR-828: sounds beyond their audible range never spend the per-frame event budget (or the cooldown / duck side effects below).
+      if (e.pos && !this.mixer.canHear(e.key, e.pos, e.tier ? { tier: e.tier } : {})) continue;
       if (n++ >= this.maxEventsPerFrame) break;
       if (e.key === "music.stinger.death") this.music.onDeathStinger();
       else if (EXPLOSION_DUCK_EVENTS.has(e.key)) this.mixer.duck("music", 0.45, 1.5, 1.2);
@@ -94,15 +102,18 @@ export class AudioSystem {
         ...(e.indoors !== undefined ? { indoors: e.indoors } : {}),
         ...(e.gain !== undefined ? { gain: e.gain } : {}),
         ...(e.delay !== undefined ? { delay: e.delay } : {}),
+        ...(e.tier ? { tier: e.tier } : {}),
       });
     }
     this.loops.sync(loops);
+    const zm = zombieMoanSource(s);
     const a = this.amb.step({
       dayFrac: dayFrac ?? 0.5, weather: wx.kind, intensity: wx.intensity, windSpeed: wx.windSpeed,
       indoors: s.indoors, biome: s.biome, season: s.season, river: s.river, waterfall: s.waterfall, dt, inGame: true,
+      ...(zm ? { zombieMoan: zm } : {}),
     });
     this.ambLoops.sync(a.loops);
-    for (const e of a.events) this.mixer.play(e.key, { ...(e.gain !== undefined ? { gain: e.gain } : {}) });
+    for (const e of a.events) this.mixer.play(e.key, { ...(e.gain !== undefined ? { gain: e.gain } : {}), ...(e.pos ? { pos: e.pos } : {}), ...(e.tier ? { tier: e.tier } : {}) });
     this.music.step({
       mode,
       paused: false,
