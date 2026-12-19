@@ -83,7 +83,7 @@ export function hitPose(ms: number, dir: number, directed = true): { dx: number;
 const animMap = (a: number): number => (a >= 14 && a <= 24 ? a : a === 8 ? 8 : ANIM_MAP[a] ?? 0); // 16..19 ADR-128 harvest/chop/mine/drink, 20..24 ADR-241 block/aim/crouch/carry/sleep, 8 eat
 import { LightTable, type LightSpec } from "./lights.js";
 import { Burning, Driver, weaponClassOf, Stance, StanceMode, netIdEntity, bedSpots, bedRot } from "@engine/gameplay";
-import { animChainFor, bedFit, type AnimChainCtx } from "@engine/render";
+import { animChainFor, bedFit, mapSleepTuckLayers, type AnimChainCtx, type SleepTuckBedInfo } from "@engine/render";
 import { floorToTerrainZ, worldToScreen } from "@engine/world";
 import { RaidFx, useRaidBurning, type RaidPiece } from "./raid-fx.js";
 import { isConsoleHost } from "./memory-budget.js";
@@ -91,12 +91,12 @@ import { MANIFEST_INDEX, withCharArtFragment, loadMergedManifestWith, loadWearSh
 import { task34AtlasSources, TASK34_ATLAS_KEYS } from "./task34-art.js";
 import { task256AtlasSources, TASK256_ATLAS_KEYS } from "./task256-art.js";
 import { task355AtlasSources, installStoreMenuIcons, TASK355_ATLAS_KEYS } from "./task355-art.js";
-import { task361AtlasSources, installVehicleMenuIcons, TASK361_ATLAS_KEYS } from "./task361-art.js";
+import { task361AtlasSources, TASK361_ATLAS_KEYS } from "./task361-art.js";
 import { task410AtlasSources, TASK410_ATLAS_KEYS } from "./task410-art.js";
 import { task420AtlasSources, installTask420MenuIcons, TASK420_ATLAS_KEYS } from "./task420-art.js";
-import { task421AtlasSources, installBoatMenuIcons, TASK421_ATLAS_KEYS } from "./task421-art.js";
-import { task422AtlasSources, installMotorboatMenuIcons, TASK422_ATLAS_KEYS } from "./task421-art.js";
-import { task479AtlasSources, installSailboatMenuIcons, TASK479_ATLAS_KEYS } from "./task421-art.js";
+import { task421AtlasSources, TASK421_ATLAS_KEYS } from "./task421-art.js";
+import { task422AtlasSources, TASK422_ATLAS_KEYS } from "./task421-art.js";
+import { task479AtlasSources, TASK479_ATLAS_KEYS } from "./task421-art.js";
 import { task540AtlasSources, TASK540_ATLAS_KEYS } from "./task540-art.js"; // ADR-540: cougar + wolverine
 import { adr608AtlasSources, installAdr608MenuIcons, ADR608_ATLAS_KEYS } from "./adr608-art.js"; // ADR-608: powered gates + tall / wide electric fences
 import { adr702AtlasSources, installAdr702MenuIcons } from "./adr702-art.js"; // ADR-702/703: Tailor's Bench + new clothing icons
@@ -111,7 +111,6 @@ import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint
 import { createPaletteEncoder } from "./palette-parallel.js"; // ADR-649: palette page-ins encode in a worker pool
 import { LightPassageIndex, isLightRelevant } from "./light-passage.js"; // ADR-650: light-travel provider fed from the piece pass
 import { installGuideArt } from "./task364-art.js";
-import { installGuideMenuIcon } from "./guide-art.js";
 import { bloodAtlasSources, footprintAtlasSources, trackAtlasSources, BLOOD_SPRITE_KEY, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
 import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-721: sky-event light pools
 import { adr807AtlasSources, EYESHINE_SPRITE_KEY } from "./adr807-art.js"; // ADR-807: insect sprites + eyeshine glint
@@ -448,9 +447,11 @@ export class IsoView {
   private appearanceBinding() {
     const cat = noCosmetics ? undefined : this.registry.cosmetics;
     if (!cat) return undefined as never;
-    return { ...coreAppearanceBinding(cat), override: (_w: unknown, ve: number) => { const g = this.gearOf.get(ve) ?? null; return this.charArtOn(ve) ? { salt: (g?.salt ?? 0) + 7919, parts: g?.parts ?? [] } : g; }, mapLayers: <L extends { sprite: number; slot: string; layerName?: string }>(ve: number, ls: readonly L[]): L[] => this.charArtLayers(ve, ls) };
+    return { ...coreAppearanceBinding(cat), override: (_w: unknown, ve: number) => { const g = this.gearOf.get(ve) ?? null; const bed = this.bedOf.get(ve); const extra = (this.charArtOn(ve) ? 7919 : 0) + (bed ? bed.salt : 0); return extra ? { salt: (g?.salt ?? 0) + extra, parts: g?.parts ?? [] } : g; }, mapLayers: <L extends { sprite: number; slot: string; layerName?: string }>(ve: number, ls: readonly L[]): L[] => this.charArtLayers(ve, ls) };
   }
   private charArtLayers<L extends { sprite: number; slot: string; layerName?: string }>(ve: number, ls: readonly L[]): L[] {
+    const bed = this.bedOf.get(ve);
+    if (bed) return mapSleepTuckLayers(this.registry.ids.sprites, ls, bed);
     if (!this.charArtOn(ve)) return [...ls];
     return (this.charArtMapper ??= new CharArtMapper(this.registry.ids.sprites)).map(ls);
   }
@@ -460,7 +461,7 @@ export class IsoView {
   /** ADR-241 anim chain context: view entities moving this sync / in a driver seat; item id -> [key, weaponClassOf]. */
   private movingVe = new Set<number>(); private driverVe = new Set<number>();
   /** ADR-244: sleeper ve -> bed lie kind + bedFits offset; carrier ve -> carried bag sprite; net bags hidden while carried. */
-  private bedOf = new Map<number, { lie: "lie" | "under"; fit: { x: number; y: number } }>(); private carriedOf = new Map<number, number>(); private carriedNet = new Set<Entity>();
+  private bedOf = new Map<number, SleepTuckBedInfo & { fit: { x: number; y: number }; salt: number }>(); private carriedOf = new Map<number, number>(); private carriedNet = new Set<Entity>();
   /** ADR-256: GrazedTile tiles from the net world. ADR-505: per-chunk revisions, so a graze rebuilds one terrain chunk
    *  (WebGL2) / the gt blocks over it (Canvas2D) instead of every chunk; numeric keys, no per-frame Set/string churn. */
   private readonly grazed = new GrazedTiles(); private grazedBound = false;
@@ -475,9 +476,21 @@ export class IsoView {
   private syncStance(net: World, e: Entity, ve: Entity): void {
     const s = net.isRegistered(Stance) ? net.get(e, Stance) : undefined;
     if (s && s.mode === StanceMode.Sleep && s.lie) {
-      const b = netIdEntity(net, s.bedNetId); let fit = { x: 0, y: 0 };
-      if (b !== undefined && net.has(b, GPiece)) { const key = gameplayDefs(net).pieces.get(net.getField(b, GPiece, "type")!)?.key ?? ""; fit = bedFit(key, bedSpots(key)[s.spot] ?? "", bedRot(net.getField(b, Transform, "facing") ?? 0)); }
-      this.bedOf.set(ve, { lie: s.lie === 2 ? "under" : "lie", fit });
+      const b = netIdEntity(net, s.bedNetId); let fit = { x: 0, y: 0 }; let spriteKey = "bed"; let spot = "single";
+      if (b !== undefined && net.has(b, GPiece)) {
+        const key = gameplayDefs(net).pieces.get(net.getField(b, GPiece, "type")!)?.key ?? "bed";
+        spot = bedSpots(key)[s.spot] ?? "single";
+        fit = bedFit(key, spot, bedRot(net.getField(b, Transform, "facing") ?? 0));
+        const bve = this.map.get(b);
+        if (bve !== undefined && this.view.has(bve, VPiece)) {
+          try { spriteKey = this.registry.ids.sprites.key(this.view.getField(bve, VPiece, "visualId")!) ?? key; } catch { spriteKey = key; }
+        } else spriteKey = key;
+      }
+      const lie: "lie" | "under" = s.lie === 2 ? "under" : "lie";
+      let salt = 31337 + (lie === "under" ? 1 : 0);
+      for (let i = 0; i < spriteKey.length; i++) salt = (Math.imul(salt, 31) + spriteKey.charCodeAt(i)) | 0;
+      for (let i = 0; i < spot.length; i++) salt = (Math.imul(salt, 31) + spot.charCodeAt(i)) | 0;
+      this.bedOf.set(ve, { lie, fit, spriteKey, spot, salt: (salt & 0xffff) || 1 });
     } else this.bedOf.delete(ve);
     const b = s && s.mode === StanceMode.Carry && s.carriedNetId ? netIdEntity(net, s.carriedNetId) : undefined;
     const bve = b !== undefined ? this.map.get(b) : undefined;
@@ -711,7 +724,7 @@ export class IsoView {
     // ADR-361: the nine drawn-vehicle kits and three wooden parts have no atlas cell or CSS rule
     // (they fall back to the fiber category icon) — paint them at runtime from the world art. Safe no-op
     // without a canvas.
-    installVehicleMenuIcons();
+    // ADR-815: vehicle kits & parts now ship binary icons in items_veh_extra (static CSS rules).
     // ADR-420: the dock / shipyard build-menu icons point at items_build cells that are transparent in
     // the shipped atlas — paint them at runtime from the structures' own world art. Safe no-op without
     // a canvas.
@@ -732,13 +745,10 @@ export class IsoView {
     installAdr806ItemIcons(); // ADR-806: fish species item icons
     // ADR-421: the three boat kits have no atlas cell or CSS rule either — paint them at runtime from
     // the boats' own world art. Safe no-op without a canvas.
-    installBoatMenuIcons();
     // ADR-422: the three motorboat kits likewise — paint them at runtime from the motorboats' own
     // world art. Safe no-op without a canvas.
-    installMotorboatMenuIcons();
     // ADR-479: the sailboat kit likewise — paint it at runtime from the sailboat's own world art.
     // Safe no-op without a canvas.
-    installSailboatMenuIcons();
     // ADR-364: the guide's placement-hologram image needs the ghost ore store, which has no menu-icon art
     // (it is a rendering of the store's own world art in the game's ghost treatment) — paint it at
     // runtime from the store art. Safe no-op without a canvas.
@@ -746,7 +756,7 @@ export class IsoView {
     // ADR-387: the Guide's own book icon (its menu entry carried the 📖 emoji) — painted at runtime
     // from the guide-art painter and registered in ICON_DATA, so the pause/settings Guide buttons and
     // the Guide panel headers render it. Safe no-op without a canvas.
-    installGuideMenuIcon();
+    // ADR-815: guide_book now ships as public/icons/guide_book.png + items_veh_extra static CSS.
     // wet_wood, dung, dung_fertilizer, harness, fishing_rod, the cured meats, smoked fish and the four well-water
     // containers now ship binary icons (items_old atlas), so their runtime painters (ADR-457 / ADR-493 / the ADR-361
     // harness tile) are gone; the CSS [data-icon] rules come from the generated gameplay-panels.css block.
@@ -1276,13 +1286,16 @@ export class IsoView {
         sampleFootprints(this.footprints, net, pt.x, pt.y, net.tick, ft, snowCoverOf(v));
         noteTrackAtPlayer(this.footprints, player, pt.x, pt.y, net.tick); // ADR-724: stepping on a fresh track describes it
         if (this.footprintSpriteId === undefined) this.footprintSpriteId = this.rs(FOOTPRINT_SPRITE_KEY)?.id;
+      if (this.snowBootSpriteId === undefined) this.snowBootSpriteId = this.rs("snow_track_boot")?.id;
+      if (this.snowPawSpriteId === undefined) this.snowPawSpriteId = this.rs("snow_track_paw")?.id;
+      if (this.snowWheelSpriteId === undefined) this.snowWheelSpriteId = this.rs("snow_track_wheel")?.id;
         if (this.trackSpriteId === undefined) this.trackSpriteId = this.rs(TRACK_SPRITE_KEY)?.id;
         if (this.bloodSpriteId === undefined) this.bloodSpriteId = this.rs(BLOOD_SPRITE_KEY)?.id; // ADR-724
         if (this.skyGlowSpriteId === undefined) this.skyGlowSpriteId = this.rs(SKY_GLOW_SPRITE_KEY)?.id; // ADR-721
         if (this.eyeshineSpriteId === undefined) this.eyeshineSpriteId = this.rs(EYESHINE_SPRITE_KEY)?.id; // ADR-807
         if (r.vfx && (this.footprintSpriteId !== undefined || this.skyGlowSpriteId !== undefined || this.eyeshineSpriteId !== undefined)) {
           if (this.footprintSpriteId !== undefined) {
-            collectFootprintOverlays(this.footprints, { boot: this.footprintSpriteId, ...(this.trackSpriteId === undefined ? {} : { track: this.trackSpriteId }), ...(this.bloodSpriteId === undefined ? {} : { blood: this.bloodSpriteId }) }, net.tick, Math.max(1, Math.round(ft.fadeSeconds * 20)), this.footprintOverlays, 128, (x, y) => groundZ(tiles, x, y, 0)); // ADR-794: decals take the same terrain lift as entities
+            collectFootprintOverlays(this.footprints, { boot: this.footprintSpriteId, ...(this.trackSpriteId === undefined ? {} : { track: this.trackSpriteId }), ...(this.bloodSpriteId === undefined ? {} : { blood: this.bloodSpriteId }), ...(this.snowBootSpriteId === undefined ? {} : { snowBoot: this.snowBootSpriteId }), ...(this.snowPawSpriteId === undefined ? {} : { snowPaw: this.snowPawSpriteId }), ...(this.snowWheelSpriteId === undefined ? {} : { snowWheel: this.snowWheelSpriteId }) }, net.tick, Math.max(1, Math.round(ft.fadeSeconds * 20)), this.footprintOverlays, 128, (x, y) => groundZ(tiles, x, y, 0)); // ADR-794: decals take the same terrain lift as entities
           } else this.footprintOverlays.length = 0;
           // ADR-721: sky-event light pools drift/streak over the ground near the player
           if (this.skyGlowSpriteId !== undefined) {
@@ -1423,6 +1436,9 @@ export class IsoView {
   private readonly fishLeaps = new FishLeapFx(); private fishLeapWorld: World | undefined; private fishLeapOff: (() => void) | undefined;
   private readonly fishLeapQueue: { x: number; y: number; item: number }[] = []; private fishLeapLastMs = 0;
   private footprintSpriteId: number | undefined;
+  private snowBootSpriteId: number | undefined;
+  private snowPawSpriteId: number | undefined;
+  private snowWheelSpriteId: number | undefined;
   /** ADR-501: the animal-track sprite id (undefined until resolved, like footprintSpriteId). */
   private trackSpriteId: number | undefined;
   /** ADR-724: the blood-drop sprite id (undefined until resolved, like trackSpriteId). */

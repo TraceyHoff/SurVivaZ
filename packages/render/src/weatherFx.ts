@@ -10,6 +10,15 @@ import { TileId } from "./ids.js";
 import type { SxParticles } from "@engine/core";
 
 export interface WeatherFxKind { key: string; /** spawns per second per 100 visible tiles at full level */ rate: number; cap: number }
+/** ADR-816: parallax snowfall + blizzard + spindrift + gust puff layers (snow_weather_fx, residency "stream"). */
+export const SNOW_LAYERS_FX: Readonly<Record<"far" | "mid" | "near" | "blizzard" | "spindrift" | "gust", WeatherFxKind>> = {
+  far: { key: "fx_snow_far", rate: 8, cap: 45 },
+  mid: { key: "fx_snow_mid", rate: 6, cap: 40 },
+  near: { key: "fx_snow_near", rate: 3, cap: 20 },
+  blizzard: { key: "fx_snow_blizzard", rate: 10, cap: 45 },
+  spindrift: { key: "fx_snow_spindrift", rate: 4, cap: 24 },
+  gust: { key: "fx_snow_gust_puff", rate: 1.5, cap: 12 },
+};
 export const WEATHER_FX: Readonly<Record<"snow" | "blizzard" | "haze", WeatherFxKind>> = {
   snow: { key: "fx_snowflake", rate: 5, cap: 90 },
   blizzard: { key: "fx_blizzard", rate: 0.9, cap: 14 },
@@ -162,8 +171,8 @@ export function dustDevilLevel(kind: number, a: Pick<AmbientInput, "summer" | "w
 export interface WeatherFxView { /** visible tile-space box */ x0: number; y0: number; x1: number; y1: number; tiles: number }
 
 export class WeatherFx {
-  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [], butterfly: [], dragonfly: [], moth: [] };
-  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0, butterfly: 0, dragonfly: 0, moth: 0 };
+  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], spindrift: [], gust: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [], butterfly: [], dragonfly: [], moth: [] };
+  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, spindrift: 0, gust: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0, butterfly: 0, dragonfly: 0, moth: 0 };
   /** ADR-800: the one live dust devil (position in tile space), plus the wait until the next formation attempt. */
   private devil: { x: number; y: number; ox: number; oy: number; age: number; life: number; spin: number } | undefined;
   private devilWait = 0;
@@ -175,6 +184,8 @@ export class WeatherFx {
   seasonCounts(): { leafTurn: number; flurry: number; drip: number; petal: number } { this.prune(); return { leafTurn: this.live.leafTurn!.length, flurry: this.live.flurry!.length, drip: this.live.drip!.length, petal: this.live.petal!.length }; }
   /** 0..1 quality scale on rates and caps (QualityTier.particles). */
   scale = 1;
+  /** ADR-816: current snow accumulation depth (0..1) for ground-level spindrift. */
+  snowDepth = 0;
   /** ADR-750: extra scale on the transition particles only (the renderer sets 0.5 on the phone class: hard cap 11 leaves / 20 flurries). */
   seasonScale = 1;
   /** Live instance counts (diag / tests). */
@@ -196,11 +207,36 @@ export class WeatherFx {
       while (this.acc[name]! >= 1) {
         this.acc[name]! -= 1; if (live.length >= cap) { this.acc[name] = 0; break; }
         const x = view.x0 + rnd() * (view.x1 - view.x0), y = view.y0 + rnd() * (view.y1 - view.y0);
-        if (name === "snow") live.push(vfx.spawn({ spriteId: id, x, y, z: 6 + rnd() * 6, vz: -(1.6 + rnd()), vx: wind.x * (0.6 + rnd() * 0.6), vy: wind.y * (0.6 + rnd() * 0.6),
-          lifetime: 3 + rnd() * 1.5, age: rnd(), scale: 0.5 + rnd() * 0.5, emissive: false, fade: true, alpha: 0.9 }));
-        else if (name === "blizzard") live.push(vfx.spawn({ spriteId: id, x, y, z: 1 + rnd() * 3, vx: wind.x * 3.5, vy: wind.y * 3.5, lifetime: 1.4 + rnd() * 0.8, age: rnd(),
-          scale: 1.2 + rnd() * 0.8, emissive: false, fade: true, alpha: 0.55 }));
+        if (name === "snow") {
+          const r = rnd();
+          const nearId = idOf("fx_snow_near"), midId = idOf("fx_snow_mid"), farId = idOf("fx_snow_far");
+          if (r < 0.18 && nearId !== undefined) live.push(vfx.spawn({ spriteId: nearId, x, y, z: 6 + rnd() * 5, vz: -(2.3 + rnd() * 0.8), vx: wind.x * (0.85 + rnd() * 0.5), vy: wind.y * (0.85 + rnd() * 0.5), lifetime: 2.2 + rnd() * 1.0, age: rnd(), scale: 0.85 + rnd() * 0.35, emissive: false, fade: true, alpha: 0.95 }));
+          else if (r < 0.55 && midId !== undefined) live.push(vfx.spawn({ spriteId: midId, x, y, z: 6 + rnd() * 6, vz: -(1.5 + rnd() * 0.6), vx: wind.x * (0.65 + rnd() * 0.45), vy: wind.y * (0.65 + rnd() * 0.45), lifetime: 3.0 + rnd() * 1.2, age: rnd(), scale: 0.75 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.9 }));
+          else if (farId !== undefined) live.push(vfx.spawn({ spriteId: farId, x, y, z: 7 + rnd() * 6, vz: -(0.85 + rnd() * 0.4), vx: wind.x * (0.4 + rnd() * 0.3), vy: wind.y * (0.4 + rnd() * 0.3), lifetime: 4.0 + rnd() * 1.5, age: rnd(), scale: 0.6 + rnd() * 0.25, emissive: false, fade: true, alpha: 0.75 }));
+          else live.push(vfx.spawn({ spriteId: id, x, y, z: 6 + rnd() * 6, vz: -(1.6 + rnd()), vx: wind.x * (0.6 + rnd() * 0.6), vy: wind.y * (0.6 + rnd() * 0.6), lifetime: 3 + rnd() * 1.5, age: rnd(), scale: 0.5 + rnd() * 0.5, emissive: false, fade: true, alpha: 0.9 }));
+        } else if (name === "blizzard") {
+          const bId = idOf("fx_snow_blizzard") ?? id;
+          live.push(vfx.spawn({ spriteId: bId, x, y, z: 1 + rnd() * 3, vx: wind.x * 3.5, vy: wind.y * 3.5, lifetime: 1.2 + rnd() * 0.7, age: rnd(),
+            scale: 1.0 + rnd() * 0.6, emissive: false, fade: true, alpha: 0.7 }));
+        }
         else live.push(vfx.spawn({ spriteId: id, x, y, z: 0, vz: 0.15, lifetime: 2.2 + rnd(), age: rnd(), scale: 1.2 + rnd() * 0.6, emissive: false, fade: true, alpha: 0.35 + 0.25 * level }));
+      }
+    }
+    // ADR-816: ground-level spindrift ribbons & swirling gust puffs during snow/blizzard wind.
+    {
+      const spinLvl = this.snowDepth >= 0.45 && ws.wind > 0.45 ? Math.min(1, ws.wind) : 0;
+      const gustLvl = ws.snow > 0.3 && ws.wind > 0.55 ? Math.min(1, ws.snow * ws.wind) : 0;
+      for (const [name, level] of [["spindrift", spinLvl], ["gust", gustLvl]] as const) {
+        const k = SNOW_LAYERS_FX[name]; const live = this.live[name]!;
+        if (level <= 0.02) { this.acc[name] = 0; continue; }
+        const id = idOf(k.key); if (id === undefined) continue;
+        const cap = Math.round(k.cap * this.scale * level); this.acc[name]! += k.rate * this.scale * level * area * Math.min(0.1, dt);
+        while (this.acc[name]! >= 1) {
+          this.acc[name]! -= 1; if (live.length >= cap) { this.acc[name] = 0; break; }
+          const x = view.x0 + rnd() * (view.x1 - view.x0), y = view.y0 + rnd() * (view.y1 - view.y0);
+          if (name === "spindrift") live.push(vfx.spawn({ spriteId: id, x, y, z: 0.1 + rnd() * 0.3, vx: wind.x * 2.4, vy: wind.y * 2.4, lifetime: 1.4 + rnd() * 0.8, age: rnd() * 0.4, scale: 0.9 + rnd() * 0.5, emissive: false, fade: true, alpha: 0.72 }));
+          else live.push(vfx.spawn({ spriteId: id, x, y, z: 0.8 + rnd() * 1.8, vx: wind.x * 2.0, vy: wind.y * 2.0, lifetime: 1.2 + rnd() * 0.6, age: rnd() * 0.3, scale: 1.0 + rnd() * 0.6, emissive: false, fade: true, alpha: 0.65 }));
+        }
       }
     }
     // ADR-747: transition particles. Leaves / petals tumble down from canopy height and drift with the wind; the first

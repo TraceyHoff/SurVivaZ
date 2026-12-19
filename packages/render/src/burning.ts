@@ -13,6 +13,7 @@ import type { AssetRegistry, VfxDef } from "@engine/assets";
 import type { VfxInstance, VfxLayer } from "./vfx.js";
 import type { AtlasManager } from "./assets/atlasManager.js";
 import { Sprite } from "./components.js";
+import { pickWildfireFlame, wildfireVegetationSprite } from "./forestFire.js";
 
 export type BurningDefT = ComponentDef<{ lit: "u8"; intensity: "u8"; startTick: "u32" }>;
 export interface BurningFxConfig { fireBig: string; fireHuge: string; embers: string; smoke: string; hugeTiles: number; hugeIntensity: number; maxFlames: number }
@@ -28,6 +29,8 @@ export function pickFlame(cfg: BurningFxConfig, tiles: number, intensity: number
 export class BurningFx {
   cfg: BurningFxConfig = { ...DEFAULT_BURNING_FX };
   private flames = new Map<number, { key: string; list: VfxInstance[] }>();
+  /** ADR-817: active burning vegetation tiles collected during update() for WildfireTileTracker. */
+  readonly burningVegTiles: { tx: number; ty: number; intensity: number }[] = [];
   /** Live flame instances (tests / diagnostics). */
   get flameCount(): number { let n = 0; for (const f of this.flames.values()) n += f.list.length; return n; }
   private cache = new Map<string, Resolved | null>(); private reg: AssetRegistry | null = null;
@@ -50,6 +53,9 @@ export class BurningFx {
     const bp = buildPiece && world.isRegistered(buildPiece) ? world.store(buildPiece) : null;
     const bpd = bp?.data as Record<string, ArrayLike<number>> | undefined;
     const seen = new Set<number>();
+    this.burningVegTiles.length = 0;
+    const spStore = world.isRegistered(Sprite) ? world.store(Sprite) : null;
+    const windMag = wind ? Math.hypot(wind.x, wind.y) : 0;
     for (let k = 0; k < bs.size; k++) {
       if (!bs.data.lit[k]) continue;
       const e = bs.dense[k]!; const i = entityIndex(e); const ts = tr.slot(i); if (ts < 0) continue;
@@ -63,7 +69,16 @@ export class BurningFx {
       const tiles = fw * fh;
       // flames: one persistent looping flame per footprint tile (capped), random anim phase each; respawned only when
       // evicted (VfxLayer.maxActive) or when the flame size class changes
-      const key = pickFlame(this.cfg, tiles, bs.data.intensity[k]!); const cur = this.flames.get(i); const scale = 0.75 + 0.5 * inten;
+      let vegBaseKey = "";
+      if (!(bp && ps >= 0)) {
+        const ss = spStore ? spStore.slot(i) : -1;
+        if (ss >= 0) { try { vegBaseKey = reg.ids.sprites.key(spStore!.data.spriteId[ss]!) ?? ""; } catch { /* ignore */ } }
+      }
+      const isVeg = vegBaseKey !== "" && wildfireVegetationSprite(vegBaseKey, "burning") !== undefined;
+      if (isVeg) this.burningVegTiles.push({ tx: ax, ty: ay, intensity: bs.data.intensity[k]! });
+      const wf = isVeg ? pickWildfireFlame(vegBaseKey, bs.data.intensity[k]!, windMag) : null;
+      const key = wf && this.fx(reg, wf.flame) ? wf.flame : pickFlame(this.cfg, tiles, bs.data.intensity[k]!);
+      const cur = this.flames.get(i); const scale = 0.75 + 0.5 * inten;
       if (!cur || cur.key !== key || cur.list.some((v) => v.dead)) {
         if (cur) for (const v of cur.list) vfx.kill(v);
         const f = this.fx(reg, key); const list: VfxInstance[] = [];
@@ -73,14 +88,22 @@ export class BurningFx {
             const tx = ax + (q % fw) + 0.5, ty = ay + Math.floor(q / fw) % fh + 0.5;
             list.push(vfx.spawn({ spriteId: f.def.sprite, anim: f.anim, x: tx, y: ty, z: z + 0.5, lifetime: Infinity, age: this.rnd() * 8, scale, emissive: true }));
           }
+          if (wf?.crown) {
+            const cf = this.fx(reg, wf.crown);
+            if (cf) list.push(vfx.spawn({ spriteId: cf.def.sprite, anim: cf.anim, x: ax + 0.5, y: ay + 0.5, z: z + 1.8, lifetime: Infinity, age: this.rnd() * 8, scale: scale * 1.1, emissive: true }));
+          }
         }
         this.flames.set(i, { key, list });
       } else for (const v of cur.list) v.scale = scale;
       // particles: embers + smoke. ADR-465: smoke drifts with the wind (wind already scaled by
       // windSpeed/refSpeed by the caller, * 0.6 tiles/s); embers keep their radial spread (hot and fast).
-      for (const key of [this.cfg.embers, this.cfg.smoke]) {
+      // ADR-817: wildfire atmospheric FX (ff_atmosphere) for burning vegetation, falling back to campfire sparks/smoke.
+      const pKeys = isVeg && this.fx(reg, "ff_smoke_amber")
+        ? ["ff_ember_drift", "ff_smoke_amber", "ff_smoke_dark", "ff_ash_flake"]
+        : [this.cfg.embers, this.cfg.smoke];
+      for (const key of pKeys) {
         const p = this.fx(reg, key); const pj = p?.def.particles; if (!p || !pj) continue;
-        const isSmoke = key === this.cfg.smoke;
+        const isSmoke = key === this.cfg.smoke || key === "ff_smoke_dark" || key === "ff_smoke_amber" || key === "ff_ash_flake";
         let expect = pj.rate * dt * (0.25 + inten) * Math.min(3, tiles);
         while (expect > 0) {
           if (expect < 1 && this.rnd() > expect) break; expect -= 1;

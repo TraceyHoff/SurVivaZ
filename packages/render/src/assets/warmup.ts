@@ -40,7 +40,7 @@ export const WARMUP_POLL_MS = 16;
  * this module and the AtlasManager agree on a representative key list. Duplicated (not imported)
  * so this module stays import-free — the page-open prefetch script must not pull in the GPU code.
  */
-const VISIBLE_PIN_RE = /^(gt_|furniture(_|$)|buildings?(_|$)|openings(_|$)|defenses(_|$))/;
+const VISIBLE_PIN_RE = /^(gt_(?!snow_acc$|ff_ground$)|furniture(_|$)|buildings?(_|$)|openings(_|$)|defenses(_|$))/;
 const HOT_ATLAS_RE = /(^|[_/-])(tiles?|terrain|ground|characters?|bod(y|ies)|base|resources|decor|items|animals|equipment|held|buildings?|openings|furniture|fog|ui|fonts?|sdf)([_@/-]|$)/i;
 const COLD_ATLAS_RE = /(^brand_|lod\d*|_far|distant|rare|_huge|_big|^fx_|death_bag|critters|wear|cosmetic|hair|hats?|accessor|tops?|bottoms?|shoes|faces?|eyes)/i;
 /** ADR-322 / crouch: seated-rider and crouch doll pages stream on use — never a warm-up page. */

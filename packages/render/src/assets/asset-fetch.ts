@@ -394,7 +394,7 @@ export function shouldPrefetchAtlas(key: string, image: string, residency?: stri
   if (/^veh_/.test(key) || /^building_t\d+$/.test(key)) return false;
   if (isLazyDollPageKey(key)) return false; // ride / crouch doll pages stream on use, not at boot
   if (/(^|\/)customization(\/|_v2)/i.test(image) && !/^body_/.test(key)) return false;
-  if (residency === "stream" && !/^body_/.test(key) && !/^gt_/.test(key)) return false;
+  if (residency === "stream" && !/^body_/.test(key) && !/^gt_(?!snow_acc$|ff_ground$)/.test(key)) return false;
   return true;
 }
 

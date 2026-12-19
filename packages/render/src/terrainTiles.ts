@@ -17,6 +17,8 @@ import type { GrazedTiles } from "./grazedTiles.js";
 import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, viewRect, renderTileHeight, waterShoreTint, waterCornerTint, classifyGroundShape, groundSlopeArt, SHAPE_EDGE_TO_UV, type TileMap, type Chunk, type IsoConfig } from "@engine/world";
 import { SEASON_GROUND_GLSL } from "./season.js";
 import { sxBaseSeason, sxOverlays, sxOverlayKey } from "@engine/core";
+import { snowAccOverlayKey, snowDepthBucket, tileSnowDepth } from "./snowDepth.js";
+import { wildfireGroundKey, type WildfireTileTracker } from "./forestFire.js";
 import { terrainDropEdges, DROP_EDGE_GLSL } from "./dropEdges.js";
 import { TERRAIN_TILE_TABLE_GLSL, TERRAIN_TILE_VERTEX_COUNT } from "./terrainTileTriangulation.js";
 import { createProgram, GLSL_COMMON, type FrameStats, type Program } from "./gl/util.js";
@@ -303,9 +305,13 @@ export class TileTerrain {
   /** Epoch-only chunk rebuilds allowed per frame (rows stay valid art until rebuilt; one game-hour steps). */
   sxRebuildsPerFrame = 1; sxRebuilds = 0; private sxBudget = 0;
   /** The transition key a chunk is built for: epoch + which seasons are resident (0 = legacy build). */
-  private sxKey(art: number): number { return this.sxOn && art ? this.sxEpoch * 128 + (this.sxOvReady ? 64 : 0) + this.readyMask * 4 + (this.sxWater & 3) : 0; }
+  private sxKey(art: number): number { const sb = this.snowAccReady ? snowDepthBucket(this.snowDepth) : 0; const fv = this.ffReady && this.wildfire?.hasActive ? (this.wildfire.version & 255) + 1 : 0; return (this.sxOn && art ? this.sxEpoch * 128 + (this.sxOvReady ? 64 : 0) + this.readyMask * 4 + (this.sxWater & 3) : 0) + sb * 65536 + fv * 2097152; }
   /** ADR-747: overlays can show (core sxChanging span): the gt_sx_ground page stays retained only then. */
   sxOvOn = false; private sxOvIds: number[] = []; private sxOvReady = false;
+  /** ADR-816: progressive snow accumulation depth (0..1); retains gt_snow_acc only while > 0.05. */
+  snowDepth = 0; private snowAccIds: number[] = []; private snowAccReady = false;
+  /** ADR-817: per-tile wildfire burn tracker; retains gt_ff_ground only while hasActive. */
+  wildfire: WildfireTileTracker | undefined; private ffIds: number[] = []; private ffReady = false;
   /** ADR-253: build the two adjacent view quarters' chunks in idle frames (one chunk per frame without other builds). */
   prewarm = true;
   /** ADR-795: per-frame terrain build budget (ms). Visible builds in visit() are never capped (a chunk on
@@ -384,6 +390,16 @@ export class TileTerrain {
       if (!this.sxOvIds.length) { const id = g.id("gt_sx_dry_1_q0"); if (id >= 0) { atlas.retainSprite(id); this.sxOvIds = [id]; } }
       this.sxOvReady = this.sxOvIds.length > 0 && ready(this.sxOvIds);
     } else { this.sxOvIds.forEach((id) => atlas.releaseSprite(id)); this.sxOvIds = []; this.sxOvReady = false; }
+    // ADR-816: retain gt_snow_acc (residency "stream") only while snowDepth > 0.05, release immediately in dry/summer weather.
+    if (this.snowDepth > 0.05) {
+      if (!this.snowAccIds.length) { const id = g.id("gt_snowacc_1_q0"); if (id >= 0) { atlas.retainSprite(id); this.snowAccIds = [id]; } }
+      this.snowAccReady = this.snowAccIds.length > 0 && ready(this.snowAccIds);
+    } else { this.snowAccIds.forEach((id) => atlas.releaseSprite(id)); this.snowAccIds = []; this.snowAccReady = false; }
+    // ADR-817: retain gt_ff_ground (residency "stream") only while wildfire burn tiles exist, release immediately otherwise.
+    if (this.wildfire?.hasActive) {
+      if (!this.ffIds.length) { const id = g.id("gt_ff_burn_q0"); if (id >= 0) { atlas.retainSprite(id); this.ffIds = [id]; } }
+      this.ffReady = this.ffIds.length > 0 && ready(this.ffIds);
+    } else { this.ffIds.forEach((id) => atlas.releaseSprite(id)); this.ffIds = []; this.ffReady = false; }
     if (mask & (1 << s)) this.heldSeason = s;
     else if (this.heldSeason < 0 || !(mask & (1 << this.heldSeason))) { this.heldSeason = -1; for (let k = 0; k < 4; k++) if (mask & (1 << k)) { this.heldSeason = k; break; } }
     return this.heldSeason >= 0 ? 1 + this.heldSeason : 0;
@@ -510,11 +526,25 @@ export class TileTerrain {
         // order, as gt decals (mode 2: binary-alpha art, no procedural snow / puddles on top), owned by their tile.
         // ADR-750: folded - up to two ride on the tile's last land row (no extra instance), the rest go three per mode-2
         // row (own entry + two folded); the old one-row-per-overlay stack doubled the ground pass in a window.
-        if (sx && n && mat && this.sxOvReady) { const k = sxOverlays(yq, sxL, tx, ty, ts, todq, OV); OE.length = 0;
-          for (let o = 0; o < k; o++) { const e = EI(g.id(sxOverlayKey(OV[o]!, tx, ty))); if (!e) continue;
-            if (sxFoldHost(e, 0)) OE.push(e.first);
-            else { data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 0, 2, 0, 0, 0, 0); n++; host = -1; } }
-          n += sxFoldRows(data, OE, host, x + 0.5, y + 0.5, z, mask); }
+        if (n && mat) {
+          OE.length = 0;
+          const snowKey = this.snowAccReady && this.snowDepth >= 0.08 ? snowAccOverlayKey(tileSnowDepth(this.snowDepth, tx, ty), tx, ty) : undefined;
+          if (sx && this.sxOvReady) { const k = sxOverlays(yq, sxL, tx, ty, ts, todq, OV);
+            for (let o = 0; o < k; o++) { const ovKey = sxOverlayKey(OV[o]!, tx, ty);
+              if (snowKey && ovKey.startsWith("gt_sx_snow_")) continue; // ADR-816: gt_snowacc_* supersedes gt_sx_snow_*
+              const e = EI(g.id(ovKey)); if (!e) continue;
+              if (sxFoldHost(e, 0)) OE.push(e.first);
+              else { data.put(x + 0.5, y + 0.5, z, e.first, e.count, e.fps, mask, e.ax, e.ay, 0, 2, 0, 0, 0, 0); n++; host = -1; } } }
+          if (OE.length) n += sxFoldRows(data, OE, host, x + 0.5, y + 0.5, z, mask);
+          // ADR-816 / ADR-817: gt_snow_acc and gt_ff_ground live on their own streamed atlas layers (separate from gt_sx_ground),
+          // so emit them as standalone mode-2 rows instead of folding into sxFoldRows (which shares one vOvL layer from o1).
+          if (snowKey) { const se = EI(g.id(snowKey));
+            if (se) { data.put(x + 0.5, y + 0.5, z, se.first, se.count, se.fps, mask, se.ax, se.ay, 0, 2, 0, 0, 0, 0); n++; } }
+          if (this.ffReady && this.wildfire?.hasActive) {
+            const st = this.wildfire.stageAt(tx, ty);
+            if (st) { const fe = EI(g.id(wildfireGroundKey(st, tx, ty)));
+              if (fe) { data.put(x + 0.5, y + 0.5, z, fe.first, fe.count, fe.fps, mask, fe.ax, fe.ay, 0, 2, 0, 0, 0, 0); n++; } }
+          } }
         // ADR-251: gt_side faces where a +x / +y neighbour is lower, one per level of drop (left half +y, right half +x;
         // the shader's skirt rule keeps the half whose mask bit is set). Drawn over the polygon-offset mesh cliff, which
         // stays the fallback (no gt_side art, void neighbours, drops deeper than GROUND_SIDE_MAX_LEVELS).

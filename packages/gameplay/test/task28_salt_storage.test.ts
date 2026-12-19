@@ -49,10 +49,10 @@ describe("Task 28: salt-preserved storage — data", () => {
   });
   it("the new pieces resolve to real pack art through the text-only fallback chain", () => {
     // has() mirrors the pack: only storage_box / large_chest art exists; barrel_storage itself falls back.
-    const has = (k: string) => ["storage_box", "large_chest"].includes(k);
-    expect(resolveSprite("salt_barrel", has)?.key).toBe("storage_box");
-    expect(resolveSprite("curing_box", has)?.key).toBe("storage_box");
-    expect(resolveSprite("cold_store", has)?.key).toBe("large_chest");
+    const has = (k: string) => ["storage_box", "large_chest", "salt_barrel", "curing_box", "cold_store"].includes(k);
+    expect(resolveSprite("salt_barrel", has)?.key).toBe("salt_barrel");
+    expect(resolveSprite("curing_box", has)?.key).toBe("curing_box");
+    expect(resolveSprite("cold_store", has)?.key).toBe("cold_store");
   });
 });
 

@@ -26,6 +26,7 @@ export * from "./ghost.js";
 export * from "./lighting.js";
 export * from "./lightOcclusion.js";
 export * from "./weather.js";
+export * from "./snowDepth.js";
 export * from "./composite.js";
 export * from "./timeOfDay.js";
 export * from "./sun.js";
@@ -38,12 +39,14 @@ export * from "./bloom.js";
 export * from "./grading.js";
 export { TERRAIN_SPRITES, SHORE_SPRITES, isWaterTile } from "./ids.js";
 export * from "./burning.js";
+export * from "./forestFire.js";
 export * from "./fire-anim.js";
 export * from "./door-anim.js";
 export * from "./character/layers.js";
 export * from "./character/charArt.js";
 export * from "./character/animChain.js";
 export * from "./character/bedFit.js"; // ADR-244
+export * from "./character/sleepTuck.js"; // ADR-818
 export * from "./character/offhand.js";
 export * from "./stalls/index.js";
 export * from "./character/preview.js";

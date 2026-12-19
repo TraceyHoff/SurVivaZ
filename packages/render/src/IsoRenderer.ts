@@ -1,3 +1,5 @@
+import { updateSnowDepth } from "./snowDepth.js";
+import { WildfireTileTracker } from "./forestFire.js";
 import { reportRenderError } from "./report.js";
 /**
  * IsoRenderer: WebGL2 2.5D isometric renderer. Read-only consumer of the ECS World.
@@ -226,6 +228,8 @@ export class IsoRenderer implements Renderer {
   readonly weatherFx = new WeatherFx();
   /** Burning -> fire/ember/smoke VFX (keys in burning.cfg). */
   readonly burning = new BurningFx();
+  /** ADR-817: per-tile wildfire ground tracker (feeds gt_ff_ground overlay pass on demand). */
+  readonly wildfire = new WildfireTileTracker();
   /** ADR-218: embers + smoke over lit hearths (litPieces binding) and lit fire stations. */
   readonly hearth = new HearthFx();
   /** roof_chimney smoke attach point -> campfire_smoke particles (building/chimney.ts). */
@@ -309,6 +313,8 @@ export class IsoRenderer implements Renderer {
   private lastNow = -1;
   private firstFrame = true;
   private firstFrame2 = true;
+  /** ADR-816: progressive snow depth scalar (0..1) + snow_weather_fx stream retention. */
+  snowDepth = 0; private snowFxIds: number[] = [];
   /** Frames rendered (diagnostic readbacks on 1 and 60). */
   frameCount = 0;
   /** Safe mode: no float targets, bloom or LUT; direct composite (`?gl=safe`, or auto after an empty-scene readback). */
@@ -610,7 +616,11 @@ export class IsoRenderer implements Renderer {
     const wSpd465 = wv465.speed > 0 ? wv465.speed : style.wind.defaultSpeed;
     const wMag465 = Math.min(1.5, wSpd465 / Math.max(0.1, style.wind.refSpeed));
     const smokeWind = { x: Math.cos(wDir465) * wMag465, y: Math.sin(wDir465) * wMag465 };
-    if (this.bindings.burning) this.burning.update(world, this.bindings.burning, this.bindings.buildPiece, this.atlas, this.vfx, this.time, dt, smokeWind);
+    if (this.bindings.burning) {
+      this.burning.update(world, this.bindings.burning, this.bindings.buildPiece, this.atlas, this.vfx, this.time, dt, smokeWind);
+      this.wildfire.update(this.burning.burningVegTiles, this.time);
+      this.tiles.wildfire = this.wildfire;
+    }
     if (this.bindings.litPieces || this.bindings.lit) this.hearth.update(world, this.bindings.litPieces?.(), this.bindings.lit, this.bindings.buildPiece, this.atlas, this.vfx, dt * (this.timeScale > 0 ? Math.min(1, this.timeScale) : 1), this.bindings.pieceScale, smokeWind);
     if (this.chimneySmoke.cfg.rateScale > 0) this.chimneySmoke.update(world, this.bindings.buildPiece, this.atlas, this.vfx, dt, this.iso);
 
@@ -648,7 +658,14 @@ export class IsoRenderer implements Renderer {
     { const T = this.tiles; T.sxOn = !!sv.sx; T.sxYday = sv.yday ?? 0; T.sxL = sv.L ?? 0; T.sxEpoch = sv.epoch ?? -1; T.sxWinFrom = sv.winFrom ?? -1; T.sxWinTo = sv.winTo ?? -1; T.sxWater = sv.waterArt ?? sv.art; T.sxOvOn = !!sv.sx && sxChanging(sv.yday!, sv.L!); // ADR-747
       if (sv.sx && this.prevTiles > 0) sxParticleRates(sv.yday!, sv.L!, this.weatherFx.season); else sxParticleRates(0, 0, this.weatherFx.season); } // ADR-749: no transition particles before the first ground frame
     this.syncGrazedBinding(world); // ADR-256: single-world demos (client uses IsoView.setGrazed from the net world)
-    this.sprites.season = sv; this.sprites.seasonSnowCap = Math.max(sv.snow * 1.15, sf.snow * 0.9);
+    // ADR-816: progressive snow accumulation depth (0..1), retained on demand for snow_weather_fx.
+    this.snowDepth = updateSnowDepth(this.snowDepth, sv.snow, ws.snow, ws.wind, false, dt);
+    this.tiles.snowDepth = this.snowDepth; this.sprites.snowDepth = this.snowDepth; this.weatherFx.snowDepth = this.snowDepth;
+    { const wantSnowFx = ws.snow > 0.01 || (this.snowDepth > 0.5 && ws.wind > 0.45);
+      if (wantSnowFx) {
+        if (!this.snowFxIds.length) { const fid = this.atlas.registry?.ids.sprites.tryId("fx_snow_far"); if (fid !== undefined) { this.atlas.retainSprite(fid); this.snowFxIds = [fid]; } }
+      } else if (this.snowFxIds.length) { for (const fid of this.snowFxIds) this.atlas.releaseSprite(fid); this.snowFxIds = []; } }
+    this.sprites.season = sv; this.sprites.seasonSnowCap = Math.max(sv.snow * 1.15, sf.snow * 0.9, this.snowDepth);
     this.terrain.surfaceStyle = { puddles: su.puddles, wetDarken: su.wetDarken, skyRefl: su.skyReflection };
     // lightning during storms — and during heat lightning (ADR-796: dryLightning carries the
     // bolts with no precipitation; rain/snow levels stay 0 for that kind)

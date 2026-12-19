@@ -403,7 +403,7 @@ export const RESIDENT_CREATURE_MIN_MB = 128;
 export const RESIDENT_CREATURE_RE = /^(pets|nature_critters)_|^critters$/;
 /** ADR-246: gt_ ground pages (manifest residency "stream") load resident + hot on >= RESIDENT_CREATURE_MIN_MB budgets: in the
  *  stream pool's ETC1S x0.25 slots every 68x52 cell became a flat colour diamond (a visible tile grid, no texture). */
-export const RESIDENT_GROUND_RE = /^gt_/;
+export const RESIDENT_GROUND_RE = /^gt_(?!snow_acc$|ff_ground$)/;
 /** ADR-438: the small streamed plant sheets (wild / farmed crops, sprouts, saplings) load resident on
  *  >= RESIDENT_CREATURE_MIN_MB budgets, same precedent as creatures / ground: the stream pool holds
  *  4 slots on a 128 MB budget for 131 stream pages, so the crop page was usually evicted and
@@ -459,7 +459,7 @@ export const BASE_PIN_SUBSETS: readonly RegExp[] = [BASE_PIN_RE, /^(openings|fur
  * which drew 48 px-floor art inside an 80 px-floor base. They are not loaded (like legacy dirFrame pages: pool -1).
  */
 export const RETIRED_BUILD_RE = /^buildings(_stone|_metal)?$/;
-export const VISIBLE_PIN_RE = /^(gt_|furniture(_|$)|buildings?(_|$)|openings(_|$)|defenses(_|$))/;
+export const VISIBLE_PIN_RE = /^(gt_(?!snow_acc$|ff_ground$)|furniture(_|$)|buildings?(_|$)|openings(_|$)|defenses(_|$))/;
 export const FIDELITY_ATLAS_RE = /^(animals|pets|nature_critters|characters|zombies|v2s?|pred|critters)(_|$)/;
 /** ADR-149: hi-res painted pet sheets (streamed, drawn well below their stored size: need the mip tail). */
 export const PET_SHEET_RE = /^pets_/;

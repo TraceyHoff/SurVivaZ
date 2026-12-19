@@ -12,6 +12,8 @@
  *   split into per-column slices, each keyed by its front-most footprint tile.
  */
 import { fireAnimTime } from "./fire-anim.js";
+import { snowSurfaceCapFor, snowStructureOverlayFor, snowDepthBucket } from "./snowDepth.js";
+import { wildfireVegetationSprite, fireStructOverlayKey, fireStructAnimState } from "./forestFire.js";
 import { SEASON_SPRITE_GLSL, SEASON_FOLIAGE, SEASON_SNOWCAP, SEASON_GROUND, SEASON_ROOFSNOW, SUMMER_VISUAL, SeasonArt, type SeasonVisual } from "./season.js";
 import { AnimState as CoreAnimState, entityIndex, lerpAngle, PrevTransform, Transform, sxResourceStage, SxFamily, type ComponentDef, type World } from "@engine/core";
 import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, fromView, viewRect, chunkKey, floorToTerrainZ, terrainZToFloor, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig } from "@engine/world";
@@ -706,6 +708,9 @@ export class SpriteBatch {
   private depthMin = 0; private depthRange = 1;
   private res: ResolvedFrame = newResolved();
   private crackRes: ResolvedFrame = newResolved();
+  private snowCapRes: ResolvedFrame = newResolved();
+  /** ADR-816: progressive snow accumulation depth (0..1); retains snow_surface_caps only while >= 0.15. */
+  snowDepth = 0; private snowCapIds: number[] = []; private snowCapReady = false;
   /** Gridless cutaway (client has no BuildingGrid): cover of the pieces drawn last frame / being gathered this frame. */
   private cover = new PieceCoverIndex(); private coverNext = new PieceCoverIndex();
   /** ADR-381: cached cutaway region (see prepare) — invalidated by player tile/level or cover/grid change. */
@@ -1055,7 +1060,8 @@ export class SpriteBatch {
     const bt = cx.bindings.bodyTemp ? world.store(cx.bindings.bodyTemp) : null;
     const exh = cx.bindings.exhausted ? world.store(cx.bindings.exhausted) : null;
     const eq = cx.bindings.equipment ? world.store(cx.bindings.equipment) : null; const heldOf = cx.bindings.heldSprite;
-    const litSt = cx.bindings.lit && world.isRegistered(cx.bindings.lit) ? world.store(cx.bindings.lit) : null; const litData = litSt?.data as Record<string, ArrayLike<number>> | undefined;
+    const litSt = cx.bindings.lit && world.isRegistered(cx.bindings.lit) ? world.store(cx.bindings.lit) : null;
+    const bn = cx.bindings.burning && world.isRegistered(cx.bindings.burning) ? world.store(cx.bindings.burning) : null; const litData = litSt?.data as Record<string, ArrayLike<number>> | undefined;
     const oh = cx.bindings.offHand ? world.store(cx.bindings.offHand) : null; const offOf = cx.bindings.offHandSprite ?? heldOf;
     const t2s = world.isRegistered(TintSecondary) ? world.store(TintSecondary) : null;
     const tns = world.isRegistered(TintNeutral) ? world.store(TintNeutral) : null; // ADR-519 paint contract
@@ -1265,7 +1271,7 @@ export class SpriteBatch {
      *  static node, keep that instance as the node's cached row for later frames. The row is the full
      *  path's own output, so a warm cache can only ever replay what the dynamic path would have written. */
     const emitWithCapture = (k: number): void => {
-      if (emitStaticNode(k)) return;
+      if (!(this.snowDepth >= 0.15) && (!bn || bn.size === 0) && emitStaticNode(k)) return;
       const n0 = this.n, late0 = this.late.length;
       emitSprite(k);
       if (!this.nodeCacheEnabled || this.n !== n0 + 1 || this.late.length !== late0) return;
@@ -1291,7 +1297,17 @@ export class SpriteBatch {
       const vu = vc * x - vs * y, vv = vs * x + vc * y; f += vFace; // ADR-253: view position + art facing
       const sx = (vu - vv) * hw, sy = (vu + vv) * hh - z * zs;
       let sid = sp.data.spriteId[k]!;
-      const spk = this.seasonPick(atlas, sid, x, y); const seasonGr = spk.sid === sid && this.season.fall + this.season.winter > 0.002 ? SEASON_GROUND : 0; sid = spk.sid; const seasonFl = spk.flags; // ADR-239 (ADR-246: flat decals w/o season art get the ground pass)
+      const spk = this.seasonPick(atlas, sid, x, y); const seasonGr = spk.sid === sid && this.season.fall + this.season.winter > 0.002 ? SEASON_GROUND : 0; sid = spk.sid; const seasonFl = spk.flags;
+      // ADR-817: swap burning/smoldering vegetation entities to dedicated ff_trees_* / ff_props sprites (streamed on demand).
+      if (bn && atlas.registry) {
+        const bsl = bn.slot(i);
+        if (bsl >= 0 && bn.data.lit[bsl]) {
+          let bKey: string | undefined; try { bKey = atlas.registry.ids.sprites.key(sp.data.spriteId[k]!); } catch { /* ignore */ }
+          const wfKey = bKey ? wildfireVegetationSprite(bKey, bn.data.intensity[bsl]! <= 32 ? "smolder" : "burning") : undefined;
+          const wfId = wfKey ? atlas.registry.ids.sprites.tryId(wfKey) : undefined;
+          if (wfId !== undefined) sid = wfId;
+        }
+      } // ADR-239 (ADR-246: flat decals w/o season art get the ground pass)
       // manifest "stream" sheets: page in inside view + margin (animals: wider, they walk into view), keep resident inside
       // margin x STREAM_KEEP_FACTOR (hysteresis); outside both the page times out (AtlasManager.unloadIdleStream)
       const sprio = hasFocus ? (x - fwx) * (x - fwx) + (y - fwy) * (y - fwy) : Infinity;
@@ -1523,8 +1539,30 @@ export class SpriteBatch {
         o0.set(base);
         if (nearC && this.nearN < this.nearInfo.length) this.nearN++;
       }
+      // ADR-816: progressive snow surface cap on trees, rocks, and outdoor props (streamed on demand).
+      if (!layers && this.snowCapReady && this.snowDepth >= 0.15 && atlas.registry) {
+        let sKey: string | undefined; try { sKey = atlas.registry.ids.sprites.key(sid); } catch { /* ignore */ }
+        const cap = sKey ? snowSurfaceCapFor(sKey, this.snowDepth, f & 3) : undefined;
+        if (cap) {
+          const capId = atlas.registry.ids.sprites.tryId(cap.key);
+          if (capId !== undefined && atlas.resolve(capId, -1, 0, 0, 0, this.snowCapRes)) {
+            const co = this.writeOne(sx + cap.dx * scale, sy + cap.dy * scale, dkey + 0.002, scale, this.snowCapRes, SpriteFlag.NoOutline, 0, fade, -OPEN, OPEN, 0, 0, 0, 0, 0, 0);
+            this.pushOcc(co, 0, occT, occ.mode);
+          }
+        }
+      }
       // ADR-249: no held / carried / off-hand items while sleeping (sleep, sleep_lie, sleep_lie_under): hands are empty in bed
       const asleep = res.anim.startsWith("sleep");
+      // ADR-818: optional cute Zzz FX floating above a tucked-in sleeper's head.
+      if (bodyL && res.anim.startsWith("sleep_lie") && atlas.registry) {
+        const zzzId = atlas.registry.ids.sprites.tryId("fx_sleep_zzz");
+        if (zzzId !== undefined && atlas.resolve(zzzId, -1, 0, cx.now + (i % 7) * 0.35, 0, this.snowCapRes)) {
+          const bf = cx.bindings.bedFit?.(e);
+          const zx = sx + ((bf?.x ?? 0) + 6) * scale, zy = sy + ((bf?.y ?? 0) - 8) * scale;
+          const zo = this.writeOne(zx, zy, dkey + 0.02, scale, this.snowCapRes, SpriteFlag.NoOutline | (atlas.isCrisp(this.snowCapRes.atlas) ? CRISP : 0), 0, fade, -OPEN, OPEN, 0, 0, 0, 0, 0, 0);
+          this.pushOcc(zo, 0, occT, occ.mode);
+        }
+      }
       if (eq && heldOf && !asleep) { const s2 = eq.slot(i); if (s2 >= 0) { const hs = eq.data.mainHandSlot[s2]!; const dye = hs !== 255 ? (cx.bindings.heldDye?.(e, hs) ?? 0) : 0; this.emitHeld(atlas, heldOf, eq.data.mainHandItem[s2]!, res, sx, sy, dkey, scale, f, (sp.data.flags[k]! & SpriteFlag.FlipX) !== 0, fade, occT, occ.mode, bodyL ? o0[15]! : 0, false, fireAnimTime(cx.now, i), undefined, dye); } }
       const cs = cx.bindings.carriedSprite?.(e); // ADR-241 carry socket
       if (cs !== undefined && bodyL && !asleep) this.emitHeld(atlas, carriedId, cs + 1, res, sx, sy, dkey, scale, f, (sp.data.flags[k]! & SpriteFlag.FlipX) !== 0, fade, occT, occ.mode, o0[15]!, false, 0, CARRY_SOCKET);
@@ -1659,12 +1697,14 @@ export class SpriteBatch {
   }
   private gatherPieces(cx: PrepareContext, bp: ReturnType<World["store"]>, hasFocus: boolean, fwx: number, fwy: number, playerLevel: number, cut: Set<number> | null): void {
     const { world, atlas, rect } = cx; const tr = world.store(Transform);
+    const bn = cx.bindings.burning && world.isRegistered(cx.bindings.burning) ? world.store(cx.bindings.burning) : null;
     // ADR-648: lazy init (headless Object.create stubs skip the class-field initializers); a registry swap
     // invalidates every fast-path signature (the resolve memo is keyed on the registry the same way).
     this.pieceFast ??= new Map(); this.pieceFastSig ??= new Float64Array(PIECE_FAST_SIG_N); this.pieceFastHits ??= 0; this.deckEpoch ??= -1; this.pieceEpoch ??= 0; this.pieceFastEnabled ??= true;
     if (this.pieceFastReg !== atlas.registry) { this.pieceFast.clear(); this.pieceFastReg = atlas.registry; }
     const pieceLit = cx.bindings.pieceLit, pieceScale = cx.bindings.pieceScale; const roofFx = cx.bindings.pieceRoofFx, roofPlane = cx.bindings.pieceRoofPlane; // ADR-397, ADR-404
     const d = bp.data as Record<string, ArrayLike<number>>;
+    const bnPieces = cx.bindings.burning && world.isRegistered(cx.bindings.burning) ? world.store(cx.bindings.burning) : null;
     const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, zs = this.iso.zStep, zf = this.zFactor;
     // ADR-253: footprints / cover / cutaway / decks stay in world tiles; screen pivot, occlusion rect, column slices and depth
     // keys use the view footprint (viewRect) and pivot; art resolves at rotation (rot + q) & 3 (+ mirror fallback)
@@ -1898,7 +1938,10 @@ export class SpriteBatch {
           anyHit ||= hit; occT = part.last ? this.occ.occAmount(i, anyHit) : this.occ.peek(i); // ADR-211: an L fades as one piece (arms read the smoothed value, the post steps it)
         }
         const pOccT = occT * pieceOccScale(cx.style.occlusion.alpha, cx.style.occlusion.pieceAlpha); // ADR-635: pieces fade toward pieceAlpha, not the prop alpha
-        const dynamic = ghost > 0 || cutaway || occT > 0 || animated;
+        const bnSlot = bnPieces ? bnPieces.slot(i) : -1;
+        const bnLit = bnSlot >= 0 ? bnPieces!.data.lit[bnSlot]! : 0;
+        const bnInt = bnSlot >= 0 ? bnPieces!.data.intensity[bnSlot]! : 0;
+        const dynamic = ghost > 0 || cutaway || occT > 0 || animated || bnLit > 0;
         const alpha = cutaway ? cx.style.cutawayAlpha : 1;
         // footprint far corner (fx, fy); sprite pivot = footprint centre on the ground (art guide / sample manifest)
         // or the front-most footprint corner (cx.pieceAnchor === "front")
@@ -1923,6 +1966,16 @@ export class SpriteBatch {
         const crackCovered = crackSid >= 0 && ca !== undefined;
         const crack = crackCovered && atlas.pageReady(crackSid, PRIO_NEAR) && atlas.resolve(crackSid, atlas.animIndex(crackSid, ca), 0, 0, 0, this.crackRes);
         const dmgOverlay = dmg > 0 && !res.hasDamageFrames && !crackCovered ? dmg : 0;
+        let pKey: string | undefined;
+        if ((this.snowDepth >= 0.12 || bnLit > 0) && atlas.registry) {
+          try { pKey = atlas.registry.ids.sprites.key(drawVis); } catch { /* ignore */ }
+        }
+        let snowCapSpec: ReturnType<typeof snowSurfaceCapFor>;
+        if (this.snowDepth >= 0.12 && !cutaway && ghost === 0 && pKey) {
+          const sheltered = (flat || pKey.includes("stairs")) && !!roofPlane && roofPlane(pvx, pvy, level) !== undefined;
+          snowCapSpec = snowStructureOverlayFor(pKey, this.snowDepth, rotRaw & 3, sheltered) ?? snowSurfaceCapFor(pKey, this.snowDepth, rotRaw & 3);
+        }
+        const snowCapBucket = snowCapSpec ? snowDepthBucket(this.snowDepth) : 0;
         const bias = (roof ? 0.05 : layer * 0.01) + part.bias + (part.rfx ? RFX_SEAT_BIAS : 0) + (exact ? exactTieBreak(pu, pv, ghost > 0) : pieceTieBreak(vax, vay, ghost > 0)) + (rotRaw & ROT_VERTEX_POST ? vertexPostGlBias(hh, zf / zs) : 0) + (zs > 0 ? (lift / zs) * zf : 0); // roofs above every other layer of the cell; ADR-197 unique tie-break
         const deckTop = flat && !exact && cx.pieceAnchor !== "front" ? this.deckTop(atlas, vis) : undefined;
         const deckMask = deckTop === undefined ? 0 : rotSideMask(decks.mask(ax, ay, fw, fh, level, deckTop), vq); // view sides
@@ -1942,7 +1995,7 @@ export class SpriteBatch {
           s[11] = tr.data.x[ts]!; s[12] = tr.data.y[ts]!; s[13] = tr.data.z[ts]!;
           s[14] = spk.sid; s[15] = spk.flags; s[16] = drawVis;
           s[17] = res.entry; s[18] = res.atlas; s[19] = res.ax; s[20] = res.ay; s[21] = res.flipX ? 1 : 0; s[22] = res.hasDamageFrames ? 1 : 0;
-          s[23] = deckTop ?? -1; s[24] = deckMask; s[25] = lift; s[26] = crack ? 1 : 0;
+          s[23] = deckTop ?? -1; s[24] = deckMask; s[25] = lift; s[26] = (crack ? 1 : 0) | (snowCapBucket << 1);
           s[27] = vq; s[28] = atlas.layoutVersion; s[29] = i; s[30] = nightSet?.has(vis) ? 1 : 0; s[31] = cx.pieceAnchor === "front" ? 1 : 0; s[32] = rclip?.h0 ?? -1; s[33] = rclip?.k ?? 0; s[34] = rclip?.apex ? 1 + rclip.c : 0;
           if (entry) {
             cacheHit = true;
@@ -1989,6 +2042,37 @@ export class SpriteBatch {
             const r = this.crackRes; const ck0 = tmp[2]!; // on top of the piece (its first instance's key + epsilon)
             const o = this.writeOne(sx, sy, ck0 + 0.002, 1, r, flags, 0, alpha, -OPEN, OPEN, 0, 0, 0, 0, 0, 0);
             o[27] = pOccT; for (let q = 0; q < INSTANCE_FLOATS; q++) tmp.push(o[q]!); this.crackOverlays++;
+          }
+          if (snowCapSpec && atlas.registry) {
+            const ck0 = tmp[2]!;
+            const capId = atlas.registry.ids.sprites.tryId(snowCapSpec.key);
+            if (capId !== undefined && atlas.pageReady(capId, PRIO_NEAR) && atlas.resolve(capId, -1, 0, 0, 0, this.snowCapRes)) {
+              const o = this.writeOne(sx + snowCapSpec.dx, sy + snowCapSpec.dy, ck0 + 0.0025, psc, this.snowCapRes, SpriteFlag.NoOutline | (atlas.isCrisp(this.snowCapRes.atlas) ? CRISP : 0), 0, alpha, -OPEN, OPEN, 0, 0, 0, 0, 0, 0);
+              o[27] = pOccT; for (let q = 0; q < INSTANCE_FLOATS; q++) tmp.push(o[q]!);
+            }
+            if (snowCapSpec.icicle) {
+              const icId = atlas.registry.ids.sprites.tryId(snowCapSpec.icicle);
+              if (icId !== undefined && atlas.pageReady(icId, PRIO_NEAR) && atlas.resolve(icId, -1, 0, 0, 0, this.snowCapRes)) {
+                const o = this.writeOne(sx + snowCapSpec.dx, sy + snowCapSpec.dy, ck0 + 0.003, psc, this.snowCapRes, SpriteFlag.NoOutline | (atlas.isCrisp(this.snowCapRes.atlas) ? CRISP : 0), 0, alpha, -OPEN, OPEN, 0, 0, 0, 0, 0, 0);
+                o[27] = pOccT; for (let q = 0; q < INSTANCE_FLOATS; q++) tmp.push(o[q]!);
+              }
+            }
+          }
+          // ADR-820: Wildfire burning/scorched overlay on flammable Tier 0/1 base pieces (strictly tier < 2).
+          if (bnLit > 0 && ghost === 0 && pKey && atlas.registry) {
+            const fsKey = fireStructOverlayKey(pKey, rotRaw & 3);
+            const fsAnim = fsKey ? fireStructAnimState(bnLit, bnInt) : null;
+            if (fsKey && fsAnim) {
+              const fsId = atlas.registry.ids.sprites.tryId(fsKey);
+              if (fsId !== undefined && atlas.pageReady(fsId, PRIO_NEAR)) {
+                const aIdx = atlas.animIndex(fsId, fsAnim);
+                if (atlas.resolve(fsId, aIdx, 0, fireAnimTime(cx.now, i), 0, this.snowCapRes)) {
+                  const ck0 = tmp[2]!;
+                  const o = this.writeOne(sx, sy, ck0 + 0.004, psc, this.snowCapRes, SpriteFlag.NoOutline | (atlas.isCrisp(this.snowCapRes.atlas) ? CRISP : 0), 0, alpha, -OPEN, OPEN, 0, 0, 0, 0, 0, 0);
+                  o[27] = pOccT; for (let q = 0; q < INSTANCE_FLOATS; q++) tmp.push(o[q]!);
+                }
+              }
+            }
           }
           if (dynamic) {
             if (pi === 0) this.pieceFast.delete(k); // ADR-648: dynamic frames own no fast-path record

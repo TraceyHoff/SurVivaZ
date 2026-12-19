@@ -38,6 +38,7 @@ import { SEASON_GROUND, SeasonArt, seasonGroundRgb, seasonSpritePixels, seasonVi
 import { readDayFraction, readDayNumber, readWeather, readWind } from "./env.js";
 import { VfxLayer } from "./vfx.js";
 import { WeatherFx } from "./weatherFx.js";
+import { snowAccOverlayKey, snowDepthBucket, tileSnowDepth, updateSnowDepth } from "./snowDepth.js";
 import { newStats, type FrameStats } from "./gl/util.js";
 import { BED_SORT_EPS, occluderFade, roofClipAt, roofClipLine, type GameplayBindings } from "./sprites.js";
 import { clampGlassRectToRoofline } from "./vehicles/seats.js";
@@ -599,7 +600,11 @@ export class Canvas2DRenderer {
       const wt = w ?? { x, y }; const isW = isWaterId(at(x, y));
       const ts = sx ? (isW ? Math.max(0, Math.min(3, sv.waterArt ?? season)) : sxBaseSeason(yq, sv.L!, wt.x, wt.y)) : season;
       groundLayers(at, x, y, ts, tintAt, L, w ? groundHash(w.x, w.y) : undefined, grazed);
-      if (sx && !isW && L.length) { const n = sxOverlays(yq, sv.L!, wt.x, wt.y, ts, todq, OV); for (let o = 0; o < n; o++) L.push({ key: sxOverlayKey(OV[o]!, wt.x, wt.y), kind: GroundLayerKind.Leaves }); }
+      if (!isW && L.length) {
+        const snowKey = this.snowDepth >= 0.08 ? snowAccOverlayKey(tileSnowDepth(this.snowDepth, wt.x, wt.y), wt.x, wt.y) : undefined;
+        if (sx) { const n = sxOverlays(yq, sv.L!, wt.x, wt.y, ts, todq, OV); for (let o = 0; o < n; o++) { const ovk = sxOverlayKey(OV[o]!, wt.x, wt.y); if (snowKey && ovk.startsWith("gt_sx_snow_")) continue; L.push({ key: ovk, kind: GroundLayerKind.Leaves }); } }
+        if (snowKey) L.push({ key: snowKey, kind: GroundLayerKind.Leaves });
+      }
       for (const l of L) {
         // ADR-415: water tiles draw their gt_water art here (baked colour, ADR-251) with the same deep->shallow
         // brightness ramp the WebGL2 shader applies (0.80 deep -> 1.06 shallow). The old skip left the console
@@ -679,9 +684,11 @@ export class Canvas2DRenderer {
     }
     g.globalAlpha = 1;
   }
-  private wvfx = new VfxLayer(); readonly weatherFx = new WeatherFx();
+  private wvfx = new VfxLayer(); readonly weatherFx = new WeatherFx(); snowDepth = 0;
   private drawWeatherFx(world: World, reg: AssetRegistry, kind: number, wt: { snow: number; wind: number }, daylight: number, time: number, s: number, ox: number, oy: number, stats: FrameStats): void {
     const dt = Math.max(0, Math.min(0.1, time - this.wvfx.now)); this.wvfx.update(time); this.weatherFx.scale = 0.5;
+    this.snowDepth = updateSnowDepth(this.snowDepth, this.sv.snow, wt.snow, wt.wind, false, dt);
+    this.weatherFx.snowDepth = this.snowDepth;
     sxParticleRates(this.sv.sx ? this.sv.yday! : 0, this.sv.sx ? this.sv.L! : 0, this.weatherFx.season); // ADR-747
     const w = readWind(world); const wv = Math.min(2, (w.speed > 0 ? w.speed : DEFAULT_STYLE.wind.defaultSpeed * (1 + 3 * wt.wind)) / Math.max(0.1, DEFAULT_STYLE.wind.refSpeed)); const dir = w.speed > 0 ? w.dir : DEFAULT_STYLE.wind.defaultDir;
     const iso = this.camera.iso, hw = iso.tileW / 2, hh = iso.tileH / 2; const sx0 = -ox / s, sx1 = (this.w - ox) / s, sy0 = -oy / s, sy1 = (this.h - oy) / s;
@@ -1002,6 +1009,11 @@ export class Canvas2DRenderer {
             g.save(); g.translate(snapPx(it.sx + bx, s, ox), snapPx(it.sy + by, s, oy)); fx(); if (occA < 1) g.globalAlpha = occA; if (r.flipX) g.scale(-1, 1);
             g.drawImage(li.img, li.x, li.y, r.w, r.h, (p.dx - r.anchorX) * k, (p.dy - r.anchorY) * k, r.w * k, r.h * k); g.restore(); stats.drawCalls++; }
           if (band) { const halfW = (body ? body.ref.w : Math.max(...ls.map((p) => p.ref.w))) * k / 2 + 2; g.globalAlpha = occA; if (rw?.glass) recordGlass(rw.glass, snapPx(it.sx + bx, s, ox), snapPx(it.sy + by, s, oy), band, k); else drawRiderGlass(g, band, halfW); g.restore(); }
+          if (anim.startsWith("sleep_lie")) {
+            const zzzId = reg!.ids.sprites.tryId("fx_sleep_zzz");
+            if (zzzId !== undefined) { try { const zf = reg!.dirFrame(zzzId, "idle", 0, tAnim); const zi = this.image(zf.atlas.key);
+              if (zi) { g.save(); g.translate(snapPx(it.sx + bx + 6 * k, s, ox), snapPx(it.sy + by - 8 * k, s, oy)); if (occA < 1) g.globalAlpha = occA; g.drawImage(zi, zf.x, zf.y, zf.w, zf.h, -zf.anchorX * k, -zf.anchorY * k, zf.w * k, zf.h * k); g.restore(); stats.drawCalls++; } } catch { /* ignore */ } }
+          }
           stats.sprites++; continue;
         }
       }

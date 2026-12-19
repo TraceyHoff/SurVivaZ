@@ -11,7 +11,7 @@ import { AtlasManager, packStats } from "../src/assets/atlasManager.js";
  * cold keys and the final placement all matched exactly). Trial priority is untouched: no
  * reordering, so no different atlas can blur.
  *
- * Pinned numbers below are the measured values on the real merged manifests (78 resident atlases; ADR-744 +4 gt_drain, ADR-746 -3 gt_*_p2 re-pin).
+ * Pinned numbers below are the measured values on the real merged manifests (79 resident atlases; ADR-744 +4 gt_drain, ADR-746 -3 gt_*_p2 re-pin).
  *
  * ADR-573 re-pin: the call counts rose by exactly +6 in both scenarios (190→196, 170→176;
  * +3 real packings, +3 memo hits) — the new creature pin tier 5's trial packings in planFit's
@@ -68,8 +68,8 @@ function residentList(): any[] {
 const WORLD = ["tiles", "decor", "resources", "resources_tall", "resources_huge", "nature_trees", "nature_crops", "nature_sprouts", "nature_saplings", "characters", "characters_b", "zombies", "zombies_brute", "zombies_runner", "zombies_mummy", "zombies_pumpkin", "animals_medium", "buildings", "furniture", "openings", "items", "equipment", "held"];
 
 describe("ADR-554(a): fitBudget pack memoisation", () => {
-  it("128 MB WORLD scenario: 219 pack calls run only 141 real packings; fit outcome byte-identical", async () => {
-    const list = residentList(); expect(list.length).toBe(78);
+  it("128 MB WORLD scenario: 223 pack calls run only 144 real packings; fit outcome byte-identical", async () => {
+    const list = residentList(); expect(list.length).toBe(79);
     const a = am(128); for (const k of WORLD) a.recentlyUsed.add(k);
     let calls = 0; let lastPlacement = "";
     const orig = a.pack.bind(a);
@@ -77,37 +77,37 @@ describe("ADR-554(a): fitBudget pack memoisation", () => {
     const p0 = { ...packStats };
     await a.fitBudget(list, 0, 0);
     // The memo fires: a third of the trial packings are repeats of dims already packed.
-    expect(calls).toBe(219); // ADR-710 re-pin (was 196)
-    expect(packStats.runs - p0.runs).toBe(141); // ADR-710 re-pin (was 128)
-    expect(packStats.hits - p0.hits).toBe(78); // ADR-710 re-pin (was 68)
+    expect(calls).toBe(223); // ADR-710 re-pin (was 196)
+    expect(packStats.runs - p0.runs).toBe(144); // ADR-710 re-pin (was 128)
+    expect(packStats.hits - p0.hits).toBe(79); // ADR-710 re-pin (was 68)
     // The choice is unchanged: same scales, same layers, same demotions, same pins.
     expect(a.downscale).toBe(0.25); // ADR-710: hot tier pays for the char guarantee in this tight list
     expect(a.coldDownscale).toBe(0.25); // ADR-710 re-pin
     expect(a.layers).toBe(5);
     expect(a.planLayers).toBe(7); // ADR-710 re-pin
-    expect(a.totalFrames).toBe(7600);
-    expect(a.fitInfo).toEqual({"reserveMB":0,"reserveWantedMB":0,"demoted":32,"pinned":["zombies","zombies_brute","zombies_runner","zombies_mummy","zombies_pumpkin","resources_tall","resources","resources_huge","openings","furniture","zombies_snuffer","nature_trees","nature_sprouts","nature_crops","nature_saplings","characters","characters_b","characters_c"],"keepMB":0,"floorMB":0});
-    expect(list.filter((x: any) => x.cold).map((x: any) => x.key)).toEqual(["characters_c","gt_fall_p0","gt_fall_p1","gt_winter_p0","gt_winter_p1","gt_spring_p0","gt_spring_p1","vfx","vfx_fire_big","vfx_fire_huge","fog","ui","se_death_bag","se_fx_deathbag_drop","se_fx_gate_breach","se_fx_puff","se_fx_respawn_poof","se_fx_splinter","adr134_hurt","crops_task256","nature_bushes","nature_ground","nature_shoal","nature_icons","nature_roads","nature_roadicons","nature_toolicons","nature_placeholder","nature_adr128","nature_adr128_fx","nature_adr128_hpbar","nature_adr128_toast","nature_adr134_hurt","nature_adr134_stumps","nature_adr134_hpbar"]);
+    expect(a.totalFrames).toBe(7601);
+    expect(a.fitInfo).toEqual({"reserveMB":0,"reserveWantedMB":0,"demoted":33,"pinned":["zombies","zombies_brute","zombies_runner","zombies_mummy","zombies_pumpkin","resources_tall","resources","resources_huge","openings","furniture","zombies_snuffer","nature_trees","nature_sprouts","nature_crops","nature_saplings","characters","characters_b","characters_c"],"keepMB":0,"floorMB":0});
+    expect(list.filter((x: any) => x.cold).map((x: any) => x.key)).toEqual(["characters_c","gt_fall_p0","gt_fall_p1","gt_winter_p0","gt_winter_p1","gt_spring_p0","gt_spring_p1","vfx","vfx_fire_big","vfx_fire_huge","fog","ui","se_death_bag","se_fx_deathbag_drop","se_fx_gate_breach","se_fx_puff","se_fx_respawn_poof","se_fx_splinter","adr134_hurt","sleep_tuck_fx","crops_task256","nature_bushes","nature_ground","nature_shoal","nature_icons","nature_roads","nature_roadicons","nature_toolicons","nature_placeholder","nature_adr128","nature_adr128_fx","nature_adr128_hpbar","nature_adr128_toast","nature_adr134_hurt","nature_adr134_stumps","nature_adr134_hpbar"]);
     // And the final pack's per-atlas placement is identical too (memo-hit restore, not a re-pack).
-    expect(lastPlacement).toBe("[[\"characters\",2,0,1220,0],[\"characters_b\",3,0,1220,288],[\"characters_c\",1,1740,1288,576],[\"zombies\",2,0,0,864],[\"zombies_brute\",1,0,0,1225],[\"zombies_runner\",2,916,0,1586],[\"zombies_mummy\",3,0,0,1947],[\"zombies_pumpkin\",3,916,0,2308],[\"held\",0,1932,1668,2669],[\"critters\",1,1968,0,2789],[\"tiles\",1,984,1968,2981],[\"gt_summer_p0\",1,1740,1484,3029],[\"gt_summer_p1\",0,1492,1928,3314],[\"gt_fall_p0\",1,1740,1736,3374],[\"gt_fall_p1\",0,1492,1984,3659],[\"gt_winter_p0\",2,1672,1220,3719],[\"gt_winter_p1\",0,1752,1928,4004],[\"gt_spring_p0\",2,1672,1472,4064],[\"gt_spring_p1\",0,1752,1984,4349],[\"gt_grazed\",1,1184,1988,4409],[\"gt_waterfall\",1,1116,1912,4413],[\"resources_tall\",1,1224,0,4414],[\"resources\",0,1416,1668,4424],[\"resources_huge\",0,840,1880,4456],[\"items\",0,772,1880,4457],[\"equipment\",1,1840,228,4513],[\"buildings_twig\",1,1224,1644,4537],[\"buildings\",1,1224,1288,4697],[\"buildings_stone\",2,1156,1220,4873],[\"buildings_metal\",2,1156,1544,5033],[\"openings\",4,0,0,5193],[\"furniture\",0,0,0,5321],[\"decor\",1,708,1524,5529],[\"vfx\",1,592,1976,5721],[\"vfx_fire_big\",0,1932,1884,5785],[\"vfx_fire_huge\",0,644,2020,5793],[\"fog\",1,196,1976,5801],[\"ui\",0,2012,1920,5803],[\"animals_medium\",2,1672,1724,5805],[\"animals_medium_sp\",1,708,1968,6246],[\"animals_large\",1,1708,0,6342],[\"animals_large_sp\",1,0,1976,6566],[\"se_death_bag\",0,1932,1904,6614],[\"se_fx_deathbag_drop\",0,1232,2024,6622],[\"se_fx_gate_breach\",0,1232,1928,6630],[\"se_fx_puff\",0,1412,2036,6646],[\"se_fx_respawn_poof\",0,1232,1996,6650],[\"se_fx_splinter\",0,1932,1920,6660],[\"zombies_snuffer\",1,1224,260,6664],[\"defenses\",3,1156,1220,6936],[\"defenses_glow\",0,644,1944,7032],[\"adr134_hurt\",2,1156,1868,7056],[\"gt_drain_flow\",1,2000,1484,7057],[\"gt_drain_edge\",1,1116,2004,7058],[\"gt_drain_fall\",1,904,1912,7059],[\"gt_drain_feature\",0,1232,1880,7060],[\"crops_task256\",1,328,1976,7061],[\"nature_trees\",0,0,1668,7093],[\"nature_bushes\",0,1932,1852,7109],[\"nature_sprouts\",0,772,1668,7125],[\"nature_crops\",1,0,1524,7189],[\"nature_saplings\",0,0,1944,7301],[\"nature_ground\",0,2012,1932,7333],[\"nature_shoal\",0,1364,2036,7334],[\"nature_icons\",1,460,1976,7338],[\"nature_roads\",1,708,1912,7466],[\"nature_roadicons\",0,1364,2024,7514],[\"nature_toolicons\",0,776,2036,7523],[\"nature_placeholder\",0,776,2020,7530],[\"nature_adr128\",1,1708,228,7535],[\"nature_adr128_fx\",0,1380,1908,7567],[\"nature_adr128_hpbar\",0,1400,1920,7579],[\"nature_adr128_toast\",0,1400,1908,7580],[\"nature_adr134_hurt\",0,972,1880,7581],[\"nature_adr134_stumps\",0,1440,2024,7582],[\"nature_adr134_hpbar\",0,1952,1920,7594],[\"pets_trough\",0,1380,1880,7595],[\"pets_trough_crack\",1,1908,228,7597]]");
+    expect(lastPlacement).toBe("[[\"characters\",2,0,1220,0],[\"characters_b\",3,0,1220,288],[\"characters_c\",1,1740,1288,576],[\"zombies\",2,0,0,864],[\"zombies_brute\",1,0,0,1225],[\"zombies_runner\",2,916,0,1586],[\"zombies_mummy\",3,0,0,1947],[\"zombies_pumpkin\",3,916,0,2308],[\"held\",0,1932,1668,2669],[\"critters\",1,1968,0,2789],[\"tiles\",1,984,1968,2981],[\"gt_summer_p0\",1,1740,1484,3029],[\"gt_summer_p1\",0,1492,1928,3314],[\"gt_fall_p0\",1,1740,1736,3374],[\"gt_fall_p1\",0,1492,1984,3659],[\"gt_winter_p0\",2,1672,1220,3719],[\"gt_winter_p1\",0,1752,1928,4004],[\"gt_spring_p0\",2,1672,1472,4064],[\"gt_spring_p1\",0,1752,1984,4349],[\"gt_grazed\",1,1184,1988,4409],[\"gt_waterfall\",1,1116,1912,4413],[\"resources_tall\",1,1224,0,4414],[\"resources\",0,1416,1668,4424],[\"resources_huge\",0,840,1880,4456],[\"items\",0,772,1880,4457],[\"equipment\",1,1840,228,4513],[\"buildings_twig\",1,1224,1644,4537],[\"buildings\",1,1224,1288,4697],[\"buildings_stone\",2,1156,1220,4873],[\"buildings_metal\",2,1156,1544,5033],[\"openings\",4,0,0,5193],[\"furniture\",0,0,0,5321],[\"decor\",1,708,1524,5529],[\"vfx\",1,592,1976,5721],[\"vfx_fire_big\",0,1932,1884,5785],[\"vfx_fire_huge\",0,644,2020,5793],[\"fog\",1,196,1976,5801],[\"ui\",0,2012,1920,5803],[\"animals_medium\",2,1672,1724,5805],[\"animals_medium_sp\",1,708,1968,6246],[\"animals_large\",1,1708,0,6342],[\"animals_large_sp\",1,0,1976,6566],[\"se_death_bag\",0,1932,1904,6614],[\"se_fx_deathbag_drop\",0,1232,2024,6622],[\"se_fx_gate_breach\",0,1232,1928,6630],[\"se_fx_puff\",0,1412,2036,6646],[\"se_fx_respawn_poof\",0,1232,1996,6650],[\"se_fx_splinter\",0,1952,1920,6660],[\"zombies_snuffer\",1,1224,260,6664],[\"defenses\",3,1156,1220,6936],[\"defenses_glow\",0,644,1944,7032],[\"adr134_hurt\",2,1156,1868,7056],[\"gt_drain_flow\",1,2000,1484,7057],[\"gt_drain_edge\",1,1116,2004,7058],[\"gt_drain_fall\",1,904,1912,7059],[\"gt_drain_feature\",0,1232,1880,7060],[\"sleep_tuck_fx\",0,1932,1920,7061],[\"crops_task256\",1,328,1976,7062],[\"nature_trees\",0,0,1668,7094],[\"nature_bushes\",0,1932,1852,7110],[\"nature_sprouts\",0,772,1668,7126],[\"nature_crops\",1,0,1524,7190],[\"nature_saplings\",0,0,1944,7302],[\"nature_ground\",0,2012,1932,7334],[\"nature_shoal\",0,1364,2036,7335],[\"nature_icons\",1,460,1976,7339],[\"nature_roads\",1,708,1912,7467],[\"nature_roadicons\",0,1364,2024,7515],[\"nature_toolicons\",0,776,2036,7524],[\"nature_placeholder\",0,776,2020,7531],[\"nature_adr128\",1,1708,228,7536],[\"nature_adr128_fx\",0,1380,1908,7568],[\"nature_adr128_hpbar\",0,1400,1920,7580],[\"nature_adr128_toast\",0,1400,1908,7581],[\"nature_adr134_hurt\",0,972,1880,7582],[\"nature_adr134_stumps\",0,1440,2024,7583],[\"nature_adr134_hpbar\",0,1972,1920,7595],[\"pets_trough\",0,1380,1880,7596],[\"pets_trough_crack\",1,1908,228,7598]]");
   });
 
-  it("256 MB KEEP scenario: 174 pack calls run only 114 real packings; fit outcome byte-identical apart from the ADR-584 + ADR-605 guarantees", async () => {
-    const list = residentList(); expect(list.length).toBe(78);
+  it("256 MB KEEP scenario: 178 pack calls run only 117 real packings; fit outcome byte-identical apart from the ADR-584 + ADR-605 guarantees", async () => {
+    const list = residentList(); expect(list.length).toBe(79);
     const a = am(256); for (const k of WORLD) a.recentlyUsed.add(k);
     let calls = 0;
     const orig = a.pack.bind(a);
     a.pack = (l: any[]) => { calls++; return orig(l); };
     const p0 = { ...packStats };
     await a.fitBudget(list, 85 * MB, 85 * MB, 85 * MB);
-    expect(calls).toBe(174);
-    expect(packStats.runs - p0.runs).toBe(114);
-    expect(packStats.hits - p0.hits).toBe(60);
+    expect(calls).toBe(178);
+    expect(packStats.runs - p0.runs).toBe(117);
+    expect(packStats.hits - p0.hits).toBe(61);
     expect(a.downscale).toBe(0.5);
     expect(a.coldDownscale).toBe(0.5); // ADR-605: the character guarantee re-prices the contest; the cold tier no longer funds the pins in this harness
     expect(a.layers).toBe(7);
     expect(a.planLayers).toBe(11);
-    expect(a.totalFrames).toBe(7600);
-    expect(a.fitInfo).toEqual({"reserveMB":85,"reserveWantedMB":85,"demoted":32,"pinned":["zombies","zombies_brute","zombies_runner","zombies_mummy","zombies_pumpkin","resources_tall","resources","resources_huge","openings","furniture","zombies_snuffer","nature_trees","nature_sprouts","nature_crops","nature_saplings","critters","animals_medium","animals_medium_sp","animals_large","animals_large_sp","pets_trough","pets_trough_crack","characters","characters_b","characters_c"],"keepMB":85,"floorMB":85});
+    expect(a.totalFrames).toBe(7601);
+    expect(a.fitInfo).toEqual({"reserveMB":85,"reserveWantedMB":85,"demoted":33,"pinned":["zombies","zombies_brute","zombies_runner","zombies_mummy","zombies_pumpkin","resources_tall","resources","resources_huge","openings","furniture","zombies_snuffer","nature_trees","nature_sprouts","nature_crops","nature_saplings","critters","animals_medium","animals_medium_sp","animals_large","animals_large_sp","pets_trough","pets_trough_crack","characters","characters_b","characters_c"],"keepMB":85,"floorMB":85});
   });
 });

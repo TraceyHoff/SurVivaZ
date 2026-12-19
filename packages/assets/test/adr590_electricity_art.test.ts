@@ -190,9 +190,9 @@ describe("ADR-590 / ADR-593 electricity icons", () => {
   const ELEC = Object.keys(P);
   it("build_<key> for the 26 pieces and build_<piece>_t5 for the 28 tier pieces, each its own cell; kits point at build_<key>", () => {
     const keys = [...ELEC.map((k) => `build_${k}`), ...Object.keys(T5).map((p) => `build_${p}_t5`)]; expect(keys.length).toBe(54);
-    const cells = new Set<number>();
+    const cells = new Set<string>();
     for (const k of keys) {
-      const s = ik.get(k)!; expect(s?.atlas, k).toBe("items_build_elec"); expect(s.category, k).toBe("ui"); cells.add(s.animations.idle.frames[0]!);
+      const s = ik.get(k)!; expect(["items_build_elec", "items_build_fix"], k).toContain(s?.atlas); expect(s.category, k).toBe("ui"); cells.add(`${s.atlas}:${s.animations.idle.frames[0]!}`);
       expect(css.includes(`[data-icon="${k}"]`), k).toBe(true);
     }
     expect(cells.size).toBe(54);

@@ -53,7 +53,7 @@ describe("ADR-596 / ADR-597 placeables art", () => {
   });
 
   it("pages: 1x + @2x + emissive (+@2x) PNG and KTX2, streamed, inside the 2048 px layer limit", () => {
-    const plc = (man.atlases as Atlas[]).filter((a) => a.key.startsWith("plc_")); expect(plc.map((a) => a.key).sort()).toEqual(["plc_l", "plc_s", "plc_t", "plc_w"]);
+    const plc = (man.atlases as Atlas[]).filter((a) => a.key.startsWith("plc_") && a.key !== "plc_placeholders"); expect(plc.map((a) => a.key).sort()).toEqual(["plc_l", "plc_s", "plc_t", "plc_w"]);
     for (const a of plc) {
       expect(a.residency, a.key).toBe("stream"); expect(a.ktx2 && a.masksKtx2?.emissive && a.pages?.[0]?.ktx2 && a.pages?.[0]?.masksKtx2?.emissive, a.key).toBeTruthy();
       for (const f of [a.image, a.ktx2!, a.masks!.emissive!, a.pages![0]!.image, a.pages![0]!.ktx2!]) expect(statSync(root + f).size, f).toBeGreaterThan(0);

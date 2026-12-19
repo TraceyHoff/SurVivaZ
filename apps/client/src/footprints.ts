@@ -26,7 +26,7 @@
  */
 import { Transform, type Entity, type World } from "@engine/core";
 import { seasonVisual, type VfxSpawn } from "@engine/render";
-import { Animal, animalDefs, chunkWetnessAt, Health, Survival, Zombie, type EnvironmentTuning } from "@engine/gameplay";
+import { Animal, animalDefs, chunkWetnessAt, Health, Survival, Vehicle, Zombie, type EnvironmentTuning } from "@engine/gameplay";
 
 export interface FootprintsTuning {
   fadeSeconds: number; snowCover: number; wetness: number; nearPlayerTiles: number; sampleTicks: number; maxFootprints: number;
@@ -46,9 +46,7 @@ export function footprintTuning(env: EnvironmentTuning | undefined): FootprintsT
 export function snowCoverOf(world: World): number { return seasonVisual(world).snow; }
 
 /** ADR-501: `track` = true stamps the animal track sprite, false the boot print (players, bots, zombies). */
-export interface FootprintStamp { x: number; y: number; untilTick: number; facing: number; variant: number; track: boolean;
-  /** ADR-724: blood drop (not a print), the maker's label for track reading, stamp tick, maker entity. */
-  blood: boolean; label: string; tick: number; maker: Entity; }
+export interface FootprintStamp { x: number; y: number; untilTick: number; facing: number; variant: number; track: boolean; blood?: boolean; snow?: boolean; wheel?: boolean; label: string; tick: number; maker: Entity }
 export interface FootprintLastPos { x: number; y: number; tx: number; ty: number; step: number; }
 /** Transient per-client overlay store. `version` increments on every stamp (the render loop rebuilds the overlay when it changes). */
 export class FootprintStore {
@@ -66,7 +64,7 @@ export const quantizeDir8 = (h: number): number => {
   const TAU = Math.PI * 2; const a = ((h % TAU) + TAU) % TAU; return Math.round(a / (TAU / 8)) % 8;
 };
 const isMover = (world: World, e: Entity): boolean =>
-  world.has(e, Survival) || world.has(e, Animal) || world.has(e, Zombie);
+  world.has(e, Survival) || world.has(e, Animal) || world.has(e, Zombie) || world.has(e, Vehicle);
 
 /**
  * Sample mover positions and stamp footprints. `playerX/playerY` is the local player's position
@@ -109,18 +107,21 @@ export function sampleFootprints(
     }
     if (!moved || !last) continue;
     if (Math.abs(t.x - playerX) > near || Math.abs(t.y - playerY) > near) continue;
-    if (snowCover < tuning.snowCover && chunkWetnessAt(world, tx, ty) < tuning.wetness) continue;
+    const onSnow = snowCover >= Math.min(tuning.snowCover, 0.30);
+    const isVeh = world.has(e, Vehicle);
+    if (isVeh && !onSnow) continue;
+    if (!onSnow && chunkWetnessAt(world, tx, ty) < tuning.wetness) continue;
     // Travel direction from the sampled delta (animals/zombies don't update Transform.facing per tick).
     const heading = Math.atan2(t.y - last.y, t.x - last.x);
     const facing = quantizeDir8(heading);
     const variant = step % 2;
-    // Lateral offset: left/right foot, perpendicular to the heading, +-0.18 tiles.
-    const side = variant === 0 ? -0.18 : 0.18;
+    // Lateral offset: left/right foot for bipeds/animals; centred parallel ruts for vehicles.
+    const side = isVeh ? 0 : variant === 0 ? -0.18 : 0.18;
     const ox = -Math.sin(heading) * side, oy = Math.cos(heading) * side;
-    const key = `${tx},${ty}`;
+    const key = isVeh ? `w${tx},${ty}` : `${tx},${ty}`;
     store.stamps.delete(key); // re-stamping a tile refreshes it (moves it to the back of the eviction order)
-    // ADR-501: animals leave the track sprite; players, bots and zombies keep the boot print.
-    store.stamps.set(key, { x: t.x + ox, y: t.y + oy, untilTick: tick + fadeTicks, facing, variant, track: world.has(e, Animal), blood: false, label: trackLabel(world, e), tick, maker: e });
+    // ADR-501 / ADR-816: animals leave paw tracks, vehicles leave snow wheel ruts, players/bots/zombies leave boot prints.
+    store.stamps.set(key, { x: t.x + ox, y: t.y + oy, untilTick: tick + fadeTicks, facing, variant, track: world.has(e, Animal), blood: false, snow: onSnow, wheel: isVeh, label: trackLabel(world, e), tick, maker: e });
     store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step: step + 1 });
     store.version++;
   }
@@ -143,7 +144,7 @@ export function sampleFootprints(
  * wrong-looking track.
  */
 export function collectFootprintOverlays(
-  store: FootprintStore, sprites: { boot: number; track?: number; blood?: number }, tick: number, fadeTicks: number, out: VfxSpawn[], max = 128,
+  store: FootprintStore, sprites: { boot: number; track?: number; blood?: number; snowBoot?: number; snowPaw?: number; snowWheel?: number }, tick: number, fadeTicks: number, out: VfxSpawn[], max = 128,
   groundZAt?: (x: number, y: number) => number,
 ): void {
   out.length = 0;
@@ -157,7 +158,7 @@ export function collectFootprintOverlays(
       // terrain step (groundZ); a decal stamped at z 0 sat a full step off the feet on any
       // raised or sunken tile. The caller passes its ground lift so the print lands under
       // the feet that made it; without one (tests, old callers) z stays 0 as before.
-      spriteId: s.blood ? (sprites.blood ?? sprites.boot) : s.track ? (sprites.track ?? sprites.boot) : sprites.boot, x: s.x, y: s.y, z: groundZAt ? groundZAt(s.x, s.y) : 0, anim: 0, lifetime: remaining / 20, scale: 1,
+      spriteId: s.blood ? (sprites.blood ?? sprites.boot) : s.wheel ? (sprites.snowWheel ?? sprites.boot) : s.snow ? (s.track ? (sprites.snowPaw ?? sprites.track ?? sprites.boot) : (sprites.snowBoot ?? sprites.boot)) : s.track ? (sprites.track ?? sprites.boot) : sprites.boot, x: s.x, y: s.y, z: groundZAt ? groundZAt(s.x, s.y) : 0, anim: 0, lifetime: remaining / 20, scale: 1,
       facing: s.facing, emissive: false, alpha, flat: true,
     });
   }

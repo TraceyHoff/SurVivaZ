@@ -1232,21 +1232,6 @@
       ],
       "tint": "#906040"
     },
-    "salt_barrel": {
-      "to": [
-        "barrel_storage"
-      ]
-    },
-    "curing_box": {
-      "to": [
-        "storage_box"
-      ]
-    },
-    "cold_store": {
-      "to": [
-        "large_chest"
-      ]
-    },
     "trophy_mount": {
       "to": [
         "trophy_skull"
@@ -1568,12 +1553,6 @@
         "painting"
       ],
       "tint": "#c04040"
-    },
-    "market_counter": {
-      "to": [
-        "table"
-      ],
-      "tint": "#b08850"
     },
     "gate_clan": {
       "to": [

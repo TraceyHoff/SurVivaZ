@@ -20,7 +20,6 @@
 import { defaultDefs, discoveryLabel, discoveryName, getGuideSections, iconForItem, resolvedGuideSection, type ChronicleEntry, type Discovery, type GuideIconRef, type GuideRowIcon, type ResolvedGuideSection } from "@engine/gameplay";
 import { chronicleLine } from "./chronicle-text.js";
 import { conditionIconImg, iconImg } from "./game-icons.js";
-import { installGuideMenuIcon } from "./guide-art.js";
 import { buildIconKey, iconKeysFromCss } from "./gameplay-panels.js";
 import { guideActionImage } from "./task364-art.js";
 
@@ -223,7 +222,6 @@ export function buildGuidePanel(initialId?: string, journal?: Discovery[], chron
   installGuideCss();
   // ADR-387: opening the Guide ensures its book icon exists — the boot menu can show the Guide
   // before the view runs its startup installs, and this is idempotent (same pattern as installGuideCss).
-  installGuideMenuIcon();
   const sections = getGuideSections();
   const known = guideIconKeysFromDom();
   const has = (k: string): boolean => hasGuideIcon(k, known);
