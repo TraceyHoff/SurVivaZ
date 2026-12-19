@@ -9,11 +9,11 @@ import { parseChunkKey } from "@engine/world";
 /** Authoritative game server: world + gameplay + streaming chunks + persistence + NetServer sessions. */
 import { ChannelRegistry, CommandRejected, DEFAULT_TICK_HZ, FixedLoop, installCommandHandlers, cosmeticsHashes, type CosmeticCatalogLike, Membership, Owner, PlayerId, Season, SEASON_COUNT, TimeOfDay, Transform, World, type Entity, type PermissionsRes } from "@engine/core";
 import { CHUNK_SIZE, ChunkManager, DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, ProceduralGenerator, DRAINAGE_GEN, computeSpawnPoints, chunkKeyOf, type BuildingGrid, type PopulationSpawner } from "@engine/world";
-import { computeAiSpawnPoints, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, addTemporarySafeSpawnPoint, GAMEPLAY_COMMANDS, ARMS_COMMANDS, DISEASE_COMMANDS, HOTBAR_COMMANDS, RECLAIM_COMMANDS, MOVE_COMMANDS, stampAbandonedChunk, drainAbandonedStamps, ARMS_EVENT_RELIABILITY, Exploded, Reloaded, VehicleStationOpened, installPartyCommands, PartyInvitePending, installClanCommands, ClanInvitePending, ClanStatus, syncSocialMembership, clanState, encodeClanState, decodeClanState, loadClanState, queueCommand, edgeCommands, spawnPlayer, spawnResourceNode, isSunkenCacheNode, setSpawnPoints, spawnPoints as worldSpawnPoints, pickSpawnPoint, spawnPointAt, gameplayDefs, worldgenBands, computeWildCropTopUp, setIntent, IntentAction, nearestAttackTarget, targetLockOf, setTargetLock, cycleTargetLock, TargetMark, ResourceNode, PlayerIntent, registerGameplayCommands, installEconomy, installPopulation, installCustomization,
+import { AI_SPAWN, computeAiSpawnPoints, type AiSpawnPoint, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, addTemporarySafeSpawnPoint, GAMEPLAY_COMMANDS, ARMS_COMMANDS, DISEASE_COMMANDS, HOTBAR_COMMANDS, RECLAIM_COMMANDS, MOVE_COMMANDS, stampAbandonedChunk, drainAbandonedStamps, ARMS_EVENT_RELIABILITY, Exploded, Reloaded, VehicleStationOpened, installPartyCommands, PartyInvitePending, installClanCommands, ClanInvitePending, ClanStatus, syncSocialMembership, clanState, encodeClanState, decodeClanState, loadClanState, queueCommand, edgeCommands, spawnPlayer, spawnResourceNode, isSunkenCacheNode, setSpawnPoints, spawnPoints as worldSpawnPoints, pickSpawnPoint, spawnPointAt, gameplayDefs, worldgenBands, computeWildCropTopUp, setIntent, IntentAction, nearestAttackTarget, targetLockOf, setTargetLock, cycleTargetLock, TargetMark, ResourceNode, PlayerIntent, registerGameplayCommands, installEconomy, installPopulation, installCustomization,
   appearanceServerHooks, applyReplication, installStallBuyHook, installViewBonus, setHitValidator, installPvp, PVP, installBedRespawn, installCraftQueue, installExpressionCommands, installVehicleCommands, installVehicleCraftCommands, installVehicleGuard, requestEmote, CraftQueue, CraftQueuesRes, playerNames, stallListing, listingRevision, stallOf, tillOf, StallHeader, StallOwnerKind, installMapMarkerCommands, MapMarker } from "@engine/gameplay";
 import { AppearanceServer, ChatServer, GroupReplicator, NameSync, NetServer, StallResult, StallServer, TileSync, validateHit, type ClientSession, type ServerTransport, type StallHooks } from "@engine/net";
 import { createAgentStore, type AgentIdentityStore } from "./agents.js";
-import { AccountAssigned, ClaimAccount, SetName, WorldPersistence, loadChunkBurns, loadPendingStrikes, loadSocial, loadWeatherSpells, tokenToHex, tokenToWords, wordsToName, wordsToToken, type SocialState, type WorldStore } from "@engine/persist";
+import { AccountAssigned, ClaimAccount, SetName, WorldPersistence, loadChunkBurns, loadPendingStrikes, loadSocial, loadWeatherSpells, warmWorldgen, tokenToHex, tokenToWords, wordsToName, wordsToToken, type SocialState, type WorldStore } from "@engine/persist";
 import { giveRandomAppearance } from "./appearance.js";
 export { botAppearance, giveBotAppearance } from "./appearance.js"; // ADR-252: AI humans' looks
 import { SocialSync } from "./social_sync.js";
@@ -192,12 +192,23 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // regions the player's streaming / ADR-546 precompute warmed — and never build a cold region mid-tick (a 1536-tile
   // region build is ~1 s on a desktop core, seconds on a phone, and froze the singleplayer worker server).
   world.setResource(SharedWorldGenRes, { gen: generator, noColdBuilds: true });
-  // Four far-apart starter-biome spawn points, deterministic per seed (ADR-106).
-  setSpawnPoints(world, o.spawnPoints?.length ? o.spawnPoints : computeSpawnPoints(generator));
+  // ADR-827: a saved world's browser map cache (spawn points, region plans) is bound to this generator and imported BEFORE
+  // anything asks for spawn points: a warm start skips the ~25 s spawn survey and the 0.5-1.4 s region builds. No cache: no-op.
+  const warm = warmWorldgen(o.store, generator, log);
+  // Twelve far-apart spawn points, deterministic per seed (ADR-106, ADR-672); the cache keeps them for the next start.
+  const worldSpawn = o.spawnPoints?.length ? o.spawnPoints : computeSpawnPoints(generator);
+  if (!o.spawnPoints?.length) warm.noteSpawnPoints(worldSpawn);
+  setSpawnPoints(world, worldSpawn);
   // ADR-325: AI humans spawn over world-wide seeded points (built lazily on the first bot spawn); explicit spawnPoints
   // (tests / custom maps) keep AI humans on those points.
   const worldAiSpawn = o.aiSpawn !== "starters"; // ADR-325 (fixtures may keep the ADR-106 starter placement)
-  if (!o.spawnPoints?.length && worldAiSpawn) setAiSpawnPoints(world, () => computeAiSpawnPoints(generator, seed, spawnPoints(world), gameplayDefs(world).worldgen.unwalkableTiles));
+  // ADR-827: the AI spawn points (3-6 s of generator reads on a desktop, built on the first bot spawn) are kept in the world's map cache,
+  // keyed by everything they depend on besides the seed + generator: the AI spawn config, the unwalkable tile set and the starting points.
+  const validAiPoints = (v: unknown): v is AiSpawnPoint[] => Array.isArray(v) && v.length > 0 && v.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) && (p.source === "starter" || p.source === "world" || p.source === "site"));
+  if (!o.spawnPoints?.length && worldAiSpawn) setAiSpawnPoints(world, () => {
+    const unwalkable = gameplayDefs(world).worldgen.unwalkableTiles; const starters = spawnPoints(world);
+    return warm.memo("aiSpawnPoints", { cfg: AI_SPAWN, unwalkable: [...unwalkable].sort((a, b) => a - b), starters }, validAiPoints, () => computeAiSpawnPoints(generator, seed, starters, unwalkable));
+  });
   // ADR-514: floor-height stamp. A save without it predates the stamp: every record it holds (tick <= meta.tick) may carry
   // pre-ADR-511 3-level floor heights and is re-seated on load (fixLegacyFloorZ); records saved from now on are current.
   const floorStampTick = !meta ? 0 : meta.floorLevels === undefined ? meta.tick + 1 : meta.floorLevels === defs.building.levelHeight ? (meta.floorStampTick ?? 0) : meta.tick + 1;
@@ -206,7 +217,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
   const intactStampTick = !meta ? 0 : meta.intactStampTick === undefined ? meta.tick + 1 : meta.intactStampTick;
   if (intactStampTick > 0 && meta?.intactStampTick === undefined) log(`persist: save has no intact-structure stamp; abandoned sites in chunks saved before tick ${intactStampTick} are restored to intact on load (ADR-594)`);
   const persist = o.store ? new WorldPersistence({
-    world, store: o.store, generator, tickHz, log,
+    world, store: o.store, generator, regionPlans: generator, tickHz, log,
     ...(o.buildings ? { buildings: o.buildings } : {}),
     autosaveSeconds: o.autosaveSeconds ?? 30, playerSaveSeconds: o.playerSaveSeconds ?? 60,
     player: { exclude: [PlayerIntent] },

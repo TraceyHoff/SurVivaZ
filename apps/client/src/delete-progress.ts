@@ -189,7 +189,7 @@ export interface LocalSave { kind: LocalSaveKind; label: string; present: boolea
 export const AGENT_RECORDS_NS = "agents";
 /** localStorage "last played" stamps, written by main.ts when a mode starts. */
 export const lastPlayedKey = (mode: "singleplayer" | "hosted", slot: string): string => `engine.lastPlayed.${mode}.${slot}`;
-type StoreLike = { playerTokens(): string[]; listRecords(ns: string): { id: string; bytes: Uint8Array }[]; count(t: "chunks" | "players" | "records"): number;
+type StoreLike = { mapCache?: { usage(): Promise<{ chunks: number; bytes: number; regions: number }> }; playerTokens(): string[]; listRecords(ns: string): { id: string; bytes: Uint8Array }[]; count(t: "chunks" | "players" | "records"): number;
   write(b: { deletePlayers?: string[]; deleteRecords?: { ns: string; id: string }[] }): Promise<void>; close(): Promise<void> };
 export interface LocalSaveEnv { slot: string; factory?: Factory; storage?: Pick<Storage, "getItem" | "removeItem" | "key" | "length">; /** Defaults to this tab's sessionStorage (guarded — private mode may throw). */ session?: Pick<Storage, "key" | "length" | "removeItem">; openStore?: (name: string) => Promise<StoreLike>; now?: () => number; /** ADR-550: Cache Storage holding the painted-PNG cache (defaults to globalThis.caches); only "Delete everything" clears it. */ paintedCaches?: PaintedCaches | null }
 const defaultOpen = async (name: string, factory: Factory): Promise<StoreLike> => {
@@ -206,6 +206,7 @@ async function withStore<T>(env: LocalSaveEnv, name: string, fn: (s: StoreLike) 
   try { return await fn(s); } finally { await s.close(); }
 }
 const ago = (t: number, now: number): string => { const d = Math.max(0, now - t) / 60000; return d < 2 ? "just now" : d < 120 ? `${Math.round(d)} min ago` : d < 2880 ? `${Math.round(d / 60)} h ago` : new Date(t).toLocaleDateString(); };
+const mb = (n: number): string => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${Math.round(n / 104857.6) / 10} MB`);
 const kb = (n: number): string => (n < 1024 ? `${n} B` : `${Math.round(n / 102.4) / 10} KB`);
 
 /** Lists the saves on this device with what's known about them (counts / size / last played). */
@@ -213,14 +214,15 @@ export async function listLocalSaves(env: LocalSaveEnv): Promise<LocalSave[]> {
   const st = env.storage ?? localStorage; const now = env.now?.() ?? Date.now();
   const played = (m: "singleplayer" | "hosted"): string => { const t = Number(st.getItem(lastPlayedKey(m, env.slot))); return t > 0 ? `last played ${ago(t, now)}` : ""; };
   const join = (...p: string[]): string => p.filter(Boolean).join(" · ");
-  const sp = await withStore(env, localDbName(env.slot), (s) => ({ chunks: s.count("chunks"), players: s.playerTokens().length, bots: s.listRecords(AGENT_RECORDS_NS) }));
-  const host = await withStore(env, hostDbName(env.slot), (s) => ({ chunks: s.count("chunks"), players: s.playerTokens().length }));
+  const sp = await withStore(env, localDbName(env.slot), async (s) => ({ chunks: s.count("chunks"), players: s.playerTokens().length, bots: s.listRecords(AGENT_RECORDS_NS), cache: await s.mapCache?.usage() }));
+  const host = await withStore(env, hostDbName(env.slot), async (s) => ({ chunks: s.count("chunks"), players: s.playerTokens().length, cache: await s.mapCache?.usage() }));
+  const cacheNote = (c: { chunks: number; bytes: number } | undefined): string => (c && c.chunks > 0 ? mb(c.bytes) + " map cache" : ""); // ADR-827: the saved map is deleted with the world
   const settingsBytes = SETTINGS_KEYS.reduce((n, k) => n + (st.getItem(k)?.length ?? 0), 0);
   const chars = (sp?.players ?? 0) + (host?.players ?? 0);
   const botBytes = sp?.bots.reduce((n, r) => n + r.bytes.length, 0) ?? 0;
   return [
-    { kind: "singleplayer", label: "Singleplayer world", present: !!sp, detail: sp ? join(`${sp.chunks} saved chunks`, played("singleplayer")) : "none" },
-    { kind: "hosted", label: "Hosted multiplayer world", present: !!host, detail: host ? join(`${host.chunks} saved chunks, ${host.players} characters`, played("hosted")) : "none" },
+    { kind: "singleplayer", label: "Singleplayer world", present: !!sp, detail: sp ? join(`${sp.chunks} saved chunks`, cacheNote(sp.cache), played("singleplayer")) : "none" },
+    { kind: "hosted", label: "Hosted multiplayer world", present: !!host, detail: host ? join(`${host.chunks} saved chunks, ${host.players} characters`, cacheNote(host.cache), played("hosted")) : "none" },
     { kind: "character", label: "Character / appearance", present: chars > 0, detail: chars ? `${chars} saved character${chars === 1 ? "" : "s"} (singleplayer + hosted)` : "none" },
     { kind: "bots", label: "Bot memories", present: (sp?.bots.length ?? 0) > 0, detail: sp?.bots.length ? `${sp.bots.length} bots · ${kb(botBytes)}` : "none" },
     { kind: "settings", label: "Settings", present: settingsBytes > 0, detail: settingsBytes ? kb(settingsBytes) : "defaults" },

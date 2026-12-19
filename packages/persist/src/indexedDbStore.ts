@@ -1,8 +1,10 @@
-import type { ChunkKey } from "@engine/world";
+import type { ChunkKey, SpawnPoint } from "@engine/world";
+import { MapCache, type MapCacheCommit, type MapCacheDisk, type MapCacheHead, type MapCacheIndex, type MapCacheLimits, type MapCacheLoaded } from "./mapCache.js";
 import { emptyStats, recordKey, RecordTable, type RecordQuery, type StoredRecord, type BatchHandle, type SaveBatch, type StoredBlob, type StoredChunk, type StoredPlayer, type StoreStats, type WorldMeta, type WorldStore } from "./types.js";
 
-/** v2 adds the `records` object store (upgrade creates it; v1 databases keep their data). */
-export const IDB_SCHEMA_VERSION = 2;
+/** v2 adds the `records` object store (upgrade creates it; v1 databases keep their data).
+ *  v3 (ADR-827) adds the generated-map cache stores mc_meta / mc_chunks / mc_regions (existing saves keep every row). */
+export const IDB_SCHEMA_VERSION = 3;
 /*
  * Minimal structural IndexedDB types (persist is also typechecked by Node-only packages without the DOM lib).
  * The browser's indexedDB and fake-indexeddb's IDBFactory both satisfy them.
@@ -11,7 +13,7 @@ interface IdbRequest<T = unknown> { result: T; error: unknown; onsuccess: ((ev: 
 interface IdbOpenRequest extends IdbRequest<IdbDatabase> { onupgradeneeded: ((ev: unknown) => void) | null }
 interface IdbStore {
   get(key: string): IdbRequest; getAll(): IdbRequest<unknown[]>; getAllKeys(): IdbRequest<unknown[]>;
-  put(value: unknown, key?: string): IdbRequest; delete(key: string | string[]): IdbRequest;
+  put(value: unknown, key?: string): IdbRequest; delete(key: string | string[]): IdbRequest; clear(): IdbRequest;
 }
 interface IdbTransaction { objectStore(name: string): IdbStore; abort(): void; error: unknown; oncomplete: ((ev: unknown) => void) | null; onabort: ((ev: unknown) => void) | null; onerror: ((ev: { preventDefault?: () => void }) => void) | null }
 interface IdbDatabase {
@@ -23,10 +25,52 @@ interface IdbDatabase {
 export interface IdbFactoryLike { open(name: string, version?: number): IdbOpenRequest; deleteDatabase(name: string): IdbRequest }
 
 const STORES = ["chunks", "players", "meta", "blobs", "records"] as const;
+const MAP_CACHE_STORES = ["mc_meta", "mc_chunks", "mc_regions"] as const;
 
 export interface IndexedDbStoreOptions {
   /** IDBFactory to use (default globalThis.indexedDB; tests pass fake-indexeddb's). */
   factory?: IdbFactoryLike;
+  /** ADR-827: generated-map cache limits (default DEFAULT_MAP_CACHE_LIMITS). */
+  mapCacheLimits?: Partial<MapCacheLimits>;
+  /** ADR-827: where a map-cache failure is reported (the cache then disables itself; the world keeps working). */
+  onMapCacheError?: (msg: string) => void;
+}
+
+/** ADR-827: MapCacheDisk over three object stores of the world's own database (one world = one database = one cache). */
+class IdbMapCacheDisk implements MapCacheDisk {
+  constructor(private readonly db: IdbDatabase, private readonly isClosed: () => boolean) {}
+  async load(): Promise<MapCacheLoaded> {
+    const tx = this.db.transaction(["mc_meta", "mc_regions"], "readonly"); const meta = tx.objectStore("mc_meta");
+    const [head, index, spawn, auxRows, regions] = await Promise.all([
+      req(meta.get("head")) as Promise<({ key: string } & MapCacheHead) | undefined>, req(meta.get("idx")) as Promise<({ key: string } & MapCacheIndex) | undefined>,
+      req(meta.get("spawn")) as Promise<{ key: string; points: SpawnPoint[] } | undefined>, req(meta.get("aux")) as Promise<{ key: string; tables: Record<string, { sig: string; value: unknown }> } | undefined>,
+      req(tx.objectStore("mc_regions").getAll()) as Promise<{ key: string; plan: never; tag: string }[]>,
+    ]);
+    return { head: head ? { format: head.format, sig: head.sig } : undefined, index: index ? { clock: index.clock, chunks: index.chunks, regions: index.regions } : undefined,
+      spawn: spawn?.points, aux: auxRows?.tables ?? {}, regions: regions.map((r) => ({ key: r.key, plan: r.plan, tag: r.tag })) };
+  }
+  async readChunk(key: string): Promise<Uint8Array | undefined> {
+    if (this.isClosed()) return undefined;
+    const r = await req(this.db.transaction("mc_chunks", "readonly").objectStore("mc_chunks").get(key)) as { bytes: Uint8Array } | undefined;
+    return r ? bytesOf(r.bytes) : undefined;
+  }
+  commit(c: MapCacheCommit): Promise<void> {
+    if (this.isClosed()) return Promise.reject(new Error("store closed"));
+    return new Promise<void>((res, rej) => {
+      const tx = this.db.transaction(["mc_meta", "mc_chunks", "mc_regions"], "readwrite");
+      tx.oncomplete = () => res(); tx.onabort = () => rej(tx.error ?? new Error("map cache transaction aborted"));
+      try {
+        const meta = tx.objectStore("mc_meta"), chunks = tx.objectStore("mc_chunks"), regions = tx.objectStore("mc_regions");
+        if (c.clear.chunks) chunks.clear(); if (c.clear.regions) regions.clear(); if (c.clear.spawn) { meta.delete("spawn"); meta.delete("aux"); }
+        for (const k of c.deleteChunks) chunks.delete(k); for (const k of c.deleteRegions) regions.delete(k);
+        for (const p of c.putChunks) chunks.put({ key: p.key, bytes: p.bytes });
+        for (const r of c.putRegions) regions.put({ key: r.key, plan: r.plan, tag: r.tag });
+        if (c.spawn) meta.put({ key: "spawn", points: c.spawn });
+        if (c.aux) meta.put({ key: "aux", tables: c.aux });
+        meta.put({ key: "head", format: c.head.format, sig: c.head.sig }); meta.put({ key: "idx", clock: c.index.clock, chunks: c.index.chunks, regions: c.index.regions });
+      } catch (e) { try { tx.abort(); } catch { /* already finished */ } rej(e); }
+    });
+  }
 }
 
 interface Pending { parts: SaveBatch[]; committed: boolean; done: Promise<void>; resolve: () => void; reject: (e: Error) => void }
@@ -62,7 +106,12 @@ export class IndexedDbWorldStore implements WorldStore {
   private s: StoreStats = emptyStats();
   private closed = false;
 
-  private constructor(readonly dbName: string, private readonly db: IdbDatabase) {}
+  /** ADR-827: this world's generated-map cache (bind it to the generator's signature, then use it through WorldPersistence). */
+  readonly mapCache: MapCache;
+
+  private constructor(readonly dbName: string, private readonly db: IdbDatabase, opts: IndexedDbStoreOptions = {}) {
+    this.mapCache = new MapCache(new IdbMapCacheDisk(db, () => this.closed), opts.mapCacheLimits, opts.onMapCacheError);
+  }
 
   static async open(dbName: string, opts: IndexedDbStoreOptions = {}): Promise<IndexedDbWorldStore> {
     const f = opts.factory ?? (globalThis as { indexedDB?: IdbFactoryLike }).indexedDB;
@@ -76,9 +125,11 @@ export class IndexedDbWorldStore implements WorldStore {
       if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta");
       // v2: generic records, keyed [ns, id] (loaded at open like players/blobs).
       if (!db.objectStoreNames.contains("records")) db.createObjectStore("records", { keyPath: ["ns", "id"] });
+      // v3 (ADR-827): generated-map cache. Separate stores, so a save's own rows are never touched by cache maintenance.
+      for (const n of MAP_CACHE_STORES) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: "key" });
     };
     const db = await req(open);
-    const st = new IndexedDbWorldStore(dbName, db);
+    const st = new IndexedDbWorldStore(dbName, db, opts);
     const tx = db.transaction([...STORES], "readonly");
     const [players, blobs, meta, keys, records] = await Promise.all([
       req(tx.objectStore("players").getAll()) as Promise<StoredPlayer[]>,
@@ -197,6 +248,7 @@ export class IndexedDbWorldStore implements WorldStore {
   async close(): Promise<void> {
     if (this.closed) return;
     for (const p of [...this.pending]) if (!p.committed) { p.committed = true; this.tail = this.tail.then(() => this.commit(p)); }
+    await this.mapCache.commit(true); // LRU touches + queued generated chunks (never rejects)
     await this.flush(); this.closed = true; this.db.close();
   }
   stats(): StoreStats { return { ...this.s, pendingBatches: this.pending.size, pendingChunks: this.overlay.size }; }

@@ -10,7 +10,7 @@ import { CommandRegistry, DEFAULT_TICK_HZ, FixedLoop, Owner, Transform, World, t
 import { Respawned, TRAVEL, markSpawnOffscreen, offscreenStep, setAiHomeLocator, spawnedOffscreen, travelKeepsHome, wantsOffscreen } from "@engine/gameplay";
 import { Animal, Dead, Health, ResourceNode, Zombie, agentOutputFrame, agentOutputIntents, applyAgentEmote, buildAgentSelf, buildAgentView, type AgentWorldView, flushSocialMemory, makeAgent, makeAgentIdentity, survivorController, HOME_MAX_DIST, aiMemoryOf, baseHome, flushAiMemory, flushAiLife, flushDefenceMemory, RespawnCmd, agentStanceInput, fillStanceSensors, stanceMode, StanceMode, GameplayEdgeBits, targetLockOf, thinkIntervalFor } from "@engine/gameplay";
 import { ChatChannel, DirectClient, LoopbackNetwork, MultiServerTransport, NetClient, type ClientTransport, type ServerTransport } from "@engine/net";
-import { ClaimAccount, IndexedDbWorldStore, MemoryWorldStore, SetName, nameToWords, tokenToWords, type WorldStore } from "@engine/persist";
+import { ClaimAccount, IndexedDbWorldStore, MemoryWorldStore, SetName, nameToWords, preloadMapCache, tokenToWords, type WorldStore } from "@engine/persist";
 import { detectDevice, isMobileHost, type DeviceHints } from "./p2p.js";
 import { MEMORY_BUDGETS } from "./memory-budget.js";
 import { createGameServer, giveBotAppearance, type GameMode, type GameServer } from "@engine/server/game";
@@ -131,6 +131,7 @@ export async function createLocalServer(o: LocalServerOptions = {}): Promise<Loc
   // ADR-254: every new playthrough gets a random seed (map / resources / animals differ). A save keeps its own
   // seed via store meta; o.seed (menu / ?seed= / tests) applies only to a new world, matching createGameServer.
   const seed = o.store?.readMeta()?.seed ?? o.seed ?? randomWorldSeed(); const mode: GameMode = o.mode ?? "singleplayer";
+  await preloadMapCache(o.store); // ADR-827: spawn points / region plans / chunk index of the saved world's map cache (never throws)
   const network = new LoopbackNetwork(seed);
   const transport = network.createServer();
   const serverTransport: ServerTransport = o.extraTransports?.length ? new MultiServerTransport([transport, ...o.extraTransports]) : transport;

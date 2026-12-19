@@ -1,10 +1,12 @@
 import { entityIndex, migrateSkinTone, Owner, Season, TimeOfDay, Transform, type ComponentStore, type Entity, type World } from "@engine/core";
-import { ChunkMembership, decodeChunk, encodeChunk, parseChunkKey, chunkKeyOf, type BuildingGrid, type Chunk, type ChunkKey, type AsyncChunkProvider, type ChunkManager, type ChunkProvider, type GeneratedChunk, type NodePlacement } from "@engine/world";
+import { ChunkMembership, decodeChunk, decodeGeneratedChunk, encodeChunk, encodeGeneratedChunk, parseChunkKey, chunkKeyOf, CHUNK_SIZE, REGION_HALF, REGION_SIZE, type BuildingGrid, type Chunk, type ChunkKey, type AsyncChunkProvider, type ChunkManager, type ChunkProvider, type GeneratedChunk, type NodePlacement } from "@engine/world";
 import { decodePlayerInto, encodePlayer, PLAYER_VERSION, type PlayerCodecOptions, type PlayerRestoreResult } from "./playerCodec.js";
 import { SocialSaver, type SocialState } from "./social.js";
 import { ensureAppearance, type AppearanceRepair } from "./appearance.js";
 import type { CosmeticCatalogLike } from "@engine/core";
 import { DEFAULT_MIGRATIONS, migrateChunkBytes, type AddedFields } from "./migrate.js";
+import type { MapCache } from "./mapCache.js";
+import type { RegionPlanSource } from "./worldgenWarm.js";
 import { chunkFormatOf, type BatchHandle, type SaveBatch, type StoredChunk, type StoredRecord, type WorldMeta, type WorldStore } from "./types.js";
 
 /**
@@ -86,6 +88,13 @@ export interface WorldPersistenceOptions {
   /** ADR-595: called for EVERY chunk loaded from storage (any save tick), before its load hook — so gameplay can tell a
    *  saved chunk from a freshly generated one (a saved chunk never grows a new settlement building). */
   storedChunk?: (world: World, cx: number, cy: number) => void;
+  /**
+   * ADR-827: region plans of this generator are saved to / restored from the store's map cache (the generator itself
+   * is the source). Generated chunks use the cache whenever the store has one that warmWorldgen() bound.
+   */
+  regionPlans?: RegionPlanSource;
+  /** ADR-827: seconds between map-cache commits (queued generated chunks + region plans). Default 10; 0 = only saveAll / close. */
+  mapCacheSeconds?: number;
   player?: PlayerCodecOptions;
   /**
    * Component schema migrations applied to stored chunk rows (and, unless `player.migrations` is set, player records)
@@ -139,6 +148,8 @@ export interface PersistenceStats {
   asyncReads: number;
   asyncLateDropped: number;
   socialSaves: number;
+  /** ADR-827: generated chunks restored from the map cache (worldgen skipped) / generated and queued for it. */
+  chunksFromMapCache: number; mapCacheQueued: number;
 }
 
 interface Round { batch: BatchHandle; queue: ChunkKey[]; encoded: Set<ChunkKey>; requeued: Set<ChunkKey>; startTick: number; encodeMs: number; count: number; flushPlayers: boolean }
@@ -180,8 +191,12 @@ export class WorldPersistence {
   readonly stats: PersistenceStats = {
     dirtyChunks: 0, roundsCompleted: 0, lastRoundChunks: 0, lastRoundTicks: 0, lastRoundEncodeMs: 0, lastTickMs: 0, maxTickMs: 0,
     chunksLoadedFromStore: 0, chunksGenerated: 0, topUpNodesAdded: 0, chunksSavedOnUnload: 0, playersSaved: 0, decodeErrors: 0,
-    migratedChunks: 0, skinTonesMigrated: 0, legacyPiecesMigrated: 0, asyncReads: 0, asyncLateDropped: 0, socialSaves: 0,
+    migratedChunks: 0, skinTonesMigrated: 0, legacyPiecesMigrated: 0, asyncReads: 0, asyncLateDropped: 0, socialSaves: 0, chunksFromMapCache: 0, mapCacheQueued: 0,
   };
+  /** ADR-827: the world's generated-map cache when this persistence uses it (async store + bound cache), else undefined. */
+  private readonly mc: MapCache | undefined;
+  private readonly touchedRegions = new Set<string>();
+  private readonly mapCacheTicks: number; private nextMapFlush = 0;
   private chunks: ChunkManager | undefined;
   private dirty = new Set<ChunkKey>();
   private savedVersion = new Map<ChunkKey, number>();
@@ -218,6 +233,9 @@ export class WorldPersistence {
     this.tickHz = hz;
     this.autosaveTicks = Math.round((opts.autosaveSeconds ?? 30) * hz);
     this.playerTicks = Math.round((opts.playerSaveSeconds ?? 60) * hz);
+    this.mapCacheTicks = Math.round((opts.mapCacheSeconds ?? 10) * hz);
+    this.mc = opts.store.readChunkAsync && opts.store.mapCache?.bound ? opts.store.mapCache : undefined;
+    this.nextMapFlush = this.mapCacheTicks;
     this.budget = opts.encodeBudgetMs ?? 1.5;
     this.now = opts.now ?? (() => performance.now());
     this.persistentStores = this.world.componentStores.filter((s) => s.def.persistent);
@@ -297,24 +315,71 @@ export class WorldPersistence {
   resetMaxTick(): void { this.stats.maxTickMs = 0; }
 
   // ---------------- chunks ----------------
-  private load(cx: number, cy: number): GeneratedChunk | undefined { return this.fromRecord(cx, cy, this.store.readChunk(`${cx},${cy}`)); }
+  private load(cx: number, cy: number): GeneratedChunk | undefined { this.noteRegion(cx, cy); return this.fromRecord(cx, cy, this.store.readChunk(`${cx},${cy}`)); }
   private loadAsync(cx: number, cy: number): GeneratedChunk | undefined | Promise<GeneratedChunk | undefined> {
-    const key: ChunkKey = `${cx},${cy}`;
+    const key: ChunkKey = `${cx},${cy}`; this.noteRegion(cx, cy);
     const hot = this.store.readChunk(key); if (hot) return this.fromRecord(cx, cy, hot); // pending overlay / cache: sync
-    if (this.store.hasChunk?.(key) === false && !this.reads.has(key)) return this.fromRecord(cx, cy, undefined); // never saved: generator, sync
+    if (this.store.hasChunk?.(key) === false && !this.reads.has(key)) { // never saved (no dirty row: that always wins): map cache, else generator
+      if (this.mc?.hasChunk(key)) return this.loadCached(cx, cy, key);
+      return this.fromRecord(cx, cy, undefined);
+    }
     const inflight = this.reads.get(key); if (inflight) return inflight; // dedup (also a re-request after a drop)
     this.stats.asyncReads++;
-    const p = this.store.readChunkAsync!(key).then((rec) => {
+    // ADR-827: a saved chunk whose resource nodes are regenerated takes them from the map cache row instead of rerunning worldgen
+    const cachedRow = this.mc?.hasChunk(key) ? this.mc.readChunk(key) : undefined;
+    const p = Promise.all([this.store.readChunkAsync!(key), cachedRow]).then(([rec, cached]) => {
       this.reads.delete(key);
       // Late result: ChunkManager no longer waits for this chunk. Do not decode (it would spawn entities nobody owns).
       if (this.chunks && !this.chunks.isPending(key)) { this.stats.asyncLateDropped++; return undefined; }
-      return this.fromRecord(cx, cy, rec);
+      return this.fromRecord(cx, cy, rec, cached);
     }, (err: unknown) => { this.reads.delete(key); throw err; });
     this.reads.set(key, p);
     return p;
   }
+  /**
+   * ADR-827: an untouched chunk the map cache holds: read the row (async unless still queued in memory), decode, and
+   * skip worldgen. Anything wrong with the row (corrupt, wrong chunk, read error) falls back to the generator.
+   */
+  private loadCached(cx: number, cy: number, key: ChunkKey): GeneratedChunk | undefined | Promise<GeneratedChunk | undefined> {
+    const mc = this.mc!;
+    const finish = (bytes: Uint8Array | undefined): GeneratedChunk | undefined => {
+      if (bytes) {
+        try { const g = decodeGeneratedChunk(bytes, { cx, cy }); this.stats.chunksFromMapCache++; return this.finishGenerated(g, true); }
+        catch (e) { mc.invalidateChunk(key); this.opts.log?.(`persist: map cache row ${key} unusable (${String(e)}); regenerating`); }
+      }
+      return this.fromRecord(cx, cy, undefined);
+    };
+    const queued = mc.peekChunk(key); if (queued) return finish(queued);
+    const inflight = this.reads.get(key); if (inflight) return inflight;
+    this.stats.asyncReads++;
+    const p = mc.readChunk(key).then((bytes) => {
+      this.reads.delete(key);
+      if (this.chunks && !this.chunks.isPending(key)) { this.stats.asyncLateDropped++; return undefined; } // wanted no more: nothing decoded
+      return finish(bytes);
+    }, (err: unknown) => { this.reads.delete(key); throw err; });
+    this.reads.set(key, p);
+    return p;
+  }
+  /** ADR-827: the generator's node placements for a chunk, from its cached row when there is a valid one (else undefined). */
+  private cachedNodes(cx: number, cy: number, row: Uint8Array | undefined): NodePlacement[] | undefined {
+    if (!row) return undefined;
+    try { return decodeGeneratedChunk(row, { cx, cy }).nodes; } catch { return undefined; }
+  }
+  /** Generator node placements for a saved chunk; the pristine generation is queued for the cache too (shadowed by the saved row, evicted first). */
+  private generatedNodes(cx: number, cy: number): NodePlacement[] {
+    const g = this.opts.generator.load(cx, cy); if (!g) return [];
+    if (this.mc) { const b = encodeGeneratedChunk(g); if (b) { this.mc.putChunk(g.chunk.key, b); this.stats.mapCacheQueued++; } }
+    return g.nodes;
+  }
+  private noteRegion(cx: number, cy: number): void { if (this.mc && this.opts.regionPlans) this.touchedRegions.add(Math.floor((cx * CHUNK_SIZE + REGION_HALF) / REGION_SIZE) + "," + Math.floor((cy * CHUNK_SIZE + REGION_HALF) / REGION_SIZE)); }
+  /** Bookkeeping every untouched (generated or cache-restored) chunk gets: saved version, stats, sidecar rows. */
+  private finishGenerated(g: GeneratedChunk, fromCache: boolean): GeneratedChunk {
+    this.savedVersion.set(g.chunk.key, g.chunk.version); if (!fromCache) this.stats.chunksGenerated++;
+    if (this.sidecars.length) { this.quiet = true; try { this.loadSidecars(g.chunk.cx, g.chunk.cy, g.chunk.key, []); } finally { this.quiet = false; } }
+    return g;
+  }
   /** Stored row -> decodeChunk (entities spawned, buildings placed), else the generator. */
-  private fromRecord(cx: number, cy: number, rec: StoredChunk | undefined): GeneratedChunk | undefined {
+  private fromRecord(cx: number, cy: number, rec: StoredChunk | undefined, cachedRow?: Uint8Array): GeneratedChunk | undefined {
     const gen = this.opts.generator;
     if (rec) {
       this.quiet = true;
@@ -347,7 +412,7 @@ export class WorldPersistence {
         // never be saved and every load would re-add the same nodes. The next load then finds the
         // kinds present and the hook returns nothing (idempotent).
         let nodes: NodePlacement[];
-        if (regen) nodes = gen.load(cx, cy)?.nodes ?? [];
+        if (regen) nodes = this.cachedNodes(cx, cy, cachedRow) ?? this.generatedNodes(cx, cy);
         else {
           nodes = this.opts.topUpNodes?.(this.world, d.chunk, d.entities) ?? [];
           this.stats.topUpNodesAdded += nodes.length;
@@ -361,8 +426,9 @@ export class WorldPersistence {
     }
     const g = gen.load(cx, cy);
     if (g) {
-      this.savedVersion.set(g.chunk.key, g.chunk.version); this.stats.chunksGenerated++;
-      if (this.sidecars.length) { this.quiet = true; try { this.loadSidecars(cx, cy, g.chunk.key, []); } finally { this.quiet = false; } }
+      // ADR-827: a freshly generated, untouched chunk is queued for the map cache (encoded now, written with the next commit).
+      if (!rec && this.mc) { const b = encodeGeneratedChunk(g); if (b) { this.mc.putChunk(g.chunk.key, b); this.stats.mapCacheQueued++; } }
+      return this.finishGenerated(g, false);
     }
     return g;
   }
@@ -485,6 +551,25 @@ export class WorldPersistence {
       for (const c of this.chunks.loadedChunks()) if (!this.chunks.isActive(c.key) && (this.dirty.has(c.key) || this.versionChanged(c.key))) { this.beginRound(); break; }
     }
     if (this.round) this.continueRound(this.budget);
+    if (this.mc && this.mapCacheTicks > 0 && t >= this.nextMapFlush) { this.nextMapFlush = t + this.mapCacheTicks; void this.flushMapCache(false); }
+  }
+  /**
+   * ADR-827: queues the region plans built since the last flush (one per call unless `all`, so the structured-clone
+   * cost is spread over autosave periods) and commits the cache in one transaction. Never rejects.
+   */
+  flushMapCache(all: boolean): Promise<void> {
+    const mc = this.mc; if (!mc) return Promise.resolve();
+    const src = this.opts.regionPlans;
+    if (src) {
+      let n = 0;
+      for (const key of this.touchedRegions) {
+        const [rx, ry] = key.split(",").map(Number) as [number, number];
+        const tag = src.regionPlanTag(rx, ry); if (!tag || tag === mc.regionTag(rx, ry)) continue;
+        const plan = src.exportRegionPlan(rx, ry); if (!plan) continue;
+        mc.putRegionPlan(rx, ry, plan, tag); if (!all && ++n >= 1) break;
+      }
+    }
+    return mc.dirty || all ? mc.commit(all) : Promise.resolve();
   }
 
   /** Starts an autosave round (no-op if one is running). Returns false if there was nothing to save. */
@@ -576,6 +661,7 @@ export class WorldPersistence {
     if (this.round) { chunks = this.round.queue.length; await this.continueRound(Infinity); }
     const players = this.online.size; await this.savePlayers();
     await this.store.write({ meta: this.meta(), ...this.socialPart() });
+    await this.flushMapCache(true);
     await this.store.flush();
     return { chunks, players };
   }

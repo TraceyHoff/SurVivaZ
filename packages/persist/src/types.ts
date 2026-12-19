@@ -1,4 +1,5 @@
 import type { ChunkKey } from "@engine/world";
+import type { MapCache } from "./mapCache.js";
 
 /** One saved chunk row. `format` = the chunk codec version stored in the blob header (encodeChunk). */
 export interface StoredChunk { key: ChunkKey; format: number; bytes: Uint8Array; tick: number }
@@ -131,6 +132,8 @@ export interface StoreStats {
  */
 export interface WorldStore {
   readonly kind: string;
+  /** ADR-827: generated-map cache of this world (IndexedDB backend); absent = every start regenerates from the seed. */
+  readonly mapCache?: MapCache;
   readMeta(): WorldMeta | undefined;
   /** Sync chunk read. Async-only backends answer from their pending overlay / cache and may miss. */
   readChunk(key: ChunkKey): StoredChunk | undefined;

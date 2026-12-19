@@ -59,6 +59,12 @@ export const BENCH_CACHE_CAP = 8192;
 export const REGION_PRECOMPUTE_DISTANCE_TILES = 256;
 export const REGION_PRECOMPUTE_MAX_REGIONS = 2;
 export const REGION_PRECOMPUTE_PIECES_PER_CALL = 1;
+/** ADR-827: one region's memoised siting plan as plain structured-clone data (see ProceduralGenerator.exportRegionPlan). */
+export interface RegionPlanSnapshot {
+  water?: { seed: number; layout: WaterFeatureLayout };
+  massifs?: Massif[]; canyons?: Canyon[]; rivers?: RiverNetwork;
+  shore?: { dist: Uint8Array; flip: Uint8Array };
+}
 /** ADR-546: one region's siting plan, in dependency order — water first (massifs/canyons/rivers
  *  all read the sited water layout), then massifs, canyons, river network. */
 export type RegionPlanPiece = "water" | "massifs" | "canyons" | "rivers";
@@ -1129,6 +1135,44 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       case "canyons": return this.opts.canyons === false || this.regionCanyons.has(key);
       case "rivers": return this.opts.rivers === false || this.regionRivers.has(key);
     }
+  }
+  /**
+   * ADR-827: the memoised siting plan of region (rx, ry) as plain structured-clone data (no class instances, no
+   * functions), or undefined when nothing of it is built yet. References, not copies: the caller serialises it
+   * (IndexedDB structured clone) and must not mutate it. Region zero's water layout is the constructor's starter
+   * layout (cheap, rebuilt every time) so it is never part of a plan.
+   */
+  exportRegionPlan(rx: number, ry: number): RegionPlanSnapshot | undefined {
+    const key = `${rx},${ry}`; const out: RegionPlanSnapshot = {};
+    if (!(rx === 0 && ry === 0)) { const w = this.regionWater.get(key); if (w) out.water = w; }
+    const m = this.regionMassifs.get(key); if (m) out.massifs = m;
+    const c = this.regionCanyons.get(key); if (c) out.canyons = c;
+    const r = this.regionRivers.get(key); if (r && r !== EMPTY_RIVER_NETWORK) out.rivers = r;
+    const sd = this.regionShoreDist.get(key), sf = this.regionSpeckFlip.get(key); if (sd && sf) out.shore = { dist: sd, flip: sf };
+    return out.water || out.massifs || out.canyons || out.rivers || out.shore ? out : undefined;
+  }
+  /** ADR-827: which pieces of region (rx, ry) are memoised, as a compact tag ("wmcrs" subset): changes when a piece is added. */
+  regionPlanTag(rx: number, ry: number): string {
+    const key = `${rx},${ry}`;
+    return (rx === 0 && ry === 0 ? "" : this.regionWater.has(key) ? "w" : "") + (this.regionMassifs.has(key) ? "m" : "") + (this.regionCanyons.has(key) ? "c" : "")
+      + (this.regionRivers.has(key) && this.regionRivers.get(key) !== EMPTY_RIVER_NETWORK ? "r" : "") + (this.regionShoreDist.has(key) ? "s" : "");
+  }
+  /**
+   * ADR-827: restores a plan exported by exportRegionPlan (same seed + same generator options, see worldgenSignature).
+   * Pieces already memoised are kept (a plan never replaces live data); returns how many pieces were installed.
+   */
+  importRegionPlan(rx: number, ry: number, plan: RegionPlanSnapshot): number {
+    const key = `${rx},${ry}`; let n = 0;
+    const put = <V>(map: Map<string, V>, v: V): void => { if (map.size >= REGION_CACHE_CAP) map.delete(map.keys().next().value!); map.set(key, v); n++; };
+    if (plan.water && this.water && !(rx === 0 && ry === 0) && !this.regionWater.has(key)) put(this.regionWater, plan.water);
+    if (plan.massifs && !this.regionMassifs.has(key)) put(this.regionMassifs, plan.massifs);
+    if (plan.canyons && this.opts.canyons !== false && !this.regionCanyons.has(key)) put(this.regionCanyons, plan.canyons);
+    if (plan.rivers && this.opts.rivers !== false && !this.regionRivers.has(key)) put(this.regionRivers, plan.rivers);
+    if (plan.shore && !this.regionShoreDist.has(key)) {
+      if (this.regionShoreDist.size >= REGION_CACHE_CAP) { const k0 = this.regionShoreDist.keys().next().value!; this.regionShoreDist.delete(k0); this.regionSpeckFlip.delete(k0); }
+      this.regionShoreDist.set(key, plan.shore.dist); this.regionSpeckFlip.set(key, plan.shore.flip); n++;
+    }
+    return n;
   }
   private warmPlanPiece(piece: RegionPlanPiece, rx: number, ry: number): void {
     const ox = rx * REGION_SIZE, oy = ry * REGION_SIZE;

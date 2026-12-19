@@ -73,6 +73,21 @@ export function computeSpawnPoints(gen: ProceduralGenerator, o: SpawnPointOption
   return pts;
 }
 
+/** ADR-827: the memoised default-option spawn points of a seed (undefined = not computed / primed in this process). */
+export function peekSpawnPoints(seed: number): SpawnPoint[] | undefined { return spawnMemo.get((seed >>> 0) + "|" + SPAWN_DISC_RADIUS + "|2"); }
+/**
+ * ADR-827: installs spawn points computed in an earlier session (the browser map cache) into the process memo, so
+ * computeSpawnPoints(any generator of this seed) returns them without the ~25 s disc survey. The caller vouches that
+ * they came from the same worldgen version and seed (persist's MapCache checks WORLDGEN_CACHE_VERSION + seed).
+ * Malformed input (not 12 finite points) is ignored; an existing memo entry is never replaced.
+ */
+export function primeSpawnPoints(seed: number, points: readonly SpawnPoint[]): boolean {
+  if (points.length !== 12 || !points.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y))) return false;
+  const key = (seed >>> 0) + "|" + SPAWN_DISC_RADIUS + "|2"; if (spawnMemo.has(key)) return false;
+  if (spawnMemo.size >= 64) spawnMemo.delete(spawnMemo.keys().next().value!);
+  spawnMemo.set(key, points.map((p) => ({ x: p.x, y: p.y }))); return true;
+}
+
 function computeSpawnPointsUncached(passed: ProceduralGenerator, o: SpawnPointOptions = {}): SpawnPoint[] {
   // ADR-672: the points are a function of the SEED alone, so every read runs on a plain
   // seed-only generator — never on the caller's instance. A caller's generator may carry
