@@ -72,7 +72,7 @@ export function snapshotWorld(w: World, local: Entity | undefined, tiles: Tiles,
   const hasWorking = w.isRegistered(Working);
   const hasDiseases = w.isRegistered(Diseases);
   const hasFishing = w.isRegistered(Fishing);
-  const zDefs = defs ? [...defs.zombies.values()] : []; const aDefs = animalDefs();
+  const zDefaultKey = defs?.zombies.values().next().value?.key ?? "walker"; const aDefs = animalDefs();
 
   // ADR-828: far ring candidates (loud emitters only), collected with component-specific queries, then walked after the base ring.
   farScratch.length = 0;
@@ -86,7 +86,14 @@ export function snapshotWorld(w: World, local: Entity | undefined, tiles: Tiles,
   addFar([Transform, PlayerId], FAR_RADIUS.player); addFar([Transform, LiveExplosive], FAR_RADIUS.explosive);
   addFar([Transform, Vehicle], FAR_RADIUS.vehicle); addFar([Transform, Animal], FAR_RADIUS.animal);
   addFar([Transform, Burning], FAR_RADIUS.fire, true);
-  for (const e of w.query([Transform])) { const t = w.get(e, Transform)!; const dx = t.x - listener.x, dy = t.y - listener.y; if (dx * dx + dy * dy <= r2) farScratch.push(e); }
+  if (w.isRegistered(Transform)) {
+    const tr = w.store(Transform); const trDense = tr.dense; const trX = tr.data.x; const trY = tr.data.y;
+    const lx = listener.x, ly = listener.y;
+    for (let i = 0, len = tr.size; i < len; i++) {
+      const dx = trX[i]! - lx, dy = trY[i]! - ly;
+      if (dx * dx + dy * dy <= r2) farScratch.push(trDense[i]!);
+    }
+  }
   for (let ci = 0; ci < farScratch.length; ci++) {
     const e = farScratch[ci]!;
     const t = w.get(e, Transform)!; const dx = t.x - listener.x, dy = t.y - listener.y;
@@ -118,7 +125,7 @@ export function snapshotWorld(w: World, local: Entity | undefined, tiles: Tiles,
       const tl = tiles?.getTile(Math.floor(t.x), Math.floor(t.y)) ?? 3;
       s.surface = surfaceOf(tl, undefined, { snow: snowDepth, ice: frozenWater && (tl === 1 || tl === 8) });
     } else if (w.has(e, Zombie)) {
-      s.kind = "zombie"; const k = w.getField(e, Zombie, "kind") ?? 0; s.sub = ZKIND(defs?.zombies.get(k)?.key ?? zDefs[0]?.key ?? "walker");
+      s.kind = "zombie"; const k = w.getField(e, Zombie, "kind") ?? 0; s.sub = ZKIND(defs?.zombies.get(k)?.key ?? zDefaultKey);
       if (!s.dead) { if (dist < 14) threat = Math.max(threat, Math.min(1, (14 - dist) / 10) * (s.anim === 2 ? 1 : 0.5)); }
     } else if (w.has(e, Animal)) {
       s.kind = "animal"; const k = w.getField(e, Animal, "kind") ?? 0; s.sub = (aDefs[k]?.key ?? "animal_deer").replace(/^animal_/, "");

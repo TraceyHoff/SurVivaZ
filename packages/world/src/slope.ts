@@ -82,32 +82,41 @@ const CORNER_NEIGHBOURS: readonly (readonly [number, number, number])[] = [[1, 3
 
 export function classifyGroundShape(n: GroundNeighbourhood): GroundShape {
   const h = n.h;
-  const drop = (v: number): number => (v <= SLOPE_VOID ? 0 : Math.max(0, h - v));
-  const edgeDrops = [drop(n.edge[0]), drop(n.edge[1]), drop(n.edge[2]), drop(n.edge[3])] as [number, number, number, number];
-  const cornerDrops = CORNER_NEIGHBOURS.map(([ea, eb, d]) => {
-    let m = h;
-    for (const v of [n.edge[ea]!, n.edge[eb]!, n.diag[d]!]) if (v > SLOPE_VOID) m = Math.min(m, v);
-    return (m === h - 1 ? 1 : 0) as 0 | 1;
-  }) as [0 | 1, 0 | 1, 0 | 1, 0 | 1];
+  const e0 = n.edge[0], e1 = n.edge[1], e2 = n.edge[2], e3 = n.edge[3];
+  const d0 = n.diag[0], d1 = n.diag[1], d2 = n.diag[2], d3 = n.diag[3];
+  const ed0 = e0 <= SLOPE_VOID || e0 >= h ? 0 : h - e0;
+  const ed1 = e1 <= SLOPE_VOID || e1 >= h ? 0 : h - e1;
+  const ed2 = e2 <= SLOPE_VOID || e2 >= h ? 0 : h - e2;
+  const ed3 = e3 <= SLOPE_VOID || e3 >= h ? 0 : h - e3;
+  const h1 = h - 1;
+  // Corner 0: edges 1, 3, diag 3
+  let m0 = h; if (e1 > SLOPE_VOID && e1 < m0) m0 = e1; if (e3 > SLOPE_VOID && e3 < m0) m0 = e3; if (d3 > SLOPE_VOID && d3 < m0) m0 = d3;
+  // Corner 1: edges 0, 3, diag 0
+  let m1 = h; if (e0 > SLOPE_VOID && e0 < m1) m1 = e0; if (e3 > SLOPE_VOID && e3 < m1) m1 = e3; if (d0 > SLOPE_VOID && d0 < m1) m1 = d0;
+  // Corner 2: edges 0, 2, diag 1
+  let m2 = h; if (e0 > SLOPE_VOID && e0 < m2) m2 = e0; if (e2 > SLOPE_VOID && e2 < m2) m2 = e2; if (d1 > SLOPE_VOID && d1 < m2) m2 = d1;
+  // Corner 3: edges 1, 2, diag 2
+  let m3 = h; if (e1 > SLOPE_VOID && e1 < m3) m3 = e1; if (e2 > SLOPE_VOID && e2 < m3) m3 = e2; if (d2 > SLOPE_VOID && d2 < m3) m3 = d2;
+  let cd0: 0 | 1 = m0 === h1 ? 1 : 0;
+  let cd1: 0 | 1 = m1 === h1 ? 1 : 0;
+  let cd2: 0 | 1 = m2 === h1 ? 1 : 0;
+  let cd3: 0 | 1 = m3 === h1 ? 1 : 0;
   // Guard: all four corners down would erase the tile (flat at the low height while gameplay stands at h).
-  if (cornerDrops[0] === 1 && cornerDrops[1] === 1 && cornerDrops[2] === 1 && cornerDrops[3] === 1) {
-    cornerDrops[0] = cornerDrops[1] = cornerDrops[2] = cornerDrops[3] = 0;
-  }
+  if (cd0 && cd1 && cd2 && cd3) { cd0 = 0; cd1 = 0; cd2 = 0; cd3 = 0; }
   const slopeSides: number[] = [];
-  for (let i = 0; i < 4; i++) {
-    const [c0, c1] = GROUND_SHAPE_SIDE_CORNERS[i]!;
-    if (edgeDrops[i] === 1 && cornerDrops[c0] === 1 && cornerDrops[c1] === 1) slopeSides.push(i);
-  }
-  const n1 = edgeDrops.filter((d) => d === 1).length;
-  const big = edgeDrops.some((d) => d > 1);
+  if (ed0 === 1 && cd1 && cd2) slopeSides.push(0);
+  if (ed1 === 1 && cd0 && cd3) slopeSides.push(1);
+  if (ed2 === 1 && cd3 && cd2) slopeSides.push(2);
+  if (ed3 === 1 && cd0 && cd1) slopeSides.push(3);
+  const n1 = (ed0 === 1 ? 1 : 0) + (ed1 === 1 ? 1 : 0) + (ed2 === 1 ? 1 : 0) + (ed3 === 1 ? 1 : 0);
   let kind: GroundShapeKind;
-  if (n1 === 0) kind = big ? "stepped" : "flat";
+  if (n1 === 0) kind = (ed0 > 1 || ed1 > 1 || ed2 > 1 || ed3 > 1) ? "stepped" : "flat";
   else if (n1 === 1) kind = "ramp";
-  else if (n1 === 2) kind = (edgeDrops[0] === 1 && edgeDrops[1] === 1) || (edgeDrops[2] === 1 && edgeDrops[3] === 1) ? "valley" : "wedge";
+  else if (n1 === 2) kind = (ed0 === 1 && ed1 === 1) || (ed2 === 1 && ed3 === 1) ? "valley" : "wedge";
   else if (n1 === 3) kind = "wedge";
   else kind = "peak";
-  const sloped = cornerDrops.some((c) => c === 1);
-  return { kind, edgeDrops, cornerDrops, slopeSides, sloped, cornerMask: (cornerDrops[0] ? 16 : 0) | (cornerDrops[1] ? 32 : 0) | (cornerDrops[2] ? 64 : 0) | (cornerDrops[3] ? 128 : 0) };
+  const cornerMask = (cd0 ? 16 : 0) | (cd1 ? 32 : 0) | (cd2 ? 64 : 0) | (cd3 ? 128 : 0);
+  return { kind, edgeDrops: [ed0, ed1, ed2, ed3], cornerDrops: [cd0, cd1, cd2, cd3], slopeSides, sloped: cornerMask !== 0, cornerMask };
 }
 
 /**

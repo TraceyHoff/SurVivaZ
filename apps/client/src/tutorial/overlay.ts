@@ -171,7 +171,7 @@ export function mountTutorial(o: TutorialOverlayOptions): { update(): void; fram
   for (const t of ["pointerdown", "touchstart", "mousedown"]) el.addEventListener(t, (e) => e.stopPropagation());
   const rectOf = (n: Element): Rect | undefined => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : undefined; };
   // ADR-150: empty / transparent containers (an idle #tool-hint is a 300x150 box) must not push the card around
-  const shown = (n: Element): boolean => { const cs = getComputedStyle(n); return cs.visibility !== "hidden" && cs.opacity !== "0" && (n.childElementCount > 0 || !!n.textContent?.trim()); };
+  const shown = (n: Element): boolean => { if (n.childElementCount === 0 && !n.textContent?.trim()) return false; const cs = getComputedStyle(n); return cs.visibility !== "hidden" && cs.opacity !== "0"; };
   const rootRect = (): DOMRect => o.root.getBoundingClientRect();
   const layout = (d: TutDevice): void => {
     const sel = p.step.target?.(d); let tn: Element | null = sel ? document.querySelector(sel) : null;
@@ -196,7 +196,7 @@ export function mountTutorial(o: TutorialOverlayOptions): { update(): void; fram
   // ADR-834: avoid forcing synchronous DOM layout (15+ getBoundingClientRect + getComputedStyle calls)
   // every 250 ms while the prompt or tip card and viewport dimensions are unchanged.
   let layoutSig = "";
-  let layoutTicks = 0;
+  let lastTargetEl: Element | null = null;
   function update(forceLayout = false): void {
     const vw = globalThis.innerWidth ?? 0, vh = globalThis.innerHeight ?? 0;
     // ADR-620: the opt-in prompt outranks lessons (progress is not active yet) and is itself gated by hidden(),
@@ -221,8 +221,10 @@ export function mountTutorial(o: TutorialOverlayOptions): { update(): void; fram
     const changed = k !== key;
     if (changed) { key = k; build(d); }
     el.hidden = false;
+    const sel = p.step.target?.(d);
+    const curTargetEl = sel ? document.querySelector(sel) : null;
     const sig = `${k}|${vw}x${vh}`;
-    if (forceLayout || changed || sig !== layoutSig || (++layoutTicks & 7) === 0) { layoutSig = sig; layout(d); }
+    if (forceLayout || changed || sig !== layoutSig || curTargetEl !== lastTargetEl) { layoutSig = sig; lastTargetEl = curTargetEl; layout(d); }
   }
   const onResize = (): void => update(true);
   function setHold(f: number): void { const b = el.querySelector<HTMLElement>(".tut-hold i"); if (b) b.style.width = `${Math.round(Math.min(1, f) * 100)}%`; }

@@ -342,7 +342,7 @@ export function blackFrameStep(st: BlackCheckState, r: { gl?: WebGL2RenderingCon
   // (glError 0x502) — that showed a false "World rendered black" overlay after every GPU reset. Stop checking this page.
   if (st.lost || r.gl.isContextLost()) { st.lost = true; st.blackCheck = undefined; st.blackFrames = 0; return; }
   if (st.blackCheck?.gl !== r.gl) st.blackCheck = new BlackFrameCheck(r.gl); const bc = st.blackCheck;
-  if (bc.pending) { const black = bc.poll(); if (black === true) { if (++st.blackFrames >= 2) showRenderError("World rendered black", glInfo(r.gl)); } else if (black === false) st.blackFrames = 0; }
+  if (bc.pending) { const black = bc.poll(); if (black === true) { if (++st.blackFrames >= 2) showRenderError("World rendered black", glInfo(r.gl)); } else if (black === false) { st.blackFrames = 0; st.checks = 90; } }
   else if (r.heldFrames === held0 && st.checks < 90 && ++st.checks % 30 === 0 && daylight() > 0.5) bc.start(); // held (settling) frames draw nothing: not a black frame
 }
 /** ADR-360: apply VehicleView rider placements to the rider's view entity — the seat anchor of whatever vehicle

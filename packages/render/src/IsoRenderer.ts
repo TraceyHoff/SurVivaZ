@@ -157,7 +157,7 @@ export class IsoRenderer implements Renderer {
   /** True between webglcontextlost and webglcontextrestored; render() is a no-op meanwhile. */
   contextLost = false;
   private onLost = (ev: Event): void => { ev.preventDefault(); this.contextLost = true; this.emit({ kind: "context-lost", message: "WebGL context lost (GPU reset or out of memory); waiting for restore" }); };
-  private onRestored = (): void => { this.contextLost = false; this.w = 0; this.h = 0; this.emit({ kind: "context-restored", message: "WebGL context restored: recreate the renderer to re-upload GPU resources" }); };
+  private onRestored = (): void => { this.contextLost = false; this.w = 0; this.h = 0; this.watchVerified = false; this.watchSteadySkip = 0; this.emit({ kind: "context-restored", message: "WebGL context restored: recreate the renderer to re-upload GPU resources" }); };
   private emit(e: RenderError): void { console.warn(`[render] ${e.kind}: ${e.message}`); this.onError?.(e); }
   /** Override the sky clear colour (linear-ish 0..1 RGB), e.g. a neutral backdrop for the character preview. */
   backdrop: [number, number, number] | null = null;
@@ -363,6 +363,7 @@ export class IsoRenderer implements Renderer {
     this.emit({ kind: "oom", message: msg, detail: this.diagReport() });
   }
   private applyFallback(step: number): void {
+    this.watchVerified = false; this.watchSteadySkip = 0;
     if (step >= FallbackStep.EvictWearables) this.atlas.setWearables(false);
     if (step >= FallbackStep.CapDressed) this.sprites.maxDressed = IsoRenderer.DRESS_CAP;
     if (step === FallbackStep.LowTier) {
@@ -552,7 +553,7 @@ export class IsoRenderer implements Renderer {
     if (w === this.w && h === this.h && this.lights.downscale === this.lightDs) return;
     this.lightDs = this.lights.downscale;
     if (w === this.w && h === this.h) { this.lights.resize(w, h); return; }
-    this.w = w; this.h = h;
+    this.w = w; this.h = h; this.watchVerified = false; this.watchSteadySkip = 0;
     const gl = this.glc;
     if (this.sceneTex) gl.deleteTexture(this.sceneTex); if (this.emisTex) gl.deleteTexture(this.emisTex);
     if (this.depthRb) gl.deleteRenderbuffer(this.depthRb); if (this.sceneFbo) gl.deleteFramebuffer(this.sceneFbo);
@@ -606,7 +607,7 @@ export class IsoRenderer implements Renderer {
     this.vfx.maxActive = Math.round(2048 * this.quality.tier.particles);
     this.prevTiles = this.stats.tiles; const stats = (this.stats = newStats());
     const pt = this.phaseTimer; pt.start(t0); // ADR-381: per-phase CPU for ?diag=1 (see gl/util.ts PhaseTimer)
-    this.frameCount++; this.totalFrames++; const probe = this.frameCount === 1 || this.frameCount === 60; const diag = this.diagState;
+    this.frameCount++; this.totalFrames++; const diag = this.diagState; const probe = this.frameCount === 1 || (this.frameCount === 60 && diag.enabled);
     const pass = (name: string): void => { if (probe) { const e = gl.getError(); if (diag.enabled || e !== gl.NO_ERROR) diag.passErrors[name] = glErrorName(e); } };
     const gl = this.glc; const style = this.style;
     // re-layout after an atlas rebuild / fallback: keep the caller's CSS size + DPR (a hard-coded 1 here dropped phones to a DPR-1 backbuffer = blurry)
@@ -901,16 +902,19 @@ export class IsoRenderer implements Renderer {
       const err = this.atlas.syncChecks && (this.atlas.hasFault || this.watchdog.blanks > 0 || this.fallback.step > 0) ? this.glc.getError() : this.glc.NO_ERROR;
       if (err === this.glc.OUT_OF_MEMORY) this.fault("frame", "GL_OUT_OF_MEMORY during the frame");
       if (this.watchdog.sample(at.frame, scene, output, at.instances)) this.fault("watchdog", `flat frame ${this.watchdog.consecutive}x in a row (${at.instances} instances)`);
+      else if (at.instances > 0 && this.watchdog.blanks === 0 && this.fallback.step === 0 && !this.atlas.hasFault) this.watchVerified = true;
       return;
     }
+    // ADR-840: once 3 consecutive clean checks prove the pipeline is healthy (no blanks, no fallback,
+    // no atlas fault), stop steady-state PBO readbacks during normal gameplay to eliminate periodic
+    // gl.getBufferSubData() GPU-process IPC stalls. Re-armed on resize / fallback / context restore.
+    if (this.watchVerified && !this.diagState.enabled && !this.atlas.hasFault && this.fallback.step === 0) return;
     if (!this.watchdog.due(this.totalFrames)) return;
-    // ADR-831: after 3 clean checks with zero blanks and no fallback active, back off PBO readbacks
-    // 5x (every 300 frames instead of 60) to avoid periodic getBufferSubData GPU-IPC stalls on mobile.
     if (this.watchdog.checks >= 3 && this.watchdog.blanks === 0 && this.fallback.step === 0 && (++this.watchSteadySkip % 5) !== 0) return;
     const pts = SAMPLE_POINTS.map(([x, y]) => [Math.min(this.w - 1, Math.floor(x * this.w)), Math.min(this.h - 1, Math.floor(y * this.h))] as [number, number]);
     if (rb.start([{ fbo: this.sceneFbo, pts }, { fbo: null, pts }])) this.watchAt = { frame: this.totalFrames, instances: this.solidInstances(stats) };
   }
-  private watchRb: AsyncReadback | undefined; private watchAt: { frame: number; instances: number } | undefined; private watchSteadySkip = 0;
+  private watchRb: AsyncReadback | undefined; private watchAt: { frame: number; instances: number } | undefined; private watchSteadySkip = 0; private watchVerified = false;
 
   /** ADR-749: instances the empty-scene diag / watchdog may expect to see: transient vfx (weather, season particles) can sit over an
    *  empty boot or menu frame without anything else drawn, so they never count (a phone was dropped to safe mode by 3-4 petals). */

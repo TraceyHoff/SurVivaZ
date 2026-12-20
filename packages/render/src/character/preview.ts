@@ -58,6 +58,8 @@ export interface CharacterPreviewOptions {
   /** Pixel-stable frames for screenshot diffs: anim ticks stop (no idle bob/walk cycle), renderer clock frozen at 0 (no
    *  shader time effects / particles / flicker) and no adaptive-quality changes. */
   freeze?: boolean;
+  /** ADR-840: optional abort signal so background preview builds stop immediately if the creator closes. */
+  signal?: { readonly aborted: boolean };
 }
 
 export interface CharacterPreview {
@@ -78,6 +80,7 @@ export interface CharacterPreview {
 const hexRgb = (h: string): [number, number, number] => { const n = parseInt(h.replace("#", ""), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 
 export async function createCharacterPreview(target: HTMLCanvasElement | HTMLElement, o: CharacterPreviewOptions): Promise<CharacterPreview> {
+  if (o.signal?.aborted) throw new Error("Character preview aborted");
   const own = !(target instanceof HTMLCanvasElement);
   const canvas = own ? document.createElement("canvas") : target as HTMLCanvasElement;
   const backdrop = o.backdrop ?? "#8a8f98";
@@ -101,6 +104,7 @@ export async function createCharacterPreview(target: HTMLCanvasElement | HTMLEle
   // resScale (x0.6 on low) would otherwise shrink the backing store and the browser upscales it -> blur
   renderer.quality.preset = "ultra";
   await renderer.atlas.setRegistry(o.registry, o.sources ?? new Map());
+  if (o.signal?.aborted) { renderer.dispose(); if (own) canvas.remove(); throw new Error("Character preview aborted"); }
   const cat = o.registry.cosmetics as unknown as CosmeticCatalogLike | undefined;
   const binding = o.binding ?? (cat ? coreAppearanceBinding(cat) : undefined);
   if (!binding) throw new Error("createCharacterPreview: registry has no cosmetics catalog (and no binding given)");
@@ -115,6 +119,7 @@ export async function createCharacterPreview(target: HTMLCanvasElement | HTMLEle
   // page in the initial outfit before the first frame (no layer pop-in)
   const spritesOf = (a: AppearanceValue): number[] => { const out: number[] = []; for (let k = 0; k < 8; k++) for (const l of binding.resolve(a as never, facingAngle(k), {}) as unknown as { sprite: number }[]) out.push(l.sprite); return out; };
   await renderer.atlas.prefetch(spritesOf(o.appearance)).catch(() => undefined);
+  if (o.signal?.aborted) { renderer.dispose(); if (own) canvas.remove(); throw new Error("Character preview aborted"); }
   setAppearance(world, e, o.appearance);
   let pick = 0;
   const select = async (a: AppearanceValue): Promise<void> => {

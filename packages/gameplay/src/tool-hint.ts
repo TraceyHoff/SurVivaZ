@@ -8,7 +8,7 @@
  *   meant for that tool, punching it is only the 25% fallback (label says so). Never the hand.
  * - otherwise: the required tool with `have` false (drawn greyed with a lock).
  */
-import { Transform, type Entity, type World } from "@engine/core";
+import { Transform, entityIndex, type Entity, type World } from "@engine/core";
 import { Dead, Equipment, Inventory, NO_SLOT, ResourceNode } from "./components.js";
 import { gameplayDefs } from "./config.js";
 import { ToolKind, type GameDefs } from "./defs.js";
@@ -58,15 +58,25 @@ export function toolHintFor(world: World, e: Entity, defs: GameDefs, def: { key:
 
 /** Nearest non-depleted resource node within `radius` tiles of the player, with its tool hint. */
 export function toolHint(world: World, e: Entity, radius = TOOL_HINT_RADIUS): ToolHint | undefined {
-  const t = world.get(e, Transform); if (!t || world.has(e, Dead)) return undefined;
+  if (world.has(e, Dead) || !world.isRegistered(ResourceNode) || !world.isRegistered(Transform)) return undefined;
+  const px = world.getField(e, Transform, "x"); const py = world.getField(e, Transform, "y");
+  if (px === undefined || py === undefined) return undefined;
   const defs = gameplayDefs(world);
-  let best: Entity | undefined, bd = radius * radius, bx = 0, by = 0;
-  for (const n of world.query([ResourceNode, Transform])) {
-    const nt = world.get(n, Transform)!; const d = (nt.x - t.x) ** 2 + (nt.y - t.y) ** 2;
-    if (d > bd || world.getField(n, ResourceNode, "amount") === 0) continue;
-    bd = d; best = n; bx = nt.x; by = nt.y;
+  const rn = world.store(ResourceNode); const tr = world.store(Transform);
+  const rnDense = rn.dense; const rnAmt = rn.data.amount; const rnKind = rn.data.kind;
+  const trX = tr.data.x; const trY = tr.data.y;
+  let best: Entity | undefined, bestKind = -1, bd = radius * radius, bx = 0, by = 0;
+  for (let i = 0, len = rn.size; i < len; i++) {
+    if (rnAmt[i] === 0) continue;
+    const ent = rnDense[i]!;
+    const ts = tr.slot(entityIndex(ent)); if (ts < 0) continue;
+    const nx = trX[ts]!, ny = trY[ts]!;
+    const dx = nx - px, dy = ny - py;
+    const d = dx * dx + dy * dy;
+    if (d > bd) continue;
+    bd = d; best = ent; bestKind = rnKind[i]!; bx = nx; by = ny;
   }
   if (best === undefined) return undefined;
-  const def = defs.resources.get(world.getField(best, ResourceNode, "kind")!); if (!def) return undefined;
+  const def = defs.resources.get(bestKind); if (!def) return undefined;
   return { node: best, x: bx, y: by, ...toolHintFor(world, e, defs, def) };
 }

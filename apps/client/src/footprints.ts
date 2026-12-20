@@ -94,9 +94,17 @@ export function sampleFootprints(
   const fadeTicks = Math.max(1, Math.round(tuning.fadeSeconds * 20));
   const near = tuning.nearPlayerTiles;
   const deadReg = world.isRegistered(Dead); // bare test/preview worlds may not register the gameplay components
-  for (const e of world.query([Transform])) {
-    if (!isMover(world, e)) continue;
-    const t = world.get(e, Transform); if (!t) continue;
+  const moverStores = [Survival, Animal, Zombie, Vehicle];
+  const seenMovers = new Set<Entity>();
+  for (let ms = 0; ms < moverStores.length; ms++) {
+    const def = moverStores[ms]!;
+    if (!world.isRegistered(def)) continue;
+    const st = world.store(def);
+    for (let mi = 0, mlen = st.size; mi < mlen; mi++) {
+      const e = st.dense[mi]!;
+      if (seenMovers.has(e)) continue;
+      seenMovers.add(e);
+      const t = world.get(e, Transform); if (!t) continue;
     const tx = Math.floor(t.x), ty = Math.floor(t.y);
     // ADR-838: a dead mover drips nothing; the sample that finds it alive again has respawned — wipe its old
     // trail and re-anchor its position so the teleport to the spawn point stamps no print or drip line.
@@ -106,7 +114,7 @@ export function sampleFootprints(
     const moved = !last || last.tx !== tx || last.ty !== ty;
     // Record the position even when nothing stamps (standing still must not stamp on the next sample).
     const step = last ? last.step : 0;
-    store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step });
+    if (last) { last.x = t.x; last.y = t.y; last.tx = tx; last.ty = ty; last.step = step; } else store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step });
     // ADR-724: blood — a wounded mover (hp <= 60%) drips on ANY surface: on tile entry, and
     // every ~2 s while it stands (a growing pool). Blood lasts twice as long as a print.
     const hp = world.has(e, Health) ? world.get(e, Health) : undefined;
@@ -138,8 +146,11 @@ export function sampleFootprints(
     store.stamps.delete(key); // re-stamping a tile refreshes it (moves it to the back of the eviction order)
     // ADR-501 / ADR-816: animals leave paw tracks, vehicles leave snow wheel ruts, players/bots/zombies leave boot prints.
     store.stamps.set(key, { x: t.x + ox, y: t.y + oy, untilTick: tick + fadeTicks, life: fadeTicks, facing, variant, track: world.has(e, Animal), blood: false, snow: onSnow, wheel: isVeh, label: trackLabel(world, e), tick, maker: e });
-    store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step: step + 1 });
+    const lp = store.lastPos.get(e);
+    if (lp) { lp.x = t.x; lp.y = t.y; lp.tx = tx; lp.ty = ty; lp.step = step + 1; }
+    else store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step: step + 1 });
     store.version++;
+    }
   }
   // Cap: evict the oldest prints first (Map insertion order = stamp order).
   while (store.stamps.size > tuning.maxFootprints) {

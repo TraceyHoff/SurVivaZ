@@ -218,14 +218,16 @@ export async function createPreviewDriver(host: HTMLElement, src: CreatorPreview
   const doc = host.ownerDocument; const dpr = freeze ? 1 : Math.min(3, doc.defaultView?.devicePixelRatio || 1); const cat = src.registry.cosmetics as unknown as CosmeticCatalogLike | undefined;
   // The WebGL2 driver. The canvas is created detached and only appended once the preview is ready, so a slow
   // (background) build never covers the 2D preview — or the sketch — with a blank canvas.
-  const buildGl = async (): Promise<PreviewDriver | undefined> => {
+  const buildGl = async (signal?: { readonly aborted: boolean }): Promise<PreviewDriver | undefined> => {
+    if (signal?.aborted) return undefined;
     const cv = doc.createElement("canvas"); cv.dataset["role"] = "creator-preview"; cv.dataset["renderer"] = "webgl2"; cv.style.cssText = `width:${PREVIEW_CSS.w}px;height:${PREVIEW_CSS.h}px;border-radius:12px;display:block`;
     try {
-      const pv: CharacterPreview = await (src.createGl ?? createCharacterPreview)(cv, { registry: src.registry, ...(cat && charArt() !== "v1" ? { binding: withCharArt(coreAppearanceBinding(cat), charArt(), src.registry.ids.sprites) } : {}), sources: new Map(src.sources), appearance: look, facing, anim: "idle", pollGamepad: false, ...(freeze ? { freeze: true } : {}) });
+      const pv: CharacterPreview = await (src.createGl ?? createCharacterPreview)(cv, { registry: src.registry, ...(cat && charArt() !== "v1" ? { binding: withCharArt(coreAppearanceBinding(cat), charArt(), src.registry.ids.sprites) } : {}), sources: new Map(src.sources), appearance: look, facing, anim: "idle", pollGamepad: false, ...(freeze ? { freeze: true } : {}), ...(signal ? { signal } : {}) });
+      if (signal?.aborted) { pv.dispose(); cv.remove(); return undefined; }
       pv.resize(PREVIEW_CSS.w, PREVIEW_CSS.h, dpr);
       host.append(cv);
       return { kind: "webgl2", set: (a) => { void pv.setAppearance(a); }, facing: (k) => pv.setFacing(k), frame: () => undefined, dispose: () => { pv.dispose(); cv.remove(); } };
-    } catch (e) { cv.remove(); if (src.mode === "webgl2") return undefined; console.info("[creator] WebGL2 preview unavailable, Canvas2D:", e); return undefined; }
+    } catch (e) { cv.remove(); if (signal?.aborted) return undefined; if (src.mode === "webgl2") return undefined; console.info("[creator] WebGL2 preview unavailable, Canvas2D:", e); return undefined; }
   };
   // The Canvas2D driver: construction is synchronous (sheet loading runs in the background via `loaded`).
   const build2d = (): PreviewDriver | undefined => {
@@ -257,8 +259,10 @@ export async function createPreviewDriver(host: HTMLElement, src: CreatorPreview
   // main thread), or after 1.2s where requestIdleCallback is unavailable. Closing the creator first
   // cancels the start entirely instead of building a preview nobody will see.
   const win = doc.defaultView;
+  const glSignal = { get aborted() { return disposed; } };
   const startGl = (): void => {
-    void buildGl().then((gl) => {
+    if (disposed) return;
+    void buildGl(glSignal).then((gl) => {
       if (!gl) return; // WebGL2 unavailable: stay on Canvas2D (same doll, just the 2D compositor)
       if (disposed) { gl.dispose(); return; } // the creator closed while GL was building
       const prev = cur; cur = gl;
