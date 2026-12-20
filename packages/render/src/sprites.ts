@@ -12,6 +12,7 @@
  *   split into per-column slices, each keyed by its front-most footprint tile.
  */
 import { fireAnimTime } from "./fire-anim.js";
+import { lineDots, rodTipOffset, LINE_MAX_DOTS, type HeldPose } from "./heldLine.js";
 import { snowSurfaceCapFor, snowStructureOverlayFor, snowDepthBucket } from "./snowDepth.js";
 import { wildfireVegetationSprite, fireStructOverlayKey, fireStructAnimState } from "./forestFire.js";
 import { SEASON_SPRITE_GLSL, SEASON_FOLIAGE, SEASON_SNOWCAP, SEASON_GROUND, SEASON_ROOFSNOW, SUMMER_VISUAL, SeasonArt, type SeasonVisual } from "./season.js";
@@ -226,6 +227,10 @@ export interface GameplayBindings {
   heldSprite?: (itemId: number) => number | undefined;
   /** Task 25: per-entity dye colour (packed 0xRRGGBB) of the item in an inventory slot; undefined = undyed. The main-hand held sprite is multiplied by it (whole-sprite tint — held sprites have no tintmask). */
   heldDye?: (entity: number, slot: number) => number | undefined;
+  /** ADR-835: per-entity pose of the MAIN-hand held sprite: a named animation (fishing rod cast / bend / lift) on its own clock, plus
+   *  the fishing line from the rod tip to the water (heldLine.ts). undefined = the sprite's default / looping idle, no line. Called once per
+   *  drawn main-hand item, so it must be a cheap lookup. */
+  heldPose?: (entity: number) => HeldPose | undefined;
   /** ADR-135 replicated off-hand worn slot {offHandItem u16 (0 = empty)}: drawn at the frame's handL anchor (handR mirrored while Art lacks handL). */
   offHand?: ComponentDef<{ offHandItem: "u16" }>;
   /** Item id -> off-hand sprite id (`offhand_<key>`, falling back to `held_<key>`; see character/offhand.ts); undefined = draw nothing. */
@@ -1028,14 +1033,15 @@ export class SpriteBatch {
    * behind / in front of the character, mirrored with the character's flipX. No anchor for the frame = not drawn.
    */
   private emitHeld(atlas: AtlasManager, heldOf: (item: number) => number | undefined, item: number, body: ResolvedFrame, sx: number, sy: number, key: number,
-    scale: number, facing: number, flip: boolean, fade: number, occT: number, mode: "fade" | "dither", lift = 0, off = false, animT = 0, socket?: string, tint = 0): void {
+    scale: number, facing: number, flip: boolean, fade: number, occT: number, mode: "fade" | "dither", lift = 0, off = false, animT = 0, socket?: string, tint = 0, pose?: HeldPose): void {
     if (!item) return; const hid = heldOf(item); if (hid === undefined) return; const st = off ? this.offHandStats : this.heldStats; st[0]++;
     let h: HandAnchor | undefined; let behind: boolean;
     if (socket) { h = atlas.handOf(body, socket); if (!h) return; behind = h.behind; }
     else if (off) { const a = offHandAnchor((b: ResolvedFrame, n?: string) => atlas.handOf(b, n), body); if (!a) return; h = a.anchor; behind = offHandBehind(facing, h.behind); if (a.fallback) this.offHandStats[3]++; }
     else { h = atlas.handOf(body); if (!h) return; behind = h.behind; }
     st[1]++;
-    const r = this.heldRes; const hfa = atlas.fireAnim(hid); if (!atlas.resolve(hid, hfa >= 0 ? hfa : 0, facing, hfa >= 0 ? animT : 0, 0, r)) return; st[2]++; // ADR-218: held torches flicker (render clock)
+    const r = this.heldRes; const hfa = atlas.fireAnim(hid); const pa = pose ? atlas.namedAnim(hid, pose.anim) : -1; // ADR-835: a named pose (rod cast / bend / lift) plays on its own clock
+    if (!(pa >= 0 ? atlas.resolve(hid, pa, facing, pose!.t, 0, r) : atlas.resolve(hid, hfa >= 0 ? hfa : 0, facing, hfa >= 0 ? animT : 0, 0, r))) return; st[2]++; // ADR-218: held torches flicker (render clock)
     // ADR-270: sprite origin is a packing pivot, not necessarily the visible handle.
     // Rebase before rotation/mirroring so the authored grip lands exactly on either hand.
     if (!socket) { const grip = atlas.handOf(r, "grip"); if (grip) { r.ax = grip.x; r.ay = grip.y; } }
@@ -1045,7 +1051,32 @@ export class SpriteBatch {
     const o = this.writeOne(hx, hy, key + (behind ? -HELD_BIAS : HELD_BIAS), scale, r, (flip ? SpriteFlag.FlipX : 0) | SpriteFlag.NoOutline | (atlas.isCrisp(r.atlas) ? CRISP : 0), 0, fade, -OPEN, OPEN, tint ? (tint << 8) >>> 0 : 0, 0, 0, 0, 0, 0);
     // anchor (pivot) height above the body pivot keeps the item's depth on the body's column
     o[15] = (body.ay - h.y) * scale + lift; o[32] = (h.angle * Math.PI / 180) * m; o[27] = occT;
+    const rodKey = o[2]!, rodAngle = o[32]!, rodCell = r.frame; // read before pushOcc / the dot writes reuse this.one
     this.pushOcc(o, 0, occT, mode);
+    if (pose?.line && !off && !socket) this.emitHeldLine(atlas, pose.line, hx, hy, rodKey, rodAngle, rodCell, m < 0, scale, fade);
+  }
+
+  private lineRes = newResolved(); private lineXY = new Float32Array(LINE_MAX_DOTS * 2); private lineT = new Float32Array(LINE_MAX_DOTS); private lineTip = { x: 0, y: 0 };
+  /**
+   * ADR-835: the fishing line: 1-art-pixel dots from the rod tip of the cell just drawn (rotated about the grip like the vertex shader
+   * rotates the sprite) to the projected water point, depth key blended from the rod's to the end point's so the line sorts like the
+   * bobber at the water and like the rod at the hand.
+   */
+  private emitHeldLine(atlas: AtlasManager, ln: NonNullable<HeldPose["line"]>, hx: number, hy: number, rodKey: number, angle: number, cell: number, flip: boolean, scale: number, fade: number): void {
+    const tip = this.lineTip; if (!rodTipOffset(cell, flip, angle, scale, tip, ln.tips)) return;
+    if (!atlas.resolve(ln.dot, 0, 0, 0, 0, this.lineRes)) return;
+    const vq = (this.iso.view ?? 0) & 3, vc = VIEW_COS[vq]!, vs = VIEW_SIN[vq]!;
+    const xu = vc * ln.x - vs * ln.y, xv = vs * ln.x + vc * ln.y;
+    let ex = (xu - xv) * (this.iso.tileW / 2) + ln.dx, ey = (xu + xv) * (this.iso.tileH / 2) - ln.z * this.iso.zStep + ln.dy;
+    const endKey = xu + xv + ln.z * this.zFactor + 0.05 + HELD_BIAS;
+    const x0 = Math.round(hx + tip.x), y0 = Math.round(hy + tip.y);
+    const u = ln.flight; if (u !== undefined && u < 1) { const k = Math.max(0, u); ex = x0 + (ex - x0) * k; ey = y0 + (ey - y0) * k - (ln.arc ?? 0) * 4 * k * (1 - k); } // cast flight: the free end arcs from the tip to the water
+    const n = lineDots(x0, y0, Math.round(ex), Math.round(ey), ln.sag, this.lineXY, this.lineT);
+    const k0 = rodKey + HELD_BIAS * 0.5;
+    for (let i = 0; i < n; i++) {
+      const o = this.writeOne(this.lineXY[i * 2]!, this.lineXY[i * 2 + 1]!, k0 + (endKey - k0) * this.lineT[i]!, 0.25, this.lineRes, SpriteFlag.NoOutline | CRISP, 0, fade, -OPEN, OPEN, 0, 0, 0, 0, 0, 0);
+      this.push(o, 0);
+    }
   }
 
   /** CPU phase: gather, interpolate, resolve, cull, sort. */
@@ -1567,7 +1598,7 @@ export class SpriteBatch {
           this.pushOcc(zo, 0, occT, occ.mode);
         }
       }
-      if (eq && heldOf && !asleep) { const s2 = eq.slot(i); if (s2 >= 0) { const hs = eq.data.mainHandSlot[s2]!; const dye = hs !== 255 ? (cx.bindings.heldDye?.(e, hs) ?? 0) : 0; this.emitHeld(atlas, heldOf, eq.data.mainHandItem[s2]!, res, sx, sy, dkey, scale, f, (sp.data.flags[k]! & SpriteFlag.FlipX) !== 0, fade, occT, occ.mode, bodyL ? o0[15]! : 0, false, fireAnimTime(cx.now, i), undefined, dye); } }
+      if (eq && heldOf && !asleep) { const s2 = eq.slot(i); if (s2 >= 0) { const hs = eq.data.mainHandSlot[s2]!; const dye = hs !== 255 ? (cx.bindings.heldDye?.(e, hs) ?? 0) : 0; this.emitHeld(atlas, heldOf, eq.data.mainHandItem[s2]!, res, sx, sy, dkey, scale, f, (sp.data.flags[k]! & SpriteFlag.FlipX) !== 0, fade, occT, occ.mode, bodyL ? o0[15]! : 0, false, fireAnimTime(cx.now, i), undefined, dye, cx.bindings.heldPose?.(e)); } }
       const cs = cx.bindings.carriedSprite?.(e); // ADR-241 carry socket
       if (cs !== undefined && bodyL && !asleep) this.emitHeld(atlas, carriedId, cs + 1, res, sx, sy, dkey, scale, f, (sp.data.flags[k]! & SpriteFlag.FlipX) !== 0, fade, occT, occ.mode, o0[15]!, false, 0, CARRY_SOCKET);
       if (oh && offOf && !asleep) { const s3 = oh.slot(i); if (s3 >= 0) this.emitHeld(atlas, offOf, oh.data.offHandItem[s3]!, res, sx, sy, dkey, scale, f, (sp.data.flags[k]! & SpriteFlag.FlipX) !== 0, fade, occT, occ.mode, bodyL ? o0[15]! : 0, true, fireAnimTime(cx.now, i)); }

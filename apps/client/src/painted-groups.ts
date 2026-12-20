@@ -34,11 +34,10 @@ import { paintAdr702Atlases } from "./adr702-art.js";
 import { paintAdr707Atlases } from "./adr707-art.js";
 import { paintAdr763Atlases } from "./adr763-art.js";
 import { FOOTPRINT_ATLAS_KEY, TRACK_ATLAS_KEY, paintFootprintPixels, paintTrackPixels } from "./footprints-art.js";
-import { ROD_ATLAS_KEY, paintRodPixels } from "./fishing-rod-art.js";
 import { paintWeaponAtlases } from "./adr774-art.js";
 
 /** The 13 painter groups, in the `view.ts` start order (start order, not finish order). */
-export const PAINTED_GROUP_NAMES = ["task34", "task256", "task355", "task361", "task410", "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702", "adr707", "adr763", "footprint", "track", "rod", "adr774"] as const;
+export const PAINTED_GROUP_NAMES = ["task34", "task256", "task355", "task361", "task410", "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702", "adr707", "adr763", "footprint", "track", "adr774"] as const; // ADR-835: "rod" retired (binary held_fishing_rod art)
 export type PaintedGroupName = (typeof PAINTED_GROUP_NAMES)[number];
 
 /**
@@ -65,7 +64,6 @@ export function paintGroupVariants(name: string): PaintedAtlasInput[] {
     case "adr763": return paintAdr763Atlases();
     case "footprint": return [{ key: FOOTPRINT_ATLAS_KEY, ...paintFootprintPixels() }];
     case "track": return [{ key: TRACK_ATLAS_KEY, ...paintTrackPixels() }];
-    case "rod": return [{ key: ROD_ATLAS_KEY, ...paintRodPixels() }];
     case "adr774": return paintWeaponAtlases();
     default: throw new Error(`[adr551] unknown painter group: ${name}`);
   }

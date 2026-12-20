@@ -63,7 +63,7 @@ describe("the 13 older items own unique, dedicated icons (items_old)", () => {
 
   it("the runtime stand-ins are gone (wet wood and fishing-rod icon painters, the harness override)", () => {
     expect(existsSync("apps/client/src/wetwood-art.ts")).toBe(false);
-    expect(readFileSync("apps/client/src/fishing-rod-art.ts", "utf8")).not.toMatch(/installFishingRodIcon|paintFishingRodIconPixels|fishing_rod\.png/);
+    expect(existsSync("apps/client/src/fishing-rod-art.ts")).toBe(false); // ADR-835: the whole runtime rod painter is retired (binary held_fishing_rod art)
     expect(readFileSync("apps/client/src/view.ts", "utf8")).not.toMatch(/installWetWoodIcon|installFishingRodIcon/);
     expect(readFileSync("apps/client/src/task361-art.ts", "utf8")).toMatch(/VEHICLE_MENU_OVERRIDE_KEYS[^\n]*filter\(\(k\) => k !== "harness"\)/);
   });

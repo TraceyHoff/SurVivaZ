@@ -1,1 +1,1422 @@
-{"$comment":"ADR-493: dedicated fishing-rod art. The atlas has NO image file of its own: its pixels are painted at runtime by apps/client/src/fishing-rod-art.ts (software rasterizer -> blob URL, the task34 pattern) and the sources override in view.ts points the registry at those blob URLs, so the image/ktx2 paths below are never fetched. They point at a real pack atlas (items_build, the 64px creature atlas, like the bee) only because the pack test requires every manifest atlas to name a PNG + KTX2 twin that exist on disk. Atlas layout is one row of 8 frames of 48x48 (one per facing, dirStride 1, the held atlas cell size): frame f is the rod held at its butt, angling up-forward along the facing-f ground direction (TASK34_DIR_VEC). The sprite anchor is the hand (0.5, 0.75) and every frame carries the same grip anchor (-3, -5), like the axe, so the authored grip lands exactly on either hand.","atlases":[{"columns":8,"frameH":48,"frameW":48,"image":"../items/atlases/items_build.png","key":"held_fishing_rod","ktx2":"../items/atlases/items_build.ktx2","rows":1}],"name":"survivaz-task493","sprites":[{"anchor":{"x":0.5,"y":0.75},"animations":{"idle":{"dirStride":1,"directions":8,"fps":1,"frames":[0]}},"atlas":"held_fishing_rod","category":"equipment","frameMeta":{"0":{"anchors":{"grip":{"x":-3,"y":-5}}},"1":{"anchors":{"grip":{"x":-3,"y":-5}}},"2":{"anchors":{"grip":{"x":-3,"y":-5}}},"3":{"anchors":{"grip":{"x":-3,"y":-5}}},"4":{"anchors":{"grip":{"x":-3,"y":-5}}},"5":{"anchors":{"grip":{"x":-3,"y":-5}}},"6":{"anchors":{"grip":{"x":-3,"y":-5}}},"7":{"anchors":{"grip":{"x":-3,"y":-5}}}},"key":"held_fishing_rod"}],"version":1}
+{
+ "$comment": "AA-19 (replaces ADR-493 runtime painter): real pixel-art held fishing rod. Atlas is 18 columns x 8 rows (row = facing 0..7, columns: idle 0-3, cast 4-9, bend 10-13, lift 14-17). cell = facing * 18 + column; animation frames are column indices, dirStride 18. Grip (-3,-5) is pinned to the cork handle pixel (21,31) in every cell. Rod-tip pixels are in fishing_rod_tips.json. fx_fishing (stream) carries the fishing water VFX: fx_bobber_idle, fx_bobber_bite, fx_cast_splash, fx_fish_thrash, fx_line_spray (anchor (0.5,0.75) = waterline point). ADR-835 adds atlas fx_fishing_line (one solid 4x4 cell, resident, 83 B PNG) / sprite fx_fishing_line_px: the line colour dot the renderer stamps along the fishing line at scale 0.25 (one art pixel).",
+ "name": "survivaz-task493",
+ "version": 1,
+ "atlases": [
+  {
+   "key": "held_fishing_rod",
+   "image": "atlases/held_fishing_rod.png",
+   "frameW": 48,
+   "frameH": 48,
+   "columns": 18,
+   "rows": 8,
+   "residency": "resident",
+   "ktx2": "atlases/held_fishing_rod.ktx2",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/held_fishing_rod@2x.png",
+     "ktx2": "atlases/held_fishing_rod@2x.ktx2"
+    }
+   ]
+  },
+  {
+   "key": "fx_fishing",
+   "image": "atlases/fx_fishing.png",
+   "frameW": 64,
+   "frameH": 32,
+   "columns": 8,
+   "rows": 4,
+   "residency": "stream",
+   "ktx2": "atlases/fx_fishing.ktx2",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/fx_fishing@2x.png",
+     "ktx2": "atlases/fx_fishing@2x.ktx2"
+    }
+   ]
+  },
+  {
+   "key": "fx_fishing_line",
+   "image": "atlases/fx_fishing_line.png",
+   "frameW": 4,
+   "frameH": 4,
+   "columns": 1,
+   "rows": 1,
+   "residency": "resident",
+   "ktx2": "atlases/fx_fishing_line.ktx2",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/fx_fishing_line@2x.png",
+     "ktx2": "atlases/fx_fishing_line@2x.ktx2"
+    }
+   ]
+  }
+ ],
+ "sprites": [
+  {
+   "key": "held_fishing_rod",
+   "category": "equipment",
+   "atlas": "held_fishing_rod",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.75
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 18,
+     "directions": 8,
+     "fps": 5,
+     "loop": true,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "frameMeta": {
+      "0": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "1": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "2": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "3": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "18": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "19": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "20": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "21": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "36": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "37": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "38": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "39": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "54": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "55": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "56": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "57": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "72": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "73": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "74": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "75": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "90": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "91": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "92": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "93": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "108": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "109": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "110": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "111": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "126": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "127": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "128": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "129": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      }
+     }
+    },
+    "cast": {
+     "dirStride": 18,
+     "directions": 8,
+     "fps": 10,
+     "loop": false,
+     "frames": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ],
+     "frameMeta": {
+      "4": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "5": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "6": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "7": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "8": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "9": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "22": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "23": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "24": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "25": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "26": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "27": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "40": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "41": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "42": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "43": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "44": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "45": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "58": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "59": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "60": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "61": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "62": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "63": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "76": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "77": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "78": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "79": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "80": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "81": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "94": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "95": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "96": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "97": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "98": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "99": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "112": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "113": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "114": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "115": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "116": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "117": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "130": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "131": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "132": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "133": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "134": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "135": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      }
+     }
+    },
+    "bend": {
+     "dirStride": 18,
+     "directions": 8,
+     "fps": 12,
+     "loop": true,
+     "frames": [
+      10,
+      11,
+      12,
+      13
+     ],
+     "frameMeta": {
+      "10": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "11": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "12": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "13": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "28": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "29": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "30": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "31": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "46": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "47": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "48": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "49": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "64": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "65": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "66": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "67": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "82": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "83": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "84": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "85": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "100": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "101": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "102": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "103": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "118": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "119": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "120": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "121": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "136": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "137": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "138": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "139": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      }
+     }
+    },
+    "lift": {
+     "dirStride": 18,
+     "directions": 8,
+     "fps": 8,
+     "loop": false,
+     "frames": [
+      14,
+      15,
+      16,
+      17
+     ],
+     "frameMeta": {
+      "14": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "15": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "16": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "17": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "32": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "33": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "34": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "35": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "50": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "51": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "52": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "53": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "68": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "69": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "70": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "71": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "86": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "87": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "88": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "89": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "104": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "105": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "106": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "107": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "122": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "123": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "124": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "125": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "140": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "141": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "142": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      },
+      "143": {
+       "anchors": {
+        "grip": {
+         "x": -3,
+         "y": -5
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "key": "fx_bobber_idle",
+   "category": "vfx",
+   "atlas": "fx_fishing",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.75
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 1,
+     "fps": 6,
+     "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "loop": true
+    }
+   }
+  },
+  {
+   "key": "fx_bobber_bite",
+   "category": "vfx",
+   "atlas": "fx_fishing",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.75
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 1,
+     "fps": 10,
+     "frames": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+     ],
+     "loop": false
+    }
+   }
+  },
+  {
+   "key": "fx_cast_splash",
+   "category": "vfx",
+   "atlas": "fx_fishing",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.75
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 1,
+     "fps": 10,
+     "frames": [
+      12,
+      13,
+      14,
+      15
+     ],
+     "loop": false
+    }
+   }
+  },
+  {
+   "key": "fx_fish_thrash",
+   "category": "vfx",
+   "atlas": "fx_fishing",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.75
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 1,
+     "fps": 12,
+     "frames": [
+      16,
+      17,
+      18,
+      19,
+      20,
+      21
+     ],
+     "loop": true
+    }
+   }
+  },
+  {
+   "key": "fx_line_spray",
+   "category": "vfx",
+   "atlas": "fx_fishing",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.75
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 1,
+     "fps": 10,
+     "frames": [
+      22,
+      23,
+      24,
+      25
+     ],
+     "loop": true
+    }
+   }
+  },
+  {
+   "key": "fx_fishing_line_px",
+   "category": "vfx",
+   "atlas": "fx_fishing_line",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 1,
+     "fps": 1,
+     "frames": [
+      0
+     ],
+     "loop": true
+    }
+   }
+  }
+ ]
+}

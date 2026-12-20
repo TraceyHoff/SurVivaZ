@@ -40,6 +40,8 @@ import { roadSpriteKeys, ROAD_FLAGS, signFrameId } from "./road-sign-view.js";
 import { Road, Sign, surfaceDef, signDef, walkAnimRate, petSits, facingAfterTravel } from "@engine/gameplay";
 import { HitReact, NodeRegrow, hitDirRad, Equipment, Worn, SlotDye, INVENTORY_SLOTS, wornCosmetics } from "@engine/gameplay";
 import { Mount, Riding, isHarnessed } from "@engine/gameplay";
+import { FishingFx, type FisherInput } from "./fishing-fx.js"; // ADR-835: rod pose + line + fishing VFX
+import { Fishing } from "@engine/gameplay";
 import { FishCaught, fishWaterClass, isRiverAt, isWaterFrozen, rollFishSpecies } from "@engine/gameplay"; // ADR-808: jumping fish (catch event + ambient species sampler)
 import { harnessOverlayKey, idleGrazing, LAYER_KEY, MOUNT_GAIT_ANIM, MOUNT_SHEET_WILD, mountActOf, mountForeKey, mountGait, mountSpriteKeyOf, riderPose, riderStartTick, saddleOverlayKey, screenNeutralShift, swimClipPx, type MountAct } from "./mount-render.js";
 import { AssetRegistry as AssetRegistryClass } from "@engine/assets";
@@ -113,7 +115,6 @@ import { installGuideArt } from "./task364-art.js";
 import { bloodAtlasSources, footprintAtlasSources, trackAtlasSources, BLOOD_SPRITE_KEY, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
 import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-721: sky-event light pools
 import { adr807AtlasSources, EYESHINE_SPRITE_KEY } from "./adr807-art.js"; // ADR-807: insect sprites + eyeshine glint
-import { rodAtlasSources } from "./fishing-rod-art.js"; // ADR-493: the fishing rod's held sprite
 import { weaponAtlasSources, installWeaponMenuIcons } from "./adr774-art.js"; // ADR-775: ADR-774 weapon held sprites + icons
 import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, noteTrackAtPlayer, snowCoverOf } from "./footprints.js"; // ADR-455
 import { stumpKeys, regrowStageAt, regrowProgress, regrowGrowScale } from "./stumps.js";
@@ -415,7 +416,7 @@ export class IsoView {
       hitFlash: (e) => this.hitPoseOf.get(e)?.flash ?? 0, hitTilt: (e) => this.hitPoseOf.get(e)?.tilt ?? 0,
       animRate: (e, st) => (st === 1 && this.characters.has(e) ? this.walkRate : undefined),
       animChain: (e, st, elapsed) => ((st === 3 || st >= 13) && this.characters.has(e) ? animChainFor(st, this.animCtx(e, elapsed)) : undefined), // ADR-241
-      equipment: VEquip, heldSprite: (item) => this.heldSpriteOf(item), heldDye: (e, slot) => { const a = this.view.getArray(e as Entity, VSlotDye, "colors"); const c = a?.[slot] ?? 0; return c !== 0 ? c : undefined; }, offHand: VOffHand, offHandSprite: (item) => this.offHandSpriteOf(item),
+      equipment: VEquip, heldSprite: (item) => this.heldSpriteOf(item), heldPose: (e) => this.fishingFx.heldPose(e), heldDye: (e, slot) => { const a = this.view.getArray(e as Entity, VSlotDye, "colors"); const c = a?.[slot] ?? 0; return c !== 0 ? c : undefined; }, offHand: VOffHand, offHandSprite: (item) => this.offHandSpriteOf(item),
       ...(cat ? { appearance: this.appearanceBinding() } : {}) });
   }
   /** ADR-370: boot warm-up result (first-view page-ins), read by main.ts for the load-cost breakdown. */
@@ -704,7 +705,6 @@ export class IsoView {
         paintGroup("track", () => trackAtlasSources({}, paintPool)),
         paintGroup("blood", () => bloodAtlasSources({}, paintPool)), // ADR-724
         paintGroup("sky", () => skyGlowAtlasSources({}, paintPool)), // ADR-721
-        paintGroup("rod", () => rodAtlasSources({}, paintPool)),
         paintGroup("adr774", () => weaponAtlasSources({}, paintPool)), // ADR-775
         paintGroup("adr807", () => adr807AtlasSources({}, paintPool)), // ADR-807
       ]);
@@ -1393,16 +1393,27 @@ export class IsoView {
         // WebGL2 only (r.vfx), like the footprints/eyeshine above. No sim state.
         if (r.vfx) {
           if (this.fishLeapWorld !== net) {
-            this.fishLeapOff?.(); this.fishLeapQueue.length = 0;
+            this.fishLeapOff?.(); this.fishLeapQueue.length = 0; this.fishingFx.clear(r.vfx);
             this.fishLeapWorld = net;
-            this.fishLeapOff = net.events.on(FishCaught, (p: { entity: Entity; item: number; count: number; x: number; y: number }) => { if (this.fishLeapQueue.length < 8) this.fishLeapQueue.push({ x: p.x, y: p.y, item: p.item }); });
+            // ADR-835: the catch also starts the rod choreography (bite dip, bend, thrash, lift); the leap waits for the lift (due, renderer clock)
+            this.fishLeapOff = net.events.on(FishCaught, (p: { entity: Entity; item: number; count: number; x: number; y: number }) => { const wait = this.fishingFx.onCaught(p.entity); if (wait >= 0 && this.fishLeapQueue.length < 8) this.fishLeapQueue.push({ x: p.x, y: p.y, item: p.item, due: this.fishingFx.time + wait }); });
           }
           const idOf = (k: string): number | undefined => this.rs(k)?.id;
+          // ADR-835: fishing presentation: every fisher with a line out (the local predicted one on a client) drives the held rod pose + line and the fx_fishing water VFX
+          const fishers = this.fisherScratch; fishers.length = 0;
+          if (net.isRegistered(Fishing)) for (const fe of net.query([Fishing, Transform])) {
+            const fve = this.map.get(fe); if (fve === undefined) continue;
+            fishers.push({ ne: fe, ve: fve, castX: net.getField(fe, Fishing, "castX")!, castY: net.getField(fe, Fishing, "castY")!, waitTick: net.getField(fe, Fishing, "waitUntilTick")!, x: net.getField(fe, Transform, "x")!, y: net.getField(fe, Transform, "y")! });
+          }
+          if (fishers.length > 0 || this.fishingFx.active > 0) this.fishingFx.update(r.vfx.now, fishers, r.vfx, idOf, (x, y) => (tiles ? groundZ(tiles, x, y, 0) : 0));
           if (defs && tiles) {
-            for (const c of this.fishLeapQueue.splice(0)) {
+            const q = this.fishLeapQueue; let w = 0;
+            for (const c of q) {
+              if (c.due > r.vfx.now) { q[w++] = c; continue; }
               const key = defs.items.get(c.item)?.key;
               if (key) this.fishLeaps.catchLeap(r.vfx, idOf, c.x, c.y, groundZ(tiles, c.x, c.y, 0), key); // event x/y are the cast tile's centre already
             }
+            q.length = w;
           } else this.fishLeapQueue.length = 0;
           const nowMs = performance.now(); const ldt = this.fishLeapLastMs ? Math.min(0.1, (nowMs - this.fishLeapLastMs) / 1000) : 0; this.fishLeapLastMs = nowMs;
           if (ldt > 0) {
@@ -1487,7 +1498,15 @@ export class IsoView {
   private readonly footprints = new FootprintStore(); private readonly footprintOverlays: VfxSpawn[] = [];
   /** ADR-808: jumping-fish driver + the FishCaught subscription (per net world) and its queue. */
   private readonly fishLeaps = new FishLeapFx(); private fishLeapWorld: World | undefined; private fishLeapOff: (() => void) | undefined;
-  private readonly fishLeapQueue: { x: number; y: number; item: number }[] = []; private fishLeapLastMs = 0;
+  private readonly fishLeapQueue: { x: number; y: number; item: number; due: number }[] = []; private fishLeapLastMs = 0;
+  /** ADR-835: rod pose / line / water VFX driver (heldPose binding) + its per-frame fisher scratch list. */
+  private readonly fisherScratch: FisherInput[] = [];
+  private readonly fishingFx = new FishingFx({ retain: () => this.streamFishingFx(1), release: () => this.streamFishingFx(-1) });
+  /** ADR-835: hold the streamed fx_fishing page while anyone fishes (retainSprite is WebGL2-only, like the other page streams). */
+  private streamFishingFx(d: 1 | -1): void {
+    const a = this.renderer.atlas as unknown as { retainSprite?: (id: number) => void; releaseSprite?: (id: number) => void } | undefined; const id = this.sid("fx_bobber_idle");
+    if (id === undefined) return; if (d > 0) a?.retainSprite?.(id); else a?.releaseSprite?.(id);
+  }
   private footprintSpriteId: number | undefined;
   private snowBootSpriteId: number | undefined;
   private snowPawSpriteId: number | undefined;
