@@ -1,75 +1,101 @@
-// ADR-808 client art: every species has a unique code-painted inventory icon (the
-// ADR-806 install, extended) and a unique in-water sprite on the ADR-808 strip; the
-// strip's frame order matches the pack/adr808 manifest fragment; view.ts carries the
-// FishCaught -> catchLeap wiring and the adr808 paint group.
+// ADR-808 / ADR-833 fish art: the 14 species inventory icons are binary art on atlas items_fish and the
+// in-water fish sprites + leap splash are binary art on atlas fx_fish (pack/adr808 fragment, real PNG + KTX2,
+// 8x8 grid of 64x32 cells, 4-frame idle animations). The ADR-806 / ADR-808 runtime painters are retired; view.ts
+// carries the FishCaught -> catchLeap wiring and no adr808 paint group.
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { ADR806_ITEM_KEYS, paintAdr806ItemIconPixels } from "../src/adr806-art.js";
-import { ADR808_FISH_KEYS, paintAdr808Pixels } from "../src/adr808-art.js";
+import { existsSync, readFileSync } from "node:fs";
+import { decodeRgba } from "./png-rgba.js";
 
+const SPECIES = ["lake_perch", "pike", "river_trout", "run_salmon", "eel", "sturgeon", "sunfish", "catfish", "walleye", "spring_crappie", "summer_bass", "lake_trout", "burbot", "whitefish"] as const;
 const NEW_KEYS = ["sunfish", "catfish", "walleye", "spring_crappie", "summer_bass", "lake_trout", "burbot", "whitefish"] as const;
-const opaque = (pixels: Uint8ClampedArray, x0 = 0, y0 = 0, w = 48, h = 48, stride = 48): number => {
-  let n = 0;
-  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (pixels[(y * stride + x) * 4 + 3]! > 0) n++;
-  return n;
-};
-const cellSignature = (pixels: Uint8ClampedArray, cell: number, cw: number, ch: number, stride: number): string => {
-  let s = 0, hash = 0;
-  const x0 = (cell % 8) * cw, y0 = Math.floor(cell / 8) * ch;
-  for (let y = y0; y < y0 + ch; y++) for (let x = x0; x < x0 + cw; x++) {
-    const i = (y * stride + x) * 4;
-    s += pixels[i + 3]!;
-    hash = (Math.imul(hash, 31) + pixels[i]! * 3 + pixels[i + 1]! * 5 + pixels[i + 2]! * 7 + pixels[i + 3]!) >>> 0;
-  }
-  return `${s}:${hash}`;
-};
+const FISH_KEYS = ["fish", ...SPECIES] as const;
 
-describe("ADR-808 species icons (ADR-806 install, extended)", () => {
-  it("all eight new species paint an icon, each distinct from every other species icon", () => {
-    for (const k of NEW_KEYS) expect(ADR806_ITEM_KEYS).toContain(k);
-    const sigs = new Map<string, string>();
-    for (const k of ADR806_ITEM_KEYS) {
-      const icon = paintAdr806ItemIconPixels(k)!;
-      expect(icon, k).toBeDefined();
-      expect(opaque(icon.pixels), k).toBeGreaterThan(150);
-      const sig = cellSignature(icon.pixels, 0, 48, 48, 48);
-      expect(sigs.has(sig), `${k} duplicates ${[...sigs.entries()].find(([, v]) => v === sig)?.[0]}`).toBe(false);
-      sigs.set(sig, k);
+type Sprite = { key: string; atlas: string; category: string; anchor: { x: number; y: number }; animations: { idle: { frames: number[]; fps: number; loop?: boolean } } };
+type Atlas = { key: string; columns: number; rows: number; frameW: number; frameH: number; image: string; ktx2: string; residency?: string; pages?: { scale: number; image: string; ktx2: string }[] };
+const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), "utf8");
+
+describe("ADR-808 species icons (ADR-833: binary items_fish art)", () => {
+  const items = JSON.parse(read("../../../packages/assets/pack/items/manifest.items.json")) as { atlases: Atlas[]; sprites: Sprite[] };
+  it("all eight ADR-808 species (and all 14) have an items_fish icon sprite, each on its own frame", () => {
+    for (const k of NEW_KEYS) expect(SPECIES).toContain(k);
+    const frames = SPECIES.map((k) => {
+      const s = items.sprites.find((x) => x.key === k);
+      expect(s, k).toBeDefined();
+      expect(s!.atlas, k).toBe("items_fish");
+      return s!.animations.idle.frames[0]!;
+    });
+    expect(new Set(frames).size).toBe(SPECIES.length); // 14 species, 14 distinct icon cells
+  });
+  it("the items_fish icon cells are pairwise distinct drawings", () => {
+    const atlas = items.atlases.find((a) => a.key === "items_fish")!;
+    const img = decodeRgba(readFileSync(new URL("../../../packages/assets/pack/items/" + atlas.image, import.meta.url)));
+    const sigs = new Set<string>();
+    for (const k of SPECIES) {
+      const f = items.sprites.find((x) => x.key === k)!.animations.idle.frames[0]!;
+      const x0 = (f % atlas.columns) * atlas.frameW, y0 = Math.floor(f / atlas.columns) * atlas.frameH; const cell: number[] = []; let opaque = 0;
+      for (let y = y0; y < y0 + atlas.frameH; y++) for (let x = x0; x < x0 + atlas.frameW; x++) { const q = (y * img.w + x) * 4; if (img.rgba[q + 3]) opaque++; cell.push(img.rgba[q]!, img.rgba[q + 1]!, img.rgba[q + 2]!, img.rgba[q + 3]!); }
+      expect(opaque, k).toBeGreaterThan(100);
+      sigs.add(cell.join(","));
     }
-    expect(sigs.size).toBe(ADR806_ITEM_KEYS.length); // 14 species, 14 distinct icons
+    expect(sigs.size).toBe(SPECIES.length);
   });
 });
 
-describe("ADR-808 in-water strip", () => {
-  it("paints a 512x64 strip; every frame is painted and pairwise distinct", () => {
-    const strip = paintAdr808Pixels();
-    expect([strip.width, strip.height]).toEqual([512, 64]);
-    const sigs = new Set<string>();
-    for (let f = 0; f < 16; f++) {
-      expect(opaque(strip.pixels, (f % 8) * 64, Math.floor(f / 8) * 32, 64, 32, 512), `frame ${f}`).toBeGreaterThan(60);
-      sigs.add(cellSignature(strip.pixels, f, 64, 32, 512));
-    }
-    expect(sigs.size).toBe(16); // 15 fish + splash, no two alike (no recolours of one drawing)
+describe("ADR-833 in-water fx_fish atlas (replaces the ADR-808 runtime strip)", () => {
+  const manifest = JSON.parse(read("../../../packages/assets/pack/adr808/manifest.adr808.json")) as { atlases: Atlas[]; sprites: Sprite[] };
+  const dir = new URL("../../../packages/assets/pack/adr808/", import.meta.url);
+
+  it("the pack/adr808 fragment names the real fx_fish PNG + KTX2 (1x and exact 2x), 8x8 of 64x32", () => {
+    expect(manifest.atlases.length).toBe(1);
+    const a = manifest.atlases[0]!;
+    expect(a.key).toBe("fx_fish");
+    expect([a.columns, a.rows, a.frameW, a.frameH]).toEqual([8, 8, 64, 32]);
+    expect(a.image).toBe("atlases/fx_fish.png"); expect(a.ktx2).toBe("atlases/fx_fish.ktx2");
+    expect(a.pages).toEqual([{ scale: 2, image: "atlases/fx_fish@2x.png", ktx2: "atlases/fx_fish@2x.ktx2" }]);
+    for (const rel of [a.image, a.ktx2, a.pages![0]!.image, a.pages![0]!.ktx2]) expect(existsSync(new URL(rel, dir)), rel).toBe(true);
+    const img = decodeRgba(readFileSync(new URL(a.image, dir)));
+    const img2 = decodeRgba(readFileSync(new URL(a.pages![0]!.image, dir)));
+    expect([img.w, img.h]).toEqual([512, 256]);
+    expect([img2.w, img2.h]).toEqual([1024, 512]);
+    expect(manifest.atlases.some((x) => x.key === "adr808_fish")).toBe(false);
   });
 
-  it("the frame order matches the pack/adr808 manifest fragment, sprite for sprite", () => {
-    const manifest = JSON.parse(readFileSync(new URL("../../../packages/assets/pack/adr808/manifest.adr808.json", import.meta.url), "utf8")) as {
-      atlases: { key: string; columns: number; rows: number; frameW: number; frameH: number }[];
-      sprites: { key: string; atlas: string; animations: { idle: { frames: number[] } } }[];
-    };
-    expect(manifest.atlases).toEqual([{ columns: 8, frameH: 32, frameW: 64, image: "../atlases/vfx.png", key: "adr808_fish", ktx2: "../atlases/vfx.ktx2", rows: 2 }]);
-    const want = [...ADR808_FISH_KEYS.map((k) => `fx_fish_${k}`), "fx_splash"];
+  it("15 species sprites + fx_splash, same keys, centre anchors, 4-frame idle animations on atlas fx_fish", () => {
+    const want = [...FISH_KEYS.map((k) => "fx_fish_" + k), "fx_splash"];
     expect(manifest.sprites.map((s) => s.key)).toEqual(want);
-    manifest.sprites.forEach((s, i) => { expect(s.atlas).toBe("adr808_fish"); expect(s.animations.idle.frames).toEqual([i]); });
+    manifest.sprites.forEach((s, i) => {
+      expect(s.atlas, s.key).toBe("fx_fish");
+      expect(s.category, s.key).toBe("vfx");
+      expect(s.anchor, s.key).toEqual({ x: 0.5, y: 0.5 });
+      expect(s.animations.idle.frames, s.key).toEqual([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 3]);
+      if (s.key === "fx_splash") { expect(s.animations.idle.fps).toBe(10); expect(s.animations.idle.loop).toBe(false); }
+      else { expect(s.animations.idle.fps, s.key).toBe(8); expect(s.animations.idle.loop, s.key).toBe(true); }
+    });
+  });
+
+  it("every fx_fish frame is painted, and the 15 species' first frames are pairwise distinct", () => {
+    const img = decodeRgba(readFileSync(new URL("atlases/fx_fish.png", dir)));
+    const cell = (f: number): { sig: string; opaque: number } => {
+      const x0 = (f % 8) * 64, y0 = Math.floor(f / 8) * 32; let opaque = 0; const px: number[] = [];
+      for (let y = y0; y < y0 + 32; y++) for (let x = x0; x < x0 + 64; x++) { const q = (y * img.w + x) * 4; if (img.rgba[q + 3]) opaque++; px.push(img.rgba[q]!, img.rgba[q + 1]!, img.rgba[q + 2]!, img.rgba[q + 3]!); }
+      return { sig: px.join(","), opaque };
+    };
+    for (let f = 0; f < 64; f++) expect(cell(f).opaque, "frame " + f).toBeGreaterThan(20);
+    const firsts = new Set(FISH_KEYS.map((_, i) => cell(i * 4).sig));
+    expect(firsts.size).toBe(15); // no recolours of one drawing
   });
 });
 
 describe("ADR-808 view wiring (source pins)", () => {
-  const viewSrc = readFileSync(new URL("../src/view.ts", import.meta.url), "utf8");
+  const viewSrc = read("../src/view.ts");
   it("the catch leap rides FishCaught and the ambient sampler rolls the real tables", () => {
     expect(viewSrc).toContain("net.events.on(FishCaught,");
     expect(viewSrc).toContain("this.fishLeaps.catchLeap(");
     expect(viewSrc).toContain("rollFishSpecies(defs.fishing, fishWaterClass(river, depth === WaterDepth.Deep), seasonAt(net).index, Math.random(), defs.itemId(\"fish\"))");
-    expect(viewSrc).toContain("paintGroup(\"adr808\", () => adr808AtlasSources({}, paintPool))");
+  });
+  it("the adr808 runtime paint group is gone (ADR-833)", () => {
+    expect(viewSrc).not.toContain("paintGroup(\"adr808\"");
+    expect(viewSrc).not.toContain("adr808AtlasSources");
+    expect(existsSync(new URL("../src/adr808-art.ts", import.meta.url))).toBe(false);
   });
 });

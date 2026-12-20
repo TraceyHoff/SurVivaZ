@@ -7,7 +7,12 @@ import { AbandonedKind, CHRONICLE, DiscoveryKind, discoveryName, placeName, type
 import { chronicleLine } from "../src/chronicle-text.js";
 import { buildGuidePanel } from "../src/guide-panel.js";
 import { discoveryText } from "../src/discovery.js";
-import { ADR806_ITEM_KEYS, adr806ItemIconsCss, paintAdr806ItemIconPixels } from "../src/adr806-art.js";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { decodeRgba } from "./png-rgba.js";
+
+// ADR-833: the 14 fish species icons are binary art (atlas items_fish) with static CSS rules; the ADR-806 runtime painter is retired.
+const ADR806_ITEM_KEYS = ["lake_perch", "pike", "river_trout", "run_salmon", "eel", "sturgeon", "sunfish", "catfish", "walleye", "spring_crappie", "summer_bass", "lake_trout", "burbot", "whitefish"] as const;
 
 (globalThis as { matchMedia?: unknown }).matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 
@@ -51,33 +56,64 @@ describe("ADR-806 journal place names", () => {
   });
 });
 
-describe("ADR-806 species icons", () => {
-  const opaque = (pixels: Uint8ClampedArray): number => {
-    let n = 0;
-    for (let i = 3; i < pixels.length; i += 4) if (pixels[i]! > 0) n++;
-    return n;
+describe("ADR-806 species icons (ADR-833: binary items_fish art)", () => {
+  const items = JSON.parse(readFileSync(resolve("packages/assets/pack/items/manifest.items.json"), "utf8")) as {
+    atlases: { key: string; frameW: number; frameH: number; columns: number; rows: number; image: string; ktx2: string; pages?: { scale: number; image: string; ktx2: string }[] }[];
+    sprites: { key: string; atlas: string; category: string; animations: { idle: { frames: number[] } } }[];
   };
+  const atlas = items.atlases.find((a) => a.key === "items_fish")!;
+  const packDir = resolve("packages/assets/pack/items") + "/";
 
-  it("every species paints a real 48x48 icon; unknown keys paint nothing", () => {
-    for (const key of ADR806_ITEM_KEYS) {
-      const icon = paintAdr806ItemIconPixels(key)!;
-      expect(icon, key).toBeDefined();
-      expect(icon.width).toBe(48); expect(icon.height).toBe(48);
-      expect(icon.pixels[3], key).toBe(0); // transparent corner
-      expect(opaque(icon.pixels), key).toBeGreaterThan(200);
+  it("each of the 14 species resolves to its own items_fish sprite, backed by real PNG + KTX2 files (1x and 2x)", () => {
+    expect(atlas).toBeDefined();
+    expect([atlas.frameW, atlas.frameH, atlas.columns, atlas.rows]).toEqual([32, 32, 7, 2]);
+    for (const rel of [atlas.image, atlas.ktx2, atlas.pages![0]!.image, atlas.pages![0]!.ktx2]) expect(existsSync(packDir + rel), rel).toBe(true);
+    const frames = new Set<number>();
+    ADR806_ITEM_KEYS.forEach((key, i) => {
+      const hits = items.sprites.filter((s) => s.key === key);
+      expect(hits.length, key).toBe(1);
+      expect(hits[0]!.atlas, key).toBe("items_fish");
+      expect(hits[0]!.animations.idle.frames, key).toEqual([i]);
+      frames.add(hits[0]!.animations.idle.frames[0]!);
+    });
+    expect(frames.size).toBe(ADR806_ITEM_KEYS.length);
+    // the generic fish icon keeps its shipped binary art in items_icons
+    expect(items.sprites.find((s) => s.key === "fish")!.atlas).toBe("items_icons");
+  });
+
+  it("the species icons are real art, pairwise distinct, with binary alpha", () => {
+    const img = decodeRgba(readFileSync(packDir + atlas.image));
+    expect([img.w, img.h]).toEqual([224, 64]);
+    const sigs = new Set<string>();
+    for (let f = 0; f < ADR806_ITEM_KEYS.length; f++) {
+      const x0 = (f % 7) * 32, y0 = Math.floor(f / 7) * 32; let opaque = 0; const cell: number[] = [];
+      for (let y = y0; y < y0 + 32; y++) for (let x = x0; x < x0 + 32; x++) {
+        const q = (y * img.w + x) * 4; const a = img.rgba[q + 3]!;
+        expect(a === 0 || a === 255, ADR806_ITEM_KEYS[f] + " alpha " + a).toBe(true);
+        if (a) opaque++;
+        cell.push(img.rgba[q]!, img.rgba[q + 1]!, img.rgba[q + 2]!, a);
+      }
+      expect(opaque, ADR806_ITEM_KEYS[f]).toBeGreaterThan(100);
+      sigs.add(cell.join(","));
     }
-    expect(paintAdr806ItemIconPixels("fish")).toBeUndefined();
-    expect(paintAdr806ItemIconPixels("not_a_fish")).toBeUndefined();
+    expect(sigs.size).toBe(ADR806_ITEM_KEYS.length);
   });
 
-  it("the species are visually distinct (no two icons share a silhouette render)", () => {
-    const renders = ADR806_ITEM_KEYS.map((k) => Buffer.from(paintAdr806ItemIconPixels(k)!.pixels).toString("base64"));
-    expect(new Set(renders).size).toBe(ADR806_ITEM_KEYS.length);
+  it("gameplay-panels.css has a static [data-icon] rule per species, and no runtime adr806 icon style is installed", () => {
+    const css = readFileSync(resolve("apps/client/src/gameplay-panels.css"), "utf8");
+    for (const key of ADR806_ITEM_KEYS) expect(css, key).toContain('[data-icon="' + key + '"]');
+    expect(css).toContain("items/atlases/items_fish.png");
+    const viewSrc = readFileSync(resolve("apps/client/src/view.ts"), "utf8");
+    expect(viewSrc).not.toContain("installAdr806ItemIcons");
+    expect(viewSrc).not.toContain("adr806-art");
+    expect(existsSync(resolve("apps/client/src/adr806-art.ts"))).toBe(false);
   });
 
-  it("the CSS installer emits one rule per species", () => {
-    const urls = new Map(ADR806_ITEM_KEYS.map((k) => [k, `data:image/png;base64,${k}`]));
-    const css = adr806ItemIconsCss(urls);
-    for (const key of ADR806_ITEM_KEYS) expect(css).toContain(`[data-icon="${key}"]`);
+  it("no client source imports the retired adr806-art / adr808-art painters", () => {
+    const dir = resolve("apps/client/src");
+    for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts"))) {
+      const src = readFileSync(dir + "/" + f, "utf8");
+      expect(/adr80[68]-art/.test(src), f).toBe(false);
+    }
   });
 });

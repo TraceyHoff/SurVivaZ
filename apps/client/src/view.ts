@@ -104,7 +104,6 @@ import { adr707AtlasSources, installAdr707MenuIcons } from "./adr707-art.js"; //
 import { adr763AtlasSources, installAdr763MenuIcons } from "./adr763-art.js"; // ADR-763: Crew Station roster board
 import { adr784AtlasSources, installAdr784MenuIcons } from "./adr784-art.js"; // ADR-784: bait pile + snare art
 import { adr790AtlasSources, installAdr790ItemIcons, installAdr790MenuIcons } from "./adr790-art.js"; // ADR-790: fermentation barrel + brewed drink art
-import { installAdr806ItemIcons } from "./adr806-art.js"; // ADR-806: fish species item icons
 import { adr636AtlasSources, installAdr636MenuIcons, ADR636_ATLAS_KEYS } from "./adr636-art.js"; // ADR-636: tier-variant fittings
 import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale painted-PNG hashes after boot
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
@@ -114,7 +113,6 @@ import { installGuideArt } from "./task364-art.js";
 import { bloodAtlasSources, footprintAtlasSources, trackAtlasSources, BLOOD_SPRITE_KEY, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
 import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-721: sky-event light pools
 import { adr807AtlasSources, EYESHINE_SPRITE_KEY } from "./adr807-art.js"; // ADR-807: insect sprites + eyeshine glint
-import { adr808AtlasSources } from "./adr808-art.js"; // ADR-808: in-water fish sprites + leap splash
 import { rodAtlasSources } from "./fishing-rod-art.js"; // ADR-493: the fishing rod's held sprite
 import { weaponAtlasSources, installWeaponMenuIcons } from "./adr774-art.js"; // ADR-775: ADR-774 weapon held sprites + icons
 import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, noteTrackAtPlayer, snowCoverOf } from "./footprints.js"; // ADR-455
@@ -709,7 +707,6 @@ export class IsoView {
         paintGroup("rod", () => rodAtlasSources({}, paintPool)),
         paintGroup("adr774", () => weaponAtlasSources({}, paintPool)), // ADR-775
         paintGroup("adr807", () => adr807AtlasSources({}, paintPool)), // ADR-807
-        paintGroup("adr808", () => adr808AtlasSources({}, paintPool)), // ADR-808
       ]);
     } finally {
       paintPool?.terminate();
@@ -742,7 +739,6 @@ export class IsoView {
     installAdr784MenuIcons(); // ADR-784: bait pile + snare build-menu icons
     installAdr790MenuIcons(); // ADR-790: fermentation barrel build-menu icon
     installAdr790ItemIcons(); // ADR-790: brewed drink item icons
-    installAdr806ItemIcons(); // ADR-806: fish species item icons
     // ADR-421: the three boat kits have no atlas cell or CSS rule either — paint them at runtime from
     // the boats' own world art. Safe no-op without a canvas.
     // ADR-422: the three motorboat kits likewise — paint them at runtime from the motorboats' own

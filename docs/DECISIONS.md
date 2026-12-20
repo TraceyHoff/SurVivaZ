@@ -19192,3 +19192,14 @@ Accepted 2026-12-19. **Context.** After ADR-831 improved steady-state mobile per
   - `networkSystem` total CPU: **2,871.6 ms -> <1,140 ms (>60% reduction)**; `buildTimed`: **1,521.4 ms -> 1,191.4 ms (-22%)**; `createImageBitmap`: **1,369.8 ms -> 949.3 ms (-31%)**.
 
 **Verification.** `packages/world/test/adr832_shore_precompute.test.ts`, `packages/gameplay/test/adr832_client_no_cold_river.test.ts`, `packages/net/test/adr832_delta_apply_and_active_interp.test.ts`, `packages/render/test/adr832_mobile_terrain_prewarm.test.ts`, full `pnpm typecheck`, full `vitest run`, client dist size check, and 3-platform headless Playwright (Galaxy A16 touch, PC, Xbox Edge: 0 console/page errors).
+
+## ADR-833: Fish art replacement — binary solid-cel pixel art for all 15 fish species (SurVivaZ)
+
+Accepted 2026-12-19. **Context.** Art & Assets delivered realistic solid-cel pixel art replacing every code-drawn fish asset from ADR-806 (14 runtime-painted 48x48 species inventory icons injected as a runtime style element adr806-item-icons) and ADR-808 (the runtime-painted 512x64 in-water strip, atlas adr808_fish, 15 static fish frames + fx_splash).
+
+**Decision.**
+- Icons: new atlas items_fish (32x32 cells, 7x2, PNG + KTX2 with exact 2x pages, residency resident) in pack/items/atlases/; its atlas entry and the 14 species sprite entries are appended to pack/items/manifest.items.json (add-only). gen_icon_css.py now emits items_fish, giving static [data-icon="<species>"] rules in gameplay-panels.css. The generic fish icon is unchanged (already binary art in items_icons).
+- World: pack/adr808/manifest.adr808.json now carries the real fx_fish atlas (8x8 of 64x32, PNG + KTX2 + 2x pages, residency "stream" on the atlas) stored in pack/adr808/atlases/; same sprite keys fx_fish_<item> and fx_splash, centre anchors, left-facing. Each fish idle is a 4-frame 8 fps loop; fx_splash is a 4-frame 10 fps non-looping animation. The fragment keeps its name, so manifest-index.ts needs no new entry; the fragment is not flagged stream: true because the atlas already declares its residency.
+- Retired: apps/client/src/adr806-art.ts and apps/client/src/adr808-art.ts, plus their import, installAdr806ItemIcons() call and adr808 paint group in view.ts. fishLeap.ts is unchanged (VfxLayer plays idle loops on the render clock). The held fishing rod painter (fishing-rod-art.ts) is out of scope and stays.
+
+**Verification.** lock:ids:pack (adds the 14 species sprite ids 7394-7407), art:shard-manifest, art:check-manifest-size, pnpm typecheck, pnpm -r build, dist size check, full vitest run, and 3-platform headless Playwright (Galaxy A16 touch, PC, Xbox Edge). Tests adr806_exploration, adr808_fish_art and adr548_boot_phases now assert the binary art and the absence of the retired painters.

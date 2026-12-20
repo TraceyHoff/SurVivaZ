@@ -7378,7 +7378,21 @@
     "sleep_tuck_hair_wavy_female": 7390,
     "sleep_tuck_hair_wavy_male": 7391,
     "sleep_tuck_head_female": 7392,
-    "sleep_tuck_head_male": 7393
+    "sleep_tuck_head_male": 7393,
+    "burbot": 7394,
+    "catfish": 7395,
+    "eel": 7396,
+    "lake_perch": 7397,
+    "lake_trout": 7398,
+    "pike": 7399,
+    "river_trout": 7400,
+    "run_salmon": 7401,
+    "spring_crappie": 7402,
+    "sturgeon": 7403,
+    "summer_bass": 7404,
+    "sunfish": 7405,
+    "walleye": 7406,
+    "whitefish": 7407
   },
   "sounds": {
     "amb_rain": 1,

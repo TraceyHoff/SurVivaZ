@@ -405,6 +405,23 @@
         }
       ],
       "ktx2": "atlases/items_veh_extra.ktx2"
+    },
+    {
+      "key": "items_fish",
+      "image": "atlases/items_fish.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 7,
+      "rows": 2,
+      "residency": "resident",
+      "ktx2": "atlases/items_fish.ktx2",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/items_fish@2x.png",
+          "ktx2": "atlases/items_fish@2x.ktx2"
+        }
+      ]
     }
   ],
   "sprites": [
@@ -21567,6 +21584,244 @@
         "idle": {
           "frames": [
             19
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "lake_perch",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "pike",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "river_trout",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "run_salmon",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "eel",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "sturgeon",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "sunfish",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "catfish",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "walleye",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            8
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "spring_crappie",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            9
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "summer_bass",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            10
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "lake_trout",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            11
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "burbot",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            12
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "whitefish",
+      "category": "item",
+      "atlas": "items_fish",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            13
           ],
           "fps": 1
         }
