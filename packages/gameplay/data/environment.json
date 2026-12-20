@@ -237,9 +237,12 @@
       ]
     }
   ],
-  "altitudeLapse": 0.6,
-  "altitudeLapseColdCap": 30,
-  "altitudeLapseWarmCap": 15,
+  "altitudeLapse": 0.45,
+  "altitudeLapseKneeLevel": 70,
+  "altitudeLapseUpperRate": 0.3,
+  "altitudeLapseWarmRate": 0.1,
+  "altitudeLapseColdCap": 45,
+  "altitudeLapseWarmCap": 2,
   "humidityPerIntensity": 0.4,
   "windChillPerSpeed": 1.5,
   "windWetSynergyMul": 0.5,

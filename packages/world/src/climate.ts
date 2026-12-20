@@ -9,22 +9,34 @@ export interface ClimateSample extends BaseClimate { windDir: number; windSpeed:
 /** Gameplay-owned curves combining base climate, time of day and weather. */
 export interface ClimateModel { sample(base: BaseClimate, ctx: ClimateContext): ClimateSample }
 
-/** ADR-530: caps on the total altitude-lapse effect (°C). The lapse rate (0.6 °C/level) stays exact
- *  for the first 50 levels up and the first 25 levels down — where most play happens — and saturates
- *  beyond: a +100 peak reads −30 °C, not −60 °C; a −100 canyon floor reads +15 °C, not +60 °C.
- *  The cold cap is the wider one: cold is survivable with fur and shelter (a summer peak at −9 °C
- *  at noon is bitter but climbable), while the warm cap is tighter because a canyon floor already
- *  sits near the summer heat-wave band — +15 keeps it hot (36 °C at noon) without becoming an oven.
- *  The ±250 follow-up re-tunes these knobs, it does not remove them. */
-export const ALTITUDE_LAPSE_COLD_CAP = 30;
-export const ALTITUDE_LAPSE_WARM_CAP = 15;
-/** Temperature offset (°C) from altitude: −rate per level up, +rate per level down, capped. */
-export function altitudeLapseEffect(altitude: number, rate = 0.6, coldCap = ALTITUDE_LAPSE_COLD_CAP, warmCap = ALTITUDE_LAPSE_WARM_CAP): number {
-  const effect = Math.min(warmCap, Math.max(-coldCap, -rate * altitude));
+/** ADR-830: the altitude lapse, calibrated to the terrain's own scale (1 level = 1 m, sea level = 0, height range
+ *  -100..100, rock line 55, snow line MASSIF_SNOW_LINE = 70). Cooling is continuous and piecewise-linear:
+ *    - 0 .. snow line: 0.45 °C per level. The summer afternoon air tops out near 31 °C at sea level, so the snow line
+ *      (70 levels, -31.5 °C) sits right at freezing on a summer afternoon, and the summer night there is bitter.
+ *    - above the snow line: 0.3 °C per level (a gentler continuation: the 100-level summit is -40.5 °C, a ~10 °C
+ *      afternoon-to-summit drop on top of the snow line, not a plateau), capped at ALTITUDE_LAPSE_COLD_CAP.
+ *    - below sea level: a subtle 0.1 °C per level of warmth (valleys, pits), capped at ALTITUDE_LAPSE_WARM_CAP.
+ *  Sea level (0) is exactly 0 °C: the existing season / biome balance is untouched on lowlands. Supersedes the ADR-530
+ *  numbers (0.6 °C/level, hard cap 30 at 50 levels, +15 below), which flattened everything above 50 levels and
+ *  warmed every basin by up to 15 °C. */
+export const ALTITUDE_LAPSE_RATE = 0.45;
+export const ALTITUDE_LAPSE_KNEE_LEVEL = 70;
+export const ALTITUDE_LAPSE_UPPER_RATE = 0.3;
+export const ALTITUDE_LAPSE_WARM_RATE = 0.1;
+export const ALTITUDE_LAPSE_COLD_CAP = 45;
+export const ALTITUDE_LAPSE_WARM_CAP = 2;
+/** The shape knobs beyond the headline rate (data/environment.json: altitudeLapseKneeLevel / UpperRate / WarmRate). */
+export interface AltitudeLapseShape { readonly kneeLevel?: number | undefined; readonly upperRate?: number | undefined; readonly warmRate?: number | undefined }
+/** Temperature offset (°C) from altitude (levels above sea level): continuous, monotonic non-increasing in altitude. */
+export function altitudeLapseEffect(altitude: number, rate = ALTITUDE_LAPSE_RATE, coldCap = ALTITUDE_LAPSE_COLD_CAP, warmCap = ALTITUDE_LAPSE_WARM_CAP, shape: AltitudeLapseShape = {}): number {
+  const knee = shape.kneeLevel ?? ALTITUDE_LAPSE_KNEE_LEVEL, upper = shape.upperRate ?? ALTITUDE_LAPSE_UPPER_RATE, warmRate = shape.warmRate ?? ALTITUDE_LAPSE_WARM_RATE;
+  const effect = altitude >= 0
+    ? -Math.min(coldCap, altitude <= knee ? rate * altitude : rate * knee + upper * (altitude - knee))
+    : Math.min(warmCap, warmRate * -altitude);
   return effect === 0 ? 0 : effect; // never leak -0 into temperature sums
 }
 
-/** Default model: ±6 °C day/night sine (coldest at midnight), altitude lapse (ADR-530: capped, see
+/** Default model: ±6 °C day/night sine (coldest at midnight), altitude lapse (ADR-830, see
  *  altitudeLapseEffect), weather cools by 3 °C × intensity and adds humidity. */
 export const DefaultClimateModel: ClimateModel = {
   sample(b, { time, weather }) {

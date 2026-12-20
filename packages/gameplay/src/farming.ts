@@ -20,12 +20,12 @@ import { populationTile } from "./population.js";
 import { nearWater, tileIsWater } from "./systems/vitals.js";
 import { siltAt } from "./flood.js"; // ADR-787: flood silt (flood.ts imports no farming module — no cycle)
 import { HYDRO, hydroTableAt, hydroTables, takeTrayFertilizer } from "./power/hydro.js";
-import { droughtDryMul, surfaceTemperature } from "./systems/environment.js";
+import { altitudeTempOffsetWith, droughtDryMul, surfaceTemperature } from "./systems/environment.js";
 import { isRaining } from "./realism.js";
 import { coldFrames, inColdFrame, sprayedAt } from "./placeables/farm.js"; // ADR-597/598
 import { isUnderground } from "./terrain_depth.js";
 import { lightAt } from "./systems/lights.js";
-import { swapChunkNode } from "./world.js"; // ADR-469: a wild sapling's matured node inherits its chunk tracking
+import { swapChunkNode, TerrainRes } from "./world.js"; // ADR-469: a wild sapling's matured node inherits its chunk tracking
 
 export type PlantType = "crop" | "bush" | "tree";
 export interface Plantable { seed: string; key: string; type: PlantType; growSeconds: number; stages: number; becomes: string; tiles: number[];
@@ -302,7 +302,11 @@ export function cropGrowthSystem(world: World): void {
   // ADR-368: the crop half of the frost pass is merged into the growth loop below (same query, same order,
   // same per-plant outcome — a frost-killed crop is skipped by the growth pass either way); only the
   // ResourceNode half still needs its own pass, and only while freezing.
-  const frost = surfaceTemperature(world) < FROST_KILL_C; // ADR-263: the open-air reading (a pit at 0,0 must not stop frost)
+  const seaLevelAir = surfaceTemperature(world); // ADR-263: the open-air reading (a pit at 0,0 must not stop frost)
+  const frost = seaLevelAir < FROST_KILL_C;
+  // ADR-830: crops freeze on their own ground's air — a field high on a mountainside frosts on a summer night, a valley
+  // one holds on. Wild nodes keep the sea-level reading above. No terrain = no altitude = the old global reading.
+  const terrain = world.getResource(TerrainRes); const envT = terrain ? gameplayDefs(world).environment : undefined;
   if (frost) {
     const defs = gameplayDefs(world);
     for (const e of [...world.query([ResourceNode])].sort((a, b) => a - b)) {
@@ -340,7 +344,8 @@ export function cropGrowthSystem(world: World): void {
     if (hydro?.live) { hydroGrow(world, e, c, p, tf.x, tf.y, hydro.e, dt); continue; }
     const framed = frames.length > 0 && inColdFrame(frames, tf.x, tf.y); // ADR-597/598: a cold frame ignores frost and winter dormancy
     const dorm = dormant && !framed;
-    if (frost && p.type === "crop" && !under && !framed) { world.set(e, Crop, { kind: 0, stage: 0, growth: 0 }); continue; } // ADR-263: 60°F underground
+    const cropFrost = terrain ? seaLevelAir + altitudeTempOffsetWith(terrain, envT!, tf.x, tf.y) < FROST_KILL_C : frost;
+    if (cropFrost && p.type === "crop" && !under && !framed) { world.set(e, Crop, { kind: 0, stage: 0, growth: 0 }); continue; } // ADR-263: 60°F underground
     // Migrate legacy permanent fertilizer once; expired doses can be reapplied.
     let fertilizerUntilTick = c.fertilizerUntilTick;
     if (c.fertilized && !fertilizerUntilTick) fertilizerUntilTick = world.tick + fertilizerTicks();

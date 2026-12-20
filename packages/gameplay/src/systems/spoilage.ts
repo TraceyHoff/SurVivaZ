@@ -14,8 +14,9 @@ import { pieceOf } from "../building/links.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { countItem, freshness, mapSlots, rebaseCreated, removeItem, slotsAdd } from "../inventory.js";
 import { pendingReady } from "../ready.js";
-import { FREEZING_C, humiditySpoilMul, surfaceTemperature } from "./environment.js";
+import { FREEZING_C, altitudeTempOffsetWith, humiditySpoilMul, surfaceTemperature } from "./environment.js";
 import { isUnderground, TERRAIN } from "../terrain_depth.js";
+import { TerrainRes } from "../world.js";
 import type { ComponentDef } from "@engine/core";
 
 export const SPOILAGE_EVERY = 20;
@@ -75,6 +76,7 @@ export function spoilageSystem(world: World, dt: number): void {
   // it varies by position and stays per holder.
   const hasClimate = !!world.getResource(ClimateRes);
   const surface0 = hasClimate ? undefined : surfaceTemperature(world);
+  const terrain0 = hasClimate ? undefined : world.getResource(TerrainRes); // ADR-830: a holder on a mountainside sits in colder air
   const run = (def: ComponentDef<InvSchema>): void => {
     const st = world.store(def);
     for (let k = st.size - 1; k >= 0; k--) {
@@ -121,7 +123,7 @@ export function spoilageSystem(world: World, dt: number): void {
       const sample = px !== undefined && hasClimate ? climateAt(world, px, py!) : undefined;
       const cold = def === Container ? poweredColdC(world, e) : undefined;
       const temp = cold !== undefined ? cold : world.has(e, Exposure) ? world.getField(e, Exposure, "feltTemp")!
-        : px !== undefined ? (isUnderground(world, px, py!) ? TERRAIN.undergroundTempC : surface0 ?? sample!.temperature)
+        : px !== undefined ? (isUnderground(world, px, py!) ? TERRAIN.undergroundTempC : surface0 !== undefined ? (terrain0 ? surface0 + altitudeTempOffsetWith(terrain0, defs.environment, px, py!) : surface0) : sample!.temperature)
         : sp.tempRefC;
       const humidity = sample?.humidity ?? 0.5;
       const frozen = temp <= FREEZING_C;

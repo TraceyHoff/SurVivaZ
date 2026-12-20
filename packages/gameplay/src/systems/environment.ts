@@ -414,7 +414,7 @@ export function gameplayClimateModel(env: EnvironmentTuning, world?: World): Cli
       const wd = weatherDef(env, ctx.weather.kind as WeatherKind);
       const si = world ? worldSeason(world, env, ctx.time) : OFF_SEASON;
       return {
-        temperature: seasonalTemperature(env, si, ctx.time, ctx.weather, b.temperature - env.baseTemp) + altitudeLapseEffect(b.altitude, env.altitudeLapse, env.altitudeLapseColdCap ?? ALTITUDE_LAPSE_COLD_CAP, env.altitudeLapseWarmCap ?? ALTITUDE_LAPSE_WARM_CAP),
+        temperature: seasonalTemperature(env, si, ctx.time, ctx.weather, b.temperature - env.baseTemp) + altitudeTempOffsetAtLevel(env, b.altitude),
         humidity: Math.min(1, b.humidity + env.humidityPerIntensity * (wd.wetnessPerSec > 0 ? ctx.weather.intensity : 0)),
         altitude: b.altitude, windDir: ctx.weather.windDir, windSpeed: ctx.weather.windSpeed,
         weatherKind: ctx.weather.kind, weatherIntensity: ctx.weather.intensity,
@@ -423,17 +423,55 @@ export function gameplayClimateModel(env: EnvironmentTuning, world?: World): Cli
   };
 }
 
+/**
+ * ADR-830: the altitude temperature offset (°C) for a terrain level (levels above sea level; 1 level = 1 m), from the
+ * environment.json lapse knobs: 0 at sea level, cooler the higher you climb (0.45 °C/level to the snow line at 70,
+ * 0.3 above it), a subtle warmth below sea level. The single formula the climate model, the exposure system, spoilage,
+ * crops and the client HUD all share (see altitudeLapseEffect for the curve).
+ */
+export function altitudeTempOffsetAtLevel(env: EnvironmentTuning, level: number): number {
+  return altitudeLapseEffect(level, env.altitudeLapse, env.altitudeLapseColdCap ?? ALTITUDE_LAPSE_COLD_CAP, env.altitudeLapseWarmCap ?? ALTITUDE_LAPSE_WARM_CAP,
+    { kneeLevel: env.altitudeLapseKneeLevel, upperRate: env.altitudeLapseUpperRate, warmRate: env.altitudeLapseWarmRate });
+}
+/** ADR-830: terrain level at a continuous position — bilinear between the four nearest tile centres, so walking
+ * uphill changes the altitude (and the temperature) smoothly instead of stepping once per tile. */
+export function smoothTerrainLevel(terrain: { heightAt(tx: number, ty: number): number }, x: number, y: number): number {
+  const fx = x - 0.5, fy = y - 0.5; const x0 = Math.floor(fx), y0 = Math.floor(fy); const u = fx - x0, v = fy - y0;
+  const h00 = terrain.heightAt(x0, y0);
+  if (u === 0 && v === 0) return h00;
+  const h10 = terrain.heightAt(x0 + 1, y0), h01 = terrain.heightAt(x0, y0 + 1), h11 = terrain.heightAt(x0 + 1, y0 + 1);
+  return (h00 * (1 - u) + h10 * u) * (1 - v) + (h01 * (1 - u) + h11 * u) * v;
+}
+/**
+ * ADR-830: the altitude offset (°C) at a world position, read from the world's terrain (TerrainRes — the chunk map on the
+ * server, the replicated tiles on a client, so both sides compute the same number). 0 with no terrain (test fixtures)
+ * and wherever the ground is at sea level. Only the no-ClimateRes path adds this: with a ClimateRes installed the climate
+ * model already folds the lapse in through the sample's altitude.
+ */
+export function altitudeTempOffset(world: World, x: number, y: number): number {
+  const terrain = world.getResource(TerrainRes); if (!terrain) return 0;
+  return altitudeTempOffsetWith(terrain, gameplayDefs(world).environment, x, y);
+}
+/** ADR-830: altitudeTempOffset with the terrain and tuning already resolved (hoisted out of per-entity loops). */
+export function altitudeTempOffsetWith(terrain: { heightAt(tx: number, ty: number): number }, env: EnvironmentTuning, x: number, y: number): number {
+  return altitudeTempOffsetAtLevel(env, smoothTerrainLevel(terrain, x, y));
+}
+
 /** Air temperature (deg C) at a position: world climate if installed, else baseTemp through the same model.
- * ADR-263: underground (dug >= 3 levels below ground) is a constant 60°F, independent of season / weather / time of day. */
-export function ambientTemperature(world: World, x = 0, y = 0): number {
-  if (isUnderground(world, x, y)) return TERRAIN.undergroundTempC; // ADR-263: 60°F year-round >= 3 levels below ground
+ * ADR-263: underground (dug >= 3 levels below ground) is a constant 60°F, independent of season / weather / time of day.
+ * ADR-830: with a position the air also cools with the ground's altitude (see altitudeTempOffset); without one it is
+ * the sea-level reading. */
+export function ambientTemperature(world: World, x?: number, y?: number): number {
+  if (isUnderground(world, x ?? 0, y ?? 0)) return TERRAIN.undergroundTempC; // ADR-263: 60°F year-round >= 3 levels below ground
   return surfaceTemperature(world, x, y);
 }
-/** ADR-263: open-air (surface) temperature at a position, ignoring the underground override (world-wide frost checks). */
-export function surfaceTemperature(world: World, x = 0, y = 0): number {
-  if (world.getResource(ClimateRes)) return climateAt(world, x, y).temperature;
+/** ADR-263: open-air (surface) temperature at a position, ignoring the underground override (world-wide frost checks).
+ * ADR-830: given a position, the altitude lapse applies; without one this is the world's sea-level reference. */
+export function surfaceTemperature(world: World, x?: number, y?: number): number {
+  if (world.getResource(ClimateRes)) return climateAt(world, x ?? 0, y ?? 0).temperature;
   const env = gameplayDefs(world).environment; const w = world.env(Weather); const time = timeOfDay(world);
-  return seasonalTemperature(env, worldSeason(world, env, time), time, w);
+  const t = seasonalTemperature(env, worldSeason(world, env, time), time, w);
+  return x === undefined || y === undefined ? t : t + altitudeTempOffset(world, x, y);
 }
 
 /** ADR-488: humidity (0..1) at a position — the band base plus the wet-weather bonus, via the same
@@ -570,7 +608,8 @@ export function exposureSystem(world: World, dt: number): void {
   // everywhere (seasonalTemperature ignores position), so compute it once instead of per entity
   // (~3.7us a call: gameplayDefs + env + timeOfDay + worldSeason + seasonalTemperature).
   const hasClimate = !!world.getResource(ClimateRes);
-  const ambient0 = hasClimate ? undefined : ambientTemperature(world);
+  const ambient0 = hasClimate ? undefined : surfaceTemperature(world); // sea-level reference; underground / altitude are applied per entity below
+  const terrain0 = hasClimate ? undefined : world.getResource(TerrainRes); // ADR-830: per-entity altitude cooling (position-free base above)
   const drySun = dryingSunCurve(world); // ADR-811: per-run sky sun for the drying rate (per-entity exposure scales it)
   const hasRoomHeat = world.isRegistered(RoomHeat);
   const emitters = world.getResource(EmitterIndexRes);
@@ -603,7 +642,7 @@ export function exposureSystem(world: World, dt: number): void {
       if (world.has(e, RoomHeat)) world.setField(e, RoomHeat, "heat", roomHeat);
       else world.add(e, RoomHeat, { heat: roomHeat });
     }
-    const ambient = isUnderground(world, x, y) ? TERRAIN.undergroundTempC : ambient0 ?? sample!.temperature; // ADR-263
+    const ambient = isUnderground(world, x, y) ? TERRAIN.undergroundTempC : ambient0 !== undefined ? (terrain0 ? ambient0 + altitudeTempOffsetWith(terrain0, env, x, y) : ambient0) : sample!.temperature; // ADR-263 / ADR-830
     let wet = ex.data.wetness[s]!;
     // Task 33: standing in a water tile wets you (and your worn gear, which shares your wetness) even when
     // it is not raining. Drying afterwards follows the existing rules below (indoors / by a fire).

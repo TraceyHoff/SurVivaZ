@@ -169,13 +169,15 @@ border:2px solid #74432C;border-radius:10px;box-shadow:0 2px 0 #432C24;padding:4
       setAttr("seasonTitle", seasonText, "title", `${SEASON_LABEL[si] ?? ""}${ov.season !== undefined ? " (view override ?season=)" : ""}`);
       const now = Date.now(); if (!ov.unit && now - unitAt > 1000) { unitAt = now; unit = loadTempUnit(); }
       const ovr = ov.season !== undefined || ov.hours !== undefined || ov.weather !== undefined;
-      const air = hudAirTemp(w, ovr ? overrideDays(w, days, ov) : days, ov.weather);
+      // ADR-830: the air at the player's own spot — it cools with the ground's altitude, same as the server's exposure pass.
+      const tf = p !== undefined ? w.get(p, Transform) : undefined;
+      const at = tf ? { x: tf.x, y: tf.y } : undefined;
+      const air = hudAirTemp(w, ovr ? overrideDays(w, days, ov) : days, ov.weather, at);
       const ex = p !== undefined ? w.get(p, Exposure) : undefined;
       // view-only overrides (?season/?time/?weather) shift the replicated felt temp by the same air delta (clothing/shelter offset kept)
-      const felt = ex ? (ovr ? ex.feltTemp + air - hudAirTemp(w, days) : ex.feltTemp) : undefined;
+      const felt = ex ? (ovr ? ex.feltTemp + air - hudAirTemp(w, days, undefined, at) : ex.feltTemp) : undefined;
       // Task 23: indoors the gauge shows the sheltered air temperature (what the building does to the air);
       // outside it shows the air temperature as before. The outdoor air stays in the tooltip.
-      const tf = p !== undefined ? w.get(p, Transform) : undefined;
       // Task 24: the indoor gauge includes the room's smoothed fire heat (RoomHeat, replicated).
       const fireHeat = p !== undefined && w.isRegistered(RoomHeat) ? (w.getField(p, RoomHeat, "heat") ?? 0) : 0;
       const indoor = !ovr && tf ? hudShelteredTemp(w, days, tf.x, tf.y, tf.z, undefined, fireHeat) : undefined;

@@ -1,7 +1,5 @@
-// ADR-530: climate lapse cap + preview rescale.
-// At 0.6 C/level the lapse is -60 C on a +100 peak and +60 C on a -100 canyon floor.
-// The cap keeps the full rate where most play happens (first 50 levels up, first 25 down)
-// and saturates beyond, so peaks stay survivable and canyon floors stay out of oven range.
+// ADR-530: climate lapse cap + preview rescale. ADR-830 re-tuned the lapse numbers (see its ADR and adr830_altitude_temperature.test.ts):
+// 0.45 C/level to the snow line, 0.3 above, a cold cap of 45 C and a subtle +0.1/level (cap +2 C) below sea level.
 // The preview relief light (0.86 + h*0.018) saturates at h >= 31; rescaled to h*0.0038.
 import { describe, expect, it } from "vitest";
 import { DefaultClimateModel, altitudeLapseEffect, sampleWorldPreview, worldPreviewSvg, PREVIEW, type WorldPreview } from "../src/index.js";
@@ -17,29 +15,30 @@ function noonTemp(altitude: number): number {
   ).temperature;
 }
 
-describe("ADR-530 lapse cap (world climate model)", () => {
-  it("altitudeLapseEffect caps the altitude term at -30 C up / +15 C down", () => {
-    // Exact rate inside the cap: -0.6/level up to 50 levels, +0.6/level down to 25 levels.
+describe("ADR-530 lapse cap (world climate model), re-tuned by ADR-830", () => {
+  it("altitudeLapseEffect: 0.45 C/level to the snow line (70), 0.3 above, capped at -45; +0.1/level below sea level, capped at +2", () => {
+    // ADR-830 supersedes the ADR-530 numbers (0.6 C/level, -30 cap from 50 levels, +15 below): the curve is calibrated to the
+    // terrain's snow line and keeps cooling to the summit instead of flattening at 50 levels.
     expect(altitudeLapseEffect(0)).toBe(0);
-    expect(altitudeLapseEffect(10)).toBeCloseTo(-6, 9);
-    expect(altitudeLapseEffect(25)).toBeCloseTo(-15, 9);
-    expect(altitudeLapseEffect(50)).toBeCloseTo(-30, 9);
-    expect(altitudeLapseEffect(-10)).toBeCloseTo(6, 9);
-    expect(altitudeLapseEffect(-25)).toBeCloseTo(15, 9);
-    // Saturated beyond: a 100-level peak is -30, not -60; a 100-level canyon floor is +15, not +60.
-    expect(altitudeLapseEffect(100)).toBe(-30);
-    expect(altitudeLapseEffect(-100)).toBe(15);
-    expect(altitudeLapseEffect(75)).toBe(-30);
-    expect(altitudeLapseEffect(-75)).toBe(15);
+    expect(altitudeLapseEffect(10)).toBeCloseTo(-4.5, 9);
+    expect(altitudeLapseEffect(50)).toBeCloseTo(-22.5, 9);
+    expect(altitudeLapseEffect(70)).toBeCloseTo(-31.5, 9);
+    expect(altitudeLapseEffect(100)).toBeCloseTo(-40.5, 9);
+    expect(altitudeLapseEffect(-10)).toBeCloseTo(1, 9);
+    expect(altitudeLapseEffect(-20)).toBeCloseTo(2, 9);
+    // Saturated beyond the caps: a 150-level (out-of-range) peak is -45; a canyon floor is +2, not +60.
+    expect(altitudeLapseEffect(150)).toBe(-45);
+    expect(altitudeLapseEffect(-100)).toBe(2);
+    expect(altitudeLapseEffect(-75)).toBe(2);
   });
 
-  it("a 100-level peak is survivable at noon and a 100-level canyon floor is not an oven", () => {
+  it("a 100-level peak is bitter but finite at noon and a 100-level canyon floor is not an oven", () => {
     const base = noonTemp(0); // 15 + 6 day curve
     expect(base).toBeCloseTo(21, 9);
-    expect(noonTemp(100) - base).toBe(-30);
-    expect(noonTemp(-100) - base).toBe(15);
-    expect(noonTemp(100)).toBeCloseTo(-9, 9); // cold, needs fur — not -39
-    expect(noonTemp(-100)).toBeCloseTo(36, 9); // hot midsummer floor — not 81
+    expect(noonTemp(100) - base).toBeCloseTo(-40.5, 9);
+    expect(noonTemp(-100) - base).toBe(2);
+    expect(noonTemp(100)).toBeCloseTo(-19.5, 9);
+    expect(noonTemp(-100)).toBeCloseTo(23, 9);
   });
 });
 

@@ -202,9 +202,12 @@ export interface EnvironmentTuning {
    *  is seasonally allowed — for wetDays. Absent = patterns off. */
   readonly patterns?: { readonly droughtChancePerDay: number; readonly droughtDays: readonly [number, number]; readonly wetChancePerDay: number; readonly wetDays: readonly [number, number]; /** ADR-722: spring snowmelt window in days (0/absent = melt off). */ readonly meltDays?: number; /** ADR-789: while a drought pattern runs, stored soil moisture dries at this multiple of the normal rate (absent/≤1 = no acceleration). */ readonly droughtDryMul?: number; /** ADR-796: seconds between heat-lightning breaks inside a drought (the drought's Clear hold is interrupted by one heat-lightning spell per gap). */ readonly heatLightningGapSeconds?: readonly [number, number] };
   readonly altitudeLapse: number;
-  /** ADR-530: caps on the total altitude-lapse effect (°C) — cold cap at altitude, warm cap below
-   *  sea level. Absent = the world defaults (30 / 15); environment.json carries the knobs. */
+  /** ADR-530 / ADR-830: caps on the total altitude-lapse effect (°C) — cold cap at altitude, warm cap below
+   *  sea level. Absent = the world defaults (45 / 2); environment.json carries the knobs. `altitudeLapse` is
+   *  °C per level up to `altitudeLapseKneeLevel` (the snow line); above it `altitudeLapseUpperRate`; below
+   *  sea level `altitudeLapseWarmRate` (ADR-830). */
   readonly altitudeLapseColdCap?: number; readonly altitudeLapseWarmCap?: number;
+  readonly altitudeLapseKneeLevel?: number; readonly altitudeLapseUpperRate?: number; readonly altitudeLapseWarmRate?: number;
   readonly humidityPerIntensity: number; readonly windChillPerSpeed: number;
   /** ADR-472: wet x wind synergy — the extra felt penalty multiplier on top of the additive wet/wind terms. */
   readonly windWetSynergyMul: number;

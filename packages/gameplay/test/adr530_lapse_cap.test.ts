@@ -1,6 +1,5 @@
-// ADR-530: gameplay climate model caps the altitude lapse (same cap as the world model).
-// environment.json carries the knobs (altitudeLapseColdCap 30 / altitudeLapseWarmCap 15);
-// without the cap a +100 peak reads -60 C and a -100 canyon floor +60 C through this path.
+// ADR-530 / ADR-830: gameplay climate model's altitude lapse (same curve as the world model).
+// environment.json carries the knobs (altitudeLapse 0.45, knee 70, upper rate 0.3, caps 45 / 2).
 import { describe, expect, it } from "vitest";
 import { defaultDefs, gameplayClimateModel } from "../src/index.js";
 import type { TimeOfDayInfo } from "@engine/core";
@@ -18,23 +17,25 @@ function tempAt(altitude: number): number {
   ).temperature;
 }
 
-describe("ADR-530 lapse cap (gameplay climate model)", () => {
-  it("environment.json carries the lapse cap knobs", () => {
-    expect(env.altitudeLapse).toBe(0.6);
-    expect(env.altitudeLapseColdCap).toBe(30);
-    expect(env.altitudeLapseWarmCap).toBe(15);
+describe("ADR-530 lapse cap (gameplay climate model), re-tuned by ADR-830", () => {
+  it("environment.json carries the lapse knobs", () => {
+    expect(env.altitudeLapse).toBe(0.45);
+    expect(env.altitudeLapseKneeLevel).toBe(70);
+    expect(env.altitudeLapseUpperRate).toBe(0.3);
+    expect(env.altitudeLapseWarmRate).toBe(0.1);
+    expect(env.altitudeLapseColdCap).toBe(45);
+    expect(env.altitudeLapseWarmCap).toBe(2);
   });
 
-  it("the altitude term caps at -30 C up / +15 C down", () => {
+  it("the altitude term: -0.45 C/level to the snow line, -0.3 above, capped at -45 C; +0.1/level below sea level, capped at +2 C", () => {
     const base = tempAt(0);
-    expect(tempAt(10) - base).toBeCloseTo(-6, 9);
-    expect(tempAt(25) - base).toBeCloseTo(-15, 9);
-    expect(tempAt(50) - base).toBeCloseTo(-30, 9);
-    expect(tempAt(-10) - base).toBeCloseTo(6, 9);
-    expect(tempAt(-25) - base).toBeCloseTo(15, 9);
-    expect(tempAt(100) - base).toBe(-30);
-    expect(tempAt(-100) - base).toBe(15);
-    expect(tempAt(75) - base).toBe(-30);
-    expect(tempAt(-75) - base).toBe(15);
+    expect(tempAt(10) - base).toBeCloseTo(-4.5, 9);
+    expect(tempAt(50) - base).toBeCloseTo(-22.5, 9);
+    expect(tempAt(70) - base).toBeCloseTo(-31.5, 9);
+    expect(tempAt(100) - base).toBeCloseTo(-40.5, 9);
+    expect(tempAt(150) - base).toBe(-45);
+    expect(tempAt(-10) - base).toBeCloseTo(1, 9);
+    expect(tempAt(-20) - base).toBe(2);
+    expect(tempAt(-100) - base).toBe(2);
   });
 });

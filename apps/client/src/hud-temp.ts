@@ -4,7 +4,7 @@
  * (gameplay seasonalTemperature) evaluated on the client's server-tick day clock, so every peer reads the same number.
  */
 import { seasonAtDays, Weather, type World } from "@engine/core";
-import { gameplayDefs, poweredRoomTempAt, seasonalTemperature, shelterAt, shelterTempShift } from "@engine/gameplay";
+import { altitudeTempOffset, gameplayDefs, poweredRoomTempAt, seasonalTemperature, shelterAt, shelterTempShift } from "@engine/gameplay";
 
 export type TempUnit = "C" | "F";
 const SETTINGS_KEY = "engine-settings"; // menu.ts Settings (tempUnit)
@@ -46,11 +46,13 @@ export function tempBand(c: number): "cold" | "mild" | "hot" { return c < 8 ? "c
 export const GAUGE_GRADIENT = `linear-gradient(90deg,#5B8FE0 0%,#8FD0F0 ${Math.round(gaugeFrac(0) * 100)}%,#9BD36A ${Math.round(gaugeFrac(12) * 100)}%,#F4D35A ${Math.round(gaugeFrac(26) * 100)}%,#F08A3C ${Math.round(gaugeFrac(32) * 100)}%,#D9423A 100%)`;
 export const SEASON_LABEL = ["Summer", "Fall", "Winter", "Spring"] as const;
 
-/** Air temperature (deg C) the server model gives at `days` (continuous, server-tick day count). */
-export function hudAirTemp(w: World, days: number, weatherKind?: number): number {
+/** Air temperature (deg C) the server model gives at `days` (continuous, server-tick day count). ADR-830: given `at`
+ *  (the player's position) it includes the same altitude cooling the server applies (altitudeTempOffset on the replica
+ *  terrain), so walking uphill lowers the gauge smoothly; without it, the sea-level reading. */
+export function hudAirTemp(w: World, days: number, weatherKind?: number, at?: { x: number; y: number }): number {
   const env = gameplayDefs(w).environment; const wx = w.env(Weather);
   const day = Math.floor(days), t = days - day;
-  return seasonalTemperature(env, seasonAtDays(w, days), { t, hours: t * 24, day, tickOfDay: 0, dayLengthTicks: 1 }, { kind: weatherKind ?? wx.kind, intensity: weatherKind !== undefined ? 1 : wx.intensity });
+  return (at ? altitudeTempOffset(w, at.x, at.y) : 0) + seasonalTemperature(env, seasonAtDays(w, days), { t, hours: t * 24, day, tickOfDay: 0, dayLengthTicks: 1 }, { kind: weatherKind ?? wx.kind, intensity: weatherKind !== undefined ? 1 : wx.intensity });
 }
 
 /**
@@ -59,7 +61,7 @@ export function hudAirTemp(w: World, days: number, weatherKind?: number): number
  * room. Without shelter data the world reports open sky and this is just the air temperature.
  */
 export function hudShelteredTemp(w: World, days: number, x: number, y: number, z = 0, weatherKind?: number, fireHeat = 0): { temp: number; sheltered: boolean; enclosed: boolean } {
-  const air = hudAirTemp(w, days, weatherKind);
+  const air = hudAirTemp(w, days, weatherKind, { x, y });
   const env = gameplayDefs(w).environment; const vt = gameplayDefs(w).vitals;
   const sh = shelterAt(w, x, y, z, w.env(Weather).windDir);
   const t = air + shelterTempShift(sh, air, vt, env.shelterTempBonus);
