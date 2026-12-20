@@ -150,7 +150,16 @@ void main() {
     float sp = step(0.985, h21(floor(vWorld * 10.0) + floor(uTime * 3.0)));
     c += sp * 0.25;
     c = seasonIce(c, vWorld, uIce, 0.5); // ADR-239 winter ice
-  } else if (vFlags != 2) {
+  } else if (vFlags == 2) {
+    // ADR-839: horizontal geological strata + rock/earth grain on tall/fallback mesh cliff faces
+    // so drops deeper than GROUND_SIDE_MAX_LEVELS never read as smooth vertical solid-color streaks.
+    float along = vWorld.x + vWorld.y;
+    float band = fract(vZ);
+    float ledge = mix(0.84, 1.06, smoothstep(0.0, 0.22, band) * (1.0 - smoothstep(0.82, 1.0, band)));
+    float strata = 0.90 + 0.20 * vnoise(vec2(along * 1.5, floor(vZ) * 0.75 + vZ * 0.35));
+    float grain = 0.93 + 0.14 * h21(floor(vec2(along * 8.0, vZ * 8.0)));
+    c *= ledge * strata * grain;
+  } else {
     // top-face texture speckle (cheap procedural detail)
     float n = h21(floor(vWorld * 8.0));
     c *= 0.92 + 0.16 * n;

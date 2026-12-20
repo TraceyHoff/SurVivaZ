@@ -684,11 +684,14 @@ export class TileTerrain {
     let warm: Chunk | undefined; // ADR-253: one adjacent-view chunk prewarmed per frame (rotation then swaps without a build hitch)
     for (const c of map.loadedChunks()) {
       if (activeKeys && !activeKeys.has(c.key)) continue;
+      let t = cur.get(c);
       const vr = viewRect(c.cx * S, c.cy * S, S, S, q); const x0 = vr.x, y0 = vr.y;
       const sxMin = (x0 - (y0 + S)) * hw - hw, sxMax = (x0 + S - y0) * hw + hw;
-      const syMin = (x0 + y0) * hh - 16 * this.iso.zStep, syMax = (x0 + y0 + 2 * S) * hh + 2 * hh;
+      // ADR-839: use the chunk's actual z bounds once built (mirrors TilemapRenderer.meshDraws) so high cliffs (>16 m)
+      // and deep drops (<0 m) are never prematurely frustum-culled while their mesh fallback stays visible.
+      const hiZ = t ? Math.max(16, t.maxZ) : 80, loZ = t ? Math.min(0, t.minZ - 1) : -100;
+      const syMin = (x0 + y0) * hh - hiZ * this.iso.zStep, syMax = (x0 + y0 + 2 * S) * hh + 2 * hh - loZ * this.iso.zStep;
       if (sxMax < rect.x0 || sxMin > rect.x1 || syMax < rect.y0 || syMin > rect.y1) continue;
-      let t = cur.get(c);
       if (!this.fresh(map, c, atlas, t, art)) {
         if (this.sxStaleOnly(map, c, atlas, t, art) && this.sxBudget <= 0) { /* ADR-747: draw last epoch's rows; rebuilt in a later frame */ }
         else if (this.neighbourStaleOnly(map, c, atlas, t, art) && (t!.deferrals ?? 0) < STAMP_DEFER_MAX) {
@@ -741,7 +744,7 @@ export class TileTerrain {
       if (this.fresh(map, c, atlas, cur.get(c), art)) continue;
       const vr = viewRect(c.cx * S, c.cy * S, S, S, q); const x0 = vr.x, y0 = vr.y;
       const sxMin = (x0 - (y0 + S)) * hw - hw, sxMax = (x0 + S - y0) * hw + hw;
-      const syMin = (x0 + y0) * hh - 16 * this.iso.zStep, syMax = (x0 + y0 + 2 * S) * hh + 2 * hh;
+      const syMin = (x0 + y0) * hh - 80 * this.iso.zStep, syMax = (x0 + y0 + 2 * S) * hh + 2 * hh + 100 * this.iso.zStep;
       const gx = sxMax < rect.x0 ? rect.x0 - sxMax : sxMin > rect.x1 ? sxMin - rect.x1 : 0;
       const gy = syMax < rect.y0 ? rect.y0 - syMax : syMin > rect.y1 ? syMin - rect.y1 : 0;
       if (gx === 0 && gy === 0) continue; // visible: visit() owns it, never deferred

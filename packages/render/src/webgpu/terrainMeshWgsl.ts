@@ -69,7 +69,15 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f };
     let sp = step(0.985, h21(floor(v.vWorld * 10.0) + floor(uTime * 3.0)));
     c += sp * 0.25;
     c = seasonIce(c, v.vWorld, uIce, 0.5); // ADR-239 winter ice
-  } else if (v.vFlags != 2) {
+  } else if (v.vFlags == 2) {
+    // ADR-839: horizontal geological strata + rock/earth grain on tall/fallback mesh cliff faces
+    let along = v.vWorld.x + v.vWorld.y;
+    let band = fract(v.vZ);
+    let ledge = mix(0.84, 1.06, smoothstep(0.0, 0.22, band) * (1.0 - smoothstep(0.82, 1.0, band)));
+    let strata = 0.90 + 0.20 * vnoise(vec2f(along * 1.5, floor(v.vZ) * 0.75 + v.vZ * 0.35));
+    let grain = 0.93 + 0.14 * h21(floor(vec2f(along * 8.0, v.vZ * 8.0)));
+    c *= ledge * strata * grain;
+  } else {
     // top-face texture speckle (cheap procedural detail)
     let n = h21(floor(v.vWorld * 8.0));
     c *= 0.92 + 0.16 * n;

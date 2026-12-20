@@ -134,8 +134,10 @@ export class GroundArt {
 export type GroundSlopeKind = "ramp" | "wedge";
 export const groundSlopeKey = (mat: GroundMaterial, season: number, kind: GroundSlopeKind, dir: number): string =>
   `gt_${mat}_slope_${kind}_${dir & 3}${GROUND_SEASON_SUFFIX[season] ?? ""}`;
-/** ADR-251: max height-drop levels drawn as gt_side faces (deeper drops keep the mesh cliff below them). */
-export const GROUND_SIDE_MAX_LEVELS = 8;
+/** ADR-251 / ADR-839: max height-drop levels drawn as gt_side faces (deeper drops keep the mesh cliff below them).
+ *  Raised from 8 to 40 so steep coastal cliffs (e.g. 35 m above sea level dropping to water) keep Art's terraced
+ *  gt_side_*_low faces all the way down instead of exposing untextured brown/green mesh stripes below level 8. */
+export const GROUND_SIDE_MAX_LEVELS = 40;
 /** ADR-251: side-face key for one level of a height drop: level 0 = `gt_side_<mat>` (top, with the material's lip),
  *  deeper levels = `gt_side_<mat>_low`; `<season>` suffix as the bases (rock is stone's side kind). */
 export const groundSideKey = (mat: GroundMaterial, season: number, level: number): string => `gt_side_${mat}${level > 0 ? "_low" : ""}${GROUND_SEASON_SUFFIX[season] ?? ""}`;
