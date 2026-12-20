@@ -2,16 +2,20 @@ import { ArrayCtor, fieldDefault, fieldLength, fieldType, isArrayField, schemaFi
   type Schema, type SchemaInit, type SchemaValues, type TypedArray } from "./schema.js";
 import { INDEX_MASK } from "./entity.js";
 
+let nextComponentDefId = 0;
+
 export interface ComponentDef<S extends Schema = Schema> {
   readonly name: string;
   readonly schema: S;
   readonly networked: boolean;
   /** Saved with its chunk by the chunk codec (world persistence). */
   readonly persistent: boolean;
+  /** ADR-834: monotonic global definition id for O(1) array-indexed store lookup on World. */
+  readonly _cid?: number;
 }
 export function defineComponent<S extends Schema>(name: string, schema: S, opts: { networked?: boolean; persistent?: boolean } = {}): ComponentDef<S> {
   for (const k of Object.keys(schema)) { const n = fieldLength(schema[k]!); if (!(Number.isInteger(n) && n >= 1)) throw new Error(`${name}.${k}: bad length`); }
-  return { name, schema, networked: opts.networked ?? false, persistent: opts.persistent ?? false };
+  return { name, schema, networked: opts.networked ?? false, persistent: opts.persistent ?? false, _cid: nextComponentDefId++ };
 }
 
 /** ADR-751: first sparse allocation per store (entries); doubles on demand. */

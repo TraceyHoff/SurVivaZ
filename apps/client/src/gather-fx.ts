@@ -15,7 +15,7 @@
  * DOM hooks: `#gather-fx` (canvas), `#pickup-toasts > [data-role=toast][data-item]`.
  */
 import { setData, setHidden, setStyle, setText } from "./dom-diff.js";
-import { NetId, PlayerId, Transform, type Entity, type World } from "@engine/core";
+import { entityIndex, NetId, PlayerId, Transform, type Entity, type World } from "@engine/core";
 import { creatureBarLift, isOwnMount } from "./mount-render.js";
 import { Animal, Dead, gameplayDefs, GroupSummary, Health, HitReact, IntentAction, listSlots, Pet, PlayerIntent, Progression, XP, xpToNext, treesOf, treeShortName, treeXpToNext, ResourceNode, Survival, Zombie } from "@engine/gameplay";
 import { isoToCss, type CameraLike } from "./world-tools.js";
@@ -34,17 +34,26 @@ export const particleKind = (tool: number): NodeBar["kind"] => // ToolKind 1 axe
 /** Tracks replicated ResourceNode amounts and reports hits (amount went down) with the remaining fraction. */
 export class NodeHits {
   private amt = new Map<Entity, number>(); readonly bars = new Map<Entity, NodeBar>();
-  /** Scan the replica; returns the bars that were hit this call. */
+  private seen = new Set<Entity>();
+  /** Scan the replica; returns the bars that were hit this call. ADR-834: direct typed-array reads, zero per-node object allocs. */
   scan(world: World, now: number): NodeBar[] {
-    const defs = gameplayDefs(world); const hits: NodeBar[] = []; const seen = new Set<Entity>();
-    for (const e of world.query([ResourceNode, Transform])) {
-      seen.add(e); const n = world.get(e, ResourceNode)!; const was = this.amt.get(e); this.amt.set(e, n.amount);
-      if (was === undefined || n.amount >= was) continue;
-      const def = defs.resources.get(n.kind); const cap = Math.max(1, def?.capacity ?? was); const t = world.get(e, Transform)!;
-      const bar: NodeBar = { node: e, x: t.x, y: t.y, frac: Math.max(0, Math.min(1, n.amount / cap)), at: now, kind: particleKind(def?.requiredTool ?? 0) };
+    const defs = gameplayDefs(world); const hits: NodeBar[] = []; const seen = this.seen; seen.clear();
+    const rn = world.store(ResourceNode); const tf = world.store(Transform);
+    const amtArr = rn.data.amount, kindArr = rn.data.kind;
+    const tfX = tf.data.x, tfY = tf.data.y;
+    for (let s = rn.size - 1; s >= 0; s--) {
+      const e = rn.dense[s]!; const idx = entityIndex(e);
+      if (!tf.has(idx)) continue;
+      seen.add(e);
+      const curAmt = amtArr[s]!;
+      const was = this.amt.get(e); this.amt.set(e, curAmt);
+      if (was === undefined || curAmt >= was) continue;
+      const def = defs.resources.get(kindArr[s]!); const cap = Math.max(1, def?.capacity ?? was);
+      const ts = tf.slot(idx);
+      const bar: NodeBar = { node: e, x: tfX[ts]!, y: tfY[ts]!, frac: Math.max(0, Math.min(1, curAmt / cap)), at: now, kind: particleKind(def?.requiredTool ?? 0) };
       this.bars.set(e, bar); hits.push(bar);
     }
-    for (const e of [...this.amt.keys()]) if (!seen.has(e)) { this.amt.delete(e); this.bars.delete(e); }
+    for (const e of this.amt.keys()) if (!seen.has(e)) { this.amt.delete(e); this.bars.delete(e); }
     for (const [e, b] of this.bars) if (now - b.at >= NODE_BAR_MS) this.bars.delete(e);
     return hits;
   }
@@ -63,34 +72,58 @@ export const barFill = (frac: number, ally = false): string => (ally ? "#6CA8E6"
 /** ADR-134: which creatures show an hp bar this frame (replica-only: Health, HitReact, GroupSummary, local intent). */
 export class CreatureBars {
   private hp = new Map<Entity, number>(); private hitTick = new Map<Entity, number>(); private mine = new Map<Entity, number>();
+  private seen = new Set<Entity>();
   readonly bars = new Map<Entity, CreatureBar>();
   scan(world: World, now: number, me: Entity | undefined): CreatureBar[] {
-    const seen = new Set<Entity>(); const myId = me !== undefined ? world.getField(me, NetId, "id") ?? 0 : 0;
+    const seen = this.seen; seen.clear();
+    const myId = me !== undefined ? world.getField(me, NetId, "id") ?? 0 : 0;
     const myG = me !== undefined ? world.get(me, GroupSummary) : undefined;
-    const myPid = me !== undefined && world.isRegistered(PlayerId) && world.isRegistered(Pet) ? world.getField(me, PlayerId, "id") ?? 0 : 0; // ADR-145: own pets = ally, bar kept up while hurt
+    const hasPetReg = world.isRegistered(Pet);
+    const myPid = me !== undefined && world.isRegistered(PlayerId) && hasPetReg ? world.getField(me, PlayerId, "id") ?? 0 : 0;
     const it = me !== undefined ? world.get(me, PlayerIntent) : undefined; const attacking = it && it.action === IntentAction.Attack ? it.target : undefined;
-    for (const e of world.query([Health, Transform], [Dead])) {
+    // ADR-834: hoist component stores and read typed arrays directly (zero per-creature world.get() object allocs).
+    const hStore = world.store(Health); const tfStore = world.store(Transform); const deadStore = world.store(Dead);
+    const zStore = world.store(Zombie); const aStore = world.store(Animal);
+    const survStore = world.store(Survival); const grpStore = world.store(GroupSummary);
+    const hrStore = world.store(HitReact); const petStore = hasPetReg ? world.store(Pet) : undefined;
+    const hpArr = hStore.data.hp, maxArr = hStore.data.max;
+    const tfX = tfStore.data.x, tfY = tfStore.data.y;
+    const hrStart = hrStore.data.startTick, hrSrc = hrStore.data.src;
+    const grpParty = grpStore.data.partyId, grpClan = grpStore.data.clanId;
+    for (let s = hStore.size - 1; s >= 0; s--) {
+      const e = hStore.dense[s]!;
       if (e === me) continue;
-      const kind: CreatureKind | undefined = world.has(e, Zombie) ? "zombie" : world.has(e, Animal) ? "animal" : world.has(e, Survival) || world.has(e, GroupSummary) ? "human" : undefined;
+      const idx = entityIndex(e);
+      if (deadStore.has(idx) || !tfStore.has(idx)) continue;
+      const kind: CreatureKind | undefined = zStore.has(idx) ? "zombie" : aStore.has(idx) ? "animal" : survStore.has(idx) || grpStore.has(idx) ? "human" : undefined;
       if (!kind) continue;
-      seen.add(e); const h = world.get(e, Health)!; const t = world.get(e, Transform)!;
-      const was = this.hp.get(e); this.hp.set(e, h.hp);
-      const hr = world.get(e, HitReact); const lastHit = this.hitTick.get(e);
-      if (hr) this.hitTick.set(e, hr.startTick);
-      const hitNow = (was !== undefined && h.hp < was - 1e-3) || (hr !== undefined && lastHit !== undefined && hr.startTick !== lastHit);
-      if (hitNow && hr && myId && hr.src === myId) this.mine.set(e, now);
-      const myPet = (!!myPid && world.has(e, Pet) && world.getField(e, Pet, "owner") === myPid) || isOwnMount(world, e, myPid); // ADR-319: own mounts too
-      const target = (myPet && h.hp < h.max - 1e-3) || attacking === e || now - (this.mine.get(e) ?? -Infinity) < COMBAT_TARGET_MS;
+      seen.add(e);
+      const curHp = hpArr[s]!, curMax = maxArr[s]!;
+      const was = this.hp.get(e); this.hp.set(e, curHp);
+      const hasHr = hrStore.has(idx);
+      const lastHit = this.hitTick.get(e);
+      let curHrStart = 0, curHrSrc = 0;
+      if (hasHr) { const hs = hrStore.slot(idx); curHrStart = hrStart[hs]!; curHrSrc = hrSrc[hs]!; this.hitTick.set(e, curHrStart); }
+      const hitNow = (was !== undefined && curHp < was - 1e-3) || (hasHr && lastHit !== undefined && curHrStart !== lastHit);
+      if (hitNow && hasHr && myId && curHrSrc === myId) this.mine.set(e, now);
+      const myPet = (!!myPid && petStore !== undefined && petStore.has(idx) && petStore.data.owner[petStore.slot(idx)] === myPid) || isOwnMount(world, e, myPid);
+      const target = (myPet && curHp < curMax - 1e-3) || attacking === e || now - (this.mine.get(e) ?? -Infinity) < COMBAT_TARGET_MS;
       let b = this.bars.get(e);
       if (!b && !hitNow && !target) continue;
-      const g = world.get(e, GroupSummary);
-      const ally = myPet || !!(myG && g && ((myG.partyId && g.partyId === myG.partyId) || (myG.clanId && g.clanId === myG.clanId)));
-      const frac = h.max > 0 ? Math.max(0, Math.min(1, h.hp / h.max)) : 0;
-      if (!b) { b = { e, x: t.x, y: t.y, frac, at: now, kind, ally, target }; this.bars.set(e, b); }
-      Object.assign(b, { x: t.x, y: t.y, frac, kind, ally, target }); if (hitNow) b.at = now;
+      const ts = tfStore.slot(idx);
+      const tx = tfX[ts]!, ty = tfY[ts]!;
+      let ally = myPet;
+      if (!ally && myG && grpStore.has(idx)) {
+        const gs = grpStore.slot(idx);
+        ally = !!((myG.partyId && grpParty[gs] === myG.partyId) || (myG.clanId && grpClan[gs] === myG.clanId));
+      }
+      const frac = curMax > 0 ? Math.max(0, Math.min(1, curHp / curMax)) : 0;
+      if (!b) { b = { e, x: tx, y: ty, frac, at: now, kind, ally, target }; this.bars.set(e, b); }
+      else { b.x = tx; b.y = ty; b.frac = frac; b.kind = kind; b.ally = ally; b.target = target; }
+      if (hitNow) b.at = now;
       const lift = creatureBarLift(world, e, kind); if (lift !== undefined) b.lift = lift; else delete b.lift;
     }
-    for (const e of [...this.hp.keys()]) if (!seen.has(e)) { this.hp.delete(e); this.hitTick.delete(e); this.mine.delete(e); this.bars.delete(e); }
+    for (const e of this.hp.keys()) if (!seen.has(e)) { this.hp.delete(e); this.hitTick.delete(e); this.mine.delete(e); this.bars.delete(e); }
     for (const [e, b] of this.bars) if (creatureBarAlpha(now - b.at, b.target) <= 0) this.bars.delete(e);
     return [...this.bars.values()];
   }

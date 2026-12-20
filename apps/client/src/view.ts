@@ -1119,17 +1119,54 @@ export class IsoView {
       dressed = new Set(d.sort((a, b) => a.d - b.d).slice(0, DRESSED_LOWEND).map((x) => x.e));
     }
     this.carriedNet.clear(); if (net.isRegistered(Stance)) for (const p of net.query([Stance])) { const id = net.getField(p, Stance, "carriedNetId"); const b = id ? netIdEntity(net, id) : undefined; if (b !== undefined) this.carriedNet.add(b); }
-    for (const e of net.query([Transform])) {
+    // ADR-834: hoist all hot ComponentStores once per render frame and iterate Transform densely
+    // (eliminates ~30,000+ per-frame world.has/get/getField lookups, ~1,600 performance.now() calls
+    // in syncHitReact, and ~3,000 redundant groundZ/tile lookups for stationary world props).
+    const netTf = net.store(Transform); const netPrev = net.store(PrevTransform);
+    const netTfX = netTf.data.x, netTfY = netTf.data.y, netTfZ = netTf.data.z, netTfF = netTf.data.facing;
+    const netPrevX = netPrev.data.x, netPrevY = netPrev.data.y, netPrevZ = netPrev.data.z, netPrevF = netPrev.data.facing;
+    const netPiece = net.isRegistered(GPiece) ? net.store(GPiece) : undefined;
+    const netAnim = net.isRegistered(GAnim) ? net.store(GAnim) : undefined;
+    const netRes = net.isRegistered(ResourceNode) ? net.store(ResourceNode) : undefined;
+    const netHit = net.isRegistered(HitReact) ? net.store(HitReact) : undefined;
+    const netLoot = net.isRegistered(LootBag) ? net.store(LootBag) : undefined;
+    const netRegrow = net.isRegistered(NodeRegrow) ? net.store(NodeRegrow) : undefined;
+    const netApp = this.appearanceEnabled && net.isRegistered(Appearance) ? net.store(Appearance) : undefined;
+    const netEquip = net.isRegistered(Equipment) ? net.store(Equipment) : undefined;
+    const netWorn = net.isRegistered(Worn) ? net.store(Worn) : undefined;
+    const netSlotDye = net.isRegistered(SlotDye) ? net.store(SlotDye) : undefined;
+    const netCrop = net.isRegistered(Crop) ? net.store(Crop) : undefined;
+    const netRoad = net.isRegistered(Road) ? net.store(Road) : undefined;
+    const netSign = net.isRegistered(Sign) ? net.store(Sign) : undefined;
+    const netInShaft = net.isRegistered(InShaft) ? net.store(InShaft) : undefined;
+    const vTf = v.store(Transform); const vPrev = v.store(PrevTransform);
+    const vAnim = v.store(VAnim); const vSprite = v.store(Sprite); const vPiece = v.store(VPiece); const vFuel = v.store(VFuel);
+    const vApp = v.isRegistered(Appearance) ? v.store(Appearance) : undefined;
+    const vOffHand = v.isRegistered(VOffHand) ? v.store(VOffHand) : undefined;
+    const vSlotDye = v.isRegistered(VSlotDye) ? v.store(VSlotDye) : undefined;
+    const tileGen = tiles ? tiles.structureGen : -1;
+    const tilesStable = tiles !== undefined && tileGen === this.lastTileGen && !tiles.hasPendingEdits && hatchTiles.size === 0;
+    const hasLightOf = this.lightOf.size > 0;
+    const hasHitSeen = this.hitSeen.size > 0;
+    const hasNodeHit = this.nodeHit.size > 0;
+    const sCur = this.sCur, sPrev = this.sPrev;
+    for (let ts = netTf.size - 1; ts >= 0; ts--) {
+      const e = netTf.dense[ts]!;
       if (e === net.environment) continue;
-      const cur = readXform(net, e, Transform, this.sCur)!; let prev = readXform(net, e, PrevTransform, this.sPrev) ?? cur; // ADR-157: scratch, no per-entity allocation
-      // ADR-508: Transform read once into scratch (was an extra net.get copy per entity), and the hatch-tile string key is
-      // only built when a hatch exists (it was a template string per entity per frame).
-      const isPiece = net.has(e, GPiece), isAnim = !isPiece && net.has(e, GAnim);
+      const ei = entityIndex(e);
+      sCur.x = netTfX[ts]!; sCur.y = netTfY[ts]!; sCur.z = netTfZ[ts]!; sCur.facing = netTfF[ts]!;
+      const cur = sCur;
+      let prev: { x: number; y: number; z: number; facing: number };
+      const pSlot = netPrev.slot(ei);
+      if (pSlot >= 0) { sPrev.x = netPrevX[pSlot]!; sPrev.y = netPrevY[pSlot]!; sPrev.z = netPrevZ[pSlot]!; sPrev.facing = netPrevF[pSlot]!; prev = sPrev; }
+      else prev = cur;
+      const isPiece = netPiece !== undefined && netPiece.has(ei), isAnim = !isPiece && netAnim !== undefined && netAnim.has(ei);
       const grBase = isPiece ? groundBoundaryPiece : isAnim ? groundPiece : ground; // ADR-212: walkers on a deck keep their stand height over terrain steps
-      const pinToRim = hatchTiles.size > 0 && hatchTiles.has(`${Math.floor(cur.x)},${Math.floor(cur.y)}`) && (isPiece || !(net.isRegistered(InShaft) && net.getField(e, InShaft, "down")));
-      const gr = pinToRim ? (isPiece || net.has(e, GAnim) ? rimPiece : shaftRimGroundZ.bind(null, tiles)) : grBase;
-      if (this.corrections && net.predicted.has(e)) prev = this.corrSampler.apply(this.corrections, e, net.tick, cur, prev, this.sPrev);
+      const pinToRim = hatchTiles.size > 0 && hatchTiles.has(`${Math.floor(cur.x)},${Math.floor(cur.y)}`) && (isPiece || !(netInShaft !== undefined && netInShaft.has(ei) && netInShaft.data.down[netInShaft.slot(ei)]));
+      const gr = pinToRim ? (isPiece || (netAnim !== undefined && netAnim.has(ei)) ? rimPiece : shaftRimGroundZ.bind(null, tiles)) : grBase;
+      if (this.corrections && net.predicted.has(e)) prev = this.corrSampler.apply(this.corrections, e, net.tick, cur, prev, sPrev);
       let ve = this.map.get(e);
+      const created = ve === undefined;
       if (ve === undefined) {
         const spec = this.classify(net, e, defs, e === player);
         if (!spec) continue;
@@ -1150,15 +1187,28 @@ export class IsoView {
         if (CAM_ANIMAL && net.has(e, Animal) && (this.camAnimal === undefined || !this.map.has(this.camAnimal))) this.camAnimal = e;
       }
       seen.add(e);
+      const vei = entityIndex(ve);
+      const hasVAnim = vAnim.has(vei);
+      const hasVSprite = vSprite.has(vei);
       // ADR-293: zero is a valid world heading, not an unset facing.
       // ADR-305: when they stop, keep the last travel heading so a southbound walk does not snap to north.
       const dx = cur.x - prev.x, dy = cur.y - prev.y, moving = dx * dx + dy * dy > 1e-6;
       const travel = facingAfterTravel(cur.facing, dx, dy, this.lastFace.get(e));
       if (travel.last !== undefined) this.lastFace.set(e, travel.last);
       const facing = travel.facing;
-      writeXform(v, ve, PrevTransform, prev.x, prev.y, gr(prev.x, prev.y, prev.z), v.getField(ve, Transform, "facing")!);
-      writeXform(v, ve, Transform, cur.x, cur.y, gr(cur.x, cur.y, cur.z), facing);
-      if (v.has(ve, VAnim)) {
+      // ADR-834: stationary non-animated entities (trees, rocks, buildings, props) skip redundant groundZ + writeXform when tiles & coords haven't changed.
+      const vtfSlot = vTf.slot(vei), vpSlot = vPrev.slot(vei);
+      const canSkipXform = !created && !moving && !hasVAnim && tilesStable && cur.z === prev.z
+        && (!hasNodeHit || !this.nodeHit.has(e)) && (!hasHitSeen || !this.hitSeen.has(e))
+        && vtfSlot >= 0 && vpSlot >= 0
+        && vTf.data.x[vtfSlot] === cur.x && vTf.data.y[vtfSlot] === cur.y && vTf.data.facing[vtfSlot] === facing
+        && vPrev.data.x[vpSlot] === cur.x && vPrev.data.y[vpSlot] === cur.y && vPrev.data.facing[vpSlot] === facing;
+      if (!canSkipXform) {
+        const curFacing = vtfSlot >= 0 ? vTf.data.facing[vtfSlot]! : facing;
+        writeXform(v, ve, PrevTransform, prev.x, prev.y, gr(prev.x, prev.y, prev.z), curFacing);
+        writeXform(v, ve, Transform, cur.x, cur.y, gr(cur.x, cur.y, cur.z), facing);
+      }
+      if (hasVAnim) {
         const ga = net.getInto(e, GAnim, this.sAnim); const dead = net.has(e, Dead);
         let state = dead ? 5 : ga && ga.anim > 1 ? animMap(ga.anim) : moving ? (net.has(e, Zombie) ? 6 : 1) : 0;
         const an = net.has(e, Animal) ? net.get(e, Animal) : undefined;
@@ -1176,39 +1226,39 @@ export class IsoView {
         const wet = net.getField(e, Wetness, "level"); if (wet !== undefined && v.getField(ve, VWet, "level") !== wet && !(depth === WaterDepth.Shallow && moving && wet < WADE_WET)) v.set(ve, VWet, { level: wet });
         const bt = net.getInto(e, BodyTemp, this.sTemp); if (bt && (v.getField(ve, VTemp, "cold") !== bt.cold || v.getField(ve, VTemp, "heat") !== bt.heat || v.getField(ve, VTemp, "shivering") !== bt.shivering)) v.set(ve, VTemp, { cold: bt.cold, heat: bt.heat, shivering: bt.shivering });
       }
-      if (net.has(e, ResourceNode) && v.has(ve, Sprite)) { // depleted nodes fade out
-        const amt = net.getField(e, ResourceNode, "amount")!; const empty = amt === 0;
+      if (hasVSprite && netRes !== undefined && netRes.has(ei)) { // depleted nodes fade out
+        const amt = netRes.data.amount[netRes.slot(ei)]!; const empty = amt === 0;
         // ADR-128: replicated node hp dropped -> short damped wiggle away from the local player (every client sees it)
         const was = this.nodeAmt.get(e); this.nodeAmt.set(e, amt);
         if (was !== undefined && amt < was) { const pt = player !== undefined ? net.get(player, Transform) : undefined; const ang = pt ? Math.atan2(cur.y - pt.y, cur.x - pt.x) : 0; this.nodeHit.set(e, { at: performance.now(), dx: Math.cos(ang), dy: Math.sin(ang) }); }
         const hit = this.nodeHit.get(e);
         if (hit) { const o = nodeWiggle(performance.now() - hit.at); if (o === undefined) this.nodeHit.delete(e); else v.set(ve, Transform, { x: cur.x + hit.dx * o, y: cur.y + hit.dy * o }); }
-        const want = empty ? 0.0001 : this.baseScale(ve); if (v.getField(ve, Sprite, "scale") !== want) v.set(ve, Sprite, { scale: want });
+        const want = empty ? 0.0001 : this.baseScale(ve); if (vSprite.data.scale[vSprite.slot(vei)] !== want) v.set(ve, Sprite, { scale: want });
       }
-      this.syncHitReact(net, e, ve, cur);
-      if (v.has(ve, Sprite) && net.has(e, LootBag)) this.syncLootFade(net, e, ve, alpha); // ADR-238: gentle fade of the bag itself before it despawns
-      if (v.has(ve, Sprite) && net.has(e, NodeRegrow)) { // ADR-799: the marker's stage follows its timestamps — stump, then the growing young tree, then gone (the Crop stage-sync pattern)
-        const vis = this.regrowVisual(net, e, defs, 0); const cur = v.get(ve, Sprite)!;
-        if (!vis) { if (cur.scale !== 0.0001) v.set(ve, Sprite, { scale: 0.0001 }); }
-        else if (cur.spriteId !== vis.sprite || cur.scale !== vis.scale) { v.set(ve, Sprite, { spriteId: vis.sprite, scale: vis.scale, ...(vis.tint ? { tint: vis.tint } : {}) }); this.scales.set(ve, vis.scale); }
+      if ((netHit !== undefined && netHit.has(ei)) || (hasHitSeen && this.hitSeen.has(e))) this.syncHitReact(net, e, ve, cur);
+      if (hasVSprite && netLoot !== undefined && netLoot.size > 0 && netLoot.has(ei)) this.syncLootFade(net, e, ve, alpha); // ADR-238: gentle fade of the bag itself before it despawns
+      if (hasVSprite && netRegrow !== undefined && netRegrow.size > 0 && netRegrow.has(ei)) { // ADR-799: the marker's stage follows its timestamps — stump, then the growing young tree, then gone (the Crop stage-sync pattern)
+        const vis = this.regrowVisual(net, e, defs, 0); const spCur = v.get(ve, Sprite)!;
+        if (!vis) { if (spCur.scale !== 0.0001) v.set(ve, Sprite, { scale: 0.0001 }); }
+        else if (spCur.spriteId !== vis.sprite || spCur.scale !== vis.scale) { v.set(ve, Sprite, { spriteId: vis.sprite, scale: vis.scale, ...(vis.tint ? { tint: vis.tint } : {}) }); this.scales.set(ve, vis.scale); }
       }
-      const lo = this.lightOf.get(e);
+      const lo = hasLightOf ? this.lightOf.get(e) : undefined;
       if (lo) { // light follows the replicated lit state every frame (fires go out / get relit)
         const em = net.get(e, Emitter); const fu = net.get(lo.fuel ?? e, Fuel);
         const on = fu ? fu.lit === 1 : em ? em.strength > 0 : true;
         const want = on ? lo.spec.intensity : 0; const L = v.get(ve, LightSource)!; if (L.intensity !== want) v.set(ve, LightSource, { intensity: want });
         if (em?.kind === 2 && em.radius > 0 && L.radius !== em.radius) v.set(ve, LightSource, { radius: em.radius }); // ADR-216: radius follows the replicated Emitter
       }
-      if (this.appearanceEnabled && net.isRegistered(Appearance)) { // paper-doll look (server-assigned, replicated)
+      if (netApp !== undefined && (netApp.has(ei) || (vApp !== undefined && vApp.has(vei)))) { // paper-doll look (server-assigned, replicated)
         const a = dressed && !dressed.has(e) ? undefined : net.get(e, Appearance);
-        if (!a && v.has(ve, Appearance)) v.remove(ve, Appearance); const va = a ? v.get(ve, Appearance) : undefined;
+        if (!a && vApp !== undefined && vApp.has(vei)) v.remove(ve, Appearance); const va = a ? v.get(ve, Appearance) : undefined;
         if (a && (!va || va.version !== a.version)) { const init = { bodyType: a.bodyType, skinTone: a.skinTone, version: a.version, parts: [...a.parts], primary: [...a.primary], secondary: [...a.secondary] }; if (va) v.set(ve, Appearance, init); else v.add(ve, Appearance, init); }
         // ADR-555: a replicated look naming a wearable the boot catalog does not know yet is the
         // first wear-page request — load the wear shards (fire-and-forget; the character draws
         // body-only until the load lands and the atlas rebuilds, then dresses on the next sync).
         if (a && this.deferredWearShards.length && a.parts.some((id) => id !== 0 && !this.registry.cosmetics?.wearable(id))) { this.wearLoadInWorld = true; void this.ensureWearShards(); }
       }
-      if (net.isRegistered(Equipment) && net.has(e, Equipment)) { // ADR-135 held item + worn gear
+      if (netEquip !== undefined && netEquip.has(ei)) { // ADR-135 held item + worn gear
         this.netRef = net; const eq = net.get(e, Equipment); const mh = eq?.mainHandItem ?? 0; const ms = eq?.mainHandSlot ?? 255;
         if (eq && !v.has(ve, VEquip)) v.add(ve, VEquip, { mainHandItem: mh, mainHandSlot: ms }); else if (v.has(ve, VEquip) && (v.getField(ve, VEquip, "mainHandItem") !== mh || v.getField(ve, VEquip, "mainHandSlot") !== ms)) v.set(ve, VEquip, { mainHandItem: mh, mainHandSlot: ms });
         const cat = this.registry.cosmetics; const gear = cat ? wornCosmetics(net, e, (k) => cat.byKey(k) !== undefined) : [];
@@ -1216,25 +1266,26 @@ export class IsoView {
           if (parts.length) this.gearOf.set(ve, { salt: salt + 1, parts }); else this.gearOf.delete(ve); }
         else this.gearOf.delete(ve);
       }
-      if (net.isRegistered(Worn)) { // ADR-135 off-hand worn slot
-        const oh = net.has(e, Worn) ? (net.get(e, Worn)?.item[OFFHAND_SLOT] ?? 0) : 0;
-        if (oh) { this.netRef = net; if (!v.has(ve, VOffHand)) v.add(ve, VOffHand, { offHandItem: oh }); else if (v.getField(ve, VOffHand, "offHandItem") !== oh) v.set(ve, VOffHand, { offHandItem: oh }); }
-        else if (v.has(ve, VOffHand)) v.remove(ve, VOffHand);
+      if (netWorn !== undefined && (netWorn.has(ei) || (vOffHand !== undefined && vOffHand.has(vei)))) { // ADR-135 off-hand worn slot
+        const oh = netWorn.has(ei) ? (net.get(e, Worn)?.item[OFFHAND_SLOT] ?? 0) : 0;
+        if (oh) { this.netRef = net; if (vOffHand === undefined || !vOffHand.has(vei)) v.add(ve, VOffHand, { offHandItem: oh }); else if (v.getField(ve, VOffHand, "offHandItem") !== oh) v.set(ve, VOffHand, { offHandItem: oh }); }
+        else if (vOffHand !== undefined && vOffHand.has(vei)) v.remove(ve, VOffHand);
       }
-      if (net.isRegistered(SlotDye)) { // Task 25: dyed inventory slots (held-item tint)
+      if (netSlotDye !== undefined && (netSlotDye.has(ei) || (vSlotDye !== undefined && vSlotDye.has(vei)))) { // Task 25: dyed inventory slots (held-item tint)
         const sd = net.get(e, SlotDye);
-        if (sd) { const colors = [...sd.colors]; const cur = v.has(ve, VSlotDye) ? v.getArray(ve, VSlotDye, "colors") : undefined;
-          const same = cur !== undefined && cur.length === colors.length && colors.every((c, i) => c === cur[i]);
-          if (!same) { if (v.has(ve, VSlotDye)) v.set(ve, VSlotDye, { colors }); else v.add(ve, VSlotDye, { colors }); } }
-        else if (v.has(ve, VSlotDye)) v.remove(ve, VSlotDye);
+        if (sd) { const colors = [...sd.colors]; const curArr = vSlotDye !== undefined && vSlotDye.has(vei) ? v.getArray(ve, VSlotDye, "colors") : undefined;
+          const same = curArr !== undefined && curArr.length === colors.length && colors.every((c, i) => c === curArr[i]);
+          if (!same) { if (vSlotDye !== undefined && vSlotDye.has(vei)) v.set(ve, VSlotDye, { colors }); else v.add(ve, VSlotDye, { colors }); } }
+        else if (vSlotDye !== undefined && vSlotDye.has(vei)) v.remove(ve, VSlotDye);
       }
-      if (v.has(ve, VAnim)) this.syncHeldLight(net, e, ve); // ADR-216: a held torch/lantern/candle lights the area around its bearer
-      if (v.has(ve, Sprite) && net.has(e, Crop)) { const c = net.get(e, Crop)!; const r = this.rs(cropSpriteKey(c.kind, c.stage)); if (r && (v.get(ve, Sprite)!.spriteId !== r.id || v.get(ve, Sprite)!.scale !== r.scale)) { v.set(ve, Sprite, { spriteId: r.id, scale: r.scale, tint: r.tint }); this.scales.set(ve, r.scale); } }
-      if (v.has(ve, Sprite) && net.has(e, Road)) { const r0 = net.get(e, Road)!; const r = this.roadSprite(r0.surface, r0.mask); if (r && v.get(ve, Sprite)!.spriteId !== r.id) v.set(ve, Sprite, { spriteId: r.id }); } // neighbours placed / removed
-      if (v.has(ve, Sprite) && net.has(e, Sign)) { const sp = v.get(ve, Sprite)!; const fid = this.signFrame(sp.spriteId, net.get(e, Sign)!.rot); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } // rotated
-      if (v.has(ve, VPiece)) { this.syncPieceState(net, e, ve, defs); this.syncPieceTint(net, e, ve); this.syncRaid(net, e, ve); }
-      if (v.has(ve, VFuel)) { const f = net.get(e, Fuel); if (f) { v.set(ve, VFuel, { lit: f.lit, burnUntilTick: f.burnUntilTick }); if (v.has(ve, Sprite)) { const sp = v.get(ve, Sprite)!; const fid = this.fireFrame(sp.spriteId, f.lit !== 0); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } } }
+      if (hasVAnim) this.syncHeldLight(net, e, ve); // ADR-216: a held torch/lantern/candle lights the area around its bearer
+      if (hasVSprite && netCrop !== undefined && netCrop.size > 0 && netCrop.has(ei)) { const c = net.get(e, Crop)!; const r = this.rs(cropSpriteKey(c.kind, c.stage)); if (r && (v.get(ve, Sprite)!.spriteId !== r.id || v.get(ve, Sprite)!.scale !== r.scale)) { v.set(ve, Sprite, { spriteId: r.id, scale: r.scale, tint: r.tint }); this.scales.set(ve, r.scale); } }
+      if (hasVSprite && netRoad !== undefined && netRoad.size > 0 && netRoad.has(ei)) { const r0 = net.get(e, Road)!; const r = this.roadSprite(r0.surface, r0.mask); if (r && v.get(ve, Sprite)!.spriteId !== r.id) v.set(ve, Sprite, { spriteId: r.id }); } // neighbours placed / removed
+      if (hasVSprite && netSign !== undefined && netSign.size > 0 && netSign.has(ei)) { const sp = v.get(ve, Sprite)!; const fid = this.signFrame(sp.spriteId, net.get(e, Sign)!.rot); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } // rotated
+      if (vPiece.has(vei)) { this.syncPieceState(net, e, ve, defs); this.syncPieceTint(net, e, ve); this.syncRaid(net, e, ve); }
+      if (vFuel.has(vei)) { const f = net.get(e, Fuel); if (f) { v.set(ve, VFuel, { lit: f.lit, burnUntilTick: f.burnUntilTick }); if (hasVSprite) { const sp = v.get(ve, Sprite)!; const fid = this.fireFrame(sp.spriteId, f.lit !== 0); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } } }
     }
+    this.lastTileGen = tiles && !tiles.hasPendingEdits ? tileGen : -1;
     if (r.vfx) this.raid.step(this.registry, r.vfx, this.raidPieces, performance.now() / 1000); this.raidPieces.length = 0; // ADR-242 (Canvas2D: no vfx layer)
     for (const [ne, ve] of this.map) if (!seen.has(ne)) { this.roofs.remove(ve); if (ve === this.focusVe) { r.setFocusEntity(-1); this.focusVe = -1; } v.destroy(ve); this.map.delete(ne); this.corrSampler.forget(ne); this.lastFace.delete(ne); this.characters.delete(ve); this.movingVe.delete(ve); this.driverVe.delete(ve); this.bedOf.delete(ve); this.carriedOf.delete(ve); this.lightOf.delete(ne); this.dropHeldLight(ve); this.pieceStates.delete(ve); this.doors.forget(ve); this.pieceScales.delete(ve); this.pieceLit.delete(ve); this.litHearths.delete(ve); this.pieceTintPairs.delete(ve); this.pieceTintIdx.delete(ve); this.nodeAmt.delete(ne); this.nodeHit.delete(ne); this.animalHp.delete(ne); this.animalPrev.delete(ne); this.scales.delete(ve); this.hitSeen.delete(ne); this.hitPoseOf.delete(ve); this.gearOf.delete(ve); }
 
@@ -1604,6 +1655,7 @@ export class IsoView {
    * VehicleSnapshot (key = NetId) into VehicleView, which owns the segment sprites + headlight lights in the view World. */
   private vehicleView: VehicleView | undefined; private vehAt = 0;
   /** ADR-825: track camera iso-px velocity so IsoCamera.panMoving uses sub-pixel center during motion and re-snaps when settled. */
+  private lastTileGen = -1;
   private prevCamX = NaN; private prevCamY = NaN; private camPanSettleAt = 0;
   readonly vehicleSnaps: VehicleSnapshot[] = [];
   /** ADR-319 rider gait per rider view entity (anim chain ride_idle / ride_walk / ride_gallop). */

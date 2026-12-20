@@ -12,7 +12,7 @@ import {
   MsgType, NONE_U32, PROTOCOL_VERSION, RejectReason, TOKEN_BYTES, decodeHello, decodeInput, encodeReject,
   encodeWelcome, readHeader, tokenKey, writeHeader, type InputCmd, type NamedHashes,
 } from "./protocol.js";
-import { NetSchema, captureState, writeDespawn, writeEnd, writeEntityRecord, type EntityState, type WorldState } from "./state.js";
+import { LayeredWorldState, NetSchema, captureState, writeDespawn, writeEnd, writeEntityRecord, type EntityState, type WorldState } from "./state.js";
 import type { ConnId, ServerTransport } from "./transport/types.js";
 
 /** Resolved value for a null (netId 0) entity field. */
@@ -272,6 +272,16 @@ export class NetServer {
   private stamp = new Int32Array(0);
   private stampSeq = 0;
   private posY = new Float64Array(0);
+  /** ADR-834: incremental mirror of prevState (updated from capChanged/capDeleted + Transform changes). */
+  private curSeeded = false;
+  private curMaxId = 0;
+  private lastStaticSize = 0;
+  private globalsVersion = 0;
+  private cachedGlobals: number[] = [];
+  private cachedGlobalsNsMem = -1;
+  private cachedGlobalsTfMem = -1;
+  private cachedGlobalsVer = -1;
+  private cachedGlobalsNetGen = -1;
   /**
    * ADR-375: per-tick scratch reused across clients and ticks so replicate() stops allocating per client
    * per tick. All of these are fully rewritten (or length-reset then filled) on every use and never retained
@@ -484,7 +494,7 @@ export class NetServer {
   }
   setViewpoints(clientId: number, views: readonly Viewpoint[]): void { if (views.length) this.extraViews.set(clientId, views); else this.extraViews.delete(clientId); }
   /** Always replicate this entity to every client regardless of AOI (entities without Transform are global automatically). */
-  setGlobal(e: Entity, global = true): void { if (global) this.globals.add(e); else this.globals.delete(e); }
+  setGlobal(e: Entity, global = true): void { if (global) this.globals.add(e); else this.globals.delete(e); this.globalsVersion++; }
 
   // ---------------- commands & events API ----------------
   onCommand<S extends core.Schema>(def: MessageDef<S>, handler: CommandHandler<S>): () => void {
@@ -738,9 +748,17 @@ export class NetServer {
     this.prevState = cur;
     const owned = this.ownedBy(w);
     const tf = w.store(Transform);
-    // global entities: no Transform, or flagged
-    const globals: number[] = [];
-    for (let k = 0; k < ns.size; k++) { const e = ns.dense[k]!; if (!tf.has(entityIndex(e)) || this.globals.has(e)) globals.push(ns.data.id[k]!); }
+    // ADR-834: cache global entity netIds across ticks when membership & global flags are unchanged.
+    if (this.cachedGlobalsNsMem !== ns.membership || this.cachedGlobalsTfMem !== tf.membership
+      || this.cachedGlobalsVer !== this.globalsVersion || this.cachedGlobalsNetGen !== this.netIds.generation) {
+      const g = this.cachedGlobals; g.length = 0;
+      if (this.globals.size > 0 || tf.size !== ns.size) {
+        for (let k = 0; k < ns.size; k++) { const e = ns.dense[k]!; if (!tf.has(entityIndex(e)) || this.globals.has(e)) g.push(ns.data.id[k]!); }
+      }
+      this.cachedGlobalsNsMem = ns.membership; this.cachedGlobalsTfMem = tf.membership;
+      this.cachedGlobalsVer = this.globalsVersion; this.cachedGlobalsNetGen = this.netIds.generation;
+    }
+    const globals = this.cachedGlobals;
     const grid = this.interest;
     const viewsOf = new Map<number, readonly Viewpoint[]>(); this.lastViews = viewsOf;
     if (this.statics) this.statics.update(cur, this.capChanged, this.capDeleted);
@@ -763,9 +781,27 @@ export class NetServer {
     // three times plus a full posX.fill(NaN). Every id in cur gets a posX/posY write in that pass, and every reader
     // of posX/posY only touches ids in cur (prioritize / distantThrottle) or ids guarded by curArr (linger),
     // so no fill is needed.
-    let maxId = 0; for (const id of cur.keys()) if (id > maxId) maxId = id;
-    if (this.posX.length <= maxId) { this.posX = new Float64Array(maxId * 2 + 1); this.posY = new Float64Array(maxId * 2 + 1); }
-    if (this.curArr.length <= maxId) { this.curArr = new Array(maxId * 2 + 1); this.stamp = new Int32Array(maxId * 2 + 1); }
+    // ADR-834: track maxId incrementally instead of scanning all 6,800+ cur.keys() every tick.
+    const capChanged = this.capChanged, capDeleted = this.capDeleted;
+    if (!this.curSeeded) {
+      let maxId = 0; for (const id of cur.keys()) if (id > maxId) maxId = id;
+      this.curMaxId = maxId;
+    } else {
+      for (let i = 0; i < capChanged.length; i++) { const id = capChanged[i]!; if (id > this.curMaxId) this.curMaxId = id; }
+    }
+    const maxId = this.curMaxId;
+    if (this.posX.length <= maxId) {
+      const nLen = maxId * 2 + 1;
+      const nx = new Float64Array(nLen); nx.set(this.posX); this.posX = nx;
+      const ny = new Float64Array(nLen); ny.set(this.posY); this.posY = ny;
+    }
+    if (this.curArr.length <= maxId) {
+      const nLen = maxId * 2 + 1;
+      const na = new Array<EntityState | undefined>(nLen);
+      for (let i = 0; i < this.curArr.length; i++) na[i] = this.curArr[i];
+      this.curArr = na;
+      const nst = new Int32Array(nLen); nst.set(this.stamp); this.stamp = nst;
+    }
     const scoped = this.ownerScoped.size > 0 || this.viewerScoped.size > 0;
     // ADR-795: netIds per chunk, memoised across ticks (see chunkNetIds): drain the membership
     // staleness marks gathered since the last replicate, or drop the whole memo when netIds were
@@ -793,17 +829,44 @@ export class NetServer {
       return r && r.id === id ? r : null;
     };
     this.perf.encoded = 0; this.perf.shared = 0; this.perf.relevantHits = 0; this.perf.relevantBuilds = 0;
-    // netId-indexed current states + a per-client stamp for O(1) dedupe without Map lookups
-    const curArr = this.curArr; curArr.fill(undefined);
-    cur.forEach((es, id) => { // ADR-212: forEach, no [k, v] entry array per entity per tick
-      curArr[id] = es;
+    // ADR-834: maintain curArr, posX, posY incrementally from capChanged/capDeleted + Transform changes
+    // instead of wiping and scanning all 6,800+ entities in cur every tick.
+    const curArr = this.curArr;
+    const staticIds = this.statics?.ids;
+    const staticSize = staticIds ? staticIds.size : 0;
+    const syncPos = (id: number): void => {
       const e = this.netIds.entityOf(id);
       if (e === undefined) { this.posX[id] = NaN; this.posY[id] = NaN; return; }
       const i = entityIndex(e);
       if (tf.has(i)) { const sl = tf.slot(i); this.posX[id] = tf.data.x[sl]!; this.posY[id] = tf.data.y[sl]!; }
       else { this.posX[id] = NaN; this.posY[id] = NaN; }
-    });
-    if (this.statics) for (const id of this.statics.ids) curArr[id] = undefined; // static channel, not snapshots
+    };
+    if (!this.curSeeded || staticSize !== this.lastStaticSize) {
+      curArr.fill(undefined);
+      cur.forEach((es, id) => {
+        curArr[id] = staticIds && staticIds.has(id) ? undefined : es;
+        syncPos(id);
+      });
+      this.curSeeded = true;
+      this.lastStaticSize = staticSize;
+    } else {
+      for (let i = 0; i < capDeleted.length; i++) {
+        const id = capDeleted[i]!;
+        curArr[id] = undefined; this.posX[id] = NaN; this.posY[id] = NaN;
+      }
+      for (let i = 0; i < capChanged.length; i++) {
+        const id = capChanged[i]!;
+        const es = cur.get(id);
+        curArr[id] = es && !(staticIds && staticIds.has(id)) ? es : undefined;
+        syncPos(id);
+      }
+      // Also catch Transform changes on entities whose Transform is excluded from wire state (if any)
+      for (const idx of tf.changedIndices()) {
+        if (!ns.has(idx)) continue;
+        const id = ns.data.id[ns.slot(idx)]!;
+        if (id <= maxId) { const sl = tf.slot(idx); this.posX[id] = tf.data.x[sl]!; this.posY[id] = tf.data.y[sl]!; }
+      }
+    }
     const stamp = this.stamp;
     for (const s of this.byConn.values()) {
       if (s.direct) continue; // ADR-105: reads the authoritative world in-process
@@ -816,17 +879,18 @@ export class NetServer {
       // tick with no effective change stores the baseline Map itself — the tick history then
       // shares Maps instead of retaining a fresh full copy per tick. Stored views are only
       // ever read after their tick (as baselines), never mutated, so sharing is safe.
-      let viewMap: Map<number, EntityState> | undefined;
+      let viewMap: LayeredWorldState | undefined;
       const vset = (id: number, es: EntityState): void => {
         if (viewMap) { viewMap.set(id, es); return; }
         if (base && base.get(id) === es) return;
-        viewMap = base ? new Map(base) : new Map<number, EntityState>();
+        viewMap = LayeredWorldState.from(base);
         viewMap.set(id, es);
       };
       const vdel = (id: number): void => {
         if (viewMap) { viewMap.delete(id); return; }
         if (!base || !base.has(id)) return;
-        viewMap = new Map(base); viewMap.delete(id);
+        viewMap = LayeredWorldState.from(base);
+        viewMap.delete(id);
       };
       // ADR-375: reuse the server-level scratch lists (length-reset, then filled by consider() below).
       // They hold no references past this client iteration: the view Map keeps the EntityStates, not the lists.

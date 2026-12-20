@@ -24,7 +24,7 @@ describe("ADR-238 loot despawn FX", () => {
   });
   it("the view fades LootBag sprites via SpriteAlpha from despawnFadeAlpha; the director drives the puff; renderers honour SpriteAlpha", () => {
     const v = readFileSync("apps/client/src/view.ts", "utf8");
-    expect(v).toMatch(/net\.has\(e, LootBag\)\) this\.syncLootFade/); expect(v).toMatch(/despawnFadeAlpha\(lb, net\.tick/);
+    expect(v).toMatch(/(?:net\.has\(e, LootBag\)|netLoot\.has\(ei\))\) this\.syncLootFade/); expect(v).toMatch(/despawnFadeAlpha\(lb, net\.tick/);
     expect(readFileSync("apps/client/src/fx/director.ts", "utf8")).toMatch(/this\.loot\.step\(w, live, this\.puff\)/);
     expect(readFileSync("packages/render/src/sprites.ts", "utf8")).toMatch(/SpriteAlpha/); expect(readFileSync("packages/render/src/canvas2d.ts", "utf8")).toMatch(/SpriteAlpha/);
   });

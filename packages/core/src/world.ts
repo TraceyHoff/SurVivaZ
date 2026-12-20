@@ -35,6 +35,8 @@ export class World {
   private nextIndex = 0;
   private stores: ComponentStore[] = [];
   private byDef = new Map<ComponentDef, ComponentStore>();
+  /** ADR-834: dense O(1) lookup table indexed by ComponentDef._cid (falls back to byDef for ad-hoc defs). */
+  private byCid: (ComponentStore | undefined)[] = [];
   private phaseOrder: Phase[] = [...PHASES];
   private systems = new Map<Phase, SystemEntry[]>(PHASES.map((p) => [p, []]));
   private resources = new Map<object, unknown>();
@@ -99,18 +101,25 @@ export class World {
   // ---- components ----
   /** Registers a component; id = registration order (must match on client & server). Idempotent. */
   /** True if the component def has been registered in this world. */
-  isRegistered(def: ComponentDef): boolean { return this.byDef.has(def); }
+  isRegistered(def: ComponentDef): boolean {
+    const cid = def._cid;
+    return cid !== undefined ? this.byCid[cid] !== undefined : this.byDef.has(def);
+  }
   register(def: ComponentDef): number {
-    const ex = this.byDef.get(def); if (ex) return ex.id;
+    const cid = def._cid;
+    const ex = cid !== undefined ? this.byCid[cid] : this.byDef.get(def);
+    if (ex) return ex.id;
     const store = new ComponentStore(this.stores.length, def, this.maxEntities) as unknown as ComponentStore;
     this.stores.push(store); this.byDef.set(def, store);
+    if (cid !== undefined) this.byCid[cid] = store;
     return store.id;
   }
   store<S extends Schema>(def: ComponentDef<S>): ComponentStore<S>;
   /** Fallback for unions of component defs (e.g. `opts.def ?? Transform`). */
   store(def: ComponentDef): ComponentStore;
   store<S extends Schema>(def: ComponentDef<S>): ComponentStore<S> {
-    const s = this.byDef.get(def as ComponentDef);
+    const cid = def._cid;
+    const s = cid !== undefined ? this.byCid[cid] : this.byDef.get(def as ComponentDef);
     if (!s) throw new Error(`Component not registered: ${def.name}`);
     return s as unknown as ComponentStore<S>;
   }
@@ -149,7 +158,9 @@ export class World {
     if (!this.isAlive(e)) return;
     for (const h of this.despawnHooks) h(e, this);
     const i = entityIndex(e);
-    for (const s of this.stores) s.remove(i);
+    // ADR-834: indexed loop skipping empty stores (avoids ~150 remove() calls on sparse client worlds).
+    const stores = this.stores;
+    for (let k = 0, n = stores.length; k < n; k++) { const s = stores[k]!; if (s.size > 0) s.remove(i); }
     this.alive[i] = 0; this.gens[i] = (this.gens[i]! + 1) & GEN_MASK;
     this.freeList.push(i); this.entityCount--;
   }
@@ -158,14 +169,31 @@ export class World {
     this.store(def).add(e, entityIndex(e), init); return this;
   }
   remove(e: Entity, def: ComponentDef): this { if (this.isAlive(e)) this.store(def).remove(entityIndex(e)); return this; }
-  has(e: Entity, def: ComponentDef): boolean { return this.isAlive(e) && this.store(def).has(entityIndex(e)); }
+  has(e: Entity, def: ComponentDef): boolean {
+    const i = entityIndex(e);
+    if (i >= this.maxEntities || this.alive[i] !== 1 || this.gens[i] !== entityGen(e)) return false;
+    const cid = def._cid;
+    const s = cid !== undefined ? this.byCid[cid] : this.byDef.get(def);
+    if (!s) throw new Error(`Component not registered: ${def.name}`);
+    return s.has(i);
+  }
   /** Copies component into a fresh object (convenience; hot paths should use store().data). */
   get<S extends Schema>(e: Entity, def: ComponentDef<S>): SchemaValues<S> | undefined {
-    return this.isAlive(e) ? this.store(def).get(entityIndex(e)) : undefined;
+    const i = entityIndex(e);
+    if (i >= this.maxEntities || this.alive[i] !== 1 || this.gens[i] !== entityGen(e)) return undefined;
+    const cid = def._cid;
+    const s = cid !== undefined ? this.byCid[cid] : this.byDef.get(def as ComponentDef);
+    if (!s) throw new Error(`Component not registered: ${def.name}`);
+    return (s as unknown as ComponentStore<S>).get(i);
   }
   /** ADR-157: allocation-free get(): fills the caller-owned `out` (scalar fields only) and returns it, else undefined. */
   getInto<S extends Schema, O extends Partial<SchemaValues<S>>>(e: Entity, def: ComponentDef<S>, out: O): O | undefined {
-    return this.isAlive(e) && this.store(def).readInto(entityIndex(e), out as unknown as Record<string, number>) ? out : undefined;
+    const i = entityIndex(e);
+    if (i >= this.maxEntities || this.alive[i] !== 1 || this.gens[i] !== entityGen(e)) return undefined;
+    const cid = def._cid;
+    const s = cid !== undefined ? this.byCid[cid] : this.byDef.get(def as ComponentDef);
+    if (!s) throw new Error(`Component not registered: ${def.name}`);
+    return s.readInto(i, out as unknown as Record<string, number>) ? out : undefined;
   }
   /** Writes several fields; marks changed. Throws if missing. */
   set<S extends Schema>(e: Entity, def: ComponentDef<S>, values: SchemaInit<S>): void {
@@ -176,10 +204,20 @@ export class World {
     st.markChanged(i);
   }
   getField<S extends Schema>(e: Entity, def: ComponentDef<S>, field: ScalarField<S>): number | undefined {
-    return this.isAlive(e) ? this.store(def).read(entityIndex(e), field) : undefined;
+    const i = entityIndex(e);
+    if (i >= this.maxEntities || this.alive[i] !== 1 || this.gens[i] !== entityGen(e)) return undefined;
+    const cid = def._cid;
+    const s = cid !== undefined ? this.byCid[cid] : this.byDef.get(def as ComponentDef);
+    if (!s) throw new Error(`Component not registered: ${def.name}`);
+    return (s as unknown as ComponentStore<S>).read(i, field);
   }
   setField<S extends Schema>(e: Entity, def: ComponentDef<S>, field: ScalarField<S>, value: number): boolean {
-    return this.isAlive(e) && this.store(def).write(entityIndex(e), field, value);
+    const i = entityIndex(e);
+    if (i >= this.maxEntities || this.alive[i] !== 1 || this.gens[i] !== entityGen(e)) return false;
+    const cid = def._cid;
+    const s = cid !== undefined ? this.byCid[cid] : this.byDef.get(def as ComponentDef);
+    if (!s) throw new Error(`Component not registered: ${def.name}`);
+    return (s as unknown as ComponentStore<S>).write(i, field, value);
   }
   /** Live subarray of an array field; call store(def).markChanged(entityIndex(e)) after mutating, or use setElement. */
   getArray<S extends Schema>(e: Entity, def: ComponentDef<S>, field: ArrayField<S>): TypedArray | undefined {

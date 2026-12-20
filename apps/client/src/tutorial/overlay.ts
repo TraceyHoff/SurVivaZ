@@ -193,28 +193,40 @@ export function mountTutorial(o: TutorialOverlayOptions): { update(): void; fram
       if (below || above) { arrow.textContent = below ? "▲" : "▼"; arrow.style.left = `${clamp(t.x + t.w / 2, 12, rr.width - 12)}px`; arrow.style.top = `${below ? t.y + t.h + 10 : t.y - 10}px`; arrow.hidden = false; } else arrow.hidden = true;
     } else { spot.hidden = true; arrow.hidden = true; }
   };
-  function update(): void {
+  // ADR-834: avoid forcing synchronous DOM layout (15+ getBoundingClientRect + getComputedStyle calls)
+  // every 250 ms while the prompt or tip card and viewport dimensions are unchanged.
+  let layoutSig = "";
+  let layoutTicks = 0;
+  function update(forceLayout = false): void {
+    const vw = globalThis.innerWidth ?? 0, vh = globalThis.innerHeight ?? 0;
     // ADR-620: the opt-in prompt outranks lessons (progress is not active yet) and is itself gated by hidden(),
     // so it can never appear over the boot menu, the creator, or a loading screen.
     if (o.prompt?.() && !o.hidden()) {
       const d = o.device();
-      if (promptKey !== d) { promptKey = d; buildPrompt(d); }
+      const changed = promptKey !== d;
+      if (changed) { promptKey = d; buildPrompt(d); }
       promptOn = true; el.hidden = false; spot.hidden = true; arrow.hidden = true; ghost.hidden = true;
-      layoutPrompt(); return;
+      const sig = `prompt|${d}|${vw}x${vh}`;
+      if (forceLayout || changed || sig !== layoutSig) { layoutSig = sig; layoutPrompt(); }
+      return;
     }
     promptKey = ""; promptOn = false;
     if (!p.active || o.hidden() || p.step.ghost === undefined || o.device() !== "touch") ghost.hidden = true;
-    if (!p.active || o.hidden()) { if (p.active) o.probe(); /* ADR-275: keep sampling (e.g. death → respawn) while hidden */ el.hidden = true; spot.hidden = true; arrow.hidden = true; key = ""; return; }
+    if (!p.active || o.hidden()) { if (p.active) o.probe(); /* ADR-275: keep sampling (e.g. death → respawn) while hidden */ el.hidden = true; spot.hidden = true; arrow.hidden = true; key = ""; layoutSig = ""; return; }
     const d = o.device(); const probe = o.probe();
-    if (p.gated(probe)) { el.hidden = true; spot.hidden = true; arrow.hidden = true; ghost.hidden = true; key = ""; return; } // ADR-275: nothing triggered yet
+    if (p.gated(probe)) { el.hidden = true; spot.hidden = true; arrow.hidden = true; ghost.hidden = true; key = ""; layoutSig = ""; return; } // ADR-275: nothing triggered yet
     if (p.observe(probe)) o.onChange?.();
-    if (!p.active) { el.hidden = true; spot.hidden = true; arrow.hidden = true; key = ""; return; }
+    if (!p.active) { el.hidden = true; spot.hidden = true; arrow.hidden = true; key = ""; layoutSig = ""; return; }
     const k = `${p.step.id}|${d}`;
-    if (k !== key) { key = k; build(d); }
-    el.hidden = false; layout(d);
+    const changed = k !== key;
+    if (changed) { key = k; build(d); }
+    el.hidden = false;
+    const sig = `${k}|${vw}x${vh}`;
+    if (forceLayout || changed || sig !== layoutSig || (++layoutTicks & 7) === 0) { layoutSig = sig; layout(d); }
   }
+  const onResize = (): void => update(true);
   function setHold(f: number): void { const b = el.querySelector<HTMLElement>(".tut-hold i"); if (b) b.style.width = `${Math.round(Math.min(1, f) * 100)}%`; }
-  const timer = setInterval(update, 250); addEventListener("resize", update);
+  const timer = setInterval(() => update(false), 250); addEventListener("resize", onResize);
   return {
     el, update,
     /** Per input update: info cards move on with Jump (A / Space); gamepad B goes back. Skipped while a menu is open. */
@@ -241,6 +253,6 @@ export function mountTutorial(o: TutorialOverlayOptions): { update(): void; fram
       // ADR-275: info tips close with Jump (A / Space); pad B (Cancel is the menu key) never steals the tip.
       if (!p.step.done && d !== "touch" && i.pressed("Jump")) { p.next(); o.onChange?.(); update(); }
     },
-    destroy(): void { clearInterval(timer); removeEventListener("resize", update); el.remove(); ghost.remove(); spot.remove(); arrow.remove(); },
+    destroy(): void { clearInterval(timer); removeEventListener("resize", onResize); el.remove(); ghost.remove(); spot.remove(); arrow.remove(); },
   };
 }

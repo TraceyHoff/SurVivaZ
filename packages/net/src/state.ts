@@ -237,17 +237,103 @@ export function encodeDelta(w: BitWriter, schema: NetSchema, cur: WorldState, ba
   return st;
 }
 
-export interface DecodedDelta {
-  state: Map<number, EntityState>;
+/**
+ * ADR-834: 2-level copy-on-write WorldState (shared immutable `root` Map + small `overlay` Map of
+ * changed/deleted netIds). Cloning a 1,600-entry snapshot Map every tick on both server and client
+ * was the #1 CPU & GC cost in replication; this keeps get/has at <=2 Map lookups, keys/forEach
+ * allocation-free, and copies only the small overlay (~20-200 entries) until it reaches
+ * LAYER_FLATTEN_THRESHOLD, when it flattens into a fresh root so old roots are GC'd promptly.
+ */
+const LAYER_FLATTEN_THRESHOLD = 256;
+export class LayeredWorldState implements WorldState {
+  readonly root: Map<number, EntityState>;
+  readonly overlay: Map<number, EntityState | undefined>;
+  private _size: number;
+  constructor(root: Map<number, EntityState>, overlay: Map<number, EntityState | undefined>, size: number) {
+    this.root = root; this.overlay = overlay; this._size = size;
+  }
+  static from(base: WorldState | undefined): LayeredWorldState {
+    if (!base) return new LayeredWorldState(new Map(), new Map(), 0);
+    if (base instanceof LayeredWorldState) {
+      if (base.overlay.size < LAYER_FLATTEN_THRESHOLD) {
+        const ov = new Map<number, EntityState | undefined>();
+        base.overlay.forEach((v, k) => { ov.set(k, v); });
+        return new LayeredWorldState(base.root, ov, base._size);
+      }
+      // Flatten into a fresh root so lookup stays bounded and old roots can be GC'd
+      const flat = new Map<number, EntityState>();
+      base.forEach((v, k) => { flat.set(k, v); });
+      return new LayeredWorldState(flat, new Map(), flat.size);
+    }
+    if (base instanceof Map) {
+      return new LayeredWorldState(base, new Map(), base.size);
+    }
+    const flat = new Map<number, EntityState>();
+    base.forEach((v, k) => { flat.set(k, v); });
+    return new LayeredWorldState(flat, new Map(), flat.size);
+  }
+  get size(): number { return this._size; }
+  get(id: number): EntityState | undefined {
+    const ov = this.overlay;
+    return ov.has(id) ? ov.get(id) : this.root.get(id);
+  }
+  has(id: number): boolean {
+    const ov = this.overlay;
+    return ov.has(id) ? ov.get(id) !== undefined : this.root.has(id);
+  }
+  set(id: number, v: EntityState): this {
+    const had = this.has(id);
+    this.overlay.set(id, v);
+    if (!had) this._size++;
+    return this;
+  }
+  delete(id: number): boolean {
+    if (!this.has(id)) return false;
+    if (this.root.has(id)) this.overlay.set(id, undefined);
+    else this.overlay.delete(id);
+    this._size--;
+    return true;
+  }
+  forEach(cb: (value: EntityState, key: number, map: ReadonlyMap<number, EntityState>) => void, thisArg?: unknown): void {
+    const ov = this.overlay;
+    this.root.forEach((v, k) => { if (!ov.has(k)) cb.call(thisArg, v, k, this); });
+    ov.forEach((v, k) => { if (v !== undefined) cb.call(thisArg, v, k, this); });
+  }
+  *keys(): MapIterator<number> {
+    const ov = this.overlay;
+    for (const k of this.root.keys()) if (!ov.has(k)) yield k;
+    for (const [k, v] of ov) if (v !== undefined) yield k;
+  }
+  *values(): MapIterator<EntityState> {
+    const ov = this.overlay;
+    for (const [k, v] of this.root) if (!ov.has(k)) yield v;
+    for (const v of ov.values()) if (v !== undefined) yield v;
+  }
+  *entries(): MapIterator<[number, EntityState]> {
+    const ov = this.overlay;
+    for (const e of this.root) if (!ov.has(e[0])) yield e;
+    for (const [k, v] of ov) if (v !== undefined) yield [k, v];
+  }
+  [Symbol.iterator](): MapIterator<[number, EntityState]> { return this.entries(); }
+}
+
+export interface DecodedDelta<S extends WorldState = Map<number, EntityState>> {
+  state: S;
   spawned: number[];
   despawned: number[];
   changed: Map<number, { changed: number[]; removed: number[] }>;
 }
 /** ADR-212: Map copy via forEach (the iterable constructor allocates a [k, v] array per entry). */
 function copyMap<K, V>(m: ReadonlyMap<K, V> | undefined): Map<K, V> { const o = new Map<K, V>(); if (m) m.forEach((v, k) => { o.set(k, v); }); return o; }
-export function decodeDelta(r: BitReader, schema: NetSchema, base: WorldState | undefined): DecodedDelta {
+export function decodeDelta(r: BitReader, schema: NetSchema, base: WorldState | undefined): DecodedDelta<Map<number, EntityState>> {
+  return decodeDeltaInto(r, schema, copyMap<number, EntityState>(base));
+}
+/** ADR-834: O(|delta|) variant for NetClient history (avoids cloning the full 1,600+ entry state Map every tick). */
+export function decodeDeltaLayered(r: BitReader, schema: NetSchema, base: WorldState | undefined): DecodedDelta<LayeredWorldState> {
+  return decodeDeltaInto(r, schema, LayeredWorldState.from(base));
+}
+function decodeDeltaInto<S extends WorldState & { set(k: number, v: EntityState): unknown; delete(k: number): boolean }>(r: BitReader, schema: NetSchema, state: S): DecodedDelta<S> {
   const n = schema.count;
-  const state = copyMap<number, EntityState>(base);
   const spawned: number[] = []; const despawned: number[] = [];
   const changed = new Map<number, { changed: number[]; removed: number[] }>();
   const readAll = (ci: number): number[] => schema.specs[ci]!.map((s) => readWire(r, s));

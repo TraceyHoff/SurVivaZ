@@ -78,29 +78,44 @@ function setAnimOf(world: World, e: Entity, anim: Anim): void {
  * node count per region stays stable. No valid spot -> retry later (depletion.retrySeconds), up to maxTries, then
  * fall back to the original spot. Legacy saves with amount-0 nodes are converted on sight.
  */
+/** ADR-834: worlds whose pre-existing ResourceNodes have been swept once for legacy amount-0 entries. */
+const LEGACY_NODES_SWEPT = new WeakSet<World>();
+
 export function respawnSystem(world: World, dt = 1 / 20): void {
   if (!isAuthority(world) || world.isReplaying) return;
   const defs = gameplayDefs(world); const rn = world.store(ResourceNode);
-  // ADR-368: scratch for the per-tick scans (the old code spread every ResourceNode and every
-  // NodeRegrow marker into fresh arrays each tick just to find the few due ones). Collection and
-  // processing are separate passes, so destroying / creating during processing cannot disturb the
-  // query iteration; order is the query order, as before. Single-threaded sim; never re-entrant.
+  // ADR-368 / ADR-834: full dense scan only once per world (catches pre-ADR-134 saves on first tick);
+  // subsequent ticks inspect only changed ResourceNodes (O(changed) instead of O(5,000+) every tick).
   LEGACY_NODES.length = 0;
-  for (const node of world.query([ResourceNode])) { // legacy amount-0 nodes (pre-ADR-134 saves)
-    const s = rn.slot(entityIndex(node)); if (rn.data.amount[s] !== 0) continue;
-    LEGACY_NODES.push(node);
+  const amt = rn.data.amount;
+  if (!LEGACY_NODES_SWEPT.has(world)) {
+    LEGACY_NODES_SWEPT.add(world);
+    for (let s = rn.size - 1; s >= 0; s--) if (amt[s] === 0) LEGACY_NODES.push(rn.dense[s]!);
+  } else {
+    for (const idx of rn.changedIndices()) {
+      const s = rn.slot(idx);
+      if (s >= 0 && amt[s] === 0) LEGACY_NODES.push(rn.dense[s]!);
+    }
   }
   for (const node of LEGACY_NODES) {
-    const s = rn.slot(entityIndex(node)); const def = defs.resources.get(rn.data.kind[s]!); if (!def || def.oneShot) continue;
+    const s = rn.slot(entityIndex(node));
+    if (s < 0) continue;
+    const def = defs.resources.get(rn.data.kind[s]!); if (!def || def.oneShot) continue;
     depleteNode(world, node, def.id, Math.max(world.tick, rn.data.respawnAtTick[s]!), 0);
   }
   DUE_REGROW.length = 0;
   const rg = world.store(NodeRegrow);
-  for (const g of world.query([NodeRegrow, Transform])) {
-    if (world.tick < rg.data.respawnAtTick[rg.slot(entityIndex(g))]!) continue;
-    DUE_REGROW.push(g);
+  if (rg.size > 0) {
+    const tf = world.store(Transform);
+    const due = rg.data.respawnAtTick;
+    const tick = world.tick;
+    for (let s = rg.size - 1; s >= 0; s--) {
+      if (tick < due[s]!) continue;
+      const g = rg.dense[s]!;
+      if (tf.has(entityIndex(g))) DUE_REGROW.push(g);
+    }
+    for (const g of DUE_REGROW) processRegrowMarker(world, g, dt);
   }
-  for (const g of DUE_REGROW) processRegrowMarker(world, g, dt);
 }
 
 /**

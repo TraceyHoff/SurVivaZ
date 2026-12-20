@@ -10,7 +10,7 @@ import {
 import { BitWriter } from "./bits.js";
 import { NO_ENTITY } from "./server.js";
 import type { Schema } from "@engine/core";
-import { NetSchema, decodeDelta, fromWire, storeFieldLength, type CompValues, type DecodedDelta, type EntityState, type WorldState } from "./state.js";
+import { NetSchema, decodeDeltaLayered, fromWire, storeFieldLength, type CompValues, type DecodedDelta, type EntityState, type WorldState } from "./state.js";
 import type { ClientTransport } from "./transport/types.js";
 import { readUtf8 } from "./utf8.js";
 import { ChatClient } from "./chat.js";
@@ -359,7 +359,7 @@ export class NetClient {
       if (tick <= this.latestTick) { this.stats.dropped++; continue; } // stale / reordered
       const base = baseTick === NONE_U32 ? undefined : this.history.get(baseTick);
       if (baseTick !== NONE_U32 && !base) { this.stats.dropped++; continue; }
-      const d = decodeDelta(r, this.schema, base);
+      const d = decodeDeltaLayered(r, this.schema, base);
       const prevTick = this.latestTick;
       const prevState = prevTick >= 0 ? this.history.get(prevTick) : undefined;
       this.history.set(tick, d.state);
@@ -410,7 +410,7 @@ export class NetClient {
   }
 
   /** Bring the local world in line with `d.state` (diffed against the previously applied state, which may be an older tick). */
-  private applyState(w: World, tick: number, prevTick: number, prev: WorldState | undefined, baseTick: number, d: DecodedDelta, base?: WorldState): void {
+  private applyState(w: World, tick: number, prevTick: number, prev: WorldState | undefined, baseTick: number, d: DecodedDelta<WorldState>, base?: WorldState): void {
     const cur = d.state;
     const interpIdx = this.interpIndex;
     const ownedSet = this.owned, ctrlSet = this.controlled;

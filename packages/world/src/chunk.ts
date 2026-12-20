@@ -68,17 +68,23 @@ export interface TileChangeSet { key: ChunkKey; chunk: Chunk; version: number; /
  *  one-entry (cx, cy) -> chunk cache that is exact even when a subclass (ChunkManager) edits the map directly. */
 export class ChunkTable extends Map<ChunkKey, Chunk> {
   gen = 0;
-  override set(k: ChunkKey, v: Chunk): this { this.gen++; return super.set(k, v); }
-  override delete(k: ChunkKey): boolean { this.gen++; return super.delete(k); }
-  override clear(): void { this.gen++; super.clear(); }
+  /** ADR-834: packed numeric key index so getChunk(cx, cy) avoids per-call template string allocation. */
+  private byNum = new Map<number, Chunk>();
+  private static pack(cx: number, cy: number): number { return (cx + 0x2000000) * 0x4000000 + (cy + 0x2000000); }
+  getNum(cx: number, cy: number): Chunk | undefined { return this.byNum.get(ChunkTable.pack(cx, cy)); }
+  override set(k: ChunkKey, v: Chunk): this { this.gen++; this.byNum.set(ChunkTable.pack(v.cx, v.cy), v); return super.set(k, v); }
+  override delete(k: ChunkKey): boolean { const v = super.get(k); if (v) this.byNum.delete(ChunkTable.pack(v.cx, v.cy)); this.gen++; return super.delete(k); }
+  override clear(): void { this.gen++; this.byNum.clear(); super.clear(); }
 }
 export class TileMap {
   protected chunks = new ChunkTable();
-  /** ADR-506: last getChunk hit (getChunk builds a string key per call; terrain builds, groundZ and the sim call it
-   *  per tile / per entity, almost always for the chunk they asked for last). Validated by ChunkTable.gen. */
+  /** ADR-506: last getChunk hit (terrain builds, groundZ and the sim call it per tile / per entity). Validated by ChunkTable.gen. */
   private lcx = NaN; private lcy = NaN; private lgen = -1; private lc: Chunk | undefined;
   protected changed = new Set<Chunk>();
   protected adopt(c: Chunk): void { c.changeSink = this.changed; if (c.tileChanges.length) this.changed.add(c); }
+  /** ADR-834: monotonic generation for chunk table changes + pending tile edits (used by IsoView stationary-entity groundZ cache). */
+  get structureGen(): number { return this.chunks.gen; }
+  get hasPendingEdits(): boolean { return this.changed.size > 0; }
   /** Drain per-chunk tile edits recorded since the last drain (call once per tick, e.g. in net's network phase). */
   tileChanges(): TileChangeSet[] {
     const out: TileChangeSet[] = [];
@@ -92,7 +98,7 @@ export class TileMap {
   getChunk(cx: number, cy: number): Chunk | undefined {
     const t = this.chunks;
     if (cx === this.lcx && cy === this.lcy && t.gen === this.lgen) return this.lc;
-    const c = t.get(chunkKey(cx, cy)); this.lcx = cx; this.lcy = cy; this.lgen = t.gen; this.lc = c; return c;
+    const c = t.getNum(cx, cy); this.lcx = cx; this.lcy = cy; this.lgen = t.gen; this.lc = c; return c;
   }
   getChunkByKey(k: ChunkKey): Chunk | undefined { return this.chunks.get(k); }
   ensureChunk(cx: number, cy: number): Chunk {

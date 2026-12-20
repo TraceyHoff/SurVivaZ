@@ -48,7 +48,10 @@ export function attachBrowserInput(el: HTMLElement, input: InputSystem, opts: Br
   const gestures = new GestureRecognizer((g) => opts.onGesture?.(g), {}, touch);
   const offs: (() => void)[] = []; const on = <K extends keyof WindowEventMap>(t: EventTarget, type: K | string, fn: (e: never) => void, o?: AddEventListenerOptions) => { t.addEventListener(type, fn as EventListener, o); offs.push(() => t.removeEventListener(type, fn as EventListener, o)); };
   const cssInsets = (): Insets => { const cs = getComputedStyle(document.documentElement); const px = (v: string) => parseFloat(cs.getPropertyValue(v)) || 0; return { top: px("--sat"), right: px("--sar"), bottom: px("--sab"), left: px("--sal") }; };
-  const resize = () => { const r = el.getBoundingClientRect();
+  // ADR-834: cache element origin on resize & pointerdown so high-frequency pointermove events never force synchronous DOM layout reflow.
+  let rectLeft = 0, rectTop = 0;
+  const syncRect = () => { const r = el.getBoundingClientRect(); rectLeft = r.left; rectTop = r.top; return r; };
+  const resize = () => { const r = syncRect();
     controls?.resize({ w: r.width, h: r.height, dpr: devicePixelRatio, insets: (opts.insets ?? cssInsets)() }); };
   // fullscreen enter/exit and rotation change the element's size without always firing a window resize first
   resize(); on(window, "resize", resize); on(document, "fullscreenchange", () => { controls?.reset(); resize(); }); on(document, "webkitfullscreenchange", resize);
@@ -69,8 +72,9 @@ export function attachBrowserInput(el: HTMLElement, input: InputSystem, opts: Br
   on(window, "keydown", (e: KeyboardEvent) => { if (padKey(e, true)) return; if (isTextTarget(e.target)) return; kbm.press(`key.${e.code}`); if (prevent.has(e.code)) e.preventDefault(); });
   on(window, "keyup", (e: KeyboardEvent) => { if (padKey(e, false)) return; kbm.release(`key.${e.code}`); });
   const btn = ["mouse.left", "mouse.middle", "mouse.right", "mouse.back", "mouse.forward"];
-  const rel = (e: PointerEvent) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const rel = (e: PointerEvent) => ({ x: e.clientX - rectLeft, y: e.clientY - rectTop });
   on(el, "pointerdown", (e: PointerEvent) => {
+    syncRect();
     const p = rel(e);
     if (e.pointerType === "touch" || e.pointerType === "pen") { el.setPointerCapture?.(e.pointerId); if (!controls?.pointerDown(e.pointerId, p.x, p.y)) gestures.down(e.pointerId, p.x, p.y, e.timeStamp); e.preventDefault(); return; }
     kbm.set("mouse.x", p.x); kbm.set("mouse.y", p.y); const b = btn[e.button]; if (b) kbm.press(b);

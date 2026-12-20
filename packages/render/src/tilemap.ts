@@ -241,10 +241,33 @@ export class TilemapRenderer {
       for (const v of p) { verts.push(v[0]!, v[1]!, v[2]!); cols.push(r, g, b, flag); }
       idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     };
-    const ox = c.cx * CHUNK_SIZE, oy = c.cy * CHUNK_SIZE; const tg = (a: number, b: number): number => map.getTile(a, b);
+    const ox = c.cx * CHUNK_SIZE, oy = c.cy * CHUNK_SIZE;
+    const cTiles = c.tiles, cHeight = c.height;
+    // ADR-834: read interior neighbour tiles/heights directly from chunk typed arrays (falls back to map only on the 1-tile border)
+    // and reuse scratch edge/diag tuples for classifyGroundShape (eliminates 8,192+ chunk lookups and 3,072+ array allocs per chunk).
+    const tg = (a: number, b: number): number => {
+      const rx = a - ox, ry = b - oy;
+      if ((rx | ry) >= 0 && rx < CHUNK_SIZE && ry < CHUNK_SIZE) return cTiles[ry * CHUNK_SIZE + rx]!;
+      return map.getTile(a, b);
+    };
+    const low = (nx: number, ny: number): number => {
+      const rx = nx - ox, ry = ny - oy;
+      if ((rx | ry) >= 0 && rx < CHUNK_SIZE && ry < CHUNK_SIZE) {
+        const idx2 = ry * CHUNK_SIZE + rx;
+        const tid = cTiles[idx2]!;
+        if (tid === 0) return NO_TILE_HEIGHT;
+        const h = renderTileHeight(tid, cHeight[idx2]!);
+        return h - (isWaterTile(tid) ? 0.25 : 0);
+      }
+      const h = tileHeight(map, nx, ny);
+      return h <= NO_TILE_HEIGHT ? NO_TILE_HEIGHT : h - (tileIsWater(map, nx, ny) ? 0.25 : 0);
+    };
+    const edgeScratch: [number, number, number, number] = [0, 0, 0, 0];
+    const diagScratch: [number, number, number, number] = [0, 0, 0, 0];
+    const shapeInput = { h: 0, edge: edgeScratch, diag: diagScratch };
     for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
-      const i = ly * CHUNK_SIZE + lx; const id = c.tiles[i]!; if (id === 0) continue;
-      const x = ox + lx, y = oy + ly; const z = renderTileHeight(id, c.height[i]!);
+      const i = ly * CHUNK_SIZE + lx; const id = cTiles[i]!; if (id === 0) continue;
+      const x = ox + lx, y = oy + ly; const z = renderTileHeight(id, cHeight[i]!);
       minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
       const pal = PALETTE[isWaterTile(id) ? TileId.Water : id] ?? [255, 0, 255];
       const v = 0.94 + hash(x, y) * 0.12;
@@ -253,9 +276,14 @@ export class TilemapRenderer {
       // ADR-409: neighbour lows (water carries the 0.25 inset, void is NO_TILE_HEIGHT) and the ground shape.
       // Water keeps its flat surface; only land tilts. The shape's corner drops are vertex-consistent, so the
       // top face meets every neighbour's top exactly and no cliff face is needed on a slope side.
-      const low = (nx: number, ny: number): number => { const h = tileHeight(map, nx, ny); return h <= NO_TILE_HEIGHT ? NO_TILE_HEIGHT : h - (tileIsWater(map, nx, ny) ? 0.25 : 0); };
       const bx = low(x + 1, y), by = low(x, y + 1), bnx = low(x - 1, y), bny = low(x, y - 1);
-      const shape = water ? undefined : classifyGroundShape({ h: zt, edge: [bx, bnx, by, bny], diag: [low(x + 1, y - 1), low(x + 1, y + 1), low(x - 1, y + 1), low(x - 1, y - 1)] });
+      let shape: ReturnType<typeof classifyGroundShape> | undefined;
+      if (!water) {
+        shapeInput.h = zt;
+        edgeScratch[0] = bx; edgeScratch[1] = bnx; edgeScratch[2] = by; edgeScratch[3] = bny;
+        diagScratch[0] = low(x + 1, y - 1); diagScratch[1] = low(x + 1, y + 1); diagScratch[2] = low(x - 1, y + 1); diagScratch[3] = low(x - 1, y - 1);
+        shape = classifyGroundShape(shapeInput);
+      }
       const cornerDrops: [0 | 1, 0 | 1, 0 | 1, 0 | 1] = shape?.cornerDrops ?? [0, 0, 0, 0];
       if (shape?.sloped) minZ = Math.min(minZ, z - 1);
       if (water) { // ADR-182: shore tint blended per corner (smooth, not stepped) over one flat surface
