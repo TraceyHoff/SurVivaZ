@@ -1,0 +1,378 @@
+{
+ "name": "survivaz-swim-animals",
+ "atlases": [
+  {
+   "key": "fx_swim_vfx",
+   "image": "atlases/fx_swim_vfx.png",
+   "frameW": 56,
+   "frameH": 44,
+   "columns": 8,
+   "rows": 6,
+   "residency": "stream",
+   "ktx2": "atlases/fx_swim_vfx.ktx2",
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/fx_swim_vfx@2x.png",
+     "ktx2": "atlases/fx_swim_vfx@2x.ktx2"
+    }
+   ]
+  }
+ ],
+ "sprites": [
+  {
+   "key": "fx_swim_ripple",
+   "category": "vfx",
+   "atlas": "fx_swim_vfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 1,
+     "fps": 10,
+     "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "loop": false
+    }
+   }
+  },
+  {
+   "key": "fx_tread_foam",
+   "category": "vfx",
+   "atlas": "fx_swim_vfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 1,
+     "fps": 6,
+     "frames": [
+      6,
+      7,
+      8,
+      9
+     ],
+     "loop": true
+    }
+   }
+  },
+  {
+   "key": "fx_water_entry_splash",
+   "category": "vfx",
+   "atlas": "fx_swim_vfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.68182
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 1,
+     "fps": 12,
+     "frames": [
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+     ],
+     "loop": false
+    }
+   }
+  },
+  {
+   "key": "fx_swim_wake",
+   "category": "vfx",
+   "atlas": "fx_swim_vfx",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "dirStride": 1,
+     "directions": 8,
+     "fps": 8,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "loop": true,
+     "dirFrames": [
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 16,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 20,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 24,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 28,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 32,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 36,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 40,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 44,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 17,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 21,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 25,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 29,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 33,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 37,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 41,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 45,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 18,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 22,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 26,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 30,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 34,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 38,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 42,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 46,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 19,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 23,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 27,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 31,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 35,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 39,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 43,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      },
+      {
+       "atlas": "fx_swim_vfx",
+       "frame": 47,
+       "anchor": {
+        "x": 0.5,
+        "y": 0.5
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

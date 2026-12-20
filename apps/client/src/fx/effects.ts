@@ -133,9 +133,11 @@ export class Fx {
   }
 
   // ---------------------------------------------------------------- world interaction
+  /** Wading footstep sink (sprite VFX layer): the water branch of footstep() hands the step off here instead of painting particles. */
+  onWaterStep: ((x: number, y: number, gz: number, run: boolean) => void) | undefined;
   footstep(x: number, y: number, gz: number, surf: Surface, run: boolean, facing: number): void {
     const p = this.pool;
-    if (surf === "water") { this.splash(x, y, gz, run ? 0.8 : 0.5); return; }
+    if (surf === "water") { this.onWaterStep?.(x, y, gz, run); return; } // Pack 1A: pixel-art ripple / splash sprites (IsoView.waterStep)
     if (surf === "wood" || surf === "stone") { if (!run) return; }
     const col = surf === "sand" ? C.Sand : surf === "grass" ? C.Grass : surf === "snow" ? C.White : C.Dust;
     for (let k = 0, n = this.n(run ? 3 : 1.4); k < n; k++) { const a = facing + Math.PI + this.r(-1, 1), v = this.r(0.3, run ? 1.1 : 0.6);
@@ -149,12 +151,6 @@ export class Fx {
   }
   ripple(x: number, y: number, gz: number, size: number, ambient = false): void {
     ((S[0] = x, S[1] = y, S[2] = gz + 0.02, S[3] = gz, S[4] = 0, S[5] = 0, S[6] = 0, S[7] = 0.9 * size, S[8] = 3, S[9] = 22 * size, S[10] = ambient ? 0.35 : 0.5, S[11] = 0, S[12] = 0), this.pool.spawnS(Shape.Ring, C.Water, PF.Flat | (ambient ? PF.Ambient : 0)));
-  }
-  wake(x: number, y: number, gz: number, facing: number): void {
-    const p = this.pool, bx = x - Math.cos(facing) * 0.35, by = y - Math.sin(facing) * 0.35;
-    ((S[0] = bx, S[1] = by, S[2] = gz + 0.02, S[3] = gz, S[4] = -Math.cos(facing) * 0.25, S[5] = -Math.sin(facing) * 0.25, S[6] = 0, S[7] = 1.3, S[8] = 6, S[9] = 30, S[10] = 0.45, S[11] = 0, S[12] = 0), p.spawnS(Shape.Ring, C.Water, PF.Flat));
-    for (let s = -1; s <= 1; s += 2) { const a = facing + Math.PI + s * 0.55;
-      ((S[0] = bx, S[1] = by, S[2] = gz + 0.1, S[3] = gz, S[4] = Math.cos(a) * 0.9, S[5] = Math.sin(a) * 0.9, S[6] = 2, S[7] = 0.4, S[8] = 2, S[9] = 1, S[10] = 0.6, S[11] = 0, S[12] = 14), p.spawnS(Shape.Drop, C.Water, PF.Stretch)); }
   }
   /** Extra chips on top of gather-fx's art chips (ADR-128): ore glints + sparks for mining, bark dust for chopping. */
   gather(x: number, y: number, gz: number, kind: string, dir: number): void {

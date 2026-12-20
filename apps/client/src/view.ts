@@ -25,7 +25,7 @@ import { clanPieceTint, clanPieceTintPair } from "./clan-tint.js";
 import { pieceVariantOpts } from "./piece-variant.js";
 import { DoorView, doorArt } from "./door-view.js";
 import { loadManifest, buildPieceVisual, quarterTurn, type AssetRegistry } from "@engine/assets";
-import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, animalEyeGlints, computeDayLighting, readDayFraction, FishLeapFx, fishSpriteKey, isWaterTile, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
+import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, animalEyeGlints, computeDayLighting, readDayFraction, FishLeapFx, SwimFx, type SwimSample, fishSpriteKey, isWaterTile, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
 import { countFraction, partitionPhase } from "./load-progress.js";
 import { isWarmupCandidate, warmupPageBudget, type WarmupResult } from "@engine/render";
 import { WebGpuRenderer, detectCapabilities, parseGlFlags, type GpuEntryLike, type RenderError } from "@engine/render";
@@ -1064,7 +1064,7 @@ export class IsoView {
     if (this.ov.weather !== undefined) { w.kind = this.ov.weather; w.intensity = this.ov.intensity ?? 1; }
 
     let defs: ReturnType<typeof gameplayDefs> | undefined; try { defs = gameplayDefs(net); } catch { defs = undefined; }
-    const seen = this.seen; seen.clear();
+    const seen = this.seen; seen.clear(); this.swimN = 0;
     // the sim moves on the z=0 plane; lift entities onto the terrain step they stand on (tile height = world z)
     this.lastTiles = tiles; resetGroundCache(); this.deckKeys.clear(); const ground = (x: number, y: number, z: number): number => groundZ(tiles, x, y, z);
     const lhv = (defs as unknown as { building?: { levelHeight?: number } } | undefined)?.building?.levelHeight ?? 3;
@@ -1220,6 +1220,7 @@ export class IsoView {
         else if (state === 14 && depth !== WaterDepth.Deep) state = moving ? 1 : 0;
         if (depth === WaterDepth.Shallow) { v.setField(ve, Transform, "z", gr(cur.x, cur.y, cur.z) - WADE_SINK); if (moving && (v.getField(ve, VWet, "level") ?? 0) < WADE_WET) v.has(ve, VWet) ? v.set(ve, VWet, { level: WADE_WET }) : v.add(ve, VWet, { level: WADE_WET }); }
         if (v.getField(ve, VAnim, "state") !== state) v.set(ve, VAnim, { state, startTick: v.tick });
+        if (state === 14 && !dead) this.noteSwimmer(e as number, prev.x, prev.y, cur.x, cur.y, gr(cur.x, cur.y, cur.z), facing, alpha); // Pack 1A swim VFX
         if (moving) this.movingVe.add(ve); else this.movingVe.delete(ve); // ADR-241 crouch/carry walk
         if (net.has(e, Driver)) this.driverVe.add(ve); else this.driverVe.delete(ve);
         this.syncStance(net, e, ve); // ADR-244
@@ -1437,6 +1438,11 @@ export class IsoView {
       }
     }
     this.syncSpatialIndex();
+    if (r.vfx) { // Pack 1A: swim wake / foam / entry splash for the swimmers collected above (no sim state)
+      const sNow = performance.now(), sdt = this.swimLastMs ? Math.min(0.1, (sNow - this.swimLastMs) / 1000) : 0; this.swimLastMs = sNow;
+      this.swimFx.scale = r.quality?.tier.particles ?? 1;
+      this.swimFx.update(r.vfx, this.spriteIdOf, this.swimSamples, this.swimN, sdt);
+    } else if (this.swimLastMs) { this.swimFx.clear(undefined); this.swimLastMs = 0; }
     try { r.render(v, alpha); } catch (e) { showRenderError("Renderer exception", `${e instanceof Error ? e.stack ?? e.message : String(e)}\n${glInfo(r.gl)}`); return; }
     // all-black self-check over the first frames (daytime only, where black means a broken pass)
     // ADR-148: async readback (no pipeline stall during startup); the default framebuffer is read right after the frame
@@ -1497,6 +1503,15 @@ export class IsoView {
   /** ADR-455: client-side transient footprints (snow/mud) + their one-frame VFX overlay (reused scratch). */
   private readonly footprints = new FootprintStore(); private readonly footprintOverlays: VfxSpawn[] = [];
   /** ADR-808: jumping-fish driver + the FishCaught subscription (per net world) and its queue. */
+  /** Pack 1A: swim wake / tread foam / entry splash sprite VFX (render-side, WebGL2 VFX layer only), fed by the swim-state entities of the mirror loop. */
+  private readonly swimFx = new SwimFx(); private readonly swimSamples: SwimSample[] = []; private swimN = 0; private swimLastMs = 0;
+  private readonly spriteIdOf = (k: string): number | undefined => this.rs(k)?.id;
+  /** A wading footstep (shallow water) from the fx layer: a ripple when walking, the splash crown when running. No-op without a VFX layer. */
+  waterStep(x: number, y: number, z: number, run: boolean): void { const vfx = this.renderer.vfx; if (vfx) this.swimFx.step(vfx, this.spriteIdOf, x, y, z, run); }
+  private noteSwimmer(id: number, px: number, py: number, cx: number, cy: number, z: number, facing: number, alpha: number): void {
+    const a = this.swimSamples[this.swimN] ?? (this.swimSamples[this.swimN] = { id: 0, x: 0, y: 0, z: 0, facing: 0 });
+    a.id = id; a.x = px + (cx - px) * alpha; a.y = py + (cy - py) * alpha; a.z = z; a.facing = facing; this.swimN++;
+  }
   private readonly fishLeaps = new FishLeapFx(); private fishLeapWorld: World | undefined; private fishLeapOff: (() => void) | undefined;
   private readonly fishLeapQueue: { x: number; y: number; item: number; due: number }[] = []; private fishLeapLastMs = 0;
   /** ADR-835: rod pose / line / water VFX driver (heldPose binding) + its per-frame fisher scratch list. */

@@ -93,6 +93,10 @@ export const MANIFEST_INDEX: readonly ManifestFragmentRef[] = [
   // ADR-775: held sprites for the ADR-774 weapon expansion (atlases painted at runtime by
   // apps/client/src/adr774-art.ts; the fragment carries layout only, no PNG files).
   { name: "adr774", url: "pack/adr774/manifest.adr774.json", optional: true },
+  // Pack 1A: real swim animations (20 species x 8 dirs x 4 frames: boar/wolf/deer, 13 pets, cougar, wolverine, owl, bee)
+  // + water VFX (fx_swim_ripple / fx_tread_foam / fx_water_entry_splash / 8-way fx_swim_wake). Streamed PNG/KTX2 atlases.
+  // Shared by the client and the dedicated server/headless loaders (both go through MANIFEST_INDEX).
+  { name: "swim_animals", url: "pack/swim_animals/manifest.swim_animals.json", optional: true },
   // ADR-242: Art's PvP/clan drop (raid fx, clan banners/gates, nameplates, loot beams) and the stalls drop (stall art,
   // sale coins). Both repeat keys the building pack already serves; mergeManifests keeps building's (first wins).
   { name: "pvp_clan", url: "pvp_clan/manifest.fragment.json", optional: true, root: "", stream: true, dropClanPalettes: true },

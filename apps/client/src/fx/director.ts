@@ -15,7 +15,7 @@ import { LootPuffTracker } from "./loot-puff.js";
 // DamageCause (const enum in @engine/gameplay; literals here so isolated transpilers agree)
 const DC = { Hypothermia: 3, Hyperthermia: 4, Combat: 5, Sunlight: 6, Fire: 7, Contact: 8, Explosion: 9, Turret: 10, Trap: 11 } as const;
 const RANGED = new Set(["bow", "crossbow", "sling", "pistol", "rifle", "autorifle", "shotgun", "musket"]);
-const ANIM_RUN = 2, ANIM_SWIM = 14;
+const ANIM_RUN = 2;
 export interface FxView { x0: number; y0: number; x1: number; y1: number }
 export interface FxWeather { kind: number; intensity: number; windDir: number; windSpeed: number }
 export interface FxFrame {
@@ -31,7 +31,7 @@ const SMALL_FIRE = /torch|candle|furnace|forge|kiln|smelter|stove|oven|grill/;
 
 export class FxDirector {
   private hits = new Map<Entity, number>(); private deaths = new Map<Entity, number>();
-  private byNet = new Map<number, Entity>(); private netStamp = -1000; private wakes = new Map<number, number>();
+  private byNet = new Map<number, Entity>(); private netStamp = -1000;
   private settled = 0; private frame = 0; private hp = -1; private hpMax = 1; private lastHitTick = -1;
   private tl = new Int32Array(8).fill(-1); private lvl = -1; private hPhase = -1; private hSeq = -1; private daylightPrev = -1;
   /** Reused scratch (no per-frame allocation): Transform read-out, Map prune target, ambient spawn kind. */
@@ -44,7 +44,7 @@ export class FxDirector {
   private readonly loot = new LootPuffTracker(); private lf: FxFrame | undefined;
   private readonly puff = (x: number, y: number, z: number): void => { const f = this.lf!; this.fx.lootPuff(x, y, this.z(f, x, y, z)); };
   constructor(readonly fx: Fx) {}
-  reset(): void { this.hits.clear(); this.deaths.clear(); this.byNet.clear(); this.netStamp = -1000; this.wakes.clear(); this.settled = 0; this.hp = -1; this.tl.fill(-1); this.lvl = -1; this.hPhase = -1; this.hSeq = -1; this.daylightPrev = -1; this.loot.reset(); }
+  reset(): void { this.hits.clear(); this.deaths.clear(); this.byNet.clear(); this.netStamp = -1000; this.settled = 0; this.hp = -1; this.tl.fill(-1); this.lvl = -1; this.hPhase = -1; this.hSeq = -1; this.daylightPrev = -1; this.loot.reset(); }
 
   step(f: FxFrame): void {
     const w = f.world, fx = this.fx; this.frame++;
@@ -156,7 +156,7 @@ export class FxDirector {
     const s = ev.src !== undefined ? this.snapOf(f, ev.src) : undefined; const w = f.world;
     const x = pos.x, y = pos.y, gz = this.z(f, x, y, s?.z ?? 0);
     if (k.startsWith("footstep.")) {
-      const kind = this.tail(k, 9); if (kind === "swim") { fx.wake(x, y, gz, this.facing(w, s)); return; }
+      const kind = this.tail(k, 9); if (kind === "swim") return; // Pack 1A: swim wake / foam / splash are sprite VFX driven by IsoView (SwimFx); this event stays audio-only
       const surf: Surface = kind === "zombie" || kind === "animal" ? surfaceOfTile(f.tile(Math.floor(x), Math.floor(y))) : (kind as Surface);
       fx.footstep(x, y, gz, surf, s?.anim === ANIM_RUN || kind === "zombie", this.facing(w, s)); return;
     }
@@ -206,14 +206,9 @@ export class FxDirector {
         const v = e.vehicle, gz = this.z(f, e.x, e.y, e.z), hd = w.getField(e.id as unknown as Entity, Vehicle, "heading") ?? 0, sp = Math.abs(v.speed);
         if (v.engineOn) fx.exhaust(e.x, e.y, gz, hd, Math.min(1, sp / Math.max(1, v.maxSpeed)), dt);
         if (sp > 1.5) { const t = f.tile(Math.floor(e.x), Math.floor(e.y)); if (t !== 1 && t !== 8 && t !== 5) fx.wheelDust(e.x, e.y, gz, hd, sp, t === 2 ? C.Sand : t === 7 ? C.White : C.Dust, dt); }
-      } else if (e.anim === ANIM_SWIM && !e.dead) {
-        const last = this.wakes.get(e.id) ?? -1, now = fx.time; if (now - last < 0.45) continue; const p = this.prevPos(e); this.wakes.set(e.id, now);
-        if (p) fx.ripple(e.x, e.y, this.z(f, e.x, e.y, e.z), 0.5);
       }
     }
-    if (this.wakes.size > 64) this.wakes.clear();
   }
-  private prevPos(e: EntSnap): boolean { return e.kind === "player" || e.kind === "animal" || e.kind === "zombie"; }
   private autumn = 0.3;
   /** Ambient spawns, closure-free: kind 0 firefly, 1 dust mote, 2 rain splash, 3 wind leaf, 4 fall leaf (ADR-239). */
   private ambient(f: FxFrame): void {

@@ -751,28 +751,6 @@
       }
     },
     {
-      "key": "animals_medium_sp",
-      "image": "atlases/animals_medium_sp.png",
-      "frameW": 48,
-      "frameH": 48,
-      "columns": 16,
-      "rows": 6,
-      "pages": [
-        {
-          "scale": 2,
-          "image": "atlases/animals_medium_sp@2x.png",
-          "ktx2": "atlases/animals_medium_sp@2x.ktx2"
-        }
-      ],
-      "masks": {
-        "sheen": "atlases/animals_medium_sp_sheen.png"
-      },
-      "ktx2": "atlases/animals_medium_sp.ktx2",
-      "masksKtx2": {
-        "sheen": "atlases/animals_medium_sp_sheen.ktx2"
-      }
-    },
-    {
       "key": "animals_large",
       "image": "atlases/animals_large.png",
       "frameW": 64,
@@ -792,28 +770,6 @@
       "ktx2": "atlases/animals_large.ktx2",
       "masksKtx2": {
         "sheen": "atlases/animals_large_sheen.ktx2"
-      }
-    },
-    {
-      "key": "animals_large_sp",
-      "image": "atlases/animals_large_sp.png",
-      "frameW": 64,
-      "frameH": 64,
-      "columns": 12,
-      "rows": 4,
-      "pages": [
-        {
-          "scale": 2,
-          "image": "atlases/animals_large_sp@2x.png",
-          "ktx2": "atlases/animals_large_sp@2x.ktx2"
-        }
-      ],
-      "masks": {
-        "sheen": "atlases/animals_large_sp_sheen.png"
-      },
-      "ktx2": "atlases/animals_large_sp.ktx2",
-      "masksKtx2": {
-        "sheen": "atlases/animals_large_sp_sheen.ktx2"
       }
     },
     {
@@ -1583,6 +1539,23 @@
         }
       ],
       "ktx2": "atlases/sleep_tuck_fx.ktx2"
+    },
+    {
+      "key": "swim_animals",
+      "image": "atlases/swim_animals.png",
+      "frameW": 512,
+      "frameH": 584,
+      "columns": 1,
+      "rows": 1,
+      "residency": "stream",
+      "ktx2": "atlases/swim_animals.ktx2",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/swim_animals@2x.png",
+          "ktx2": "atlases/swim_animals@2x.ktx2"
+        }
+      ]
     }
   ],
   "sprites": [
@@ -42290,400 +42263,430 @@
         },
         "swim": {
           "frames": [
-            4,
-            5,
-            6,
-            7,
-            8,
-            9
+            0,
+            1,
+            2,
+            3
           ],
           "fps": 6,
           "directions": 8,
-          "dirStride": 27,
+          "dirStride": 1,
           "loop": true,
           "dirFrames": [
             {
-              "atlas": "animals_medium_sp",
-              "frame": 0,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 324,
+                "y": 468,
+                "w": 42,
+                "h": 23
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.47826
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 6,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 356,
+                "y": 352,
+                "w": 30,
+                "h": 28
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.46429
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 12,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 368,
+                "y": 468,
+                "w": 42,
+                "h": 23
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.47826
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 18,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 56,
+                "y": 516,
+                "w": 50,
+                "h": 22
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.58,
+                "y": 0.63636
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 24,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 0,
+                "y": 384,
+                "w": 42,
+                "h": 27
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.66667
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 30,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 240,
+                "y": 320,
+                "w": 30,
+                "h": 29
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.62069
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 36,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 44,
+                "y": 384,
+                "w": 42,
+                "h": 27
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.66667
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 42,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 108,
+                "y": 516,
+                "w": 50,
+                "h": 22
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42,
+                "y": 0.63636
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 1,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 256,
+                "y": 440,
+                "w": 43,
+                "h": 24
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.44186,
+                "y": 0.5
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 7,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 176,
+                "y": 352,
+                "w": 32,
+                "h": 28
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.46429
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 13,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 300,
+                "y": 440,
+                "w": 43,
+                "h": 24
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.55814,
+                "y": 0.5
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 19,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 232,
+                "y": 492,
+                "w": 52,
+                "h": 22
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57692,
+                "y": 0.63636
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 25,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 388,
+                "y": 352,
+                "w": 43,
+                "h": 27
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.55814,
+                "y": 0.66667
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 31,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 132,
+                "y": 320,
+                "w": 32,
+                "h": 29
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.62069
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 37,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 432,
+                "y": 352,
+                "w": 43,
+                "h": 27
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.44186,
+                "y": 0.66667
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 43,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 288,
+                "y": 492,
+                "w": 52,
+                "h": 22
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42308,
+                "y": 0.63636
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 2,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 104,
+                "y": 468,
+                "w": 43,
+                "h": 23
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.44186,
+                "y": 0.47826
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 8,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 212,
+                "y": 352,
+                "w": 32,
+                "h": 28
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.46429
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 14,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 148,
+                "y": 468,
+                "w": 43,
+                "h": 23
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.55814,
+                "y": 0.47826
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 20,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 344,
+                "y": 492,
+                "w": 52,
+                "h": 22
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57692,
+                "y": 0.63636
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 26,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 280,
+                "y": 412,
+                "w": 43,
+                "h": 26
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.55814,
+                "y": 0.65385
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 32,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 168,
+                "y": 320,
+                "w": 32,
+                "h": 29
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.62069
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 38,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 324,
+                "y": 412,
+                "w": 43,
+                "h": 26
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.44186,
+                "y": 0.65385
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 44,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 400,
+                "y": 492,
+                "w": 52,
+                "h": 22
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42308,
+                "y": 0.63636
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 3,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 192,
+                "y": 468,
+                "w": 43,
+                "h": 23
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.44186,
+                "y": 0.47826
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 9,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 88,
+                "y": 384,
+                "w": 32,
+                "h": 27
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.44444
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 15,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 236,
+                "y": 468,
+                "w": 43,
+                "h": 23
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.55814,
+                "y": 0.47826
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 21,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 456,
+                "y": 492,
+                "w": 52,
+                "h": 22
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57692,
+                "y": 0.63636
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 27,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 368,
+                "y": 412,
+                "w": 43,
+                "h": 26
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.55814,
+                "y": 0.65385
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 33,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 204,
+                "y": 320,
+                "w": 32,
+                "h": 29
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.62069
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 39,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 412,
+                "y": 412,
+                "w": 43,
+                "h": 26
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.44186,
+                "y": 0.65385
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 45,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 0,
+                "y": 516,
+                "w": 52,
+                "h": 22
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 4,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 10,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 16,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 22,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 28,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 34,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 40,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 46,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 5,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 11,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 17,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 23,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 29,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 35,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 41,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 47,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42308,
+                "y": 0.63636
               }
             }
           ]
@@ -43436,400 +43439,430 @@
         },
         "swim": {
           "frames": [
-            220,
-            221,
-            222,
-            223,
-            224,
-            225
+            0,
+            1,
+            2,
+            3
           ],
           "fps": 6,
           "directions": 8,
-          "dirStride": 27,
+          "dirStride": 1,
           "loop": true,
           "dirFrames": [
             {
-              "atlas": "animals_medium_sp",
-              "frame": 48,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 312,
+                "y": 248,
+                "w": 44,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43182,
+                "y": 0.59375
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 54,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 228,
+                "y": 284,
+                "w": 28,
+                "h": 31
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.48387
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 60,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 360,
+                "y": 248,
+                "w": 44,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56818,
+                "y": 0.59375
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 66,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 224,
+                "y": 212,
+                "w": 58,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56897,
+                "y": 0.78125
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 72,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 248,
+                "y": 48,
+                "w": 45,
+                "h": 40
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.55556,
+                "y": 0.75
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 78,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "w": 28,
+                "h": 44
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.70455
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 84,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 296,
+                "y": 48,
+                "w": 44,
+                "h": 40
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43182,
+                "y": 0.75
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 90,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 284,
+                "y": 212,
+                "w": 58,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43103,
+                "y": 0.78125
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 49,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 120,
+                "y": 248,
+                "w": 46,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43478,
+                "y": 0.59375
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 55,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 32,
+                "y": 284,
+                "w": 28,
+                "h": 32
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.46875
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 61,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 168,
+                "y": 248,
+                "w": 46,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56522,
+                "y": 0.59375
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 67,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 344,
+                "y": 212,
+                "w": 58,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56897,
+                "y": 0.78125
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 73,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 152,
+                "y": 48,
+                "w": 46,
+                "h": 40
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56522,
+                "y": 0.75
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 79,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 32,
+                "y": 0,
+                "w": 28,
+                "h": 44
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.70455
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 85,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 200,
+                "y": 48,
+                "w": 46,
+                "h": 40
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43478,
+                "y": 0.75
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 91,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 404,
+                "y": 212,
+                "w": 58,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43103,
+                "y": 0.78125
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 50,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 96,
+                "y": 284,
+                "w": 46,
+                "h": 31
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43478,
+                "y": 0.58065
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 56,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 480,
+                "y": 248,
+                "w": 30,
+                "h": 32
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.46875
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 62,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 144,
+                "y": 284,
+                "w": 46,
+                "h": 31
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56522,
+                "y": 0.58065
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 68,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 104,
+                "y": 212,
+                "w": 59,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57627,
+                "y": 0.78125
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 74,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 408,
+                "y": 48,
+                "w": 46,
+                "h": 39
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56522,
+                "y": 0.74359
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 80,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 148,
+                "y": 0,
+                "w": 30,
+                "h": 43
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.69767
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 86,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 456,
+                "y": 48,
+                "w": 46,
+                "h": 39
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43478,
+                "y": 0.74359
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 92,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 164,
+                "y": 212,
+                "w": 59,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42373,
+                "y": 0.78125
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 51,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 216,
+                "y": 248,
+                "w": 46,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43478,
+                "y": 0.59375
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 57,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 64,
+                "y": 284,
+                "w": 28,
+                "h": 32
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.46875
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 63,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 264,
+                "y": 248,
+                "w": 46,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56522,
+                "y": 0.59375
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 69,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 0,
+                "y": 248,
+                "w": 58,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56897,
+                "y": 0.78125
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 75,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 0,
+                "y": 92,
+                "w": 46,
+                "h": 39
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.56522,
+                "y": 0.74359
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 81,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 180,
+                "y": 0,
+                "w": 28,
+                "h": 43
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.69767
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 87,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 48,
+                "y": 92,
+                "w": 46,
+                "h": 39
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43478,
+                "y": 0.74359
               }
             },
             {
-              "atlas": "animals_medium_sp",
-              "frame": 93,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 60,
+                "y": 248,
+                "w": 58,
+                "h": 32
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 52,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 58,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 64,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 70,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 76,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 82,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 88,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 94,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 53,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 59,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 65,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 71,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 77,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 83,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 89,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_medium_sp",
-              "frame": 95,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.43103,
+                "y": 0.78125
               }
             }
           ]
@@ -44582,400 +44615,430 @@
         },
         "swim": {
           "frames": [
-            4,
-            5,
-            6,
-            7,
-            8,
-            9
+            0,
+            1,
+            2,
+            3
           ],
           "fps": 6,
           "directions": 8,
-          "dirStride": 27,
+          "dirStride": 1,
           "loop": true,
           "dirFrames": [
             {
-              "atlas": "animals_large_sp",
-              "frame": 0,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 96,
+                "y": 92,
+                "w": 42,
+                "h": 37
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.67568
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 6,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 228,
+                "y": 172,
+                "w": 26,
+                "h": 36
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.58333
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 12,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 140,
+                "y": 92,
+                "w": 42,
+                "h": 37
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.67568
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 18,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 256,
+                "y": 172,
+                "w": 52,
+                "h": 35
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57692,
+                "y": 0.82857
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 24,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 240,
+                "y": 0,
+                "w": 42,
+                "h": 42
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.78571
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 30,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 64,
+                "y": 0,
+                "w": 26,
+                "h": 44
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.75
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 36,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 284,
+                "y": 0,
+                "w": 42,
+                "h": 42
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.78571
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 42,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 312,
+                "y": 172,
+                "w": 52,
+                "h": 35
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42308,
+                "y": 0.82857
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 1,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 184,
+                "y": 92,
+                "w": 42,
+                "h": 37
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.67568
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 7,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 400,
+                "y": 92,
+                "w": 26,
+                "h": 37
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.56757
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 13,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 228,
+                "y": 92,
+                "w": 42,
+                "h": 37
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.67568
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 19,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 0,
+                "y": 132,
+                "w": 54,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57407,
+                "y": 0.80556
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 25,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 328,
+                "y": 0,
+                "w": 42,
+                "h": 42
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.78571
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 31,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 92,
+                "y": 0,
+                "w": 26,
+                "h": 44
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.75
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 37,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 372,
+                "y": 0,
+                "w": 42,
+                "h": 42
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.78571
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 43,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 56,
+                "y": 132,
+                "w": 54,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42593,
+                "y": 0.80556
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 2,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 52,
+                "y": 172,
+                "w": 42,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.66667
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 8,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 428,
+                "y": 92,
+                "w": 26,
+                "h": 37
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.56757
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 14,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 96,
+                "y": 172,
+                "w": 42,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.66667
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 20,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 112,
+                "y": 132,
+                "w": 54,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57407,
+                "y": 0.80556
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 26,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 416,
+                "y": 0,
+                "w": 42,
+                "h": 41
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.78049
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 32,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 120,
+                "y": 0,
+                "w": 26,
+                "h": 44
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.72727
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 38,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 460,
+                "y": 0,
+                "w": 42,
+                "h": 41
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.78049
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 44,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 168,
+                "y": 132,
+                "w": 54,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42593,
+                "y": 0.80556
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 3,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 140,
+                "y": 172,
+                "w": 42,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.66667
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 9,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 456,
+                "y": 92,
+                "w": 26,
+                "h": 37
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.56757
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 15,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 184,
+                "y": 172,
+                "w": 42,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.66667
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 21,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 224,
+                "y": 132,
+                "w": 54,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57407,
+                "y": 0.80556
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 27,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 0,
+                "y": 48,
+                "w": 42,
+                "h": 41
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.57143,
+                "y": 0.78049
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 33,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 212,
+                "y": 0,
+                "w": 26,
+                "h": 43
+              },
               "anchor": {
                 "x": 0.5,
-                "y": 0.875
+                "y": 0.74419
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 39,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 44,
+                "y": 48,
+                "w": 42,
+                "h": 41
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42857,
+                "y": 0.78049
               }
             },
             {
-              "atlas": "animals_large_sp",
-              "frame": 45,
+              "atlas": "swim_animals",
+              "rect": {
+                "x": 280,
+                "y": 132,
+                "w": 54,
+                "h": 36
+              },
               "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 4,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 10,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 16,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 22,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 28,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 34,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 40,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 46,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 5,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 11,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 17,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 23,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 29,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 35,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 41,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
-              }
-            },
-            {
-              "atlas": "animals_large_sp",
-              "frame": 47,
-              "anchor": {
-                "x": 0.5,
-                "y": 0.875
+                "x": 0.42593,
+                "y": 0.80556
               }
             }
           ]

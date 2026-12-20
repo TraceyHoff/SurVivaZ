@@ -188,7 +188,8 @@ describe("ADR-361 task361 world art", () => {
       const s = result.registry.byKey(`mount_harness_${art}`);
       expect(s.atlas.key, art).toBe(`veh_art_harness_${art}`);
       expect(s.anchor.y, art).toBe(0.9);
-      expect([...s.animations.keys()].sort(), art).toEqual(["gallop", "idle", "walk"]);
+      expect([...s.animations.keys()].sort(), art).toEqual(["gallop", "idle", "swim", "walk"]); // Pack 1B: the harness also has a real swim anim (dirFrames on the nature harness pages)
+      expect(s.animations.get("swim")!.directions, art).toBe(8);
       expect(s.animations.get("idle")!.directions, art).toBe(8);
       expect(s.animations.get("walk")!.frames, art).toEqual([0, 0, 0, 0, 0, 0]); // one cell per direction, shared by every gait frame
     }

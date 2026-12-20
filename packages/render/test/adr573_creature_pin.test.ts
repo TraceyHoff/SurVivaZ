@@ -55,7 +55,7 @@ describe("ADR-573: creature pin tier", () => {
   it("at 256 MB with the full 85 MB reserve, every creature + character sheet is planned at 1.0", async () => {
     const list = residentList();
     const creatures = list.filter((x: any) => CREATURE_PIN_RE.test(x.key));
-    expect(creatures.length).toBe(81); // animals_* x4 + pets_* x15 + nature_critters_* x61 + critters (ADR-679) in the resident list
+    expect(creatures.length).toBe(79); /* Pack 1A: animals_* x2 (the _sp swim variants moved to the streamed swim_animals page) */ // // animals_* x4 + pets_* x15 + nature_critters_* x61 + critters (ADR-679) in the resident list
     const a = am(256); const KEEP = 85 * MB;
     await a.fitBudget(list, KEEP, KEEP, KEEP);
     // (a) every creature atlas in the resident list at full res

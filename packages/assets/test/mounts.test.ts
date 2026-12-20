@@ -131,21 +131,21 @@ describe("rideable mounts", () => {
     }
   });
 
-  it("adds hit / death / graze (all species) and moose swim to the mount, fore and every saddle tier on their own pages", () => {
+  it("adds hit / death / graze / swim (all species) to the mount, fore and every saddle tier on their own pages", () => {
     const ACTS: [string, number, number, boolean][] = [["hit", 3, 10, true], ["death", 6, 8, false], ["graze", 4, 4, true]];
     const seen = new Map<string, string>();
     for (const sp of Object.keys(SPECIES)) {
-      const acts = sp === "moose" ? [...ACTS, ["swim", 6, 8, true] as [string, number, number, boolean]] : ACTS;
+      const acts = [...ACTS, ["swim", 6, 8, true] as [string, number, number, boolean]];
       for (const key of [`mount_${sp}`, `mount_${sp}_fore`, ...TIERS.map((t) => `mount_saddle_${sp}_${t}`)]) {
         const s = sprite(key);
-        if (sp !== "moose") expect(s.animations.swim, key).toBeUndefined();
         for (const [an, n, fps, loop] of acts) {
           const a = s.animations[an]!;
           expect(a, `${key}.${an}`).toBeTruthy();
           expect(a.frames).toHaveLength(n); expect(a.fps).toBe(fps); expect(a.loop).toBe(loop);
           expect(a.directions).toBe(8); expect(a.dirStride).toBe(n); expect(a.dirFrames).toHaveLength(n * 8);
           a.dirFrames.forEach((df, i) => {
-            expect(df.atlas.startsWith(key.includes("saddle") ? `nature_mount_saddle_acts_${sp}_` : `nature_mount_acts_${sp}_`), df.atlas).toBe(true);
+            const pre = an === "swim" && sp !== "moose" ? `nature_mount_swim_${sp}_` : key.includes("saddle") ? `nature_mount_saddle_acts_${sp}_` : `nature_mount_acts_${sp}_`; // Pack 1B: non-moose swim pages hold base + fore + 4 saddles together
+            expect(df.atlas.startsWith(pre), df.atlas).toBe(true);
             const at = atlas(df.atlas); expect(Math.max(at.frameW, at.frameH)).toBeLessThanOrEqual(1024); expect(at.ktx2).toBeTruthy();
             if (key === `mount_${sp}`) {
               expect(df.rect.w).toBeGreaterThan(8);
@@ -161,7 +161,7 @@ describe("rideable mounts", () => {
       }
     }
     expect(anchors.acts.anims.death).toMatchObject({ frames: 6, fps: 8, loop: false });
-    expect(anchors.acts.anims.swim.species).toEqual(["moose"]);
+    expect(anchors.acts.anims.swim.species).toEqual(["moose", "horse", "donkey", "deer", "elk", "bison", "yak"]);
     expect(anchors.acts.riderAnim.death).toBeNull();
   });
 

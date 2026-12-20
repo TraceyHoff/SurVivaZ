@@ -111,7 +111,7 @@
         "fastest gallop"
       ],
       "fallSafeBonus": 0,
-      "swims": false,
+      "swims": true,
       "size": {
         "withersM": 1.6,
         "headTopM": 2.25,
@@ -146,7 +146,7 @@
         "low enough to ride through doorways"
       ],
       "fallSafeBonus": 1,
-      "swims": false,
+      "swims": true,
       "size": {
         "withersM": 1.2,
         "headTopM": 1.75,
@@ -182,7 +182,7 @@
         "skittish (spooks more while taming)"
       ],
       "fallSafeBonus": 0,
-      "swims": false,
+      "swims": true,
       "size": {
         "withersM": 1.35,
         "headTopM": 2.1,
@@ -215,7 +215,7 @@
         "sturdy"
       ],
       "fallSafeBonus": 0,
-      "swims": false,
+      "swims": true,
       "size": {
         "withersM": 1.45,
         "headTopM": 2.6,
@@ -283,7 +283,7 @@
         "kicks while being tamed"
       ],
       "fallSafeBonus": 0,
-      "swims": false,
+      "swims": true,
       "size": {
         "withersM": 1.8,
         "headTopM": 1.9,
@@ -318,7 +318,7 @@
         "sure-footed: +1 safe drop tile"
       ],
       "fallSafeBonus": 1,
-      "swims": false,
+      "swims": true,
       "size": {
         "withersM": 1.55,
         "headTopM": 1.7,

@@ -414,25 +414,29 @@ function threatNear(world: World, pet: Entity, x: number, y: number, r: number, 
   for (const e of zombies) if (e !== pet && world.isAlive(e) && !world.has(e, Dead) && world.has(e, Health)) consider(e);
   return best;
 }
-/** Move pet toward (gx, gy) at `speed` tiles/s; returns true if it moved. */
-function step(world: World, e: Entity, gx: number, gy: number, speed: number, dt: number, stopAt = 0.15): boolean {
+/** Move pet toward (gx, gy) at `speed` tiles/s; returns true if it moved. `swim` (Pack 1A): the pet may cross water tiles (movement.swimTiles) at the wade / swim speed. */
+function step(world: World, e: Entity, gx: number, gy: number, speed: number, dt: number, stopAt = 0.15, swim = false): boolean {
   const t = world.get(e, Transform)!; const dx = gx - t.x, dy = gy - t.y, d = Math.hypot(dx, dy); if (d <= stopAt) return false;
   const sp = speed * swimSpeedMulAt(world, t.x, t.y) * dt; const k = Math.min(sp, d - stopAt) / d;
-  const unwalk = gameplayDefs(world).worldgen.unwalkableTiles;
-  const nav = creatureStep(world, e, gx, gy, sp, stopAt, petBlocked(world), dt); // ADR-215: walls, closed doors, stations
+  const blocked = petBlocked(world, swim);
+  const nav = creatureStep(world, e, gx, gy, sp, stopAt, blocked, dt); // ADR-215: walls, closed doors, stations
   if (nav !== undefined) return nav;
   const nx = t.x + dx * k, ny = t.y + dy * k;
-  if (unwalk.has(populationTile(world, Math.floor(nx), Math.floor(ny)))) {
+  if (blocked(Math.floor(nx), Math.floor(ny))) {
     // slide along one axis
-    if (!unwalk.has(populationTile(world, Math.floor(nx), Math.floor(t.y)))) world.set(e, Transform, { x: nx, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) });
-    else if (!unwalk.has(populationTile(world, Math.floor(t.x), Math.floor(ny)))) world.set(e, Transform, { y: ny, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) });
+    if (!blocked(Math.floor(nx), Math.floor(t.y))) world.set(e, Transform, { x: nx, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) });
+    else if (!blocked(Math.floor(t.x), Math.floor(ny))) world.set(e, Transform, { y: ny, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) });
     else return false; return true;
   }
   world.set(e, Transform, { x: nx, y: ny, facing: dampCreatureFacing(t.facing ?? 0, Math.atan2(dy, dx), dt) }); return true;
 }
 /** ADR-215: within followDistance of the owner but walled off, the pet paths round until this close (or in sight). */
 const WALLED_STOP = 0.8;
-const petBlocked = (world: World) => { const unwalk = gameplayDefs(world).worldgen.unwalkableTiles; return (tx: number, ty: number): boolean => unwalk.has(populationTile(world, tx, ty)); };
+/** Pack 1A: `swim` lifts the block on water tiles only (a following pet swims after its owner); every other unwalkable tile still blocks. */
+const petBlocked = (world: World, swim = false) => {
+  const defs = gameplayDefs(world); const unwalk = defs.worldgen.unwalkableTiles, water = defs.movement.swimTiles;
+  return (tx: number, ty: number): boolean => { const t = populationTile(world, tx, ty); return unwalk.has(t) && !(swim && water.has(t)); };
+};
 /** ADR-215: a trough is a solid piece the pet body now stops against (bodyRadius off its tile), so its reach covers a 1-tile footprint. */
 const TROUGH_REACH = 1.5;
 /** Catch-up spot beside the owner: legacy (-1, +0.5); near structures (ADR-215) the first offset in body-sized sight of the owner, so a pet never lands on the far side of a wall or inside a station. */
@@ -577,7 +581,7 @@ export function petSystem(world: World, dt: number): void {
       const d = Math.hypot(ax - tx, ay - ty);
       if (guard) { if (d > 0.4) moved = step(world, e, ax, ay, st.walk, dt, 0.2); }
       else if (!stay && ot && d > T.teleportDistance) { world.set(e, Transform, teleportSpot(world, ot)); }
-      else if (!stay && ot && d > T.followDistance) { run = d > T.runDistance; moved = step(world, e, ax, ay, run ? st.run : st.walk, dt, T.followDistance * 0.7); }
+      else if (!stay && ot && d > T.followDistance) { run = d > T.runDistance; moved = step(world, e, ax, ay, run ? st.run : st.walk, dt, T.followDistance * 0.7, true); } // Pack 1A: a following pet swims after its owner
       else if (!stay && ot && d > WALLED_STOP && walledOff(world, tx, ty, ax, ay, tz ?? 0, petBlocked(world))) moved = step(world, e, ax, ay, st.walk, dt, WALLED_STOP); // ADR-215: close but through a wall: go round
       else if (stay && d > 0.4) moved = step(world, e, ax, ay, st.walk, dt, 0.2);
     }

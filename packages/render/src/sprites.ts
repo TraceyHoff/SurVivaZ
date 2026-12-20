@@ -1424,8 +1424,16 @@ export class SpriteBatch {
       }
       // stream sheet still loading: its placeholder (resident sprout/stub) or nothing
       if (ok && !bodyL && res.atlas >= 0 && !atlas.streamPageReady(res.atlas, sprio)) {
-        const ph = atlas.placeholderOf(sid); if (ph < 0) return;
-        sid = ph; ok = atlas.resolve(ph, -1, f, 0, 0, res); this.streamPlaceholders++;
+        const ph = atlas.placeholderOf(sid);
+        if (ph < 0 && res.anim === "swim") {
+          // Pack 1A: the streamed swim page (swim_animals / swim_pets) is still loading (the call above requested it): draw the
+          // resident walk frames through the ADR-107 sunk-at-the-waterline fallback below instead of dropping the animal for a few frames.
+          const wi = atlas.animIndex(sid, "walk");
+          if (wi < 0 || !atlas.resolve(sid, wi, f, t, 0, res) || (res.atlas >= 0 && !atlas.streamPageReady(res.atlas, sprio))) return;
+        } else {
+          if (ph < 0) return;
+          sid = ph; ok = atlas.resolve(ph, -1, f, 0, 0, res); this.streamPlaceholders++;
+        }
       }
       if (!ok) return;
       // ADR-241 seat socket: a v2 sit/vehicle frame's `seat` anchor (pelvis contact) lands on the entity position (the
@@ -1649,10 +1657,11 @@ export class SpriteBatch {
       const xu = vc * v.x - vs * v.y, xv = vs * v.x + vc * v.y;
       const sx = (xu - xv) * hw, sy = (xu + xv) * hh - v.z * zs;
       if (sx < r0x || sx > r1x || sy < r0y || sy > r1y) continue;
+      if (atlas.isStreamed(v.spriteId) && !atlas.pageReady(v.spriteId, PRIO_NEAR, v.facing + vFace)) continue; // Pack 1A: a streamed VFX sheet (fx_swim_vfx / fx_fish) is requested on first use, drawn once its page is in
       if (!atlas.resolve(v.spriteId, v.anim, v.facing + vFace, cx.now - v.born, 0, res)) continue;
       const life = Math.min(1, (cx.now - v.born) / Math.max(1e-3, v.lifetime));
       const fadeOut = (v.fade ? 1 - life : Math.min(1, (v.lifetime - (cx.now - v.born)) / 0.15)) * v.alpha;
-      this.push(this.writeOne(sx, sy, xu + xv + v.z * zf + 0.05, v.scale * (v.s0 + (v.s1 - v.s0) * life), res, (v.emissive ? SpriteFlag.Emissive : 0) | SpriteFlag.NoOutline | (v.flat ? SpriteFlag.Flat : 0), 0, fadeOut, -OPEN, OPEN, 0, 0, 0, 0, 0, 0), 0);
+      this.push(this.writeOne(sx, sy, xu + xv + v.z * zf + (v.sortBias ?? 0.05), v.scale * (v.s0 + (v.s1 - v.s0) * life), res, (v.emissive ? SpriteFlag.Emissive : 0) | SpriteFlag.NoOutline | (v.flat ? SpriteFlag.Flat : 0), 0, fadeOut, -OPEN, OPEN, 0, 0, 0, 0, 0, 0), 0);
     }
 
     // ---- build pieces ----

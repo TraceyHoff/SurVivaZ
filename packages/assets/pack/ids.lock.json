@@ -7392,7 +7392,11 @@
     "summer_bass": 7404,
     "sunfish": 7405,
     "walleye": 7406,
-    "whitefish": 7407
+    "whitefish": 7407,
+    "fx_swim_ripple": 7408,
+    "fx_swim_wake": 7409,
+    "fx_tread_foam": 7410,
+    "fx_water_entry_splash": 7411
   },
   "sounds": {
     "amb_rain": 1,

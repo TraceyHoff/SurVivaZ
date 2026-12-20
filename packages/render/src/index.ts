@@ -69,6 +69,7 @@ export * from "./eyeshine.js";
 export * from "./fishLeap.js"; // ADR-808
 export * from "./heldLine.js"; // ADR-835: held pose + fishing line
 export { ROD_TIP_REL_GRIP, ROD_CELL_COLUMNS } from "./fishingRodTips.js";
+export * from "./swimFx.js"; // Pack 1A swim VFX
 // ADR-653/654 (engine slice 3): WebGPU backend — selected only by ?renderer=webgpu (WebGL2 stays the default)
 export * from "./webgpu/gpuTypes.js";
 export * from "./webgpu/acquire.js";

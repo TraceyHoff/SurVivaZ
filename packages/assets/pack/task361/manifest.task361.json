@@ -376,6 +376,646 @@
      "directions": 8,
      "dirStride": 1,
      "loop": true
+    },
+    "swim": {
+     "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "fps": 8,
+     "directions": 8,
+     "dirStride": 6,
+     "loop": true,
+     "dirFrames": [
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 563,
+        "y": 0,
+        "w": 39,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.820513,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 602,
+        "y": 0,
+        "w": 28,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.72
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 483,
+        "y": 0,
+        "w": 40,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.175,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 411,
+        "y": 26,
+        "w": 48,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 828,
+        "y": 0,
+        "w": 37,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.459459,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 658,
+        "y": 0,
+        "w": 26,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.65
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 865,
+        "y": 0,
+        "w": 37,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.540541,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 459,
+        "y": 26,
+        "w": 48,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 237,
+        "y": 0,
+        "w": 41,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.804878,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 630,
+        "y": 0,
+        "w": 28,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.72
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 523,
+        "y": 0,
+        "w": 40,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.175,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 0,
+        "y": 26,
+        "w": 48,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 773,
+        "y": 0,
+        "w": 29,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.586207,
+        "y": 0.631579
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 684,
+        "y": 0,
+        "w": 26,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.65
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 736,
+        "y": 0,
+        "w": 37,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.540541,
+        "y": 0.631579
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 48,
+        "y": 26,
+        "w": 48,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 41,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.804878,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 123,
+        "y": 0,
+        "w": 29,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.482759,
+        "y": 0.730769
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 41,
+        "y": 0,
+        "w": 41,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.195122,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 96,
+        "y": 26,
+        "w": 48,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 902,
+        "y": 0,
+        "w": 29,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.586207,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 710,
+        "y": 0,
+        "w": 26,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.65
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 931,
+        "y": 0,
+        "w": 29,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.413793,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 144,
+        "y": 26,
+        "w": 48,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 82,
+        "y": 0,
+        "w": 41,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.804878,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 152,
+        "y": 0,
+        "w": 29,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.482759,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 278,
+        "y": 0,
+        "w": 41,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.195122,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 192,
+        "y": 26,
+        "w": 48,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 325,
+        "y": 26,
+        "w": 29,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.586207,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 802,
+        "y": 0,
+        "w": 26,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.631579
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 354,
+        "y": 26,
+        "w": 29,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.413793,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 240,
+        "y": 26,
+        "w": 48,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 319,
+        "y": 0,
+        "w": 41,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.804878,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 181,
+        "y": 0,
+        "w": 28,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 360,
+        "y": 0,
+        "w": 41,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.195122,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 507,
+        "y": 26,
+        "w": 48,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 735,
+        "y": 26,
+        "w": 28,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.571429,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 960,
+        "y": 0,
+        "w": 26,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 699,
+        "y": 26,
+        "w": 36,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.555556,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 555,
+        "y": 26,
+        "w": 48,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 401,
+        "y": 0,
+        "w": 41,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.804878,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 209,
+        "y": 0,
+        "w": 28,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 442,
+        "y": 0,
+        "w": 41,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.195122,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 603,
+        "y": 26,
+        "w": 48,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 383,
+        "y": 26,
+        "w": 28,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.571429,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 986,
+        "y": 0,
+        "w": 26,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 288,
+        "y": 26,
+        "w": 37,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.567568,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_horse_0",
+       "rect": {
+        "x": 651,
+        "y": 26,
+        "w": 48,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.5625
+       }
+      }
+     ]
     }
    }
   },
@@ -427,6 +1067,646 @@
      "directions": 8,
      "dirStride": 1,
      "loop": true
+    },
+    "swim": {
+     "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "fps": 8,
+     "directions": 8,
+     "dirStride": 6,
+     "loop": true,
+     "dirFrames": [
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 36,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.833333,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 513,
+        "y": 0,
+        "w": 26,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.73913
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 396,
+        "y": 0,
+        "w": 35,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.142857,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 149,
+        "y": 24,
+        "w": 43,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.255814,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 701,
+        "y": 0,
+        "w": 34,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.441176,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 642,
+        "y": 0,
+        "w": 24,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 666,
+        "y": 0,
+        "w": 35,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.571429,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 364,
+        "y": 24,
+        "w": 42,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.738095,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 72,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.833333,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 539,
+        "y": 0,
+        "w": 26,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.73913
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 108,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.166667,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 192,
+        "y": 24,
+        "w": 43,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.255814,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 617,
+        "y": 0,
+        "w": 25,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.6,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 786,
+        "y": 0,
+        "w": 24,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.705882
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 761,
+        "y": 0,
+        "w": 25,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.4,
+        "y": 0.647059
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 406,
+        "y": 24,
+        "w": 42,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.738095,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 144,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.833333,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 459,
+        "y": 0,
+        "w": 27,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.481481,
+        "y": 0.73913
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 36,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.166667,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 834,
+        "y": 0,
+        "w": 43,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.255814,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 591,
+        "y": 0,
+        "w": 26,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.576923,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 810,
+        "y": 0,
+        "w": 24,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.705882
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 735,
+        "y": 0,
+        "w": 26,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.423077,
+        "y": 0.647059
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 877,
+        "y": 0,
+        "w": 42,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.738095,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 180,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.833333,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 431,
+        "y": 0,
+        "w": 28,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.73913
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 216,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.166667,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 235,
+        "y": 24,
+        "w": 43,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.255814,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 0,
+        "y": 24,
+        "w": 26,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.576923,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 77,
+        "y": 24,
+        "w": 24,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.6875
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 26,
+        "y": 24,
+        "w": 26,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.423077,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 448,
+        "y": 24,
+        "w": 42,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.738095,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 252,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.833333,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 486,
+        "y": 0,
+        "w": 27,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.481481,
+        "y": 0.73913
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 288,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.166667,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 278,
+        "y": 24,
+        "w": 43,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.255814,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 52,
+        "y": 24,
+        "w": 25,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.56,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 101,
+        "y": 24,
+        "w": 24,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 954,
+        "y": 0,
+        "w": 34,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.588235,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 490,
+        "y": 24,
+        "w": 42,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.738095,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 324,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.833333,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 565,
+        "y": 0,
+        "w": 26,
+        "h": 22
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.727273
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 360,
+        "y": 0,
+        "w": 36,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.166667,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 321,
+        "y": 24,
+        "w": 43,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.255814,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 988,
+        "y": 0,
+        "w": 34,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.411765,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 125,
+        "y": 24,
+        "w": 24,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 919,
+        "y": 0,
+        "w": 35,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.6,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_donkey_0",
+       "rect": {
+        "x": 532,
+        "y": 24,
+        "w": 42,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.738095,
+        "y": 0.6
+       }
+      }
+     ]
     }
    }
   },
@@ -478,6 +1758,646 @@
      "directions": 8,
      "dirStride": 1,
      "loop": true
+    },
+    "swim": {
+     "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "fps": 8,
+     "directions": 8,
+     "dirStride": 6,
+     "loop": true,
+     "dirFrames": [
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 268,
+        "y": 0,
+        "w": 37,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.810811,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 205,
+        "y": 0,
+        "w": 25,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 305,
+        "y": 0,
+        "w": 37,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.189189,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 953,
+        "y": 0,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.272727,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 793,
+        "y": 0,
+        "w": 34,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.441176,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 601,
+        "y": 0,
+        "w": 22,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 827,
+        "y": 0,
+        "w": 34,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.558824,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 0,
+        "y": 24,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.727273,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 342,
+        "y": 0,
+        "w": 37,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.810811,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 101,
+        "y": 0,
+        "w": 26,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 379,
+        "y": 0,
+        "w": 37,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.189189,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 44,
+        "y": 24,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.272727,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 623,
+        "y": 0,
+        "w": 25,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.6,
+        "y": 0.647059
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 723,
+        "y": 0,
+        "w": 24,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.705882
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 648,
+        "y": 0,
+        "w": 25,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.4,
+        "y": 0.647059
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 88,
+        "y": 24,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.727273,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 37,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.810811,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 127,
+        "y": 0,
+        "w": 26,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 37,
+        "y": 0,
+        "w": 37,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.189189,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 132,
+        "y": 24,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.272727,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 673,
+        "y": 0,
+        "w": 25,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.6,
+        "y": 0.647059
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 747,
+        "y": 0,
+        "w": 24,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.705882
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 698,
+        "y": 0,
+        "w": 25,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.4,
+        "y": 0.647059
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 176,
+        "y": 24,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.727273,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 416,
+        "y": 0,
+        "w": 37,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.810811,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 74,
+        "y": 0,
+        "w": 27,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.481481,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 230,
+        "y": 0,
+        "w": 38,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.210526,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 220,
+        "y": 24,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.272727,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 861,
+        "y": 0,
+        "w": 24,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.583333,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 909,
+        "y": 0,
+        "w": 22,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.6875
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 885,
+        "y": 0,
+        "w": 24,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.416667,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 264,
+        "y": 24,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.727273,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 453,
+        "y": 0,
+        "w": 37,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.810811,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 153,
+        "y": 0,
+        "w": 26,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 490,
+        "y": 0,
+        "w": 37,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.189189,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 308,
+        "y": 24,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.272727,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 430,
+        "y": 24,
+        "w": 25,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.56,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 931,
+        "y": 0,
+        "w": 22,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 455,
+        "y": 24,
+        "w": 25,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.44,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 352,
+        "y": 24,
+        "w": 44,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.727273,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 527,
+        "y": 0,
+        "w": 37,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.810811,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 179,
+        "y": 0,
+        "w": 26,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 564,
+        "y": 0,
+        "w": 37,
+        "h": 23
+       },
+       "anchor": {
+        "x": 0.189189,
+        "y": 0.695652
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 504,
+        "y": 24,
+        "w": 44,
+        "h": 14
+       },
+       "anchor": {
+        "x": 0.272727,
+        "y": 0.571429
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 480,
+        "y": 24,
+        "w": 24,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.583333,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 771,
+        "y": 0,
+        "w": 22,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.647059
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 396,
+        "y": 24,
+        "w": 34,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.588235,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_deer_0",
+       "rect": {
+        "x": 548,
+        "y": 24,
+        "w": 44,
+        "h": 14
+       },
+       "anchor": {
+        "x": 0.727273,
+        "y": 0.571429
+       }
+      }
+     ]
     }
    }
   },
@@ -529,6 +2449,646 @@
      "directions": 8,
      "dirStride": 1,
      "loop": true
+    },
+    "swim": {
+     "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "fps": 8,
+     "directions": 8,
+     "dirStride": 6,
+     "loop": true,
+     "dirFrames": [
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 495,
+        "y": 0,
+        "w": 39,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.794872,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 429,
+        "y": 0,
+        "w": 26,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.72
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 534,
+        "y": 0,
+        "w": 39,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.205128,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 318,
+        "y": 25,
+        "w": 47,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.276596,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 810,
+        "y": 0,
+        "w": 28,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.571429,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 726,
+        "y": 0,
+        "w": 24,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.631579
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 774,
+        "y": 0,
+        "w": 36,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.555556,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 459,
+        "y": 25,
+        "w": 46,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.717391,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 240,
+        "y": 0,
+        "w": 39,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.794872,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 402,
+        "y": 0,
+        "w": 27,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.481481,
+        "y": 0.72
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 40,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.2,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 365,
+        "y": 25,
+        "w": 47,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.276596,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 698,
+        "y": 0,
+        "w": 28,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.571429,
+        "y": 0.631579
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 639,
+        "y": 0,
+        "w": 24,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.65
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 663,
+        "y": 0,
+        "w": 35,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.542857,
+        "y": 0.631579
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 505,
+        "y": 25,
+        "w": 46,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.717391,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 40,
+        "y": 0,
+        "w": 40,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.8,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 318,
+        "y": 0,
+        "w": 28,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.72
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 80,
+        "y": 0,
+        "w": 40,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.2,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 76,
+        "y": 25,
+        "w": 47,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.276596,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 838,
+        "y": 0,
+        "w": 28,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.571429,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 750,
+        "y": 0,
+        "w": 24,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.684211
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 866,
+        "y": 0,
+        "w": 28,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.428571,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 123,
+        "y": 25,
+        "w": 47,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.723404,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 120,
+        "y": 0,
+        "w": 40,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.8,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 346,
+        "y": 0,
+        "w": 28,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.72
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 160,
+        "y": 0,
+        "w": 40,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.2,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 170,
+        "y": 25,
+        "w": 47,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.276596,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 0,
+        "y": 25,
+        "w": 26,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.576923,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 894,
+        "y": 0,
+        "w": 24,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 26,
+        "y": 25,
+        "w": 26,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.423077,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 217,
+        "y": 25,
+        "w": 47,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.723404,
+        "y": 0.625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 279,
+        "y": 0,
+        "w": 39,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.794872,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 374,
+        "y": 0,
+        "w": 28,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.72
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 200,
+        "y": 0,
+        "w": 40,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.2,
+        "y": 0.68
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 551,
+        "y": 25,
+        "w": 46,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.26087,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 264,
+        "y": 25,
+        "w": 27,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.555556,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 52,
+        "y": 25,
+        "w": 24,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.647059
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 291,
+        "y": 25,
+        "w": 27,
+        "h": 16
+       },
+       "anchor": {
+        "x": 0.444444,
+        "y": 0.5625
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 643,
+        "y": 25,
+        "w": 45,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.733333,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 573,
+        "y": 0,
+        "w": 39,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.794872,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 612,
+        "y": 0,
+        "w": 27,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.481481,
+        "y": 0.708333
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 455,
+        "y": 0,
+        "w": 40,
+        "h": 24
+       },
+       "anchor": {
+        "x": 0.2,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 412,
+        "y": 25,
+        "w": 47,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.276596,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 977,
+        "y": 0,
+        "w": 27,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.555556,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 918,
+        "y": 0,
+        "w": 24,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.611111
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 942,
+        "y": 0,
+        "w": 35,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.571429,
+        "y": 0.588235
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_elk_0",
+       "rect": {
+        "x": 597,
+        "y": 25,
+        "w": 46,
+        "h": 15
+       },
+       "anchor": {
+        "x": 0.717391,
+        "y": 0.6
+       }
+      }
+     ]
     }
    }
   },
@@ -580,6 +3140,646 @@
      "directions": 8,
      "dirStride": 1,
      "loop": true
+    },
+    "swim": {
+     "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "fps": 8,
+     "directions": 8,
+     "dirStride": 6,
+     "loop": true,
+     "dirFrames": [
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 287,
+        "y": 0,
+        "w": 43,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.790698,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 545,
+        "y": 0,
+        "w": 32,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 330,
+        "y": 0,
+        "w": 43,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.209302,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 171,
+        "y": 28,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.28,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 70,
+        "y": 28,
+        "w": 39,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.461538,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 746,
+        "y": 0,
+        "w": 30,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.619048
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 30,
+        "y": 28,
+        "w": 40,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.55,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_1",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.72,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 373,
+        "y": 0,
+        "w": 43,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.790698,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 577,
+        "y": 0,
+        "w": 32,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 416,
+        "y": 0,
+        "w": 43,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.209302,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 221,
+        "y": 28,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.28,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 846,
+        "y": 0,
+        "w": 31,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.580645,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 716,
+        "y": 0,
+        "w": 30,
+        "h": 22
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.636364
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 806,
+        "y": 0,
+        "w": 40,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.55,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_1",
+       "rect": {
+        "x": 50,
+        "y": 0,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.72,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 459,
+        "y": 0,
+        "w": 43,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.790698,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 28
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.678571
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 199,
+        "y": 0,
+        "w": 44,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.204545,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 271,
+        "y": 28,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.28,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 877,
+        "y": 0,
+        "w": 31,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.580645,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 776,
+        "y": 0,
+        "w": 30,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.619048
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 908,
+        "y": 0,
+        "w": 31,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.419355,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_1",
+       "rect": {
+        "x": 100,
+        "y": 0,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.72,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 64,
+        "y": 0,
+        "w": 45,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.777778,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 32,
+        "y": 0,
+        "w": 32,
+        "h": 28
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.678571
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 109,
+        "y": 0,
+        "w": 45,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.222222,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 321,
+        "y": 28,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.28,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 109,
+        "y": 28,
+        "w": 31,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.580645,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 939,
+        "y": 0,
+        "w": 30,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 140,
+        "y": 28,
+        "w": 31,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.419355,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_1",
+       "rect": {
+        "x": 150,
+        "y": 0,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.72,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 502,
+        "y": 0,
+        "w": 43,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.790698,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 609,
+        "y": 0,
+        "w": 32,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 154,
+        "y": 0,
+        "w": 45,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.222222,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 371,
+        "y": 28,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.28,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 540,
+        "y": 28,
+        "w": 31,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.580645,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 969,
+        "y": 0,
+        "w": 30,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 421,
+        "y": 28,
+        "w": 40,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.55,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_1",
+       "rect": {
+        "x": 200,
+        "y": 0,
+        "w": 50,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.72,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 673,
+        "y": 0,
+        "w": 43,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.790698,
+        "y": 0.653846
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 641,
+        "y": 0,
+        "w": 32,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 243,
+        "y": 0,
+        "w": 44,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.227273,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 571,
+        "y": 28,
+        "w": 50,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.28,
+        "y": 0.529412
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 501,
+        "y": 28,
+        "w": 39,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.461538,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 0,
+        "y": 28,
+        "w": 30,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_0",
+       "rect": {
+        "x": 461,
+        "y": 28,
+        "w": 40,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.55,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_moose_1",
+       "rect": {
+        "x": 250,
+        "y": 0,
+        "w": 50,
+        "h": 17
+       },
+       "anchor": {
+        "x": 0.72,
+        "y": 0.529412
+       }
+      }
+     ]
     }
    }
   },
@@ -631,6 +3831,646 @@
      "directions": 8,
      "dirStride": 1,
      "loop": true
+    },
+    "swim": {
+     "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "fps": 8,
+     "directions": 8,
+     "dirStride": 6,
+     "loop": true,
+     "dirFrames": [
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 323,
+        "y": 0,
+        "w": 39,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.871795,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 654,
+        "y": 0,
+        "w": 34,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.72
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 123,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.125,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 492,
+        "y": 27,
+        "w": 49,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.285714,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 0,
+        "y": 27,
+        "w": 42,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.452381,
+        "y": 0.55
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 688,
+        "y": 0,
+        "w": 34,
+        "h": 22
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.590909
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 980,
+        "y": 0,
+        "w": 43,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.55814,
+        "y": 0.55
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_1",
+       "rect": {
+        "x": 147,
+        "y": 0,
+        "w": 49,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.714286,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 362,
+        "y": 0,
+        "w": 39,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.871795,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 510,
+        "y": 0,
+        "w": 35,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.514286,
+        "y": 0.730769
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 163,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.125,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 147,
+        "y": 27,
+        "w": 49,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.285714,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 840,
+        "y": 0,
+        "w": 41,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.463415,
+        "y": 0.571429
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 722,
+        "y": 0,
+        "w": 34,
+        "h": 22
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.636364
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 756,
+        "y": 0,
+        "w": 42,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.547619,
+        "y": 0.571429
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_1",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 49,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.714286,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 203,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.875,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 474,
+        "y": 0,
+        "w": 36,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.730769
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 243,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.125,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 196,
+        "y": 27,
+        "w": 49,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.285714,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 915,
+        "y": 0,
+        "w": 33,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.575758,
+        "y": 0.571429
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 881,
+        "y": 0,
+        "w": 34,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.619048
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 798,
+        "y": 0,
+        "w": 42,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.547619,
+        "y": 0.571429
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_1",
+       "rect": {
+        "x": 49,
+        "y": 0,
+        "w": 49,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.714286,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 41,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.853659,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 440,
+        "y": 0,
+        "w": 34,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.703704
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 613,
+        "y": 0,
+        "w": 41,
+        "h": 25
+       },
+       "anchor": {
+        "x": 0.146341,
+        "y": 0.72
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 245,
+        "y": 27,
+        "w": 49,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.285714,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 83,
+        "y": 27,
+        "w": 32,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5625,
+        "y": 0.55
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 115,
+        "y": 27,
+        "w": 32,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 42,
+        "y": 27,
+        "w": 41,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.560976,
+        "y": 0.55
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_1",
+       "rect": {
+        "x": 98,
+        "y": 0,
+        "w": 49,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.714286,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 41,
+        "y": 0,
+        "w": 41,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.853659,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 545,
+        "y": 0,
+        "w": 34,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 82,
+        "y": 0,
+        "w": 41,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.146341,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 541,
+        "y": 27,
+        "w": 49,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.285714,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 421,
+        "y": 27,
+        "w": 39,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.461538,
+        "y": 0.526316
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 460,
+        "y": 27,
+        "w": 32,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 337,
+        "y": 27,
+        "w": 42,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.571429,
+        "y": 0.526316
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_1",
+       "rect": {
+        "x": 196,
+        "y": 0,
+        "w": 49,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.714286,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 401,
+        "y": 0,
+        "w": 39,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.871795,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 579,
+        "y": 0,
+        "w": 34,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 283,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.125,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 590,
+        "y": 27,
+        "w": 49,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.285714,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 379,
+        "y": 27,
+        "w": 42,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.428571,
+        "y": 0.526316
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 948,
+        "y": 0,
+        "w": 32,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.571429
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_0",
+       "rect": {
+        "x": 294,
+        "y": 27,
+        "w": 43,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.581395,
+        "y": 0.526316
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_bison_1",
+       "rect": {
+        "x": 245,
+        "y": 0,
+        "w": 49,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.714286,
+        "y": 0.555556
+       }
+      }
+     ]
     }
    }
   },
@@ -682,6 +4522,646 @@
      "directions": 8,
      "dirStride": 1,
      "loop": true
+    },
+    "swim": {
+     "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "fps": 8,
+     "directions": 8,
+     "dirStride": 6,
+     "loop": true,
+     "dirFrames": [
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 441,
+        "y": 0,
+        "w": 39,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.846154,
+        "y": 0.653846
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 514,
+        "y": 0,
+        "w": 32,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 281,
+        "y": 0,
+        "w": 40,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.15,
+        "y": 0.653846
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 965,
+        "y": 0,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 894,
+        "y": 0,
+        "w": 41,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.439024,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 674,
+        "y": 0,
+        "w": 30,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.619048
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 127,
+        "y": 0,
+        "w": 41,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.560976,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 168,
+        "y": 0,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 41,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.85,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 546,
+        "y": 0,
+        "w": 32,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 81,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.15,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 0,
+        "y": 27,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 764,
+        "y": 0,
+        "w": 39,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.461538,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 704,
+        "y": 0,
+        "w": 30,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.619048
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 40,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.55,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 216,
+        "y": 0,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 121,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.85,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 480,
+        "y": 0,
+        "w": 34,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 161,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.15,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 48,
+        "y": 27,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 803,
+        "y": 0,
+        "w": 31,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.580645,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 734,
+        "y": 0,
+        "w": 30,
+        "h": 21
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.619048
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 40,
+        "y": 0,
+        "w": 39,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.538462,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 79,
+        "y": 0,
+        "w": 48,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 201,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.85,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 578,
+        "y": 0,
+        "w": 32,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 241,
+        "y": 0,
+        "w": 40,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.15,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 96,
+        "y": 27,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 280,
+        "y": 27,
+        "w": 31,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.580645,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 834,
+        "y": 0,
+        "w": 30,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 449,
+        "y": 0,
+        "w": 40,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.55,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 264,
+        "y": 0,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 41,
+        "h": 27
+       },
+       "anchor": {
+        "x": 0.829268,
+        "y": 0.666667
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 610,
+        "y": 0,
+        "w": 32,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 321,
+        "y": 0,
+        "w": 40,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.15,
+        "y": 0.653846
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 144,
+        "y": 27,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 311,
+        "y": 27,
+        "w": 30,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.566667,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 935,
+        "y": 0,
+        "w": 30,
+        "h": 19
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.578947
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 489,
+        "y": 0,
+        "w": 39,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.564103,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 312,
+        "y": 0,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 361,
+        "y": 0,
+        "w": 40,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.85,
+        "y": 0.653846
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 642,
+        "y": 0,
+        "w": 32,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.692308
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 401,
+        "y": 0,
+        "w": 40,
+        "h": 26
+       },
+       "anchor": {
+        "x": 0.15,
+        "y": 0.653846
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 192,
+        "y": 27,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.270833,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 240,
+        "y": 27,
+        "w": 40,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.45,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_0",
+       "rect": {
+        "x": 864,
+        "y": 0,
+        "w": 30,
+        "h": 20
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.6
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 408,
+        "y": 0,
+        "w": 41,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.560976,
+        "y": 0.555556
+       }
+      },
+      {
+       "atlas": "nature_mount_harness_swim_yak_1",
+       "rect": {
+        "x": 360,
+        "y": 0,
+        "w": 48,
+        "h": 18
+       },
+       "anchor": {
+        "x": 0.729167,
+        "y": 0.555556
+       }
+      }
+     ]
     }
    }
   }

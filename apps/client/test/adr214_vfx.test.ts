@@ -113,7 +113,7 @@ describe("ADR-214 memory (Xbox Edge budget)", () => {
     expect(fx.pool.px).toBe(arr); expect(fx.pool.flags).toBe(flags); expect(fx.pool.px.length).toBe(2048);
     expect(peak).toBeLessThanOrEqual(1400); expect(fx.pool.stats.spawned).toBeGreaterThan(1000);
     const m = d as unknown as Record<string, Map<unknown, unknown>>;
-    for (const k of ["hits", "deaths", "byNet", "wakes", "sfx", "subK"]) expect(m[k]!.size, k).toBeLessThanOrEqual(1024);
+    for (const k of ["hits", "deaths", "byNet", "sfx", "subK"]) expect(m[k]!.size, k).toBeLessThanOrEqual(1024);
   });
   it("overlay backing store is capped at ~1080p pixels at any window size / DPR", () => {
     expect(fxScale(1280, 720, 1)).toBe(1); expect(fxScale(1920, 1080, 1)).toBe(1);

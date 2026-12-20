@@ -98,14 +98,15 @@ Added to the same sprites (`mount_<sp>`, `mount_<sp>_fore`, `mount_saddle_<sp>_<
 | hit | all | 3 | 10 | yes | flinch: rears back, head jerks up, > < eyes, ears pinned, tail flick, impact stars | `ride_idle` |
 | death | all | 6 | 8 | **no** | goofy flop: dizzy stagger -> knees buckle -> belly splat, legs splayed -> bounce -> X eyes + tongue (no blood) | dismounts (none) |
 | graze | all | 4 | 4 | yes | head down at the grass, chewing a grass tuft, ear flick, tail swish | `ride_idle` |
-| swim | moose | 6 | 8 | yes | only back / neck / head above water (water clip baked in), paddling bob, ripple rings + splashes | `ride_idle`, clipped |
+| swim | all 7 (moose + horse, donkey, deer, elk, bison, yak; Pack 1B) | 6 | 8 | yes | only back / neck / head above water (water clip baked in), paddling bob, ripple rings + splashes | `ride_idle`, clipped |
 
 Seat anchors: `frameMeta["df:<i>"].anchors.seat` on `mount_<sp>` for every action frame too, mirrored in
 `mount_anchors.json` -> `species.<sp>.actSeat.<anim>[frame][facing]`; `acts.anims` / `acts.riderAnim` describe timing.
 The action anims do not share frame counts with `ride_idle`, so the rider plays `ride_idle` on its own clock and is
 pinned each tick (doll pivot = mount pivot + actSeat - rider body seat). Moose swim also has `anchors.water`
-(`species.moose.swimWaterY[frame][facing]`): the water-surface row in px from the pivot at the seat column; clip the rider's
-pixels below it (same idea as the player swim sink). The swim pivot is the water-surface point under the moose.
+(`species.<sp>.swimWaterY[frame][facing]`, every mount since Pack 1B): the water-surface row in px from the pivot at the seat column; clip the rider's
+pixels below it (same idea as the player swim sink). The swim pivot is the water-surface point under the mount. Non-moose swim cells live on `nature_mount_swim_<sp>_<n>` (base + fore + 4 saddles
+bin-packed together, lossless indexed PNG) and `nature_mount_harness_swim_<art>_<n>` (`mount_harness_<art>` swim, task361 sprites); see docs/ART_KEYS_SWIM_MOUNTS.md.
 
 ## Away-facing views (back-view pass)
 

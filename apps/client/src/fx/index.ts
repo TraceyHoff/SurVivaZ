@@ -27,7 +27,7 @@ interface RendererLike {
 }
 export interface FxDeps {
   world(): World; player(): Entity | undefined; renderer(): RendererLike | undefined;
-  view(): { camShake: { x: number; y: number } } | undefined;
+  view(): { camShake: { x: number; y: number }; /** Pack 1A: wading footstep -> pixel-art ripple / splash sprite (WebGL2 VFX layer only). */ waterStep?(x: number, y: number, z: number, run: boolean): void } | undefined;
   audio(): { lastSnap: WorldAudioState | undefined; lastEvents: readonly SoundEvent[] } | undefined;
   ground(x: number, y: number, z: number): number; tile(x: number, y: number): number;
   hidden(): boolean; lowEnd?: boolean; /** ADR-212 console memory profile */ console?: boolean;
@@ -44,6 +44,7 @@ export interface FxHandle {
 export function mountFx(root: HTMLElement, d: FxDeps): FxHandle {
   const cap = d.console ? FX_CONSOLE.capacity : CAPACITY, base = d.console ? FX_CONSOLE.budget : BASE_BUDGET;
   const fx = new Fx(cap, base), director = new FxDirector(fx), painter = new FxDraw(root, d.console ? FX_CONSOLE.maxPixels : undefined);
+  fx.onWaterStep = (x, y, z, run): void => { d.view()?.waterStep?.(x, y, z, run); };
   const stats: FxStats = { active: 0, peak: 0, dropped: 0, stolen: 0, spawned: 0, drawn: 0, ms: 0, budget: base, on: true, texBytes: 0 };
   const mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
   let warm = false, wasHidden = false, settings = loadFx(), res: FxResolved = resolveFx(settings, !!mq?.matches), tierP = -1, last = -1, ema = 0, texTick = 0;

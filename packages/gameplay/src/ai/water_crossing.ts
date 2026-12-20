@@ -9,7 +9,7 @@
  *     wets (0.15/s) and chills the bot for it.
  *   - Swim: deep water, on foot, when the deep run is short enough (swimMaxDeepTiles) and the bot is in good
  *     shape. Deep water is swum at swimSpeedMul and costs swimStaminaPerSec of stamina per second in it.
- *   - Ride: mounted. A mount that swims (moose — the only swimming species, mounts.json) crosses deep water
+ *   - Ride: mounted. A mount that swims (every mount species since Pack 1B swim art, mounts.json swims) crosses deep water
  *     up to rideSwimMaxDeepTiles; any mount wades shallows (movement lets non-swimmers through shallow
  *     tiles). A mount that cannot swim never takes its rider into deep water: the bot routes around instead
  *     of dismounting and stranding the mount (no riderless-mount recall across water exists).

@@ -280,6 +280,11 @@ describe("ADR-345 route assignment", () => {
     expect(crossedDeep).toBe(true); // the route still crosses rivers — the planner did not detour around them
   });
   it("a horse trip is still re-planned around lake-scale water at assignment", () => {
+    // Pack 1B made every mount species swim (mounts.json swims); this case is about a mount that CANNOT swim, so flip the horse row for the test.
+    const horse = G.mountSpecies(G.mountSpeciesOfKey("horse"))!; const swims0 = horse.swims; horse.swims = false;
+    try { lakeReplan(); } finally { horse.swims = swims0; }
+  });
+  function lakeReplan(): void {
     const r = rig(); mountUp(r, "horse"); loadWater(r, waterMap(48, 88, -20, 20));
     for (const rx of [3, 4, 5]) G.setRegionCost(r.w, rx, 0, 1); // force the lake regions cheap: the planner goes straight through
     const straight = G.planRegionRoute(r.w, 0, 0, 96, 0)!;
@@ -295,7 +300,7 @@ describe("ADR-345 route assignment", () => {
       expect(G.legWaterProfile(r.w, from.x, from.y, tr.route![i]!.x, tr.route![i]!.y).maxDeepRun)
         .toBeLessThanOrEqual(W.nonSwimmerPlanDeepTiles);
     }
-  });
+  }
   it("the same seed plans the same water-aware route on fresh worlds", () => {
     const run = (): { x: number; y: number }[] | undefined => {
       const r = rig(); loadWater(r, waterMap(48, 88, -20, 20));

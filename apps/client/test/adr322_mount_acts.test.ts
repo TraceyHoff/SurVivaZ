@@ -89,17 +89,17 @@ describe("ADR-322 mount actions and the rider", () => {
   });
 });
 
-describe("ADR-322 moose swim clips the rider at the waterline", () => {
-  const m = A.species["moose"]!; const swim = sprites.get("mount_moose")!.animations["swim"]!;
-  it("the water anchor on every swim frame is swimWaterY, and the clip is the water row above the seat pivot", () => {
-    m.swimWaterY!.forEach((row, f) => row.forEach((wy, d) => {
-      const an = swim.frameMeta![`df:${f * 8 + d}`]!.anchors!; expect(an["water"]!.y).toBe(wy);
-      const seat = m.actSeat["swim"]![f]![d]!; expect(an["seat"]!.y).toBeCloseTo(seat.y, 2);
-      const clip = swimClipPx(seat.y, wy); expect(clip).toBeCloseTo(seat.y - wy, 6);
-      expect(clip).toBeLessThan(0); // +y down: the surface is under the seat, so the doll is cut below its seat by -clip px
-    }));
-  });
-  it("only the moose swims; other species have no swim water", () => {
-    for (const sp of SPECIES) if (sp !== "moose") { expect(A.species[sp]!.swimWaterY).toBeUndefined(); expect(A.species[sp]!.actSeat["swim"]).toBeUndefined(); }
-  });
+describe("ADR-322 swim clips the rider at the waterline (moose + every mount, Pack 1B)", () => {
+  for (const sp of SPECIES) {
+    const m = A.species[sp]!; const swim = sprites.get(`mount_${sp}`)!.animations["swim"]!;
+    it(`${sp}: the water anchor on every swim frame is swimWaterY, and the clip is the water row above the seat pivot`, () => {
+      expect(m.swimWaterY).toHaveLength(6); expect(m.actSeat["swim"]).toHaveLength(6);
+      m.swimWaterY!.forEach((row, f) => row.forEach((wy, d) => {
+        const an = swim.frameMeta![`df:${f * 8 + d}`]!.anchors!; expect(an["water"]!.y).toBe(wy);
+        const seat = m.actSeat["swim"]![f]![d]!; expect(an["seat"]!.y).toBeCloseTo(seat.y, 2);
+        const clip = swimClipPx(seat.y, wy); expect(clip).toBeCloseTo(seat.y - wy, 6);
+        expect(clip).toBeLessThan(0); // +y down: the surface is under the seat, so the doll is cut below its seat by -clip px
+      }));
+    });
+  }
 });
