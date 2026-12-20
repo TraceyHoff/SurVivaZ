@@ -84,7 +84,7 @@ export function hitPose(ms: number, dir: number, directed = true): { dx: number;
 }
 const animMap = (a: number): number => (a >= 14 && a <= 24 ? a : a === 8 ? 8 : ANIM_MAP[a] ?? 0); // 16..19 ADR-128 harvest/chop/mine/drink, 20..24 ADR-241 block/aim/crouch/carry/sleep, 8 eat
 import { LightTable, type LightSpec } from "./lights.js";
-import { Burning, Driver, weaponClassOf, Stance, StanceMode, netIdEntity, bedSpots, bedRot } from "@engine/gameplay";
+import { Burning, Defense, Driver, weaponClassOf, Stance, StanceMode, netIdEntity, bedSpots, bedRot } from "@engine/gameplay";
 import { animChainFor, bedFit, mapSleepTuckLayers, type AnimChainCtx, type SleepTuckBedInfo } from "@engine/render";
 import { floorToTerrainZ, worldToScreen } from "@engine/world";
 import { RaidFx, useRaidBurning, type RaidPiece } from "./raid-fx.js";
@@ -1335,7 +1335,11 @@ export class IsoView {
       const pt = net.get(player, Transform);
       if (pt) {
         const ft = footprintTuning(defs?.environment);
-        sampleFootprints(this.footprints, net, pt.x, pt.y, net.tick, ft, snowCoverOf(v));
+        if (this.snowStepPuffId === undefined) this.snowStepPuffId = this.rs("fx_snow_step_puff")?.id;
+        const snowPuffId = this.snowStepPuffId;
+        sampleFootprints(this.footprints, net, pt.x, pt.y, net.tick, ft, snowCoverOf(v), r.vfx && snowPuffId !== undefined ? (sx, sy) => {
+          r.vfx!.spawn({ spriteId: snowPuffId, x: sx, y: sy, z: groundZ(tiles, sx, sy, 0) + 0.05, lifetime: 0.4, scale: 0.85, emissive: false, fade: true, alpha: 0.85 });
+        } : undefined);
         noteTrackAtPlayer(this.footprints, player, pt.x, pt.y, net.tick); // ADR-724: stepping on a fresh track describes it
         if (this.footprintSpriteId === undefined) this.footprintSpriteId = this.rs(FOOTPRINT_SPRITE_KEY)?.id;
       if (this.snowBootSpriteId === undefined) this.snowBootSpriteId = this.rs("snow_track_boot")?.id;
@@ -1535,7 +1539,7 @@ export class IsoView {
     this.fishArtRetained = want;
   }
   private footprintSpriteId: number | undefined;
-  private snowBootSpriteId: number | undefined;
+  private snowBootSpriteId: number | undefined; private snowStepPuffId: number | undefined;
   private snowPawSpriteId: number | undefined;
   private snowWheelSpriteId: number | undefined;
   /** ADR-501: the animal-track sprite id (undefined until resolved, like footprintSpriteId). */
@@ -1654,6 +1658,13 @@ export class IsoView {
       const motor = active && (pieceDef.features.poweredGate !== undefined || p0.tier === 5);
       const st = this.doors.sync(ve, open, () => doorArt(this.registry, pieceDef.key, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage }, opts), vid, motor, hasPower && !active);
       if (st >= 0) this.pieceStates.set(ve, st); else this.pieceStates.delete(ve);
+      return;
+    }
+    if (pieceDef?.features.trap && net.isRegistered(Defense) && net.has(e, Defense)) {
+      // ADR-842: bear_trap & spike_trap switch between authored "armed" and "sprung" states from replicated Defense.readyTick
+      const sprung = (net.getField(e, Defense, "readyTick") ?? 0) > net.tick;
+      const vis = buildPieceVisual(this.registry, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage, state: sprung ? "sprung" : "armed" }, { tier: p0.tier, pieceKey: (typ) => this.pk(defs.pieces.get(typ)?.key), ...pieceVariantOpts(pieceDef.variantNames, p0.variant) });
+      this.pieceStates.set(ve, vis.stateIndex);
       return;
     }
     const def = pieceDef as { fired?: boolean } | undefined;

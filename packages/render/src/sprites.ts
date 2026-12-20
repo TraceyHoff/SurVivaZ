@@ -1836,6 +1836,7 @@ export class SpriteBatch {
       if (pieceLit && pieceLit(e) !== undefined) return false;
       if (cx.bindings.pieceSwingSprite && cx.bindings.pieceSwingSprite(e) !== undefined) return false;
       const vis0 = d.visualId![k]!;
+      if (typeof atlas.flapAnim === "function" && atlas.flapAnim(vis0, 0) >= 0) return false; // ADR-842: wind-flapping banners animate dynamically
       if (atlas.lArmOf(vis0) >= 0) return false;
       const fx = roofFx ? roofFx(e) : undefined;
       const fxState = fx ? (atlas.pageReady(fx.vis, PRIO_NEAR) ? 2 : 1) : 0;
@@ -1964,6 +1965,13 @@ export class SpriteBatch {
           const flip = res.flipX, hd = res.hasDamageFrames;
           if (fire > 0) { const fa = atlas.fireAnim(drawVis); if (fa >= 0 && atlas.resolve(drawVis, fa, 0, fireAnimTime(cx.now, i), 0, res)) { animated = true; res.flipX = flip; res.hasDamageFrames = hd; } }
           else if (pst < 0) { const ua = atlas.namedAnim(drawVis, "unlit"); if (ua >= 0 && atlas.resolve(drawVis, ua, 0, 0, 0, res)) { res.flipX = flip; res.hasDamageFrames = hd; } }
+        } else if (!animated && dmg === 0 && ghost === 0) {
+          // ADR-842: clan banners play their looping "flap" / "flap_r1" wind animation on the render clock
+          const fl = typeof atlas.flapAnim === "function" ? atlas.flapAnim(drawVis, (rot + vq) & 3) : -1;
+          if (fl >= 0) {
+            const flip = res.flipX, hd = res.hasDamageFrames;
+            if (atlas.resolve(drawVis, fl, 0, fireAnimTime(cx.now, i), 0, res)) { animated = true; res.flipX = flip; res.hasDamageFrames = hd; }
+          }
         }
         const info = this.cachedPieceInfo(atlas, vis); const sway = atlas.swayOf(vis);
         if (res.atlas >= 0) atlas.markUsedAt(res.atlas); // drawn building art counts as recently used: without this, fitBudget's idle demotion could cold-shrink walls/foundations/ceilings while characters stayed pinned at 1x

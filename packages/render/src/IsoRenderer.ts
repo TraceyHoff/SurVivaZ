@@ -315,8 +315,8 @@ export class IsoRenderer implements Renderer {
   private lastNow = -1;
   private firstFrame = true;
   private firstFrame2 = true;
-  /** ADR-816: progressive snow depth scalar (0..1) + snow_weather_fx stream retention. */
-  snowDepth = 0; private snowFxIds: number[] = [];
+  /** ADR-816 / ADR-842: progressive snow depth scalar (0..1) + on-demand stream retention for snow_weather_fx, nature_lightning, and ff_flames/ff_atmosphere. */
+  snowDepth = 0; private snowFxIds: number[] = []; private lightningFxIds: number[] = []; private wildfireFxIds: number[] = [];
   /** Frames rendered (diagnostic readbacks on 1 and 60). */
   frameCount = 0;
   /** Safe mode: no float targets, bloom or LUT; direct composite (`?gl=safe`, or auto after an empty-scene readback). */
@@ -625,6 +625,19 @@ export class IsoRenderer implements Renderer {
       this.burning.update(world, this.bindings.burning, this.bindings.buildPiece, this.atlas, this.vfx, this.time, dt, smokeWind);
       this.wildfire.update(this.burning.burningVegTiles, this.time);
       this.tiles.wildfire = this.wildfire;
+      // ADR-842: retain streamed wildfire VFX sheets (ff_flames, ff_atmosphere) while vegetation burns; 0 bytes VRAM otherwise.
+      if (this.burning.burningVegTiles.length > 0) {
+        if (!this.wildfireFxIds.length) {
+          const ids = this.atlas.registry?.ids.sprites;
+          for (const k of ["fx_ff_brush_flame", "fx_ff_smoke_dark"]) {
+            const id = ids?.tryId(k);
+            if (id !== undefined) { this.atlas.retainSprite(id); this.wildfireFxIds.push(id); }
+          }
+        }
+      } else if (this.wildfireFxIds.length) {
+        for (const id of this.wildfireFxIds) this.atlas.releaseSprite(id);
+        this.wildfireFxIds.length = 0;
+      }
     }
     if (this.bindings.litPieces || this.bindings.lit) this.hearth.update(world, this.bindings.litPieces?.(), this.bindings.lit, this.bindings.buildPiece, this.atlas, this.vfx, dt * (this.timeScale > 0 ? Math.min(1, this.timeScale) : 1), this.bindings.pieceScale, smokeWind);
     if (this.chimneySmoke.cfg.rateScale > 0) this.chimneySmoke.update(world, this.bindings.buildPiece, this.atlas, this.vfx, dt, this.iso);
@@ -666,7 +679,7 @@ export class IsoRenderer implements Renderer {
     // ADR-816: progressive snow accumulation depth (0..1), retained on demand for snow_weather_fx.
     this.snowDepth = updateSnowDepth(this.snowDepth, sv.snow, ws.snow, ws.wind, false, dt);
     this.tiles.snowDepth = this.snowDepth; this.sprites.snowDepth = this.snowDepth; this.weatherFx.snowDepth = this.snowDepth;
-    { const wantSnowFx = ws.snow > 0.01 || (this.snowDepth > 0.5 && ws.wind > 0.45);
+    { const wantSnowFx = ws.snow > 0.01 || this.snowDepth >= 0.25;
       if (wantSnowFx) {
         if (!this.snowFxIds.length) { const fid = this.atlas.registry?.ids.sprites.tryId("fx_snow_far"); if (fid !== undefined) { this.atlas.retainSprite(fid); this.snowFxIds = [fid]; } }
       } else if (this.snowFxIds.length) { for (const fid of this.snowFxIds) this.atlas.releaseSprite(fid); this.snowFxIds = []; } }
@@ -675,7 +688,12 @@ export class IsoRenderer implements Renderer {
     // lightning during storms — and during heat lightning (ADR-796: dryLightning carries the
     // bolts with no precipitation; rain/snow levels stay 0 for that kind)
     this.flash = Math.max(0, this.flash - dt * 4);
-    if (style.lightning.enabled && (ws.storm > 0.2 || ws.dryLightning > 0.2)) {
+    const wantLightningFx = style.lightning.enabled && (ws.storm > 0.2 || ws.dryLightning > 0.2);
+    // ADR-842: retain streamed nature_lightning while storm/dryLightning is active so 250ms bolts never miss their first fetch.
+    if (wantLightningFx) {
+      if (!this.lightningFxIds.length) { const lid = this.atlas.registry?.ids.sprites.tryId("fx_lightning"); if (lid !== undefined) { this.atlas.retainSprite(lid); this.lightningFxIds = [lid]; } }
+    } else if (this.lightningFxIds.length) { for (const lid of this.lightningFxIds) this.atlas.releaseSprite(lid); this.lightningFxIds = []; }
+    if (wantLightningFx) {
       this.nextBolt -= dt;
       if (this.nextBolt <= 0) {
         this.flash = 1; this.nextBolt = style.lightning.meanIntervalSec * (0.3 + Math.random() * 1.4);

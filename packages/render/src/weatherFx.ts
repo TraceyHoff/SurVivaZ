@@ -11,13 +11,15 @@ import type { SxParticles } from "@engine/core";
 
 export interface WeatherFxKind { key: string; /** spawns per second per 100 visible tiles at full level */ rate: number; cap: number }
 /** ADR-816: parallax snowfall + blizzard + spindrift + gust puff layers (snow_weather_fx, residency "stream"). */
-export const SNOW_LAYERS_FX: Readonly<Record<"far" | "mid" | "near" | "blizzard" | "spindrift" | "gust", WeatherFxKind>> = {
+export const SNOW_LAYERS_FX: Readonly<Record<"far" | "mid" | "near" | "blizzard" | "spindrift" | "gust" | "boughDrop" | "icicleGlint", WeatherFxKind>> = {
   far: { key: "fx_snow_far", rate: 8, cap: 45 },
   mid: { key: "fx_snow_mid", rate: 6, cap: 40 },
   near: { key: "fx_snow_near", rate: 3, cap: 20 },
   blizzard: { key: "fx_snow_blizzard", rate: 10, cap: 45 },
   spindrift: { key: "fx_snow_spindrift", rate: 4, cap: 24 },
   gust: { key: "fx_snow_gust_puff", rate: 1.5, cap: 12 },
+  boughDrop: { key: "fx_snow_bough_drop", rate: 0.45, cap: 8 },
+  icicleGlint: { key: "fx_snow_icicle_glint", rate: 0.5, cap: 10 },
 };
 export const WEATHER_FX: Readonly<Record<"snow" | "blizzard" | "haze", WeatherFxKind>> = {
   snow: { key: "fx_snowflake", rate: 5, cap: 90 },
@@ -171,8 +173,8 @@ export function dustDevilLevel(kind: number, a: Pick<AmbientInput, "summer" | "w
 export interface WeatherFxView { /** visible tile-space box */ x0: number; y0: number; x1: number; y1: number; tiles: number }
 
 export class WeatherFx {
-  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], spindrift: [], gust: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [], butterfly: [], dragonfly: [], moth: [] };
-  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, spindrift: 0, gust: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0, butterfly: 0, dragonfly: 0, moth: 0 };
+  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], spindrift: [], gust: [], boughDrop: [], icicleGlint: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [], butterfly: [], dragonfly: [], moth: [] };
+  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, spindrift: 0, gust: 0, boughDrop: 0, icicleGlint: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0, butterfly: 0, dragonfly: 0, moth: 0 };
   /** ADR-800: the one live dust devil (position in tile space), plus the wait until the next formation attempt. */
   private devil: { x: number; y: number; ox: number; oy: number; age: number; life: number; spin: number } | undefined;
   private devilWait = 0;
@@ -226,7 +228,10 @@ export class WeatherFx {
     {
       const spinLvl = this.snowDepth >= 0.45 && ws.wind > 0.45 ? Math.min(1, ws.wind) : 0;
       const gustLvl = ws.snow > 0.3 && ws.wind > 0.55 ? Math.min(1, ws.snow * ws.wind) : 0;
-      for (const [name, level] of [["spindrift", spinLvl], ["gust", gustLvl]] as const) {
+      // ADR-842: snow shedding off heavy boughs + sunlit icicle glints (both on snow_weather_fx)
+      const boughLvl = this.snowDepth >= 0.35 && (ws.wind > 0.25 || ws.snow > 0.1) ? Math.min(1, this.snowDepth) : 0;
+      const glintLvl = this.snowDepth >= 0.40 && daylight > 0.35 ? Math.min(1, this.snowDepth * daylight) : 0;
+      for (const [name, level] of [["spindrift", spinLvl], ["gust", gustLvl], ["boughDrop", boughLvl], ["icicleGlint", glintLvl]] as const) {
         const k = SNOW_LAYERS_FX[name]; const live = this.live[name]!;
         if (level <= 0.02) { this.acc[name] = 0; continue; }
         const id = idOf(k.key); if (id === undefined) continue;
@@ -235,7 +240,9 @@ export class WeatherFx {
           this.acc[name]! -= 1; if (live.length >= cap) { this.acc[name] = 0; break; }
           const x = view.x0 + rnd() * (view.x1 - view.x0), y = view.y0 + rnd() * (view.y1 - view.y0);
           if (name === "spindrift") live.push(vfx.spawn({ spriteId: id, x, y, z: 0.1 + rnd() * 0.3, vx: wind.x * 2.4, vy: wind.y * 2.4, lifetime: 1.4 + rnd() * 0.8, age: rnd() * 0.4, scale: 0.9 + rnd() * 0.5, emissive: false, fade: true, alpha: 0.72 }));
-          else live.push(vfx.spawn({ spriteId: id, x, y, z: 0.8 + rnd() * 1.8, vx: wind.x * 2.0, vy: wind.y * 2.0, lifetime: 1.2 + rnd() * 0.6, age: rnd() * 0.3, scale: 1.0 + rnd() * 0.6, emissive: false, fade: true, alpha: 0.65 }));
+          else if (name === "gust") live.push(vfx.spawn({ spriteId: id, x, y, z: 0.8 + rnd() * 1.8, vx: wind.x * 2.0, vy: wind.y * 2.0, lifetime: 1.2 + rnd() * 0.6, age: rnd() * 0.3, scale: 1.0 + rnd() * 0.6, emissive: false, fade: true, alpha: 0.65 }));
+          else if (name === "boughDrop") live.push(vfx.spawn({ spriteId: id, x, y, z: 2.0 + rnd() * 1.5, vx: wind.x * 0.3, vy: wind.y * 0.3, vz: -1.4, lifetime: 0.55, scale: 0.85 + rnd() * 0.25, emissive: false, fade: true, alpha: 0.9 }));
+          else live.push(vfx.spawn({ spriteId: id, x, y, z: 1.5 + rnd() * 1.3, lifetime: 0.45, scale: 0.8 + rnd() * 0.3, emissive: true, fade: true, alpha: 0.85 }));
         }
       }
     }

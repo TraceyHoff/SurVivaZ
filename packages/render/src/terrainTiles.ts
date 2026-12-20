@@ -16,7 +16,7 @@
 import type { GrazedTiles } from "./grazedTiles.js";
 import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, viewRect, renderTileHeight, waterShoreTint, waterCornerTint, classifyGroundShape, groundSlopeArt, SHAPE_EDGE_TO_UV, type TileMap, type Chunk, type IsoConfig } from "@engine/world";
 import { SEASON_GROUND_GLSL } from "./season.js";
-import { sxBaseSeason, sxOverlays, sxOverlayKey } from "@engine/core";
+import { sxBaseSeason, sxOverlays, sxOverlayKey, sxWaterState, sxWaterOverlayKey } from "@engine/core";
 import { snowAccOverlayKey, snowDepthBucket, tileSnowDepth } from "./snowDepth.js";
 import { wildfireGroundKey, type WildfireTileTracker } from "./forestFire.js";
 import { terrainDropEdges, DROP_EDGE_GLSL } from "./dropEdges.js";
@@ -306,8 +306,9 @@ export class TileTerrain {
   sxRebuildsPerFrame = 1; sxRebuilds = 0; private sxBudget = 0;
   /** The transition key a chunk is built for: epoch + which seasons are resident (0 = legacy build). */
   private sxKey(art: number): number { const sb = this.snowAccReady ? snowDepthBucket(this.snowDepth) : 0; const fv = this.ffReady && this.wildfire?.hasActive ? (this.wildfire.version & 255) + 1 : 0; return (this.sxOn && art ? this.sxEpoch * 128 + (this.sxOvReady ? 64 : 0) + this.readyMask * 4 + (this.sxWater & 3) : 0) + sb * 65536 + fv * 2097152; }
-  /** ADR-747: overlays can show (core sxChanging span): the gt_sx_ground page stays retained only then. */
+  /** ADR-747 / ADR-842: overlays can show (core sxChanging span): gt_sx_ground + gt_sx_water stay retained only then. */
   sxOvOn = false; private sxOvIds: number[] = []; private sxOvReady = false;
+  private sxWaterOvIds: number[] = []; private sxWaterOvReady = false;
   /** ADR-816: progressive snow accumulation depth (0..1); retains gt_snow_acc only while > 0.05. */
   snowDepth = 0; private snowAccIds: number[] = []; private snowAccReady = false;
   /** ADR-817: per-tile wildfire burn tracker; retains gt_ff_ground only while hasActive. */
@@ -390,11 +391,16 @@ export class TileTerrain {
       if (all) { e.ids.forEach((id) => atlas.releaseSprite(id)); this.sets.delete(w); } else e.ready = ready(e.ids);
     }
     let mask = 0; for (const [w, e] of this.sets) if (e.ready) mask |= 1 << w; this.readyMask = mask;
-    // ADR-747: the transition overlay page (gt_sx_ground, residency "stream") is retained while overlays can show, released otherwise.
+    // ADR-747 / ADR-842: transition overlay pages (gt_sx_ground + gt_sx_water, residency "stream") are retained while overlays can show, released otherwise.
     if (this.sxOn && this.sxOvOn) {
       if (!this.sxOvIds.length) { const id = g.id("gt_sx_dry_1_q0"); if (id >= 0) { atlas.retainSprite(id); this.sxOvIds = [id]; } }
       this.sxOvReady = this.sxOvIds.length > 0 && ready(this.sxOvIds);
-    } else { this.sxOvIds.forEach((id) => atlas.releaseSprite(id)); this.sxOvIds = []; this.sxOvReady = false; }
+      if (!this.sxWaterOvIds.length) { const wid = g.id("gt_sx_skim_1_q0"); if (wid >= 0) { atlas.retainSprite(wid); this.sxWaterOvIds = [wid]; } }
+      this.sxWaterOvReady = this.sxWaterOvIds.length > 0 && ready(this.sxWaterOvIds);
+    } else {
+      this.sxOvIds.forEach((id) => atlas.releaseSprite(id)); this.sxOvIds = []; this.sxOvReady = false;
+      this.sxWaterOvIds.forEach((id) => atlas.releaseSprite(id)); this.sxWaterOvIds = []; this.sxWaterOvReady = false;
+    }
     // ADR-816: retain gt_snow_acc (residency "stream") only while snowDepth > 0.05, release immediately in dry/summer weather.
     if (this.snowDepth > 0.05) {
       if (!this.snowAccIds.length) { const id = g.id("gt_snowacc_1_q0"); if (id >= 0) { atlas.retainSprite(id); this.snowAccIds = [id]; } }
@@ -550,6 +556,12 @@ export class TileTerrain {
             if (st) { const fe = EI(g.id(wildfireGroundKey(st, tx, ty)));
               if (fe) { data.put(x + 0.5, y + 0.5, z, fe.first, fe.count, fe.fps, mask, fe.ax, fe.ay, 0, 2, 0, 0, 0, 0); n++; } }
           } }
+        // ADR-842: seasonal water freeze/thaw transition overlays (gt_sx_skim_1..3, gt_sx_crack_1..3 on gt_sx_water).
+        if (n && water && sx && this.sxWaterOvReady) {
+          const lead = !isWaterTile(tileAt(x - 1, y)) || !isWaterTile(tileAt(x + 1, y)) || !isWaterTile(tileAt(x, y - 1)) || !isWaterTile(tileAt(x, y + 1));
+          const wOvKey = sxWaterOverlayKey(sxWaterState(yq, sxL, tx, ty, lead), tx, ty);
+          if (wOvKey) { const we = EI(g.id(wOvKey)); if (we) { data.put(x + 0.5, y + 0.5, z, we.first, we.count, we.fps, mask, we.ax, we.ay, 0, 2, 0, 0, 0, 0); n++; } }
+        }
         // ADR-251: gt_side faces where a +x / +y neighbour is lower, one per level of drop (left half +y, right half +x;
         // the shader's skirt rule keeps the half whose mask bit is set). Drawn over the polygon-offset mesh cliff, which
         // stays the fallback (no gt_side art, void neighbours, drops deeper than GROUND_SIDE_MAX_LEVELS).

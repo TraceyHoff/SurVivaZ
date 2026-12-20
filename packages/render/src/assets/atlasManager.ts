@@ -3428,6 +3428,16 @@ export class AtlasManager {
     const i = s.anims.findIndex((a) => a.name === "idle"); const a = s.anims[i];
     return a && a.loop && a.fps > 0 && a.frames.length > 1 ? i : -1;
   }
+  /** ADR-842: looping multi-frame wind-flap animation on banner pieces ("flap_r1" when rotated odd, else "flap"), else -1. */
+  flapAnim(spriteId: number, rot = 0): number {
+    const s = this.sprites[spriteId]; if (!s) return -1;
+    if (rot & 1) {
+      const i1 = s.anims.findIndex((a) => a.name === "flap_r1"); const a1 = s.anims[i1];
+      if (a1 && a1.loop && a1.fps > 0 && a1.frames.length > 1) return i1;
+    }
+    const i = s.anims.findIndex((a) => a.name === "flap"); const a = s.anims[i];
+    return a && a.loop && a.fps > 0 && a.frames.length > 1 ? i : -1;
+  }
   animIndex(spriteId: number, name: string): number { const s = this.sprites[spriteId]; if (!s) return -1; const i = s.anims.findIndex((a) => a.name === name); return i < 0 ? 0 : i; }
   /** Animation index of `name`, or -1 when the sprite has no such anim (animIndex() falls back to 0). */
   findAnim(spriteId: number, name: string): number { const s = this.sprites[spriteId]; if (!s) return -1; for (let i = 0; i < s.anims.length; i++) if (s.anims[i]!.name === name) return i; return -1; }

@@ -56,6 +56,13 @@ export function isFireAnim(def: { animations: ReadonlyMap<string, { frames: read
   const a = def.animations.get(anim); return !!a && a.loop && a.fps > 0 && a.frames.length > 1;
 }
 
+/** ADR-842: looping wind-flap animation name on a banner piece ("flap_r1" when odd rotation and present, else "flap"), else undefined. */
+export function pieceFlapAnimName(def: { animations: ReadonlyMap<string, { frames: readonly number[]; fps: number; loop: boolean }> }, rot: number): string | undefined {
+  if ((rot & 1) && isFireAnim(def, "flap_r1")) return "flap_r1";
+  if (isFireAnim(def, "flap")) return "flap";
+  return undefined;
+}
+
 /**
  * Canvas2D / test path for a fired build piece's frame (mirrors the WebGL piece loop): the static building frame, except
  * a lit piece (fire > 0, intact, not a ghost) whose sprite has a looping `idle` flame plays it at fireAnimTime(time, seed),
@@ -66,9 +73,14 @@ export function pieceFireFrame<F extends { flipX?: boolean }>(reg: {
   sprite(id: number): { animations: ReadonlyMap<string, { frames: readonly number[]; fps: number; loop: boolean }> };
 }, vis: number, rot: number, dmg: number, state: number, fire: number | undefined, ghost: boolean, time: number, seed: number): F {
   const base = reg.buildingFrame(vis, rot, dmg, state);
-  if (fire === undefined || dmg > 0 || ghost) return base;
+  if (dmg > 0 || ghost) return base;
   const def = reg.sprite(vis);
-  if (fire > 0 && isFireAnim(def)) return { ...reg.animFrame(vis, "idle", rot, fireAnimTime(time, seed)), flipX: !!base.flipX };
-  if (fire === 0 && state < 0 && def.animations.has("unlit")) return { ...reg.animFrame(vis, "unlit", rot, 0), flipX: !!base.flipX };
+  if (fire !== undefined) {
+    if (fire > 0 && isFireAnim(def)) return { ...reg.animFrame(vis, "idle", rot, fireAnimTime(time, seed)), flipX: !!base.flipX };
+    if (fire === 0 && state < 0 && def.animations.has("unlit")) return { ...reg.animFrame(vis, "unlit", rot, 0), flipX: !!base.flipX };
+    return base;
+  }
+  const flap = pieceFlapAnimName(def, rot);
+  if (flap) return { ...reg.animFrame(vis, flap, 0, fireAnimTime(time, seed)), flipX: !!base.flipX };
   return base;
 }

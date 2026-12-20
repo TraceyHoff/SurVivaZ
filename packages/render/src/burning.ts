@@ -99,7 +99,7 @@ export class BurningFx {
       // windSpeed/refSpeed by the caller, * 0.6 tiles/s); embers keep their radial spread (hot and fast).
       // ADR-817: wildfire atmospheric FX (ff_atmosphere) for burning vegetation, falling back to campfire sparks/smoke.
       const pKeys = isVeg && this.fx(reg, "ff_smoke_amber")
-        ? ["ff_ember_drift", "ff_smoke_amber", "ff_smoke_dark", "ff_ash_flake"]
+        ? (inten >= 0.45 ? ["ff_ember_drift", "ff_smoke_amber", "ff_smoke_dark", "ff_ash_flake", "ff_heat_haze"] : ["ff_ember_drift", "ff_smoke_amber", "ff_smoke_dark", "ff_ash_flake"])
         : [this.cfg.embers, this.cfg.smoke];
       for (const key of pKeys) {
         const p = this.fx(reg, key); const pj = p?.def.particles; if (!p || !pj) continue;

@@ -94,6 +94,13 @@ export function sxOverlays(y: number, L: number, tx: number, ty: number, base: n
 /** Water state codes: 0 open water, 1..3 skim level, 4 ice, 5..7 crack level 1..3. */
 export const enum SxWater { Open = 0, Skim1 = 1, Skim2 = 2, Skim3 = 3, Ice = 4, Crack1 = 5, Crack2 = 6, Crack3 = 7 }
 /** Per-tile water freeze / thaw state (shallow or shore-adjacent tiles lead by 1 k-day: freeze first, thaw first). */
+/** ADR-842: water transition overlay key on gt_sx_water (gt_sx_skim_1..3_q0..3 or gt_sx_crack_1..3_q0..3), else undefined. */
+export function sxWaterOverlayKey(state: number, tx: number, ty: number): string | undefined {
+  const q = (tx & 1) + 2 * (ty & 1);
+  if (state >= SxWater.Skim1 && state <= SxWater.Skim3) return "gt_sx_skim_" + state + "_q" + q;
+  if (state >= SxWater.Crack1 && state <= SxWater.Crack3) return "gt_sx_crack_" + (state - 4) + "_q" + q;
+  return undefined;
+}
 export function sxWaterState(y: number, L: number, tx: number, ty: number, lead = false): number {
   if (!(L > 0)) return SxWater.Open;
   const k = scaleOf(L), h = sxHash(tx, ty, SX_SALT.water), e = lead ? 1 : 0;

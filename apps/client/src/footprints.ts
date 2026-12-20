@@ -86,6 +86,7 @@ const isMover = (world: World, e: Entity): boolean =>
 export function sampleFootprints(
   store: FootprintStore, world: World, playerX: number, playerY: number, tick: number,
   tuning: FootprintsTuning, snowCover: number,
+  onSnowStep?: (x: number, y: number) => void,
 ): void {
   if (tick - store.lastSampleTick < tuning.sampleTicks) return;
   store.lastSampleTick = tick;
@@ -146,6 +147,7 @@ export function sampleFootprints(
     store.stamps.delete(key); // re-stamping a tile refreshes it (moves it to the back of the eviction order)
     // ADR-501 / ADR-816: animals leave paw tracks, vehicles leave snow wheel ruts, players/bots/zombies leave boot prints.
     store.stamps.set(key, { x: t.x + ox, y: t.y + oy, untilTick: tick + fadeTicks, life: fadeTicks, facing, variant, track: world.has(e, Animal), blood: false, snow: onSnow, wheel: isVeh, label: trackLabel(world, e), tick, maker: e });
+    if (onSnow && !isVeh && onSnowStep) onSnowStep(t.x + ox, t.y + oy);
     const lp = store.lastPos.get(e);
     if (lp) { lp.x = t.x; lp.y = t.y; lp.tx = tx; lp.ty = ty; lp.step = step + 1; }
     else store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step: step + 1 });

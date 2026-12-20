@@ -14,7 +14,7 @@ import { reportRenderError } from "./report.js";
  * Presents the subset of the IsoRenderer surface the client uses (camera, capabilities, atlas.setRegistry, bindGameplay,
  * loadLook, resize, render, tilemap, setFocusEntity, diagReport) so IsoView can drive either one.
  */
-import { Transform, PrevTransform, entityIndex, getAppearance, sxResourceStage, SxFamily, sxBaseSeason, sxOverlays, sxOverlayKey, sxParticleRates, type World, type Entity } from "@engine/core";
+import { Transform, PrevTransform, entityIndex, getAppearance, sxResourceStage, SxFamily, sxBaseSeason, sxOverlays, sxOverlayKey, sxWaterState, sxWaterOverlayKey, sxParticleRates, type World, type Entity } from "@engine/core";
 import { GrazedTiles } from "./grazedTiles.js";
 import { fireAnimTime, hearthParticles, pieceFireFrame, isFireAnim, type HearthParticle } from "./fire-anim.js";
 import { previewLayers2D, tintPixels, type PreviewLayer2D } from "./character/preview2d.js";
@@ -604,6 +604,10 @@ export class Canvas2DRenderer {
         const snowKey = this.snowDepth >= 0.08 ? snowAccOverlayKey(tileSnowDepth(this.snowDepth, wt.x, wt.y), wt.x, wt.y) : undefined;
         if (sx) { const n = sxOverlays(yq, sv.L!, wt.x, wt.y, ts, todq, OV); for (let o = 0; o < n; o++) { const ovk = sxOverlayKey(OV[o]!, wt.x, wt.y); if (snowKey && ovk.startsWith("gt_sx_snow_")) continue; L.push({ key: ovk, kind: GroundLayerKind.Leaves }); } }
         if (snowKey) L.push({ key: snowKey, kind: GroundLayerKind.Leaves });
+      } else if (isW && sx && L.length) {
+        const lead = !isWaterId(at(x - 1, y)) || !isWaterId(at(x + 1, y)) || !isWaterId(at(x, y - 1)) || !isWaterId(at(x, y + 1));
+        const wOvKey = sxWaterOverlayKey(sxWaterState(yq, sv.L!, wt.x, wt.y, lead), wt.x, wt.y);
+        if (wOvKey) L.push({ key: wOvKey, kind: GroundLayerKind.Leaves });
       }
       for (const l of L) {
         // ADR-415: water tiles draw their gt_water art here (baked colour, ADR-251) with the same deep->shallow
