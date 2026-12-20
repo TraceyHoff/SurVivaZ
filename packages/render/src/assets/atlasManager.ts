@@ -1014,7 +1014,7 @@ export class AtlasManager {
   private frame = 1; private gen = 0; private inflight = 0; private queue: AtlasRT[] = [];
   /** ADR-797: deferred/zombie pages still waiting for the background warm (set at rebuild end);
    *  releaseWarm() trickles them into the queue only while no stream page is queued or in flight. */
-  private warmPending = false; private warmReleasing = false;
+  private warmPending = false; private warmReleasing = false; private lastWarmFrame = -100;
   private loader: (url: string) => Promise<ImageLike>;
 
   /** Per-sprite wind sway overrides {amp px at frame top, freq Hz, stiffness 0..1 (higher = stiffer)}; SpriteDef.sway is the default source. */
@@ -2826,16 +2826,32 @@ export class AtlasManager {
    *  rebuild cannot park 100+ cold pages ahead of the art the player is walking into. Driven from
    *  rebuild end, pump() (every page-in completion re-drives it, so a quiet scene warms steadily)
    *  and beginFrame / pumpWarmupTick (so it also advances while nothing is in flight). */
+  /** ADR-831: only pay the synchronous gl.getError() GPU-process round trip on mobile page-ins
+   *  when approaching the VRAM ceiling (>= 85% used) or after an OOM/fault has occurred. */
+  private shouldSyncCheckUpload(slotBytes: number): boolean {
+    if (!this.syncChecks) return false;
+    if (this.oomFlag || this.pageFaults > 0) return true;
+    return this.vram.residentBytes + this.vram.streamedBytes + slotBytes >= this.vram.budgetBytes * 0.85;
+  }
   private releaseWarm(): void {
     if (!this.warmPending || this.warmReleasing || this.contextLost) return;
     if (this.streamBusy()) return;
+    // ADR-831: during live gameplay (loading overlay down), back off speculative background warming
+    // whenever frames are over budget so cold createImageBitmap/upload chains never choke gameplay.
+    let batch = WARM_RELEASE_BATCH;
+    if (this.loadingBoost !== true && this.lastFrameMs > PAGE_IN_FRAME_BUDGET_MS) {
+      if (this.inflight > 0 || this.queue.length > 0) return;
+      if (this.lastFrameMs > 24 && this.frame - this.lastWarmFrame < 10) return;
+      batch = 1;
+    }
     this.warmReleasing = true;
     try {
       const cold = this.atlases.filter((a) => a.lazy && a.lazy.state === 0 && (this.poolOfA(a)?.cls === "deferred" || this.poolOfA(a)?.cls === "zombie"));
       if (!cold.length) { this.warmPending = false; return; }
       const prioOf = (k: string): number => k.startsWith("adr636_") ? 48 : ZOMBIE_SHEET_RE.test(k) ? 56 : 64;
       cold.sort((x, y) => prioOf(x.key) - prioOf(y.key));
-      for (const a of cold.slice(0, WARM_RELEASE_BATCH)) this.request(a, prioOf(a.key));
+      this.lastWarmFrame = this.frame;
+      for (const a of cold.slice(0, batch)) this.request(a, prioOf(a.key));
     } finally { this.warmReleasing = false; }
   }
   private pump(): void {
@@ -2893,7 +2909,8 @@ export class AtlasManager {
     const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
     const gl = this.gl; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    const pre = this.syncChecks ? gl.getError() : gl.NO_ERROR; if (pre === gl.OUT_OF_MEMORY) this.onFault?.("page", `GL_OUT_OF_MEMORY pending before page-in ${a.key}`);
+    const checkErr = this.shouldSyncCheckUpload(p.slotBytes);
+    const pre = checkErr && this.oomFlag ? gl.getError() : gl.NO_ERROR; if (pre === gl.OUT_OF_MEMORY) this.onFault?.("page", `GL_OUT_OF_MEMORY pending before page-in ${a.key}`);
     const maxL = this.texLevels || Math.floor(Math.log2(this.layerSize)) + 1;
     const upT0 = now(); // ADR-795: the upload section's ms feed the per-frame upload budget (uploadTurn)
     let upAccounted = 0;
@@ -2919,8 +2936,8 @@ export class AtlasManager {
     accountUpload();
     for (const im of [...cc, ...(tc ?? []), ...(ec ?? [])]) if (im !== img && im !== tint && im !== emi && typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
     for (const im of [img, tint, emi]) if (im && typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
-    if (this.droppedByLoss(a, p)) { if (this.syncChecks) gl.getError(); return; }
-    const err = this.syncChecks ? gl.getError() : gl.NO_ERROR;
+    if (this.droppedByLoss(a, p)) { if (checkErr) gl.getError(); return; }
+    const err = checkErr ? gl.getError() : gl.NO_ERROR;
     if (err !== gl.NO_ERROR) {
       // the driver refused the upload (Mali commits pages lazily: OOM shows up here, not at texStorage3D); free the slot,
       // keep the body-only fallback and report so the renderer steps down its fallback ladder
@@ -2990,7 +3007,8 @@ export class AtlasManager {
     const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    if (this.syncChecks) gl.getError();
+    const checkErr = this.shouldSyncCheckUpload(p.slotBytes);
+    if (checkErr && this.oomFlag) gl.getError();
     const upT0 = now(); // ADR-795: own-pool uploads feed the same per-frame upload budget as pageIn's
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.poolTex);
     if (col.kt) {
@@ -3007,8 +3025,8 @@ export class AtlasManager {
     if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     this.uploadMsThisFrame += now() - upT0;
     for (const im of [...col.levels, ...(tc ?? []), ...(ec ?? [])]) if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
-    if (this.droppedByLoss(a, p)) { if (this.syncChecks) gl.getError(); return; }
-    const err = this.syncChecks ? gl.getError() : gl.NO_ERROR;
+    if (this.droppedByLoss(a, p)) { if (checkErr) gl.getError(); return; }
+    const err = checkErr ? gl.getError() : gl.NO_ERROR;
     if (err !== gl.NO_ERROR) {
       p.lru.remove(a.key); a.lazy!.state = 0; a.layer = -1; this.pageFaults++;
       const msg = `page-in ${a.key}${col.kt ? " (ktx2 " + o.target + ")" : ""}: ${err === gl.OUT_OF_MEMORY ? "OUT_OF_MEMORY" : "0x" + err.toString(16)}`;
@@ -3081,7 +3099,8 @@ export class AtlasManager {
     const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    if (this.syncChecks) gl.getError();
+    const checkErr = this.shouldSyncCheckUpload(p.slotBytes);
+    if (checkErr && this.oomFlag) gl.getError();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, pal.indexTex);
     if (bpi === 1) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot.slot, W, H, 1, gl.RED_INTEGER, gl.UNSIGNED_BYTE, page.index);
     else gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot.slot, W, H, 1, gl.RG_INTEGER, gl.UNSIGNED_BYTE, page.index);
@@ -3094,8 +3113,8 @@ export class AtlasManager {
     if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     for (const im of [...(tc ?? []), ...(ec ?? [])]) if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
-    if (this.droppedByLoss(a, p)) { if (this.syncChecks) gl.getError(); return; }
-    const err = this.syncChecks ? gl.getError() : gl.NO_ERROR;
+    if (this.droppedByLoss(a, p)) { if (checkErr) gl.getError(); return; }
+    const err = checkErr ? gl.getError() : gl.NO_ERROR;
     if (err !== gl.NO_ERROR) {
       p.lru.remove(a.key); a.lazy!.state = 0; a.layer = -1; this.pageFaults++;
       const msg = `palette page-in ${a.key}: ${err === gl.OUT_OF_MEMORY ? "OUT_OF_MEMORY" : "0x" + err.toString(16)}`;

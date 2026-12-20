@@ -562,8 +562,11 @@ function render(w: World, alpha: number): void {
   }
 }
 
-let loop: FixedLoop = createGameLoop(world, { render, smoothVsync: true });
-function useWorld(w: World): void { world = w; loop = createGameLoop(w, { render, smoothVsync: true }); sendStoredLook(); }
+// ADR-831: on touch/mobile devices cap client catch-up steps to 2 per frame so a single slow frame
+// cannot trigger a 5-step spiral of death (the singleplayer server runs in its own Web Worker at 20 Hz).
+const mobileMaxSteps = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 2 : 5;
+let loop: FixedLoop = createGameLoop(world, { render, smoothVsync: true, maxStepsPerFrame: mobileMaxSteps });
+function useWorld(w: World): void { world = w; loop = createGameLoop(w, { render, smoothVsync: true, maxStepsPerFrame: mobileMaxSteps }); sendStoredLook(); }
 
 // ---- ADR-114 character creator (after the mode choice, before entering the world) ----
 async function runCreatorShot(shot: NonNullable<typeof creatorShot>): Promise<void> {

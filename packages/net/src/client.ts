@@ -402,6 +402,8 @@ export class NetClient {
   /** Bring the local world in line with `cur` (diffed against the previously applied state, which may be an older tick). */
   private applyState(w: World, tick: number, prev: WorldState | undefined, cur: WorldState, base?: WorldState): void {
     if (prev) for (const netId of prev.keys()) if (!cur.has(netId) && !this.statics.has(netId)) this.despawn(w, netId);
+    const interpIdx = this.interpIndex;
+    const ownedSet = this.owned, ctrlSet = this.controlled;
     cur.forEach((es, netId) => { // ADR-212: no [k, v] entry array per entity per snapshot
       const old = prev?.get(netId);
       let e = this.entities.get(netId);
@@ -418,15 +420,15 @@ export class NetClient {
         // removals first (a comp removed+re-added shows up only as changed here)
         for (const ci of old?.keys() ?? []) if (!es.has(ci)) w.remove(e, this.schema.stores[ci]!.def);
         const owned = this.isOwned(es);
-        if (owned !== this.owned.has(netId)) this.setOwned(w, netId, e, owned, true);
-        this.writeComps(w, e, es, old, this.owned.has(netId) || this.controlled.has(netId));
+        if (owned !== ownedSet.has(netId)) this.setOwned(w, netId, e, owned, true);
+        this.writeComps(w, e, es, old, ownedSet.has(netId) || ctrlSet.has(netId));
       }
-      if (!this.owned.has(netId) && !this.controlled.has(netId) && this.interpIndex !== undefined) {
-        const v = es.get(this.interpIndex);
+      if (interpIdx !== undefined && !ownedSet.has(netId) && !ctrlSet.has(netId)) {
+        const v = es.get(interpIdx);
         // ADR-192: values not in this snapshot's record (throttled/deferred/unchanged) carry the baseline; re-pushing them
         // as a sample froze far movers then jumped them ("teleport"), and could even step them back to an older baseline.
-        if (v && old && base?.get(netId)?.get(this.interpIndex) === v && this.interp.has(netId)) this.interp.hold(netId, tick);
-        else if (v) this.interp.push(netId, tick, this.decode(this.interpIndex, v));
+        if (v && old && base?.get(netId)?.get(interpIdx) === v && this.interp.has(netId)) this.interp.hold(netId, tick);
+        else if (v) this.interp.push(netId, tick, this.decode(interpIdx, v));
       }
     });
   }
@@ -525,14 +527,30 @@ export class NetClient {
     this.stats.lastCorrection = corr; this.stats.maxCorrection = Math.max(this.stats.maxCorrection, corr);
   }
 
+  private readonly interpOut: number[] = [];
   /** Remote entities: write the interpolated component at (estimated server tick - delay). */
   private interpolate(w: World): void {
+    // ADR-831: zero-allocation sampleInto() + direct typed-array writes (matching writeComps ADR-105),
+    // skipping markChanged when values are unchanged (stationary entities).
     const t = this.renderTick;
+    const st = this.interpStore;
+    const fs = st.fields;
+    const data = st.data; // re-read each frame: component stores replace their typed arrays when they grow
+    const out = this.interpOut;
+    const n = fs.length;
     for (const netId of this.interp.ids()) {
-      const e = this.entities.get(netId); if (e === undefined || !w.isAlive(e) || !w.has(e, this.interpStore.def)) continue;
-      const v = this.interp.sample(netId, t); if (!v) continue;
-      const vals = this.interpVals, fs = this.interpStore.fields; for (let i = 0; i < fs.length; i++) vals[fs[i]!] = v[i]!; // ADR-208: reused scratch (no per-entity alloc)
-      w.set(e, this.interpStore.def, vals);
+      const e = this.entities.get(netId); if (e === undefined || !w.isAlive(e)) continue;
+      const idx = entityIndex(e);
+      if (!st.has(idx)) continue;
+      if (!this.interp.sampleInto(netId, t, out)) continue;
+      const slot = st.slot(idx);
+      let changed = false;
+      for (let i = 0; i < n; i++) {
+        const a = data[fs[i]!] as TypedArrayLike;
+        const nv = out[i]!;
+        if (a[slot] !== nv) { a[slot] = nv; changed = true; }
+      }
+      if (changed) st.markChanged(idx);
     }
   }
 

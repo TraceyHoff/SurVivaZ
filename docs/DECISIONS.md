@@ -19121,3 +19121,44 @@ Accepted 2026-12-19. **Context.** The user asked that temperature change with al
 | 100 summit | -9.6 °C | -15.6 °C | -41.0 °C | -49.6 °C |
 
 **Consequences / not done.** Sea-level and flat-ground balance is unchanged; hills are cooler. About 10% of land (+20 or higher) now reads 9 °C or more colder year-round, so **winter in the foothills is much harsher and spawn points above ~+25 (seen up to +58) start colder**; the knobs above are the tuning surface. Frost on wild resource nodes, lake / water freezing (`frozen.ts`), snow accumulation and melt (`chunkSurfaceSystem`, `snowAllowed`) and the weather table still read the position-free sea-level season (a summer snow squall at altitude is future work). ADR-530's caps are superseded; its `adr530_*` tests were rewritten to the new numbers. Verification: `packages/gameplay/test/adr830_altitude_temperature.test.ts` (curve, monotone / continuous, sea level bit-for-bit, snow line, smooth walk, felt / body temperature, crops, ClimateRes no double count) and `apps/client/test/adr830_altitude_hud.test.ts` (server and client identical at every altitude and season, mounted HUD gauge).
+
+## ADR-831: Mobile frame pacing, zero-alloc interpolation, minimap & readback elimination (SurVivaZ)
+Accepted 2026-12-19. **Context.** The user reported that the game is very choppy on phones and pauses for long periods. Profiled the production client build under a CDP-throttled Galaxy A16 profile (412x915 touch, DPR 2.625, 4x CPU throttle, headless Chrome on software GL, singleplayer seed 424242: a 35 s new-world window and a 20 s reloaded-world window; harness `profile_mobile.mjs`, data in `/workspace/share/phone_perf/`). The main thread was spending its time on synchronous GPU-process round trips and per-frame / per-tick garbage rather than game logic.
+
+**Root causes (from the baseline CPU profile).**
+- **Synchronous readbacks.** `canvas.toDataURL()` for every UI icon (ui-atlas.ts) drew each frame into a fresh GPU-backed 2D canvas and read it back (1,576 ms self time in the cold window). `gl.getError()` after every texture page-in (`texSubImage3D` upload chains in AtlasManager) is a full GPU-process round trip (2,095 ms cold, 1,235 ms warm). The render watchdog's PBO readback (`getBufferSubData`) ran every 60 frames forever (468 ms cold).
+- **Speculative warming during play.** The background warm (`releaseWarm`, ADR-797) kept releasing cold `createImageBitmap` + upload chains while frames were already over budget (1,575 ms cold, 3,085 ms warm).
+- **Per-tick allocation.** `NetClient.interpolate` allocated a sample array (plus a mapped array per sample) per remote entity per frame and and always called `w.set` / `markChanged` (`interpolate` 663 ms, GC 259 ms).
+- **Minimap.** `minimapPixels` called `tileAt` (a chunk lookup) once per output pixel (300x300 = 90,000 lookups for ~3,600 unique tiles) and allocated a new 360 KB buffer plus `ImageData` per redraw.
+- **Overdraw / resizes.** The gather-fx and ledge-warning full-screen overlay canvases ran at up to 3x DPR (1082x2402 backing stores), and `IsoRenderer.resize` reassigned `canvas.width / height` every call even when unchanged, which clears and reallocates the drawing buffer. Catch-up could run up to 5 fixed steps in one phone frame (spiral of death).
+
+**Decision / fixes.**
+- **UI icons**: one shared CPU-backed scratch canvas (`willReadFrequently: true`) reused for every `toDataURL`, so no per-icon GPU readback.
+- **Atlas uploads**: `shouldSyncCheckUpload()`: the sync `gl.getError()` page-in check only runs once VRAM use is >= 85% of budget or after an OOM / page fault; otherwise uploads are fire-and-forget (OOM handling unchanged, it still checks when near the ceiling or after a fault).
+- **Warm backoff**: while the loading overlay is down and the last frame exceeded the page-in budget, `releaseWarm` releases nothing if a page is in flight or queued, at most 1 page per 10 frames when the frame is over 24 ms, and a batch of 1 instead of `WARM_RELEASE_BATCH`.
+- **Watchdog**: after 3 clean checks with zero blanks and no fallback active, PBO readbacks back off 5x (every 300 frames instead of 60); any blank or fallback restores the 60-frame cadence.
+- **Interpolation**: `InterpolationBuffer.sampleInto(netId, tick, out)` (+ `mixInto`) is a zero-allocation, value-identical variant of `sample()`; `NetClient.interpolate` writes straight into the typed-array columns and only `markChanged` when a value actually differs. The typed arrays are re-read from the store every frame (stores replace them when they grow; a cached array made a trailer jump in `vehicle_net.test.ts` until fixed). A reference-identical `applyState` fast path was tried and dropped because it skipped the ADR-192 push-when-not-yet-interpolated rule.
+- **Minimap**: `minimapPixels` samples each unique tile once (x-run cache + row `copyWithin`), bit-identical output, ~29x fewer `tileAt` lookups at 300x300, and the draw reuses one `ImageData` buffer.
+- **Canvases**: gather-fx and ledge-warning overlays cap DPR at 1.5 on touch (2 elsewhere) instead of 3 (gather-fx 1082x2402 -> 618x1373, ledge-warning 1082x2402 -> 618x1373); `IsoRenderer.resize` only assigns `canvas.width / height` when they change.
+- **Frame pacing**: on coarse-pointer devices the client loop caps catch-up at `maxStepsPerFrame: 2` (was 5); the singleplayer server runs in its own worker at 20 Hz so a slow frame drops render frames instead of spiralling.
+- Gameplay, snapshots, rendering output and worldgen are unchanged; no balance data touched.
+
+**Measured** (same harness, same seed, 4x CPU throttle, DPR 2.625, headless Chrome on software GL; baseline = `profile_baseline_nodiag_cpu4x.json`, after = `profile_after3_final_cpu4x.json` taken on the final code; the earlier `profile_after2_cpu4x.json` run, taken before the NetClient fixes below, agrees within noise; main-thread "active" = sampled ms minus `(idle)`; new-world window ~35 s, so the cold numbers are the like-for-like ones):
+
+| metric (new-world window) | before | after |
+|---|---|---|
+| active main-thread ms | 22,652 | 10,522 (-54%; after2: 11,266) |
+| idle share | 35.9% | 66.9% |
+| long tasks (count / total / max) | 138 / 17,047 / 789 ms | 95 / 7,968 / 382 ms |
+| `toDataURL` self | 1,576 ms | 0 |
+| `createImageBitmap` self | 1,575 ms | 0 |
+| `gl.getError` self | 2,095 ms | 199 ms |
+| `getBufferSubData` self | 468 ms | 279 ms |
+| remote-entity `interpolate` self | 663 ms | 114 ms |
+| GC self | 259 ms | 218 ms |
+| JS heap max | 325 MB | 215 MB |
+| overlay canvas backing store (gather-fx, ledge-warning) | 1082x2402 each | 618x1373 each |
+
+**Honest limits.** Frame pacing in this harness did **not** change: new-world p50 / p95 / p99 / max went 300 / 450 / 1,033 / 1,150 ms (3.4 fps) -> 300 / 433 / 1,100 / 1,100 ms (3.0 fps; after2: 300 / 350 / 983 / 1,267 ms, 3.3 fps), because headless software-GL (swiftshader) at 2.625x DPR with a 4x throttle is rasteriser-bound and runs at ~3 fps whatever the JS does, so this harness cannot show a real phone's frame time. The baseline reloaded-world window (32 fps) is not comparable: that run reported `Reload ready=false` (it was sampled before the world was in), so only the after1 / after2 / after3 warm windows (2.9 / 3.0 / 4.5 fps, active 5,547 / 5,479 / 9,019 ms of ~19 s, the last including a deliberate cold-page warm-up) are valid and they are noisy. What is measured and reliable is the halving of main-thread work and the removal of the synchronous GPU / readback stalls that cause multi-hundred-ms pauses on real hardware; the real-phone frame-time effect should be confirmed on the Galaxy A16. Remaining main-thread cost is the world render pass (`render` ~4.7 s of 35 s) and `applyState` (~0.5 s, unchanged).
+
+**Verification.** `packages/net/test/adr831_interp_zero_alloc.test.ts` (`sampleInto` matches `sample()` for clamp, lerp, hold, extrapolate and angular wrap), `apps/client/test/adr831_minimap_perf.test.ts` (each unique tile sampled at most once; output matches the per-pixel reference), `packages/render/test/adr831_mobile_sync_budget.test.ts` (`shouldSyncCheckUpload` skips `gl.getError` with more than 15% VRAM headroom and re-enables it near the ceiling or after a fault). The warm backoff, watchdog backoff, overlay DPR caps and loop step cap are verified by the profile above and the 3-platform headless Playwright pass (Galaxy A16 touch, PC, Xbox Edge: 0 console / page errors).

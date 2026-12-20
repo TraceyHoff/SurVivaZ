@@ -248,7 +248,8 @@ export function mountLedgeWarning(root: HTMLElement, d: LedgeOverlayDeps): { des
     const next = hints.map((h) => `${h.drop}:${h.risk}`).join("|");
     if (next !== sig) { sig = next; cv.dataset["drop"] = hint ? String(hint.drop) : ""; cv.dataset["risk"] = hint?.risk ?? ""; cv.dataset["count"] = String(hints.length); }
     if (!hint && !drewLast) return;
-    const dpr = Math.min(3, devicePixelRatio || 1), W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+    const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    const dpr = Math.min(coarse ? 1.5 : 2, devicePixelRatio || 1), W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`;
     }

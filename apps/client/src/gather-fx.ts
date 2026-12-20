@@ -251,11 +251,12 @@ export function mountGatherFx(root: HTMLElement, d: GatherFxDeps): { destroy(): 
       }
       if (p !== undefined && now - lastInv > 100) { lastInv = now; stack.update(inventoryTotals(w, p), now, label); }
       drawToasts(now);
-      const dpr = Math.min(3, globalThis.devicePixelRatio || 1); const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+      const touch = d.device?.() === "touch" || (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
+      const dpr = Math.min(touch ? 1.5 : 2, globalThis.devicePixelRatio || 1); const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`; }
       const g = cv.getContext("2d"); if (!g) return; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       if (!cam || d.hidden()) { parts = []; return; }
-      const z = Math.max(0.6, Math.min(2, cam.drawZoom)); const touch = d.device?.() === "touch";
+      const z = Math.max(0.6, Math.min(2, cam.drawZoom));
       const pi = dpr > 1 && ready(fx[1]) ? 1 : 0; const fxIm = ready(fx[pi]) ? fx[pi] : undefined; const fxS = pi + 1;
       const bi = dpr > 1 && ready(bar[1]) ? 1 : 0; const barIm = ready(bar[bi]) ? bar[bi] : undefined; const barS = bi + 1;
       const ci = dpr > 1 && ready(cbar[1]) ? 1 : 0; const cIm = ready(cbar[ci]) ? cbar[ci] : undefined; const cS = ci + 1;

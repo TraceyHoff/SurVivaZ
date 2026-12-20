@@ -8,11 +8,21 @@ async function loadUiSprites(base: string): Promise<{ url(k: string): string | u
     const j = await fetch(`${base}art/ui/atlas/ui_atlas.json`).then((r) => r.json()) as { frames: Record<string, Frame> };
     const img = new Image(); img.src = `${base}art/ui/atlas/ui_atlas.png`; await img.decode();
     const cache = new Map<string, string>();
+    // ADR-831: reuse one CPU-backed scratch canvas (willReadFrequently) so toDataURL() avoids
+    // per-icon GPU-to-CPU Skia readback stalls on mobile Chrome.
+    const scratch = document.createElement("canvas");
+    const scratchCtx = scratch.getContext("2d", { willReadFrequently: true })!;
     return {
       frame: (k) => j.frames[k],
       url: (k) => {
         const f = j.frames[k]; if (!f) return undefined; let u = cache.get(k);
-        if (!u) { const c = document.createElement("canvas"); c.width = f.frame.w; c.height = f.frame.h; c.getContext("2d")!.drawImage(img, f.frame.x, f.frame.y, f.frame.w, f.frame.h, 0, 0, f.frame.w, f.frame.h); u = c.toDataURL(); cache.set(k, u); }
+        if (!u) {
+          if (scratch.width !== f.frame.w) scratch.width = f.frame.w;
+          if (scratch.height !== f.frame.h) scratch.height = f.frame.h;
+          scratchCtx.clearRect(0, 0, f.frame.w, f.frame.h);
+          scratchCtx.drawImage(img, f.frame.x, f.frame.y, f.frame.w, f.frame.h, 0, 0, f.frame.w, f.frame.h);
+          u = scratch.toDataURL(); cache.set(k, u);
+        }
         return u;
       },
     };

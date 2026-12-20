@@ -56,6 +56,45 @@ export class InterpolationBuffer {
     const a = l[k - 1]!, b = l[k]!;
     return this.mix(a, b, (tick - a.tick) / (b.tick - a.tick));
   }
+  /** ADR-831: zero-allocation variant of sample() that writes into caller-owned `out`. */
+  sampleInto(netId: number, tick: number, out: number[]): boolean {
+    const l = this.samples.get(netId); if (!l || l.length === 0) return false;
+    const g = this.lag.get(netId);
+    if (g) { g.cur += Math.max(-LAG_SLEW, Math.min(LAG_SLEW, g.target - g.cur)); tick -= g.cur; }
+    const first = l[0]!;
+    if (tick <= first.tick || l.length === 1) {
+      const src = (tick <= first.tick ? first : l[l.length - 1]!).values;
+      for (let i = 0; i < src.length; i++) out[i] = src[i]!;
+      out.length = src.length;
+      return true;
+    }
+    const last = l[l.length - 1]!;
+    if (tick >= last.tick) {
+      const h = this.held.get(netId);
+      if (h !== undefined && (tick <= h || h - last.tick >= this.bridgeTicks)) {
+        const src = last.values;
+        for (let i = 0; i < src.length; i++) out[i] = src[i]!;
+        out.length = src.length;
+        return true;
+      }
+      const prev = l[l.length - 2]!;
+      const ex = Math.min(tick - last.tick, this.maxExtrapolateTicks);
+      this.mixInto(prev.values, last.values, 1 + ex / (last.tick - prev.tick), out);
+      return true;
+    }
+    let k = l.length - 1; while (l[k - 1]!.tick > tick) k--;
+    const a = l[k - 1]!, b = l[k]!;
+    this.mixInto(a.values, b.values, (tick - a.tick) / (b.tick - a.tick), out);
+    return true;
+  }
+  private mixInto(av: number[], bv: number[], t: number, out: number[]): void {
+    const n = av.length;
+    for (let i = 0; i < n; i++) {
+      const v = av[i]!;
+      out[i] = this.angular[i] ? lerpAngle(v, bv[i]!, t) : v + (bv[i]! - v) * t;
+    }
+    out.length = n;
+  }
   private mix(a: { values: number[] }, b: { values: number[] }, t: number): number[] {
     return a.values.map((v, i) => (this.angular[i] ? lerpAngle(v, b.values[i]!, t) : v + (b.values[i]! - v) * t));
   }

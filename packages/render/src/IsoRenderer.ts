@@ -543,7 +543,8 @@ export class IsoRenderer implements Renderer {
     // incomplete -> black world) (mobile 2, low-end 1): phones report DPR 2.6-3.5
     const full = this.quality.fullResolution;
     const { w, h, dpr } = clampDrawingBuffer(cssW, cssH, full ? dprIn : dprIn * this.quality.tier.resScale, this.capabilities, { bypassSoftCaps: full });
-    this.canvas.width = w; this.canvas.height = h;
+    if (this.canvas.width !== w) this.canvas.width = w;
+    if (this.canvas.height !== h) this.canvas.height = h;
     this.camera.setViewport(w, h, dpr);
     if (w === this.w && h === this.h && this.lights.downscale === this.lightDs) return;
     this.lightDs = this.lights.downscale;
@@ -900,10 +901,13 @@ export class IsoRenderer implements Renderer {
       return;
     }
     if (!this.watchdog.due(this.totalFrames)) return;
+    // ADR-831: after 3 clean checks with zero blanks and no fallback active, back off PBO readbacks
+    // 5x (every 300 frames instead of 60) to avoid periodic getBufferSubData GPU-IPC stalls on mobile.
+    if (this.watchdog.checks >= 3 && this.watchdog.blanks === 0 && this.fallback.step === 0 && (++this.watchSteadySkip % 5) !== 0) return;
     const pts = SAMPLE_POINTS.map(([x, y]) => [Math.min(this.w - 1, Math.floor(x * this.w)), Math.min(this.h - 1, Math.floor(y * this.h))] as [number, number]);
     if (rb.start([{ fbo: this.sceneFbo, pts }, { fbo: null, pts }])) this.watchAt = { frame: this.totalFrames, instances: this.solidInstances(stats) };
   }
-  private watchRb: AsyncReadback | undefined; private watchAt: { frame: number; instances: number } | undefined;
+  private watchRb: AsyncReadback | undefined; private watchAt: { frame: number; instances: number } | undefined; private watchSteadySkip = 0;
 
   /** ADR-749: instances the empty-scene diag / watchdog may expect to see: transient vfx (weather, season particles) can sit over an
    *  empty boot or menu frame without anything else drawn, so they never count (a phone was dropped to safe mode by 3-4 petals). */
