@@ -201,6 +201,8 @@ export class IsoRenderer implements Renderer {
     // entry drain settles it behind the loading screen (settleForEntry) instead of after entry.
     return { terrain: this.tilemap ? this.terrain.syncDeferred : 0, settling: this.atlas.settling, retierDue: this.atlas.retierRunning || this.atlas.needsRetier };
   }
+  /** ADR-837: temporarily override the per-frame terrain chunk build budget (e.g. Infinity behind the loading screen). */
+  setTerrainSyncBudget(ms: number): number { const prev = this.terrain.syncBudgetMs; this.terrain.syncBudgetMs = ms; return prev; }
   /** ADR-660: run the pending re-tier for the view about to be entered (AtlasManager.settleForEntry) on the same
    *  re-tier clock as the periodic check; true when a rebuild ran. */
   async settleForEntry(spriteIds: Iterable<number> = []): Promise<boolean> {

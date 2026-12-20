@@ -19,7 +19,7 @@ import { showRenderError, glInfo, BlackFrameCheck } from "./glcheck.js";
 import { CorrectionSampler, type CorrectionSource } from "./correction-sampler.js";
 import { lerpAngle, World, Transform, PrevTransform, TimeOfDay, Weather, Appearance, PlayerId, defineComponent, slotIndex, type WearableSlot, entityIndex, type Entity, seasonAt, seasonAtDays, seasonFromDays, Season, type SeasonInfo, timeOfDay } from "@engine/core";
 import { CHUNK_SIZE, ChunkedSpatialIndex, tileToChunk, tileToLocal, renderTileHeight, type TileMap } from "@engine/world";
-import { assetFetch, assetJsonGz, cacheBustUrl, setDayFraction, setSeasonState, resolveOffHandSprite, CharArtMapper, parseCharArt, type CharArt } from "@engine/render";
+import { assetFetch, assetJsonGz, setPrefetchPaused, cacheBustUrl, setDayFraction, setSeasonState, resolveOffHandSprite, CharArtMapper, parseCharArt, type CharArt } from "@engine/render";
 import { dayCount, sunFraction } from "./day-clock.js";
 import { clanPieceTint, clanPieceTintPair } from "./clan-tint.js";
 import { pieceVariantOpts } from "./piece-variant.js";
@@ -305,7 +305,9 @@ export function stepCameraXY(cur: { x: number; y: number } | undefined, want: { 
 export const CAMERA_FALLBACK = { x: 16, y: 16, z: 0 };
 const CAMERA_GRACE_FRAMES = 300;
 export interface ViewStatus { localServer: string; snapshots: number; error?: string }
-export interface ViewOverrides { hours?: number; weather?: number; intensity?: number;
+export interface ViewOverrides {
+  /** ADR-837: fired as soon as the merged manifest + wear shards have populated registry.cosmetics (before setRegistry/upload/warmup) so the singleplayer Web Worker can boot in parallel. */
+  onCatalogReady?: (catalog: import("@engine/core").CosmeticCatalogLike | undefined) => void; hours?: number; weather?: number; intensity?: number;
   /** ADR-239 `?season=`: 0 summer, 1 fall, 2 winter, 3 spring; a fraction blends toward the next season (1.5 = half fall/winter). */ season?: number;
   /** ADR-747 `?sday=`: pin the year day (0 = summer start, fractional; 60-day year at lengthDays 15) on the real season clock, so
    *  the gradual transition schedule draws exactly as the replicated clock would on that day (QA / screenshots). */ sday?: number }
@@ -644,6 +646,7 @@ export class IsoView {
     { const c = renderer.capabilities; console.info(`[view] gl ${c.renderer} mobile=${c.mobile} lowEnd=${c.lowEnd} flags=${c.flags.join(",")} fallbacks=${c.fallbacks.join("; ")}`); (globalThis as { __renderCaps?: unknown }).__renderCaps = c; }
     phase("renderer", t0); t0 = performance.now();
     onStage("manifest", 0);
+    setPrefetchPaused(true);
     const packBase = `${base}art/pack/`;
     const { registry, deferredWearShards, wearIO } = await loadMergedManifest(`${base}art/`);
     let bootWearShards = deferredWearShards;
@@ -681,6 +684,15 @@ export class IsoView {
     // OVERLAP, so the group entries can sum past the painted parent — partitionPhase drops
     // the (negative) residual instead of showing it, as ADR-548 already documents. The pool
     // is terminated once the phase closes: painting is boot-only work.
+    // ADR-837: preload deferred wear shards concurrently with painted atlases on ALL platforms
+    // (extending ADR-751's single-rebuild win from consoles to PC & mobile). Singleplayer / host /
+    // character-creator always call ensureWearShards() immediately after boot, which previously
+    // forced a SECOND full 417-image setRegistry() rebuild. Overlapping shard JSON loads with
+    // painted keeps boot manifest excludeWearShards: true (ADR-555) while avoiding the 2nd rebuild.
+    const wearPreload = bootWearShards.length && q0.get("cz") !== "0"
+      ? Promise.all(bootWearShards.map((s) => loadWearShard(registry, s.category, wearIO))).then(() => true, (e) => { console.warn("[view] boot wear shards failed; deferring", e); return false; })
+      : Promise.resolve(false);
+    void wearPreload.then(() => { ov.onCatalogReady?.(registry.cosmetics?.size ? registry.cosmetics : undefined); });
     const paintPool = createPaintWorkerPool();
     try {
       await Promise.all([
@@ -714,41 +726,24 @@ export class IsoView {
     // ADR-548: the menu-icon paints below are one group (painted.icons) — ~31 small (128x128) icons, each
     // re-painting a cell and doing a synchronous toDataURL("image/png") on the same thread.
     const iconsT0 = performance.now();
-    // ADR-357: the five store build-menu icons point at items_build frames 297–301, which are transparent
-    // in the shipped atlas (no binary could ship through the snapshot route) — paint them at runtime from
-    // the stores' own world art so the build menu shows them. Safe no-op without a canvas.
-    installStoreMenuIcons();
-    // ADR-361: the nine drawn-vehicle kits and three wooden parts have no atlas cell or CSS rule
-    // (they fall back to the fiber category icon) — paint them at runtime from the world art. Safe no-op
-    // without a canvas.
-    // ADR-815: vehicle kits & parts now ship binary icons in items_veh_extra (static CSS rules).
-    // ADR-420: the dock / shipyard build-menu icons point at items_build cells that are transparent in
-    // the shipped atlas — paint them at runtime from the structures' own world art. Safe no-op without
-    // a canvas.
-    installTask420MenuIcons();
-    // ADR-608: the powered-gate / tall-fence build icons and kit icons point at transparent atlas
-    // cells — paint them at runtime from the pieces' own world art. Safe no-op without a canvas.
-    installAdr608MenuIcons();
-    installAdr636MenuIcons();
-    // ADR-775: the 64 ADR-774 weapons/ammo have no shipped icon cells — paint their icons at
-    // runtime in the shipped icons' diagonal pose. Safe no-op without a canvas.
-    installWeaponMenuIcons();
-    installAdr702MenuIcons(); // ADR-702: tailor bench build-menu icon
-    installAdr707MenuIcons();
-    installAdr763MenuIcons(); // ADR-763: crew board build-menu icon // ADR-707: water tank build-menu icons
-    installAdr784MenuIcons(); // ADR-784: bait pile + snare build-menu icons
-    installAdr790MenuIcons(); // ADR-790: fermentation barrel build-menu icon
-    installAdr790ItemIcons(); // ADR-790: brewed drink item icons
-    // ADR-421: the three boat kits have no atlas cell or CSS rule either — paint them at runtime from
-    // the boats' own world art. Safe no-op without a canvas.
-    // ADR-422: the three motorboat kits likewise — paint them at runtime from the motorboats' own
-    // world art. Safe no-op without a canvas.
-    // ADR-479: the sailboat kit likewise — paint it at runtime from the sailboat's own world art.
-    // Safe no-op without a canvas.
-    // ADR-364: the guide's placement-hologram image needs the ghost ore store, which has no menu-icon art
-    // (it is a rendering of the store's own world art in the game's ghost treatment) — paint it at
-    // runtime from the store art. Safe no-op without a canvas.
-    installGuideArt();
+    // ADR-837: defer UI CSS menu-icon & guide-art painters off the boot critical path — none of
+    // these ~100 data-URL icons are read by setRegistry() or frame 1 of the world, and running
+    // them synchronously cost 1.0–2.7 s on every cold and warm boot. Run them in yielded chunks
+    // right after boot resolves so every menu icon is ready without stalling the loading screen.
+    const deferredIconPainters: (() => void)[] = [
+      installStoreMenuIcons, installTask420MenuIcons, installAdr608MenuIcons, installAdr636MenuIcons,
+      installWeaponMenuIcons, installAdr702MenuIcons, installAdr707MenuIcons, installAdr763MenuIcons,
+      installAdr784MenuIcons, installAdr790MenuIcons, installAdr790ItemIcons, installGuideArt,
+    ];
+    const scheduleDeferredIcons = (): void => {
+      let i = 0;
+      const next = (): void => {
+        if (i >= deferredIconPainters.length) return;
+        try { deferredIconPainters[i++]!(); } catch { /* safe no-op */ }
+        if (i < deferredIconPainters.length) setTimeout(next, 0);
+      };
+      setTimeout(next, 0);
+    };
     // ADR-387: the Guide's own book icon (its menu entry carried the 📖 emoji) — painted at runtime
     // from the guide-art painter and registered in ICON_DATA, so the pause/settings Guide buttons and
     // the Guide panel headers render it. Safe no-op without a canvas.
@@ -789,27 +784,25 @@ export class IsoView {
     // residual — paper-doll loop, watcher setup — lands in painted.other). The groups sum to the
     // parent (up to ~1 ms of rounding per group); main.ts renders them via the parent marker.
     for (const e of partitionPhase("painted", phases[phases.length - 1]!.ms, paintedGroups)) phases.push(e);
-    // ADR-751: consoles load the wear shards BEFORE the boot rebuild. Deferred (ADR-555), they cost a second full
-    // rebuild at the menu — every resident atlas fetched and decoded again just to add the lazy wear atlases — and on
-    // Xbox Edge that second decode wave landed on top of the first one's memory during boot. One rebuild instead.
-    if (bootWearShards.length && !noCosmetics && ((renderer.capabilities as { console?: boolean }).console || isConsoleHost())) {
-      try {
-        await Promise.all(bootWearShards.map((s) => loadWearShard(registry, s.category, wearIO)));
+    // ADR-751 / ADR-837: merge the preloaded wear shards BEFORE the single boot rebuild on ALL
+    // platforms so ensureWearShards() never triggers a second 417-image setRegistry() rebuild.
+    if (bootWearShards.length && !noCosmetics) {
+      const ok = await wearPreload;
+      if (ok) {
         for (const [k, src] of sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false })) {
           if (sources.has(k)) continue;
           if (/(^|\/)customization\//.test(registry.atlases.get(k)?.image ?? "")) delete src.pages;
           sources.set(k, src);
         }
         bootWearShards = [];
-      } catch (e) {
+      } else {
         const loaded = registry.wearMerge?.loaded ?? [];
-        bootWearShards = bootWearShards.filter((s) => !loaded.includes(s.category)); // the rest stay deferred (ensureWearShards retries)
-        console.warn("[view] console boot wear shards failed; deferring", e);
+        bootWearShards = bootWearShards.filter((s) => !loaded.includes(s.category));
       }
     }
     setResizeSlicing(false);
     applyTierSeed(renderer.atlas as unknown as TierSeedAtlas); // ADR-662: plan the boot from the last entry's drawn set
-    try { await renderer.atlas.setRegistry(registry, sources); } finally { setResizeSlicing(true); stopWatch(); }
+    try { await renderer.atlas.setRegistry(registry, sources); } finally { stopWatch(); }
     const rt = renderer.atlas?.rebuildTimings;
     let registryNote: string | undefined;
     if (rt) {
@@ -854,7 +847,10 @@ export class IsoView {
     // stream pool (warmupPageBudget: 12 on a low-memory pool, not 24); warmupFirstView clamps
     // again internally, so the cap holds even if this call site is ever bypassed.
     const warmupKeys = [...registry.atlases.keys()].filter((k) => isWarmupCandidate(k));
-    const warmupResult = await renderer.atlas.warmupFirstView?.(warmupKeys, { maxPages: warmupPageBudget(renderer.atlas.streamPoolSlots?.()) });
+    let warmupResult: WarmupResult | undefined;
+    try {
+      warmupResult = await renderer.atlas.warmupFirstView?.(warmupKeys, { maxPages: warmupPageBudget(renderer.atlas.streamPoolSlots?.()) });
+    } finally { setResizeSlicing(true); }
     phase("warmup", t0); t0 = performance.now();
     onStage("atlases", 1); onStage("variants", 0);
     const pv = await assetFetch(packBase + "piece_variants.json").then((r) => (r.ok ? r.json() : null)).catch(() => null) as { pieces?: Record<string, string[]> } | null;
@@ -877,6 +873,8 @@ export class IsoView {
     const view = new IsoView(renderer, registry, ov, lights); view.lightIndex = lightIndex; view.base = base; view.warmupResult = warmupResult ?? undefined; view.bootPhases = phases; view.paintedAtlasBytes = paintedAtlasBytes; view.registryNote = registryNote;
     // ADR-555: the boot manifest excluded the wear shards — the view owns the lazy load from here.
     view.deferredWearShards = bootWearShards; view.wearIO = wearIO; view.wearArtPackBase = packBase; view.wearDisabled = noCosmetics;
+    setPrefetchPaused(false);
+    scheduleDeferredIcons();
     return view;
   }
 

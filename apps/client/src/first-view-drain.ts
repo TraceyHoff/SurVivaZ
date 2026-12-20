@@ -111,7 +111,7 @@ export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: (
     last = await drainFirstView(atlas, spriteIds(), { capMs: Math.min(remaining, sliceMs) });
     const st = renderState();
     const clear = last.drained && st.terrainPending === 0 && !st.settling;
-    if (clear && st.retierDue && opts.settle && settles < ENTRY_SETTLE_MAX) {
+    if (clear && st.retierDue && opts.settle && !settleCapped && settles < ENTRY_SETTLE_MAX) {
       settles++; armedAt = undefined;
       // the settle is bounded work (one rebuild), not a pathological drain: its time does not count against the cap
       const s0 = Date.now();
@@ -119,7 +119,7 @@ export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: (
       const capped = new Promise<"capped">((r) => { timer = setTimeout(() => r("capped"), cap); });
       try {
         const ran = await Promise.race([opts.settle(), capped]); t0 += Date.now() - s0;
-        if (ran === "capped") { settleCapped = true; continue; } // the rebuild keeps running; entry does not wait for it
+        if (ran === "capped") { settleCapped = true; continue; } // ADR-837: !settleCapped above prevents re-entering the cap a second time for the same in-flight rebuild
         if (ran) continue;
       } catch (e) { t0 += Date.now() - s0; console.warn("entry re-tier failed", e); }
       finally { clearTimeout(timer); }

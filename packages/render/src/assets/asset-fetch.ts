@@ -451,9 +451,14 @@ export function collectWarmupPrefetchUrls(manifest: unknown, base: string): stri
   return urls;
 }
 
+/** ADR-837: pause speculative menu prefetching while IsoView.create() is on the boot critical path
+ *  so background PNG/shard downloads don't saturate HTTP connections or main-thread gunzip. */
+let prefetchPaused = false;
+export function setPrefetchPaused(paused: boolean): void { prefetchPaused = paused; }
+
 /** Download each URL into Cache Storage (body consumed so the transfer actually completes). */
 export async function warmAssetCache(urls: readonly string[]): Promise<void> {
-  await Promise.all([...new Set(urls)].map((u) => withAssetSlot(async () => { const r = await assetFetch(u); if (r.ok) await r.arrayBuffer(); })));
+  await Promise.all([...new Set(urls)].map((u) => withAssetSlot(async () => { if (prefetchPaused) return; const r = await assetFetch(u); if (r.ok) await r.arrayBuffer(); })));
 }
 
 /**
@@ -465,5 +470,5 @@ export async function warmAssetCache(urls: readonly string[]): Promise<void> {
  * is swallowed — boot continues without a warm cache.
  */
 export async function warmManifestGz(urls: readonly string[]): Promise<void> {
-  await Promise.all([...new Set(urls)].map((u) => withAssetSlot(async () => { try { await readGzText(u); } catch { /* best-effort: boot continues without a warm cache */ } })));
+  await Promise.all([...new Set(urls)].map((u) => withAssetSlot(async () => { if (prefetchPaused) return; try { await readGzText(u); } catch { /* best-effort: boot continues without a warm cache */ } })));
 }

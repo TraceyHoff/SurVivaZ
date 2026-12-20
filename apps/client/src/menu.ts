@@ -294,7 +294,9 @@ export class BootUI {
   /** Ease to 100% then resolve (capped so a hidden tab or slow frame never blocks the hand-off). */
   finish(label = "Ready"): Promise<void> {
     this.progress(1, label);
-    return new Promise((ok) => { if (this.bar.done) { ok(); return; } this.finishWaiters.push(ok); setTimeout(() => { this.bar.reducedMotion = true; this.paint(0); }, 1200); });
+    // ADR-837: cap the final finish-bar ease at 150 ms instead of 1200 ms so players aren't
+    // held on a finished loading screen waiting for the progress animation to catch up.
+    return new Promise((ok) => { if (this.bar.done) { ok(); return; } this.finishWaiters.push(ok); setTimeout(() => { const prev = this.bar.reducedMotion; this.bar.reducedMotion = true; this.paint(0); this.bar.reducedMotion = prev; }, 150); });
   }
   /** Error state: stop the walk, red bar, message stays (the caller decides whether boot continues). */
   fail(message: string): void { this.root.dataset["boot"] = "error"; this.lbl.textContent = message; this.paint(0); }

@@ -165,10 +165,12 @@ const wantIso = glLevel !== "debug" && typeof WebGL2RenderingContext !== "undefi
  */
 let isoStarted = false; let isoResolve: () => void = () => {};
 const isoReady: Promise<void> = new Promise<void>((res) => { isoResolve = res; });
+let bootCatalogResolve: (c: import("@engine/core").CosmeticCatalogLike | undefined) => void = () => {};
+const bootCatalogReady: Promise<import("@engine/core").CosmeticCatalogLike | undefined> = new Promise((res) => { bootCatalogResolve = res; });
 const startIso = (): void => {
   if (isoStarted) return; isoStarted = true;
   void (wantIso ? (async () => {
-  const v = await IsoView.create(canvas, import.meta.env.BASE_URL, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi, intensity: num("intensity") ?? 1 } : {}), ...seasonOv }, onStage);
+  const v = await IsoView.create(canvas, import.meta.env.BASE_URL, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi, intensity: num("intensity") ?? 1 } : {}), ...seasonOv, onCatalogReady: bootCatalogResolve }, onStage);
   const onResize = (): void => v.resize(innerWidth, innerHeight, devicePixelRatio || 1); addEventListener("resize", onResize);
   // Task 19: rotating the phone must reflow without a reload. Rotation fires resize on most browsers, but
   // orientationchange covers ones that fire it first / report stale metrics on resize alone; onResize is cheap
@@ -183,7 +185,7 @@ const startIso = (): void => {
   // keep the sprite renderer: retry once at safe quality (still full art) before the Canvas2D debug view
   if (glLevel !== "safe" && retryIsoAtSafe()) { boot?.fail("Graphics hiccup — reloading at safe quality…"); return; }
   boot?.progress(loadProgress.value, "3D renderer unavailable — using the simple view");
-  console.warn("IsoRenderer unavailable, using debug renderer", e); showRenderError("3D renderer unavailable — showing debug view", e instanceof Error ? e.message + ((e as { info?: unknown }).info ? `\n${JSON.stringify((e as { info?: unknown }).info).slice(0, 300)}` : "") : String(e)); fallback(); }) : Promise.resolve(fallback())).then(() => isoResolve());
+  console.warn("IsoRenderer unavailable, using debug renderer", e); showRenderError("3D renderer unavailable — showing debug view", e instanceof Error ? e.message + ((e as { info?: unknown }).info ? `\n${JSON.stringify((e as { info?: unknown }).info).slice(0, 300)}` : "") : String(e)); fallback(); }) : Promise.resolve(fallback())).then(() => { bootCatalogResolve(iso?.registry.cosmetics?.size ? iso.registry.cosmetics : undefined); isoResolve(); });
 };
 if (!useMenu) startIso();
 else {
@@ -630,7 +632,13 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     // customization handlers, no placeholder looks, and every creator look silently dropped,
     // leaving the renderer's dressed default on every character. The build/loading screen is up
     // for this wait (startSingleplayer runs inside buildWorld / enterWorld).
-    await isoReady; await iso?.ensureWearShards(); const catalog = iso?.registry.cosmetics?.size ? iso.registry.cosmetics : undefined;
+    // ADR-837: wait only for the merged manifest + wear shards (bootCatalogReady, ~0.5 s) instead
+    // of the full GPU setRegistry/upload/warmup (isoReady, 5-25 s), so the singleplayer Web Worker
+    // boots, opens IndexedDB, computes mapCache/aiSpawnPoints, and spawns the world IN PARALLEL
+    // with IsoView.create(). If iso already exists, ensureWearShards() merges any deferred shards.
+    await iso?.ensureWearShards();
+    const earlyCatalog = await bootCatalogReady;
+    const catalog = (iso?.registry.cosmetics?.size ? iso.registry.cosmetics : undefined) ?? earlyCatalog;
     const log = (m: string): void => console.info(`[local] ${m}`);
     // ADR-105: run the server sim + bots in a Web Worker (keeps the main thread for render/input, big win on phones);
     // ?worker=0, no Worker support, or a worker that fails/stalls on startup falls back to the in-tab server.
@@ -646,6 +654,7 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
       pumpLocal = inTab.pump; if (devSandbox) (window as { __qaServer?: unknown }).__qaServer = inTab.game; // ADR-145 QA: in-tab server (?worker=0)
       local = { inWorker: false, createTransport: () => inTab.createTransport(), save: async () => { await inTab.game.persist?.saveAll(); }, stop: () => inTab.stop() };
     }
+    await isoReady; await iso?.ensureWearShards();
     log(local.inWorker ? "server running in Web Worker" : "server running in tab");
     // ADR-543: the console line above is invisible on a phone screenshot — put the same fact where ?diag=1
     // and window.__survivazLoadCost() can show it (read paths only; no behaviour change).
@@ -819,7 +828,17 @@ const drainFirstView = async (settle: "await" | "background" = "await"): Promise
   // in the view a few snapshots later and must be paged in too), and the wait ends only when a
   // complete frame has been presented with terrain builds done and the atlas settled.
   const collect = (): number[] => { const ids: number[] = []; for (const ve of view.view.query([Sprite])) { const id = view.view.getField(ve, Sprite, "spriteId"); if (id !== undefined) ids.push(id); } return ids; };
-  const r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState, settle === "await" ? { settle: settleForEntry } : {});
+  // ADR-837: behind the loading screen there is no interactive frame budget to protect — lift
+  // TilemapRenderer.syncBudgetMs to Infinity so all 25 initial chunks build in 1 frame (~0.2 s)
+  // instead of dribbling at 4 ms/frame across 7-14 s, then restore the 4 ms gameplay budget.
+  const rSync = view.renderer as unknown as { setTerrainSyncBudget?: (ms: number) => number };
+  const prevTerrainBudget = rSync.setTerrainSyncBudget?.(Number.POSITIVE_INFINITY);
+  let r: Awaited<ReturnType<typeof drainUntilRendered>>;
+  try {
+    r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState, settle === "await" ? { settle: settleForEntry } : {});
+  } finally {
+    if (prevTerrainBudget !== undefined) rSync.setTerrainSyncBudget?.(prevTerrainBudget);
+  }
   if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (capped: finishing in game)" : ""}`);
   if (settle === "background" && viewRenderState().retierDue) { const s0 = performance.now(); void settleForEntry().then((ran) => { if (ran) loadCost.note(`entry re-tier ran during character creation (${Math.round(performance.now() - s0)}ms)`); }, (e: unknown) => console.warn("entry re-tier failed", e)); }
   if (!r.drain) return;
@@ -850,7 +869,7 @@ const waitForPlayerSpawn = async (timeoutMs = 15000): Promise<boolean> => {
  * The gameplay.ready signal is NOT sent here: the Task 14 freeze (extended to damage by ADR-642) holds
  * the player safe at spawn through character creation, and entry sends the signal.
  */
-const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number; spawnIndex?: number; spawnName?: string }): Promise<"built" | "failed"> => {
+const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number; spawnIndex?: number; spawnName?: string }, returningChar = false): Promise<"built" | "failed"> => {
   if (!boot) return "failed";
   const bp = new LoadProgress(WORLD_BUILD_STAGES);
   const seed = choice.seed ?? menuWorldSeed; // a save's seed rides menuWorldSeed (the menu's saved-seed lookup)
@@ -875,7 +894,10 @@ const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number
   const statusAfterWait: string = session.status;
   if (statusAfterWait === "error" || statusAfterWait === "disconnected") return "failed";
   boot.progress(bp.update("loading", 1), bp.label); boot.setBuildPhase("loading", "done"); boot.setBuildPhase("rendering", "active");
-  await drainFirstView("background"); // ADR-660: the due re-tier runs during character creation; entry awaits what is left
+  // ADR-837: returning characters skip the character creator, so settle behind this single
+  // build screen ("await") instead of background-starting a re-tier that immediately forces
+  // reshown=true and a second loading screen 1 ms later.
+  await drainFirstView(returningChar ? "await" : "background"); // ADR-660
   boot.progress(bp.update("rendering", 1), bp.label); boot.setBuildPhase("rendering", "done");
   await boot.finish("World ready");
   return "built";
@@ -963,7 +985,7 @@ if (creatorShot) {
     if (choice.kind === "singleplayer" || choice.kind === "host") {
       buildSpawn = choice.spawnIndex;
       buildSpawnName = choice.spawnName;
-      if (await buildWorld(choice) === "failed") return; // the failure is already surfaced (error overlay / menu reload)
+      if (await buildWorld(choice, !!before) === "failed") return; // the failure is already surfaced (error overlay / menu reload)
       built = true;
     }
     // ADR-644: the build screen stays UP until the character is confirmed. ensureCharacter first
@@ -997,7 +1019,10 @@ if (creatorShot) {
       // ADR-643: the view usually finished rendering during character creation — but if it hasn't
       // (atlas still settling, terrain builds pending, the new look's pages still landing), the
       // build screen comes back for that wait: the player is only loaded in on a finished view.
-      const reshown = !(await viewRenderedNow());
+      // ADR-837: returning characters (before !== undefined) already ran drainFirstView("await")
+      // to completion/cap inside buildWorld 1 ms ago with no character creator in between, so
+      // never flash a second loading screen or run a second drain for them.
+      const reshown = !before && !(await viewRenderedNow());
       if (reshown && boot) {
         boot.showBuild({ ...(menuWorldSeed !== undefined ? { seed: menuWorldSeed } : {}), ...(buildSpawn !== undefined ? { spawnIndex: buildSpawn } : {}), ...(buildSpawnName !== undefined ? { spawnName: buildSpawnName } : {}) });
         boot.setBuildPhase("creating", "done"); boot.setBuildPhase("loading", "done"); boot.setBuildPhase("rendering", "active");

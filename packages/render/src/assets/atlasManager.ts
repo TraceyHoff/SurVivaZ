@@ -523,6 +523,7 @@ export function setResizeYield(y: (() => Promise<void>) | null, clock?: () => nu
  * resets the slice clock, so a job mid-slice would lose its budget).
  */
 let slicingEnabled = true;
+export function isResizeSlicing(): boolean { return slicingEnabled; }
 export function setResizeSlicing(on: boolean): void { slicingEnabled = on; sliceStart = -1; }
 /** Run `job` serialized behind earlier jobs; yields one frame first once the current slice spent RESIZE_SLICE_MS. */
 export function sliced<T>(job: () => Promise<T> | T): Promise<T> {
@@ -1015,6 +1016,8 @@ export class AtlasManager {
   /** ADR-797: deferred/zombie pages still waiting for the background warm (set at rebuild end);
    *  releaseWarm() trickles them into the queue only while no stream page is queued or in flight. */
   private warmPending = false; private warmReleasing = false; private lastWarmFrame = -100;
+  /** ADR-837: lazy pages warmed speculatively at boot (before any world existed) and not yet drawn on screen. */
+  private bootWarmedKeys = new Set<string>();
   private loader: (url: string) => Promise<ImageLike>;
 
   /** Per-sprite wind sway overrides {amp px at frame top, freq Hz, stiffness 0..1 (higher = stiffer)}; SpriteDef.sway is the default source. */
@@ -1259,13 +1262,22 @@ export class AtlasManager {
    */
   async settleForEntry(spriteIds: Iterable<number> = [], frame = this.frame): Promise<boolean> {
     for (const id of spriteIds) this.markUsed(id);
-    // a re-tier already running (the in-game check, or a settle started earlier — the build screen kicks one off
-    // while the player is in the character creator): wait for it rather than enter mid-rebuild
-    if (this.retierBusy && this.retierInflight) { await this.retierInflight; return true; }
-    if (!this.registry || this.retierBusy || !this.needsRetier) return false;
-    const r = await this.retier(frame, 0, true);
-    if (r) this.retierStats.entry++;
-    return r;
+    // ADR-837: settleForEntry runs behind the loading screen (or character creator) — disable
+    // the 6 ms per-frame resize slicer so rebuild resizes finish in ~0.2-1 s instead of 15-30 s
+    // of rAF sleeps, and restore the previous slicing mode on exit.
+    const prevSlicing = slicingEnabled;
+    setResizeSlicing(false);
+    try {
+      // a re-tier already running (the in-game check, or a settle started earlier — the build screen kicks one off
+      // while the player is in the character creator): wait for it rather than enter mid-rebuild
+      if (this.retierBusy && this.retierInflight) { await this.retierInflight; return true; }
+      if (!this.registry || this.retierBusy || !this.needsRetier) return false;
+      const r = await this.retier(frame, 0, true);
+      if (r) this.retierStats.entry++;
+      return r;
+    } finally {
+      setResizeSlicing(prevSlicing);
+    }
   }
 
   constructor(private gl: AtlasGl, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number; palettePixels?: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null>; paletteEncoder?: PaletteEncoder } = {}) {
@@ -1418,7 +1430,8 @@ export class AtlasManager {
     const prevHeld = this.held; const held: [string, string][] = [];
     // seamless rebuild (re-tier / zoom): remember the lazy pages resident now (local player, nearby characters, visible
     // stream/building art) so the new layout pages them back in before the renderer draws again (see `settling`)
-    const wasResident = new Map<string, number>(); for (const a of this.atlases) if (a.lazy?.state === 2) { const p = this.poolOfA(a); wasResident.set(a.key, p?.lru.has(a.key) ? p.lru.prioOf(a.key) : (a.lazy.prio ?? Infinity)); }
+    const wasResident = new Map<string, number>(); for (const a of this.atlases) if (a.lazy?.state === 2) { const p = this.poolOfA(a); const pr = p?.lru.has(a.key) ? p.lru.prioOf(a.key) : (a.lazy.prio ?? Infinity); if (p && (p.cls === "deferred" || p.cls === "zombie") && pr >= 48) continue; if (this.bootWarmedKeys.has(a.key)) continue; wasResident.set(a.key, pr); }
+    this.bootWarmedKeys.clear();
     const load = async (url: string): Promise<ImageLike> => { held.push([AtlasManager.IMAGE_KIND, url]); return this.assets.load<ImageLike>(AtlasManager.IMAGE_KIND, url); };
     const loadOpt = async (url: string | null | undefined): Promise<ImageLike | null> => {
       if (!url) return null;
@@ -2562,7 +2575,19 @@ export class AtlasManager {
     const g0 = this.gen;
     const keys = bodyPagesForBodyType(this.registry, bodyType);
     const pages = this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "body" && keys.has(a.key) && a.lazy.state === 0);
-    await Promise.all(pages.map(async (a) => { a.lazy!.prio = 0; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch (e) { reportRenderError(`local body page-in ${a.key}`, e, true); } if ((a.lazy!.state as number) !== 2) a.lazy!.state = 0; }));
+    if (!pages.length) return;
+    // ADR-837: setLocalBodyType runs behind the loading screen before entry — disable resize
+    // slicing and enable loadingBoost so body mip chains & uploads don't stall on rAF yields.
+    const prevSlicing = slicingEnabled;
+    const prevBoost = this.loadingBoost;
+    setResizeSlicing(false);
+    this.loadingBoost = true;
+    try {
+      await Promise.all(pages.map(async (a) => { a.lazy!.prio = 0; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch (e) { reportRenderError(`local body page-in ${a.key}`, e, true); } if ((a.lazy!.state as number) !== 2) a.lazy!.state = 0; }));
+    } finally {
+      this.loadingBoost = prevBoost;
+      setResizeSlicing(prevSlicing);
+    }
   }
   /** ADR-545: feed the last rendered frame's CPU ms (IsoRenderer.stats.cpuMs — once-loaded 5.0 ms on the user's
    *  phone). At or below PAGE_IN_FRAME_BUDGET_MS the boosted rates apply; above it, the base 2. Ignores
@@ -2642,6 +2667,7 @@ export class AtlasManager {
   pageReadyAt(atlasIdx: number, prio = Infinity): boolean { const a = this.atlases[atlasIdx]; return this.pageReadyA(a?.lazy ? a : null, prio); }
   private pageReadyA(a: AtlasRT | null, prio: number): boolean {
     if (!a) return true;
+    this.bootWarmedKeys?.delete(a.key);
     const p = this.poolOfA(a); if (!p || !this.poolOn(p, prio)) { this.vram.misses++; if (p?.cls === "stream") this.noteEntryMiss(); return false; }
     if (a.lazy!.state === 2 && p.lru.touch(a.key, this.frame, prio)) return true;
     this.vram.misses++; if (p.cls === "stream") this.noteEntryMiss(); this.request(a, prio); return false;
@@ -2738,6 +2764,7 @@ export class AtlasManager {
     const maxPages = warmupPageBudget(this.streamPoolSlots(), opts.maxPages ?? WARMUP_MAX_PAGES);
     const timeoutMs = Math.max(0, opts.timeoutMs ?? WARMUP_WINDOW_MS);
     const want: AtlasRT[] = [];
+    const poolWant = new Map<number, number>();
     let alreadyResident = 0, skipped = 0;
     for (const k of ordered) {
       const a = this.atlases.find((x) => x.key === k);
@@ -2751,16 +2778,32 @@ export class AtlasManager {
       // the old counted behaviour.)
       const isBodyPage = this.pools?.[a.lazy.pool]?.cls === "body";
       if (!isBodyPage && want.length >= maxPages) { skipped++; continue; }
+      // ADR-837: respect each pool's own slot capacity (e.g. oversize stream pool has 2 slots,
+      // not 24) so we never request pages into a full pool and then spin for 5 s waiting on
+      // refused pages that were never enqueued.
+      const p = a.lazy.pool !== undefined ? this.pools?.[a.lazy.pool] : undefined;
+      if (p) {
+        if (typeof this.poolOn === "function" && !this.poolOn(p, WARMUP_PRIO)) { skipped++; continue; }
+        const used = poolWant.get(a.lazy.pool) ?? 0;
+        if (used >= p.lru.capacity) { skipped++; continue; }
+        poolWant.set(a.lazy.pool, used + 1);
+      }
       want.push(a);
     }
+    if (firstView.size === 0 && this.bootWarmedKeys) for (const a of want) this.bootWarmedKeys.add(a.key);
+    else if (this.bootWarmedKeys) for (const k of firstView) this.bootWarmedKeys.delete(k);
     for (const a of want) this.request(a, WARMUP_PRIO);
     const g = this.gen;
     const deadline = t0 + timeoutMs;
     let lastFrame = this.frame;
-    while (g === this.gen && want.some((a) => a.lazy!.state !== 2) && Date.now() < deadline) {
+    const hasPools = want.some((a) => a.lazy?.pool !== undefined && !!this.pools?.[a.lazy.pool]);
+    const stillWorking = (): boolean => hasPools
+      ? want.some((a) => a.lazy!.state === 1 || this.queue.includes(a))
+      : want.some((a) => a.lazy!.state !== 2);
+    while (g === this.gen && stillWorking() && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, WARMUP_POLL_MS));
       // ADR-374: pump while no rendered frame is doing it — the boot window has no frames at all.
-      if (g === this.gen && want.some((a) => a.lazy!.state !== 2) && this.frame === lastFrame) this.pumpWarmupTick();
+      if (g === this.gen && stillWorking() && this.frame === lastFrame) this.pumpWarmupTick();
       lastFrame = this.frame;
     }
     const landed = want.filter((a) => a.lazy!.state === 2).length;
