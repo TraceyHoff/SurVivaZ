@@ -19314,3 +19314,15 @@ Accepted 2026-12-20. **Context.** User report (`t493u`, Phone): gameplay still h
 
 **Verification.** Added `apps/client/test/adr840_frame_pacing.test.ts`; verified `pnpm typecheck`, `pnpm -r build`, dist size check (< 800 MB), full `vitest run`, and 3-platform headless Playwright (Galaxy A16 touch, PC 1280×800, Xbox Edge 1920×1080) with 0 console/page errors.
 
+
+## ADR-841: Realistic lake fish swimming, pitched parabolic jumps & full water VFX (SurVivaZ)
+Accepted 2026-12-20. **Context.** In lakes, fish previously appeared only as rare small leaps (`scale: 0.62`, apex ~21 px, every 2.5–6 s) with no ambient swimming fish, no horizontal flip or nose pitch (left-facing `fx_fish_*` sprites flew tail-first 50% of the time and stayed flat), no water-surface shadow to convey airborne height, only a single `fx_splash` mote (and a prune-order bug in `FishLeapFx.update()` where `VfxLayer.update()` expired the leap before the landing splash fired), and no retention for streamed `fx_fish` / `fx_swim_vfx` pages.
+
+**Decision.**
+- **VFX sprite capabilities (`packages/render/src/vfx.ts`, `packages/render/src/sprites.ts`):** Added optional `flipX`, `rotation` (2D screen-space rotation via existing `aI.x` / `o[32]` in both WebGL2 and WebGPU), `tint`, `animTime`, and `shadowZ` (renders a flat dark water-surface silhouette directly below an airborne VFX sprite at `(x, y, shadowZ)` with height-attenuated scale and alpha, zero extra `VfxInstance` allocations).
+- **Ambient lake swimmers & upgraded jumps (`packages/render/src/fishLeap.ts`):**
+  - Added organic dart-and-glide ambient swimming fish (up to `FISH_SWIM_CAP = 10` scaled by quality, solo and loose 2-fish school pairs) playing the 4-frame 8 fps `fx_fish_<species>` animations with speed-modulated `animTime`, screen-space `flipX` + gentle pitch + body sway, subtle depth-modulated aquatic tinting, shoreline avoidance, occasional `fx_swim_ripple` / `fx_swim_wake` surface cues, and 50% swim-to-leap breach promotion.
+  - Upgraded leaps (`vz: 6.0`, `gravity: 9.8`, `speed: 1.35`, `scale: 0.86`, open-water landing direction preference) with dynamic nose-up/level/nose-down pitch (`fishScreenOrientation`), full sunlit airborne brightness + `shadowZ` water silhouette, takeoff `fx_splash` + `fx_swim_ripple`, and splashdown `fx_splash` + `fx_water_entry_splash` crown + expanding `fx_swim_ripple`. Fixed `FishLeapFx.update()` to emit landing splashes before pruning expired instances.
+- **View wiring (`apps/client/src/view.ts`):** Wired `viewQuarter`, fast `isWater`, particle quality scaling, and streamed `fx_fish` + `fx_swim_vfx` atlas retention while lake fish are active.
+
+**Verification.** Added `packages/render/test/adr841_lake_fish_visuals.test.ts`, verified `pnpm typecheck`, `pnpm -r build`, `check-dist-size.mjs`, full `vitest` suite, and 3-platform headless Playwright (Galaxy A16 touch 412×915, PC 1280×800, Xbox Edge 1920×1080) with 0 errors plus visual lake screenshot verification.

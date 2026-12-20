@@ -20,11 +20,26 @@ export interface VfxSpawn {
   age?: number;
   /** Depth-sort bias added to the instance key (default +0.05 = in front of an entity at the same spot; water art uses a negative bias to sit under it). */
   sortBias?: number;
+  /** ADR-841: mirror horizontally (SpriteFlag.FlipX) for single-facing VFX such as left-facing fish. */
+  flipX?: boolean;
+  /** ADR-841: 2D screen-space rotation in radians (written to instance aI.x). */
+  rotation?: number;
+  /** ADR-841: packed 0xRRGGBB00 color multiplier (0 = untinted). */
+  tint?: number;
+  /** ADR-841: optional caller-driven animation clock (s), overriding (now - born) for variable-speed playback. */
+  animTime?: number;
+  /** ADR-841: water/ground surface z below an airborne VFX sprite; renders a dark flat silhouette shadow at (x, y, shadowZ). */
+  shadowZ?: number;
 }
 export interface VfxInstance { spriteId: number; x: number; y: number; z: number; anim: number; born: number; lifetime: number; scale: number; facing: number; emissive: boolean;
   vx: number; vy: number; vz: number; gravity: number; fade: boolean; s0: number; s1: number; alpha: number; flat: boolean;
   /** one-frame overlay instance (see VfxLayer.overlay) */ overlay?: boolean;
   /** Depth-sort bias (see VfxSpawn.sortBias); absent = +0.05. */ sortBias?: number;
+  /** ADR-841: mirror horizontally (SpriteFlag.FlipX). */ flipX?: boolean;
+  /** ADR-841: 2D screen-space rotation in radians. */ rotation?: number;
+  /** ADR-841: packed 0xRRGGBB00 color tint (0 = untinted). */ tint?: number;
+  /** ADR-841: caller-driven animation clock (s). */ animTime?: number;
+  /** ADR-841: surface z for an airborne shadow silhouette. */ shadowZ?: number;
   /** ADR-218: set once the instance left `active` (expired, killed or evicted by maxActive). */ dead?: boolean }
 export interface VfxEventLike { tick: number; def: { name?: string; type?: number } | unknown; payload: Record<string, number> }
 
@@ -43,6 +58,7 @@ export class VfxLayer {
   spawn(s: VfxSpawn, overlay = false): VfxInstance {
     if (this.active.length >= this.maxActive) { const ev = this.active.shift(); if (ev) ev.dead = true; }
     const v: VfxInstance = { alpha: s.alpha ?? 1, ...(overlay ? { overlay: true, } : {}), spriteId: s.spriteId, x: s.x, y: s.y, z: s.z ?? 0, anim: s.anim ?? 0, born: this.now - (s.age ?? 0), lifetime: s.lifetime ?? 0.5, scale: s.scale ?? 1, facing: s.facing ?? 0, emissive: s.emissive ?? true, flat: s.flat ?? false, ...(s.sortBias !== undefined ? { sortBias: s.sortBias } : {}),
+      ...(s.flipX ? { flipX: true } : {}), ...(s.rotation ? { rotation: s.rotation } : {}), ...(s.tint ? { tint: s.tint } : {}), ...(s.animTime !== undefined ? { animTime: s.animTime } : {}), ...(s.shadowZ !== undefined ? { shadowZ: s.shadowZ } : {}),
       vx: s.vx ?? 0, vy: s.vy ?? 0, vz: s.vz ?? 0, gravity: s.gravity ?? 0, fade: s.fade ?? false, s0: s.scaleCurve?.[0] ?? 1, s1: s.scaleCurve?.[1] ?? 1 };
     this.active.push(v); return v;
   }

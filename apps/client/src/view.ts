@@ -1410,7 +1410,7 @@ export class IsoView {
             for (const c of q) {
               if (c.due > r.vfx.now) { q[w++] = c; continue; }
               const key = defs.items.get(c.item)?.key;
-              if (key) this.fishLeaps.catchLeap(r.vfx, idOf, c.x, c.y, groundZ(tiles, c.x, c.y, 0), key); // event x/y are the cast tile's centre already
+              if (key) this.fishLeaps.catchLeap(r.vfx, idOf, c.x, c.y, groundZ(tiles, c.x, c.y, 0), key, Math.random, r.camera.view); // event x/y are the cast tile's centre already
             }
             q.length = w;
           } else this.fishLeapQueue.length = 0;
@@ -1418,9 +1418,11 @@ export class IsoView {
           if (ldt > 0) {
             let frozen = false;
             try { frozen = isWaterFrozen(net); } catch { frozen = seasonAt(net).index === 2; }
+            this.fishLeaps.scale = r.quality?.tier.particles ?? 1;
             this.fishLeaps.update(r.vfx, idOf, {
               view: { x0: pt.x - 18, y0: pt.y - 14, x1: pt.x + 18, y1: pt.y + 14 },
-              kind: net.env(Weather).kind, frozen, outdoors: 1,
+              kind: net.env(Weather).kind, frozen, outdoors: 1, viewQuarter: r.camera.view,
+              ...(tiles ? { isWater: (x: number, y: number) => isWaterTile(tiles.getTile(Math.floor(x), Math.floor(y))) } : {}),
               ...(defs && tiles ? { speciesAt: (x: number, y: number) => {
                 const tx = Math.floor(x), ty = Math.floor(y);
                 if (!isWaterTile(tiles.getTile(tx, ty))) return undefined;
@@ -1431,6 +1433,7 @@ export class IsoView {
                 return key ? { key: fishSpriteKey(key), z: groundZ(tiles, x, y, 0) } : undefined;
               } } : {}),
             }, ldt);
+            this.syncFishArtRetention(this.fishLeaps.activeCount() > 0);
           }
         }
       }
@@ -1519,6 +1522,17 @@ export class IsoView {
   private streamFishingFx(d: 1 | -1): void {
     const a = this.renderer.atlas as unknown as { retainSprite?: (id: number) => void; releaseSprite?: (id: number) => void } | undefined; const id = this.sid("fx_bobber_idle");
     if (id === undefined) return; if (d > 0) a?.retainSprite?.(id); else a?.releaseSprite?.(id);
+  }
+  /** ADR-841: keep streamed fx_fish & fx_swim_vfx atlases resident while lake fish are active so the first leap/swim never drops frames. */
+  private fishArtRetained = false;
+  private syncFishArtRetention(want: boolean): void {
+    if (want === this.fishArtRetained) return;
+    const a = this.renderer.atlas as unknown as { retainSprite?: (id: number) => void; releaseSprite?: (id: number) => void } | undefined;
+    if (!a?.retainSprite || !a?.releaseSprite) return;
+    const fishId = this.sid("fx_splash"), swimId = this.sid("fx_swim_ripple");
+    if (want) { if (fishId !== undefined) a.retainSprite(fishId); if (swimId !== undefined) a.retainSprite(swimId); }
+    else { if (fishId !== undefined) a.releaseSprite(fishId); if (swimId !== undefined) a.releaseSprite(swimId); }
+    this.fishArtRetained = want;
   }
   private footprintSpriteId: number | undefined;
   private snowBootSpriteId: number | undefined;

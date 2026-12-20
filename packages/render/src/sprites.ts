@@ -1658,10 +1658,21 @@ export class SpriteBatch {
       const sx = (xu - xv) * hw, sy = (xu + xv) * hh - v.z * zs;
       if (sx < r0x || sx > r1x || sy < r0y || sy > r1y) continue;
       if (atlas.isStreamed(v.spriteId) && !atlas.pageReady(v.spriteId, PRIO_NEAR, v.facing + vFace)) continue; // Pack 1A: a streamed VFX sheet (fx_swim_vfx / fx_fish) is requested on first use, drawn once its page is in
-      if (!atlas.resolve(v.spriteId, v.anim, v.facing + vFace, cx.now - v.born, 0, res)) continue;
+      if (!atlas.resolve(v.spriteId, v.anim, v.facing + vFace, v.animTime ?? (cx.now - v.born), 0, res)) continue;
       const life = Math.min(1, (cx.now - v.born) / Math.max(1e-3, v.lifetime));
       const fadeOut = (v.fade ? 1 - life : Math.min(1, (v.lifetime - (cx.now - v.born)) / 0.15)) * v.alpha;
-      this.push(this.writeOne(sx, sy, xu + xv + v.z * zf + (v.sortBias ?? 0.05), v.scale * (v.s0 + (v.s1 - v.s0) * life), res, (v.emissive ? SpriteFlag.Emissive : 0) | SpriteFlag.NoOutline | (v.flat ? SpriteFlag.Flat : 0), 0, fadeOut, -OPEN, OPEN, 0, 0, 0, 0, 0, 0), 0);
+      const sc = v.scale * (v.s0 + (v.s1 - v.s0) * life);
+      const flipFlag = v.flipX ? SpriteFlag.FlipX : 0;
+      if (v.shadowZ !== undefined && v.z > v.shadowZ + 0.03) { // ADR-841: flat water-surface silhouette directly below airborne fish/VFX
+        const h = v.z - v.shadowZ;
+        const shSy = (xu + xv) * hh - v.shadowZ * zs;
+        const shScale = sc * Math.max(0.55, 1 - h * 0.14);
+        const shAlpha = Math.max(0.14, 0.42 - h * 0.11) * fadeOut;
+        this.push(this.writeOne(sx, shSy, xu + xv + v.shadowZ * zf - 0.18, shScale, res, SpriteFlag.Flat | SpriteFlag.NoOutline | flipFlag, 0, shAlpha, -OPEN, OPEN, 0x0a1c2800, 0, 0, 0, 0, 0), 0);
+      }
+      const o = this.writeOne(sx, sy, xu + xv + v.z * zf + (v.sortBias ?? 0.05), sc, res, (v.emissive ? SpriteFlag.Emissive : 0) | SpriteFlag.NoOutline | (v.flat ? SpriteFlag.Flat : 0) | flipFlag, 0, fadeOut, -OPEN, OPEN, v.tint ?? 0, 0, 0, 0, 0, 0);
+      if (v.rotation) o[32] = v.rotation;
+      this.push(o, 0);
     }
 
     // ---- build pieces ----
