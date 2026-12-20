@@ -2826,12 +2826,17 @@ export class AtlasManager {
    *  rebuild cannot park 100+ cold pages ahead of the art the player is walking into. Driven from
    *  rebuild end, pump() (every page-in completion re-drives it, so a quiet scene warms steadily)
    *  and beginFrame / pumpWarmupTick (so it also advances while nothing is in flight). */
-  /** ADR-831: only pay the synchronous gl.getError() GPU-process round trip on mobile page-ins
-   *  when approaching the VRAM ceiling (>= 85% used) or after an OOM/fault has occurred. */
+  private lastSyncCheckFrame = -100;
+  get hasFault(): boolean { return this.oomFlag || this.pageFaults > 0; }
+  /** ADR-831/832: only pay the synchronous gl.getError() GPU-process round trip on mobile page-ins
+   *  immediately after an OOM/fault, or rate-limited (every 30 frames) when >= 92% of VRAM budget. */
   private shouldSyncCheckUpload(slotBytes: number): boolean {
     if (!this.syncChecks) return false;
     if (this.oomFlag || this.pageFaults > 0) return true;
-    return this.vram.residentBytes + this.vram.streamedBytes + slotBytes >= this.vram.budgetBytes * 0.85;
+    if (this.vram.residentBytes + this.vram.streamedBytes + slotBytes < this.vram.budgetBytes * 0.85) return false;
+    if (this.frame - this.lastSyncCheckFrame < 30) return false;
+    this.lastSyncCheckFrame = this.frame;
+    return true;
   }
   private releaseWarm(): void {
     if (!this.warmPending || this.warmReleasing || this.contextLost) return;
@@ -2965,7 +2970,8 @@ export class AtlasManager {
     const ak = o.fmt !== null ? os.scale : p.k >= 2 && !p2 ? 1 : p.k; // stored scale (1x-only sheet in a 2x pool: 1)
     const W = Math.max(1, Math.round(a.lazy!.w1 * ak)), H = Math.max(1, Math.round(a.lazy!.h1 * ak));
     const tintUrls = src.masks?.tintmask === undefined ? [] : Array.isArray(src.masks.tintmask) ? src.masks.tintmask : [src.masks.tintmask];
-    const bmp = (im: ImageLike | ImageData, w: number, h: number, q: "high" | "pixelated") => createImageBitmap(im as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: q, premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions);
+    // ADR-832: route mip resizes through the ADR-190/795 frame slicer so entering a new biome/POI never blocks a frame with back-to-back synchronous createImageBitmap resizes.
+    const bmp = (im: ImageLike | ImageData, w: number, h: number, q: "high" | "pixelated") => sliced(() => createImageBitmap(im as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: q, premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions) as Promise<ImageLike>);
     const colourP = (async (): Promise<{ kt: Awaited<ReturnType<typeof loadKtx2>>; levels: ImageLike[] }> => {
       if (o.fmt !== null && os.url && this.compressedCaps) { const kt = await loadKtx2(os.url, this.compressedCaps, false); if (kt && kt.target === o.target && kt.levels.length > os.base) return { kt, levels: [] }; }
       if (o.fmt !== null) return { kt: null, levels: [] }; // compressed array cannot take RGBA: page fails (body-only)
@@ -3057,7 +3063,8 @@ export class AtlasManager {
     const ak = p.k >= 2 && !p2 ? 1 : p.k; // 1x-only sheet in a 2x pool: 1
     const W = Math.max(1, Math.round(a.lazy!.w1 * ak)), H = Math.max(1, Math.round(a.lazy!.h1 * ak));
     const tintUrls = src.masks?.tintmask === undefined ? [] : Array.isArray(src.masks.tintmask) ? src.masks.tintmask : [src.masks.tintmask];
-    const bmp = (im: ImageLike | ImageData, w: number, h: number, q: "high" | "pixelated") => createImageBitmap(im as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: q, premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions);
+    // ADR-832: route mip resizes through the ADR-190/795 frame slicer so palette-pool page-ins yield across frames.
+    const bmp = (im: ImageLike | ImageData, w: number, h: number, q: "high" | "pixelated") => sliced(() => createImageBitmap(im as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: q, premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions) as Promise<ImageLike>);
     const colourP = (async (): Promise<PalettePageData | null> => {
       try {
         const im = await this.loader(p2?.url ?? src.url);

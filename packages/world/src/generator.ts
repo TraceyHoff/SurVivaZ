@@ -67,8 +67,8 @@ export interface RegionPlanSnapshot {
 }
 /** ADR-546: one region's siting plan, in dependency order — water first (massifs/canyons/rivers
  *  all read the sited water layout), then massifs, canyons, river network. */
-export type RegionPlanPiece = "water" | "massifs" | "canyons" | "rivers";
-export const REGION_PLAN_PIECES: readonly RegionPlanPiece[] = ["water", "massifs", "canyons", "rivers"];
+export type RegionPlanPiece = "water" | "massifs" | "canyons" | "rivers" | "shore";
+export const REGION_PLAN_PIECES: readonly RegionPlanPiece[] = ["water", "massifs", "canyons", "rivers", "shore"];
 /** ADR-546: the edge-adjacent regions whose siting plans should be precomputed for a player at
  *  (x, y) — the regions across a boundary the player is within REGION_PRECOMPUTE_DISTANCE_TILES
  *  of, nearest boundary first, capped at REGION_PRECOMPUTE_MAX_REGIONS. Pure (no generator
@@ -1158,6 +1158,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       case "massifs": return this.regionMassifs.has(key);
       case "canyons": return this.opts.canyons === false || this.regionCanyons.has(key);
       case "rivers": return this.opts.rivers === false || this.regionRivers.has(key);
+      case "shore": return this.regionShoreDist.has(key);
     }
   }
   /**
@@ -1205,6 +1206,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       case "massifs": this.massifsInRegion(rx, ry); break;
       case "canyons": this.canyonsInRegion(rx, ry); break;
       case "rivers": this.riversInRegion(rx, ry); break;
+      case "shore": this.shoreDistInRegion(rx, ry); break;
     }
   }
   private computeRivers(rx: number, ry: number): RiverNetwork {

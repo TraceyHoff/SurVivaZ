@@ -314,6 +314,8 @@ export class TileTerrain {
   wildfire: WildfireTileTracker | undefined; private ffIds: number[] = []; private ffReady = false;
   /** ADR-253: build the two adjacent view quarters' chunks in idle frames (one chunk per frame without other builds). */
   prewarm = true;
+  /** ADR-832: prewarm adjacent 90° camera-rotation views on build-free frames (off on mobile to avoid 3x chunk builds while walking). */
+  prewarmRotations = true;
   /** ADR-795: per-frame terrain build budget (ms). Visible builds in visit() are never capped (a chunk on
    *  screen is never deferred), but they draw from the same clock: whatever of the budget they leave is
    *  spent pre-building ring chunks — several per frame on cheap frames instead of ADR-678's one per
@@ -700,7 +702,7 @@ export class TileTerrain {
         else { if (this.sxStaleOnly(map, c, atlas, t, art)) { this.sxBudget--; this.sxRebuilds++; } t = this.buildTimed(map, c, atlas, t, art, q); this.visitBuilds++; this.visitTotal++; cur.set(c, t); }
       }
       if (!t) continue;
-      if (!warm && this.prewarm && (!this.fresh(map, c, atlas, this.views[(q + 1) & 3]!.get(c), art) || !this.fresh(map, c, atlas, this.views[(q + 3) & 3]!.get(c), art))) warm = c;
+      if (!warm && this.prewarm && this.prewarmRotations && (!this.fresh(map, c, atlas, this.views[(q + 1) & 3]!.get(c), art) || !this.fresh(map, c, atlas, this.views[(q + 3) & 3]!.get(c), art))) warm = c;
       if (!t.count && !t.overlayCount) continue;
       const sf = perChunk?.(c.key) ?? surface;
       const ov = t.overlayCount && t.overlayVao ? (this.deferOverlays ? "deferred" : "inline") : "none";
@@ -814,8 +816,15 @@ export class TileTerrain {
     // is spent, against the travel-biased rect, so a moving camera's ring is built ahead of it
     // instead of only in the frames where nothing entered the view.
     // ADR-797: neighbour re-stamps deferred by visit() drain first (they are on screen; the ring is not).
-    if (this.prewarm) { this.drainStampQueue(map, atlas, art, activeKeys, buildT0); const ring = this.prewarmRect(rect); while (this.buildClock() - buildT0 < this.prewarmBudgetMs) { if (!this.prewarmRing(map, atlas, ring, art, activeKeys)) break; } }
-    if (warm && this.builds === 0) for (const k of [(q + 1) & 3, (q + 3) & 3]) {
+    if (this.prewarm) {
+      this.drainStampQueue(map, atlas, art, activeKeys, buildT0);
+      if (this.prewarmRotations || this.builds === 0) {
+        const ring = this.prewarmRect(rect);
+        const maxRing = this.prewarmRotations ? Infinity : 1;
+        for (let r = 0; r < maxRing && this.buildClock() - buildT0 < this.prewarmBudgetMs; r++) { if (!this.prewarmRing(map, atlas, ring, art, activeKeys)) break; }
+      }
+    }
+    if (warm && this.prewarmRotations && this.builds === 0) for (const k of [(q + 1) & 3, (q + 3) & 3]) {
       const m = this.views[k]!, t = m.get(warm); if (!this.fresh(map, warm, atlas, t, art)) { m.set(warm, this.buildTimed(map, warm, atlas, t, art, k)); break; }
     }
     gl.bindVertexArray(null);

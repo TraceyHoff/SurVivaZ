@@ -93,20 +93,21 @@ describe("ADR-546 region-plan precompute trigger", () => {
   it("precomputeRegionPlans warms one piece per call and reports the pieces still queued", () => {
     const g = new ProceduralGenerator({ seed: SEED });
     expect(g.precomputeRegionPlans(0, 0)).toBe(0); // far from any boundary: no work
-    // One region = 4 pieces (water, massifs, canyons, rivers), one per call.
+    // One region = 5 pieces (water, massifs, canyons, rivers, shore; ADR-832), one per call.
+    expect(g.precomputeRegionPlans(700, 0)).toBe(4);
     expect(g.precomputeRegionPlans(700, 0)).toBe(3);
     expect(g.precomputeRegionPlans(700, 0)).toBe(2);
     expect(g.precomputeRegionPlans(700, 0)).toBe(1);
     expect(g.precomputeRegionPlans(700, 0)).toBe(0);
     expect(g.precomputeRegionPlans(700, 0)).toBe(0); // already warm: no re-queue, no work
-    // A corner warms two regions = 8 pieces.
+    // A corner warms two regions = 10 pieces.
     const h = new ProceduralGenerator({ seed: SEED });
     let remaining = h.precomputeRegionPlans(700, 700);
-    expect(remaining).toBe(7);
+    expect(remaining).toBe(9);
     let calls = 1;
     while (remaining > 0 && calls < 20) { remaining = h.precomputeRegionPlans(700, 700); calls++; }
     expect(remaining).toBe(0);
-    expect(calls).toBe(8);
+    expect(calls).toBe(10);
   });
 });
 

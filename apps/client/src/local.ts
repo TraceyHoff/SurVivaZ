@@ -7,7 +7,7 @@
  * mode: "multiplayer" allows human bots only when AI humans are on (Task 22 world rule; a save keeps its own value).
  */
 import { CommandRegistry, DEFAULT_TICK_HZ, FixedLoop, Owner, Transform, World, type CosmeticCatalogLike, type Agent, type AgentOutput, type Entity } from "@engine/core";
-import { Respawned, TRAVEL, markSpawnOffscreen, offscreenStep, setAiHomeLocator, spawnedOffscreen, travelKeepsHome, wantsOffscreen } from "@engine/gameplay";
+import { Respawned, TRAVEL, aiSpawnPoints, markSpawnOffscreen, offscreenStep, setAiHomeLocator, spawnedOffscreen, travelKeepsHome, wantsOffscreen } from "@engine/gameplay";
 import { Animal, Dead, Health, ResourceNode, Zombie, agentOutputFrame, agentOutputIntents, applyAgentEmote, buildAgentSelf, buildAgentView, type AgentWorldView, flushSocialMemory, makeAgent, makeAgentIdentity, survivorController, HOME_MAX_DIST, aiMemoryOf, baseHome, flushAiMemory, flushAiLife, flushDefenceMemory, RespawnCmd, agentStanceInput, fillStanceSensors, stanceMode, StanceMode, GameplayEdgeBits, targetLockOf, thinkIntervalFor } from "@engine/gameplay";
 import { ChatChannel, DirectClient, LoopbackNetwork, MultiServerTransport, NetClient, type ClientTransport, type ServerTransport } from "@engine/net";
 import { ClaimAccount, IndexedDbWorldStore, MemoryWorldStore, SetName, nameToWords, preloadMapCache, tokenToWords, type WorldStore } from "@engine/persist";
@@ -154,6 +154,9 @@ export async function createLocalServer(o: LocalServerOptions = {}): Promise<Loc
     // when the resolved host rule allows it (explicit settings override saved AI policy).
     ...(aiHumansOn(o) ? { virtualPlayers: { connect: connectBot, disconnect: (cid: number) => dropBot(cid) } } : {}),
   });
+  // ADR-832: warm lazy aiSpawnPoints while the loading screen is still up so the first animalAI
+  // inSpawnSafeRadius check during live play never stalls the worker for 500+ ms (2-3s on phone).
+  if (o.aiSpawn !== "starters") aiSpawnPoints(game.world);
 
   async function addBot(x: number, y: number, drive = true): Promise<void> {
     const identity = (() => { const id = makeAgentIdentity(seed, slot++); return { ...id, ...(game.agents.get(id.id) ?? {}) }; })();

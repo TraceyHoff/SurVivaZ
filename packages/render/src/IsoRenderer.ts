@@ -433,6 +433,7 @@ export class IsoRenderer implements Renderer {
     this.weather = new WeatherPass(gl);
     this.bloom = new BloomPass(gl);
     this.tiles = new TileTerrain(gl, this.iso, this.zFactor);
+    if (this.capabilities.mobile) { this.tiles.prewarmRotations = false; this.tiles.prewarmBudgetMs = 1.5; this.terrain.syncBudgetMs = 1.5; }
   }
 
   /** Make sure the render components exist on this world (idempotent). */
@@ -894,8 +895,8 @@ export class IsoRenderer implements Renderer {
     if (rb.pending) {
       const px = rb.poll(); if (!px) return; const at = this.watchAt; this.watchAt = undefined; if (!at) return;
       const n = SAMPLE_POINTS.length; const scene = px.slice(0, n), output = px.slice(n, 2 * n);
-      // ADR-159: getError is a synchronous GPU-process round trip; skip it when sync checks are off (budgets >=384 MB)
-      const err = this.atlas.syncChecks ? this.glc.getError() : this.glc.NO_ERROR;
+      // ADR-159/832: getError is a synchronous GPU-process round trip; skip it during steady normal play on mobile unless an OOM/blank/fallback is already active.
+      const err = this.atlas.syncChecks && (this.atlas.hasFault || this.watchdog.blanks > 0 || this.fallback.step > 0) ? this.glc.getError() : this.glc.NO_ERROR;
       if (err === this.glc.OUT_OF_MEMORY) this.fault("frame", "GL_OUT_OF_MEMORY during the frame");
       if (this.watchdog.sample(at.frame, scene, output, at.instances)) this.fault("watchdog", `flat frame ${this.watchdog.consecutive}x in a row (${at.instances} instances)`);
       return;

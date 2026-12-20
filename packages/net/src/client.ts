@@ -10,7 +10,7 @@ import {
 import { BitWriter } from "./bits.js";
 import { NO_ENTITY } from "./server.js";
 import type { Schema } from "@engine/core";
-import { NetSchema, decodeDelta, fromWire, storeFieldLength, type CompValues, type EntityState, type WorldState } from "./state.js";
+import { NetSchema, decodeDelta, fromWire, storeFieldLength, type CompValues, type DecodedDelta, type EntityState, type WorldState } from "./state.js";
 import type { ClientTransport } from "./transport/types.js";
 import { readUtf8 } from "./utf8.js";
 import { ChatClient } from "./chat.js";
@@ -122,6 +122,9 @@ export class NetClient {
   readonly pending: InputCmd[] = [];
   private nextSeq = 0;
   private history = new Map<number, WorldState>();
+  /** ADR-832: touched netIds per received snapshot tick so applyState can diff in O(|delta|) even when baseTick < prevTick (RTT > 0). */
+  private deltaTouched = new Map<number, number[]>();
+  private readonly applyScratch = new Set<number>();
   private inbox: Uint8Array[] = [];
   latestTick = -1;
   /** Estimated current server tick (float), advanced once per local tick. */
@@ -357,17 +360,24 @@ export class NetClient {
       const base = baseTick === NONE_U32 ? undefined : this.history.get(baseTick);
       if (baseTick !== NONE_U32 && !base) { this.stats.dropped++; continue; }
       const d = decodeDelta(r, this.schema, base);
-      const prevState = this.latestTick >= 0 ? this.history.get(this.latestTick) : undefined;
+      const prevTick = this.latestTick;
+      const prevState = prevTick >= 0 ? this.history.get(prevTick) : undefined;
       this.history.set(tick, d.state);
-      for (const t of this.history.keys()) if (t <= tick - (this.opts.historySize ?? 64)) this.history.delete(t);
-      if (this.latestTick >= 0) {
-        const j = Math.abs(this.ticksSinceSnap - (tick - this.latestTick));
+      const touched: number[] = [];
+      for (let i = 0; i < d.despawned.length; i++) touched.push(d.despawned[i]!);
+      for (let i = 0; i < d.spawned.length; i++) touched.push(d.spawned[i]!);
+      d.changed.forEach((_v, id) => { touched.push(id); });
+      this.deltaTouched.set(tick, touched);
+      const cutoff = tick - (this.opts.historySize ?? 64);
+      for (const t of this.history.keys()) if (t <= cutoff) { this.history.delete(t); this.deltaTouched.delete(t); }
+      if (prevTick >= 0) {
+        const j = Math.abs(this.ticksSinceSnap - (tick - prevTick));
         this.jitterEwma += (j - this.jitterEwma) * 0.15;
         this.stats.jitterTicks = this.jitterEwma;
       }
       this.ticksSinceSnap = 0;
       this.latestTick = tick; this.stats.snapshots++;
-      this.applyState(w, tick, prevState, d.state, base);
+      this.applyState(w, tick, prevTick, prevState, baseTick, d, base);
       if (processed !== NONE_U32) reconcileSeq = processed; else reconcileSeq ??= -1;
     }
     // Behind the newest snapshot: catch up. Too far ahead (a burst of lost/late snapshots): hold at latest+4 instead of
@@ -399,11 +409,116 @@ export class NetClient {
     this.opts.afterInterpolate?.(w);
   }
 
-  /** Bring the local world in line with `cur` (diffed against the previously applied state, which may be an older tick). */
-  private applyState(w: World, tick: number, prev: WorldState | undefined, cur: WorldState, base?: WorldState): void {
-    if (prev) for (const netId of prev.keys()) if (!cur.has(netId) && !this.statics.has(netId)) this.despawn(w, netId);
+  /** Bring the local world in line with `d.state` (diffed against the previously applied state, which may be an older tick). */
+  private applyState(w: World, tick: number, prevTick: number, prev: WorldState | undefined, baseTick: number, d: DecodedDelta, base?: WorldState): void {
+    const cur = d.state;
     const interpIdx = this.interpIndex;
     const ownedSet = this.owned, ctrlSet = this.controlled;
+    // ADR-832: O(|delta|) fast path when prev & base are both known. Even when baseTick < prevTick
+    // (normal 1-3 tick RTT), the union of netIds touched in d plus deltas in (baseTick, prevTick]
+    // is the exact superset of entities that can differ between prev and cur (~20-60 vs ~1,500+).
+    if (prev !== undefined && base !== undefined && base !== prev && baseTick < prevTick) {
+      const ids = this.applyScratch; ids.clear();
+      for (let i = 0; i < d.despawned.length; i++) ids.add(d.despawned[i]!);
+      for (let i = 0; i < d.spawned.length; i++) ids.add(d.spawned[i]!);
+      d.changed.forEach((_v, id) => { ids.add(id); });
+      for (const [t, list] of this.deltaTouched) {
+        if (t > baseTick && t <= prevTick) for (let i = 0; i < list.length; i++) ids.add(list[i]!);
+      }
+      ids.forEach((netId) => {
+        const es = cur.get(netId);
+        if (!es) {
+          if (prev.has(netId) && !this.statics.has(netId)) this.despawn(w, netId);
+          return;
+        }
+        const old = prev.get(netId);
+        let e = this.entities.get(netId);
+        if (e === undefined || !w.isAlive(e)) {
+          const env = w.environment;
+          if (netId === ENV_NET_ID && w.isAlive(env)) e = env;
+          else { e = w.create(); w.add(e, NetId, { id: netId }); }
+          this.entities.set(netId, e); this.netOf.set(e, netId);
+          this.writeComps(w, e, es, undefined, true);
+          const owned = this.isOwned(es);
+          if (owned) this.setOwned(w, netId, e, true, false);
+          this.opts.onSpawn?.(e, netId, owned, w);
+        } else if (old !== es) {
+          for (const ci of old?.keys() ?? []) if (!es.has(ci)) w.remove(e, this.schema.stores[ci]!.def);
+          const owned = this.isOwned(es);
+          if (owned !== ownedSet.has(netId)) this.setOwned(w, netId, e, owned, true);
+          this.writeComps(w, e, es, old, ownedSet.has(netId) || ctrlSet.has(netId));
+        }
+        if (interpIdx !== undefined && !ownedSet.has(netId) && !ctrlSet.has(netId)) {
+          const v = es.get(interpIdx);
+          if (v && old && base.get(netId)?.get(interpIdx) === v && this.interp.has(netId)) this.interp.hold(netId, tick);
+          else if (v) this.interp.push(netId, tick, this.decode(interpIdx, v));
+        }
+      });
+      if (interpIdx !== undefined) this.interp.holdAll(tick);
+      return;
+    }
+    if (prev !== undefined && base === prev) {
+      const despawned = d.despawned;
+      for (let i = 0; i < despawned.length; i++) {
+        const netId = despawned[i]!;
+        if (!this.statics.has(netId)) this.despawn(w, netId);
+      }
+      const spawned = d.spawned;
+      for (let i = 0; i < spawned.length; i++) {
+        const netId = spawned[i]!;
+        const es = cur.get(netId); if (!es) continue;
+        let e = this.entities.get(netId);
+        if (e === undefined || !w.isAlive(e)) {
+          const env = w.environment;
+          if (netId === ENV_NET_ID && w.isAlive(env)) e = env;
+          else { e = w.create(); w.add(e, NetId, { id: netId }); }
+          this.entities.set(netId, e); this.netOf.set(e, netId);
+          this.writeComps(w, e, es, undefined, true);
+          const owned = this.isOwned(es);
+          if (owned) this.setOwned(w, netId, e, true, false);
+          this.opts.onSpawn?.(e, netId, owned, w);
+        } else {
+          const old = prev.get(netId);
+          for (const ci of old?.keys() ?? []) if (!es.has(ci)) w.remove(e, this.schema.stores[ci]!.def);
+          const owned = this.isOwned(es);
+          if (owned !== ownedSet.has(netId)) this.setOwned(w, netId, e, owned, true);
+          this.writeComps(w, e, es, old, ownedSet.has(netId) || ctrlSet.has(netId));
+        }
+        if (interpIdx !== undefined && !ownedSet.has(netId) && !ctrlSet.has(netId)) {
+          const v = es.get(interpIdx);
+          if (v) this.interp.push(netId, tick, this.decode(interpIdx, v));
+        }
+      }
+      d.changed.forEach((diff, netId) => {
+        const es = cur.get(netId); if (!es) return;
+        const old = prev.get(netId);
+        let e = this.entities.get(netId);
+        if (e === undefined || !w.isAlive(e)) {
+          const env = w.environment;
+          if (netId === ENV_NET_ID && w.isAlive(env)) e = env;
+          else { e = w.create(); w.add(e, NetId, { id: netId }); }
+          this.entities.set(netId, e); this.netOf.set(e, netId);
+          this.writeComps(w, e, es, undefined, true);
+          const owned = this.isOwned(es);
+          if (owned) this.setOwned(w, netId, e, true, false);
+          this.opts.onSpawn?.(e, netId, owned, w);
+        } else {
+          const rm = diff.removed;
+          for (let i = 0; i < rm.length; i++) w.remove(e, this.schema.stores[rm[i]!]!.def);
+          const owned = this.isOwned(es);
+          if (owned !== ownedSet.has(netId)) this.setOwned(w, netId, e, owned, true);
+          this.writeCompsList(e, es, old, diff.changed, ownedSet.has(netId) || ctrlSet.has(netId));
+        }
+        if (interpIdx !== undefined && !ownedSet.has(netId) && !ctrlSet.has(netId)) {
+          const v = es.get(interpIdx);
+          if (v && old && old.get(interpIdx) === v && this.interp.has(netId)) this.interp.hold(netId, tick);
+          else if (v) this.interp.push(netId, tick, this.decode(interpIdx, v));
+        }
+      });
+      if (interpIdx !== undefined) this.interp.holdAll(tick);
+      return;
+    }
+    if (prev) for (const netId of prev.keys()) if (!cur.has(netId) && !this.statics.has(netId)) this.despawn(w, netId);
     cur.forEach((es, netId) => { // ADR-212: no [k, v] entry array per entity per snapshot
       const old = prev?.get(netId);
       let e = this.entities.get(netId);
@@ -460,6 +575,19 @@ export class NetClient {
   }
   private decode(ci: number, v: CompValues): number[] { const specs = this.schema.specs[ci]!; return v.map((x, i) => fromWire(specs[i]!, x)); }
 
+  /** ADR-832: write only the component indices reported as changed by decodeDelta (zero closure, no unchanged scan). */
+  private writeCompsList(e: Entity, es: EntityState, old: EntityState | undefined, changed: readonly number[], full: boolean): void {
+    const idx = entityIndex(e);
+    for (let k = 0; k < changed.length; k++) {
+      const ci = changed[k]!;
+      const v = es.get(ci); if (v === undefined) continue;
+      if (!full && ci === this.interpIndex && old?.has(ci)) continue;
+      const st = this.schema.stores[ci]!; const plan = this.writePlan(ci); const specs = this.schema.specs[ci]!;
+      if (!st.has(idx)) st.add(e, idx); else st.markChanged(idx);
+      const slot = st.slot(idx);
+      for (let i = 0; i < plan.length; i += 1) { const p = plan[i]!; (st.data[p.f] as TypedArrayLike)[slot * p.n + p.el] = fromWire(specs[i]!, v[i]!); }
+    }
+  }
   /** Writes changed comps. For remote entities the interpolated comp is left to interpolate() (except on spawn). */
   private writeComps(w: World, e: Entity, es: EntityState, old: EntityState | undefined, full: boolean): void {
     // ADR-105: direct typed-array writes via a per-component plan (same semantics as w.add/w.set: defaults on add,
@@ -538,7 +666,7 @@ export class NetClient {
     const data = st.data; // re-read each frame: component stores replace their typed arrays when they grow
     const out = this.interpOut;
     const n = fs.length;
-    for (const netId of this.interp.ids()) {
+    for (const netId of this.interp.activeIds()) {
       const e = this.entities.get(netId); if (e === undefined || !w.isAlive(e)) continue;
       const idx = entityIndex(e);
       if (!st.has(idx)) continue;

@@ -21,6 +21,7 @@
  * water tile, because callers also gate on `waterDepth`).
  */
 import { fnv1a, type World } from "@engine/core";
+import { isAuthority } from "./config.js";
 import { sharedWorldGen } from "./worldgen_shared.js";
 import { REGION_FEATURE_SCALE, REGION_HALF, REGION_SIZE, waterFeatureAt, waterFeatureLayout, ProceduralGenerator, type WaterFeatureLayout } from "@engine/world";
 
@@ -137,7 +138,11 @@ export function riverCurrentAt(world: World, x: number, y: number): { x: number;
     const len = Math.hypot(dx, dy) || 1;
     return { x: dx / len, y: dy / len };
   }
+  // ADR-665/832: never construct a cold ProceduralGenerator or run a 1536x1536 region build mid-tick
+  // on non-authority clients during prediction/reconcile (the server remains authoritative for network currents).
+  const shared = sharedWorldGen(world);
+  if (!shared && !isAuthority(world)) return undefined;
   const gen = seededGenerator(world);
-  if (sharedWorldGen(world)?.noColdBuilds && !gen.regionWarm(tx, ty)) return undefined; // ADR-665: no mid-tick region build (only loaded, hence warm, water is ever swum)
+  if (shared?.noColdBuilds && !gen.regionWarm(tx, ty)) return undefined;
   return gen.networkCurrentAt(tx, ty);
 }
