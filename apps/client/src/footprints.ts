@@ -26,7 +26,7 @@
  */
 import { Transform, type Entity, type World } from "@engine/core";
 import { seasonVisual, type VfxSpawn } from "@engine/render";
-import { Animal, animalDefs, chunkWetnessAt, Health, Survival, Vehicle, Zombie, type EnvironmentTuning } from "@engine/gameplay";
+import { Animal, animalDefs, chunkWetnessAt, Dead, Health, Survival, Vehicle, Zombie, type EnvironmentTuning } from "@engine/gameplay";
 
 export interface FootprintsTuning {
   fadeSeconds: number; snowCover: number; wetness: number; nearPlayerTiles: number; sampleTicks: number; maxFootprints: number;
@@ -46,7 +46,9 @@ export function footprintTuning(env: EnvironmentTuning | undefined): FootprintsT
 export function snowCoverOf(world: World): number { return seasonVisual(world).snow; }
 
 /** ADR-501: `track` = true stamps the animal track sprite, false the boot print (players, bots, zombies). */
-export interface FootprintStamp { x: number; y: number; untilTick: number; facing: number; variant: number; track: boolean; blood?: boolean; snow?: boolean; wheel?: boolean; label: string; tick: number; maker: Entity }
+export interface FootprintStamp { x: number; y: number; untilTick: number; facing: number; variant: number; track: boolean; blood?: boolean; snow?: boolean; wheel?: boolean; label: string; tick: number; maker: Entity;
+  /** ADR-838: total life in ticks (stamp -> untilTick). Alpha is remaining / life, so blood (2x a print's life) fades from its first tick instead of holding full for the first half. Absent on legacy stamps: the caller's fadeTicks. */
+  life?: number }
 export interface FootprintLastPos { x: number; y: number; tx: number; ty: number; step: number; }
 /** Transient per-client overlay store. `version` increments on every stamp (the render loop rebuilds the overlay when it changes). */
 export class FootprintStore {
@@ -58,6 +60,15 @@ export class FootprintStore {
   noted = new Set<string>();
   /** ADR-724: last stationary-drip tick per wounded mover. */
   lastBlood = new Map<Entity, number>();
+  /** ADR-838: movers last seen Dead; the sample that sees one alive again (respawned) wipes its blood. */
+  deadSeen = new Set<Entity>();
+}
+/** ADR-838: drop every blood stamp `maker` left, plus its drip clock (death/respawn: a fresh body carries no trail). */
+export function clearBloodOf(store: FootprintStore, maker: Entity): void {
+  store.lastBlood.delete(maker);
+  let n = 0;
+  for (const [k, s] of store.stamps) if (s.blood && s.maker === maker) { store.stamps.delete(k); store.noted.delete(k); n++; }
+  if (n) store.version++;
 }
 /** Renderer facing integer for a world heading (radians, atan2): 0 = world (1,0), +1 = +45 deg. */
 export const quantizeDir8 = (h: number): number => {
@@ -82,10 +93,15 @@ export function sampleFootprints(
   for (const [k, s] of store.stamps) if (s.untilTick <= tick) store.stamps.delete(k);
   const fadeTicks = Math.max(1, Math.round(tuning.fadeSeconds * 20));
   const near = tuning.nearPlayerTiles;
+  const deadReg = world.isRegistered(Dead); // bare test/preview worlds may not register the gameplay components
   for (const e of world.query([Transform])) {
     if (!isMover(world, e)) continue;
     const t = world.get(e, Transform); if (!t) continue;
     const tx = Math.floor(t.x), ty = Math.floor(t.y);
+    // ADR-838: a dead mover drips nothing; the sample that finds it alive again has respawned — wipe its old
+    // trail and re-anchor its position so the teleport to the spawn point stamps no print or drip line.
+    if (deadReg && world.has(e, Dead)) { store.deadSeen.add(e); store.lastBlood.delete(e); continue; }
+    if (store.deadSeen.delete(e)) { clearBloodOf(store, e); store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step: 0 }); }
     const last = store.lastPos.get(e);
     const moved = !last || last.tx !== tx || last.ty !== ty;
     // Record the position even when nothing stamps (standing still must not stamp on the next sample).
@@ -100,7 +116,7 @@ export function sampleFootprints(
         store.lastBlood.set(e, tick);
         const bk = `b${tx},${ty},${Math.floor(tick / 40)}`;
         if (!store.stamps.has(bk)) {
-          store.stamps.set(bk, { x: t.x, y: t.y, untilTick: tick + fadeTicks * 2, facing: last ? quantizeDir8(Math.atan2(t.y - last.y, t.x - last.x)) : 0, variant: 0, track: false, blood: true, label: trackLabel(world, e), tick, maker: e });
+          store.stamps.set(bk, { x: t.x, y: t.y, untilTick: tick + fadeTicks * 2, life: fadeTicks * 2, facing: last ? quantizeDir8(Math.atan2(t.y - last.y, t.x - last.x)) : 0, variant: 0, track: false, blood: true, label: trackLabel(world, e), tick, maker: e });
           store.version++;
         }
       }
@@ -121,7 +137,7 @@ export function sampleFootprints(
     const key = isVeh ? `w${tx},${ty}` : `${tx},${ty}`;
     store.stamps.delete(key); // re-stamping a tile refreshes it (moves it to the back of the eviction order)
     // ADR-501 / ADR-816: animals leave paw tracks, vehicles leave snow wheel ruts, players/bots/zombies leave boot prints.
-    store.stamps.set(key, { x: t.x + ox, y: t.y + oy, untilTick: tick + fadeTicks, facing, variant, track: world.has(e, Animal), blood: false, snow: onSnow, wheel: isVeh, label: trackLabel(world, e), tick, maker: e });
+    store.stamps.set(key, { x: t.x + ox, y: t.y + oy, untilTick: tick + fadeTicks, life: fadeTicks, facing, variant, track: world.has(e, Animal), blood: false, snow: onSnow, wheel: isVeh, label: trackLabel(world, e), tick, maker: e });
     store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step: step + 1 });
     store.version++;
   }
@@ -133,6 +149,7 @@ export function sampleFootprints(
   }
 }
 
+const MIN_ALPHA = 1 / 255;
 /**
  * Build the one-frame VFX overlay for the current footprints (the StallLayer pattern: the caller
  * replaces renderer.vfx.overlay before each render). Alpha fades linearly with remaining life;
@@ -152,7 +169,10 @@ export function collectFootprintOverlays(
     if (out.length >= max) break;
     const remaining = s.untilTick - tick;
     if (remaining <= 0) continue;
-    const alpha = Math.max(0, Math.min(1, remaining / fadeTicks));
+    // ADR-838: fade over the stamp's OWN life (blood lives 2x a print), so alpha falls linearly from 1 at the stamp tick
+    // to 0 at expiry; a stamp that has faded below one 8-bit alpha step is skipped (expired cleanly, never drawn invisible).
+    const alpha = Math.min(1, remaining / (s.life ?? fadeTicks));
+    if (alpha < MIN_ALPHA) continue;
     out.push({
       // ADR-794: the sim moves on the z=0 plane and the view lifts every entity onto its
       // terrain step (groundZ); a decal stamped at z 0 sat a full step off the feet on any

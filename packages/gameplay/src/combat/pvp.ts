@@ -133,7 +133,7 @@ export function respawnPlayer(world: World, e: Entity): RespawnReject {
   world.remove(e, Dead); if (world.has(e, Burning)) world.remove(e, Burning); if (world.has(e, CombatTag)) world.remove(e, CombatTag);
   clearAfflictions(world, e); // Task 33: death clears diseases / illnesses / wetness — respawn with no health issues
   world.set(e, Transform, { x: p.x, y: p.y, z: p.z ?? 0 }); // ADR-515: the point's floor, not the floor they died on
-  world.setField(e, Health, "hp", Math.max(1, max * PVP.respawnHealthFrac));
+  world.setField(e, Health, "hp", Math.min(max, Math.max(1, max * PVP.respawnHealthFrac))); // ADR-838: full health (data: respawnHealthFrac 1) — a half-health respawn sat under the 60% blood-drip line and bled on arrival
   world.setField(e, Survival, "hunger", PVP.respawnHunger); world.setField(e, Survival, "thirst", PVP.respawnThirst); world.setField(e, Survival, "stamina", world.getField(e, Survival, "maxStamina")!);
   world.setField(e, Survival, "bodyTemp", vt.bodyTempNormal); // ADR-252: a hypothermic corpse respawned at 30 C and died again within seconds
   if (world.has(e, AnimState)) world.set(e, AnimState, { anim: Anim.Idle, startTick: world.tick });
