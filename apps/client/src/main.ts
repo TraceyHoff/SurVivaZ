@@ -86,6 +86,7 @@ import { controlLabel, mountFarmPrompt, quickUseFires, type PromptDevice } from 
 import { attachContextRecovery, effectiveLevel, retryIsoAtSafe } from "./gl-recovery.js";
 import { BootUI, loadSettings, newWorldRules } from "./menu.js";
 import { EDIT_CHAR_KEY, creatorShotFromQuery, creatorShotLook, loadCharacter, previewModeFromQuery, saveCharacter, showCharacterCreator, type CharacterSaveKind, type StoredCharacter } from "./character-creator.js";
+import { releaseSurveyPool } from "./survey-parallel.js";
 import { sampleDayClock, sunFraction } from "./day-clock.js";
 import { TUTORIAL_STEPS, TutorialProgress, tutorialKey } from "./tutorial/steps.js";
 import { mountTutorial } from "./tutorial/overlay.js";
@@ -971,6 +972,7 @@ if (creatorShot) {
       fx: { get: () => fxLayer.settings(), set: (v) => { saveFx(v); fxLayer.apply(v); }, click: () => audio.ui("ui.click") },
       setQuality: (p) => iso?.renderer.setQualityPreset(p),
       qualityInfo: () => (iso && "quality" in iso.renderer ? (iso.renderer as { quality: { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } }).quality : undefined) });
+    releaseSurveyPool(); // ADR-843: terminate idle New World seed-survey workers (~48 MB) immediately on world entry
     startIso(); // ADR-761: a menu choice always starts the build (session paths below await isoReady)
     if (choice.kind === "singleplayer" || choice.kind === "host") menuWorldSeed = choice.seed ?? menuWorldSeed;
     const kind: CharacterSaveKind = choice.kind === "singleplayer" ? "singleplayer" : choice.kind === "host" ? "hosted" : "remote";
@@ -1031,7 +1033,7 @@ if (creatorShot) {
       // due) and the build screen is already down — the player is looking at the finished world, so they may move
       // NOW. signalReady's wait + drain would hold the loading-input gate (ADR-642) for up to its 25 s cap while
       // the world sits on screen, frozen, whenever anything new walked into view meanwhile.
-      if (!reshown) sendIntent(readyIntent());
+      if (!reshown) { stampRetierClock(); sendIntent(readyIntent()); }
       else await signalReady(); // ADR-642: entry is the ready signal, sent once the view is fully rendered (ADR-643)
       rememberTierPlan();
       if (reshown && boot) { await boot.finish("World ready"); boot.hide(); }

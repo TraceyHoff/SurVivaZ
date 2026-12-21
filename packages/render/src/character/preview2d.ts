@@ -96,4 +96,14 @@ export class CharacterPreview2D {
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
+  /** ADR-843: release cached tinted offscreen canvases, image refs, and canvas backing store. */
+  dispose(): void {
+    this.pick++;
+    for (const c of this.tinted.values()) { c.width = 0; c.height = 0; }
+    this.tinted.clear();
+    this.ready.clear();
+    this.imgs.clear();
+    this.canvas.width = 0;
+    this.canvas.height = 0;
+  }
 }

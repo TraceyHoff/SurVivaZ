@@ -612,7 +612,7 @@ export class IsoView {
     onStage("renderer", 0);
     const q0 = new URLSearchParams(location.search);
     // WebGL2 -> Canvas2D sprites -> (main.ts) debug. Probe a FRESH canvas: a lost/blocked context on #game must not decide.
-    const probe = (k: "webgl2" | "2d"): unknown => document.createElement("canvas").getContext(k, k === "webgl2" ? { powerPreference: "default" } : undefined);
+    const probe = (k: "webgl2" | "2d"): unknown => { const c = document.createElement("canvas"); const ctx = c.getContext(k, k === "webgl2" ? { powerPreference: "default" } : undefined); if (ctx && k === "webgl2") (ctx as WebGL2RenderingContext).getExtension("WEBGL_lose_context")?.loseContext(); return !!ctx; };
     const kind = chooseRenderer(probe, { forceCanvas: q0.get("renderer") === "canvas" });
     const lightIndex = new LightPassageIndex(); // ADR-650: one provider instance shared by whichever renderer is built
     const make2d = (): IsoRenderer => { console.warn("[view] WebGL2 unavailable: Canvas2D sprite renderer"); const r2 = new Canvas2DRenderer(canvas); r2.occlusion = lightIndex; return r2 as unknown as IsoRenderer; };
@@ -873,7 +873,8 @@ export class IsoView {
     const view = new IsoView(renderer, registry, ov, lights); view.lightIndex = lightIndex; view.base = base; view.warmupResult = warmupResult ?? undefined; view.bootPhases = phases; view.paintedAtlasBytes = paintedAtlasBytes; view.registryNote = registryNote;
     // ADR-555: the boot manifest excluded the wear shards — the view owns the lazy load from here.
     view.deferredWearShards = bootWearShards; view.wearIO = wearIO; view.wearArtPackBase = packBase; view.wearDisabled = noCosmetics;
-    setPrefetchPaused(false);
+    // ADR-843: keep speculative menu prefetching paused once the renderer has booted — resuming
+    // warmAssetCache(warmUrls) on a cold cache floods first-session mobile gameplay with fetch + arrayBuffer + Cache.put storms.
     scheduleDeferredIcons();
     return view;
   }

@@ -969,6 +969,8 @@ export class AtlasManager {
   private swayById: (Float32Array | undefined)[] = [];
   /** Stream cosmetics-only atlases through the page pool (false = load everything at rebuild, the old behaviour). */
   streamWearables = true;
+  /** ADR-843: character-preview mode — retire all non-character atlases so a 1-character preview never decodes/uploads world art or pollutes resizeCache. */
+  characterOnly = false;
   /** Pool sizing (set before setRegistry). Default: the best scale that holds every streamed page, else the best
    *  scale holding minSlots. A creator preview wants sharp art and few pages: { coverAll: false, minSlots: 16 }. */
   poolPolicy: { coverAll: boolean; minSlots?: number; /** false: one wear pool sized to the largest page (pre-split behaviour) */ splitWear?: boolean } = { coverAll: true };
@@ -1443,7 +1445,7 @@ export class AtlasManager {
     };
     const list: AtlasRT[] = []; const lazyList: AtlasRT[] = [];
     const { lazyKeys, legacy, retired, vehKeys, bldKeys, streamKeys, bodyKeys, bodyPages, deferredKeys, zombieKeys } = atlasPoolSets(registry, sources, { streamWearables: this.streamWearables, streamVehicles: this.streamVehicles,
-      streamBuildingTiers: this.streamBuildingTiers, streamSheets: this.streamSheets, residentCreatures: this.residentCreatures, ktx2: !!this.ktx2Target, deferLate: this.deferLateSheets });
+      streamBuildingTiers: this.streamBuildingTiers, streamSheets: this.streamSheets, residentCreatures: this.residentCreatures, ktx2: !!this.ktx2Target, deferLate: this.deferLateSheets, characterOnly: this.characterOnly });
     this.placeholderCache.clear();
     this.bodyPageKeys = bodyPages;
     // ADR-512: explicit dirFrames rects are in the sheet's own px, so those sheets are never trim-repacked
@@ -3490,7 +3492,18 @@ export class AtlasManager {
     if (this.ctxCanvas) { this.ctxCanvas.removeEventListener("webglcontextlost", this.onCtxLost); this.ctxCanvas.removeEventListener("webglcontextrestored", this.onCtxRestored); this.ctxCanvas = undefined; }
     for (const [k, u] of this.held) this.assets.release(k, u);
     this.held = [];
-    const gl = this.gl; if (this.tex) gl.deleteTexture(this.tex); if (this.emisTex) gl.deleteTexture(this.emisTex); if (this.frameTex) gl.deleteTexture(this.frameTex);
+    const gl = this.gl;
+    if (this.tex) { gl.deleteTexture(this.tex); this.tex = null; }
+    if (this.emisTex) { gl.deleteTexture(this.emisTex); this.emisTex = null; }
+    if (this.frameTex) { gl.deleteTexture(this.frameTex); this.frameTex = null; }
+    if (this.sheenTex) { gl.deleteTexture(this.sheenTex); this.sheenTex = null; }
+    if (this.swayTex) { gl.deleteTexture(this.swayTex); this.swayTex = null; }
+    if (this.tintMaskTex) { gl.deleteTexture(this.tintMaskTex); this.tintMaskTex = null; }
+    if (this.poolTex) { gl.deleteTexture(this.poolTex); this.poolTex = null; }
+    if (this.tintTex) { gl.deleteTexture(this.tintTex); this.tintTex = null; }
+    this.deletePaletteTextures();
+    this.pools = [];
+    this.atlases = [];
   }
 }
 
@@ -3556,13 +3569,21 @@ export function buildSpriteTables(registry: AssetRegistry, list: AtlasRT[]): (Sp
 }
 
 /** Streaming flags `AtlasManager.rebuild` sorts atlases by (ADR-392 replays them at build time). */
-export interface AtlasPoolFlags { streamWearables: boolean; streamVehicles: boolean; streamBuildingTiers: boolean; streamSheets: boolean; residentCreatures: boolean; ktx2: boolean; /** ADR-651: sort DEFERRED_SHEET_RE atlases into the deferred pool (absent = off, the pre-ADR-651 partition). */ deferLate?: boolean }
+export interface AtlasPoolFlags { streamWearables: boolean; streamVehicles: boolean; streamBuildingTiers: boolean; streamSheets: boolean; residentCreatures: boolean; ktx2: boolean; /** ADR-651: sort DEFERRED_SHEET_RE atlases into the deferred pool (absent = off, the pre-ADR-651 partition). */ deferLate?: boolean; /** ADR-843: character-preview mode — retire every non-character atlas so only body/wearable sheets load. */ characterOnly?: boolean }
 /**
  * The lazy pool sets `AtlasManager.rebuild` uses: an atlas in none of lazy/legacy/veh/bld/body/stream is resident
  * (its PNG page loads at rebuild; its KTX2 twins are never read). Pure, so the build can replay it (ADR-392).
  */
 export function atlasPoolSets(registry: AssetRegistry, sources: ReadonlyMap<string, AtlasSource>, f: AtlasPoolFlags): { lazyKeys: Set<string>; legacy: Set<string>; retired: Set<string>; vehKeys: Set<string>; bldKeys: Set<string>; streamKeys: Set<string>; bodyKeys: Set<string>; bodyPages: Set<string>; deferredKeys: Set<string>; zombieKeys: Set<string> } {
   const lazyKeys = f.streamWearables ? wearableOnlyAtlases(registry) : new Set<string>();
+  if (f.characterOnly) {
+    const bodyPages = bodyAtlasKeys(registry);
+    const bodyKeys = new Set<string>();
+    if (f.ktx2 && f.streamWearables) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src?.ktx2 && bodyPages.has(a.key) && !lazyKeys.has(a.key) && !/^(blob|data):/.test(src.url)) bodyKeys.add(a.key); }
+    const retired = new Set<string>();
+    for (const a of registry.atlases.values()) if (!lazyKeys.has(a.key) && !bodyPages.has(a.key)) retired.add(a.key);
+    return { lazyKeys, legacy: new Set(), retired, vehKeys: new Set(), bldKeys: new Set(), streamKeys: new Set(), bodyKeys, bodyPages, deferredKeys: new Set(), zombieKeys: new Set() };
+  }
   const legacy = f.streamVehicles ? legacyDirFrameAtlases(registry) : new Set<string>();
   const retired = new Set<string>(); if (f.streamBuildingTiers) for (const a of registry.atlases.values()) if (RETIRED_BUILD_RE.test(a.key) && !lazyKeys.has(a.key) && !legacy.has(a.key)) retired.add(a.key);
   const vehKeys = new Set<string>(); if (f.streamVehicles) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src && !lazyKeys.has(a.key) && !legacy.has(a.key) && isStreamedVehicleAtlas(a.key, src.url)) vehKeys.add(a.key); }

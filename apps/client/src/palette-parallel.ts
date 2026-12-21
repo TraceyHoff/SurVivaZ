@@ -66,10 +66,15 @@ function adaptWorker(w: Worker): PaletteWorkerLike {
  * A worker that errors or times out is terminated and dropped; its job rejects so the
  * encoder falls back to the inline path for that page.
  */
+/** ADR-843: tear down idle palette workers after 15 s (matching ADR-751's survey-pool pattern) so 4 JS isolates (~48 MB) don't sit resident for the whole mobile session. */
+export const PALETTE_IDLE_MS = 15_000;
+
 export function createPaletteWorkerPool(opts: {
   size?: number;
   /** Per-job timeout (a wedged worker must never stall a page-in); default 60 s. */
   timeoutMs?: number;
+  /** ADR-843: idle teardown delay in ms (tests may pass a short value); default PALETTE_IDLE_MS. */
+  idleMs?: number;
   /** Injectable worker factory (tests pass a fake; production uses the real `Worker`). */
   createWorker?: () => PaletteWorkerLike;
 } = {}): PaletteWorkerPool | undefined {
@@ -77,6 +82,7 @@ export function createPaletteWorkerPool(opts: {
   if (!hasWorker && !opts.createWorker) return undefined;
   const size = opts.size ?? paletteWorkerPoolSize();
   const timeoutMs = opts.timeoutMs ?? 60_000;
+  const idleMs = opts.idleMs ?? PALETTE_IDLE_MS;
   const createWorker = opts.createWorker ?? ((): PaletteWorkerLike =>
     adaptWorker(new Worker(new URL("./palette-worker.ts", import.meta.url), { type: "module" })));
   const slots: PaletteSlot[] = [];
@@ -85,6 +91,18 @@ export function createPaletteWorkerPool(opts: {
   let nextId = 1;
   let terminated = false;
   let createFailed = false;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearIdle = (): void => { if (idleTimer !== undefined) { clearTimeout(idleTimer); idleTimer = undefined; } };
+  const armIdle = (): void => {
+    clearIdle();
+    if (terminated || pending.size || queue.length || !slots.length || !(idleMs >= 0)) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined;
+      if (pending.size || queue.length) return;
+      for (const s of slots.splice(0)) { try { s.worker.terminate(); } catch { /* already gone */ } }
+    }, idleMs);
+    (idleTimer as { unref?: () => void }).unref?.();
+  };
 
   const removeSlot = (slot: PaletteSlot): void => {
     const i = slots.indexOf(slot);
@@ -103,6 +121,8 @@ export function createPaletteWorkerPool(opts: {
 
   const pump = (): void => {
     if (terminated || createFailed) return;
+    if (queue.length === 0) { armIdle(); return; }
+    clearIdle();
     while (queue.length > 0) {
       let slot = slots.find((s) => !s.busy);
       if (!slot) {
@@ -175,6 +195,7 @@ export function createPaletteWorkerPool(opts: {
     terminate(): void {
       if (terminated) return;
       terminated = true;
+      clearIdle();
       for (const job of pending.values()) {
         clearTimeout(job.timer);
         job.reject(new Error("[adr649] palette worker pool terminated"));

@@ -19339,3 +19339,25 @@ Accepted 2026-12-20. **Context.** A programmatic cross-reference of all 38 manif
 - **Wildfire VFX streaming & heat haze (`ff_flames`, `ff_atmosphere`, `fx_ff_heat_haze`):** Retained `fx_ff_brush_flame` and `fx_ff_smoke_dark` in `packages/render/src/IsoRenderer.ts` while vegetation is burning (0 bytes VRAM otherwise), and emitted `ff_heat_haze` in `packages/render/src/burning.ts` over intense burning vegetation (`intensity >= 0.45`).
 
 **Verification.** Added `apps/client/test/adr842_asset_wiring_audit.test.ts`; verified `pnpm typecheck`, `pnpm -r build`, `check-dist-size.mjs` (< 800 MB), full `vitest run`, and 3-platform headless Playwright (Galaxy A16 touch 412×915, PC 1280×800, Xbox Edge 1920×1080) with 0 errors.
+
+## ADR-843: First-session New World mobile performance & teardown (SurVivaZ)
+Accepted 2026-12-20. **Context.** Side-by-side profiling on emulated Samsung Galaxy A16 (412×915, DPR 2.625, 4× CPU throttle) comparing Path A (Title Menu → New World → Character Creator → Enter World) against Path B (Reloaded Save) revealed why a fresh world after Character Creation ran heavier than reloading that same save:
+1. `createCharacterPreview()` in the Character Creator opened a second WebGL2 `IsoRenderer` + `AtlasManager` over all 985 game atlases, decoding/resizing ~150 world atlases at cold scale and inserting them into the module-global `resizeCache` (`WeakMap` keyed on the main game's live source images), pinning ~60–80 MB of extra JS/bitmap heap across the entire first session.
+2. `AtlasManager.dispose()` deleted only `tex`, `emisTex`, and `frameTex`, leaking `sheenTex`, `swayTex`, `tintMaskTex`, `poolTex`, `tintTex`, and palette-pool textures (+13 live WebGL2 textures on Path A vs Path B); `CharacterPreview2D` also lacked a `dispose()` to release cached tinted canvases and backing store.
+3. `view.ts`'s `chooseRenderer` probe left a live 300×150 WebGL2 context open without calling `WEBGL_lose_context`, and `view.ts` resumed speculative menu prefetching (`setPrefetchPaused(false)`) right as gameplay started, triggering cold-cache `warmAssetCache(warmUrls)` download/Cache-Storage storms during Path A gameplay.
+4. `main.ts` skipped `stampRetierClock()` on the `!reshown` entry branch after `buildWorld()`, allowing premature mid-play atlas re-tiers.
+5. `palette-parallel.ts` kept 4 palette worker isolates alive for the entire session with no idle teardown (~48 MB worker heap), and `survey-parallel.ts` kept 4 New World seed-survey workers alive 20 s into gameplay; `menu.ts` left `reliefCache` and the SVG preview data-URL retained until GC.
+
+**Decision / fixes.**
+- **Character-only preview atlases & clean teardown (`packages/render/src/assets/atlasManager.ts`, `packages/render/src/character/preview.ts`, `packages/render/src/character/preview2d.ts`, `apps/client/src/character-creator.ts`):** Added `AtlasManager.characterOnly` / `AtlasPoolFlags.characterOnly` so `createCharacterPreview()` retires all non-character atlases (zero world-atlas decodes or `resizeCache` pollution). Fixed `AtlasManager.dispose()` to delete all allocated textures and clear pools/atlases; added `CharacterPreview2D.dispose()` and zeroed preview canvas backing stores on teardown. On coarse-pointer phones (`shouldUpgradePreviewToWebGL`), kept `auto` mode on the crisp integer-scaled `CharacterPreview2D` instead of opening a redundant second WebGL2 context alongside `#game` (PC, Xbox Edge, shot mode, and explicit `webgl2` keep WebGL2).
+- **Zero leaked probe context & no in-play prefetch storm (`apps/client/src/view.ts`):** Immediately call `WEBGL_lose_context.loseContext()` on the `chooseRenderer` probe context and keep speculative menu prefetching paused once `IsoView.create()` completes.
+- **Entry re-tier clock & worker/menu cleanup (`apps/client/src/main.ts`, `apps/client/src/survey-parallel.ts`, `apps/client/src/palette-parallel.ts`, `apps/client/src/menu.ts`):** Call `stampRetierClock()` on the `!reshown` entry branch; export `releaseSurveyPool()` and invoke it on menu exit; add `PALETTE_IDLE_MS = 15_000` idle worker teardown to `createPaletteWorkerPool`; clear `reliefCache` and the SVG `src` on world-seed screen cleanup.
+
+**Measured impact (emulated Galaxy A16, 412×915, DPR 2.625, 4× CPU, Path A First Session):**
+- Time to playable: `28,742 ms → 18,304 ms` (-36%).
+- Pure-walk JS heap (start → peak): `212.6 → 251.8 MB` down to `152.7 → 181.5 MB` (-60 MB start / -70 MB peak).
+- Pure-walk `frameMs` avg/p50: `332.8 / 316.7 ms → 302.5 / 283.4 ms` (`3.0 → 3.3 fps`); `rafWorkMs` p50 `33.5 → 30.9 ms`.
+- Active WebGL2 contexts `2 → 1`, live WebGL2 textures `34 → 21` (exact parity with Path B), active Web Workers `7 → 3`.
+
+**Verification.** Added `apps/client/test/adr843_first_session_perf.test.ts`; verified `pnpm typecheck`, `pnpm -r build`, `check-dist-size.mjs` (< 800 MB), full `vitest run`, and 3-platform headless Playwright (Galaxy A16 touch 412×915, PC 1280×800, Xbox Edge 1920×1080) with 0 console/page errors.
+

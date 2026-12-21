@@ -70,6 +70,12 @@ class SurveyPool {
   constructor(private readonly size: number, private readonly createWorker: () => SurveyWorkerLike, private readonly idleMs = SURVEY_IDLE_MS) {}
   /** Live worker count (tests / diag). */
   get workers(): number { return this.slots.length; }
+  /** ADR-843: immediately terminate idle workers (e.g. when leaving the New World screen into gameplay). */
+  releaseIdle(): void {
+    if (this.pending.size || this.queue.length) return;
+    if (this.idleTimer !== undefined) { clearTimeout(this.idleTimer); this.idleTimer = undefined; }
+    for (const s of this.slots.splice(0)) { try { s.worker.terminate(); } catch { /* gone */ } }
+  }
   private armIdle(): void {
     if (this.idleTimer !== undefined) { clearTimeout(this.idleTimer); this.idleTimer = undefined; }
     if (this.pending.size || this.queue.length || !this.slots.length || !(this.idleMs >= 0)) return;
@@ -166,6 +172,9 @@ function getPool(opts: SurveyParallelOpts = {}): SurveyPool | undefined {
   pool = new SurveyPool(size, () => adaptWorker(new Worker(new URL("./survey-worker.ts", import.meta.url), { type: "module" })));
   return pool;
 }
+
+/** ADR-843: terminate idle survey workers immediately on world entry instead of holding ~48 MB for SURVEY_IDLE_MS. */
+export function releaseSurveyPool(): void { pool?.releaseIdle(); }
 
 /** Relief survey across the pool; `undefined` => caller falls back to the sync path. */
 export async function reliefParallel(seed: number, stride: number, opts: SurveyParallelOpts = {}): Promise<WorldPreview | undefined> {

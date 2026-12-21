@@ -196,7 +196,14 @@ function iconInto(b: HTMLButtonElement, base: string | undefined, name: string, 
   const text = b.textContent; b.textContent = ""; b.append(img); img.addEventListener("error", () => { img.remove(); b.textContent = text; });
 }
 export interface CreatorPreviewSource { registry: AssetRegistry; sources: ReadonlyMap<string, AtlasSource>; mode?: CreatorPreviewMode;
-  /** test hooks */ createGl?: typeof createCharacterPreview; create2d?: (cv: HTMLCanvasElement, o: ConstructorParameters<typeof CharacterPreview2D>[1]) => Pick<CharacterPreview2D, "setAppearance" | "setFacing" | "resize" | "renderNow" | "facing"> }
+  /** test hooks */ createGl?: typeof createCharacterPreview; create2d?: (cv: HTMLCanvasElement, o: ConstructorParameters<typeof CharacterPreview2D>[1]) => Pick<CharacterPreview2D, "setAppearance" | "setFacing" | "resize" | "renderNow" | "facing"> & { dispose?: () => void } }
+/** ADR-843: phones (coarse pointer + narrow viewport) stay on crisp integer-scaled Canvas2D in auto mode so the creator never opens a second WebGL2 context alongside #game. */
+export function shouldUpgradePreviewToWebGL(win: Window | null | undefined): boolean {
+  if (!win) return true;
+  const coarse = typeof win.matchMedia === "function" && win.matchMedia("(pointer: coarse)").matches;
+  const narrow = Math.min(win.innerWidth || 9999, win.innerHeight || 9999) < 700;
+  return !(coarse && narrow);
+}
 export type CreatorPreviewMode = "auto" | "webgl2" | "canvas2d";
 /** ?creator=2d (or ?creator=canvas2d) forces the Canvas2D preview. */
 export const previewModeFromQuery = (q: URLSearchParams): CreatorPreviewMode => (/^(2d|canvas2d)$/.test(q.get("creator") ?? "") ? "canvas2d" : "auto");
@@ -237,7 +244,7 @@ export async function createPreviewDriver(host: HTMLElement, src: CreatorPreview
       const o = { registry: src.registry, binding: charArt() === "v1" ? coreAppearanceBinding(cat) : withCharArt(coreAppearanceBinding(cat), charArt(), src.registry.ids.sprites), appearance: look, sources: src.sources, facing };
       const pv = src.create2d ? src.create2d(cv, o) : new CharacterPreview2D(cv, o); pv.resize(PREVIEW_CSS.w, PREVIEW_CSS.h, dpr); host.append(cv);
       let cur = look; const loaded = pv.setAppearance(look);
-      return { kind: "canvas2d", loaded, set: (a) => { cur = a; void pv.setAppearance(cur); }, facing: (k) => pv.setFacing(k), frame: (t) => pv.renderNow(t), dispose: () => cv.remove() };
+      return { kind: "canvas2d", loaded, set: (a) => { cur = a; void pv.setAppearance(cur); }, facing: (k) => pv.setFacing(k), frame: (t) => pv.renderNow(t), dispose: () => { pv.dispose?.(); cv.width = 0; cv.height = 0; cv.remove(); } };
     } catch (e) { console.warn("[creator] Canvas2D preview failed:", e); cv.remove(); return undefined; }
   };
   if (src.mode === "canvas2d") return build2d();
@@ -259,6 +266,7 @@ export async function createPreviewDriver(host: HTMLElement, src: CreatorPreview
   // main thread), or after 1.2s where requestIdleCallback is unavailable. Closing the creator first
   // cancels the start entirely instead of building a preview nobody will see.
   const win = doc.defaultView;
+  if (!shouldUpgradePreviewToWebGL(win)) return twoD;
   const glSignal = { get aborted() { return disposed; } };
   const startGl = (): void => {
     if (disposed) return;

@@ -96,6 +96,8 @@ export async function createCharacterPreview(target: HTMLCanvasElement | HTMLEle
   renderer.backdrop = hexRgb(backdrop);
   // one character: a small pool of sharp pages (paged in on selection) instead of the whole wardrobe at crowd scale
   renderer.atlas.poolPolicy = { coverAll: false, minSlots: 16 };
+  // ADR-843: never decode/resize/upload 150+ world atlases (or pollute resizeCache) for a 1-character preview
+  renderer.atlas.characterOnly = true;
   // the doll is the only thing on screen: character art (bodies + wearables) stays on the hot x1 tier, everything else
   // in the registry goes cold first, so a low GPU budget shrinks scenery we never draw instead of blurring the doll
   renderer.atlas.magNearest = true;
@@ -208,7 +210,7 @@ export async function createCharacterPreview(target: HTMLCanvasElement | HTMLEle
       if (disposed) return; disposed = true; cancelAnimationFrame(raf); ro?.disconnect(); for (const u of unbinds) u();
       canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp); canvas.removeEventListener("wheel", onWheel);
-      renderer.dispose(); if (own) canvas.remove();
+      renderer.dispose(); canvas.width = 0; canvas.height = 0; if (own) canvas.remove();
     },
   };
 }

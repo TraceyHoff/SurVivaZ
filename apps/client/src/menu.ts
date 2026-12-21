@@ -610,7 +610,7 @@ export class BootUI {
         footer.dataset["ws"] = "footer";
         this.screen([["Create world", next], ["Back", back, "alt"]], back, "<h2>New world</h2>", label, seedRow, previewWrap, zoomRow, spawnRow, note, chosen, footer);
         this.root.dataset["page"] = "world-seed";
-        this.cleanup = () => { clearTimeout(previewTimer); clearTimeout(surveyTimer); surveyRun++; delete this.root.dataset["page"]; };
+        this.cleanup = () => { clearTimeout(previewTimer); clearTimeout(surveyTimer); surveyRun++; reliefCache.clear(); preview.removeAttribute("src"); delete this.root.dataset["page"]; };
       };
       const main = (): void => {
         const extra: HTMLElement[] = [];
