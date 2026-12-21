@@ -10,6 +10,7 @@ export * from "./spawnPoints.js";
 export * from "./chunkManager.js";
 export * from "./chunkCodec.js";
 export * from "./worldgenCache.js";
+export * from "./worldgenHandoff.js";
 export * from "./interest.js";
 export * from "./hierarchical.js";
 export * from "./building.js";

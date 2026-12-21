@@ -7,6 +7,7 @@ import type { ClientTransport } from "@engine/net";
 import { catalogFromSnapshot } from "./catalog-snapshot.js";
 import { createLocalServer, localStatus, openBrowserStore, type LocalServer } from "./local.js";
 import type { FromWorker, ToWorker } from "./local-worker-protocol.js";
+import { worldgenHandoffBox } from "@engine/world";
 
 const scope = globalThis as unknown as { postMessage(m: FromWorker): void; onmessage: ((ev: { data: ToWorker }) => void) | null };
 const post = (m: FromWorker): void => scope.postMessage(m);
@@ -48,10 +49,12 @@ function handle(m: ToWorker): void {
 
 async function init(i: Parameters<typeof handle>[0] extends infer T ? T extends { t: "init"; init: infer I } ? I : never : never): Promise<void> {
   try {
+    // ADR-845: one-shot box — the ~14 MB of region plans live only in the generator after the game server takes them.
+    const handoff = worldgenHandoffBox(i.worldgenHandoff); delete i.worldgenHandoff;
     localStatus.state = "opening-store"; status();
     const store = await openBrowserStore(i.dbName); status();
     localStatus.state = "starting"; status();
-    local = await createLocalServer({ store, bots: i.bots, ...(i.devSandbox ? { devSandbox: true } : {}), ...(i.worldRules ? { worldRules: i.worldRules } : {}), ...(i.catalog && i.catalog.size ? { catalog: catalogFromSnapshot(i.catalog) } : {}), ...(i.seed !== undefined ? { seed: i.seed } : {}), ...(i.spawnIndex !== undefined ? { spawnIndex: i.spawnIndex } : {}), log: (msg) => post({ t: "log", msg }) });
+    local = await createLocalServer({ store, bots: i.bots, ...(i.devSandbox ? { devSandbox: true } : {}), ...(i.worldRules ? { worldRules: i.worldRules } : {}), ...(i.catalog && i.catalog.size ? { catalog: catalogFromSnapshot(i.catalog) } : {}), ...(i.seed !== undefined ? { seed: i.seed } : {}), ...(i.spawnIndex !== undefined ? { spawnIndex: i.spawnIndex } : {}), worldgenHandoff: handoff, log: (msg) => post({ t: "log", msg }) });
     last = performance.now(); loop();
     post({ t: "ready" }); status();
     for (const m of pending.splice(0)) handle(m);

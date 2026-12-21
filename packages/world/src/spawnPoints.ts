@@ -23,6 +23,7 @@ import { fnv1a, Rng } from "@engine/core";
 import { CHUNK_SIZE } from "./chunk.js";
 import { isWaterId } from "./waterDepth.js";
 import { ProceduralGenerator } from "./generator.js";
+import { regionPlansInterchangeable, worldgenSignature } from "./worldgenCache.js";
 
 export interface SpawnPoint { x: number; y: number }
 export interface SpawnPointOptions {
@@ -63,15 +64,22 @@ const SPAWN_TRIES_PER_SEPARATION = 200;
  * Bounded at 64 seeds. */
 const spawnMemo = new Map<string, SpawnPoint[]>();
 export function computeSpawnPoints(gen: ProceduralGenerator, o: SpawnPointOptions = {}): SpawnPoint[] {
-  if (o.radius !== undefined || o.tile !== undefined || o.fallbackTiles !== undefined || o.step !== undefined || o.outerRadius !== undefined) return computeSpawnPointsUncached(gen, o);
+  if (o.radius !== undefined || o.tile !== undefined || o.fallbackTiles !== undefined || o.step !== undefined || o.outerRadius !== undefined) return computeSpawnPointsShared(gen, o);
   const key = `${gen.opts.seed >>> 0}|${o.discRadius ?? SPAWN_DISC_RADIUS}|${o.clear ?? 2}`;
   const hit = spawnMemo.get(key);
   if (hit) return hit;
-  const pts = computeSpawnPointsUncached(gen, o);
+  const pts = computeSpawnPointsShared(gen, o);
   if (spawnMemo.size >= 64) spawnMemo.delete(spawnMemo.keys().next().value!);
   spawnMemo.set(key, pts);
   return pts;
 }
+
+/**
+ * ADR-845: the default-option spawn points of a seed, always sampled (never from the process memo). A plain generator
+ * ends up holding the region plans the sampling built (the survey worker exports them); the points are identical to
+ * computeSpawnPoints's, which is also what fills the memo.
+ */
+export function computeSpawnPointsUnmemoized(gen: ProceduralGenerator, o: SpawnPointOptions = {}): SpawnPoint[] { return computeSpawnPointsShared(gen, o); }
 
 /** ADR-827: the memoised default-option spawn points of a seed (undefined = not computed / primed in this process). */
 export function peekSpawnPoints(seed: number): SpawnPoint[] | undefined { return spawnMemo.get((seed >>> 0) + "|" + SPAWN_DISC_RADIUS + "|2"); }
@@ -88,14 +96,36 @@ export function primeSpawnPoints(seed: number, points: readonly SpawnPoint[]): b
   spawnMemo.set(key, points.map((p) => ({ x: p.x, y: p.y }))); return true;
 }
 
-function computeSpawnPointsUncached(passed: ProceduralGenerator, o: SpawnPointOptions = {}): SpawnPoint[] {
+/**
+ * ADR-845: the sampling generator for a caller's generator. A plain seed-only generator (the seed screen's, a headless
+ * server's) IS the sampler — its region plans stay warm in the caller's instance instead of being rebuilt from scratch
+ * by the next reader (the survey, the game generator). Any other generator (production node bands, test knobs) gets its
+ * own plain sampler, as ADR-672 requires.
+ */
+const isPlainGenerator = (g: ProceduralGenerator): boolean => worldgenSignature(g.opts).gen === worldgenSignature({ seed: g.opts.seed }).gen;
+
+/**
+ * ADR-845: sampling is the cold cost of a world start (the 5x5 disc of region plans: shore distances, rivers, massifs).
+ * When the caller's generator is not itself the sampler but its options cannot change a region plan (the production
+ * server generator: node bands / sunken caches / reeds only), the sampler's plans are installed into it, so the server's
+ * first chunk reads do not rebuild what the sampler just built. Plans are shared by reference, never mutated.
+ */
+function computeSpawnPointsShared(passed: ProceduralGenerator, o: SpawnPointOptions): SpawnPoint[] {
+  let sampler: ProceduralGenerator | undefined;
+  const pts = computeSpawnPointsUncached(passed, o, (g) => { sampler = g; });
+  if (sampler && sampler !== passed && regionPlansInterchangeable(sampler.opts, passed.opts)) passed.importRegionPlans(sampler.exportAllRegionPlans());
+  return pts;
+}
+
+function computeSpawnPointsUncached(passed: ProceduralGenerator, o: SpawnPointOptions = {}, onSampler?: (g: ProceduralGenerator) => void): SpawnPoint[] {
   // ADR-672: the points are a function of the SEED alone, so every read runs on a plain
   // seed-only generator — never on the caller's instance. A caller's generator may carry
   // production node bands (the server) or test knobs (rivers off, height caps) that
   // change node placement or tiles; if the sampling read them, the seed page (plain),
   // the server (banded) and ruin clearance (plain) would compute DIFFERENT points for
   // the same world, and the survey would promise spawns the server never uses.
-  const gen = new ProceduralGenerator({ seed: passed.opts.seed });
+  const gen = isPlainGenerator(passed) ? passed : new ProceduralGenerator({ seed: passed.opts.seed });
+  onSampler?.(gen);
   const clear = o.clear ?? 2;
   const nodeChunks = new Map<string, Set<number>>();
   const hasNode = (tx: number, ty: number): boolean => {

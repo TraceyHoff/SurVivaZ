@@ -8,7 +8,7 @@ import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSig
 import { parseChunkKey } from "@engine/world";
 /** Authoritative game server: world + gameplay + streaming chunks + persistence + NetServer sessions. */
 import { ChannelRegistry, CommandRejected, DEFAULT_TICK_HZ, FixedLoop, installCommandHandlers, cosmeticsHashes, type CosmeticCatalogLike, Membership, Owner, PlayerId, Season, SEASON_COUNT, TimeOfDay, Transform, World, type Entity, type PermissionsRes } from "@engine/core";
-import { CHUNK_SIZE, ChunkManager, DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, ProceduralGenerator, DRAINAGE_GEN, computeSpawnPoints, chunkKeyOf, type BuildingGrid, type PopulationSpawner } from "@engine/world";
+import { CHUNK_SIZE, ChunkManager, DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, ProceduralGenerator, DRAINAGE_GEN, computeSpawnPoints, applyWorldgenHandoff, type WorldgenHandoffBox, chunkKeyOf, type BuildingGrid, type PopulationSpawner } from "@engine/world";
 import { AI_SPAWN, computeAiSpawnPoints, type AiSpawnPoint, pickAiSpawnPoint, setAiSpawnPoints, spawnPoints, addTemporarySafeSpawnPoint, GAMEPLAY_COMMANDS, ARMS_COMMANDS, DISEASE_COMMANDS, HOTBAR_COMMANDS, RECLAIM_COMMANDS, MOVE_COMMANDS, stampAbandonedChunk, drainAbandonedStamps, ARMS_EVENT_RELIABILITY, Exploded, Reloaded, VehicleStationOpened, installPartyCommands, PartyInvitePending, installClanCommands, ClanInvitePending, ClanStatus, syncSocialMembership, clanState, encodeClanState, decodeClanState, loadClanState, queueCommand, edgeCommands, spawnPlayer, spawnResourceNode, isSunkenCacheNode, setSpawnPoints, spawnPoints as worldSpawnPoints, pickSpawnPoint, spawnPointAt, gameplayDefs, worldgenBands, computeWildCropTopUp, setIntent, IntentAction, nearestAttackTarget, targetLockOf, setTargetLock, cycleTargetLock, TargetMark, ResourceNode, PlayerIntent, registerGameplayCommands, installEconomy, installPopulation, installCustomization,
   appearanceServerHooks, applyReplication, installStallBuyHook, installViewBonus, setHitValidator, installPvp, PVP, installBedRespawn, installCraftQueue, installExpressionCommands, installVehicleCommands, installVehicleCraftCommands, installVehicleGuard, requestEmote, CraftQueue, CraftQueuesRes, playerNames, stallListing, listingRevision, stallOf, tillOf, StallHeader, StallOwnerKind, installMapMarkerCommands, MapMarker } from "@engine/gameplay";
 import { AppearanceServer, ChatServer, GroupReplicator, NameSync, NetServer, StallResult, StallServer, TileSync, validateHit, type ClientSession, type ServerTransport, type StallHooks } from "@engine/net";
@@ -77,6 +77,9 @@ export interface GameServerOptions {
   mode?: GameMode;
   /** Singleplayer only: the host that connects a virtual player (a loopback client driven by an AgentController). */
   virtualPlayers?: VirtualPlayerHost;
+  /** ADR-845: the seed screen's finished spawn points + region plans for this seed (ignored for any other seed). Installed before
+   *  the first chunk / spawn-point read so a cold world start does not recompute them; never changes what the seed generates. */
+  worldgenHandoff?: WorldgenHandoffBox;
   /** Override the seed's spawn points (tests / dev: e.g. [SPAWN] keeps every join co-located). */
   spawnPoints?: readonly { x: number; y: number }[];
   /** ADR-589: the world creator's chosen spawn point (index into the seed's twelve, picked on the
@@ -192,6 +195,10 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // regions the player's streaming / ADR-546 precompute warmed — and never build a cold region mid-tick (a 1536-tile
   // region build is ~1 s on a desktop core, seconds on a phone, and froze the singleplayer worker server).
   world.setResource(SharedWorldGenRes, { gen: generator, noColdBuilds: true });
+  // ADR-845: the seed screen already computed this seed's spawn points + region plans (off the UI thread): install them first, so the
+  // cache below and computeSpawnPoints / the first chunk reads find them. Only a matching seed + plan-compatible generator takes them.
+  const handoff = o.worldgenHandoff?.take();
+  if (handoff) { const h = applyWorldgenHandoff(generator, handoff); log(`worldgen handoff: spawn points ${h.spawnPrimed ? "primed" : "kept"}, ${h.regions} region plan(s)`); }
   // ADR-827: a saved world's browser map cache (spawn points, region plans) is bound to this generator and imported BEFORE
   // anything asks for spawn points: a warm start skips the ~25 s spawn survey and the 0.5-1.4 s region builds. No cache: no-op.
   const warm = warmWorldgen(o.store, generator, log);

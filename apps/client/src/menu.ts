@@ -6,6 +6,7 @@
 import { CHUNK_SIZE, PREVIEW, ProceduralGenerator, SURVEY_STRIDES, computeSpawnPoints, northUpToWorld, sampleWorldSurvey, worldPreviewSvg, worldToSurveyPixel, randomWorldSeed, type WorldPreview } from "@engine/world";
 import { defaultDefs } from "@engine/gameplay";
 import { reliefParallel, surveyWorkersAvailable } from "./survey-parallel.js";
+import { clearSeedHandoff, commitSeedHandoff, seedHandoffActive, seedSpawns, seedSpawnsSync } from "./seed-handoff.js";
 import { loadStoredSurvey, storeSurvey } from "./survey-cache.js";
 import { parseWorldSeed } from "./world-seed.js";
 import { localizeTemps, saveTempUnit } from "./hud-temp.js";
@@ -575,7 +576,8 @@ export class BootUI {
         };
         note.textContent = surveyNote(SURVEY_STRIDES[strideIdx]!);
         let previewTimer = 0, surveyTimer = 0, surveyRun = 0;
-        let surveyGen: { seed: number; gen: ProceduralGenerator; spawns: { x: number; y: number }[] } | undefined;
+        // ADR-845: `gen` exists only when the points were computed on this thread (no survey workers / a failed job); the relief fallback builds one on demand.
+        let surveyGen: { seed: number; gen: ProceduralGenerator | undefined; spawns: { x: number; y: number }[] } | undefined;
         // ADR-683: per-seed relief cache — a relief sweep costs seconds of generator work,
         // so a zoom round-trip or a reopened seed screen must not pay it again. Keyed by
         // stride; dropped wholesale when the seed changes (only the current seed's five
@@ -605,9 +607,12 @@ export class BootUI {
         const draw = (value: number): void => {
           const run = ++surveyRun; clearTimeout(surveyTimer);
           setMapLoading(true); // ADR-693: covered until this draw's map is complete
-          if (!surveyGen || surveyGen.seed !== value) {
-            reliefCache.clear();
-            const gen = new ProceduralGenerator({ seed: value }); surveyGen = { seed: value, gen, spawns: computeSpawnPoints(gen) };
+          // ADR-845: the seed's twelve spawn points (a multi-second disc survey) are computed in a survey worker, not on this thread;
+          // the region plans they build are staged for the game worker (seed-handoff.ts) until this seed starts or changes.
+          if (surveyGen && surveyGen.seed === value && seedHandoffActive(value)) { drawSurvey(value, run); return; }
+          if (!surveyGen || surveyGen.seed !== value) reliefCache.clear();
+          const adopt = (spawns: { x: number; y: number }[], gen: ProceduralGenerator | undefined): void => {
+            surveyGen = { seed: value, gen, spawns };
             surveySpawns = surveyGen.spawns;
             // ADR-672: points can sit anywhere in the disc — frame them. On a seed change
             // (never on a manual zoom), widen the survey to the smallest stride whose
@@ -615,9 +620,15 @@ export class BootUI {
             const farthest = Math.max(...surveySpawns.map((p) => Math.hypot(p.x, p.y)), 0);
             while (!zoomTouched && strideIdx < SURVEY_STRIDES.length - 1 && (PREVIEW.width * SURVEY_STRIDES[strideIdx]!) / 2 < farthest + 64) strideIdx++;
             refreshSpawnBtn(); // keep the button label in step with this seed's points
-          }
+            drawSurvey(value, run);
+          };
+          if (!surveyWorkersAvailable()) { const gen = new ProceduralGenerator({ seed: value }); adopt(seedSpawnsSync(value, gen), gen); return; } // no pool: the original synchronous path
+          void seedSpawns(value, () => new ProceduralGenerator({ seed: value })).then((r) => { if (run !== surveyRun) return; adopt(r.spawns, r.gen); }); // a newer draw superseded this one: drop it
+        };
+        const drawSurvey = (value: number, run: number): void => {
           const stride = SURVEY_STRIDES[strideIdx]!;
-          const { gen, spawns } = surveyGen;
+          const { spawns } = surveyGen!;
+          const surveyGenerator = (): ProceduralGenerator => (surveyGen!.gen ??= new ProceduralGenerator({ seed: value }));
           note.textContent = surveyNote(stride);
           zoomIn.disabled = strideIdx === 0; zoomOut.disabled = strideIdx === SURVEY_STRIDES.length - 1;
           preview.dataset["seed"] = String(value); // ADR-693: aria-busy stays true until setMapLoading(false) at completion
@@ -641,13 +652,13 @@ export class BootUI {
           // original synchronous sweep right here, exactly as before ADR-712 — the
           // async path would only fall back to it after a promise hop.
           if (!surveyWorkersAvailable()) {
-            const survey = sampleWorldSurvey(gen, stride);
+            const survey = sampleWorldSurvey(surveyGenerator(), stride);
             reliefCache.set(stride, survey); storeSurvey(value, stride, survey);
             withSurvey(survey); return;
           }
           void reliefParallel(value, stride).then((p) => {
             if (run !== surveyRun) return; // a newer draw superseded this one
-            const survey = p ?? sampleWorldSurvey(gen, stride);
+            const survey = p ?? sampleWorldSurvey(surveyGenerator(), stride);
             reliefCache.set(stride, survey); storeSurvey(value, stride, survey);
             withSurvey(survey);
           });
@@ -683,7 +694,7 @@ export class BootUI {
           if (value !== undefined) previewTimer = window.setTimeout(() => draw(value), 100);
         };
         seed.addEventListener("input", update); update();
-        const next = (): void => { const value = parseWorldSeed(seed.value, generated); if (value === undefined) { seed.focus(); return; } enterFullscreen(); finish({ kind, seed: value, spawnIndex: selectedSpawn, spawnName: spawnName(selectedSpawn) }); };
+        const next = (): void => { const value = parseWorldSeed(seed.value, generated); if (value === undefined) { seed.focus(); return; } enterFullscreen(); commitSeedHandoff(value); finish({ kind, seed: value, spawnIndex: selectedSpawn, spawnName: spawnName(selectedSpawn) }); };
         const random = mpButton("Random", "random-seed", () => { generated = randomWorldSeed(); seed.value = String(generated); update(); });
         seed.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); next(); } });
         const footer = document.createElement("div"); footer.className = "sticky-footer"; footer.dataset["role"] = "sticky-footer";
@@ -697,7 +708,7 @@ export class BootUI {
         footer.dataset["ws"] = "footer";
         this.screen([["Create world", next], ["Back", back, "alt"]], back, "<h2>New world</h2>", label, seedRow, previewWrap, zoomRow, spawnRow, note, chosen, footer);
         this.root.dataset["page"] = "world-seed";
-        this.cleanup = () => { clearTimeout(previewTimer); clearTimeout(surveyTimer); surveyRun++; reliefCache.clear(); preview.removeAttribute("src"); delete this.root.dataset["page"]; };
+        this.cleanup = () => { clearTimeout(previewTimer); clearTimeout(surveyTimer); surveyRun++; reliefCache.clear(); clearSeedHandoff({ keepCommitted: true }); /* ADR-845: leaving without Create world frees the staged plans now */ preview.removeAttribute("src"); delete this.root.dataset["page"]; };
       };
       const main = (): void => {
         const extra: HTMLElement[] = [];

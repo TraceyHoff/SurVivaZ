@@ -14,7 +14,7 @@ import { ClaimAccount, IndexedDbWorldStore, MemoryWorldStore, SetName, nameToWor
 import { detectDevice, isMobileHost, type DeviceHints } from "./p2p.js";
 import { MEMORY_BUDGETS } from "./memory-budget.js";
 import { createGameServer, giveBotAppearance, type GameMode, type GameServer } from "@engine/server/game";
-import { chunkKeyOf, randomWorldSeed } from "@engine/world";
+import { chunkKeyOf, randomWorldSeed, type WorldgenHandoffBox } from "@engine/world";
 import { Act, applyDemoInput, VEHICLE_CLIENT_OPTIONS, installDemoWorld, DEMO_COMMANDS, DEMO_EVENTS } from "@engine/server/protocol";
 
 /** Device-scaled default bot cap (ADR-105): phones get far fewer bots than desktops. */
@@ -29,6 +29,8 @@ export interface LocalServerOptions {
   store?: WorldStore; seed?: number;
   /** ADR-589: the creator's chosen spawn point index (world-generation screen), forwarded to the game server. */
   spawnIndex?: number;
+  /** ADR-845: the seed screen's finished spawn points + region plans for `seed`, installed before world generation starts. */
+  worldgenHandoff?: WorldgenHandoffBox;
   /** ADR-121: world rules for a new world (hordes on/off, grace days). */
   worldRules?: { hordes?: boolean; hordeGraceDays?: number; /** Task 22: AI humans spawn / are recruitable (default on). */ aiHumans?: boolean; /** ADR-535: ambient zombies (default on). */ zombies?: boolean; /** ADR-580: Creative mode (default off). */ creative?: boolean; /** ADR-720: Hardcore mode (default off). */ hardcore?: boolean };
   /** Default "singleplayer". "multiplayer" allows human bots only when AI humans are on (Task 22). */
@@ -146,7 +148,7 @@ export async function createLocalServer(o: LocalServerOptions = {}): Promise<Loc
   const connectBot = (x: number, y: number): boolean => { if (bots.length + queued.length + inflight >= maxBots) return false; queued.push({ x, y }); return true; };
   const game = createGameServer({
     animalCapMul: animalCapMulFor(maxBots, o.lowEnd ?? lowEndQuery()),
-    transport: serverTransport, ...(store ? { store } : {}), seed, mode, ...(o.devSandbox ? { devSandbox: true } : {}), ...(o.worldRules ? { worldRules: o.worldRules } : {}), ...(o.spawnIndex !== undefined ? { spawnIndex: o.spawnIndex } : {}),
+    transport: serverTransport, ...(store ? { store } : {}), seed, mode, ...(o.devSandbox ? { devSandbox: true } : {}), ...(o.worldRules ? { worldRules: o.worldRules } : {}), ...(o.spawnIndex !== undefined ? { spawnIndex: o.spawnIndex } : {}), ...(o.worldgenHandoff ? { worldgenHandoff: o.worldgenHandoff } : {}),
     ...(o.maxClients !== undefined ? { maxClients: o.maxClients } : {}), ...(o.serverFullDetail ? { serverFullDetail: o.serverFullDetail } : {}), ...(o.log ? { log: o.log } : {}), ...(o.catalog ? { catalog: o.catalog, randomAppearance: true } : {}),
     ...(o.joinNearClient ? { joinNearClient: o.joinNearClient } : {}), ...(o.aiSpawn ? { aiSpawn: o.aiSpawn } : {}),
     ...(o.population === false ? { population: false } : {}), ...(o.distantThrottle ? { distantThrottle: o.distantThrottle } : {}),

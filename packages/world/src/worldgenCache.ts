@@ -6,7 +6,7 @@
 import { fnv1a } from "@engine/core";
 import { CHUNK_AREA, CHUNK_SIZE } from "./chunk.js";
 import { decodeChunk, encodeChunk } from "./chunkCodec.js";
-import type { GeneratedChunk, NodePlacement, ProceduralOptions } from "./generator.js";
+import { DEFAULT_BANDS, type GeneratedChunk, type NodePlacement, type ProceduralOptions } from "./generator.js";
 
 /**
  * Bump whenever a change to world generation alters what a seed generates: terrain / height / water / river /
@@ -38,6 +38,22 @@ export function worldgenSignature(opts: ProceduralOptions): WorldgenSignature {
   const json = stable(opts);
   return { seed, gen: seed + ":" + hex(fnv1a(json, 0x8271)) + hex(fnv1a(json, 0x1827)) };
 }
+
+/**
+ * ADR-845: signature of every generator option that can change a REGION PLAN (water layout, massifs, canyons, rivers,
+ * shore distance). Node-only knobs (sunken caches, sink reeds) and band contents other than each band's (max, tile)
+ * thresholds (node kinds / chance / climate only place nodes and snow) never reach a plan, so the plain seed-only
+ * generator (what the seed screen and the spawn-point sampler use) and the production server generator share plans
+ * exactly when their signatures match. A mismatch (drainage:false legacy saves, test knobs) means "do not share".
+ */
+export function regionPlanSignature(opts: ProceduralOptions): string {
+  const o: Record<string, unknown> = { ...opts };
+  for (const k of ["sunkenCacheKind", "sunkenCacheChance", "sinkReedKind", "sinkReedChance"]) delete o[k];
+  o["bands"] = (opts.bands ?? DEFAULT_BANDS).map((b) => [b.max, b.tile]);
+  return stable(o);
+}
+/** ADR-845: true when a region plan built by a generator with options `from` is valid for one built with `to`. */
+export function regionPlansInterchangeable(from: ProceduralOptions, to: ProceduralOptions): boolean { return regionPlanSignature(from) === regionPlanSignature(to); }
 
 const GC_MAGIC = 0x4b484347; // "GCHK"
 const GC_VERSION = 1;

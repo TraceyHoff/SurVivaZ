@@ -87,6 +87,7 @@ import { attachContextRecovery, effectiveLevel, retryIsoAtSafe } from "./gl-reco
 import { BootUI, loadSettings, newWorldRules } from "./menu.js";
 import { EDIT_CHAR_KEY, creatorShotFromQuery, creatorShotLook, loadCharacter, previewModeFromQuery, saveCharacter, showCharacterCreator, type CharacterSaveKind, type StoredCharacter } from "./character-creator.js";
 import { releaseSurveyPool } from "./survey-parallel.js";
+import { clearSeedHandoff, takeSeedHandoff } from "./seed-handoff.js";
 import { sampleDayClock, sunFraction } from "./day-clock.js";
 import { TUTORIAL_STEPS, TutorialProgress, tutorialKey } from "./tutorial/steps.js";
 import { mountTutorial } from "./tutorial/overlay.js";
@@ -656,14 +657,18 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     // ADR-105: run the server sim + bots in a Web Worker (keeps the main thread for render/input, big win on phones);
     // ?worker=0, no Worker support, or a worker that fails/stalls on startup falls back to the in-tab server.
     const { startWorkerServer } = await dynImport(() => import("./local-bridge.js"));
+    // ADR-845: the seed screen's spawn points + region plans for this seed (computed off-thread while the player was choosing; an in-flight
+    // survey is awaited briefly — finishing it beats redoing it cold). One-shot: nothing of it stays on the main thread once the server has it.
+    const handoff = chosenSeed !== undefined ? await takeSeedHandoff(chosenSeed) : undefined;
+    releaseSurveyPool(); // ADR-843: a survey that was still running at world entry has finished now — terminate the workers
     // ADR-254: ?seed=N forces a reproducible world; otherwise createLocalServer picks a random seed for a new save.
     const seedParam = params.get("seed"); const seedOpt = chosenSeed !== undefined ? { seed: chosenSeed } : seedParam != null && seedParam !== "" && Number.isFinite(Number(seedParam)) ? { seed: Number(seedParam) } : {};
     let local: import("./local-bridge.js").LocalServerHandle | undefined = params.get("worker") === "0" ? undefined
-      : await startWorkerServer({ dbName, bots, devSandbox, worldRules: newWorldRules(fresh), catalog, status: localStatus, log, timeoutMs: 45000, ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}) });
+      : await startWorkerServer({ dbName, bots, devSandbox, worldRules: newWorldRules(fresh), catalog, status: localStatus, log, timeoutMs: 45000, ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}), ...(handoff ? { worldgenHandoff: handoff } : {}) });
     if (!local) {
       const store = await openBrowserStore(dbName);
       localStatus.state = "starting";
-      const inTab = await createLocalServer({ store, bots, devSandbox, worldRules: newWorldRules(fresh), ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}), ...(catalog ? { catalog } : {}), log });
+      const inTab = await createLocalServer({ store, bots, devSandbox, worldRules: newWorldRules(fresh), ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}), ...(handoff ? { worldgenHandoff: handoff.box } : {}), ...(catalog ? { catalog } : {}), log });
       pumpLocal = inTab.pump; if (devSandbox) (window as { __qaServer?: unknown }).__qaServer = inTab.game; // ADR-145 QA: in-tab server (?worker=0)
       local = { inWorker: false, createTransport: () => inTab.createTransport(), save: async () => { await inTab.game.persist?.saveAll(); }, stop: () => inTab.stop() };
     }
@@ -720,7 +725,9 @@ async function startHost(chosenSeed?: number, spawnIndex?: number): Promise<void
     // ADR-646: same catalog handoff as startSingleplayer — merge the deferred wear shards before
     // reading the catalog, or the hosted server starts without customization and drops every look.
     await isoReady; await iso?.ensureWearShards();
-    host = await startP2PHost({ ...(chosenSeed !== undefined ? { seed: chosenSeed } : {}), ...(spawnIndex !== undefined ? { spawnIndex } : {}), worldRules: newWorldRules(), signaling: await p2pSignaling(), store: await openBrowserStore(`engine-p2p-host-${params.get("player") ?? "1"}`), cap: cap.cap, capDetail: cap.detail,
+    const handoff = chosenSeed !== undefined ? await takeSeedHandoff(chosenSeed) : undefined; // ADR-845 (the hosted server runs in this tab)
+    releaseSurveyPool();
+    host = await startP2PHost({ ...(chosenSeed !== undefined ? { seed: chosenSeed } : {}), ...(spawnIndex !== undefined ? { spawnIndex } : {}), ...(handoff ? { worldgenHandoff: handoff.box } : {}), worldRules: newWorldRules(), signaling: await p2pSignaling(), store: await openBrowserStore(`engine-p2p-host-${params.get("player") ?? "1"}`), cap: cap.cap, capDetail: cap.detail,
       ...(iso?.registry.cosmetics?.size ? { catalog: iso.registry.cosmetics } : {}), log: (m) => console.info(`[host] ${m}`) });
   } catch (e) { backToMenu(`Couldn't host: ${e instanceof Error ? e.message : String(e)}`, "multiplayer"); return; }
   pumpLocal = host.local.pump;
@@ -893,8 +900,9 @@ const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number
   try {
     if (choice.kind === "singleplayer") await startSingleplayer(choice.seed, choice.spawnIndex);
     else await startHost(choice.seed, choice.spawnIndex);
-  } catch { stageRoute = undefined; return "failed"; }
+  } catch { stageRoute = undefined; clearSeedHandoff(); return "failed"; }
   stageRoute = undefined;
+  clearSeedHandoff(); // ADR-845: consumed by the start above; a failed start must not leave ~14 MB of plans staged
   if (session.status !== "connected") return "failed"; // startHost's failure path already returns to the menu
   await waitForPlayerSpawn();
   boot.progress(bp.update("creating", 1), bp.label); boot.setBuildPhase("creating", "done"); boot.setBuildPhase("loading", "active");
@@ -990,6 +998,7 @@ if (creatorShot) {
       setQuality: (p) => iso?.renderer.setQualityPreset(p),
       qualityInfo: () => (iso && "quality" in iso.renderer ? (iso.renderer as { quality: { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } }).quality : undefined) });
     releaseSurveyPool(); // ADR-843: terminate idle New World seed-survey workers (~48 MB) immediately on world entry
+    if (choice.kind !== "singleplayer" && choice.kind !== "host") clearSeedHandoff(); // ADR-845: only a started world consumes the staged seed-screen plans; any other entry frees them now
     startIso(); // ADR-761: a menu choice always starts the build (session paths below await isoReady)
     if (choice.kind === "singleplayer" || choice.kind === "host") menuWorldSeed = choice.seed ?? menuWorldSeed;
     const kind: CharacterSaveKind = choice.kind === "singleplayer" ? "singleplayer" : choice.kind === "host" ? "hosted" : "remote";

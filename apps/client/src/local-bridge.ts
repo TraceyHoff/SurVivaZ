@@ -6,7 +6,9 @@
 import type { Channel, ClientTransport } from "@engine/net";
 import { snapshotCatalog } from "./catalog-snapshot.js";
 import type { CosmeticCatalogLike } from "@engine/core";
-import type { FromWorker, ToWorker } from "./local-worker-protocol.js";
+import type { FromWorker, ToWorker, WorkerInit } from "./local-worker-protocol.js";
+import type { HandoffTicket } from "./seed-handoff.js";
+import { regionPlanBuffers } from "@engine/world";
 
 export interface LocalServerHandle {
   createTransport(): ClientTransport;
@@ -31,7 +33,7 @@ class WorkerClientTransport implements ClientTransport {
   /** @internal */ closed(): void { if (!this.open) return; this.open = false; for (const f of this.closeFns) f(); }
 }
 
-export async function startWorkerServer(o: { dbName: string; bots: number; devSandbox?: boolean; worldRules?: { hordes: boolean; hordeGraceDays: number; aiHumans?: boolean; zombies?: boolean; creative?: boolean; hardcore?: boolean }; catalog?: CosmeticCatalogLike | undefined; status: WorkerStatusSink; log?: (s: string) => void; timeoutMs?: number; makeWorker?: () => Worker; /** ADR-254 */ seed?: number; /** ADR-589: the creator's chosen spawn point index */ spawnIndex?: number }): Promise<LocalServerHandle | undefined> {
+export async function startWorkerServer(o: { dbName: string; bots: number; devSandbox?: boolean; worldRules?: { hordes: boolean; hordeGraceDays: number; aiHumans?: boolean; zombies?: boolean; creative?: boolean; hardcore?: boolean }; catalog?: CosmeticCatalogLike | undefined; status: WorkerStatusSink; log?: (s: string) => void; timeoutMs?: number; makeWorker?: () => Worker; /** ADR-254 */ seed?: number; /** ADR-589: the creator's chosen spawn point index */ spawnIndex?: number; /** ADR-845: the seed screen's spawn points + region plans (consumed at the init post) */ worldgenHandoff?: HandoffTicket }): Promise<LocalServerHandle | undefined> {
   if (!o.makeWorker && typeof Worker === "undefined") return undefined;
   let worker: Worker;
   try { worker = o.makeWorker ? o.makeWorker() : new Worker(new URL("./local-worker.ts", import.meta.url), { type: "module" }); } catch (e) { o.log?.(`worker unavailable: ${String(e)}`); return undefined; }
@@ -59,7 +61,16 @@ export async function startWorkerServer(o: { dbName: string; bots: number; devSa
     settle = (good, err) => { clearTimeout(to); settle = undefined; if (!good && err) o.log?.(`worker failed: ${err}`); resolve(good); };
     let catalog;
     try { catalog = o.catalog ? snapshotCatalog(o.catalog) : undefined; } catch (e) { o.log?.(`catalog snapshot failed: ${String(e)}`); }
-    post({ t: "init", init: { dbName: o.dbName, bots: o.bots, ...(o.devSandbox ? { devSandbox: true } : {}), ...(o.worldRules ? { worldRules: o.worldRules } : {}), ...(catalog ? { catalog } : {}), ...(o.seed !== undefined ? { seed: o.seed } : {}), ...(o.spawnIndex !== undefined ? { spawnIndex: o.spawnIndex } : {}) } });
+    const init: WorkerInit = { dbName: o.dbName, bots: o.bots, ...(o.devSandbox ? { devSandbox: true } : {}), ...(o.worldRules ? { worldRules: o.worldRules } : {}), ...(catalog ? { catalog } : {}), ...(o.seed !== undefined ? { seed: o.seed } : {}), ...(o.spawnIndex !== undefined ? { spawnIndex: o.spawnIndex } : {}) };
+    // ADR-845: the seed screen's finished worldgen work rides along (a handoff for another seed is ignored by the game server).
+    // take() drops the box's only reference, so once this post returns the main thread holds none of the ~14 MB of plans.
+    const handoff = o.worldgenHandoff?.box.take();
+    if (!handoff) worker.postMessage({ t: "init", init } satisfies ToWorker);
+    else {
+      const msg: ToWorker = { t: "init", init: { ...init, worldgenHandoff: handoff } };
+      try { worker.postMessage(msg, o.worldgenHandoff!.transfer ? regionPlanBuffers(handoff.regionPlans) : []); }
+      catch (e) { o.log?.(`worldgen handoff not sent: ${String(e)}`); worker.postMessage({ t: "init", init } satisfies ToWorker); }
+    }
   });
   if (!ok) { worker.terminate(); return undefined; }
   return {

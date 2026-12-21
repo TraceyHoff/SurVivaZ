@@ -65,6 +65,8 @@ export interface RegionPlanSnapshot {
   massifs?: Massif[]; canyons?: Canyon[]; rivers?: RiverNetwork;
   shore?: { dist: Uint8Array; flip: Uint8Array };
 }
+/** ADR-845: a region's memoised plan with its region coordinates (the unit of the seed screen -> game worker handoff). */
+export interface RegionPlanEntry { rx: number; ry: number; plan: RegionPlanSnapshot }
 /** ADR-546: one region's siting plan, in dependency order — water first (massifs/canyons/rivers
  *  all read the sited water layout), then massifs, canyons, river network. */
 export type RegionPlanPiece = "water" | "massifs" | "canyons" | "rivers" | "shore";
@@ -1197,6 +1199,22 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       if (this.regionShoreDist.size >= REGION_CACHE_CAP) { const k0 = this.regionShoreDist.keys().next().value!; this.regionShoreDist.delete(k0); this.regionSpeckFlip.delete(k0); }
       this.regionShoreDist.set(key, plan.shore.dist); this.regionSpeckFlip.set(key, plan.shore.flip); n++;
     }
+    return n;
+  }
+  /**
+   * ADR-845: every region plan this generator has memoised (references, not copies; the caller must not mutate them).
+   * Used to hand the seed screen's already-built plans to the game generator instead of rebuilding them.
+   */
+  exportAllRegionPlans(): RegionPlanEntry[] {
+    const keys = new Set<string>();
+    for (const m of [this.regionWater, this.regionMassifs, this.regionCanyons, this.regionRivers, this.regionShoreDist] as Array<Map<string, unknown>>) for (const k of m.keys()) keys.add(k);
+    const out: RegionPlanEntry[] = [];
+    for (const k of keys) { const [a, b] = k.split(","); const rx = Number(a), ry = Number(b); const plan = this.exportRegionPlan(rx, ry); if (plan) out.push({ rx, ry, plan }); }
+    return out;
+  }
+  /** ADR-845: importRegionPlan over a list; returns how many regions gained at least one piece. */
+  importRegionPlans(entries: readonly RegionPlanEntry[]): number {
+    let n = 0; for (const e of entries) if (this.importRegionPlan(e.rx, e.ry, e.plan) > 0) n++;
     return n;
   }
   private warmPlanPiece(piece: RegionPlanPiece, rx: number, ry: number): void {

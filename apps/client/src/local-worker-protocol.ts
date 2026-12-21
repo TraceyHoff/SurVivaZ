@@ -1,8 +1,9 @@
 /** Message protocol between the main thread and the singleplayer server Web Worker (ADR-105). */
 import type { Channel } from "@engine/net";
 import type { CatalogSnapshot } from "./catalog-snapshot.js";
+import type { WorldgenHandoff } from "@engine/world";
 
-export interface WorkerInit { dbName: string; bots: number; devSandbox?: boolean; catalog?: CatalogSnapshot; worldRules?: { hordes: boolean; hordeGraceDays: number; aiHumans?: boolean; zombies?: boolean; creative?: boolean }; /** ADR-254: optional pinned world seed */ seed?: number; /** ADR-589: the creator's chosen spawn point index */ spawnIndex?: number }
+export interface WorkerInit { dbName: string; bots: number; devSandbox?: boolean; catalog?: CatalogSnapshot; worldRules?: { hordes: boolean; hordeGraceDays: number; aiHumans?: boolean; zombies?: boolean; creative?: boolean }; /** ADR-254: optional pinned world seed */ seed?: number; /** ADR-589: the creator's chosen spawn point index */ spawnIndex?: number; /** ADR-845: the seed screen's finished spawn points + region plans for `seed` (structured clone; the shore grids ride the transfer list) */ worldgenHandoff?: WorldgenHandoff }
 export type ToWorker =
   | { t: "init"; init: WorkerInit }
   | { t: "connect"; cid: number }

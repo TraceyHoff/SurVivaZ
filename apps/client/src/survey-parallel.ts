@@ -14,6 +14,7 @@
  * surveys of a seed cheaper); a worker that errors is terminated and dropped.
  */
 import { PREVIEW, assembleSurveyBands, surveyBandRanges, type WorldPreview } from "@engine/world";
+import type { RegionPlanEntry, SpawnPoint } from "@engine/world";
 import type { MapAbandonedSite } from "@engine/gameplay";
 import type { SurveyWorkerRequest, SurveyWorkerResponse } from "./survey-worker.js";
 
@@ -59,7 +60,8 @@ const JOB_TIMEOUT_MS = 120_000;
  *  The next survey (discovery feed, a new seed) recreates them lazily. */
 export const SURVEY_IDLE_MS = 20_000;
 
-class SurveyPool {
+/** Exported for tests (ADR-845 queue priority); production code goes through the helpers below. */
+export class SurveyPool {
   private slots: Slot[] = [];
   private pending = new Map<number, Pending>();
   private queue: Job[] = [];
@@ -138,11 +140,23 @@ class SurveyPool {
     this.armIdle();
   }
 
-  run(req: Job["req"]): Promise<SurveyWorkerResponse> {
+  /**
+   * ADR-845: a spawn survey for a NEW seed means the player moved on, so another seed's relief bands (queued or running) are
+   * wasted work that would hold every worker for seconds before the new seed's points could even start. Queued ones are
+   * rejected; running ones lose their worker (terminated, recreated on demand). The seed screen discards those results anyway.
+   */
+  private supersedeRelief(seed: number): void {
+    const err = new Error("superseded by a newer seed");
+    for (let i = this.queue.length - 1; i >= 0; i--) { const j = this.queue[i]!; if (j.req.kind === "relief" && j.req.seed !== seed) { this.queue.splice(i, 1); j.reject(err); } }
+    for (const [id, p] of [...this.pending]) if (p.req.kind === "relief" && p.req.seed !== seed) { this.removeSlot(p.slot); this.fail(id, err); }
+  }
+  /** `front` (ADR-845): jump ahead of queued jobs (never preempts a running one) — the seed's spawn points gate everything else on the seed screen. */
+  run(req: Job["req"], front = false): Promise<SurveyWorkerResponse> {
     return new Promise((resolve, reject) => {
       if (this.createFailed) { reject(new Error("survey worker unavailable")); return; }
       if (this.idleTimer !== undefined) { clearTimeout(this.idleTimer); this.idleTimer = undefined; }
-      this.queue.push({ req, resolve, reject });
+      if (req.kind === "spawns") this.supersedeRelief(req.seed);
+      if (front) this.queue.unshift({ req, resolve, reject }); else this.queue.push({ req, resolve, reject });
       this.pump();
     });
   }
@@ -189,6 +203,22 @@ export async function reliefParallel(seed: number, stride: number, opts: SurveyP
       }),
     );
     return assembleSurveyBands(seed, stride, bands);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * ADR-845: the seed's twelve spawn points + the region plans their sampling built, computed in one survey worker instead
+ * of blocking the UI thread. Queued ahead of the relief bands (the seed screen needs the points to frame the survey).
+ * `undefined` => caller falls back to computing the points on the UI thread.
+ */
+export async function spawnsParallel(seed: number, opts: SurveyParallelOpts = {}): Promise<{ spawns: SpawnPoint[]; plans: RegionPlanEntry[] } | undefined> {
+  const p = getPool(opts);
+  if (!p) return undefined;
+  try {
+    const r = await p.run({ kind: "spawns", seed }, true);
+    return r.spawns && r.spawns.length === 12 ? { spawns: r.spawns, plans: r.plans ?? [] } : undefined;
   } catch {
     return undefined;
   }
