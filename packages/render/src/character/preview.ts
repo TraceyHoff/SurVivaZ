@@ -15,7 +15,7 @@ import { Appearance, Transform, World, defineComponent, getAppearance, setAppear
 import type { AssetRegistry } from "@engine/assets";
 import { IsoRenderer } from "../IsoRenderer.js";
 import { LightSource, Shadow, Sprite } from "../components.js";
-import type { AtlasSource } from "../assets/atlasManager.js";
+import { AtlasAbortError, type AtlasSource } from "../assets/atlasManager.js";
 import { coreAppearanceBinding, type AppearanceBinding } from "./layers.js";
 import { worldToScreen } from "@engine/world";
 
@@ -58,8 +58,16 @@ export interface CharacterPreviewOptions {
   /** Pixel-stable frames for screenshot diffs: anim ticks stop (no idle bob/walk cycle), renderer clock frozen at 0 (no
    *  shader time effects / particles / flicker) and no adaptive-quality changes. */
   freeze?: boolean;
-  /** ADR-840: optional abort signal so background preview builds stop immediately if the creator closes. */
-  signal?: { readonly aborted: boolean };
+  /** ADR-840/848: optional abort signal so background preview builds stop immediately if the creator closes. A real AbortSignal
+   *  (addEventListener) tears the preview down THE MOMENT it aborts (renderer disposed, atlas build cancelled); a bare
+   *  { aborted } object is still honoured at every await checkpoint. */
+  signal?: PreviewAbortSignal;
+}
+/** The subset of AbortSignal the preview needs. */
+export interface PreviewAbortSignal {
+  readonly aborted: boolean;
+  addEventListener?(type: "abort", listener: () => void, options?: { once?: boolean }): void;
+  removeEventListener?(type: "abort", listener: () => void): void;
 }
 
 export interface CharacterPreview {
@@ -105,11 +113,23 @@ export async function createCharacterPreview(target: HTMLCanvasElement | HTMLEle
   // pin full resolution without touching the persisted Settings preset (setPreset would save it); the game's adaptive
   // resScale (x0.6 on low) would otherwise shrink the backing store and the browser upscales it -> blur
   renderer.quality.preset = "ultra";
-  await renderer.atlas.setRegistry(o.registry, o.sources ?? new Map());
-  if (o.signal?.aborted) { renderer.dispose(); if (own) canvas.remove(); throw new Error("Character preview aborted"); }
+  // ADR-848: abort = immediate teardown. The creator used to notice the abort only after setRegistry resolved (15-30 s of atlas
+  // decode competing with world load), then loseContext() blocked the main thread behind the busy GPU process mid-gameplay.
+  // Now the abort disposes the renderer at once (while the creator is still closing) and the atlas build stops at its next checkpoint.
+  let torn = false;
+  const teardown = (): void => { if (torn) return; torn = true; renderer.dispose(); if (own) canvas.remove(); };
+  const onAbort = (): void => { if (loopStarted) preview?.dispose(); else teardown(); };
+  let loopStarted = false; let preview: CharacterPreview | undefined;
+  const signal = o.signal; signal?.addEventListener?.("abort", onAbort, { once: true });
+  const abortedErr = (): Error => new Error("Character preview aborted");
+  const bail = (): void => { if (signal?.aborted || renderer.isDisposed) { signal?.removeEventListener?.("abort", onAbort); teardown(); throw abortedErr(); } };
+  renderer.atlas.abortSignal = signal;
+  try { await renderer.atlas.setRegistry(o.registry, o.sources ?? new Map()); }
+  catch (err) { if (err instanceof AtlasAbortError || signal?.aborted || renderer.isDisposed) { signal?.removeEventListener?.("abort", onAbort); teardown(); throw abortedErr(); } signal?.removeEventListener?.("abort", onAbort); teardown(); throw err; }
+  bail();
   const cat = o.registry.cosmetics as unknown as CosmeticCatalogLike | undefined;
   const binding = o.binding ?? (cat ? coreAppearanceBinding(cat) : undefined);
-  if (!binding) throw new Error("createCharacterPreview: registry has no cosmetics catalog (and no binding given)");
+  if (!binding) { signal?.removeEventListener?.("abort", onAbort); teardown(); throw new Error("createCharacterPreview: registry has no cosmetics catalog (and no binding given)"); }
   renderer.bindGameplay({ appearance: binding, animState: PreviewAnim });
   renderer.setCharacterOptions({ minorLayerMinZoom: 0 });
 
@@ -121,12 +141,12 @@ export async function createCharacterPreview(target: HTMLCanvasElement | HTMLEle
   // page in the initial outfit before the first frame (no layer pop-in)
   const spritesOf = (a: AppearanceValue): number[] => { const out: number[] = []; for (let k = 0; k < 8; k++) for (const l of binding.resolve(a as never, facingAngle(k), {}) as unknown as { sprite: number }[]) out.push(l.sprite); return out; };
   await renderer.atlas.prefetch(spritesOf(o.appearance)).catch(() => undefined);
-  if (o.signal?.aborted) { renderer.dispose(); if (own) canvas.remove(); throw new Error("Character preview aborted"); }
+  bail();
   setAppearance(world, e, o.appearance);
   let pick = 0;
   const select = async (a: AppearanceValue): Promise<void> => {
-    const n = ++pick; await renderer.atlas.prefetch(spritesOf(a)).catch(() => undefined);
-    if (n === pick && !disposed) setAppearance(world, e, a);
+    const n = ++pick; if (disposed || torn) return; await renderer.atlas.prefetch(spritesOf(a)).catch(() => undefined);
+    if (n === pick && !disposed && !torn) setAppearance(world, e, a);
   };
   // soft key light (warm, front-left) + cool rim (back-right)
   const key = world.create(); world.add(key, Transform, { x: 1.2, y: 1.6, z: 1.5, facing: 0 }); world.add(key, LightSource, { r: 1, g: 0.93, b: 0.82, radius: 4, intensity: 0.7, flicker: 0 });
@@ -186,9 +206,9 @@ export async function createCharacterPreview(target: HTMLCanvasElement | HTMLEle
     while (acc >= 0.05) { if (!o.freeze) world.tick++; acc -= 0.05; }
     pollPad(); renderNow(); raf = requestAnimationFrame(loop);
   };
-  resize(); raf = requestAnimationFrame(loop);
+  resize(); raf = requestAnimationFrame(loop); loopStarted = true;
 
-  return {
+  preview = {
     canvas, renderer, world, entity: e,
     setAppearance: select,
     getAppearance: () => { const a = getAppearance(world, e)!; return { bodyType: a.bodyType, skinTone: a.skinTone, parts: a.parts, primary: a.primary, secondary: a.secondary }; },
@@ -207,10 +227,11 @@ export async function createCharacterPreview(target: HTMLCanvasElement | HTMLEle
       t.addEventListener("keydown", h); const u = (): void => t.removeEventListener("keydown", h); unbinds.push(u); return u;
     },
     dispose: () => {
-      if (disposed) return; disposed = true; cancelAnimationFrame(raf); ro?.disconnect(); for (const u of unbinds) u();
+      if (disposed) return; disposed = true; signal?.removeEventListener?.("abort", onAbort); cancelAnimationFrame(raf); ro?.disconnect(); for (const u of unbinds) u();
       canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp); canvas.removeEventListener("wheel", onWheel);
-      renderer.dispose(); canvas.width = 0; canvas.height = 0; if (own) canvas.remove();
+      torn = true; renderer.dispose(); canvas.width = 0; canvas.height = 0; if (own) canvas.remove();
     },
   };
+  return preview;
 }

@@ -1018,6 +1018,12 @@ export class AtlasManager {
   private table: Float32Array = new Float32Array(0); private tableDirty0 = -1; private tableDirty1 = -1; /** ADR-154: rows patched since the last upload (only these go to the GPU) */ private tableRowDirty = new Uint8Array(0);
   private tintRowMap = new Map<number, number>();
   private frame = 1; private gen = 0; private inflight = 0; private queue: AtlasRT[] = [];
+  /** ADR-848: cooperative cancel for a background build (the character-creator preview). When it reads aborted (or after dispose()),
+   *  rebuild() stops at its next checkpoint, releases what it loaded and throws AtlasAbortError instead of decoding / uploading on. */
+  abortSignal: { readonly aborted: boolean } | undefined;
+  private isDisposed = false;
+  /** True once the build was cancelled (abortSignal) or the manager disposed. */
+  get aborted(): boolean { return this.isDisposed || !!this.abortSignal?.aborted; }
   /** ADR-797: deferred/zombie pages still waiting for the background warm (set at rebuild end);
    *  releaseWarm() trickles them into the queue only while no stream page is queued or in flight. */
   private warmPending = false; private warmReleasing = false; private lastWarmFrame = -100;
@@ -1433,6 +1439,9 @@ export class AtlasManager {
     // ADR-557: resize-chain totals cover the whole rebuild (snapshot here, read at the end).
     const rzStats0 = { ...resizeStats };
     const prevHeld = this.held; const held: [string, string][] = [];
+    // ADR-848: cancellation checkpoint (after every await region): free this rebuild's loads, then stop with AtlasAbortError
+    const bail = (): void => { if (this.aborted) { for (const [k, u] of held) this.assets.release(k, u); held.length = 0; throw new AtlasAbortError(); } };
+    bail();
     // seamless rebuild (re-tier / zoom): remember the lazy pages resident now (local player, nearby characters, visible
     // stream/building art) so the new layout pages them back in before the renderer draws again (see `settling`)
     const wasResident = new Map<string, number>(); for (const a of this.atlases) if (a.lazy?.state === 2) { const p = this.poolOfA(a); const pr = p?.lru.has(a.key) ? p.lru.prioOf(a.key) : (a.lazy.prio ?? Infinity); if (p && (p.cls === "deferred" || p.cls === "zombie") && pr >= 48) continue; if (this.bootWarmedKeys.has(a.key)) continue; wasResident.set(a.key, pr); }
@@ -1475,6 +1484,7 @@ export class AtlasManager {
     };
     await Promise.all([...registry.atlases.values()].map(async (a) => {
       const src = sources.get(a.key); if (!src) throw new Error(`no image source for atlas "${a.key}"`);
+      bail();
       if (lazyKeys.has(a.key) || vehKeys.has(a.key) || legacy.has(a.key) || retired.has(a.key) || bldKeys.has(a.key) || bodyKeys.has(a.key) || streamKeys.has(a.key) || deferredKeys.has(a.key) || zombieKeys.has(a.key)) {
         let w1 = a.columns * a.frameW, h1 = a.rows * a.frameH;
         if (src.rects?.length) { w1 = 0; h1 = 0; for (const r of src.rects) { w1 = Math.max(w1, r.x + r.w); h1 = Math.max(h1, r.y + r.h); } }
@@ -1493,7 +1503,7 @@ export class AtlasManager {
         let scale = this.pickScale(a, src);
         const pageUrl = scale === 1 ? src.url : src.pages!.find((p) => p.scale === scale)!.url;
         let fallback = false;
-        const colourBlob = await fetchOpt(pageUrl);
+        const colourBlob = await fetchOpt(pageUrl); bail();
         if (!colourBlob && pageUrl === src.url) throw new Error(`image fetch failed: ${src.url}`);
         if (!colourBlob) { scale = 1; fallback = true; }
         const colour: BlobImg = colourBlob
@@ -1520,7 +1530,7 @@ export class AtlasManager {
           // Trim needs real pixels at scale 1, and an unreadable colour header needs the real
           // decoded dims for the search: decode fully NOW, exactly as the legacy path does
           // (fitToPage first, then the trim repack), so the search sees the same dims as always.
-          let img = await decodeImageBlob(colour.blob);
+          bail(); let img = await decodeImageBlob(colour.blob);
           let em = emis ? await decodeImageBlob(emis.blob) : null;
           const mk: AtlasRT["masks"] = {}; for (const m of Object.keys(maskBlobs) as MaskName[]) mk[m] = await decodeImageBlob(maskBlobs[m]!.blob);
           const fitT0 = now();
@@ -1546,7 +1556,7 @@ export class AtlasManager {
       }
       let scale = this.pickScale(a, src);
       const pageUrl = scale === 1 ? src.url : src.pages!.find((p) => p.scale === scale)!.url;
-      let [img, emis] = await Promise.all([loadOpt(pageUrl), loadOpt(src.emissiveUrl)]);
+      let [img, emis] = await Promise.all([loadOpt(pageUrl), loadOpt(src.emissiveUrl)]); bail();
       if (!img) { scale = 1; img = await load(src.url); }
       const masks: AtlasRT["masks"] = {}; const maskUrls: AtlasRT["maskUrls"] = {};
       for (const m of ["sheen", "sway", "tintmask"] as const) { const [im, u] = await firstOf(src.masks?.[m]); if (im && u) { masks[m] = im; maskUrls[m] = u; } }
@@ -1664,6 +1674,7 @@ export class AtlasManager {
     const visHold = groups.map((g) => (CHAR_POOL_CLS.has(g.cls) ? 0 : this.poolReserveBytes(g.lazy, g.minSlots, list, 1)));
     // buildings must not starve vehicles / the stream floor (furniture, decor): they hold veh 1x + STREAM_FLOOR_SLOTS at 1x
     const bldHold = groups.reduce((t, g, i) => t + (g.cls === "veh" ? visHold[i]! : g.cls === "stream" ? this.poolReserveBytes(g.lazy, Math.min(g.minSlots, STREAM_FLOOR_SLOTS), list, 1) : 0), 0);
+    bail(); // ADR-848: every fetch / decode of the resident set is done: a cancelled build stops before the resize + upload work
     ph.layout += now() - layT0; // sort + rect tables + pool-group planning, before the rescale steps
     this.registryForTier = registry;
         const fbT0 = now();
@@ -1675,6 +1686,7 @@ export class AtlasManager {
           const fdStats1 = { ...imageLoadStats }; const decT0 = now(); let fitToPageMs2 = 0;
           await Promise.all(pending.map(async (p) => {
             if (p.decoded) return; // trim / unreadable-header atlases were decoded in the load phase
+            bail();
             const rt = p.rt; const k = rt.fitK ?? 1;
             const decodeOpt = async (b: BlobImg, s?: { w: number; h: number; q: "high" | "pixelated" }): Promise<ImageLike | null> => {
               try { return await decodeImageBlob(b.blob, s); } catch (e) { reportRenderError(`atlas optional layer ${rt.key}`, e); return null; }
@@ -1711,7 +1723,9 @@ export class AtlasManager {
           const rz = await this.applyFitResizes(list);
           ph.fitBudgetResizes += rz; ph.fitBudget += plan.search + rz;
         } else { const fb = await this.fitBudget(list, reserve, keep, keepVis + wearFloor); ph.fitBudget += now() - fbT0; ph.fitBudgetSearch += fb.search; ph.fitBudgetResizes += fb.resizes; }
+    bail();
     const hsT0 = now(); this.sideScale = (await halveSide(list, this.sideShift)) ? 1 / (1 << this.sideShift) : 1; ph.halveSide += now() - hsT0;
+    bail(); // ADR-848: never upload into a torn-down preview
     const layT1 = now();
     const layout = (): void => { this.pack(list); this.pools = []; groups.forEach((g, i) => this.planPool(g.lazy, g.minSlots, list, g.cls, g.cap, g.share, g.cls === "wear" ? visHold.slice(i + 1).reduce((t, b) => t + b, 0) : g.cls === "bld" ? bldHold : 0)); let b = this.totalFrames; for (const a of lazyList) { a.base = b; b += a.count; } this.totalFrames = b; };
     this.planningRebuild = false;
@@ -1759,6 +1773,7 @@ export class AtlasManager {
     // overlay lifts. Unset local type (boot: no appearance exists yet) = none eager.
     const g0 = this.gen; const localBodyKeys = this.localBodyType ? bodyPagesForBodyType(registry, this.localBodyType) : new Set<string>();
     const bodies = list.filter((a) => a.lazy && this.poolOfA(a)?.cls === "body" && localBodyKeys.has(a.key));
+    bail();
     const bdT0 = now();
     await Promise.all(bodies.map(async (a) => { a.lazy!.prio = 0; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch (e) { reportRenderError(`body page-in ${a.key}`, e, true); } if ((a.lazy!.state as number) !== 2) { a.lazy!.state = 0; const m = `body page ${a.key} not resident`; if (this.uploadErrors.length < 32) this.uploadErrors.push(m); } }));
     ph.bodies += now() - bdT0;
@@ -1767,6 +1782,7 @@ export class AtlasManager {
     ph.bodyPages = this.eagerBodyPages;
     // previously resident pages (closest first) back in before drawing resumes: no undressed / missing-art frames
     const back = list.filter((a) => a.lazy && a.lazy.state === 0 && wasResident.has(a.key) && this.poolOfA(a)).sort((x, y) => wasResident.get(x.key)! - wasResident.get(y.key)!);
+    bail();
     const rsT0 = now();
     await Promise.all(back.map(async (a) => { const pr = wasResident.get(a.key)!; a.lazy!.prio = pr; if (!this.poolOn(this.poolOfA(a)!, pr)) return; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch { /* re-requested by pageReady */ } if ((a.lazy!.state as number) !== 2) a.lazy!.state = 0; }));
     ph.restore += now() - rsT0;
@@ -2706,7 +2722,7 @@ export class AtlasManager {
     const want = [...new Set([...spriteIds].map((id) => this.lazyOf(id)).filter((a): a is AtlasRT => !!a))];
     for (const a of want) this.request(a);
     const g = this.gen;
-    for (let i = 0; i < 600 && g === this.gen && want.some((a) => a.lazy!.state === 1 || this.queue.includes(a)); i++) await new Promise((r) => setTimeout(r, 16));
+    for (let i = 0; i < 600 && g === this.gen && !this.aborted && want.some((a) => a.lazy!.state === 1 || this.queue.includes(a)); i++) await new Promise((r) => setTimeout(r, 16));
   }
   /**
    * ADR-374: one warm-up pump tick — the per-frame page-in budget reset that beginFrame() does,
@@ -3493,6 +3509,8 @@ export class AtlasManager {
   }
 
   dispose(): void {
+    if (this.isDisposed) return; // ADR-848: idempotent (an abort teardown and the owner's dispose may both land)
+    this.isDisposed = true; this.gen++; this.queue = []; // in-flight page-ins finish as no-ops (gen check)
     if (this.ctxCanvas) { this.ctxCanvas.removeEventListener("webglcontextlost", this.onCtxLost); this.ctxCanvas.removeEventListener("webglcontextrestored", this.onCtxRestored); this.ctxCanvas = undefined; }
     for (const [k, u] of this.held) this.assets.release(k, u);
     this.held = [];
@@ -3510,6 +3528,9 @@ export class AtlasManager {
     this.atlases = [];
   }
 }
+
+/** ADR-848: thrown by AtlasManager.rebuild / setRegistry when its abortSignal fired or the manager was disposed mid-build. */
+export class AtlasAbortError extends Error { constructor() { super("Atlas build aborted"); this.name = "AtlasAbortError"; } }
 
 /** Atlases whose sprites are only referenced as cosmetics wearable art (not bodies, not world sprites). */
 /** Sprite ids referenced by cosmetic wearables (hair, hats, tops, ...). */

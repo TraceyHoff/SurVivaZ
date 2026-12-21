@@ -16,8 +16,8 @@ describe("ADR-846 #2 BlankWatchdog first-check deferral", () => {
     expect(w.deferFirst(21_500, 16)).toBe(false);       // settled + calm: go
     const slow = new BlankWatchdog();
     slow.deferFirst(0, 100);
-    expect(slow.deferFirst(44_000, 100)).toBe(true);
-    expect(slow.deferFirst(46_000, 100)).toBe(false);   // a permanently slow device still gets its check
+    expect(slow.deferFirst(46_000, 100)).toBe(true);    // ADR-848: the 45 s deadline moved out (it fired mid-walk on slow devices)
+    expect(slow.deferFirst(151_000, 100)).toBe(false);  // a permanently slow, permanently moving device still gets its check
   });
   it("never defers once a check has run or a blank was seen (blank detection is not weakened afterwards)", () => {
     const w = new BlankWatchdog(60, 2, 0);
@@ -35,7 +35,7 @@ describe("ADR-846 #2 BlankWatchdog first-check deferral", () => {
     const { readFileSync } = await import("node:fs"); const { resolve } = await import("node:path");
     const src = readFileSync(resolve(__dirname, "../src/IsoRenderer.ts"), "utf8");
     expect(src).toContain("this.watchdog.checks === 0 && !this.diagState.enabled");
-    expect(src).toContain("this.watchdog.deferFirst(nowMs, frameMs)");
+    expect(src).toContain("this.watchdog.deferFirst(nowMs, frameMs, this.watchStill >= QUIET_FRAMES)");
   });
 });
 

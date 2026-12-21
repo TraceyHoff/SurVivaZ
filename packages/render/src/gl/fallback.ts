@@ -79,15 +79,23 @@ export class BlankWatchdog {
    * came due AND a calm frame (last frame <= `calmFrameMs`), but never longer than `maxDeferMs` (a permanently slow device still gets its check).
    * Once a check has run (or any blank was seen) nothing is deferred again. Returns true while the first check should keep waiting.
    */
-  settleMs = 20_000; calmFrameMs = 25; maxDeferMs = 45_000;
+  /**
+   * ADR-848: the ADR-846 deadline (45 s) fired MID-WALK on slow / headless-software-GL devices whose frames are never "calm" (t+35 s on the phone
+   * Load Save profile: a 323-369 ms getBufferSubData behind the queued gameplay frames). The check now also runs at the first QUIET moment after
+   * the settle window - 'quiet' = the camera has been still for a while (standing, paused, menu / inventory open), when no new chunk or art work
+   * is being queued behind the readback - and the hard deadline moved out to 'maxDeferMs' (150 s) so a permanently moving, permanently slow device
+   * still gets its check, just not on the walking frames of its first minute. Startup blank frames stay covered by the frame-1/60 probes + the
+   * client's black check, and a blank seen by either still disables all deferral.
+   */
+  settleMs = 20_000; calmFrameMs = 25; maxDeferMs = 150_000;
   private firstDueAt = -1;
-  deferFirst(nowMs: number, lastFrameMs: number): boolean {
+  deferFirst(nowMs: number, lastFrameMs: number, quiet = false): boolean {
     if (this.checks > 0 || this.blanks > 0) return false;
     if (this.firstDueAt < 0) this.firstDueAt = nowMs;
     const age = nowMs - this.firstDueAt;
     if (age >= this.maxDeferMs) return false;
     if (age < this.settleMs) return true;
-    return lastFrameMs > this.calmFrameMs;
+    return !(quiet || lastFrameMs <= this.calmFrameMs);
   }
   /** Feed one sample; returns true when the watchdog trips (streak reached; streak resets so a trip is not repeated every check). */
   sample(frame: number, scene: readonly Rgba[], output: readonly Rgba[], instances: number): boolean {

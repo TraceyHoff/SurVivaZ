@@ -21,7 +21,7 @@ import { buildSignEditor } from "./sign-editor.js";
 import { iconUrl } from "./game-icons.js";
 import { randomName } from "./random-names.js";
 import { UINav } from "./ui-nav.js";
-import { CharacterPreview2D, coreAppearanceBinding, createCharacterPreview, parseCharArt, withCharArt, type AtlasSource, type CharacterPreview } from "@engine/render";
+import { CharacterPreview2D, coreAppearanceBinding, createCharacterPreview, parseCharArt, withCharArt, type AtlasSource, type CharacterPreview, type PreviewAbortSignal } from "@engine/render";
 import { BODY_TYPES, SLOT_COUNT, WEARABLE_SLOTS, defaultAppearance, mapLegacySkinTone, slotIndex, SKIN_TONE_SCHEME, swatchColor, type AppearanceValue, type CosmeticCatalogLike, type WearableDef, type WearableSlot } from "@engine/core";
 
 export type CharacterSaveKind = "singleplayer" | "hosted" | "remote";
@@ -225,7 +225,7 @@ export async function createPreviewDriver(host: HTMLElement, src: CreatorPreview
   const doc = host.ownerDocument; const dpr = freeze ? 1 : Math.min(3, doc.defaultView?.devicePixelRatio || 1); const cat = src.registry.cosmetics as unknown as CosmeticCatalogLike | undefined;
   // The WebGL2 driver. The canvas is created detached and only appended once the preview is ready, so a slow
   // (background) build never covers the 2D preview — or the sketch — with a blank canvas.
-  const buildGl = async (signal?: { readonly aborted: boolean }): Promise<PreviewDriver | undefined> => {
+  const buildGl = async (signal?: PreviewAbortSignal): Promise<PreviewDriver | undefined> => {
     if (signal?.aborted) return undefined;
     const cv = doc.createElement("canvas"); cv.dataset["role"] = "creator-preview"; cv.dataset["renderer"] = "webgl2"; cv.style.cssText = `width:${PREVIEW_CSS.w}px;height:${PREVIEW_CSS.h}px;border-radius:12px;display:block`;
     try {
@@ -267,7 +267,10 @@ export async function createPreviewDriver(host: HTMLElement, src: CreatorPreview
   // cancels the start entirely instead of building a preview nobody will see.
   const win = doc.defaultView;
   if (!shouldUpgradePreviewToWebGL(win)) return twoD;
-  const glSignal = { get aborted() { return disposed; } };
+  // ADR-848: a real AbortSignal: aborting it makes createCharacterPreview dispose its WebGL renderer and stop the atlas build RIGHT AWAY
+  // (the old polled { aborted } getter was only seen after the 15-30 s build resolved, then loseContext() stalled gameplay frames)
+  const glAbort = typeof AbortController === "function" ? new AbortController() : undefined;
+  const glSignal: PreviewAbortSignal = glAbort?.signal ?? { get aborted() { return disposed; } };
   const startGl = (): void => {
     if (disposed) return;
     void buildGl(glSignal).then((gl) => {
@@ -294,7 +297,7 @@ export async function createPreviewDriver(host: HTMLElement, src: CreatorPreview
     set: (a) => { latestLook = a; cur.set(a); },
     facing: (k) => { latestFacing = k; cur.facing(k); },
     frame: (t) => cur.frame(t),
-    dispose: () => { disposed = true; cancelStart(); cur.dispose(); },
+    dispose: () => { if (disposed) return; disposed = true; cancelStart(); glAbort?.abort(); cur.dispose(); },
   };
 }
 /** ADR-240: the creator previews the same doll art as in-game (`charArt` setting; v2s/v2s-all = the v2 sample). */

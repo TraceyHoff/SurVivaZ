@@ -126,6 +126,8 @@ export interface RenderSettings { lights: boolean; shadows: boolean; weather: bo
 
 /** ADR-115: weight of Art's daynight_grading ambient vs the DAY_CURVE ambient. */
 const GRADING_AMBIENT_MIX = 0.35;
+/** ADR-848: frames the camera must hold still (standing / paused / a menu open) before the first watchdog readback counts the moment as quiet. */
+const QUIET_FRAMES = 30;
 /** Longest an atlas rebuild may hold the last frame before drawing resumes regardless (ms).
  *  ADR-797: raised from 1500 to a pathological bound only. AtlasManager.settling is asserted from
  *  the layout swap until the rebuild's restore step completes, so the hold already tracks the
@@ -917,7 +919,9 @@ export class IsoRenderer implements Renderer {
     // ADR-148: async readback (PBO + fence) queued on the due frame and collected a few frames later without a CPU/GPU
     // stall (the old synchronous readPixels drained the pipeline once a second: a periodic hitch)
     const rb = this.watchRb ??= new AsyncReadback(this.glc);
-    if (rb.pending) {
+    // ADR-848: quiet = camera still for QUIET_FRAMES frames (standing / paused / menu): the only moment the first check's getBufferSubData runs when frames are never calm
+    const cam = this.camera; this.watchStill = Math.abs(cam.x - this.watchCamX) < 0.01 && Math.abs(cam.y - this.watchCamY) < 0.01 ? this.watchStill + 1 : 0; this.watchCamX = cam.x; this.watchCamY = cam.y;
+    if (rb.pending || rb.collecting) {
       const px = rb.poll(); if (!px) return; const at = this.watchAt; this.watchAt = undefined; if (!at) return;
       const n = SAMPLE_POINTS.length; const scene = px.slice(0, n), output = px.slice(n, 2 * n);
       // ADR-159/832: getError is a synchronous GPU-process round trip; skip it during steady normal play on mobile unless an OOM/blank/fallback is already active.
@@ -935,12 +939,13 @@ export class IsoRenderer implements Renderer {
     const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
     const frameMs = this.watchPrevAt > 0 ? nowMs - this.watchPrevAt : 0; this.watchPrevAt = nowMs;
     if (this.watchdog.checks === 0 && !this.diagState.enabled) {
-      if (this.totalFrames < this.watchdog.startFrame || this.watchdog.deferFirst(nowMs, frameMs)) return;
+      if (this.totalFrames < this.watchdog.startFrame || this.watchdog.deferFirst(nowMs, frameMs, this.watchStill >= QUIET_FRAMES)) return;
     } else if (!this.watchdog.due(this.totalFrames)) return;
     if (this.watchdog.checks >= 3 && this.watchdog.blanks === 0 && this.fallback.step === 0 && (++this.watchSteadySkip % 5) !== 0) return;
     const pts = SAMPLE_POINTS.map(([x, y]) => [Math.min(this.w - 1, Math.floor(x * this.w)), Math.min(this.h - 1, Math.floor(y * this.h))] as [number, number]);
     if (rb.start([{ fbo: this.sceneFbo, pts }, { fbo: null, pts }])) this.watchAt = { frame: this.totalFrames, instances: this.solidInstances(stats) };
   }
+  private watchStill = 0; private watchCamX = NaN; private watchCamY = NaN;
   private watchPrevAt = 0; private watchRb: AsyncReadback | undefined; private watchAt: { frame: number; instances: number } | undefined; private watchSteadySkip = 0; private watchVerified = false;
 
   /** ADR-749: instances the empty-scene diag / watchdog may expect to see: transient vfx (weather, season particles) can sit over an
@@ -995,7 +1000,11 @@ export class IsoRenderer implements Renderer {
     } catch (e) { return `render diag unavailable: ${String(e)}`; }
   }
 
+  private disposed = false;
+  /** ADR-848: idempotent - a second call (abort teardown + owner dispose, or a late async continuation) never touches the lost context again. */
+  get isDisposed(): boolean { return this.disposed; }
   dispose(): void {
+    if (this.disposed) return; this.disposed = true;
     this.canvas.removeEventListener("webglcontextlost", this.onLost); this.canvas.removeEventListener("webglcontextrestored", this.onRestored);
     this.atlas.dispose();
     const ext = this.glc.getExtension("WEBGL_lose_context"); ext?.loseContext();

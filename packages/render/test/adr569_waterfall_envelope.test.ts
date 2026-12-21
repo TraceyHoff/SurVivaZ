@@ -183,7 +183,7 @@ function buildMeshVerts(map: TileMap): { x: number; y: number; z: number; flag: 
     useProgram: () => {}, uniform1f: () => {}, uniform2f: () => {}, uniform3f: () => {}, uniform4fv: () => {}, uniform2fv: () => {},
     drawElements: () => {},
   } as unknown as WebGL2RenderingContext;
-  const renderer = new TilemapRenderer(gl, { ...DEFAULT_ISO }, 1);
+  const renderer = new TilemapRenderer(gl, { ...DEFAULT_ISO }, 1); renderer.syncBudgetMs = Number.POSITIVE_INFINITY; // ADR-848: deterministic under suite CPU load (ADR-846 slices non-focus chunk builds by wall clock)
   renderer.sync(map);
   const out: { x: number; y: number; z: number; flag: number }[] = [];
   for (const buf of captured) {
