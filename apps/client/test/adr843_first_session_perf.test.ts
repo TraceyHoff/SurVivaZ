@@ -74,11 +74,11 @@ describe("ADR-843: first-session New World mobile performance & teardown", () =>
 
   it("CharacterPreview2D.dispose() zeroes backing store and clears cached tinted canvases", () => {
     const cv = { width: 336, height: 432, style: { width: "", height: "" } } as unknown as HTMLCanvasElement;
-    const reg = new AssetRegistry();
+    const reg = {} as unknown as AssetRegistry;
     const pv = new CharacterPreview2D(cv, {
       registry: reg,
       binding: { resolve: () => [] } as never,
-      appearance: { bodyType: 0, skinTone: 0, parts: [], primary: 0, secondary: 0 },
+      appearance: { bodyType: 0, skinTone: 0, parts: [], primary: [], secondary: [] },
     });
     const fakeTinted = { width: 64, height: 64 } as unknown as HTMLCanvasElement;
     (pv as unknown as { tinted: Map<string, HTMLCanvasElement> }).tinted.set("k", fakeTinted);
