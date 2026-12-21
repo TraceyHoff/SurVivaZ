@@ -179,6 +179,9 @@ export class IsoRenderer implements Renderer {
   }
   setQualityPreset(p: QualityPreset): void { this.quality.setPreset(p); this.applyQuality(); }
   private readonly settleHold = new SettleHold();
+  /** ADR-847: true once initial entry finishes (stampRetierClock); mid-play atlas re-tiers must never freeze live gameplay frames. */
+  private livePlay = false;
+  get isLivePlay(): boolean { return this.livePlay; }
   /** Frames skipped while an atlas rebuild settled (diag / tests). */
   heldFrames = 0;
   /** Presentation serial: unchanged on held, lost-context or incomplete frames. */
@@ -210,8 +213,8 @@ export class IsoRenderer implements Renderer {
     if (r) { this.w = 0; console.info(`[render] entry re-tier: ${this.atlas.tiers.hot.length} hot x${this.atlas.tiers.hotScale}`); }
     return r;
   }
-  /** ADR-797: stamp the atlas re-tier spacing clock at overlay-lift (see AtlasManager.stampRetierClock). */
-  stampRetierClock(): void { this.atlas.stampRetierClock(this.totalFrames); }
+  /** ADR-797/847: stamp the atlas re-tier spacing clock at overlay-lift and mark live gameplay active (disables mid-play SettleHold). */
+  stampRetierClock(): void { this.livePlay = true; this.atlas.stampRetierClock(this.totalFrames); }
   private prepareQuarter = false;
   private applyQuality(): void {
     // @2x pages were dead code before: setPageScale was never called, so Ultra / Full rendered
@@ -598,9 +601,9 @@ export class IsoRenderer implements Renderer {
   render(world: World, alpha: number): void {
     if (this.contextLost || this.glc.isContextLost()) return;
     const t0 = performance.now();
-    // atlas rebuild in flight (re-tier): hold the last presented frame until resident pages are back (bounded) instead of
-    // drawing frames with the player's body / clothes / streamed art missing
-    if (this.totalFrames > 0 && this.settleHold.hold(this.atlas.settling, t0)) { this.heldFrames++; return; }
+    // ADR-847: SettleHold only applies behind the loading/entry overlay (!this.livePlay).
+    // Once gameplay is live, never freeze the main camera while the minimap/HUD keep moving.
+    if (!this.livePlay && this.totalFrames > 0 && this.settleHold.hold(this.atlas.settling, t0)) { this.heldFrames++; return; }
     const dt = this.freezeClock || this.lastNow < 0 ? 0 : Math.min(0.1, (t0 - this.lastNow) / 1000);
     this.lastNow = t0; this.time += dt * (this.timeScale > 0 ? Math.min(1, this.timeScale) : 1);
     if (!this.freezeClock && this.quality.feed(dt * 1000) && this.lastCss[0] > 0) this.applyQuality();
@@ -612,6 +615,7 @@ export class IsoRenderer implements Renderer {
     const gl = this.glc; const style = this.style;
     // re-layout after an atlas rebuild / fallback: keep the caller's CSS size + DPR (a hard-coded 1 here dropped phones to a DPR-1 backbuffer = blurry)
     if (this.w === 0) this.resize(this.lastCss[0] || this.canvas.clientWidth || 800, this.lastCss[1] || this.canvas.clientHeight || 600, this.lastCss[2]);
+    if (this.w === 0 || this.h === 0) return; // ADR-847: incomplete FBO after resize — skip drawing instead of issuing 0x0 viewport draws
     this.vfx.update(this.time); this.statusDt = dt;
     // ADR-465: smoke drifts with the wind — world-space wind vector, scaled by windSpeed/refSpeed
     // (same fallback as the sway wind below: Weather wind when set, else the style default). The 0.6

@@ -68,17 +68,20 @@ function adaptWorker(w: Worker): PaletteWorkerLike {
  */
 /** ADR-843: tear down idle palette workers after 15 s (matching ADR-751's survey-pool pattern) so 4 JS isolates (~48 MB) don't sit resident for the whole mobile session. */
 export const PALETTE_IDLE_MS = 15_000;
+/** ADR-847: delay between staggered single-worker teardowns mid-play (ms) so ~48 MB is reclaimed without a multi-worker hitch. */
+export const PALETTE_STAGGER_MS = 1_500;
 
 /**
- * ADR-846: palette workers are never torn down MID-PLAY. Terminating a worker blocks the main thread
- * (ThreadedObjectProxyBase::DidTerminateWorkerThread joins the thread; with a GPU-backed canvas that was a command-buffer drain per worker,
- * 1.1-2.3 s at t+13 s after entry — the canvas is CPU-backed now, but a thread join on the render thread is still a hitch we do not need).
- * main.ts flips this on at HUD-ready; while on, the idle timer only tears workers down when the tab is hidden (nobody sees a stall then).
- * A page reload (back to menu) ends the session and the workers with it.
+ * ADR-846/847: main.ts flips sessionPlaying on at HUD-ready.
+ * Now that imageToRgbaPixels() uses a CPU-backed { willReadFrequently: true } canvas (ADR-846),
+ * the GPU command-buffer Finish stall on worker termination is gone. Mid-play (tab visible),
+ * idle workers are torn down staggered 1 worker per idle step after PALETTE_IDLE_MS to reclaim
+ * ~48 MB on mobile without a multi-worker teardown hitch. Pre-entry or while the tab is hidden,
+ * all idle workers are reclaimed in one sweep.
  */
 let sessionPlaying = false;
 export function setPaletteSessionPlaying(on: boolean): void { sessionPlaying = on; }
-/** True while an idle teardown would be visible to the player. */
+/** True while live gameplay is visible (triggers staggered 1-worker-per-step teardown instead of bulk teardown). */
 export function paletteTeardownDeferred(): boolean {
   if (!sessionPlaying) return false;
   const doc = (globalThis as { document?: { hidden?: boolean } }).document;
@@ -91,9 +94,11 @@ export function createPaletteWorkerPool(opts: {
   timeoutMs?: number;
   /** ADR-843: idle teardown delay in ms (tests may pass a short value); default PALETTE_IDLE_MS. */
   idleMs?: number;
+  /** ADR-847: interval between staggered single-worker teardowns mid-play (default: min(idleMs, PALETTE_STAGGER_MS)). */
+  staggerMs?: number;
   /** Injectable worker factory (tests pass a fake; production uses the real `Worker`). */
   createWorker?: () => PaletteWorkerLike;
-  /** ADR-846: while this returns true the idle teardown is postponed (default: paletteTeardownDeferred — mid-play and tab visible). */
+  /** Optional explicit deferral predicate (when provided and true, postpones teardown until it returns false). */
   deferTeardown?: () => boolean;
 } = {}): PaletteWorkerPool | undefined {
   const hasWorker = typeof (globalThis as { Worker?: unknown }).Worker !== "undefined";
@@ -101,7 +106,8 @@ export function createPaletteWorkerPool(opts: {
   const size = opts.size ?? paletteWorkerPoolSize();
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const idleMs = opts.idleMs ?? PALETTE_IDLE_MS;
-  const deferTeardown = opts.deferTeardown ?? paletteTeardownDeferred;
+  const staggerMs = opts.staggerMs ?? Math.min(idleMs, PALETTE_STAGGER_MS);
+  const explicitDefer = opts.deferTeardown;
   const createWorker = opts.createWorker ?? ((): PaletteWorkerLike =>
     adaptWorker(new Worker(new URL("./palette-worker.ts", import.meta.url), { type: "module" })));
   const slots: PaletteSlot[] = [];
@@ -112,15 +118,22 @@ export function createPaletteWorkerPool(opts: {
   let createFailed = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const clearIdle = (): void => { if (idleTimer !== undefined) { clearTimeout(idleTimer); idleTimer = undefined; } };
-  const armIdle = (): void => {
+  const armIdle = (delay = idleMs): void => {
     clearIdle();
     if (terminated || pending.size || queue.length || !slots.length || !(idleMs >= 0)) return;
     idleTimer = setTimeout(() => {
       idleTimer = undefined;
       if (pending.size || queue.length) return;
-      if (deferTeardown()) { armIdle(); return; } // ADR-846: mid-play — keep the workers, look again later (a hidden tab then lets them go)
+      if (explicitDefer?.()) { armIdle(idleMs); return; }
+      if (paletteTeardownDeferred()) {
+        // ADR-847: staggered mid-play teardown — reclaim 1 worker per step to free ~48 MB on mobile without a multi-worker hitch
+        const s = slots.pop();
+        if (s) { try { s.worker.terminate(); } catch { /* already gone */ } }
+        if (slots.length > 0) armIdle(staggerMs);
+        return;
+      }
       for (const s of slots.splice(0)) { try { s.worker.terminate(); } catch { /* already gone */ } }
-    }, idleMs);
+    }, delay);
     (idleTimer as { unref?: () => void }).unref?.();
   };
 

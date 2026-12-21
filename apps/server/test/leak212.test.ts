@@ -36,7 +36,7 @@ describe("ADR-212 bounded server/client state over a long session", { timeout: 1
     const end = sample();
     expect(end.views).toBeLessThanOrEqual(gs.net.historySize + 1);
     expect(end.log).toBe(0); expect(end.persistLog).toBe(0);
-    expect(end.history).toBeLessThanOrEqual(64);
+    expect(end.history).toBeLessThanOrEqual(128);
     // no unbounded accumulation: world/replica sizes plateau (population + streaming are capped), linger drains
     expect(end.serverEntities).toBeLessThan(warm.serverEntities * 2);
     expect(end.clientWorld).toBeLessThan(warm.clientWorld * 1.5 + 200);

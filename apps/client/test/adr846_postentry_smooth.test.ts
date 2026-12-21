@@ -69,17 +69,23 @@ describe("ADR-846 #1 palette workers are not terminated mid-play", () => {
     pool.terminate();
   });
 
-  it("mid-play the idle timer keeps the workers (no main-thread join stall), and a hidden tab lets them go", async () => {
+  it("mid-play the idle timer tears down staggered 1 worker per step (ADR-847), and a hidden tab sweeps all remaining", async () => {
     setPaletteSessionPlaying(true);
     expect(paletteTeardownDeferred()).toBe(true);
-    const c = mk(); const pool = createPaletteWorkerPool({ size: 2, idleMs: 20, createWorker: c.make })!;
-    await pool.encode({} as ImageBitmap, 8, 8);
-    await wait(90);
-    expect(c.terminated()).toBe(0); // several idle periods elapsed, none tore the worker down
+    const c = mk(); const pool = createPaletteWorkerPool({ size: 3, idleMs: 25, staggerMs: 40, createWorker: c.make })!;
+    // Launch 3 concurrent encodes to spin up 3 workers
+    await Promise.all([
+      pool.encode({} as ImageBitmap, 8, 8),
+      pool.encode({} as ImageBitmap, 8, 8),
+      pool.encode({} as ImageBitmap, 8, 8),
+    ]);
+    expect(c.created()).toBe(3);
+    await wait(45); // first idle step fires: exactly 1 worker terminated
+    expect(c.terminated()).toBe(1);
     vi.stubGlobal("document", { hidden: true });
     expect(paletteTeardownDeferred()).toBe(false);
-    await wait(70);
-    expect(c.terminated()).toBe(1); // nobody sees a stall while the tab is hidden
+    await wait(60); // hidden tab sweeps the remaining 2 workers at once
+    expect(c.terminated()).toBe(3);
     vi.unstubAllGlobals();
     pool.terminate();
   });

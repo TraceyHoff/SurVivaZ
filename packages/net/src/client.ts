@@ -350,7 +350,7 @@ export class NetClient {
   private predictedBefore = new Map<Entity, number[]>();
   private networkSystem(w: World, dt: number): void {
     this.predictedBefore.clear();
-    this.structUsed = 0; this.drainStructural(w); // ADR-846: last frames' queued spawns/despawns first (oldest first), within this phase's budget
+    this.structUsed = 0; // ADR-847: drainStructural runs AFTER decoding inbox against the newest state
     if (this.interpIndex !== undefined) for (const e of this.predictedEntities()) {
       const v = w.isAlive(e) ? this.interpStore.get(entityIndex(e)) : undefined; if (v) this.predictedBefore.set(e, this.interpStore.fields.map((f) => v[f]!));
     }
@@ -360,7 +360,18 @@ export class NetClient {
     for (const bytes of sin) { const r = new BitReader(bytes); readHeader(r); this.statics.handle(r, bytes.length); } // reliable, in order
     const inbox = this.inbox; this.inbox = [];
     let reconcileSeq: number | undefined;
-    for (const bytes of inbox) {
+    // ADR-847: coalesce inbox when a later full snapshot supersedes earlier queued snapshots (avoids 20-40x back-to-back applyState churn after a hitch)
+    let startIdx = 0;
+    if (inbox.length > 1) {
+      let bestTick = this.latestTick;
+      for (let i = 0; i < inbox.length; i++) {
+        const peek = new BitReader(inbox[i]!); readHeader(peek);
+        const pTick = peek.readBits(32); const pBase = peek.readBits(32);
+        if (pBase === NONE_U32 && pTick > bestTick) { bestTick = pTick; startIdx = i; }
+      }
+    }
+    for (let i = startIdx; i < inbox.length; i++) {
+      const bytes = inbox[i]!;
       const r = new BitReader(bytes); readHeader(r);
       const tick = r.readBits(32); const baseTick = r.readBits(32); const processed = r.readBits(32);
       if (tick <= this.latestTick) { this.stats.dropped++; continue; } // stale / reordered
@@ -375,7 +386,7 @@ export class NetClient {
       for (let i = 0; i < d.spawned.length; i++) touched.push(d.spawned[i]!);
       d.changed.forEach((_v, id) => { touched.push(id); });
       this.deltaTouched.set(tick, touched);
-      const cutoff = tick - (this.opts.historySize ?? 64);
+      const cutoff = tick - (this.opts.historySize ?? 128);
       for (const t of this.history.keys()) if (t <= cutoff) { this.history.delete(t); this.deltaTouched.delete(t); }
       if (prevTick >= 0) {
         const j = Math.abs(this.ticksSinceSnap - (tick - prevTick));
@@ -388,6 +399,7 @@ export class NetClient {
       if (processed !== NONE_U32) reconcileSeq = processed; else reconcileSeq ??= -1;
     }
     if (inbox.length > 0) this.firstSnapshotDone = true;
+    this.drainStructural(w); // ADR-847: drain queued spawns/despawns against the newest state, spawns before despawns
     // Behind the newest snapshot: catch up. Too far ahead (a burst of lost/late snapshots): hold at latest+4 instead of
     // snapping back, so render time never runs backwards (a backward jump reads as a stutter on fast vehicles; ADR-102).
     if (this.latestTick >= 0) {
@@ -439,6 +451,7 @@ export class NetClient {
           if (prev.has(netId) && !this.statics.has(netId)) this.requestDespawn(w, netId);
           return;
         }
+        if (this.deferredDespawn.delete(netId)) this.despawn(w, netId); // ADR-847: reused netId — destroy stale ECS entity before spawning fresh one
         const old = prev.get(netId);
         let e = this.entities.get(netId);
         if (e === undefined || !w.isAlive(e)) {
@@ -469,6 +482,7 @@ export class NetClient {
       for (let i = 0; i < spawned.length; i++) {
         const netId = spawned[i]!;
         const es = cur.get(netId); if (!es) continue;
+        if (this.deferredDespawn.delete(netId)) this.despawn(w, netId); // ADR-847: reused netId — destroy stale ECS entity before spawning fresh one
         let e = this.entities.get(netId);
         if (e === undefined || !w.isAlive(e)) {
           const ne = this.spawnNet(w, netId, es, tick); if (ne === undefined) continue; // ADR-846: a non-critical spawn past the per-frame budget is queued
@@ -510,6 +524,7 @@ export class NetClient {
     }
     if (prev) for (const netId of prev.keys()) if (!cur.has(netId) && !this.statics.has(netId)) this.requestDespawn(w, netId);
     cur.forEach((es, netId) => { // ADR-212: no [k, v] entry array per entity per snapshot
+      if (this.deferredDespawn.delete(netId)) this.despawn(w, netId); // ADR-847: reused netId — destroy stale ECS entity before spawning fresh one
       const old = prev?.get(netId);
       let e = this.entities.get(netId);
       if (e === undefined || !w.isAlive(e)) {
@@ -602,7 +617,8 @@ export class NetClient {
   private spawnNet(w: World, netId: number, es: EntityState, tick: number): Entity | undefined {
     const owned = this.isOwned(es);
     if (!owned && netId !== ENV_NET_ID && !this.controlled.has(netId) && this.firstSnapshotDone && !this.takeStructBudget()) {
-      this.deferredSpawn.add(netId); this.stats.deferredSpawns++; return undefined;
+      if (!this.deferredSpawn.has(netId)) { this.deferredSpawn.add(netId); this.stats.deferredSpawns++; }
+      return undefined;
     }
     this.deferredSpawn.delete(netId);
     return this.createNet(w, netId, es, owned, tick);
@@ -628,24 +644,28 @@ export class NetClient {
   private requestDespawn(w: World, netId: number): void {
     if (this.deferredSpawn.delete(netId)) { this.despawn(w, netId); return; } // never materialised: nothing to destroy
     if (this.firstSnapshotDone && !this.owned.has(netId) && !this.controlled.has(netId) && this.entities.has(netId) && !this.takeStructBudget()) {
-      this.deferredDespawn.add(netId); this.stats.deferredDespawns++; return;
+      if (!this.deferredDespawn.has(netId)) { this.deferredDespawn.add(netId); this.stats.deferredDespawns++; }
+      return;
     }
     this.deferredDespawn.delete(netId);
     this.despawn(w, netId);
   }
-  /** ADR-846: apply queued structural work against the NEWEST state, oldest first, within this phase's budget. `all` flushes everything. */
+  /** ADR-847: apply queued structural work against the NEWEST state — spawns before despawns, skipping stale/no-op entries without burning budget. `all` flushes everything. */
   private drainStructural(w: World, all = false): void {
-    if (this.deferredDespawn.size === 0 && this.deferredSpawn.size === 0) return;
+    if (this.deferredSpawn.size === 0 && this.deferredDespawn.size === 0) return;
     const cur = this.latestTick >= 0 ? this.history.get(this.latestTick) : undefined;
-    for (const netId of this.deferredDespawn) {
-      if (!all && !this.takeStructBudget()) break;
-      this.deferredDespawn.delete(netId);
-      if (cur?.has(netId) || this.statics.has(netId)) continue; // came back (id reuse) before we got to it
-      this.despawn(w, netId);
-    }
     for (const netId of this.deferredSpawn) {
+      const es = cur?.get(netId);
+      const existing = this.entities.get(netId);
+      if (!es || (existing !== undefined && w.isAlive(existing))) { this.deferredSpawn.delete(netId); continue; }
       if (!all && !this.takeStructBudget()) break;
       this.materialize(w, netId, cur);
+    }
+    for (const netId of this.deferredDespawn) {
+      if (cur?.has(netId) || this.statics.has(netId) || !this.entities.has(netId)) { this.deferredDespawn.delete(netId); continue; }
+      if (!all && !this.takeStructBudget()) break;
+      this.deferredDespawn.delete(netId);
+      this.despawn(w, netId);
     }
   }
   /** ADR-846: create a queued spawn now from the newest state (also used when an event references a still-queued entity). */

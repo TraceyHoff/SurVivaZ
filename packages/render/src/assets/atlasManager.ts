@@ -1751,6 +1751,7 @@ export class AtlasManager {
     this.usedMark = new Uint8Array(list.length); this.crispMark = []; this.atlases = list; this.atlasById = new Map(list.map((a) => [a.id, a])); this.sprites = sprites; this.registry = registry; this.headGroup.clear(); this.resolveSway(); this.resolveVariants(); this.resolveRoofs(); this.resolveEnclosures(); this.resolveHands();
     this.uploadTints();
     this.maskPixels.clear();
+    this.version++; // ADR-847: bump version as soon as GPU textures & sprite tables swap so live frames drawn during settling rebuild terrain against the new layout
     ph.tables += now() - tbT0;
     // ADR-553: body pages — only the local player's set is resident from the first frame (prio 0: no
     // budget refusal; one slot each, so never evicted). The rest defer to prio-0-on-first-draw
@@ -1787,7 +1788,7 @@ export class AtlasManager {
     // ADR-557: resize chain-wait vs run over the whole rebuild (all sliced() resizes since rzStats0).
     ph.resizeChainWait = resizeStats.waitMs - rzStats0.waitMs;
     ph.resizeChainRun = resizeStats.runMs - rzStats0.runMs;
-    this.held = held; this.version++;
+    this.held = held;
     for (const [k, u] of prevHeld) this.assets.release(k, u);
     this.rebuildTimings = { ...ph };
     } finally { this.settling = false; }

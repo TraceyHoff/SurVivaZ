@@ -315,7 +315,7 @@ export class NetServer {
 
   constructor(opts: NetServerOptions) {
     this.opts = opts; this.world = opts.world;
-    this.tickHz = opts.tickHz ?? 20; this.historySize = opts.historySize ?? 32; this.budgetBytes = opts.budgetBytes ?? 16 * 1024; this.staticBudgetBytes = opts.staticBudgetBytes ?? 8 * 1024;
+    this.tickHz = opts.tickHz ?? 20; this.historySize = opts.historySize ?? 120; this.budgetBytes = opts.budgetBytes ?? 16 * 1024; this.staticBudgetBytes = opts.staticBudgetBytes ?? 8 * 1024;
     // ADR-547: burst 4x the steady static budget (32 KiB/tick at the 8 KiB default) for the first
     // 100 ticks (5 s at 20 Hz), capped at 512 KiB of burst bytes total. `false` / ticks 0 disables it.
     const burst = opts.entryStaticBurst;
