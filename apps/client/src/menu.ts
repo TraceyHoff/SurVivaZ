@@ -22,8 +22,8 @@ import { iconUrl } from "./game-icons.js";
 import { GUIDE_BOOK_ICON_FILE } from "./guide-art.js";
 import { navPad, PadEdges, padKeyEdge, traceAction, type PadControl } from "./pad-input.js";
 const isTyping = (t: EventTarget | null): boolean => t instanceof HTMLInputElement && t.type !== "checkbox" && t.type !== "range";
-import { EasedBar, zombiePose } from "./load-progress.js";
-import { TIPS, TIP_BG, TIP_COLOR, TIP_PAD_X, TIP_PAD_Y, TIP_RADIUS, nextTip, randomTipIndex } from "./tips.js";
+import { EasedBar } from "./load-progress.js";
+import { TIPS, TIP_BG, TIP_COLOR, TIP_PAD_X, TIP_PAD_Y, TIP_RADIUS, detectTipInput, nextTip, randomTipIndex, tipHintFor, type TipInput } from "./tips.js";
 import { installKeyboardViewport } from "./keyboard-viewport.js";
 interface Branding { title: string; tagline: string; logo: string; bg: "" | "flat" | "parallax"; plates: boolean; icons: boolean; loading: boolean; loadingAnim: boolean }
 declare const __BRANDING__: Branding | undefined;
@@ -68,6 +68,37 @@ export function loadSettings(): Settings {
   try { return { bots: 3, showHud: true, fullscreen: true, hostCap: 12, hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: false, hardcore: false, toolHints: true, minimap: true, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings> }; } catch { return { bots: 3, showHud: true, fullscreen: true, hostCap: 12, hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: false, hardcore: false, toolHints: true, minimap: true }; }
 }
 
+/**
+ * ADR-844: loading-screen layout, scoped to every non-menu state (loading / error / done-fading). It is appended after the base
+ * rules so it wins ties, and sizes everything from one --bw (bar width) / --fs (text size) pair that scales with the viewport:
+ * readable on a 412 px phone, a 1280 px desktop and a 1920 px TV, with the status text always centred under the bar and legible
+ * over the busy background (dark text-shadow halo), and a fixed-height tip slot so tips of different length never move the layout.
+ */
+const LS = ".boot:not([data-boot=menu])";
+const LOADING_CSS = `
+.boot{--bw:min(76vw,clamp(420px,34vw,720px));--zs:clamp(64px,4.6vw,96px);--fs:clamp(13px,calc(9px + .6vw),21px)}
+.boot .pxw{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
+${LS}{gap:clamp(8px,2.2vh,24px);overscroll-behavior:contain}
+${LS} .logo{max-width:min(clamp(346px,44vw,900px),84vw);max-height:min(36vh,420px)}
+${LS} .lbody{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%}
+${LS} .lane{width:var(--bw);padding-top:calc(var(--zs)*.625);margin-left:auto;margin-right:auto}
+${LS} .lbl{display:block;box-sizing:border-box;width:var(--bw);margin:0 auto;text-align:center;overflow-wrap:anywhere;font-size:var(--fs);line-height:1.25;min-height:1.25em;color:#FFE9B0;text-shadow:0 1px 2px #000,0 0 8px rgba(0,0,0,.85)}
+${LS} .pct{font-size:var(--fs);font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;color:#FFD45A;text-shadow:0 1px 2px #000,0 0 8px rgba(0,0,0,.85)}
+${LS} .tipslot{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;margin-top:clamp(6px,1.4vh,14px);min-height:calc(var(--fs)*1.35*3 + 12px + 6px + var(--fs)*.82*1.3)}
+${LS} .tip{display:flex;align-items:center;justify-content:center;font-size:var(--fs);max-width:min(calc(var(--bw)*1.3),calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));margin:0 auto;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+@media (pointer:coarse){${LS} .tip{min-height:44px}}
+${LS} .tip-hint{font-size:calc(var(--fs)*.82);line-height:1.3;color:#F6EAD2;opacity:1;margin:0;text-align:center;text-shadow:0 1px 2px #000,0 0 6px rgba(0,0,0,.9)}
+${LS} .bbox{width:var(--bw);box-sizing:border-box;margin-top:2px;padding:8px 12px;gap:4px;background:rgba(18,12,22,.6);border-radius:12px}
+${LS} .btitle{font-size:calc(var(--fs)*1.45);text-shadow:0 2px 2px #000}
+${LS} .bsub{font-size:calc(var(--fs)*.95);color:#F6EAD2;opacity:1;text-shadow:0 1px 1px #000}
+${LS} .bphase{font-size:var(--fs);text-shadow:0 1px 1px #000}
+${LS} .bphase{white-space:nowrap}${LS} .bphase[data-state=waiting]{opacity:.7}
+.boot[data-boot=error] .lbl{color:#FF9A8A}.boot[data-boot=error] .fill{filter:hue-rotate(-40deg) saturate(1.4) brightness(.9)}
+@media (max-height:520px){
+${LS}{gap:6px}${LS} .logo{max-height:22vh;margin-bottom:8px}
+${LS} .bbox{width:auto;max-width:calc(100vw - 24px);padding:4px 12px;gap:2px}${LS} .bphases{flex-direction:row;gap:12px;margin-top:0}${LS} .btitle{font-size:calc(var(--fs)*1.2)}
+${LS} .tipslot{min-height:calc(var(--fs)*1.35*2 + 12px + 3px + var(--fs)*.82*1.3);margin-top:0;gap:3px}
+}`;
 const CSS = (base: string): string => `@font-face{font-family:Fredoka;src:url(${base}art/ui/fonts/Fredoka.ttf) format("truetype");font-display:swap}
 .boot{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;
 font:600 16px Fredoka,system-ui,sans-serif;color:#FFFAF0;background:radial-gradient(ellipse at 50% 35%,#3d5a3a 0%,#22301f 55%,#14110f 100%);transition:opacity .35s;
@@ -78,10 +109,17 @@ text-shadow:0 3px 0 #74432C,0 6px 0 #432C24,0 10px 18px rgba(0,0,0,.5);-webkit-t
 .boot .title small{display:block;font-size:.38em;color:#F6EAD2;-webkit-text-stroke:1px #3B2433;letter-spacing:4px;margin-top:6px}
 .boot .logo{max-width:min(620px,84vw);max-height:38vh;filter:drop-shadow(0 8px 14px rgba(0,0,0,.45))}
 .boot .track{width:min(420px,76vw);height:18px;background:#E6C47E;border:3px solid #4A2F3D;border-radius:10px;overflow:hidden;box-shadow:0 3px 0 #432C24}
-.boot .fill{height:100%;width:0;background:linear-gradient(#FFE28A,#F4A74A)}
+.boot .mask{position:relative;width:100%;height:100%;overflow:hidden;border-radius:inherit}
+.boot .fill{position:relative;height:100%;width:100%;overflow:hidden;background:linear-gradient(#FFE28A,#F4A74A);transform:translate3d(calc((var(--p,0) - 1)*100%),0,0);will-change:transform}
+.boot .fill::after{content:"";position:absolute;top:0;bottom:0;left:0;width:36%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.38),transparent);transform:translate3d(-110%,0,0);animation:fillshine 1.6s linear infinite}
+@keyframes fillshine{to{transform:translate3d(290%,0,0)}}
+.boot:not([data-boot=loading]) .fill::after{animation:none;opacity:0}
 .boot .pct{font-size:12px;font-weight:700;color:#FFD45A;text-align:center;min-height:1em;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .boot .lane{position:relative;width:min(420px,76vw);padding-top:40px}.boot .lane .track{width:100%}
-.boot .lane .zw{position:absolute;left:0;bottom:16px;width:36px;height:36px;margin-left:-18px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect x='5' y='1' width='6' height='5' fill='%2379a85a'/%3E%3Crect x='6' y='3' width='1' height='1' fill='%23c0302a'/%3E%3Crect x='9' y='3' width='1' height='1' fill='%23c0302a'/%3E%3Crect x='4' y='6' width='8' height='5' fill='%234a6b8a'/%3E%3Crect x='11' y='6' width='4' height='2' fill='%2379a85a'/%3E%3Crect x='5' y='11' width='2' height='4' fill='%233b2433'/%3E%3Crect x='9' y='11' width='2' height='4' fill='%233b2433'/%3E%3C/svg%3E") center/contain no-repeat;image-rendering:pixelated;pointer-events:none;will-change:transform,left}
+.boot .lane .zw{position:absolute;left:0;bottom:16px;width:36px;height:36px;margin-left:-18px;pointer-events:none;will-change:transform;transform:translate3d(calc(var(--p,0)*var(--bw,420px)),0,0)}
+.boot .zb{width:100%;height:100%;overflow:hidden}.boot .zs{width:100%;height:100%;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect x='5' y='1' width='6' height='5' fill='%2379a85a'/%3E%3Crect x='6' y='3' width='1' height='1' fill='%23c0302a'/%3E%3Crect x='9' y='3' width='1' height='1' fill='%23c0302a'/%3E%3Crect x='4' y='6' width='8' height='5' fill='%234a6b8a'/%3E%3Crect x='11' y='6' width='4' height='2' fill='%2379a85a'/%3E%3Crect x='5' y='11' width='2' height='4' fill='%233b2433'/%3E%3Crect x='9' y='11' width='2' height='4' fill='%233b2433'/%3E%3C/svg%3E") center/contain no-repeat;image-rendering:pixelated}
+.boot .lane[data-walk="1"] .zb{animation:zbob .4286s infinite}
+@keyframes zbob{0%,100%{transform:translate3d(0,0,0);animation-timing-function:ease-out}50%{transform:translate3d(0,-3px,0);animation-timing-function:ease-in}}
 .boot[data-boot=error] .fill{background:#C0302A}.boot[data-boot=error] .lbl{color:#FF9A8A}.boot[data-boot=menu] .lane .zw{display:none}
 .boot .version{display:none;position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:calc(env(safe-area-inset-left,0px) + 12px);z-index:5;
 font:600 12px system-ui,sans-serif;color:#E6C47E;opacity:.85;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.6)}
@@ -162,10 +200,13 @@ box-shadow:0 4px 0 #2D5A2E;cursor:pointer;touch-action:manipulation;text-shadow:
   .boot[data-page=guide] .panel{width:min(1120px,94vw);max-width:94vw}
   .boot[data-page=multiplayer] .panel{width:min(760px,94vw);max-width:94vw}
 }
-${artCss(base)}`;
+${artCss(base)}
+${LOADING_CSS}`;
 const KEYS: Record<string, string> = { Singleplayer: "singleplayer", Multiplayer: "multiplayer", Settings: "settings", Save: "settings", Back: "quit" };
 function artCss(base: string): string {
   const u = (f: string): string => `url(${base}art/ui/branding/${f})`; let c = "";
+  /** ADR-844: sprite sheets ship @2x — hand hi-DPI phones the 2x art instead of upscaling the 1x one. */
+  const sheet = (f: string): string => `image-set(${u(f + ".png")} 1x,${u(f + "@2x.png")} 2x)`;
   if (BR.bg === "parallax") c += `.boot{background:#1b1622}.boot .px{position:absolute;inset:-4%;background-size:cover;background-position:center;pointer-events:none;z-index:-1;animation:bootdrift 30s ease-in-out infinite alternate}
 @keyframes bootdrift{from{transform:translateX(calc(var(--d)*-24px))}to{transform:translateX(calc(var(--d)*24px))}}`;
   else if (BR.bg === "flat") c += `.boot{background:#1b1622 ${u("background/menu_bg_1920x1080.png")} center/cover}`;
@@ -176,12 +217,15 @@ function artCss(base: string): string {
       c += `.boot button.k-${k}${sel}{border-image:${u(`buttons/plates/btn_plate_${k}_${st}.png`)} 18 22 20 22 fill / 18px 22px 20px 22px stretch}`;
   }
   if (BR.loading) c += `.boot .track{border:0;border-style:solid;border-image:${u("loading/loading_frame.png")} 12 16 15 14 fill / 12px 16px 15px 14px stretch;background:none;box-shadow:none;height:32px;padding:6px 9px 8px 8px;box-sizing:border-box;border-radius:0;overflow:visible;position:relative}
-.boot .fill{border:0;border-style:solid;border-image:${u("loading/loading_fill.png")} 7 8 7 8 fill / 7px 8px 7px 8px stretch;background:none;min-width:16px;height:18px}`;
-  if (BR.loadingAnim) c += `.boot .cf{position:absolute;bottom:22px;width:64px;height:64px;background-size:384px 64px;image-rendering:pixelated}
-.boot .lane .zw{background-image:${u("loading/loading_zombie_walk.png")};background-size:384px 64px;width:64px;height:64px;bottom:22px;margin-left:-32px}
-.boot .cf{right:-40px;background-image:${u("loading/loading_campfire.png")};animation:bootsheet .6s steps(6) infinite}
-@keyframes bootsheet{to{background-position:-384px 0}}.boot[data-boot=menu] .zw,.boot[data-boot=menu] .cf{display:none}
-@media (prefers-reduced-motion:reduce){.boot .cf{animation:none}}`;
+.boot .fill{border:0;border-style:solid;border-image:${u("loading/loading_fill.png")} 7 8 7 8 fill / 7px 8px 7px 8px stretch;background:none;height:18px;width:100%}`;
+  if (BR.loadingAnim) c += `.boot .cf{position:absolute;bottom:calc(var(--zs,64px)*.344);width:var(--zs,64px);height:var(--zs,64px);overflow:hidden;right:calc(var(--zs,64px)*-.625);pointer-events:none}
+.boot .cf i{display:block;width:600%;height:100%;background:${sheet("loading/loading_campfire")} 0 0/100% 100% no-repeat;animation:bootsheet .6s steps(6) infinite;will-change:transform}
+.boot .lane .zw{width:var(--zs,64px);height:var(--zs,64px);bottom:calc(var(--zs,64px)*.344);margin-left:calc(var(--zs,64px)/-2);transform:translate3d(calc(8px + var(--p,0)*(var(--bw,420px) - 17px)),0,0)}
+.boot .zs{width:600%;background:${sheet("loading/loading_zombie_walk")} 0 0/100% 100% no-repeat;image-rendering:auto}
+.boot .lane .zs{animation:none}.boot .lane[data-walk="1"] .zs{animation:zwalk .857s steps(6) infinite;will-change:transform}
+@keyframes zwalk{to{transform:translate3d(-100%,0,0)}}
+@keyframes bootsheet{to{transform:translate3d(-100%,0,0)}}.boot[data-boot=menu] .zw,.boot[data-boot=menu] .cf{display:none}
+@media (prefers-reduced-motion:reduce){.boot .cf i,.boot .zs,.boot .zb,.boot .fill::after{animation:none!important}}`;
   return c;
 }
 
@@ -241,6 +285,14 @@ export class BootUI {
   private tipIdx = randomTipIndex(); // ADR-753: a different tip starts each loading screen
   private tipPadTimer = 0; private tipPadGen = 0;
   private tipKey: ((e: KeyboardEvent) => void) | undefined;
+  private tipPtr: ((e: PointerEvent) => void) | undefined;
+  private tipPadOn: (() => void) | undefined;
+  /** ADR-844: the tip + its hint live in one fixed-height slot (see .tipslot). */
+  private tipSlot = document.createElement("div");
+  private tipMode: TipInput = BootUI.readTipInput();
+  /** ADR-844: true once finish() ran — late stage reports (< 100%) from background work must not rewrite the label or move the bar back. */
+  private finished = false;
+  private paintedV = -1; private paintedPct = -1; private walking = true;
   private hideGen = 0;
   private lane = document.createElement("div");
   private header = document.createElement("div");
@@ -262,21 +314,34 @@ export class BootUI {
     const esc = (t: string): string => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
     this.header.innerHTML = `<div class="title">${esc(BR.title)}<small>${esc(BR.tagline.toUpperCase())}</small></div>`;
     document.title = BR.title;
-    if (BR.bg === "parallax") ["sky", "far", "near", "fireflies", "vignette"].forEach((l, i) => { const d = document.createElement("div"); d.className = "px"; d.style.backgroundImage = `url(${base}art/ui/branding/background/parallax/menu_bg_${l}.png)`; d.style.setProperty("--d", String([0, 0.15, 0.35, 0.6, 0][i])); this.root.append(d); });
-    const track = document.createElement("div"); track.className = "track"; this.fill.className = "fill"; track.append(this.fill);
-    this.lane.className = "lane"; this.zw.className = "zw"; this.zw.dataset["role"] = "loading-zombie"; this.lane.append(track, this.zw);
-    if (BR.loadingAnim) { const cf = document.createElement("div"); cf.className = "cf"; track.append(cf); }
+    if (BR.bg === "parallax") { const pxw = document.createElement("div"); pxw.className = "pxw"; ["sky", "far", "near", "fireflies", "vignette"].forEach((l, i) => { const d = document.createElement("div"); d.className = "px"; d.style.backgroundImage = `url(${base}art/ui/branding/background/parallax/menu_bg_${l}.png)`; d.style.setProperty("--d", String([0, 0.15, 0.35, 0.6, 0][i])); pxw.append(d); }); this.root.append(pxw); }
+    // ADR-844: the fill is a full-width strip slid under an overflow mask by transform (compositor-only, art end-caps never stretch);
+    // the zombie is positioned by transform from --p and walks/bobs by CSS animations, so none of it needs a main-thread frame.
+    const track = document.createElement("div"); track.className = "track"; this.fill.className = "fill";
+    const mask = document.createElement("div"); mask.className = "mask"; mask.append(this.fill); track.append(mask);
+    this.lane.className = "lane"; this.lane.style.setProperty("--p", "0"); this.lane.dataset["walk"] = "1";
+    this.zw.className = "zw"; this.zw.dataset["role"] = "loading-zombie";
+    const zb = document.createElement("div"); zb.className = "zb"; const zs = document.createElement("div"); zs.className = "zs"; zb.append(zs); this.zw.append(zb);
+    this.lane.append(track, this.zw);
+    if (BR.loadingAnim) { const cf = document.createElement("div"); cf.className = "cf"; cf.append(document.createElement("i")); track.append(cf); }
     track.setAttribute("role", "progressbar"); track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); this.track = track;
     this.lbl.className = "lbl"; this.lbl.setAttribute("aria-live", "polite");
     this.pct.className = "pct"; this.pct.dataset["role"] = "load-pct"; this.pct.textContent = "0%";
     this.tip.className = "tip"; this.tip.dataset["role"] = "tip"; this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!);
     this.tip.addEventListener("pointerdown", () => this.advanceTip()); // ADR-669: tap/click for the next tip
-    this.tipHint.className = "tip-hint"; this.tipHint.dataset["role"] = "tip-hint"; this.tipHint.textContent = "Tap the tip — or press A — for another tip";
-    this.body.append(this.lane, this.lbl, this.pct, this.tip, this.tipHint);
+    this.tipHint.className = "tip-hint"; this.tipHint.dataset["role"] = "tip-hint"; this.tipHint.textContent = tipHintFor(this.tipMode);
+    this.tipSlot.className = "tipslot"; this.tipSlot.append(this.tip, this.tipHint); // ADR-844: fixed-height slot, so a 1-line and a 3-line tip never move the logo/bar
+    this.body.append(this.lane, this.lbl, this.pct, this.tipSlot);
     this.tipsOn(true);
     try { this.bar.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { /* old browsers */ }
-    this.root.append(this.header, this.body); mountUi(this.root);
+    this.body.className = "lbody"; this.root.append(this.header, this.body); mountUi(this.root);
     void this.loadLogo();
+  }
+  private static readTipInput(): TipInput {
+    let coarse = false, pad = false;
+    try { coarse = matchMedia("(pointer: coarse)").matches; } catch { /* old browsers / jsdom */ }
+    try { pad = Array.from(navigator.getGamepads?.() ?? []).some(Boolean); } catch { /* blocked */ }
+    return detectTipInput({ coarse, pad, xbox: /Xbox/i.test(typeof navigator === "undefined" ? "" : navigator.userAgent) });
   }
   /** Art's logo (assets/ui/branding/logo.png|webp|svg) replaces the text title when it exists. */
   private async loadLogo(): Promise<void> {
@@ -289,10 +354,12 @@ export class BootUI {
   /** Target progress (0..1, ADR-118): the fill eases toward it, never backwards; the zombie walks on the fill edge. */
   progress(f: number, label: string): void {
     if (this.root.dataset["boot"] === "error") return;
-    this.bar.set(f); this.lbl.textContent = label; this.kick();
+    if (this.finished && f < 1) return; // ADR-844: a late sub-stage report after finish() must not rewrite "Ready" with a stale label
+    this.bar.set(f); if (this.lbl.textContent !== label) this.lbl.textContent = label; this.kick();
   }
   /** Ease to 100% then resolve (capped so a hidden tab or slow frame never blocks the hand-off). */
   finish(label = "Ready"): Promise<void> {
+    this.finished = true;
     this.progress(1, label);
     // ADR-837: cap the final finish-bar ease at 150 ms instead of 1200 ms so players aren't
     // held on a finished loading screen waiting for the progress animation to catch up.
@@ -300,6 +367,7 @@ export class BootUI {
   }
   /** Error state: stop the walk, red bar, message stays (the caller decides whether boot continues). */
   fail(message: string): void { this.root.dataset["boot"] = "error"; this.lbl.textContent = message; this.paint(0); }
+  private setWalking(on: boolean): void { if (on === this.walking) return; this.walking = on; this.lane.dataset["walk"] = on ? "1" : "0"; }
   /** Task 14: tips on loading screens; off on the menu and once hidden.
    * ADR-669: while tips are on, the player can advance them by hand — tap/click on the tip,
    * ArrowRight, or gamepad A (polled with the same PadEdges/navPad machinery the menu pages
@@ -309,13 +377,26 @@ export class BootUI {
   private tipsOn(on: boolean): void {
     this.tipPadGen++; cancelAnimationFrame(this.tipPadTimer); this.tipPadTimer = 0;
     if (this.tipKey) { removeEventListener("keydown", this.tipKey); this.tipKey = undefined; }
+    if (this.tipPtr) { removeEventListener("pointerdown", this.tipPtr, true); this.tipPtr = undefined; }
+    if (this.tipPadOn) { removeEventListener("gamepadconnected", this.tipPadOn); this.tipPadOn = undefined; }
+    this.tipSlot.style.display = on ? "" : "none";
     this.tip.style.display = on ? "" : "none";
     this.tipHint.style.display = on ? "" : "none";
     if (!on) return;
-    this.advanceTip = () => { this.tipIdx = nextTip(this.tipIdx); this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!); };
+    // ADR-844: the hint names the control the player really has, and follows them if they switch (touch -> pad -> mouse).
+    const setMode = (mode: TipInput): void => { if (mode !== this.tipMode) { this.tipMode = mode; this.tipHint.textContent = tipHintFor(mode); } };
+    setMode(BootUI.readTipInput());
+    this.tipPtr = (e: PointerEvent) => setMode(e.pointerType === "touch" ? "touch" : "mouse");
+    addEventListener("pointerdown", this.tipPtr, true);
+    this.tipPadOn = () => setMode("pad"); addEventListener("gamepadconnected", this.tipPadOn);
+    this.advanceTip = () => {
+      this.tipIdx = nextTip(this.tipIdx); this.tip.textContent = localizeTemps(TIPS[this.tipIdx]!);
+      // ADR-844: the text swaps at once (tests + input stay exact); a short compositor fade makes the change read as intentional.
+      if (!this.bar.reducedMotion && typeof this.tip.animate === "function") this.tip.animate([{ opacity: 0.15, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "ease-out" });
+    };
     this.tipKey = (e: KeyboardEvent) => {
       const pk = padKeyEdge(e); // ADR-213: an Xbox pad's A also arrives as an emulated key
-      if (pk !== undefined) { if (pk === "A") this.advanceTip(); return; }
+      if (pk !== undefined) { setMode("pad"); if (pk === "A") this.advanceTip(); return; }
       if (e.key !== "ArrowRight") return;
       const t = e.target as HTMLElement | null; if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
       this.advanceTip();
@@ -325,7 +406,7 @@ export class BootUI {
     const edges = new PadEdges(["A"], false); edges.hold(navPad());
     const poll = (): void => {
       if (gen !== this.tipPadGen) return;
-      for (const c of edges.step(navPad(), performance.now())) if (c === "A") this.advanceTip();
+      for (const c of edges.step(navPad(), performance.now())) if (c === "A") { setMode("pad"); this.advanceTip(); }
       if (gen !== this.tipPadGen) return;
       this.tipPadTimer = requestAnimationFrame(poll);
     };
@@ -352,7 +433,7 @@ export class BootUI {
     this.hideGen++; // cancel a pending hide() removal so it cannot take this screen down later
     this.root.classList.remove("hide");
     this.root.dataset["boot"] = "loading";
-    this.bar.reset();
+    this.bar.reset(); this.finished = false; this.paintedV = -1; this.setWalking(true);
     this.buildBox.className = "bbox"; this.buildBox.replaceChildren();
     const title = document.createElement("div"); title.className = "btitle"; title.dataset["role"] = "build-title"; title.textContent = "Creating your world";
     this.buildBox.append(title);
@@ -370,7 +451,7 @@ export class BootUI {
     }
     this.buildBox.append(phases);
     this.lbl.textContent = "Creating world";
-    this.body.replaceChildren(this.lane, this.buildBox, this.lbl, this.pct, this.tip, this.tipHint);
+    this.body.replaceChildren(this.lane, this.lbl, this.pct, this.buildBox, this.tipSlot); // ADR-844: status line right under the bar, then the phase panel, then the tip
     this.tipsOn(true);
     if (!this.root.isConnected) mountUi(this.root);
     this.kick();
@@ -387,9 +468,9 @@ export class BootUI {
     this.hideGen++; // cancel a pending hide() removal so it cannot take this screen down later
     this.root.classList.remove("hide");
     this.root.dataset["boot"] = "loading";
-    this.bar.reset();
+    this.bar.reset(); this.finished = false; this.paintedV = -1; this.setWalking(true);
     this.lbl.textContent = label;
-    this.body.replaceChildren(this.lane, this.lbl, this.pct, this.tip, this.tipHint); // back to the loading layout (menu() replaced it)
+    this.body.replaceChildren(this.lane, this.lbl, this.pct, this.tipSlot); // back to the loading layout (menu() replaced it)
     this.tipsOn(true);
     if (!this.root.isConnected) mountUi(this.root);
     this.kick();
@@ -400,17 +481,23 @@ export class BootUI {
     const tick = (t: number): void => { const dt = this.lastT ? (t - this.lastT) / 1000 : 1 / 60; this.lastT = t; this.raf = 0; if (this.paint(dt)) this.raf = raf(tick); else this.lastT = 0; };
     this.raf = raf(tick);
   }
-  /** One frame; returns true while still animating. */
+  /**
+   * One frame; returns true while still animating. ADR-844: only transform-driven state is written — the fill slides via --p
+   * (compositor transform on a full-width strip, no layout), the zombie rides the same --p and walks/bobs by CSS animation, and
+   * the percentage / aria text is touched only when the rounded number actually changes.
+   */
   private paint(dt: number): boolean {
-    const before = this.bar.shown; const v = this.bar.step(dt); const moving = v > before && this.root.dataset["boot"] !== "error";
-    const pc = `${(v * 100).toFixed(2)}%`; this.fill.style.width = pc; this.zw.style.left = pc;
-    this.pct.textContent = `${Math.round(v * 100)}%`; // ADR-694: the number moves with the fill, every frame
-    this.track?.setAttribute("aria-valuenow", String(Math.round(v * 100)));
-    const pose = zombiePose(performance.now() / 1000, moving, this.bar.reducedMotion);
-    this.zw.style.transform = `translateY(${pose.bob.toFixed(1)}px)`;
-    if (BR.loadingAnim) this.zw.style.backgroundPosition = `${-64 * pose.frame}px 0`;
+    const v = this.bar.step(dt); const state = this.root.dataset["boot"];
+    if (v !== this.paintedV) {
+      this.paintedV = v; this.lane.style.setProperty("--p", v.toFixed(4));
+      const pc = Math.round(v * 100);
+      if (pc !== this.paintedPct) { this.paintedPct = pc; this.pct.textContent = `${pc}%`; this.track?.setAttribute("aria-valuenow", String(pc)); } // ADR-694: the number moves with the fill
+    }
+    // The walker keeps walking while the screen is loading, even if the bar is momentarily waiting on a slow stage (never looks frozen);
+    // it stops once the bar is full, on error, and on the menu.
+    this.setWalking(state === "loading" && !this.bar.done);
     if (this.bar.done) { const w = this.finishWaiters; this.finishWaiters = []; for (const f of w) f(); }
-    return v < this.bar.goal || (moving && !this.bar.done);
+    return v < this.bar.goal;
   }
 
   /** Main menu; resolves with the player's choice. */
@@ -418,7 +505,7 @@ export class BootUI {
   /** slot: ?player slot whose browser saves "Manage saves" deletes (ADR-099). */
   /** page: open straight on a sub-page (ADR-236: a multiplayer session ending returns to the Multiplayer page). */
   menu(opts: { hostedStatic: boolean; defaultUrl: string; notice?: string; slot?: string; page?: "multiplayer"; mp?: MultiplayerPageOpts; savedSeed?: (mode: "singleplayer" | "host") => Promise<number | undefined>; initialSeed?: string; /** ADR-483: the in-game settings rows, shown in the start menu Settings too (same builders as game-menus.ts) */ audio?: AudioControls; fx?: FxControls; setQuality?: (p: QualityPreset) => void; qualityInfo?: () => { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } | undefined }): Promise<MenuChoice> {
-    this.tipsOn(false); // the menu is not a loading screen
+    this.tipsOn(false); this.setWalking(false); // the menu is not a loading screen
     this.root.dataset["boot"] = "menu";
     return new Promise((resolve) => {
       // Task 18: shrink the fixed menu above the phone keyboard while it is open
@@ -809,7 +896,7 @@ export class BootUI {
     this.cleanup?.(); this.cleanup = undefined;
     cancelAnimationFrame(this.padTimer); this.padGen++; if (this.keyHandler) { removeEventListener("keydown", this.keyHandler); removeEventListener("keyup", this.keyHandler); }
     this.history.sync(false); this.history.destroy();
-    this.tipsOn(false);
+    this.tipsOn(false); this.setWalking(false);
     this.root.classList.add("hide"); this.root.dataset["boot"] = "done";
     const g = ++this.hideGen; setTimeout(() => { if (g === this.hideGen) this.root.remove(); }, 400);
   }

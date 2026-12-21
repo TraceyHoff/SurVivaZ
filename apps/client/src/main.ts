@@ -17,7 +17,7 @@ import { mountSnapOverlay } from "./snap-overlay.js";
 import { lastPlayedKey } from "./delete-progress.js";
 import { CHAT_TAG, chatLine, chatSender } from "./chat-line.js";
 import { intentPayload } from "./send-intent.js";
-import { LoadCostBreakdown, LoadProgress, WORLD_BUILD_STAGES, serverLocationNote } from "./load-progress.js";
+import { LoadCostBreakdown, LoadProgress, serverLocationNote, slice, worldBuildStages, worldEnterStages } from "./load-progress.js";
 import { attachZoom, type ZoomControl } from "./camera-zoom.js";
 import { attachCameraRotate, screenDirToWorld, type CameraRotateControl } from "./camera-rotate.js";
 let camZoom: ZoomControl | undefined; let padZoomT = 0; // ADR-177
@@ -148,7 +148,19 @@ let menuShownMs: number | undefined;
 /** ADR-810: deadline for the p2p chunk on the menu's critical path (see the boot IIFE). */
 const P2P_MENU_IMPORT_MS = 3000;
 { const w = globalThis as { __survivazLoadCost?: () => string }; w.__survivazLoadCost = () => loadCost.format(); }
-const onStage = (id: string, f: number, label?: string): void => { const v = loadProgress.update(id, f, label); boot?.progress(v, loadProgress.label); };
+/**
+ * ADR-844: while a build / world-entry screen is up, the renderer's boot-stage reports (atlas counts, shader warm-up) are real
+ * work that screen is waiting on — so they feed THAT screen's own progress through this route instead of writing the shared bar
+ * directly (which parked the build bar near 96 % at "Creating world" and flashed "Loading sprite atlases" over its label).
+ */
+let stageRoute: ((fraction: number, label: string) => void) | undefined;
+/** ADR-844: set when the boot screen has finished (menu on its way). The renderer keeps building after that (ADR-761), and its reports then go to a fresh LoadProgress — the boot one is complete and would swallow them. */
+let bootComplete = false;
+const renderProgress = new LoadProgress();
+const onStage = (id: string, f: number, label?: string): void => {
+  const lp = bootComplete ? renderProgress : loadProgress; const v = lp.update(id, f, label);
+  if (stageRoute) stageRoute(v, lp.label); else if (!bootComplete) boot?.progress(v, lp.label);
+};
 onStage("renderer", 0);
 const glLevel = effectiveLevel(location.search);
 const wantIso = glLevel !== "debug" && typeof WebGL2RenderingContext !== "undefined";
@@ -872,15 +884,17 @@ const waitForPlayerSpawn = async (timeoutMs = 15000): Promise<boolean> => {
  */
 const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number; spawnIndex?: number; spawnName?: string }, returningChar = false): Promise<"built" | "failed"> => {
   if (!boot) return "failed";
-  const bp = new LoadProgress(WORLD_BUILD_STAGES);
+  const bp = new LoadProgress(worldBuildStages(!iso)); // ADR-844: cold renderer -> weights that follow where the time really goes
   const seed = choice.seed ?? menuWorldSeed; // a save's seed rides menuWorldSeed (the menu's saved-seed lookup)
   boot.showBuild({ ...(seed !== undefined ? { seed } : {}), ...(choice.spawnIndex !== undefined ? { spawnIndex: choice.spawnIndex } : {}), ...(choice.spawnName !== undefined ? { spawnName: choice.spawnName } : {}) });
   boot.setBuildPhase("creating", "active");
   boot.progress(bp.begin("creating"), bp.label);
+  stageRoute = (v, label) => { boot.progress(bp.update("creating", slice(v), label), bp.label); }; // ADR-844: renderer prep fills the first part of "creating"
   try {
     if (choice.kind === "singleplayer") await startSingleplayer(choice.seed, choice.spawnIndex);
     else await startHost(choice.seed, choice.spawnIndex);
-  } catch { return "failed"; }
+  } catch { stageRoute = undefined; return "failed"; }
+  stageRoute = undefined;
   if (session.status !== "connected") return "failed"; // startHost's failure path already returns to the menu
   await waitForPlayerSpawn();
   boot.progress(bp.update("creating", 1), bp.label); boot.setBuildPhase("creating", "done"); boot.setBuildPhase("loading", "active");
@@ -908,11 +922,14 @@ const enterWorld = async (start: () => Promise<unknown>): Promise<void> => {
   chronicleRestore(); // ADR-727: reload the local mirror for this world
   if (!boot) { await start(); await signalReady(); return; }
   boot.showLoading("Loading world…");
+  const wp = new LoadProgress(worldEnterStages(!iso)); // ADR-844: one monotonic bar across renderer prep + chunk stream-in
+  stageRoute = (v, label) => { boot.progress(wp.update("preparing", v, label), wp.label); };
   let started = false;
   try { await start(); started = true; } catch (e) { console.error("start failed", e); }
+  stageRoute = undefined;
   if (started) {
     const t0 = performance.now();
-    const ok = await waitForWorldReady(session, { onProgress: (f) => boot.progress(f, f >= 1 ? "Ready" : "Loading world…") });
+    const ok = await waitForWorldReady(session, { onProgress: (f) => boot.progress(wp.update("loading", f, f >= 1 ? "Ready" : "Loading world…"), wp.label) });
     loadCost.record("world-ready", performance.now() - t0);
     if (ok) { await drainFirstView(); stampRetierClock(); sendIntent(readyIntent()); rememberTierPlan(); }
   }
@@ -941,7 +958,7 @@ if (creatorShot) {
     // (blob.size sum) — both ride the same ?diag=1 + __survivazLoadCost() path as the warm-up note.
     if (iso?.registryNote) loadCost.note(iso.registryNote);
     if (iso?.paintedAtlasBytes?.length) { const total = iso.paintedAtlasBytes.reduce((s, a) => s + a.bytes, 0); loadCost.note(`painted PNG: ${(total / 1048576).toFixed(1)} MB in ${iso.paintedAtlasBytes.length} atlases`); } });
-    loadProgress.complete(); await boot.finish("Ready");
+    loadProgress.complete(); bootComplete = true; await boot.finish("Ready");
     let notice: string | undefined, page: string | null = null;
     try { notice = sessionStorage.getItem(P2P_NOTICE_KEY) ?? undefined; sessionStorage.removeItem(P2P_NOTICE_KEY); page = sessionStorage.getItem(MENU_PAGE_KEY); sessionStorage.removeItem(MENU_PAGE_KEY); } catch { /* ignore */ }
     // ADR-810: the menu used to await the p2p chunk unconditionally — a chunk fetch that

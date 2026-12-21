@@ -134,3 +134,13 @@ export const TIPS: readonly string[] = [
 export const nextTip = (i: number): number => (i + 1) % TIPS.length;
 /** ADR-753: a random starting tip index, so each loading screen opens on a different tip. */
 export const randomTipIndex = (rng: () => number = Math.random): number => Math.min(TIPS.length - 1, Math.max(0, Math.floor(rng() * TIPS.length)));
+
+/**
+ * ADR-844: which input the player is using right now, so the "another tip" hint names the control they
+ * actually have (a phone has no "A" button and a pad has no "click"). Pure, so the wording is pinned by tests.
+ */
+export type TipInput = "touch" | "pad" | "mouse";
+export const tipHintFor = (mode: TipInput): string =>
+  mode === "touch" ? "Tap the tip for another tip" : mode === "pad" ? "Press A for another tip" : "Click the tip or press \u2192 for another tip";
+/** ADR-844: starting input mode from the environment — a connected pad or the Xbox shell wins, then a coarse (touch) pointer. */
+export const detectTipInput = (env: { coarse: boolean; pad: boolean; xbox: boolean }): TipInput => (env.pad || env.xbox ? "pad" : env.coarse ? "touch" : "mouse");

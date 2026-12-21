@@ -25,10 +25,36 @@ export const WORLD_BUILD_STAGES: readonly Stage[] = [
   { id: "rendering", weight: 0.3, label: "Rendering the world" },
 ];
 
+/**
+ * ADR-844: the build screen's weights when the renderer is still building behind it. A menu choice starts the renderer (atlases,
+ * shaders) and the world server waits for it, so on a cold start the "creating" phase is where most of the wall-clock goes — the
+ * default weights (15 %) left the bar parked near the end of that phase while the renderer's own stage reports pushed it ahead.
+ * Same ids/labels as WORLD_BUILD_STAGES, so the three phase rows are unchanged; only the weights follow the real cost.
+ */
+export const WORLD_BUILD_STAGES_COLD: readonly Stage[] = [
+  { id: "creating", weight: 0.45, label: "Creating world" },
+  { id: "loading", weight: 0.3, label: "Loading world" },
+  { id: "rendering", weight: 0.25, label: "Rendering the world" },
+];
+/** ADR-844: pick the build-screen stage table for the current renderer state. */
+export const worldBuildStages = (rendererCold: boolean): readonly Stage[] => (rendererCold ? WORLD_BUILD_STAGES_COLD : WORLD_BUILD_STAGES);
+/** ADR-844: the standard "Loading world…" screen (join / remote / build-timeout fallback): renderer prep (when cold) then the chunk stream-in. */
+export const worldEnterStages = (rendererCold: boolean): readonly Stage[] => [
+  { id: "preparing", weight: rendererCold ? 0.5 : 0.001, label: "Preparing graphics" },
+  { id: "loading", weight: 0.5, label: "Loading world…" },
+];
+/**
+ * ADR-844: scale a sub-stage fraction into a bounded slice of its stage, so the renderer's own 0..1 reports fill only the first
+ * part of a stage and the stage can still be completed by the thing that actually ends it (server up, chunks in).
+ */
+export const slice = (f: number, cap = 0.9): number => (Number.isFinite(f) ? Math.max(0, Math.min(1, f)) * cap : 0);
+
 export class LoadProgress {
   private readonly frac = new Map<string, number>();
   private readonly total: number;
   private peak = 0;
+  /** ADR-844: once complete() ran, late stage reports (the renderer finishing in the background) change nothing — no stale label, no value change. */
+  private completed = false;
   label: string;
   error: string | undefined;
   constructor(readonly stages: readonly Stage[] = BOOT_STAGES) {
@@ -37,6 +63,7 @@ export class LoadProgress {
   }
   /** Report progress within a stage (0..1). Earlier stages count as complete; values never decrease. */
   update(id: string, f: number, label?: string): number {
+    if (this.completed) return this.value;
     const i = this.stages.findIndex((s) => s.id === id); if (i < 0) return this.value;
     for (let k = 0; k < i; k++) this.frac.set(this.stages[k]!.id, 1);
     const v = Number.isFinite(f) ? Math.max(0, Math.min(1, f)) : 0;
@@ -45,7 +72,7 @@ export class LoadProgress {
     return this.value;
   }
   begin(id: string, label?: string): number { return this.update(id, 0, label); }
-  complete(): number { for (const s of this.stages) this.frac.set(s.id, 1); this.label = "Ready"; return this.value; }
+  complete(): number { for (const s of this.stages) this.frac.set(s.id, 1); this.label = "Ready"; this.completed = true; return this.value; }
   fail(message: string): void { this.error = message; }
   /** Monotonic weighted sum. */
   get value(): number {
