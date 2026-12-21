@@ -24,6 +24,9 @@ export interface SessionOptions {
   hashes?: () => Promise<NamedHashes | undefined> | NamedHashes | undefined;
 }
 
+/** ADR-846: non-critical entity spawns + despawns applied per frame (a post-entry AOI wave of hundreds spread over a few frames instead of one 100-200 ms task). */
+export const CLIENT_STRUCTURAL_PER_FRAME = 48;
+
 export class ClientSession {
   status: SessionStatus = "idle";
   detail = "";
@@ -60,6 +63,7 @@ export class ClientSession {
     const client = new NetClient({
       world, transport, commands: DEMO_COMMANDS, events: DEMO_EVENTS, ...(hashes ? { hashes } : {}),
       sampleInput: () => this.o.sampleInput?.() ?? { buttons: this.o.sampleButtons?.() ?? 0, aimX: 0, aimY: 0 },
+      maxStructuralPerFrame: CLIENT_STRUCTURAL_PER_FRAME, // ADR-846
       ...VEHICLE_CLIENT_OPTIONS, applyInput: (w, e, cmd) => applyDemoInput(w, e, cmd),
     });
     this.world = world; this.client = client; this.status = "connecting"; this.detail = url; this.rttMs = undefined; this.restored = false;

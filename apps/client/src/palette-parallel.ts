@@ -69,6 +69,22 @@ function adaptWorker(w: Worker): PaletteWorkerLike {
 /** ADR-843: tear down idle palette workers after 15 s (matching ADR-751's survey-pool pattern) so 4 JS isolates (~48 MB) don't sit resident for the whole mobile session. */
 export const PALETTE_IDLE_MS = 15_000;
 
+/**
+ * ADR-846: palette workers are never torn down MID-PLAY. Terminating a worker blocks the main thread
+ * (ThreadedObjectProxyBase::DidTerminateWorkerThread joins the thread; with a GPU-backed canvas that was a command-buffer drain per worker,
+ * 1.1-2.3 s at t+13 s after entry — the canvas is CPU-backed now, but a thread join on the render thread is still a hitch we do not need).
+ * main.ts flips this on at HUD-ready; while on, the idle timer only tears workers down when the tab is hidden (nobody sees a stall then).
+ * A page reload (back to menu) ends the session and the workers with it.
+ */
+let sessionPlaying = false;
+export function setPaletteSessionPlaying(on: boolean): void { sessionPlaying = on; }
+/** True while an idle teardown would be visible to the player. */
+export function paletteTeardownDeferred(): boolean {
+  if (!sessionPlaying) return false;
+  const doc = (globalThis as { document?: { hidden?: boolean } }).document;
+  return !(doc && doc.hidden === true);
+}
+
 export function createPaletteWorkerPool(opts: {
   size?: number;
   /** Per-job timeout (a wedged worker must never stall a page-in); default 60 s. */
@@ -77,12 +93,15 @@ export function createPaletteWorkerPool(opts: {
   idleMs?: number;
   /** Injectable worker factory (tests pass a fake; production uses the real `Worker`). */
   createWorker?: () => PaletteWorkerLike;
+  /** ADR-846: while this returns true the idle teardown is postponed (default: paletteTeardownDeferred — mid-play and tab visible). */
+  deferTeardown?: () => boolean;
 } = {}): PaletteWorkerPool | undefined {
   const hasWorker = typeof (globalThis as { Worker?: unknown }).Worker !== "undefined";
   if (!hasWorker && !opts.createWorker) return undefined;
   const size = opts.size ?? paletteWorkerPoolSize();
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const idleMs = opts.idleMs ?? PALETTE_IDLE_MS;
+  const deferTeardown = opts.deferTeardown ?? paletteTeardownDeferred;
   const createWorker = opts.createWorker ?? ((): PaletteWorkerLike =>
     adaptWorker(new Worker(new URL("./palette-worker.ts", import.meta.url), { type: "module" })));
   const slots: PaletteSlot[] = [];
@@ -99,6 +118,7 @@ export function createPaletteWorkerPool(opts: {
     idleTimer = setTimeout(() => {
       idleTimer = undefined;
       if (pending.size || queue.length) return;
+      if (deferTeardown()) { armIdle(); return; } // ADR-846: mid-play — keep the workers, look again later (a hidden tab then lets them go)
       for (const s of slots.splice(0)) { try { s.worker.terminate(); } catch { /* already gone */ } }
     }, idleMs);
     (idleTimer as { unref?: () => void }).unref?.();
@@ -217,6 +237,8 @@ export function createPaletteWorkerPool(opts: {
 export function createPaletteEncoder(opts: {
   size?: number;
   timeoutMs?: number;
+  idleMs?: number;
+  deferTeardown?: () => boolean;
   createWorker?: () => PaletteWorkerLike;
   /** The inline fallback (default: ADR-647's main-thread pipeline). */
   inline?: PaletteEncoder;

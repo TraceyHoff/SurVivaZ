@@ -196,6 +196,8 @@ export interface TerrainMeshUniforms { view: Float32Array; depth: Float32Array; 
 export class TilemapRenderer {
   private prog: Program;
   private meshes = new Map<Chunk, ChunkMesh>();
+  /** ADR-846: in-flight sliced chunk builds (see sync). */
+  private jobs: Map<Chunk, { gen: Generator<void, ChunkMesh, void>; stamp: number }> | undefined;
   maxZ = 1;
   /** ADR-577: per-frame millisecond budget for terrain chunk (re)builds in sync(). The focus
    *  chunk (setFocusChunk — the chunk the player is standing in) is always built in the frame
@@ -241,8 +243,20 @@ export class TilemapRenderer {
     return s;
   }
 
+  /** Run a chunk build to completion in one go (loading screens, the focus chunk, tests, WebGPU recorders). */
   private build(map: TileMap, c: Chunk, old?: ChunkMesh): ChunkMesh {
+    const g = this.buildSteps(map, c, old);
+    for (;;) { const r = g.next(); if (r.done) return r.value; }
+  }
+
+  /**
+   * ADR-846: the chunk build as a resumable job. Each `yield` is a slice boundary — one tile row (~1/32 of the chunk), then the vertex
+   * packing, then the GL upload — so sync() can spread one 26-46 ms (4x-throttled phone) chunk build over several frames instead of
+   * blocking one. The output is byte-identical to the one-shot build (build() just drains this generator).
+   */
+  private *buildSteps(map: TileMap, c: Chunk, old?: ChunkMesh): Generator<void, ChunkMesh, void> {
     const gl = this.gl;
+    const stampAtStart = this.stamp(map, c); // the data a slice reads may change mid-job: the mesh is stamped with what the job STARTED on, so a later edit re-queues it
     const verts: number[] = []; const cols: number[] = []; const idx: number[] = [];
     let minZ = 1e9, maxZ = -1e9;
     const quad = (p: number[][], r: number, g: number, b: number, flag: number): void => {
@@ -274,7 +288,7 @@ export class TilemapRenderer {
     const edgeScratch: [number, number, number, number] = [0, 0, 0, 0];
     const diagScratch: [number, number, number, number] = [0, 0, 0, 0];
     const shapeInput = { h: 0, edge: edgeScratch, diag: diagScratch };
-    for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+    for (let ly = 0; ly < CHUNK_SIZE; ly++) { if (ly > 0) yield; for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       const i = ly * CHUNK_SIZE + lx; const id = cTiles[i]!; if (id === 0) continue;
       const x = ox + lx, y = oy + ly; const z = renderTileHeight(id, cHeight[i]!);
       minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
@@ -366,13 +380,16 @@ export class TilemapRenderer {
       if (snx) face([[x, y + 1, snx.top[1]], [x, y, snx.top[0]], [x, y, snx.bottom[0]], [x, y + 1, snx.bottom[1]]], CLIFF_NX, bnx);
       const sny = span(3, bny, x, y - 1);
       if (sny) face([[x + 1, y, sny.top[1]], [x, y, sny.top[0]], [x, y, sny.bottom[0]], [x + 1, y, sny.bottom[1]]], CLIFF_NY, bny);
-    }
+    } }
+    yield; // ADR-846: slice boundary before the vertex packing
     const n = verts.length / 3;
     const buf = new ArrayBuffer(n * 16); const f = new Float32Array(buf); const u8 = new Uint8Array(buf);
     for (let k = 0; k < n; k++) {
       f[k * 4] = verts[k * 3]!; f[k * 4 + 1] = verts[k * 3 + 1]!; f[k * 4 + 2] = verts[k * 3 + 2]!;
       for (let j = 0; j < 4; j++) u8[k * 16 + 12 + j] = Math.max(0, Math.min(255, Math.round(cols[k * 4 + j]!)));
     }
+    yield; // ADR-846: slice boundary before the GL upload
+    old = this.meshes?.get(c) ?? old; // the mesh drawing NOW (a job spans frames): reuse its GL objects
     const vao = old?.vao ?? gl.createVertexArray()!; const vbo = old?.vbo ?? gl.createBuffer()!; const ibo = old?.ibo ?? gl.createBuffer()!;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
@@ -382,7 +399,7 @@ export class TilemapRenderer {
     const index = n > 65535 ? new Uint32Array(idx) : new Uint16Array(idx);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    return { vao, vbo, ibo, count: idx.length, stamp: this.stamp(map, c), minZ, maxZ, cx: c.cx, cy: c.cy, data: buf, index };
+    return { vao, vbo, ibo, count: idx.length, stamp: stampAtStart, minZ, maxZ, cx: c.cx, cy: c.cy, data: buf, index };
   }
 
   /** Rebuild stale meshes; returns world-space bounds for the depth range.
@@ -410,15 +427,31 @@ export class TilemapRenderer {
     stale.sort((a, b) => (a.focus === b.focus ? 0 : a.focus ? -1 : 1)
       || (a.hole === b.hole ? 0 : a.hole ? -1 : 1)
       || a.dist - b.dist || a.c.cx - b.c.cx || a.c.cy - b.c.cy);
+    // ADR-846: a non-focus chunk is built in slices (one tile row per step) and NEVER ignores the budget — the old "the first stale chunk always
+    // builds" exemption made every frame of a ring refill one whole 26-46 ms build (5-8 consecutive 51-143 ms frames while walking, 4x phone). Each
+    // sync still advances at least one slice (progress guarantee), then keeps going until the budget is spent; a half-built job waits for the next
+    // frame and its old mesh keeps drawing. Infinity (loading screens, ADR-837) drains whole chunks, as before.
+    const jobs = this.jobs ??= new Map();
     const start = now();
-    let i = 0;
-    for (; i < stale.length; i++) {
+    let done = 0, pending = 0, spent = false;
+    for (let i = 0; i < stale.length; i++) {
       const s = stale[i]!;
-      if (!s.focus && i > 0 && now() - start >= budget) break;
-      this.meshes.set(s.c, this.build(map, s.c, s.m));
+      if (s.focus) { jobs.get(s.c)?.gen.return(undefined as never); jobs.delete(s.c); this.meshes.set(s.c, this.build(map, s.c, s.m)); done++; continue; }
+      if (spent) { pending++; continue; }
+      let job = jobs.get(s.c);
+      const stamp = this.stamp(map, s.c);
+      if (job && job.stamp !== stamp) { job.gen.return(undefined as never); job = undefined; } // its data moved under it: restart
+      if (!job) { job = { gen: this.buildSteps(map, s.c, s.m), stamp }; jobs.set(s.c, job); }
+      let finished = false;
+      do {
+        const r = job.gen.next();
+        if (r.done) { this.meshes.set(s.c, r.value); jobs.delete(s.c); finished = true; break; }
+      } while (now() - start < budget);
+      if (finished) done++; else { pending++; spent = true; }
     }
-    this.syncBuilds = i;
-    this.syncDeferred = stale.length - i;
+    for (const [c, j] of jobs) if (map.getChunk(c.cx, c.cy) !== c) { j.gen.return(undefined as never); jobs.delete(c); } // unloaded mid-build
+    this.syncBuilds = done;
+    this.syncDeferred = pending;
     let minKey = 1e9, maxKey = -1e9;
     for (const c of map.loadedChunks()) {
       const m = this.meshes.get(c);

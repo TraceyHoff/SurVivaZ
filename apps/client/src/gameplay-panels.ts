@@ -222,10 +222,45 @@ let knownIcons: Set<string> | undefined;
 export function iconKeysFromCss(cssTexts: Iterable<string>): Set<string> {
   const out = new Set<string>(); for (const t of cssTexts) for (const m of t.matchAll(/\[data-icon="([^"]+)"\]/g)) out.add(m[1]!); return out;
 }
+/** ADR-846: the text to scan for one stylesheet rule — a style rule's selector (cheap; its declarations never hold a `[data-icon=…]` selector), else its cssText (@media etc. nest rules). */
+function ruleScanText(r: CSSRule): string { const sel = (r as CSSStyleRule).selectorText; return typeof sel === "string" ? sel : r.cssText; }
+/** Scan every readable stylesheet for icon keys now (the pre-ADR-846 first-use path, now only the fallback). */
+function scanIconKeysNow(): Set<string> {
+  const texts: string[] = []; try { for (const sh of Array.from(document.styleSheets)) { try { for (const r of Array.from(sh.cssRules)) texts.push(ruleScanText(r)); } catch { /* cross-origin sheet */ } } } catch { /* no DOM */ }
+  return iconKeysFromCss(texts);
+}
 function hasIcon(k: string): boolean {
-  if (!knownIcons) { const texts: string[] = []; try { for (const sh of Array.from(document.styleSheets)) { try { for (const r of Array.from(sh.cssRules)) texts.push(r.cssText); } catch { /* cross-origin sheet */ } } } catch { /* no DOM */ } knownIcons = iconKeysFromCss(texts); }
+  if (!knownIcons) knownIcons = scanIconKeysNow();
   return knownIcons.size === 0 || knownIcons.has(k); // no stylesheet info (tests / headless): keep keys as-is
 }
+/**
+ * ADR-846: the icon-key set built incrementally in idle time (a few ms of rules per step) so the FIRST Crafting / Build / Inventory open never pays the
+ * ~51-56 ms scan (4x phone). `step(budgetMs)` returns true when `knownIcons` is ready; if hasIcon() already ran the full scan, it returns true at once.
+ */
+export function createIconWarmer(sheets: () => ArrayLike<{ cssRules: ArrayLike<CSSRule> }> = () => document.styleSheets, now: () => number = () => performance.now()): { step(budgetMs: number): boolean } {
+  let list: { cssRules: ArrayLike<CSSRule> }[] | undefined; let si = 0, ri = 0; const found = new Set<string>();
+  return {
+    step(budgetMs: number): boolean {
+      if (knownIcons) return true;
+      if (!list) { try { list = Array.from(sheets()); } catch { list = []; } }
+      const t0 = now();
+      while (si < list.length) {
+        let rules: ArrayLike<CSSRule> | undefined; try { rules = list[si]!.cssRules; } catch { rules = undefined; /* cross-origin sheet */ }
+        if (!rules) { si++; ri = 0; continue; }
+        while (ri < rules.length) {
+          for (const k of iconKeysFromCss([ruleScanText(rules[ri]!)])) found.add(k);
+          ri++;
+          if (now() - t0 >= budgetMs) return false;
+        }
+        si++; ri = 0;
+      }
+      knownIcons = found; return true;
+    },
+  };
+}
+/** Test seam: forget the cached icon set. */
+export function resetIconSetForTests(): void { knownIcons = undefined; }
+export function iconSetReady(): boolean { return knownIcons !== undefined; }
 /**
  * ADR-229: build window icon key (Art's items_build atlas, packages/assets/pack/items/src/adr224.py). Tiered pieces have
  * build_<key>_t<N> for N = minTier..4 (the selected tier's art, else the nearest tier above it); untiered build_<key>.

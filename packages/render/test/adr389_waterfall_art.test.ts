@@ -213,6 +213,7 @@ describe("ADR-389 shader / renderer wiring", () => {
       drawElements: () => {},
     } as unknown as WebGL2RenderingContext;
     const renderer = new TilemapRenderer(gl, { ...DEFAULT_ISO }, isoZDepthFactor(DEFAULT_ISO));
+    renderer.syncBudgetMs = Number.POSITIVE_INFINITY; // ADR-846: this test pins mesh content, not the per-frame budget (sync() now slices a chunk across frames)
     renderer.sync(map);
     const flags = new Set<number>();
     for (const buf of captured) {

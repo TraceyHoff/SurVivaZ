@@ -94,6 +94,12 @@ export interface NetClientOptions {
   /** Replicated tile store (renderer reads it) and its leave-cache size; see TileClient. */
   tiles?: TileMap;
   tileCacheChunks?: number;
+  /**
+   * ADR-846: max non-critical entity spawns + despawns applied per network phase (default Infinity = unbounded, the old behaviour). The rest
+   * queue and apply over the next frames against the newest state; the first snapshot, owned/controlled entities and the environment singleton
+   * are never queued, and an event that references a queued entity materialises it first.
+   */
+  maxStructuralPerFrame?: number;
 }
 
 /** A server event as received: payload entity fields are resolved to local entities (NO_ENTITY if unknown). */
@@ -133,7 +139,7 @@ export class NetClient {
   private welcome: { resolve: (w: WelcomeMsg) => void; reject: (e: Error) => void } | undefined;
   private readonly interpIndex: number | undefined;
   private readonly interpStore: ComponentStore;
-  stats = { snapshots: 0, dropped: 0, reconciliations: 0, lastCorrection: 0, maxCorrection: 0, snaps: 0, jitterTicks: 0 };
+  stats = { snapshots: 0, dropped: 0, reconciliations: 0, lastCorrection: 0, maxCorrection: 0, snaps: 0, jitterTicks: 0, deferredSpawns: 0, deferredDespawns: 0 };
   private ticksSinceSnap = 0; private jitterEwma = 0; private adaptiveDelay = 0;
   private readonly opts: NetClientOptions;
   readonly commands: MessageRegistry;
@@ -248,7 +254,7 @@ export class NetClient {
     for (const ev of this.eventQueue) {
       if (ev.tick > upToTick) { keep.push(ev); continue; }
       const p = { ...ev.payload };
-      for (const f of ev.def.entityFields) { const n = p[f]!; p[f] = n === 0 ? NO_ENTITY : this.entities.get(n) ?? NO_ENTITY; }
+      for (const f of ev.def.entityFields) { const n = p[f]!; if (n !== 0 && this.deferredSpawn.has(n)) this.materialize(this.world, n); p[f] = n === 0 ? NO_ENTITY : this.entities.get(n) ?? NO_ENTITY; }
       out.push({ tick: ev.tick, def: ev.def, payload: p });
       for (const h of this.eventHandlers.get(ev.def) ?? []) h(p, ev.tick);
     }
@@ -344,6 +350,7 @@ export class NetClient {
   private predictedBefore = new Map<Entity, number[]>();
   private networkSystem(w: World, dt: number): void {
     this.predictedBefore.clear();
+    this.structUsed = 0; this.drainStructural(w); // ADR-846: last frames' queued spawns/despawns first (oldest first), within this phase's budget
     if (this.interpIndex !== undefined) for (const e of this.predictedEntities()) {
       const v = w.isAlive(e) ? this.interpStore.get(entityIndex(e)) : undefined; if (v) this.predictedBefore.set(e, this.interpStore.fields.map((f) => v[f]!));
     }
@@ -380,6 +387,7 @@ export class NetClient {
       this.applyState(w, tick, prevTick, prevState, baseTick, d, base);
       if (processed !== NONE_U32) reconcileSeq = processed; else reconcileSeq ??= -1;
     }
+    if (inbox.length > 0) this.firstSnapshotDone = true;
     // Behind the newest snapshot: catch up. Too far ahead (a burst of lost/late snapshots): hold at latest+4 instead of
     // snapping back, so render time never runs backwards (a backward jump reads as a stutter on fast vehicles; ADR-102).
     if (this.latestTick >= 0) {
@@ -428,20 +436,14 @@ export class NetClient {
       ids.forEach((netId) => {
         const es = cur.get(netId);
         if (!es) {
-          if (prev.has(netId) && !this.statics.has(netId)) this.despawn(w, netId);
+          if (prev.has(netId) && !this.statics.has(netId)) this.requestDespawn(w, netId);
           return;
         }
         const old = prev.get(netId);
         let e = this.entities.get(netId);
         if (e === undefined || !w.isAlive(e)) {
-          const env = w.environment;
-          if (netId === ENV_NET_ID && w.isAlive(env)) e = env;
-          else { e = w.create(); w.add(e, NetId, { id: netId }); }
-          this.entities.set(netId, e); this.netOf.set(e, netId);
-          this.writeComps(w, e, es, undefined, true);
-          const owned = this.isOwned(es);
-          if (owned) this.setOwned(w, netId, e, true, false);
-          this.opts.onSpawn?.(e, netId, owned, w);
+          const ne = this.spawnNet(w, netId, es, tick); if (ne === undefined) return; // ADR-846: a non-critical spawn past the per-frame budget is queued
+          e = ne;
         } else if (old !== es) {
           for (const ci of old?.keys() ?? []) if (!es.has(ci)) w.remove(e, this.schema.stores[ci]!.def);
           const owned = this.isOwned(es);
@@ -461,7 +463,7 @@ export class NetClient {
       const despawned = d.despawned;
       for (let i = 0; i < despawned.length; i++) {
         const netId = despawned[i]!;
-        if (!this.statics.has(netId)) this.despawn(w, netId);
+        if (!this.statics.has(netId)) this.requestDespawn(w, netId);
       }
       const spawned = d.spawned;
       for (let i = 0; i < spawned.length; i++) {
@@ -469,14 +471,8 @@ export class NetClient {
         const es = cur.get(netId); if (!es) continue;
         let e = this.entities.get(netId);
         if (e === undefined || !w.isAlive(e)) {
-          const env = w.environment;
-          if (netId === ENV_NET_ID && w.isAlive(env)) e = env;
-          else { e = w.create(); w.add(e, NetId, { id: netId }); }
-          this.entities.set(netId, e); this.netOf.set(e, netId);
-          this.writeComps(w, e, es, undefined, true);
-          const owned = this.isOwned(es);
-          if (owned) this.setOwned(w, netId, e, true, false);
-          this.opts.onSpawn?.(e, netId, owned, w);
+          const ne = this.spawnNet(w, netId, es, tick); if (ne === undefined) continue; // ADR-846: a non-critical spawn past the per-frame budget is queued
+          e = ne;
         } else {
           const old = prev.get(netId);
           for (const ci of old?.keys() ?? []) if (!es.has(ci)) w.remove(e, this.schema.stores[ci]!.def);
@@ -494,14 +490,8 @@ export class NetClient {
         const old = prev.get(netId);
         let e = this.entities.get(netId);
         if (e === undefined || !w.isAlive(e)) {
-          const env = w.environment;
-          if (netId === ENV_NET_ID && w.isAlive(env)) e = env;
-          else { e = w.create(); w.add(e, NetId, { id: netId }); }
-          this.entities.set(netId, e); this.netOf.set(e, netId);
-          this.writeComps(w, e, es, undefined, true);
-          const owned = this.isOwned(es);
-          if (owned) this.setOwned(w, netId, e, true, false);
-          this.opts.onSpawn?.(e, netId, owned, w);
+          const ne = this.spawnNet(w, netId, es, tick); if (ne === undefined) return; // ADR-846: a non-critical spawn past the per-frame budget is queued
+          e = ne;
         } else {
           const rm = diff.removed;
           for (let i = 0; i < rm.length; i++) w.remove(e, this.schema.stores[rm[i]!]!.def);
@@ -518,19 +508,13 @@ export class NetClient {
       if (interpIdx !== undefined) this.interp.holdAll(tick);
       return;
     }
-    if (prev) for (const netId of prev.keys()) if (!cur.has(netId) && !this.statics.has(netId)) this.despawn(w, netId);
+    if (prev) for (const netId of prev.keys()) if (!cur.has(netId) && !this.statics.has(netId)) this.requestDespawn(w, netId);
     cur.forEach((es, netId) => { // ADR-212: no [k, v] entry array per entity per snapshot
       const old = prev?.get(netId);
       let e = this.entities.get(netId);
       if (e === undefined || !w.isAlive(e)) {
-        const env = w.environment;
-        if (netId === ENV_NET_ID && w.isAlive(env)) e = env; // core-owned environment singleton (ADR-028): adopt, never spawn
-        else { e = w.create(); w.add(e, NetId, { id: netId }); }
-        this.entities.set(netId, e); this.netOf.set(e, netId);
-        this.writeComps(w, e, es, undefined, true);
-        const owned = this.isOwned(es);
-        if (owned) this.setOwned(w, netId, e, true, false);
-        this.opts.onSpawn?.(e, netId, owned, w);
+        const ne = this.spawnNet(w, netId, es, tick); if (ne === undefined) return; // ADR-846: a non-critical spawn past the per-frame budget is queued
+        e = ne;
       } else if (old !== es) {
         // removals first (a comp removed+re-added shows up only as changed here)
         for (const ci of old?.keys() ?? []) if (!es.has(ci)) w.remove(e, this.schema.stores[ci]!.def);
@@ -609,9 +593,80 @@ export class NetClient {
     return p;
   }
 
+  /**
+   * ADR-846: create + wire the local entity for `netId` (shared by every apply path). Returns undefined when the spawn was queued
+   * instead: structural churn (spawn/despawn) past `maxStructuralPerFrame` per network phase is spread over the next frames so a
+   * large wave (AOI refill right after world entry) is not one 100-200 ms task. NEVER queued: the first snapshot (loading overlay),
+   * owned / controlled entities, and the core environment singleton — those always apply immediately.
+   */
+  private spawnNet(w: World, netId: number, es: EntityState, tick: number): Entity | undefined {
+    const owned = this.isOwned(es);
+    if (!owned && netId !== ENV_NET_ID && !this.controlled.has(netId) && this.firstSnapshotDone && !this.takeStructBudget()) {
+      this.deferredSpawn.add(netId); this.stats.deferredSpawns++; return undefined;
+    }
+    this.deferredSpawn.delete(netId);
+    return this.createNet(w, netId, es, owned, tick);
+  }
+  private createNet(w: World, netId: number, es: EntityState, owned: boolean, _tick: number): Entity {
+    let e: Entity;
+    const env = w.environment;
+    if (netId === ENV_NET_ID && w.isAlive(env)) e = env; // core-owned environment singleton (ADR-028): adopt, never spawn
+    else { e = w.create(); w.add(e, NetId, { id: netId }); }
+    this.entities.set(netId, e); this.netOf.set(e, netId);
+    this.writeComps(w, e, es, undefined, true);
+    if (owned) this.setOwned(w, netId, e, true, false);
+    this.opts.onSpawn?.(e, netId, owned, w);
+    return e;
+  }
+  /** ADR-846: true while this network phase still has structural budget (and consumes one unit). */
+  private takeStructBudget(): boolean {
+    const cap = this.opts.maxStructuralPerFrame ?? Infinity;
+    if (this.structUsed >= cap) return false;
+    this.structUsed++; return true;
+  }
+  /** ADR-846: despawn now, or queue it when the phase's structural budget is spent (owned / controlled always go now). */
+  private requestDespawn(w: World, netId: number): void {
+    if (this.deferredSpawn.delete(netId)) { this.despawn(w, netId); return; } // never materialised: nothing to destroy
+    if (this.firstSnapshotDone && !this.owned.has(netId) && !this.controlled.has(netId) && this.entities.has(netId) && !this.takeStructBudget()) {
+      this.deferredDespawn.add(netId); this.stats.deferredDespawns++; return;
+    }
+    this.deferredDespawn.delete(netId);
+    this.despawn(w, netId);
+  }
+  /** ADR-846: apply queued structural work against the NEWEST state, oldest first, within this phase's budget. `all` flushes everything. */
+  private drainStructural(w: World, all = false): void {
+    if (this.deferredDespawn.size === 0 && this.deferredSpawn.size === 0) return;
+    const cur = this.latestTick >= 0 ? this.history.get(this.latestTick) : undefined;
+    for (const netId of this.deferredDespawn) {
+      if (!all && !this.takeStructBudget()) break;
+      this.deferredDespawn.delete(netId);
+      if (cur?.has(netId) || this.statics.has(netId)) continue; // came back (id reuse) before we got to it
+      this.despawn(w, netId);
+    }
+    for (const netId of this.deferredSpawn) {
+      if (!all && !this.takeStructBudget()) break;
+      this.materialize(w, netId, cur);
+    }
+  }
+  /** ADR-846: create a queued spawn now from the newest state (also used when an event references a still-queued entity). */
+  private materialize(w: World, netId: number, cur = this.latestTick >= 0 ? this.history.get(this.latestTick) : undefined): void {
+    this.deferredSpawn.delete(netId);
+    const es = cur?.get(netId); if (!es) return; // despawned server-side while queued
+    const e = this.entities.get(netId); if (e !== undefined && w.isAlive(e)) return;
+    const owned = this.isOwned(es);
+    this.createNet(w, netId, es, owned, this.latestTick);
+    const interpIdx = this.interpIndex;
+    if (interpIdx !== undefined && !owned && !this.controlled.has(netId)) { const v = es.get(interpIdx); if (v) this.interp.push(netId, this.latestTick, this.decode(interpIdx, v)); }
+  }
+  /** ADR-846: structural work still queued (diag / tests). */
+  get pendingStructural(): number { return this.deferredSpawn.size + this.deferredDespawn.size; }
+  private readonly deferredSpawn = new Set<number>(); private readonly deferredDespawn = new Set<number>();
+  private structUsed = 0; private firstSnapshotDone = false;
+
   private despawn(w: World, netId: number): void {
     const e = this.entities.get(netId);
     this.entities.delete(netId); this.owned.delete(netId); this.controlled.delete(netId); this.interp.remove(netId);
+    this.deferredSpawn.delete(netId); this.deferredDespawn.delete(netId);
     if (e === undefined) return;
     this.netOf.delete(e); w.predicted.delete(e);
     if (e === w.environment) return; // never destroy core's singleton

@@ -72,6 +72,23 @@ export class BlankWatchdog {
   checks = 0; blanks = 0; streak = 0; lastFrame = 0; last: Rgba[] = []; trips = 0;
   constructor(readonly interval = 60, readonly consecutive = 2, readonly startFrame = 90) {}
   due(frame: number): boolean { return frame >= this.startFrame && (frame - this.startFrame) % this.interval === 0; }
+  /**
+   * ADR-846: the FIRST check's getBufferSubData is a synchronous round trip to the GPU process; right after world entry that process is
+   * backed up behind the first frames and the call stalled the main thread 168-349 ms (4x-throttled A16 profile). The frame-1/60 start-up probes and
+   * the client's black check already cover entry, so the first check waits until the entry settles: at least `settleMs` of wall time since it first
+   * came due AND a calm frame (last frame <= `calmFrameMs`), but never longer than `maxDeferMs` (a permanently slow device still gets its check).
+   * Once a check has run (or any blank was seen) nothing is deferred again. Returns true while the first check should keep waiting.
+   */
+  settleMs = 20_000; calmFrameMs = 25; maxDeferMs = 45_000;
+  private firstDueAt = -1;
+  deferFirst(nowMs: number, lastFrameMs: number): boolean {
+    if (this.checks > 0 || this.blanks > 0) return false;
+    if (this.firstDueAt < 0) this.firstDueAt = nowMs;
+    const age = nowMs - this.firstDueAt;
+    if (age >= this.maxDeferMs) return false;
+    if (age < this.settleMs) return true;
+    return lastFrameMs > this.calmFrameMs;
+  }
   /** Feed one sample; returns true when the watchdog trips (streak reached; streak resets so a trip is not repeated every check). */
   sample(frame: number, scene: readonly Rgba[], output: readonly Rgba[], instances: number): boolean {
     this.checks++; this.lastFrame = frame; this.last = [...output];

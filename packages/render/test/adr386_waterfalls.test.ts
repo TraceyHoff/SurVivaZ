@@ -112,6 +112,7 @@ describe("ADR-386 waterfall faces: the built mesh", () => {
 
     const captured: ArrayBuffer[] = [];
     const renderer = new TilemapRenderer(mockGl(captured), { ...DEFAULT_ISO }, isoZDepthFactor(DEFAULT_ISO));
+    renderer.syncBudgetMs = Number.POSITIVE_INFINITY; // ADR-846: this test pins mesh content, not the per-frame budget (sync() now slices a chunk across frames)
     renderer.sync(map);
     // The vertex buffer is interleaved: 3 floats (12 bytes) + 4 colour bytes; the flag is the alpha byte.
     const flags = new Set<number>();

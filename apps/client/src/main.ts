@@ -87,6 +87,7 @@ import { attachContextRecovery, effectiveLevel, retryIsoAtSafe } from "./gl-reco
 import { BootUI, loadSettings, newWorldRules } from "./menu.js";
 import { EDIT_CHAR_KEY, creatorShotFromQuery, creatorShotLook, loadCharacter, previewModeFromQuery, saveCharacter, showCharacterCreator, type CharacterSaveKind, type StoredCharacter } from "./character-creator.js";
 import { releaseSurveyPool } from "./survey-parallel.js";
+import { setPaletteSessionPlaying } from "./palette-parallel.js"; // ADR-846: no palette-worker teardown mid-play
 import { clearSeedHandoff, takeSeedHandoff } from "./seed-handoff.js";
 import { sampleDayClock, sunFraction } from "./day-clock.js";
 import { TUTORIAL_STEPS, TutorialProgress, tutorialKey } from "./tutorial/steps.js";
@@ -818,6 +819,8 @@ const settleForEntry = async (): Promise<boolean> => {
 /** ADR-797: stamp the re-tier spacing clock when the entry overlay lifts, so the first in-play
  *  re-tier's fast gap runs from entry instead of firing a few seconds into play. */
 const stampRetierClock = (): void => {
+  setTimeout(() => menus?.startWarm(), 6000); // ADR-846: idle-time warm of the first Crafting / Inventory / Map open (icon set + panel builders), after the entry churn (0-6 s)
+  setPaletteSessionPlaying(true); // ADR-846: HUD-ready — palette workers stay up for the session (their teardown blocked the main thread mid-play)
   const r = iso?.renderer as unknown as { stampRetierClock?: () => void } | undefined;
   r?.stampRetierClock?.();
 };

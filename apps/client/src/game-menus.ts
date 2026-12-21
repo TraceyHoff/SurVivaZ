@@ -14,7 +14,8 @@ import { loadSettings, saveSettings, tempUnitControl } from "./menu.js";
 import { morph } from "./ui-diff.js";
 import { audioSettingsRows, type AudioControls } from "./audio/settings-ui.js";
 import { fxSettingsRows, type FxControls } from "./fx/settings-ui.js";
-import { GAMEPLAY_PANELS, gameplayBody, pageContainer, pageSkillCategory, type GameplayPanel, type GameplaySource } from "./gameplay-panels.js";
+import { GAMEPLAY_PANELS, createIconWarmer, gameplayBody, pageContainer, pageSkillCategory, type GameplayPanel, type GameplaySource } from "./gameplay-panels.js";
+import { runWarmQueue, type WarmOptions, type WarmUnit } from "./panel-warm.js"; // ADR-846
 import { buildGuidePanel } from "./guide-panel.js";
 import { iconImg, isIconFile } from "./game-icons.js";
 import { GUIDE_BOOK_ICON_FILE } from "./guide-art.js";
@@ -195,7 +196,25 @@ export class GameMenus {
       o.root.append(bar); this.bar = bar;
     }
   }
-  destroy(): void { if (this.uiShieldOpen) { this.uiShieldOpen = false; this.o.onUiShield?.(false); } this.nav.destroy(); this.bar?.remove(); }
+  /**
+   * ADR-846: warm the first-open costs of the game window in idle time (see panel-warm.ts): the icon-key set, then the Inventory and Crafting
+   * builders (built into a DETACHED element and dropped — refresh() already builds panels that way), then the Map body. Idempotent; never runs
+   * while a menu is open or the tab is hidden; a failing unit is skipped.
+   */
+  startWarm(opts: WarmOptions = {}): () => void {
+    if (this.warmCancel) return this.warmCancel;
+    const detached = (id: GameplayPanel): WarmUnit => ({ name: id, run: () => { if (this.o.gameplay) { const host = document.createElement("div"); host.append(...this.gameplayNodes(id)); } return true; } });
+    const icons = createIconWarmer();
+    const units: WarmUnit[] = [
+      { name: "icons", run: (ms) => icons.step(ms) },
+      detached("inventory"), detached("crafting"),
+      { name: "map", run: () => { if (this.o.mapBody) { const host = document.createElement("div"); host.append(...this.o.mapBody()); } return true; } },
+    ];
+    this.warmCancel = runWarmQueue(units, { paused: () => this.nav.isOpen || (typeof document !== "undefined" && document.visibilityState === "hidden"), ...opts });
+    return this.warmCancel;
+  }
+  private warmCancel: (() => void) | undefined;
+  destroy(): void { this.warmCancel?.(); if (this.uiShieldOpen) { this.uiShieldOpen = false; this.o.onUiShield?.(false); } this.nav.destroy(); this.bar?.remove(); }
 
   private panel(id: string, title: string, body: Node[], buttons: [string, () => void, (string | undefined)?, (string | undefined)?][] = []): HTMLElement {
     const m = document.createElement("div"); m.className = "gm-modal";
@@ -378,7 +397,8 @@ export class GameMenus {
       // ADR-762: land pad/keyboard focus in the section's content, not on the rail or the close
       // button (a plain focus() call, so the panels' focus handlers — slot selection, hint
       // rebuilds — run exactly as if the player had stepped there with the D-pad).
-      this.nav.stack_top()?.querySelector<HTMLElement>('.gm-hub-body button:not([disabled]), .gm-hub-body input:not([disabled])')?.focus();
+      // ADR-846: preventScroll — the first control sits at the top of the body (nothing to scroll into view), and a plain focus() forced a synchronous layout (33-59 ms on a 4x phone).
+      this.nav.stack_top()?.querySelector<HTMLElement>('.gm-hub-body button:not([disabled]), .gm-hub-body input:not([disabled])')?.focus({ preventScroll: true });
       this.nav.hints(); // the focus may have re-rendered the section (slot selection) — rebuild the pad hints from the settled DOM
     }
   }

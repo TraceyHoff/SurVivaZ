@@ -65,21 +65,26 @@ const meshOf = (r: TilemapRenderer, map: TileMap, cx: number, cy: number): unkno
   (r as unknown as { meshes: Map<Chunk, unknown> }).meshes.get(map.getChunk(cx, cy)!);
 
 describe("ADR-577 chunk-build budget", () => {
-  it("spreads a 36-chunk burst across syncs (worst sync 3 builds, settles in 12), focus first, nearest-first", () => {
+  // ADR-846: chunk builds are now SLICED (one tile row per step) and the "first stale chunk always builds" exemption is gone — only the focus chunk is
+  // exempt. A sync advances at least one slice then keeps going until the budget is spent, so a non-focus chunk takes several syncs; completion order is
+  // still the ADR-577 priority order and the settled bytes are unchanged. (The pre-846 expectations — 3 whole builds per sync, 12 syncs — described the
+  // whole-chunk behaviour that produced 5-8 consecutive 51-143 ms frames while walking.)
+  it("spreads a 36-chunk burst across syncs (only the focus chunk completes in the entry sync), focus first, nearest-first", () => {
     const map = burstMap();
     const buffers: ArrayBuffer[] = [];
     const r = makeRenderer(buffers);
     r.syncBudgetMs = 25; r.nowFn = fakeClock();
     r.setFocusChunk(0, 0);
     r.sync(map);
-    expect(r.syncBuilds).toBe(3); // focus (exempt) + 2 budget-checked builds
-    expect(r.syncDeferred).toBe(33);
-    // Priority: focus chunk, then Chebyshev distance 1 in (cx, cy) order.
-    expect(builtChunks(buffers)).toEqual([[0, 0], [-1, -1], [-1, 0]]);
+    expect(r.syncBuilds).toBe(1); // the focus chunk (exempt); the next chunk got slices but did not finish
+    expect(r.syncDeferred).toBe(35);
+    expect(builtChunks(buffers)).toEqual([[0, 0]]);
     let syncs = 1;
-    while (r.syncDeferred > 0 && syncs < 40) { r.sync(map); syncs++; expect(r.syncBuilds).toBeLessThanOrEqual(3); }
-    expect(syncs).toBe(12);
+    while (r.syncDeferred > 0 && syncs < 2000) { r.sync(map); syncs++; expect(r.syncBuilds).toBeLessThanOrEqual(1); }
+    expect(r.syncDeferred).toBe(0);
     expect(buffers).toHaveLength(36);
+    // Priority: focus chunk, then Chebyshev distance 1 in (cx, cy) order.
+    expect(builtChunks(buffers).slice(0, 3)).toEqual([[0, 0], [-1, -1], [-1, 0]]);
   });
 
   it("settled output is byte-identical to the unlimited build (as a multiset — order differs)", () => {
@@ -88,7 +93,7 @@ describe("ADR-577 chunk-build budget", () => {
     const ra = makeRenderer(bufA);
     ra.syncBudgetMs = 25; ra.nowFn = fakeClock(); ra.setFocusChunk(0, 0);
     ra.sync(mapA);
-    for (let n = 0; n < 20 && ra.syncDeferred > 0; n++) ra.sync(mapA);
+    for (let n = 0; n < 2000 && ra.syncDeferred > 0; n++) ra.sync(mapA); // ADR-846: sliced builds need more syncs
     expect(ra.syncDeferred).toBe(0);
     const mapB = burstMap();
     const bufB: ArrayBuffer[] = [];
@@ -126,10 +131,14 @@ describe("ADR-577 chunk-build budget", () => {
     r.syncBudgetMs = 0; r.nowFn = fakeClock();
     r.setFocusChunk(0, 0); // (0,0) itself is fresh — not in the stale list
     r.sync(map);
-    // Nearest stale chunk (1,1) rebuilt (the one free build); (2,2) still pending, old mesh intact.
-    expect(meshOf(r, map, 1, 1)).not.toBe(nearBefore);
+    // ADR-846: no free whole build any more — the nearest stale chunk (1,1) only got one slice; every old mesh keeps drawing.
+    expect(meshOf(r, map, 1, 1)).toBe(nearBefore);
     expect(meshOf(r, map, 2, 2)).toBe(meshBefore);
     expect(r.syncDeferred).toBeGreaterThan(0);
+    // Progress is guaranteed even at budget 0 (one slice per sync): the nearest chunk (1,1) completes first, (2,2) is still old.
+    for (let n = 0; n < 40 && meshOf(r, map, 1, 1) === nearBefore; n++) r.sync(map);
+    expect(meshOf(r, map, 1, 1)).not.toBe(nearBefore);
+    expect(meshOf(r, map, 2, 2)).toBe(meshBefore);
     r.syncBudgetMs = Number.POSITIVE_INFINITY;
     r.sync(map);
     expect(meshOf(r, map, 2, 2)).not.toBe(meshBefore);
@@ -147,7 +156,7 @@ describe("ADR-577 chunk-build budget", () => {
     map.setTile(0, 96, 4); hole.setHeight(0, 0, 5);
     r.syncBudgetMs = 25; r.nowFn = fakeClock();
     r.setFocusChunk(0, 0); // (0,0) is fresh — not in the stale list
-    r.sync(map);
+    for (let n = 0; n < 2000 && buffers.length === 0; n++) r.sync(map); // ADR-846: sliced — run syncs until the first chunk completes
     // Sort order is focus, then holes before rebuilds, then distance — so the hole at
     // distance 3 builds ahead of the distance-1 rebuilds: a hole in the ground outranks
     // a stale-but-drawn mesh.

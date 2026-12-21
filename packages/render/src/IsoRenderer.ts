@@ -436,7 +436,7 @@ export class IsoRenderer implements Renderer {
     this.weather = new WeatherPass(gl);
     this.bloom = new BloomPass(gl);
     this.tiles = new TileTerrain(gl, this.iso, this.zFactor);
-    if (this.capabilities.mobile) { this.tiles.prewarmRotations = false; this.tiles.prewarmBudgetMs = 1.5; this.terrain.syncBudgetMs = 1.5; }
+    if (this.capabilities.mobile) { this.tiles.prewarmRotations = false; this.tiles.prewarmBudgetMs = 1.5; this.terrain.syncBudgetMs = 3; }
   }
 
   /** Make sure the render components exist on this world (idempotent). */
@@ -927,12 +927,17 @@ export class IsoRenderer implements Renderer {
     // no atlas fault), stop steady-state PBO readbacks during normal gameplay to eliminate periodic
     // gl.getBufferSubData() GPU-process IPC stalls. Re-armed on resize / fallback / context restore.
     if (this.watchVerified && !this.diagState.enabled && !this.atlas.hasFault && this.fallback.step === 0) return;
-    if (!this.watchdog.due(this.totalFrames)) return;
+    // ADR-846: the first check waits for the entry to settle (calm frame, >= 20 s) — its readback stalled the main thread 168-349 ms at t+6..17 s. Diag runs keep the old cadence.
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const frameMs = this.watchPrevAt > 0 ? nowMs - this.watchPrevAt : 0; this.watchPrevAt = nowMs;
+    if (this.watchdog.checks === 0 && !this.diagState.enabled) {
+      if (this.totalFrames < this.watchdog.startFrame || this.watchdog.deferFirst(nowMs, frameMs)) return;
+    } else if (!this.watchdog.due(this.totalFrames)) return;
     if (this.watchdog.checks >= 3 && this.watchdog.blanks === 0 && this.fallback.step === 0 && (++this.watchSteadySkip % 5) !== 0) return;
     const pts = SAMPLE_POINTS.map(([x, y]) => [Math.min(this.w - 1, Math.floor(x * this.w)), Math.min(this.h - 1, Math.floor(y * this.h))] as [number, number]);
     if (rb.start([{ fbo: this.sceneFbo, pts }, { fbo: null, pts }])) this.watchAt = { frame: this.totalFrames, instances: this.solidInstances(stats) };
   }
-  private watchRb: AsyncReadback | undefined; private watchAt: { frame: number; instances: number } | undefined; private watchSteadySkip = 0; private watchVerified = false;
+  private watchPrevAt = 0; private watchRb: AsyncReadback | undefined; private watchAt: { frame: number; instances: number } | undefined; private watchSteadySkip = 0; private watchVerified = false;
 
   /** ADR-749: instances the empty-scene diag / watchdog may expect to see: transient vfx (weather, season particles) can sit over an
    *  empty boot or menu frame without anything else drawn, so they never count (a phone was dropped to safe mode by 3-4 petals). */

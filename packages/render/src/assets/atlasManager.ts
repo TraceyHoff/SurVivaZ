@@ -612,7 +612,10 @@ export function resetImageLoadStats(): void { imageLoadStats.fetchMs = 0; imageL
  *  may inject their own extractor via the AtlasManager `palettePixels` option. */
 export async function imageToRgbaPixels(im: ImageLike, w: number, h: number): Promise<Uint8Array | null> {
   if (typeof OffscreenCanvas === "undefined") return null;
-  const c = new OffscreenCanvas(w, h); const g = c.getContext("2d"); if (!g) return null;
+  // ADR-846: willReadFrequently => a CPU-backed (software) 2D canvas. This canvas exists ONLY to be read back, so a GPU-accelerated one bought
+  // nothing (the readback was a GPU sync) and its worker teardown drained a GPU command buffer on the main thread (1.1-2.3 s stall at t+13 s).
+  // drawImage of an already-fitted bitmap is 1:1, so the bytes are identical (pinned by adr846_postentry_smooth.test.ts).
+  const c = new OffscreenCanvas(w, h); const g = c.getContext("2d", { willReadFrequently: true }); if (!g) return null;
   g.drawImage(im as CanvasImageSource, 0, 0, w, h);
   return new Uint8Array(g.getImageData(0, 0, w, h).data);
 }
