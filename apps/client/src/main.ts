@@ -86,7 +86,7 @@ import { controlLabel, mountFarmPrompt, quickUseFires, type PromptDevice } from 
 import { attachContextRecovery, effectiveLevel, retryIsoAtSafe } from "./gl-recovery.js";
 import { BootUI, loadSettings, newWorldRules } from "./menu.js";
 import { EDIT_CHAR_KEY, creatorShotFromQuery, creatorShotLook, loadCharacter, previewModeFromQuery, showCharacterCreator, type CharacterSaveKind, type CreatorPreviewSource, type StoredCharacter } from "./character-creator.js";
-import { LAST_ENTRY_KEY, applyRosterCharacterToSlot, selectedRosterCharacter } from "./character-roster.js";
+import { LAST_ENTRY_KEY, addRosterPlayTime, applyRosterCharacterToSlot, recordRosterEntry, selectedRosterCharacter } from "./character-roster.js";
 import { showCharacterRoster } from "./character-roster-screen.js";
 import { releaseSurveyPool } from "./survey-parallel.js";
 import { setPaletteSessionPlaying } from "./palette-parallel.js"; // ADR-846: no palette-worker teardown mid-play
@@ -280,6 +280,38 @@ const chronicleRestore = (): void => {
   } catch { /* fresh story */ }
 };
 let menuWorldSeed: number | undefined;
+// ADR-853: roster play stats. Entry stamps mode + seed onto the entered character's
+// roster record; in-world time accumulates onto it with a 30 s flush plus a flush on
+// page hide/leave, so a crash loses at most one interval. The level snapshot reads the
+// local player's Progression level — the same source the character sheet shows.
+let rosterPlayCharId: string | undefined;
+let rosterPlayLastFlush = 0;
+const rosterLevelNow = (): number | undefined => {
+  try {
+    const p = session.player;
+    if (p !== undefined && world.isRegistered(Progression) && world.has(p, Progression)) {
+      const lv = world.getField(p, Progression, "level");
+      if (typeof lv === "number" && Number.isFinite(lv)) return lv;
+    }
+  } catch { /* not readable yet */ }
+  return undefined;
+};
+const flushRosterPlayTime = (): void => {
+  if (!rosterPlayCharId) return;
+  const nowMs = performance.now();
+  const delta = nowMs - rosterPlayLastFlush;
+  rosterPlayLastFlush = nowMs;
+  if (delta > 0) addRosterPlayTime(rosterPlayCharId, delta, rosterLevelNow());
+};
+const startRosterPlayTracking = (charId: string, mode: "singleplayer" | "multiplayer", seed: number): void => {
+  const level = rosterLevelNow();
+  recordRosterEntry(charId, { lastMode: mode, lastSeed: seed, ...(level !== undefined ? { level } : {}) });
+  rosterPlayCharId = charId;
+  rosterPlayLastFlush = performance.now();
+};
+setInterval(() => { if (enteredWorld) flushRosterPlayTime(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushRosterPlayTime(); });
+window.addEventListener("pagehide", flushRosterPlayTime);
 /** ADR-144: the guide. `tutorialNewGame` is set when a NEW character enters (or ?tutorial=1). */
 /** ADR-153: death screen (mounted below, after the tutorial). */
 let deathUi: DeathScreen | undefined;
@@ -1115,6 +1147,10 @@ if (creatorShot) {
       }
     });
     enteredWorld = true; tutorialUi?.update(); // ADR-620: entry (and its loading screen) is over — the tutorial may show now
+    // ADR-853: stamp this entry (mode + world seed) on the roster character and start
+    // accumulating its play time. Host/join/remote are all multiplayer; the seed is the
+    // menu's chosen seed for local worlds, else the connected world's own seed.
+    startRosterPlayTracking(selected.id, choice.kind === "singleplayer" ? "singleplayer" : "multiplayer", menuWorldSeed ?? world.seed ?? 0);
   })().catch((e: unknown) => {
     console.error("start failed", e);
     // ADR-810: a failure before the menu ever showed used to leave the loading screen up

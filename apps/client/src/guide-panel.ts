@@ -56,12 +56,28 @@ export function installGuideCss(doc: Document = document): void {
   const st = doc.createElement("style"); st.id = "guide-style"; st.textContent = CSS; doc.head.append(st);
 }
 
-/** The `[data-icon]` keys the shipped stylesheet has art for (same scan as gameplay-panels' hasIcon). */
+/**
+ * The `[data-icon]` keys the shipped stylesheet has art for (same scan as gameplay-panels' hasIcon).
+ * ADR-853: scanned ONCE per document and cached — this used to re-read every rule's full
+ * cssText on every buildGuidePanel() call (the panels' stylesheet is ~170 KB with ~1,200
+ * icon rules; ADR-846 measured this scan class at ~51–56 ms on a 4x-throttled phone, paid
+ * on every Guide open, boot menu and in-game alike). The scan text mirrors gameplay-panels'
+ * ruleScanText: a style rule's selector only (declarations never hold a `[data-icon=…]`
+ * selector), cssText only for rules without one (@media nests rules).
+ */
+const guideIconCache = new WeakMap<Document, Set<string>>();
 export function guideIconKeysFromDom(doc: Document = document): Set<string> {
+  const hit = guideIconCache.get(doc);
+  if (hit) return hit;
   const texts: string[] = [];
-  try { for (const sh of Array.from(doc.styleSheets)) { try { for (const r of Array.from(sh.cssRules)) texts.push(r.cssText); } catch { /* cross-origin sheet */ } } } catch { /* no DOM */ }
-  return iconKeysFromCss(texts);
+  try { for (const sh of Array.from(doc.styleSheets)) { try { for (const r of Array.from(sh.cssRules)) texts.push(typeof (r as CSSStyleRule).selectorText === "string" ? (r as CSSStyleRule).selectorText : r.cssText); } catch { /* cross-origin sheet */ } } } catch { /* no DOM */ }
+  const keys = iconKeysFromCss(texts);
+  guideIconCache.set(doc, keys);
+  return keys;
 }
+
+/** Test seam: forget the cached guide icon set for a document. */
+export function resetGuideIconCacheForTests(doc: Document = document): void { guideIconCache.delete(doc); }
 
 /**
  * `has` for the icon resolver: true when the stylesheet carries the key — or when no stylesheet info is

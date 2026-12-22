@@ -25,7 +25,24 @@ export const LAST_ENTRY_KEY = "survivaz.character.lastEntry";
 /** The roster cap, named in the Characters UI when full. */
 export const ROSTER_CAP = 12;
 
-export interface RosterCharacter extends StoredCharacter { id: string }
+export interface RosterCharacter extends StoredCharacter { id: string; stats?: RosterStats }
+
+/**
+ * ADR-853: per-character play stats, stamped at world entry and accumulated while
+ * in-world (see main.ts's play-time tracker). Optional throughout: characters created
+ * before ADR-853 (or never played) have no stats and render name-only. Per-device
+ * local, like the rest of the roster.
+ */
+export interface RosterStats {
+  /** The mode of the most recent world entry. */
+  lastMode: "singleplayer" | "multiplayer";
+  /** The world seed of the most recent entry. */
+  lastSeed: number;
+  /** Character level (Progression) snapshotted at entry / last flush; absent when unreadable. */
+  level?: number;
+  /** Total in-world milliseconds across all sessions with this character. */
+  totalPlayMs: number;
+}
 interface RosterPayload { v: 1; migrated?: boolean; characters: RosterCharacter[] }
 
 type RosterStore = Pick<Storage, "getItem" | "setItem" | "removeItem"> & Partial<Pick<Storage, "key" | "length">>;
@@ -39,10 +56,19 @@ export function newRosterId(): string {
   return `r${Date.now().toString(36)}${(++idCounter).toString(36)}${Math.floor(Math.random() * 0xffffffff).toString(36)}`;
 }
 
+const validStats = (s: unknown): RosterStats | undefined => {
+  const v = s as RosterStats | null;
+  if (!(v && (v.lastMode === "singleplayer" || v.lastMode === "multiplayer") && typeof v.lastSeed === "number" && Number.isFinite(v.lastSeed)
+    && typeof v.totalPlayMs === "number" && Number.isFinite(v.totalPlayMs) && v.totalPlayMs >= 0)) return undefined;
+  return { lastMode: v.lastMode, lastSeed: Math.trunc(v.lastSeed), totalPlayMs: Math.max(0, Math.trunc(v.totalPlayMs)),
+    ...(typeof v.level === "number" && Number.isFinite(v.level) && v.level >= 0 ? { level: Math.trunc(v.level) } : {}) };
+};
+
 const validEntry = (e: unknown): RosterCharacter | undefined => {
   const c = e as RosterCharacter | null;
   if (!(c && typeof c.id === "string" && c.id && typeof c.name === "string" && Array.isArray(c.appearance?.parts) && c.appearance.parts.length === SLOT_COUNT)) return undefined;
-  return { v: 1, id: c.id, name: c.name, appearance: c.appearance, ...(c.skinScheme !== undefined ? { skinScheme: c.skinScheme } : {}) };
+  const stats = c.stats !== undefined ? validStats(c.stats) : undefined;
+  return { v: 1, id: c.id, name: c.name, appearance: c.appearance, ...(c.skinScheme !== undefined ? { skinScheme: c.skinScheme } : {}), ...(stats ? { stats } : {}) };
 };
 
 const readPayload = (st: RosterStore): RosterPayload | undefined => {
@@ -119,7 +145,8 @@ export function updateRosterCharacter(id: string, char: StoredCharacter, st: Ros
   const chars = loadRoster(st);
   const i = chars.findIndex((c) => c.id === id);
   if (i < 0) return false;
-  chars[i] = { v: 1, id, name: char.name, appearance: char.appearance, skinScheme: SKIN_TONE_SCHEME };
+  // ADR-853: an edit replaces name/appearance only — accumulated play stats survive it.
+  chars[i] = { v: 1, id, name: char.name, appearance: char.appearance, skinScheme: SKIN_TONE_SCHEME, ...(chars[i]!.stats ? { stats: chars[i]!.stats } : {}) };
   saveRoster(st, chars);
   return true;
 }
@@ -177,4 +204,43 @@ export function applyRosterCharacterToSlot(kind: CharacterSaveKind, slot: string
     try { st.setItem(LAST_ENTRY_KEY, char.id); } catch { /* ignore */ }
   }
   return applied;
+}
+
+/**
+ * ADR-853: stamp a world entry onto a character's stats — mode + seed of the world just
+ * entered, plus the level snapshot when the caller could read one. Accumulated play
+ * time is preserved. False when the id is not in the roster (deleted mid-session).
+ */
+export function recordRosterEntry(id: string, entry: { lastMode: RosterStats["lastMode"]; lastSeed: number; level?: number }, st: RosterStore | undefined = defStore()): boolean {
+  if (!st) return false;
+  const chars = loadRoster(st);
+  const c = chars.find((x) => x.id === id);
+  if (!c) return false;
+  c.stats = { lastMode: entry.lastMode, lastSeed: Math.trunc(entry.lastSeed), totalPlayMs: c.stats?.totalPlayMs ?? 0,
+    ...(entry.level !== undefined ? { level: entry.level } : c.stats?.level !== undefined ? { level: c.stats.level } : {}) };
+  saveRoster(st, chars);
+  return true;
+}
+
+/**
+ * ADR-853: accumulate in-world time onto a character's stats (the session tracker in
+ * main.ts flushes deltas here periodically and on page hide/leave, so a crash loses at
+ * most one flush interval). The level snapshot refreshes when provided. False when the
+ * id is not in the roster.
+ */
+export function addRosterPlayTime(id: string, deltaMs: number, level?: number, st: RosterStore | undefined = defStore()): boolean {
+  if (!st || !(deltaMs > 0)) return false;
+  const chars = loadRoster(st);
+  const c = chars.find((x) => x.id === id);
+  if (!c?.stats) return false;
+  c.stats = { ...c.stats, totalPlayMs: c.stats.totalPlayMs + Math.trunc(deltaMs), ...(level !== undefined ? { level } : {}) };
+  saveRoster(st, chars);
+  return true;
+}
+
+/** ADR-853: compact play-time for the roster row ("45 m", "3 h 20 m", "26 h 5 m"). */
+export function formatPlayTime(totalPlayMs: number): string {
+  const mins = Math.floor(Math.max(0, totalPlayMs) / 60000);
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h > 0 ? `${h} h ${m} m` : `${m} m`;
 }

@@ -14,7 +14,7 @@ import { markNavFocus } from "./back-history.js";
 import { CharacterPreview2D, coreAppearanceBinding, parseCharArt, withCharArt } from "@engine/render";
 import type { CosmeticCatalogLike } from "@engine/core";
 import { drawPreview, showCharacterCreator, type CreatorPreviewSource, type StoredCharacter } from "./character-creator.js";
-import { ROSTER_CAP, addToRoster, loadRoster, removeFromRoster, selectRosterCharacter, selectedRosterId, updateRosterCharacter, type RosterCharacter } from "./character-roster.js";
+import { ROSTER_CAP, addToRoster, formatPlayTime, loadRoster, removeFromRoster, selectRosterCharacter, selectedRosterId, updateRosterCharacter, type RosterCharacter } from "./character-roster.js";
 
 type RosterStoreArg = Parameters<typeof loadRoster>[0];
 export interface RosterScreenOptions {
@@ -75,8 +75,27 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   const st = o.store;
   let disposed = false;
   let childOpen = false; // the creator is up: this screen's keys/pad stand down
-  let disposers: (() => void)[] = [];
   let confirmDeleteId: string | undefined;
+  // ADR-853: row previews are the expensive part of a render (a CharacterPreview2D plus
+  // its async sheet loads per character). They persist across re-renders keyed by
+  // character id + appearance + art state, so a Select click or a delete confirm no
+  // longer tears down and rebuilds every preview; a mount is rebuilt only when its
+  // signature changes (edit, art upgrade) and disposed when its row leaves or the
+  // screen closes.
+  const previewMounts = new Map<string, { sig: string; host: HTMLElement; dispose: () => void }>();
+  const previewHostFor = (char: RosterCharacter): HTMLElement => {
+    const sig = `${JSON.stringify(char.appearance)}|${livePreview ? "pv" : liveCatalog ? "sk" : "none"}`;
+    const hit = previewMounts.get(char.id);
+    if (hit && hit.sig === sig) return hit.host;
+    if (hit) { hit.dispose(); previewMounts.delete(char.id); }
+    const host = doc.createElement("div"); host.style.cssText = `flex:none;width:${ROW_W}px;height:${ROW_H}px`;
+    const dispose = mountRowPreview(host, { catalog: liveCatalog, preview: livePreview }, char);
+    previewMounts.set(char.id, { sig, host, dispose });
+    return host;
+  };
+  const disposePreviewMounts = (except?: ReadonlySet<string>): void => {
+    for (const [id, m] of previewMounts) { if (except?.has(id)) continue; m.dispose(); previewMounts.delete(id); }
+  };
   // ADR-852: the art (catalog / sprite previews) may land after the screen opens — the list
   // renders without it and upgrades in place when the readiness promises settle.
   let liveCatalog = o.catalog;
@@ -132,10 +151,9 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   };
 
   function render(): void {
-    for (const d of disposers) d();
-    disposers = [];
     list.replaceChildren();
     const chars = loadRoster(st);
+    disposePreviewMounts(new Set(chars.map((c) => c.id))); // rows that left lose their previews
     const selId = selectedRosterId(st);
     if (!chars.length) {
       const p = doc.createElement("p"); p.dataset["role"] = "roster-empty"; p.style.cssText = "margin:0;font-size:15px";
@@ -145,12 +163,19 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
     for (const char of chars) {
       const row = doc.createElement("div"); row.dataset["role"] = "roster-row"; row.dataset["id"] = char.id;
       row.style.cssText = "display:flex;gap:10px;align-items:center;background:#F6EAD2;border:2px solid #74432C;border-radius:12px;padding:8px";
-      const host = doc.createElement("div"); host.style.cssText = `flex:none;width:${ROW_W}px;height:${ROW_H}px`;
-      disposers.push(mountRowPreview(host, { catalog: liveCatalog, preview: livePreview }, char));
+      const host = previewHostFor(char);
       const mid = doc.createElement("div"); mid.style.cssText = "flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;align-items:flex-start";
       const name = doc.createElement("span"); name.dataset["role"] = "roster-name"; name.textContent = char.name;
       name.style.cssText = "font:700 19px Fredoka,system-ui,sans-serif;color:#3B2433;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%";
       mid.append(name);
+      // ADR-853: the world + stats line (seed, mode, level, total time) under the name;
+      // characters never played (or predating ADR-853) show the name only.
+      if (char.stats) {
+        const s = doc.createElement("span"); s.dataset["role"] = "roster-stats";
+        s.textContent = `Seed ${char.stats.lastSeed} · ${char.stats.lastMode === "singleplayer" ? "Singleplayer" : "Multiplayer"}${char.stats.level !== undefined ? ` · Level ${char.stats.level}` : ""} · ${formatPlayTime(char.stats.totalPlayMs)} played`;
+        s.style.cssText = "font:600 13px system-ui,sans-serif;color:#6B4A35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%";
+        mid.append(s);
+      }
       if (char.id === selId) { const badge = doc.createElement("span"); badge.dataset["role"] = "roster-selected"; badge.textContent = "✓ Selected"; badge.style.cssText = "font:700 13px system-ui,sans-serif;color:#2D5A2E"; mid.append(badge); }
       const actions = doc.createElement("div"); actions.style.cssText = "display:flex;flex-wrap:wrap;gap:6px";
       if (confirmDeleteId === char.id) {
@@ -236,7 +261,7 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
     done = () => {
       if (disposed) return;
       disposed = true;
-      for (const d of disposers) d(); disposers = [];
+      disposePreviewMounts();
       doc.removeEventListener("keydown", onKey); doc.removeEventListener("keyup", onKey);
       if (raf) win?.cancelAnimationFrame?.(raf);
       wrap.remove();
