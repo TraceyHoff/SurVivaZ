@@ -72,9 +72,12 @@ describe("ADR-270: world seed before character creation", () => {
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Back"));
     press("GamepadB"); expect(document.querySelector("[data-role=world-seed]")).toBeNull(); expect(button("Singleplayer")).toBeDefined();
   });
-  it("production waits for the picker before the creator, forwards the same seed to worker/fallback and host, and displays it in Session", () => {
+  it("production waits for the picker before the character, forwards the same seed to worker/fallback and host, and displays it in Session", () => {
     const main = readFileSync(resolve(__dirname, "../src/main.ts"), "utf8");
-    expect(main.indexOf("const choice = await boot.menu")).toBeLessThan(main.indexOf("activeChar = await ensureCharacter(kind)"));
+    // ADR-851: the picker still precedes the character — which now comes from the menu roster
+    // (applied from the selection), never from an entry-flow creator (ensureCharacter is gone).
+    expect(main.indexOf("const choice = await boot.menu")).toBeLessThan(main.indexOf("activeChar = applyRosterCharacterToSlot(kind, SLOT, selected)"));
+    expect(main).not.toContain("ensureCharacter");
     expect(main).toContain("await startSingleplayer(choice.seed, choice.spawnIndex)"); expect(main).toContain("await startHost(choice.seed, choice.spawnIndex)");
     expect(main).toContain("...seedOpt"); expect(main).toContain("World seed:");
   });

@@ -218,12 +218,15 @@ export async function listLocalSaves(env: LocalSaveEnv): Promise<LocalSave[]> {
   const host = await withStore(env, hostDbName(env.slot), async (s) => ({ chunks: s.count("chunks"), players: s.playerTokens().length, cache: await s.mapCache?.usage() }));
   const cacheNote = (c: { chunks: number; bytes: number } | undefined): string => (c && c.chunks > 0 ? mb(c.bytes) + " map cache" : ""); // ADR-827: the saved map is deleted with the world
   const settingsBytes = SETTINGS_KEYS.reduce((n, k) => n + (st.getItem(k)?.length ?? 0), 0);
-  const chars = (sp?.players ?? 0) + (host?.players ?? 0);
+  // ADR-851: the menu roster lives on this device (not in a world DB) — count it with the characters.
+  let rosterCount = 0;
+  try { const rp = JSON.parse(st.getItem("survivaz.characters.v1") ?? "null") as { characters?: unknown[] } | null; if (Array.isArray(rp?.characters)) rosterCount = rp.characters.length; } catch { /* corrupt roster reads as none */ }
+  const chars = (sp?.players ?? 0) + (host?.players ?? 0) + rosterCount;
   const botBytes = sp?.bots.reduce((n, r) => n + r.bytes.length, 0) ?? 0;
   return [
     { kind: "singleplayer", label: "Singleplayer world", present: !!sp, detail: sp ? join(`${sp.chunks} saved chunks`, cacheNote(sp.cache), played("singleplayer")) : "none" },
     { kind: "hosted", label: "Hosted multiplayer world", present: !!host, detail: host ? join(`${host.chunks} saved chunks, ${host.players} characters`, cacheNote(host.cache), played("hosted")) : "none" },
-    { kind: "character", label: "Character / appearance", present: chars > 0, detail: chars ? `${chars} saved character${chars === 1 ? "" : "s"} (singleplayer + hosted)` : "none" },
+    { kind: "character", label: "Character / appearance", present: chars > 0, detail: chars ? `${chars} saved character${chars === 1 ? "" : "s"} (singleplayer + hosted${rosterCount ? " + menu roster" : ""})` : "none" },
     { kind: "bots", label: "Bot memories", present: (sp?.bots.length ?? 0) > 0, detail: sp?.bots.length ? `${sp.bots.length} bots · ${kb(botBytes)}` : "none" },
     { kind: "settings", label: "Settings", present: settingsBytes > 0, detail: settingsBytes ? kb(settingsBytes) : "defaults" },
   ];
@@ -267,6 +270,7 @@ export async function deleteLocalProgress(env: LocalSaveEnv & { kinds: ReadonlyS
     });
   }
   if (k.has("character") || (k.has("singleplayer") && k.has("hosted"))) for (const ck of ["singleplayer", "hosted", "remote"] as const) st.removeItem(`survivaz.character.${ck}.${env.slot}`); // ADR-114 creator choices
+  if (k.has("character")) for (const rk of ["survivaz.characters.v1", "survivaz.character.selected", "survivaz.character.lastEntry"]) st.removeItem(rk); // ADR-851: the menu roster is this device's characters too
   if (k.has("character") && !(k.has("singleplayer") && k.has("hosted"))) done.push("characters");
   if (k.has("bots") && !k.has("singleplayer")) done.push("bot memories");
   if (k.has("settings")) { for (const key of SETTINGS_KEYS) st.removeItem(key); done.push("settings"); }

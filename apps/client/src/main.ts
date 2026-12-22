@@ -85,7 +85,9 @@ import { buildSignEditor } from "./sign-editor.js";
 import { controlLabel, mountFarmPrompt, quickUseFires, type PromptDevice } from "./farm-prompt.js";
 import { attachContextRecovery, effectiveLevel, retryIsoAtSafe } from "./gl-recovery.js";
 import { BootUI, loadSettings, newWorldRules } from "./menu.js";
-import { EDIT_CHAR_KEY, creatorShotFromQuery, creatorShotLook, loadCharacter, previewModeFromQuery, saveCharacter, showCharacterCreator, type CharacterSaveKind, type StoredCharacter } from "./character-creator.js";
+import { EDIT_CHAR_KEY, creatorShotFromQuery, creatorShotLook, loadCharacter, previewModeFromQuery, showCharacterCreator, type CharacterSaveKind, type StoredCharacter } from "./character-creator.js";
+import { LAST_ENTRY_KEY, applyRosterCharacterToSlot, selectedRosterCharacter } from "./character-roster.js";
+import { showCharacterRoster } from "./character-roster-screen.js";
 import { releaseSurveyPool } from "./survey-parallel.js";
 import { setPaletteSessionPlaying } from "./palette-parallel.js"; // ADR-846: no palette-worker teardown mid-play
 import { clearSeedHandoff, takeSeedHandoff } from "./seed-handoff.js";
@@ -585,7 +587,7 @@ const mobileMaxSteps = typeof matchMedia === "function" && matchMedia("(pointer:
 let loop: FixedLoop = createGameLoop(world, { render, smoothVsync: true, maxStepsPerFrame: mobileMaxSteps });
 function useWorld(w: World): void { world = w; loop = createGameLoop(w, { render, smoothVsync: true, maxStepsPerFrame: mobileMaxSteps }); sendStoredLook(); }
 
-// ---- ADR-114 character creator (after the mode choice, before entering the world) ----
+// ---- ADR-114 character creator (?creator=shot harness only since ADR-851 moved it to the menu roster) ----
 async function runCreatorShot(shot: NonNullable<typeof creatorShot>): Promise<void> {
   const w = window as { __creatorReady?: unknown }; const t0 = performance.now(); let stage = "art";
   const timer = setTimeout(() => { if (!w.__creatorReady) w.__creatorReady = { ok: false, error: "timeout", seed: shot.seed, facing: shot.facing, stage, ms: Math.round(performance.now() - t0), hidden: document.visibilityState }; }, shot.timeoutMs);
@@ -597,15 +599,13 @@ async function runCreatorShot(shot: NonNullable<typeof creatorShot>): Promise<vo
     shot: { facing: shot.facing, freeze: shot.freeze, onStage: (s) => { stage = s; }, onReady: ({ renderer }) => { clearTimeout(timer); if (!w.__creatorReady) w.__creatorReady = { ok: true, seed: shot.seed, facing: shot.facing, body: appearance.bodyType, freeze: shot.freeze, renderer, appearance, ms: Math.round(performance.now() - t0) }; } } });
 }
 let activeChar: StoredCharacter | undefined;
-/** Stored character for this save, or the creator (also when ?editchar=1 / "Edit character" asked for it). Undefined = Back. */
-async function ensureCharacter(kind: CharacterSaveKind): Promise<StoredCharacter | undefined> {
-  const stored = loadCharacter(kind, SLOT); let edit = params.get("editchar") === "1";
-  try { if (sessionStorage.getItem(EDIT_CHAR_KEY)) { edit = true; sessionStorage.removeItem(EDIT_CHAR_KEY); } } catch { /* private mode */ }
-  if (stored && !edit) return stored;
+/** ADR-851: the main-menu Characters screen, opened over the boot menu. The catalog must be
+ * loaded before the creator/roster previews can render (the same wear-shard wait the old
+ * entry-flow creator needed), so it is awaited here, at menu time — never after a mode choice. */
+async function openRosterScreen(done: () => void, editId?: string): Promise<void> {
   await isoReady; await iso?.ensureWearShards(); const catalog = iso?.registry.cosmetics?.size ? iso.registry.cosmetics : undefined;
-  const seed: StoredCharacter | undefined = stored ?? (session.savedName ? { v: 1, name: session.savedName, appearance: undefined as never } : undefined);
-  const c = await showCharacterCreator({ root: uiRoot(), catalog, initial: seed?.appearance ? seed : undefined, preview: iso && catalog ? { registry: iso.registry, sources: iso.renderer.atlas.sources, mode: previewModeFromQuery(params) } : undefined, artBase: `${import.meta.env.BASE_URL}art/ui/creator/` });
-  if (c) saveCharacter(kind, SLOT, c); return c;
+  await showCharacterRoster({ root: uiRoot(), catalog, ...(editId ? { editId } : {}), preview: iso && catalog ? { registry: iso.registry, sources: iso.renderer.atlas.sources, mode: previewModeFromQuery(params) } : undefined, artBase: `${import.meta.env.BASE_URL}art/ui/creator/` });
+  done();
 }
 const playerName = (): string => activeChar?.name ?? session.savedName ?? "";
 /** On join: send the stored look as SetAppearance (server validates: catalog, unlocks, first-join gate). Existing
@@ -780,7 +780,8 @@ function connectRemote(url: string): void {
     rows: () => [["Server", url], ["Status", statusText()], ["Ping", session.status === "connected" ? pingLabel(session.rttMs) : "—"], ["Account", session.account ? `${session.account.slice(0, 8)}…${session.restored ? " (restored)" : ""}` : "new"]],
     actions: () => session.status === "connected" || session.status === "connecting" ? [] : [["Reconnect", () => connectTo(url, playerName())]] });
   deleteInfo = () => session.status === "connected" ? remoteDeleteInfo("this server", () => {
-    // the server kicks us shortly; reconnect with the same token = a fresh character, straight into the creator
+    // the server kicks us shortly; reconnect with the same token = a fresh character (the roster
+    // character is re-applied on the next menu entry; here the in-game character panel opens)
     session.disconnect(); session.connect(url, session.savedName ?? "").then((w) => { useWorld(w); menus?.open("character"); }, (e: unknown) => console.warn("reconnect failed", e));
   }) : undefined;
 }
@@ -984,7 +985,16 @@ if (creatorShot) {
     const hc = p2pMod ? p2pMod.hostPlayerCap(p2pMod.detectDevice(), settings.hostCap) : { cap: 12, mobile: false };
     menuShownMs = Math.round(performance.now() - bootT0);
     loadCost.record("menu", menuShownMs);
+    // ADR-851: a pending in-game "Edit character" (session flag or ?editchar=1) opens the roster
+    // edit for the character used at the last entry, once, on the main menu.
+    let rosterEditId: string | undefined;
+    try {
+      let editAsked = params.get("editchar") === "1";
+      if (sessionStorage.getItem(EDIT_CHAR_KEY)) { editAsked = true; sessionStorage.removeItem(EDIT_CHAR_KEY); }
+      if (editAsked) rosterEditId = localStorage.getItem(LAST_ENTRY_KEY) ?? undefined;
+    } catch { /* private mode */ }
     const choice = await boot.menu({ slot: SLOT, hostedStatic: import.meta.env["VITE_DEFAULT_OFFLINE"] === "1", defaultUrl, ...(notice ? { notice } : {}), ...(page === "multiplayer" ? { page } : {}),
+      characters: { open: (done, editId) => { void openRosterScreen(done, editId); }, ...(rosterEditId ? { editId: rosterEditId } : {}) },
       ...(params.has("seed") ? { initialSeed: params.get("seed")! } : {}),
       savedSeed: async (mode) => {
         const { openBrowserStore } = await dynImport(() => import("./local.js"));
@@ -1006,10 +1016,14 @@ if (creatorShot) {
     if (choice.kind === "singleplayer" || choice.kind === "host") menuWorldSeed = choice.seed ?? menuWorldSeed;
     const kind: CharacterSaveKind = choice.kind === "singleplayer" ? "singleplayer" : choice.kind === "host" ? "hosted" : "remote";
     const before = loadCharacter(kind, SLOT); tutorialNewGame = !before;
-    // ADR-642: a returning character is known before the build, so the build's connect carries their
-    // name and look exactly as the old creator-first order did. A brand-new character is created after
-    // the build; their name + look are sent then (session.setName + sendStoredLook below).
-    if (before) activeChar = before;
+    // ADR-851: the character comes from the main-menu roster — the menu gated the choice on a
+    // selection, so it is known BEFORE the build and the build's connect carries the name and
+    // look exactly as a returning ADR-114 character did. Applying it writes through the per-slot
+    // store, so nothing downstream (SetAppearance, checkAppearance, savedName restores) changes.
+    const selected = selectedRosterCharacter();
+    if (!selected) { backToMenu("Create or select a character first — Main menu → Characters."); return; }
+    activeChar = applyRosterCharacterToSlot(kind, SLOT, selected);
+    lookEdited = !before || JSON.stringify(before) !== JSON.stringify(activeChar);
     let built = false;
     let buildSpawn: number | undefined;
     let buildSpawnName: string | undefined;
@@ -1019,19 +1033,10 @@ if (creatorShot) {
       if (await buildWorld(choice, !!before) === "failed") return; // the failure is already surfaced (error overlay / menu reload)
       built = true;
     }
-    // ADR-644: the build screen stays UP until the character is confirmed. ensureCharacter first
-    // awaits the wear-shard load (the creator cannot open without the customization catalog), and
-    // hiding the screen before that wait — the first ADR-642 order — put the player in a live but
-    // frozen, UI-less world for its whole duration: no menu bar (startMenus runs after the
-    // creator), no creator in sight, and no movement (gameplay.ready is only sent at entry). The
-    // creator renders above the boot screen (z 60 over z 20), so it opens over the build screen
-    // once it is ready, and the screen comes down when entry is next. Non-built flows keep the
-    // old order (their menu dismisses at the choice, as before ADR-642).
+    // ADR-851: no creator waits after the build — the character came from the menu roster and
+    // was applied above, so the build screen comes down as soon as the name/look send has run
+    // (the ADR-644 frozen-world wait is gone with the entry-flow creator).
     if (!built) boot.hide();
-    else boot.progress(1, "Preparing your character…");
-    activeChar = await ensureCharacter(kind);
-    if (!activeChar) { backToMenu(""); return; }
-    lookEdited = !before || JSON.stringify(before) !== JSON.stringify(activeChar);
     // ADR-553: the boot rebuild pages in no body sheet eagerly (no appearance exists yet), so
     // tell the atlas the local player's body type now that it is known — its pages land before
     // enterWorld, and the first frame is dressed. A missing appearance (remote restore with no
@@ -1041,10 +1046,10 @@ if (creatorShot) {
       const bt = BODY_TYPES[activeChar.appearance.bodyType];
       if (bt) await iso.renderer.atlas.setLocalBodyType(bt);
     }
-    // ADR-642: a character created after the build sends their name + look now (a returning character
-    // already sent both during the build's connect — both calls are no-ops then).
+    // ADR-642: the name + look send for a built world (a no-op when the build's connect already
+    // carried them — with the roster they always ride from the start, as a returning character's did).
     if (built) { session.setName(activeChar.name); sendStoredLook(); }
-    if (built) boot.hide(); // ADR-644: the character is confirmed — the build screen's job is done
+    if (built) boot.hide(); // ADR-851: nothing waits on a creator — the roster character is confirmed
     startMenus();
     if (built && isWorldReady(session)) {
       // ADR-643: the view usually finished rendering during character creation — but if it hasn't

@@ -11,6 +11,7 @@ import { loadStoredSurvey, storeSurvey } from "./survey-cache.js";
 import { parseWorldSeed } from "./world-seed.js";
 import { localizeTemps, saveTempUnit } from "./hud-temp.js";
 import { deleteConfirm, deleteLocalProgress, listLocalSaves, type LocalSaveKind } from "./delete-progress.js";
+import { selectedRosterCharacter } from "./character-roster.js";
 import { BUILD_HASH } from "./error-log.js";
 import { mountUi } from "./ui-root.js";
 import { bindTypingFullscreenExit, enterFullscreen } from "./fullscreen.js";
@@ -505,7 +506,7 @@ export class BootUI {
   /** notice: shown once on the main screen (e.g. "Host ended the session"), hook `.boot [data-role=notice]`. */
   /** slot: ?player slot whose browser saves "Manage saves" deletes (ADR-099). */
   /** page: open straight on a sub-page (ADR-236: a multiplayer session ending returns to the Multiplayer page). */
-  menu(opts: { hostedStatic: boolean; defaultUrl: string; notice?: string; slot?: string; page?: "multiplayer"; mp?: MultiplayerPageOpts; savedSeed?: (mode: "singleplayer" | "host") => Promise<number | undefined>; initialSeed?: string; /** ADR-483: the in-game settings rows, shown in the start menu Settings too (same builders as game-menus.ts) */ audio?: AudioControls; fx?: FxControls; setQuality?: (p: QualityPreset) => void; qualityInfo?: () => { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } | undefined }): Promise<MenuChoice> {
+  menu(opts: { hostedStatic: boolean; defaultUrl: string; notice?: string; slot?: string; page?: "multiplayer"; mp?: MultiplayerPageOpts; savedSeed?: (mode: "singleplayer" | "host") => Promise<number | undefined>; initialSeed?: string; /** ADR-483: the in-game settings rows, shown in the start menu Settings too (same builders as game-menus.ts) */ audio?: AudioControls; fx?: FxControls; setQuality?: (p: QualityPreset) => void; qualityInfo?: () => { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } | undefined; /** ADR-851: the main-menu Characters screen (roster), opened over the menu; entering a game is gated on a selected roster character — with none, Play/Join routes here first. editId: a pending in-game "Edit character" request, opened once on the main screen. */ characters?: { open: (done: () => void, editId?: string) => void; editId?: string } }): Promise<MenuChoice> {
     this.tipsOn(false); this.setWalking(false); // the menu is not a loading screen
     this.root.dataset["boot"] = "menu";
     return new Promise((resolve) => {
@@ -517,8 +518,15 @@ export class BootUI {
       const uninstallKb = kbWin ? installKeyboardViewport(this.root, kbWin) : undefined;
       const finish = (c: MenuChoice): void => { uninstallKb?.(); resolve(c); };
       let notice = opts.notice;
-      // This resolves before main.ts opens the character creator; no world exists yet.
+      // ADR-851: a pending in-game "Edit character" opens the roster edit once, on the main screen.
+      let pendingEditId = opts.characters?.editId;
+      const openCharacters = (back: () => void, editId?: string): void => { opts.characters?.open(back, editId); };
+      /** ADR-851: entering a game requires a selected roster character; without one the
+       * Characters screen opens first and the player retries from the same menu screen. */
+      const needsCharacter = (): boolean => !!opts.characters && !selectedRosterCharacter();
+      // This resolves before main.ts applies the roster character; no world exists yet.
       const localWorld = async (kind: "singleplayer" | "host", back: () => void): Promise<void> => {
+        if (needsCharacter()) { openCharacters(back); return; }
         if (!opts.savedSeed) { enterFullscreen(); finish({ kind }); return; }
         const status = document.createElement("p"); status.textContent = "Checking for an existing world…";
         this.screen([["Back", back, "alt"]], back, "<h2>World</h2>", status);
@@ -713,13 +721,16 @@ export class BootUI {
       const main = (): void => {
         const extra: HTMLElement[] = [];
         if (notice) { const n = document.createElement("p"); n.dataset["role"] = "notice"; n.setAttribute("role", "status"); n.textContent = notice; extra.push(n); notice = undefined; }
-        this.screen([
+        const items: [string, () => void, string?][] = [
           ["Singleplayer", () => { void localWorld("singleplayer", main); }],
           ["Multiplayer", multi],
+          ...(opts.characters ? [["Characters", () => openCharacters(main), "alt"] as [string, () => void, string?]] : []),
           ["Guide", guide, "alt"],
           ["Delete progress", saves, "alt"],
           ["Settings", settings, "alt"],
-        ], undefined, `<div class="hint">Mouse / touch · arrows + Enter · gamepad D-pad + A</div>`, ...extra);
+        ];
+        this.screen(items, undefined, `<div class="hint">Mouse / touch · arrows + Enter · gamepad D-pad + A</div>`, ...extra);
+        if (pendingEditId && opts.characters) { const id = pendingEditId; pendingEditId = undefined; openCharacters(main, id); }
       };
       /** ADR-363: the guide as a main-menu screen — Back returns to the main menu, same as Settings.
        *  Focus starts on the first section (data-autofocus), not the Back button. */
@@ -740,7 +751,7 @@ export class BootUI {
         const mp = opts.mp ?? {};
         const extra: HTMLElement[] = [];
         if (notice) { const n = document.createElement("p"); n.dataset["role"] = "notice"; n.setAttribute("role", "status"); n.textContent = notice; extra.push(n); notice = undefined; }
-        const go = (c: MenuChoice): void => { enterFullscreen(); finish(c); };
+        const go = (c: MenuChoice): void => { if (needsCharacter()) { openCharacters(multi); return; } enterFullscreen(); finish(c); };
         const host = mpButton("Host game", "mp-host", () => { void localWorld("host", multi); }); host.dataset["autofocus"] = "1";
         extra.push(mpSection("Host", `Run the world in this browser${mp.hostCap ? ` · up to ${mp.hostCap} players` : ""}. The room code is in Pause → Session.`, host));
         const code = mpInput("room-code", "Room code", "ABC-234"); code.maxLength = 7; code.autocapitalize = "characters"; code.style.textTransform = "uppercase";

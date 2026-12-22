@@ -882,7 +882,7 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
       out.push(heading("Unlocks")); const ug = el("div", { "data-role": "unlocks" });
       for (const u of v.unlocks) { const p = kit.para(u.tag.replace(/_/g, " ")); p.dataset["role"] = "unlock"; p.dataset["key"] = u.tag; if (u.unlocked) p.dataset["unlocked"] = ""; ug.append(p); }
       out.push(ug);
-      const eg = grid(); eg.append(btn("Edit character (next start)", "edit-character", () => { requestCharacterEdit(); kit.status("The character creator opens next time you enter a world."); }, { alt: true })); out.push(eg);
+      const eg = grid(); eg.append(btn("Edit character (next start)", "edit-character", () => { requestCharacterEdit(); kit.status("The character editor opens on the main menu (Characters) next time you start."); }, { alt: true })); out.push(eg);
       return out;
     }
     case "skills": {

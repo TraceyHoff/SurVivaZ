@@ -1,10 +1,12 @@
 /**
- * ADR-114 character creator: shown after the main-menu mode choice and before entering the world.
+ * ADR-114 character creator. ADR-851 MOVED it to the main menu: it is now the roster's
+ * create/edit screen (Characters screen, character-roster-screen.ts) and no longer appears
+ * in the entry flow after the mode choice — entering a game uses the selected roster
+ * character (character-roster.ts), applied through the same per-slot store as before.
  * Fields: name (with a Roll button for a random name matching the body type — Task 27), body, skin, hair (+colour), face, eyes (+colour); a rotating
  * preview (auto-turn + ⟲/⟳) and Randomize. Task 23: clothing is NOT offered here — a new survivor starts
  * with no clothes and must craft clothing in game. The result is stored per save (mode + slot) and sent on join as the
  * normal SetAppearance command, so the server's checkAppearance (catalog + unlock + first-join gate) validates it.
- * A stored character skips the screen (Edit character on the main-menu flow / ?editchar=1 re-opens it).
  * Input: touch / mouse (buttons, ≥44px), keyboard (Tab / arrows, Enter, Esc = Back), gamepad (d-pad / stick, A, B = Back).
  * Preview: the real paper-doll (body + wear sprites, idle anim, 8 facings, live) through @engine/render's WebGL2
  * createCharacterPreview (same layer resolve / anchors / tint as in-game), else the Canvas2D compositor from the PNG sheets
@@ -30,8 +32,9 @@ export interface StoredCharacter { v: 1; name: string; appearance: AppearanceVal
 export const characterKey = (kind: CharacterSaveKind, slot: string): string => `survivaz.character.${kind}.${slot}`;
 export const NAME_MAX = 20;
 export const EDIT_CHAR_KEY = "survivaz.editchar";
-/** Character panel → "Edit character": the creator opens on the next world entry (name always applies; a look change
- * on an already-created character is still subject to the server's wardrobe gate). */
+/** Character panel → "Edit character": at the next main menu the roster opens in edit mode for the
+ * character used at entry (ADR-851; name always applies; a look change on an already-created
+ * character is still subject to the server's wardrobe gate). */
 export function requestCharacterEdit(): void { try { sessionStorage.setItem(EDIT_CHAR_KEY, "1"); } catch { /* ignore */ } }
 /** Same rule the server applies to hello names (printable, trimmed, ≤ NAME_MAX). */
 export function cleanName(s: string): string { return s.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, NAME_MAX); }
@@ -180,6 +183,11 @@ export function drawPreview(g: CanvasRenderingContext2D, cat: CosmeticCatalogLik
 
 export interface CreatorOptions {
   root: HTMLElement; catalog: CosmeticCatalogLike | undefined; initial?: StoredCharacter | undefined; title?: string;
+  /** ADR-851: the confirm button's label. Default "Enter world" (the ADR-114 entry flow, kept for
+   * the ?creator=shot harness); the roster passes "Save character" / "Save changes" — the creator
+   * itself never persists: it resolves with the character and the caller owns the save target
+   * (per-slot store before ADR-851, the roster now). */
+  confirmLabel?: string;
   /** Gamepad poll (tests pass a stub); default navigator.getGamepads. */ pads?: () => readonly (Gamepad | null)[];
   /** Real sprite preview (the loaded art registry + atlas sources). mode: auto = WebGL2 then Canvas2D; "canvas2d" forces 2D. */
   preview?: CreatorPreviewSource | undefined;
@@ -426,7 +434,7 @@ export function showCharacterCreator(o: CreatorOptions): Promise<StoredCharacter
     nav.open("creator-name", ed, () => { setTimeout(() => nav.destroy(), 0); oskNav = undefined; padHold = true; (cleanName(name) ? ok : nameIn).focus(); });
   };
   let padHold = false;
-  const ok = mk("Enter world", "creator-done", () => { const n = cleanName(name); if (!n) { msg.textContent = "Pick a name for your survivor."; nameIn.focus(); if (padActive) openNameOsk(); return; } done({ v: 1, name: n, appearance: look, skinScheme: SKIN_TONE_SCHEME }); }, "");
+  const ok = mk(o.confirmLabel ?? "Enter world", "creator-done", () => { const n = cleanName(name); if (!n) { msg.textContent = "Pick a name for your survivor."; nameIn.focus(); if (padActive) openNameOsk(); return; } done({ v: 1, name: n, appearance: look, skinScheme: SKIN_TONE_SCHEME }); }, "");
   foot.append(mk("Back", "creator-back", () => done(undefined)), ok);
   panel.append(h, left, right, msg, foot); wrap.append(panel);
   function refresh(): void {
