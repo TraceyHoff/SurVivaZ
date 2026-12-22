@@ -61,7 +61,17 @@ function bfsWalkable(g: ProceduralGenerator, from: { x: number; y: number }, to:
       if (nx < x0 || nx > x1 || ny < y0 || ny > y1) continue;
       const n = idx(nx, ny);
       if (seen[n]) continue;
-      if (Math.abs(heightAt(nx, ny) - ch) > 3) continue;
+      if (Math.abs(heightAt(nx, ny) - ch) > 3) {
+        // ADR-849: crossing the waterline is a shoreline, not a cliff. Dry land at/above the
+        // water surface (0) may step into or out of a water tile (1 = water, 8 = shallow)
+        // whatever its bed depth — ADR-849 lifts dry ground beside canyon water to the flat 0
+        // surface, so a canyon mouth in a sunken basin is entered by wading, not by a graded
+        // ramp down to the bed. Dry-to-dry and bed-to-bed steps keep the <=3 rule.
+        const water = (x: number, y: number): boolean => { const t = g.tileAt(x, y); return t === 1 || t === 8; };
+        const cross = (water(cx, cy) && !water(nx, ny) && heightAt(nx, ny) >= 0)
+          || (water(nx, ny) && !water(cx, cy) && ch >= 0);
+        if (!cross) continue;
+      }
       seen[n] = 1; q[qt++] = n;
     }
   }
@@ -260,7 +270,7 @@ describe("ADR-532 canyon layout", () => {
     // without the carve — a step that is >3 there too is pre-existing, not a canyon wall.
     const bySeed = new Map<number, ProceduralGenerator>();
     const freeBySeed = new Map<number, ProceduralGenerator>();
-    let checked = 0, preExisting = 0;
+    let checked = 0, preExisting = 0, shoreCrossings = 0;
     for (const { seed, c } of allCanyons()) {
       // Rivers off in BOTH fields — see the floor-walk test above: this comparison isolates
       // the canyon, and a river channel/delta would read as a canyon-created step.
@@ -279,6 +289,14 @@ describe("ADR-532 canyon layout", () => {
             checked++;
             const hf1 = free.heightAt(x, y), hf2 = free.heightAt(x + dx, y + dy);
             if (Math.abs(hf2 - hf1) > 3) { preExisting++; continue; }
+            // ADR-849: a step across the waterline is a shoreline, not a cliff — ADR-849 lifts
+            // dry ground beside canyon water to the flat 0 surface, so the shore-to-bed step
+            // measures the water's depth (the canyon-free field keeps its shore down at bed
+            // level and never shows the step). Exempt only water<->dry-at/above-0 pairs;
+            // dry-to-dry steps still count in full.
+            const t1 = g.tileAt(x, y), t2 = g.tileAt(x + dx, y + dy);
+            const w1 = t1 === 1 || t1 === 8, w2 = t2 === 1 || t2 === 8;
+            if ((w1 && !w2 && hc2 >= 0) || (w2 && !w1 && hc1 >= 0)) { shoreCrossings++; continue; }
             expect(
               Math.abs(hc2 - hc1),
               `seed ${seed} canyon ADDED a >3 step at (${x},${y})->(${x + dx},${y + dy}): canyon ${hc1}->${hc2}, free ${hf1}->${hf2}`,
@@ -287,6 +305,6 @@ describe("ADR-532 canyon layout", () => {
         }
       }
     }
-    console.log(`ADR-532 wall-step comparison: ${checked} >3 steps in canyon fields, ${preExisting} pre-existing in the canyon-free field, 0 added`);
+    console.log(`ADR-532 wall-step comparison: ${checked} >3 steps in canyon fields, ${preExisting} pre-existing in the canyon-free field, ${shoreCrossings} ADR-849 waterline crossings (shoreline, not cliffs), 0 added`);
   }, 300_000);
 });

@@ -16,7 +16,7 @@ import { DEFAULT_BANDS, type GeneratedChunk, type NodePlacement, type Procedural
  * cached rows, so they are unaffected. The fingerprint test (adr827_worldgen_fingerprint.test.ts) fails when the
  * generator's output moves without a bump here.
  */
-export const WORLDGEN_CACHE_VERSION = 1;
+export const WORLDGEN_CACHE_VERSION = 2;
 
 const stable = (v: unknown): string => {
   if (v === undefined) return "u";

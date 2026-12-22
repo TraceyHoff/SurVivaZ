@@ -84,20 +84,36 @@ describe("ADR-798 weather catch-up on chunk load", () => {
   });
 
   it("snow that fell while away melts across a following warm spell", () => {
+    // ADR-849 re-pin: the original scenario recorded a snow spell in spring and expected net
+    // accumulation (snow rate 0.02/s netting against melt 0.01/s at a base temperature above
+    // freezing). ADR-849's local temperature gate removes exactly that: above freezing, falling
+    // snow adds no depth — in catch-up as in the resident pass. The melt half is now exercised
+    // on a pre-seeded surface (an existing surface integrates in place), and the accumulation
+    // gate is asserted directly.
     const melted = makeWorld();
     setTimeOfDay(melted, 12, 50); // spring: base temp always above freezing, so melt runs
-    record(melted, G.WeatherKind.Snow, 1, 0, 0);
-    record(melted, G.WeatherKind.Clear, 0, 0, 20000);
-    steps(melted, 60000); // 1000 s snow (net +0.01/s after melt) then 2000 s of melt
+    const seeded = G.ensureChunkSurface(melted, K00);
+    melted.set(seeded, G.ChunkSurface, { cx: 0, cy: 0, wetness: 0, snow: 10 });
+    record(melted, G.WeatherKind.Clear, 0, 0, 0);
+    steps(melted, 40000); // ~1400 s of melt at 0.01 units/s > the seeded 10 units
     G.applyWeatherCatchUp(melted, K00);
     expect(surface(melted).snow).toBe(0);
 
     const kept = makeWorld();
-    setTimeOfDay(kept, 12, 50);
-    record(kept, G.WeatherKind.Snow, 1, 0, 0);
-    steps(kept, 20000); // the snow spell alone: net accumulation despite the melt
+    setTimeOfDay(kept, 12, 38); // winter: base temp never reaches freezing, so no melt
+    const keptSeed = G.ensureChunkSurface(kept, K00);
+    kept.set(keptSeed, G.ChunkSurface, { cx: 0, cy: 0, wetness: 0, snow: 10 });
+    record(kept, G.WeatherKind.Clear, 0, 0, 0);
+    steps(kept, 20000);
     G.applyWeatherCatchUp(kept, K00);
-    expect(surface(kept).snow).toBeGreaterThanOrEqual(8);
+    expect(surface(kept).snow).toBe(10); // frozen air holds its snow (ADR-849 local gate)
+
+    const warmSpell = makeWorld();
+    setTimeOfDay(warmSpell, 12, 50); // spring again
+    record(warmSpell, G.WeatherKind.Snow, 1, 0, 0);
+    steps(warmSpell, 20000);
+    G.applyWeatherCatchUp(warmSpell, K00);
+    expect(surface(warmSpell).snow).toBe(0); // ADR-849: no accumulation above freezing
   });
 
   it("catch-up integrates a just-loaded surface once, from its current state — never twice", () => {

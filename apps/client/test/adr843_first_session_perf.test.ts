@@ -102,16 +102,18 @@ describe("ADR-843: first-session New World mobile performance & teardown", () =>
     expect(shouldUpgradePreviewToWebGL(tablet)).toBe(true);
   });
 
-  it("palette worker pool terminates idle workers after idleMs and recreates lazily", async () => {
+  it("palette worker pool retires idle workers after idleMs and recreates lazily", async () => {
     expect(PALETTE_IDLE_MS).toBeGreaterThan(0);
-    let created = 0, terminated = 0;
+    let created = 0, terminated = 0, closed = 0;
     const makeWorker = (): PaletteWorkerLike => {
       created++;
       const w: PaletteWorkerLike = {
         onmessage: null,
         onerror: null,
         postMessage(msg) {
-          queueMicrotask(() => w.onmessage?.({ data: { id: msg.id, data: null } }));
+          // ADR-849: like the real worker — a close request is acked, not answered as a job.
+          if ((msg as { type?: string }).type === "close") { queueMicrotask(() => { closed++; w.onmessage?.({ data: { type: "closed" } }); }); return; }
+          queueMicrotask(() => w.onmessage?.({ data: { id: (msg as { id: number }).id, data: null } }));
         },
         terminate() { terminated++; },
       };
@@ -123,12 +125,14 @@ describe("ADR-843: first-session New World mobile performance & teardown", () =>
     expect(created).toBe(1);
     expect(terminated).toBe(0);
     await new Promise((r) => setTimeout(r, 60));
-    expect(terminated).toBe(1);
+    // ADR-849: the idle worker closed ITSELF (graceful retire) — terminate() was never called.
+    expect(closed).toBe(1);
+    expect(terminated).toBe(0);
     // Recreates lazily on next encode
     await pool.encode({} as ImageBitmap, 64, 64);
     expect(created).toBe(2);
     pool.terminate();
-    expect(terminated).toBe(2);
+    expect(terminated).toBe(1);
   });
 
   it("releaseSurveyPool() is safe to call when no pool has been created", () => {

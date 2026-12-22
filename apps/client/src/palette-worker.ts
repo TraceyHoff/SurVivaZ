@@ -23,6 +23,13 @@ import { imageToRgbaPixels, paletteDataFromPixels, type ImageLike, type PaletteP
 export interface PaletteWorkerRequest { id: number; bitmap: ImageBitmap; w: number; h: number }
 /** Worker -> main thread: the upload data (or null for a clean encode failure), or `error`. */
 export interface PaletteWorkerResponse { id: number; data?: PalettePageData | null; error?: string }
+/** ADR-849: main thread -> worker: retire yourself. The worker acks with PaletteClosedAck and calls
+ *  self.close(), so teardown happens on the worker's own thread instead of via Worker.terminate()
+ *  from the main thread (whose worker / OffscreenCanvas / external-memory teardown stalled the main
+ *  thread ~0.6-1.1 s per worker at t+13-16 s — the ADR-847/848 leftover hitch). */
+export interface PaletteCloseRequest { type: "close" }
+/** ADR-849: worker -> main thread: the close request was received; the worker is exiting. */
+export interface PaletteClosedAck { type: "closed" }
 
 /** The worker's job, exported so tests can run it headlessly with a fake image. */
 export async function runPaletteJob(bitmap: ImageLike, w: number, h: number): Promise<PalettePageData | null> {
@@ -33,12 +40,21 @@ export async function runPaletteJob(bitmap: ImageLike, w: number, h: number): Pr
 
 /** Minimal view of the dedicated-worker global scope (avoids a `self` lib type). */
 const scope = globalThis as unknown as {
-  onmessage: ((e: MessageEvent<PaletteWorkerRequest>) => void) | null;
-  postMessage: (msg: PaletteWorkerResponse, transfer: Transferable[]) => void;
+  onmessage: ((e: MessageEvent<PaletteWorkerRequest | PaletteCloseRequest>) => void) | null;
+  postMessage: (msg: PaletteWorkerResponse | PaletteClosedAck, transfer?: Transferable[]) => void;
+  close: () => void;
 };
 
-scope.onmessage = (e: MessageEvent<PaletteWorkerRequest>): void => {
-  const req = e.data;
+scope.onmessage = (e: MessageEvent<PaletteWorkerRequest | PaletteCloseRequest>): void => {
+  // ADR-849: graceful retirement. The worker holds no persistent state — each job's canvas is
+  // created per call inside imageToRgbaPixels and its bitmap is closed in the finally below — so
+  // there is nothing to flush or release first: ack, then close on this thread.
+  if ((e.data as PaletteCloseRequest | undefined)?.type === "close") {
+    scope.postMessage({ type: "closed" });
+    scope.close();
+    return;
+  }
+  const req = e.data as PaletteWorkerRequest;
   void (async (): Promise<void> => {
     try {
       const data = await runPaletteJob(req.bitmap, req.w, req.h);

@@ -787,25 +787,46 @@ export function chunkSurfaceSystem(world: World, dt: number): void {
     const e = st.dense[k]!;
     // --- snow depth (ADR-466) ---
     let wetWhole = 0; // whole wetness units released by meltwater this pass
-    if (snowRate > 0 || meltRate > 0) {
+    const hasSnow = st.data.snow[k]! > 0 || (rem.get(e)?.snow ?? 0) > 0;
+    if (snowRate > 0 || meltRate > 0 || hasSnow) {
       const r = rem.get(e) ?? { snow: 0, wet: 0 };
       // Snow does not accumulate on chunks whose centre is water (a lake chunk stays a lake);
       // without a terrain there is nothing to check, so snow falls (the test-world case).
       const cx = st.data.cx[k]!, cy = st.data.cy[k]!;
       const centreWater = terrain ? isWaterId(terrain.tileAt(cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2)) : false;
-      const before = st.data.snow[k]! + r.snow;
-      let total = before;
-      if (snowRate > 0 && !centreWater) total += snowRate;
-      if (meltRate > 0 && total > 0) total -= meltRate;
-      const clamped = Math.max(0, Math.min(255, total));
-      const next = Math.floor(clamped + 1e-9); // epsilon: float error must not flip the floor at exact integers
-      const melted = Math.max(0, before - clamped); // the actual snow decrease this pass (float)
-      r.snow = Math.max(0, clamped - next); // [0, 1); 0 when clamped at either end (excess / loss discarded)
-      r.wet += melted * env.surface.meltWetMul;
-      wetWhole = Math.floor(r.wet);
-      r.wet -= wetWhole;
-      if (next !== st.data.snow[k]) { st.data.snow[k] = next; st.markChanged(entityIndex(e)); }
-      if (r.snow > 0 || r.wet > 0) rem.set(e, r); else rem.delete(e);
+      // ADR-849: the snow gate is LOCAL. Accumulation and melt used to follow the world-wide
+      // sea-level base temperature alone, so during a snow spell a warm low-elevation chunk
+      // (warm biome band, below-sea-level warmth) piled up snow its own air would never hold,
+      // and kept it while its local temperature sat above freezing. The chunk's own air
+      // temperature — season + band + the ADR-830 altitude lapse at the chunk centre, via
+      // surfaceTemperature — now decides both ways: above freezing, falling snow adds no depth
+      // and standing snow melts at the standard melt rate even while the sea-level base is
+      // still below freezing; at or below freezing, standing snow holds even in a world-wide
+      // thaw. The temperature is only sampled when snow is falling or standing (the melt of a
+      // snowless chunk is a no-op either way).
+      let chunkSnowRate = snowRate, chunkMeltRate = meltRate;
+      if (snowRate > 0 || hasSnow) {
+        const localTemp = surfaceTemperature(world, cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2);
+        if (localTemp > FREEZING_C) {
+          chunkSnowRate = 0;
+          chunkMeltRate = Math.max(chunkMeltRate, env.surface.meltPerSec * dt);
+        } else chunkMeltRate = 0; // frozen local air holds its snow
+      }
+      if (chunkSnowRate > 0 || chunkMeltRate > 0) {
+        const before = st.data.snow[k]! + r.snow;
+        let total = before;
+        if (chunkSnowRate > 0 && !centreWater) total += chunkSnowRate;
+        if (chunkMeltRate > 0 && total > 0) total -= chunkMeltRate;
+        const clamped = Math.max(0, Math.min(255, total));
+        const next = Math.floor(clamped + 1e-9); // epsilon: float error must not flip the floor at exact integers
+        const melted = Math.max(0, before - clamped); // the actual snow decrease this pass (float)
+        r.snow = Math.max(0, clamped - next); // [0, 1); 0 when clamped at either end (excess / loss discarded)
+        r.wet += melted * env.surface.meltWetMul;
+        wetWhole = Math.floor(r.wet);
+        r.wet -= wetWhole;
+        if (next !== st.data.snow[k]) { st.data.snow[k] = next; st.markChanged(entityIndex(e)); }
+        if (r.snow > 0 || r.wet > 0) rem.set(e, r); else rem.delete(e);
+      }
     }
     // --- wetness (existing rain/dry) ---
     const cur = st.data.wetness[k]! / 255; const next = Math.round(Math.min(1, Math.max(0, cur + delta)) * 255);
@@ -883,6 +904,11 @@ export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
   const terrain = world.getResource(TerrainRes);
   const { cx, cy } = parseChunkKey(key);
   const centreWater = terrain ? isWaterId(terrain.tileAt(cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2)) : false;
+  // ADR-849: the chunk centre's altitude lapse, applied to each historical step's seasonal base
+  // temperature for the local snow gate (the resident pass reads the full local temperature via
+  // surfaceTemperature; catch-up has no band history, so the lapse on the seasonal base is the
+  // documented approximation — the resident pass is the authority once the chunk is loaded).
+  const centreAlt = terrain ? terrain.heightAt(cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2) : 0;
   let wet = surf0 !== undefined ? st.data.wetness[slot]! / 255 : 0;
   let snow = surf0 !== undefined ? st.data.snow[slot]! : 0;
   for (let t = from; t < now; t += SURFACE_EVERY) {
@@ -894,11 +920,17 @@ export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
     const sun = kind === WeatherKind.Clear || kind === WeatherKind.Heat ? Math.max(0, curve) : 0;
     const melting = seasonalBaseTemp(env, worldSeason(world, env, time), time) > FREEZING_C;
     const rates = surfaceRates(env, { kind, intensity: spell?.intensity ?? 0, windSpeed: spell?.windSpeed ?? 0, sun, melting });
+    // ADR-849: local snow gate for this historical step (see centreAlt above): a chunk whose
+    // lapsed temperature is above freezing gains no snow from the step, and melts standing snow
+    // at the standard rate; at or below freezing its snow holds — the same local rule the
+    // resident pass applies, with the lapse standing in for the full local temperature.
+    const localBase = seasonalBaseTemp(env, worldSeason(world, env, time), time) + altitudeTempOffsetAtLevel(env, centreAlt);
+    const stepMeltPerSec = localBase > FREEZING_C ? env.surface.meltPerSec : 0;
     // Snow / melt first, then the wet delta, then the meltwater credit — the resident order,
     // so meltwater is not dried by the same step that released it.
     let melted = 0;
-    if (rates.snowPerSec > 0 && !centreWater) snow += rates.snowPerSec * dtSec;
-    if (rates.meltPerSec > 0 && snow > 0) { melted = Math.min(snow, rates.meltPerSec * dtSec); snow -= melted; }
+    if (rates.snowPerSec > 0 && !centreWater && localBase <= FREEZING_C) snow += rates.snowPerSec * dtSec;
+    if (stepMeltPerSec > 0 && snow > 0) { melted = Math.min(snow, stepMeltPerSec * dtSec); snow -= melted; }
     snow = Math.max(0, Math.min(255, snow));
     wet = Math.max(0, Math.min(1, wet + rates.wetPerSec * dtSec));
     if (melted > 0) wet = Math.min(1, wet + (melted * env.surface.meltWetMul) / 255);

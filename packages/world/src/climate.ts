@@ -36,6 +36,20 @@ export function altitudeLapseEffect(altitude: number, rate = ALTITUDE_LAPSE_RATE
   return effect === 0 ? 0 : effect; // never leak -0 into temperature sums
 }
 
+/** ADR-849: the warmest ordinary sea-level afternoon (data/environment.json: summer tempRange ceiling,
+ *  88 °F in °C). Worldgen snow tiles are gated on THIS ceiling plus the ADR-830 lapse: a permanent snow
+ *  tile may only exist where even the warmest ordinary afternoon is at or below freezing — snow that a
+ *  summer noon would melt is seasonal cover (gameplay snow depth), never a worldgen tile. Kept in step
+ *  with environment.json by the adr849 test. */
+export const SNOW_TILE_CEILING_C = 31.1;
+/** ADR-849: the warmest ordinary afternoon temperature (°C) at a terrain level, per the ADR-830 lapse. */
+export function snowTileCeilingTempC(altitude: number): number { return SNOW_TILE_CEILING_C + altitudeLapseEffect(altitude); }
+/** ADR-849: true where a permanent snow tile can survive the warmest ordinary afternoon (<= 0 °C / 32 °F). */
+export function isSnowTileAltitude(altitude: number): boolean { return snowTileCeilingTempC(altitude) <= 0; }
+/** ADR-849: the lowest terrain level that can hold a permanent snow tile (70 under current tuning —
+ *  the ADR-830 knee / MASSIF_SNOW_LINE, where the lapse has pulled the 31.1 °C ceiling to freezing). */
+export const SNOW_TILE_MIN_LEVEL: number = (() => { let a = 0; while (!isSnowTileAltitude(a)) a++; return a; })();
+
 /** Default model: ±6 °C day/night sine (coldest at midnight), altitude lapse (ADR-830, see
  *  altitudeLapseEffect), weather cools by 3 °C × intensity and adds humidity. */
 export const DefaultClimateModel: ClimateModel = {

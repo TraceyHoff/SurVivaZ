@@ -52,11 +52,23 @@ describe("ADR-846 #1 palette readback canvas is CPU-backed and byte-identical", 
 
 describe("ADR-846 #1 palette workers are not terminated mid-play", () => {
   afterEach(() => { setPaletteSessionPlaying(false); });
-  const mk = (): { make: () => PaletteWorkerLike; created: () => number; terminated: () => number } => {
-    let created = 0, terminated = 0;
+  const mk = (): { make: () => PaletteWorkerLike; created: () => number; terminated: () => number; closed: () => number } => {
+    let created = 0, terminated = 0, closed = 0;
     return {
-      make: () => { created++; const w: PaletteWorkerLike = { onmessage: null, onerror: null, postMessage(msg) { queueMicrotask(() => w.onmessage?.({ data: { id: msg.id, data: null } })); }, terminate() { terminated++; } }; return w; },
-      created: () => created, terminated: () => terminated,
+      make: () => {
+        created++;
+        const w: PaletteWorkerLike = {
+          onmessage: null, onerror: null,
+          postMessage(msg) {
+            // ADR-849: like the real worker — a close request is acked, not answered as a job.
+            if ((msg as { type?: string }).type === "close") { queueMicrotask(() => { closed++; w.onmessage?.({ data: { type: "closed" } }); }); return; }
+            queueMicrotask(() => w.onmessage?.({ data: { id: (msg as { id: number }).id, data: null } }));
+          },
+          terminate() { terminated++; },
+        };
+        return w;
+      },
+      created: () => created, terminated: () => terminated, closed: () => closed,
     };
   };
   const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -65,7 +77,9 @@ describe("ADR-846 #1 palette workers are not terminated mid-play", () => {
     const c = mk(); const pool = createPaletteWorkerPool({ size: 2, idleMs: 20, createWorker: c.make })!;
     await pool.encode({} as ImageBitmap, 8, 8);
     await wait(70);
-    expect(c.terminated()).toBe(1);
+    // ADR-849: freed by graceful self-close, not terminate().
+    expect(c.closed()).toBe(1);
+    expect(c.terminated()).toBe(0);
     pool.terminate();
   });
 
@@ -80,12 +94,14 @@ describe("ADR-846 #1 palette workers are not terminated mid-play", () => {
       pool.encode({} as ImageBitmap, 8, 8),
     ]);
     expect(c.created()).toBe(3);
-    await wait(45); // first idle step fires: exactly 1 worker terminated
-    expect(c.terminated()).toBe(1);
+    await wait(45); // first idle step fires: exactly 1 worker retired (ADR-849: self-closed)
+    expect(c.closed()).toBe(1);
+    expect(c.terminated()).toBe(0);
     vi.stubGlobal("document", { hidden: true });
     expect(paletteTeardownDeferred()).toBe(false);
     await wait(60); // hidden tab sweeps the remaining 2 workers at once
-    expect(c.terminated()).toBe(3);
+    expect(c.closed()).toBe(3);
+    expect(c.terminated()).toBe(0);
     vi.unstubAllGlobals();
     pool.terminate();
   });
@@ -94,10 +110,10 @@ describe("ADR-846 #1 palette workers are not terminated mid-play", () => {
     const c = mk(); let defer = true;
     const pool = createPaletteWorkerPool({ size: 1, idleMs: 15, deferTeardown: () => defer, createWorker: c.make })!;
     await pool.encode({} as ImageBitmap, 8, 8);
-    await wait(60); expect(c.terminated()).toBe(0);
-    defer = false; await wait(50); expect(c.terminated()).toBe(1);
+    await wait(60); expect(c.closed()).toBe(0); expect(c.terminated()).toBe(0);
+    defer = false; await wait(50); expect(c.closed()).toBe(1); expect(c.terminated()).toBe(0);
     await pool.encode({} as ImageBitmap, 8, 8); defer = true; pool.terminate();
-    expect(c.terminated()).toBe(2);
+    expect(c.terminated()).toBe(1); // the live replacement worker is terminated at session end
   });
 
   it("source guards: main.ts flips the session flag at HUD-ready and the ADR-843 literal ready line is intact", () => {

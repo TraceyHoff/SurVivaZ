@@ -47,7 +47,9 @@ function countBuilds(fn: () => void): number {
 }
 
 describe("ADR-845: worldgen handoff is bit-identical to cold generation", () => {
-  it("does not change the worldgen cache version (output is unchanged)", () => { expect(WORLDGEN_CACHE_VERSION).toBe(1); });
+  // ADR-849: the handoff itself still changes nothing — but ADR-849 bumped the version 1 -> 2 for its
+  // worldgen snow-gate / water-wall changes, so the pin follows the batch, not the handoff.
+  it("does not change the worldgen cache version (output is unchanged)", () => { expect(WORLDGEN_CACHE_VERSION).toBe(2); });
 
   it("a game generator primed with survey spawn points + region plans loads exactly the chunks a cold one does, around all twelve spawns", () => {
     const seed = 424242;

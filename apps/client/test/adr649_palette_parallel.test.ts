@@ -12,7 +12,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PalettePageData } from "@engine/render";
 import { createPaletteEncoder, createPaletteWorkerPool, type PaletteWorkerLike } from "../src/palette-parallel.js";
-import type { PaletteWorkerRequest, PaletteWorkerResponse } from "../src/palette-worker.js";
+import type { PaletteClosedAck, PaletteCloseRequest, PaletteWorkerRequest, PaletteWorkerResponse } from "../src/palette-worker.js";
 import { runPaletteJob } from "../src/palette-worker.js";
 
 const makeData = (seed: number): PalettePageData => ({
@@ -24,11 +24,13 @@ const makeData = (seed: number): PalettePageData => ({
 
 type Mode = "ok" | "error" | "null" | "hang";
 class FakeWorker implements PaletteWorkerLike {
-  onmessage: ((e: { data: PaletteWorkerResponse }) => void) | null = null;
+  onmessage: ((e: { data: PaletteWorkerResponse | PaletteClosedAck }) => void) | null = null;
   onerror: ((e: unknown) => void) | null = null;
   terminated = false;
   constructor(private mode: Mode, private counter: { made: number; active: number; peak: number }) { counter.made++; }
-  postMessage(msg: PaletteWorkerRequest): void {
+  postMessage(msg: PaletteWorkerRequest | PaletteCloseRequest): void {
+    // ADR-849: like the real worker — a close request is acked, never answered as a job.
+    if ("type" in msg) { this.onmessage?.({ data: { type: "closed" } }); return; }
     if (this.mode === "hang") return;
     this.counter.active++; this.counter.peak = Math.max(this.counter.peak, this.counter.active);
     setTimeout(() => {

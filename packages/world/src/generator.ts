@@ -1,5 +1,6 @@
 import { fnv1a, Rng } from "@engine/core";
 import { Chunk, CHUNK_SIZE, encodeFlowDir, FLOW_DELTA, FLOW_OUTLET, type ChunkKey } from "./chunk.js";
+import { isSnowTileAltitude } from "./climate.js";
 import type { BaseClimate, BaseClimateSource } from "./climate.js";
 
 /** A resource node to spawn in a freshly generated chunk (gameplay maps kind -> ResourceNode etc). */
@@ -478,11 +479,17 @@ export const DRAINAGE_GEN = 1;
 export const DRAIN_BANK_REACH = 3;
 /** ADR-249 ground cover. shallow: water (1) within `shallowBand` noise of the shore -> 8. forest: forest-band dirt (4)
  *  at least `forestMargin` noise inside the band where a canopy field > `canopy` -> 7 (edges stay dirt / farmable).
- *  snow: rock (5) at noise >= `snowLine` whose base temperature (band temp + large-scale variation) <= `snowTemp` °C -> 6. */
+ *  (ADR-849: the legacy cover snow rule — rock at noise >= snowLine with base temp <= snowTemp °C -> 6 — is gone:
+ *  it ignored altitude and painted permanent snow on low warm rock. Snow tiles now come only from the ADR-531
+ *  altitude band, gated by isSnowTileAltitude: even the warmest ordinary afternoon must be <= 0 °C.) */
 const NEIGH4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/** ADR-849: NEIGH4 + the diagonals. The terrain mesh shares corner vertices across diagonals, so
+ *  shore/bank levelling that only looks orthogonally leaves diagonal land below the adjacent water
+ *  surface — a visible water wall at the corner. */
+const NEIGH8 = [...NEIGH4, [1, 1], [-1, 1], [1, -1], [-1, -1]] as const;
 /** ADR-666: numeric tile key for the river-bank map (|tx|, |ty| < 2^20). */
 const bankKey = (x: number, y: number): number => (x + 1048576) * 2097152 + (y + 1048576);
-export const COVER_DEFAULTS = { shallowBand: 0.03, forestMargin: 0.03, canopy: 0.42, canopyScale: 14, snowLine: 0.86, snowTemp: 12 } as const;
+export const COVER_DEFAULTS = { shallowBand: 0.03, forestMargin: 0.03, canopy: 0.42, canopyScale: 14 } as const;
 const CANOPY_SALT = 0x666f72;
 /** ADR-246 mud: tile, noise width above the sand band, moisture threshold (0..1), moisture noise scale (tiles). */
 export const MUD_DEFAULTS = { tile: 9, band: 0.045, moisture: 0.56, scale: 9 } as const;
@@ -566,6 +573,10 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   private readonly regionMassifs = new Map<string, Massif[]>();
   /** ADR-532: memoised canyon layouts per scaled region (cap 16, like regionMassifs). */
   private readonly regionCanyons = new Map<string, Canyon[]>();
+  /** ADR-849: per-canyon water-disc tables for the shore ramp (see canyonRampBoundAt) —
+   *  centreline samples whose floor is below 0, as (x, y, water half-width) triples. WeakMap
+   *  keyed on the canyon record, so an evicted region's tables are collected with it. */
+  private readonly canyonWaterDiscs = new WeakMap<Canyon, Float64Array>();
   /** ADR-533: memoised river networks per scaled region (cap 16, like massifs/canyons). */
   private readonly regionRivers = new Map<string, RiverNetwork>();
   /** ADR-619: memoised per-region shore-distance grids (see shoreDistInRegion). */
@@ -1089,6 +1100,59 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       if (!best || profile < best.profile) best = { profile, d, floorHalf: c.floorHalf };
     }
     return best;
+  }
+
+  /** ADR-849: the shore ramp bound a tile gets from canyon water — dry ground grades up out
+   *  of canyon water at 1 level per tile of DISTANCE from the water, so the bound is
+   *  -(ceil(dist) - 1) with dist the tile's distance to the nearest canyon-water tile.
+   *  The distance is taken to a fixed disc model of the water: for every centreline sample,
+   *  a disc centred on the centreline point with radius = the water's half-width there.
+   *  Where the floor is below 0 the water spans the profile's zero crossing (floorHalf +
+   *  |floor| / wallGrade); where the floor is at or above 0 the disc is the floor strip
+   *  itself (floorHalf) — a strip crossing sub-sea ground IS water there (its realised
+   *  height is the ground's, below 0), and beside any sub-sea dry tile the strip is locally
+   *  sub-sea too (the natural field steps <= 3), so the strip disc models the realised
+   *  water edge where the ramp can bind. Distance to a FIXED set is 1-Lipschitz in the
+   *  tile, so the bound field is smooth by construction: no support cut where the floor
+   *  envelope crosses 0 (the disc set simply ends, and by then the distance — measured
+   *  through the end samples, longitudinally as well as laterally — has grown past any
+   *  shore), no dependence on which canyon or segment a tile's projection happens to
+   *  pick, and no terracing of sunken basins the canyon merely passes (there the distance
+   *  is honestly large and the bound sits far below the natural field). An earlier
+   *  analytic form (edge distance from the tile's own projection) failed exactly on those
+   *  three points (adr532's dry-step rule, seeds 1 / 9001). The disc union scallops the
+   *  true water edge by <1 tile (samples are 1 tile apart, radii >= floorHalf >= 3); the
+   *  NEIGH8 neighbour lift in dryBelowSeaFloor backstops the exact-adjacency ring
+   *  regardless. Pure function of world coordinates — the disc table is built once per
+   *  canyon record and memoised. */
+  private canyonRampBoundAt(tx: number, ty: number): number {
+    const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
+    if (rx === 0 && ry === 0) return -Infinity;
+    let nearest = Infinity;
+    for (const c of this.canyonsInRegion(rx, ry)) {
+      if (tx < c.bbox.x0 || tx > c.bbox.x1 || ty < c.bbox.y0 || ty > c.bbox.y1) continue;
+      let discs = this.canyonWaterDiscs.get(c);
+      if (!discs) {
+        const tmp: number[] = [];
+        for (let ti = 0; ti <= c.length; ti++) {
+          const f = c.floor[ti]!;
+          const p = canyonCentreAt(c, ti);
+          tmp.push(p.x, p.y, c.floorHalf + Math.max(0, -f) / c.wallGrade);
+        }
+        discs = new Float64Array(tmp);
+        this.canyonWaterDiscs.set(c, discs);
+      }
+      for (let i = 0; i < discs.length; i += 3) {
+        const w = discs[i + 2]!;
+        const reach = nearest + w;
+        const dx = tx - discs[i]!, dy = ty - discs[i + 1]!;
+        if (dx > reach || dx < -reach || dy > reach || dy < -reach) continue;
+        const dist = Math.hypot(dx, dy) - w;
+        if (dist < nearest) nearest = dist;
+      }
+    }
+    if (nearest === Infinity) return -Infinity;
+    return -Math.max(0, Math.ceil(nearest) - 1);
   }
   /**
    * ADR-533: the river network of region (rx, ry) — or the empty network in region zero (the
@@ -2149,6 +2213,15 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const reg = this.layoutFor(tx, ty); if (!reg) return undefined;
     return spillLevelAt(reg.layout, reg.lx, reg.ly);
   }
+  /** ADR-849: the spillway bbox of region (rx, ry) in WORLD coords (layout bbox is region-local),
+   *  or undefined where the region's lake is closed / features are off. The river-bank floor's
+   *  spillway gate reads this (memoised layout — a map lookup once the region is warm). */
+  private spillwayBboxAt(rx: number, ry: number): { x0: number; y0: number; x1: number; y1: number } | undefined {
+    if (!this.elevated || !this.water) return undefined;
+    const reg = this.layoutFor(rx * REGION_SIZE, ry * REGION_SIZE); if (!reg) return undefined;
+    const b = reg.layout.spillway?.bbox; if (!b) return undefined;
+    return { x0: rx * REGION_SIZE + b.x0, y0: ry * REGION_SIZE + b.y0, x1: rx * REGION_SIZE + b.x1, y1: ry * REGION_SIZE + b.y1 };
+  }
   /** ADR-386: the elevated-lake hold and spillway level at (tx, ty) from ONE layout lookup (load()
    *  and sampleAt() call this per tile; separate elevatedLakeAt/spillwayAt calls would triple it).
    *  ADR-424: also the ADR-424 island disc holding the tile (undefined = not on an island).
@@ -2358,7 +2431,13 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const netHeld = net === undefined ? (includeRivers ? this.riverNetAt(tx, ty) : undefined) : net;
     if (netHeld) {
       if (netHeld.kind === "channel" || netHeld.kind === "sinkWater") return netHeld.level;
-      if (netHeld.kind === "delta") return 1;
+      // ADR-849: a delta fan is DRY land (sand, tile 2) — where the fan's edge runs beside a
+      // still-raised channel it is a shore tile like any other and takes the bank level, so the
+      // channel never stands above its own fan (seed 8080: a level-15 channel diagonally over
+      // a height-1 fan tile). Read the raw bank level, not riverBankFloor: the fan's biome mask
+      // still says water (it sits in the lake it feeds), so the floor's water guard would leave
+      // it at 1 — but the fan is never a water tile itself.
+      if (netHeld.kind === "delta") { const b = this.riverBankLevelAt(tx, ty); return b !== undefined && b > 1 ? b : 1; }
     }
     // ADR-424: island ground. The outer ring is a beach at height 1, the interior grass at
     // height 2 — above the lake's water level 0, and climbable from the water in one step
@@ -2387,35 +2466,75 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     }
     return natural;
   }
-  /** ADR-666: per region, the bank floor of every dry tile 4-adjacent to an ADR-533 channel / sink-pond tile — the
-   *  highest water level beside it. Derived once from the (memoised) network; evicted with it (cap 16). */
+  /** ADR-666: per region, the bank floor of every dry tile 8-adjacent to an ADR-533 channel / sink-pond tile
+   *  or an ADR-386 spillway tile — the highest water level beside it. Derived once from the (memoised)
+   *  network + region layout; evicted with it (cap 16). ADR-849: diagonals included (NEIGH8 — the mesh
+   *  shares corner vertices across diagonals, so an unfloored diagonal still drew a corner water wall)
+   *  and spillway tiles added (their banks had no flooring at all: a perched spillway channel stood up to
+   *  9 levels above the dry ground beside it). */
   private readonly regionRiverBanks = new Map<string, { net: RiverNetwork; banks: Map<number, number> }>();
   /** ADR-666: a river never runs above its own banks. ADR-533 carves channels that may sit up to a few levels
    *  above the ground they cross (measured perch 1..3 on steep flanks) and draws them at their own level, so the
    *  water stood above the bank as a ledge. Dry ground beside a channel is floored at the channel's level. */
-  private riverBankFloor(tx: number, ty: number, h: number): number {
-    if (this.opts.rivers === false) return h;
+  /** ADR-849: the raw bank level for a tile (the highest channel / sink / spillway level beside
+   *  it), or undefined when no bank applies — the region / bbox gates and the memoised bank map,
+   *  WITHOUT riverBankFloor's water guard. The delta-fan return in heightFromNoise reads this
+   *  directly: a delta tile is dry land by construction (its biome mask may still say water —
+   *  the fan sits in the lake it feeds — so the guard would wrongly leave the fan under a
+   *  raised channel beside it). */
+  private riverBankLevelAt(tx: number, ty: number): number | undefined {
+    if (this.opts.rivers === false) return undefined;
     const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
-    if (rx === 0 && ry === 0 && this.opts.drainage === false) return h;
+    if (rx === 0 && ry === 0 && this.opts.drainage === false) return undefined;
     const net = this.riversInRegion(rx, ry);
-    if (!net.bbox || tx < net.bbox.x0 - 1 || tx > net.bbox.x1 + 1 || ty < net.bbox.y0 - 1 || ty > net.bbox.y1 + 1) return h;
+    const nearNet = net.bbox && tx >= net.bbox.x0 - 1 && tx <= net.bbox.x1 + 1 && ty >= net.bbox.y0 - 1 && ty <= net.bbox.y1 + 1;
+    if (!nearNet) {
+      // ADR-849: spillway banks live outside the river bbox (they hang off the elevated lake) — a
+      // tile there can still be bank-floored, by the spillway alone.
+      const sb = this.spillwayBboxAt(rx, ry);
+      if (!sb || tx < sb.x0 - 1 || tx > sb.x1 + 1 || ty < sb.y0 - 1 || ty > sb.y1 + 1) return undefined;
+    }
     const key = `${rx},${ry}`; let rb = this.regionRiverBanks.get(key);
     if (!rb || rb.net !== net) {
       const banks = new Map<number, number>();
       for (const [k, info] of net.tiles) {
         if (info.kind !== "channel" && info.kind !== "sinkWater") continue;
         const c = k.indexOf(","), x = Number(k.slice(0, c)), y = Number(k.slice(c + 1));
-        for (const [dx, dy] of NEIGH4) {
+        for (const [dx, dy] of NEIGH8) {
           const nk = `${x + dx},${y + dy}`; const ni = net.tiles.get(nk);
           if (ni && (ni.kind === "channel" || ni.kind === "sinkWater")) continue;
           const b = bankKey(x + dx, y + dy); banks.set(b, Math.max(banks.get(b) ?? -Infinity, info.level));
+        }
+      }
+      // ADR-849: the region's spillway channel joins the bank map at its own levels (world coords =
+      // region origin + layout-local tile). Spillway tiles themselves and river-water tiles are
+      // skipped as floor targets, exactly like channel tiles above.
+      const reg = this.layoutFor(rx * REGION_SIZE, ry * REGION_SIZE);
+      const spill = reg?.layout.spillway;
+      if (spill) {
+        const ox = rx * REGION_SIZE, oy = ry * REGION_SIZE;
+        const spillKeys = new Set<number>();
+        for (const t of spill.tiles) spillKeys.add(bankKey(ox + t.x, oy + t.y));
+        for (const t of spill.tiles) {
+          const x = ox + t.x, y = oy + t.y;
+          for (const [dx, dy] of NEIGH8) {
+            const b = bankKey(x + dx, y + dy);
+            if (spillKeys.has(b)) continue;
+            const ni = net.tiles.get(`${x + dx},${y + dy}`);
+            if (ni && (ni.kind === "channel" || ni.kind === "sinkWater")) continue;
+            banks.set(b, Math.max(banks.get(b) ?? -Infinity, t.level));
+          }
         }
       }
       rb = { net, banks };
       if (this.regionRiverBanks.size >= REGION_CACHE_CAP) this.regionRiverBanks.delete(this.regionRiverBanks.keys().next().value!);
       this.regionRiverBanks.set(key, rb);
     }
-    const floor = rb.banks.get(bankKey(tx, ty));
+    return rb.banks.get(bankKey(tx, ty));
+  }
+
+  private riverBankFloor(tx: number, ty: number, h: number): number {
+    const floor = this.riverBankLevelAt(tx, ty);
     if (floor === undefined || h >= floor) return h;
     // Water tiles beside the channel (the lake / sea it runs into) keep their beds: only dry ground is floored.
     if (this.flatBiomeWaterAt(tx, ty) || this.forcedWater(tx, ty)) return h;
@@ -2481,7 +2600,11 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    *  (1) the guaranteed flat features (great lake, lake, pond, sine river — not in the biome-sea grid) ramp at
    *  1 level per tile of distance after a 0 shore ring (-(floor(d) - 1)); (2) the cap's half-resolution error (±2) and
    *  bench cores, which can still leave a waterline tile at -1..-3, are lifted to 0 where a 4-neighbour is
-   *  biome water. Land tiles only — water beds are untouched; canyon tiles keep the ADR-532 canyon-water rule. */
+   *  biome water. Land tiles only — water beds are untouched; canyon tiles keep the ADR-532 canyon-water rule.
+   *  ADR-849: (3) canyon water in a sunken basin — dry ground ramps up out of it at 1 level per tile of
+   *  distance from the water (canyonRampBoundAt), and (4) the neighbour lift looks at all 8 neighbours
+   *  (NEIGH8, not NEIGH4 — the mesh shares corner vertices across diagonals) and at canyon water as
+   *  well as biome water, so a diagonal or canyon shore tile at -1..-4 no longer leaves a corner wall. */
   private dryBelowSeaFloor(tx: number, ty: number, h: number): number {
     if (Math.max(Math.abs(tx), Math.abs(ty)) <= 160) return h; // the inner zone has no ground below 0
     if (this.flatBiomeWaterAt(tx, ty)) return h;
@@ -2495,14 +2618,22 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // Final dry ground is bound at full strength, one tighter (0 at the waterline). Applied here, on final heights
     // only, so the siting probes (massifs, benches, canyons, lakes) still read the ADR-619 field unchanged.
     h = Math.max(h, 1 - this.shoreDistAt(tx, ty));
+    // ADR-849: ramp dry ground up out of canyon water at 1 level per tile of distance from
+    // the water — a canyon cutting a sunken basin (ADR-619 allows dry ground into the -40s
+    // away from the sea) otherwise left the basin floor far below the canyon's flat 0 water
+    // along its edge. The bound is a true distance field (see canyonRampBoundAt), so the
+    // apron it grades is smooth wherever it binds. The exact-adjacency ring is backstopped
+    // by the NEIGH8 neighbour lift below, which raises water-adjacent tiles to a full 0.
+    if (prof) { const rb = this.canyonRampBoundAt(tx, ty); if (rb > -Infinity) h = Math.max(h, rb); }
     if (h >= 0) return h;
     if (d < Infinity) {
       h = Math.max(h, -Math.max(0, Math.floor(d) - 1)); // one tile of slack: the river's cross distance is approximate
       if (h >= 0) return h;
     }
     const nearSea = this.shoreDistAt(tx, ty) <= 5; // a biome waterline within the cap's error band
-    for (const [dx, dy] of NEIGH4) {
+    for (const [dx, dy] of NEIGH8) {
       if (nearSea && this.flatBiomeWaterAt(tx + dx, ty + dy)) return 0;
+      if (this.canyonWaterSurfaceAt(tx + dx, ty + dy)) return 0;
     }
     return h;
   }
@@ -2513,6 +2644,19 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (!p || !(p.d <= p.floorHalf || p.profile < 0)) return false;
     if (this.forcedWater(tx, ty) || this.flatBiomeWaterAt(tx, ty)) return false;
     return this.heightFromNoise(tx, ty, this.noiseAt(tx, ty)) < 0;
+  }
+  /** ADR-849: canyon water at (tx, ty), asked from INSIDE the final floor pass (dryBelowSeaFloor's
+   *  neighbour scan). canyonWaterAt's full heightAt would re-enter the floor pass for the neighbour,
+   *  whose own scan would ask back — two dry basin tiles beside a canyon would recurse without
+   *  bound. This twin reads the height WITHOUT the final floor pass (includeRivers=false is the
+   *  switch that skips it): whether the canyon carve leaves the tile below 0 before shore flooring,
+   *  which is exactly the question the floor pass needs answered. Pure in (tx, ty) like everything
+   *  else here, so chunk seams cannot depend on call order. */
+  private canyonWaterSurfaceAt(tx: number, ty: number): boolean {
+    const p = this.canyonProfileAt(tx, ty);
+    if (!p || !(p.d <= p.floorHalf || p.profile < 0)) return false;
+    if (this.forcedWater(tx, ty) || this.flatBiomeWaterAt(tx, ty)) return false;
+    return this.heightFromNoise(tx, ty, this.noiseAt(tx, ty), undefined, undefined, undefined, true, true, true, undefined, false) < 0;
   }
   /** ADR-666: biome water at (tx, ty) by the cleaned mask (bandAt), not overridden by an island. Pure noise +
    *  memo lookups — never a height. */
@@ -2627,11 +2771,15 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     seaMax?: number): number {
     const t = forced ? 1 : this.mudOr(tx, ty, n, band);
     // ADR-531 altitude bands, independent of the cover knob: rock above MASSIF_ROCK_LINE, snow
-    // above MASSIF_SNOW_LINE where the lapse-adjusted band temperature is cold enough (the
-    // COVER_DEFAULTS snow rule + band temp — at 70+ levels the 0.6 °C/level lapse puts every band
-    // under the snow temperature). Water (1) never bands. No new art: existing rock (5) / snow (6).
+    // above the snow altitude where the temperature gate passes. ADR-849: the gate is now the
+    // ADR-830 lapse against the summer sea-level ceiling (isSnowTileAltitude) — a snow tile must
+    // survive the warmest ordinary afternoon (<= 0 °C / 32 °F), which under current tuning means
+    // height >= SNOW_TILE_MIN_LEVEL (70 = MASSIF_SNOW_LINE). The old rule used a legacy
+    // 0.6 °C/level lapse against a 12 °C snowTemp and a separate noise-based cover rule, and put
+    // ~95% of worldgen snow below height 50, some of it below sea level. Water (1) never bands.
+    // No new art: existing rock (5) / snow (6).
     if (!forced && height !== undefined && t !== 1) {
-      if (height >= MASSIF_SNOW_LINE && (band.temp ?? 15) - 0.6 * height <= COVER_DEFAULTS.snowTemp) return 6;
+      if (isSnowTileAltitude(height)) return 6;
       if (height >= MASSIF_ROCK_LINE) return 5;
     }
     const c = this.opts.cover; if (c === false || (!forced && t !== band.tile)) return t;
@@ -2647,7 +2795,6 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       if (n - lo < o.forestMargin || band.max - n < o.forestMargin) return t;
       return valueNoise(((this.opts.seed >>> 0) ^ CANOPY_SALT) >>> 0, tx, ty, o.canopyScale) > o.canopy ? 7 : t;
     }
-    if (t === 5 && n >= o.snowLine) return this.baseClimate(tx, ty).temperature <= o.snowTemp ? 6 : t;
     return t;
   }
   private bandOf(n: number): NonNullable<ProceduralOptions["bands"]>[number] { return this.bands.find((b) => n < b.max) ?? this.bands[this.bands.length - 1]!; }
