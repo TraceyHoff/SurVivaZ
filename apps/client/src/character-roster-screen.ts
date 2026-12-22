@@ -22,6 +22,14 @@ export interface RosterScreenOptions {
   catalog: CosmeticCatalogLike | undefined;
   /** Real sprite previews (the loaded art registry + atlas sources), as the creator takes. */
   preview?: CreatorPreviewSource | undefined;
+  /** ADR-852: the cosmetics catalog when it lands after the screen has opened (at menu time
+   * the renderer build is deferred, ADR-761, so the catalog may not exist yet). Rows gain
+   * sketch previews when it lands; the creator waits for it (with a visible loading note)
+   * if the player asks first. Settles to undefined when the art never lands. */
+  catalogReady?: Promise<CosmeticCatalogLike | undefined> | undefined;
+  /** ADR-852: the sprite-preview source when the renderer lands; upgrades row previews
+   * from the sketch to the real paper-doll. Settles to undefined if it never lands. */
+  previewReady?: Promise<CreatorPreviewSource | undefined> | undefined;
   artBase?: string | undefined;
   /** ADR-851: open straight into the creator editing this roster id (in-game Edit character). */
   editId?: string | undefined;
@@ -36,7 +44,7 @@ const ROW_W = 84, ROW_H = 108;
 const charArt = () => parseCharArt(new URLSearchParams(globalThis.location?.search ?? "").get("charArt"), (() => { try { return globalThis.localStorage?.getItem("charArt"); } catch { return null; } })());
 
 /** One row's preview: Canvas2D paper-doll when art is available, else the palette sketch. */
-function mountRowPreview(host: HTMLElement, o: RosterScreenOptions, char: RosterCharacter): () => void {
+function mountRowPreview(host: HTMLElement, o: Pick<RosterScreenOptions, "catalog" | "preview">, char: RosterCharacter): () => void {
   const doc = host.ownerDocument;
   const cat = o.catalog;
   if (o.preview && cat) {
@@ -69,6 +77,11 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   let childOpen = false; // the creator is up: this screen's keys/pad stand down
   let disposers: (() => void)[] = [];
   let confirmDeleteId: string | undefined;
+  // ADR-852: the art (catalog / sprite previews) may land after the screen opens — the list
+  // renders without it and upgrades in place when the readiness promises settle.
+  let liveCatalog = o.catalog;
+  let livePreview = o.preview;
+  let catalogSettled = !o.catalogReady;
 
   const wrap = doc.createElement("div"); wrap.dataset["boot"] = "roster"; wrap.className = "boot roster"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Characters");
   wrap.setAttribute("style", "position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(30,20,28,.72);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)");
@@ -80,6 +93,10 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   const list = doc.createElement("div"); list.dataset["role"] = "roster-list"; list.style.cssText = "display:flex;flex-direction:column;gap:8px";
   const foot = doc.createElement("div"); foot.style.cssText = "display:flex;flex-wrap:wrap;gap:8px";
   panel.append(h, note, list, foot); wrap.append(panel);
+  const defaultNote = note.textContent;
+  /** ADR-852: transient status on the note line (art loading / art failed) so a wait or a
+   * failure is always visible on the screen itself, never a silent dead click. */
+  const setStatus = (msg?: string): void => { note.textContent = msg ?? defaultNote; };
 
   let done: () => void = () => undefined;
   const mk = (t: string, act: string, fn: () => void, cls = "alt"): HTMLButtonElement => {
@@ -91,10 +108,21 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
     if (childOpen || disposed) return;
     childOpen = true;
     try {
+      // ADR-852: the creator needs the catalog. If it has not landed yet, wait for it with
+      // the wait VISIBLE on the note line — never a dead click. If it never lands, say so
+      // on the screen and stay on the list.
+      if (!liveCatalog && o.catalogReady && !catalogSettled) {
+        setStatus("Loading character art…");
+        try { const c = await o.catalogReady; if (c) liveCatalog = c; } catch { /* settles as no art */ }
+        catalogSettled = true;
+        if (disposed) return;
+        setStatus();
+      }
+      if (!liveCatalog) { setStatus("Character art couldn't load, so the creator can't open — check your connection, then reload the page."); return; }
       const seedChar: StoredCharacter | undefined = initial ? { v: 1, name: initial.name, appearance: initial.appearance, ...(initial.skinScheme !== undefined ? { skinScheme: initial.skinScheme } : {}) } : undefined;
-      const c = await showCharacterCreator({ root: o.root, catalog: o.catalog, initial: seedChar, title: initial ? "Edit character" : "Create your character",
+      const c = await showCharacterCreator({ root: o.root, catalog: liveCatalog, initial: seedChar, title: initial ? "Edit character" : "Create your character",
         confirmLabel: initial ? "Save changes" : "Save character",
-        ...(o.preview && o.catalog ? { preview: o.preview } : {}), ...(o.artBase ? { artBase: o.artBase } : {}), ...(o.pads ? { pads: o.pads } : {}) });
+        ...(livePreview ? { preview: livePreview } : {}), ...(o.artBase ? { artBase: o.artBase } : {}), ...(o.pads ? { pads: o.pads } : {}) });
       if (disposed) return;
       if (c) {
         if (initial) updateRosterCharacter(initial.id, c, st);
@@ -118,7 +146,7 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
       const row = doc.createElement("div"); row.dataset["role"] = "roster-row"; row.dataset["id"] = char.id;
       row.style.cssText = "display:flex;gap:10px;align-items:center;background:#F6EAD2;border:2px solid #74432C;border-radius:12px;padding:8px";
       const host = doc.createElement("div"); host.style.cssText = `flex:none;width:${ROW_W}px;height:${ROW_H}px`;
-      disposers.push(mountRowPreview(host, o, char));
+      disposers.push(mountRowPreview(host, { catalog: liveCatalog, preview: livePreview }, char));
       const mid = doc.createElement("div"); mid.style.cssText = "flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;align-items:flex-start";
       const name = doc.createElement("span"); name.dataset["role"] = "roster-name"; name.textContent = char.name;
       name.style.cssText = "font:700 19px Fredoka,system-ui,sans-serif;color:#3B2433;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%";
@@ -189,6 +217,20 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   raf = win?.requestAnimationFrame?.(tick) ?? 0;
   o.root.append(wrap);
   (foot.querySelector("button") as HTMLElement | null)?.focus();
+  // ADR-852: art landing after the open upgrades the rows in place (sketch previews when
+  // the catalog lands, sprite previews when the renderer lands). A rejection settles as
+  // "no art" — the list stays fully usable either way.
+  if (o.catalogReady) void Promise.resolve(o.catalogReady).then((c) => {
+    catalogSettled = true;
+    if (disposed || !c) return;
+    liveCatalog = c;
+    if (!childOpen) render();
+  }, () => { catalogSettled = true; });
+  if (o.previewReady) void Promise.resolve(o.previewReady).then((p) => {
+    if (disposed || !p) return;
+    livePreview = p;
+    if (!childOpen) render();
+  }, () => undefined);
   if (o.editId) { const target = loadRoster(st).find((c) => c.id === o.editId); if (target) void openCreator(target); }
   return new Promise<void>((resolve) => {
     done = () => {

@@ -85,7 +85,7 @@ import { buildSignEditor } from "./sign-editor.js";
 import { controlLabel, mountFarmPrompt, quickUseFires, type PromptDevice } from "./farm-prompt.js";
 import { attachContextRecovery, effectiveLevel, retryIsoAtSafe } from "./gl-recovery.js";
 import { BootUI, loadSettings, newWorldRules } from "./menu.js";
-import { EDIT_CHAR_KEY, creatorShotFromQuery, creatorShotLook, loadCharacter, previewModeFromQuery, showCharacterCreator, type CharacterSaveKind, type StoredCharacter } from "./character-creator.js";
+import { EDIT_CHAR_KEY, creatorShotFromQuery, creatorShotLook, loadCharacter, previewModeFromQuery, showCharacterCreator, type CharacterSaveKind, type CreatorPreviewSource, type StoredCharacter } from "./character-creator.js";
 import { LAST_ENTRY_KEY, applyRosterCharacterToSlot, selectedRosterCharacter } from "./character-roster.js";
 import { showCharacterRoster } from "./character-roster-screen.js";
 import { releaseSurveyPool } from "./survey-parallel.js";
@@ -599,13 +599,44 @@ async function runCreatorShot(shot: NonNullable<typeof creatorShot>): Promise<vo
     shot: { facing: shot.facing, freeze: shot.freeze, onStage: (s) => { stage = s; }, onReady: ({ renderer }) => { clearTimeout(timer); if (!w.__creatorReady) w.__creatorReady = { ok: true, seed: shot.seed, facing: shot.facing, body: appearance.bodyType, freeze: shot.freeze, renderer, appearance, ms: Math.round(performance.now() - t0) }; } } });
 }
 let activeChar: StoredCharacter | undefined;
-/** ADR-851: the main-menu Characters screen, opened over the boot menu. The catalog must be
- * loaded before the creator/roster previews can render (the same wear-shard wait the old
- * entry-flow creator needed), so it is awaited here, at menu time — never after a mode choice. */
-async function openRosterScreen(done: () => void, editId?: string): Promise<void> {
-  await isoReady; await iso?.ensureWearShards(); const catalog = iso?.registry.cosmetics?.size ? iso.registry.cosmetics : undefined;
-  await showCharacterRoster({ root: uiRoot(), catalog, ...(editId ? { editId } : {}), preview: iso && catalog ? { registry: iso.registry, sources: iso.renderer.atlas.sources, mode: previewModeFromQuery(params) } : undefined, artBase: `${import.meta.env.BASE_URL}art/ui/creator/` });
-  done();
+/** ADR-852: the roster's art readiness, resolved independently of the screen. The catalog
+ * settles as soon as one exists — the ADR-837 boot-catalog path lands long before the full
+ * renderer build — and the sprite-preview source settles when the renderer itself lands.
+ * Both settle to undefined when the build falls back or fails; neither ever rejects. */
+function rosterCatalogReady(): Promise<import("@engine/core").CosmeticCatalogLike | undefined> {
+  return (async () => {
+    const early = await bootCatalogReady;
+    if (early) return early;
+    await isoReady; await iso?.ensureWearShards();
+    return iso?.registry.cosmetics?.size ? iso.registry.cosmetics : undefined;
+  })().catch(() => undefined);
+}
+function rosterPreviewReady(): Promise<CreatorPreviewSource | undefined> {
+  return (async () => {
+    await isoReady;
+    return iso ? { registry: iso.registry, sources: iso.renderer.atlas.sources, mode: previewModeFromQuery(params) } : undefined;
+  })().catch(() => undefined);
+}
+/** ADR-851: the main-menu Characters screen, opened over the boot menu. ADR-852: it opens
+ * IMMEDIATELY. The ADR-851 version awaited the deferred renderer build (isoReady, ADR-761)
+ * and the wear shards before showing anything, so on a slow or stalled build the Characters
+ * button — and, through the menu's selected-character gate, Singleplayer and Join too — was
+ * a dead click: no screen, no feedback, and a rejection anywhere in the chain became an
+ * unhandled promise at the fire-and-forget call site with done() never called. Now the list
+ * renders at once (names, selection and actions need no art), previews upgrade when the
+ * catalog / registry land, the creator waits on the catalog with a visible loading note,
+ * failures surface the error overlay, and done() always runs — the menu is never wedged. */
+function openRosterScreen(done: () => void, editId?: string): void {
+  let finished = false;
+  const finish = (): void => { if (!finished) { finished = true; done(); } };
+  try {
+    startIso(); // a gamepad-only session may not have kicked the deferred build yet (ADR-761)
+    const catalog = iso?.registry.cosmetics?.size ? iso.registry.cosmetics : undefined;
+    void showCharacterRoster({ root: uiRoot(), catalog, catalogReady: rosterCatalogReady(), previewReady: rosterPreviewReady(),
+      ...(iso && catalog ? { preview: { registry: iso.registry, sources: iso.renderer.atlas.sources, mode: previewModeFromQuery(params) } } : {}),
+      ...(editId ? { editId } : {}), artBase: `${import.meta.env.BASE_URL}art/ui/creator/` })
+      .then(finish, (e: unknown) => { showRenderError("Characters couldn't open", e instanceof Error ? e.message : String(e)); finish(); });
+  } catch (e) { showRenderError("Characters couldn't open", e instanceof Error ? e.message : String(e)); finish(); }
 }
 const playerName = (): string => activeChar?.name ?? session.savedName ?? "";
 /** On join: send the stored look as SetAppearance (server validates: catalog, unlocks, first-join gate). Existing
@@ -994,7 +1025,7 @@ if (creatorShot) {
       if (editAsked) rosterEditId = localStorage.getItem(LAST_ENTRY_KEY) ?? undefined;
     } catch { /* private mode */ }
     const choice = await boot.menu({ slot: SLOT, hostedStatic: import.meta.env["VITE_DEFAULT_OFFLINE"] === "1", defaultUrl, ...(notice ? { notice } : {}), ...(page === "multiplayer" ? { page } : {}),
-      characters: { open: (done, editId) => { void openRosterScreen(done, editId); }, ...(rosterEditId ? { editId: rosterEditId } : {}) },
+      characters: { open: (done, editId) => { openRosterScreen(done, editId); }, ...(rosterEditId ? { editId: rosterEditId } : {}) },
       ...(params.has("seed") ? { initialSeed: params.get("seed")! } : {}),
       savedSeed: async (mode) => {
         const { openBrowserStore } = await dynImport(() => import("./local.js"));
