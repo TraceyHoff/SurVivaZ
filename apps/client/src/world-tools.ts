@@ -126,13 +126,23 @@ export function hordeToastText(cue: "warning" | "active" | "defeated", kind: num
   if (cue === "warning") return pack ? `${PACK_TEXT.warning} (~${size} predators)` : `${HORDE_TEXT.warning} (~${size} zombies)`;
   return pack ? PACK_TEXT[cue] : HORDE_TEXT[cue];
 }
+/**
+ * ADR-855: the tool bar's top offset. The top-right cluster it must clear is anchored to the
+ * minimap: #game-menubar (bag / chat / pause) sits at top 6 + --mmh and #cam-rotate below it at
+ * top 58 + --mmh, each ~44 px tall, so the cluster's lowest edge is 58 + 44 = 102 px below the
+ * --mmh origin. 110 px keeps the bar 8 px clear of that edge whether the minimap is shown
+ * (--mmh = 158) or hidden (--mmh = 0); the old fixed 108 px (no --mmh term) started the bar
+ * inside the minimap card (6..156 px, z 11) and under the menubar (z 12), so on the phone
+ * layout the bar rendered behind them.
+ */
+export const WORLD_TOOL_BAR_TOP = "calc(110px + var(--sat, 0px) + var(--mmh, 0px))";
 const CSS = `#world-labels{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden}
 #world-labels .sign-label{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;cursor:text;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 font:600 12px Fredoka,system-ui,sans-serif;color:#3B2433;background:#F6EAD2;border:2px solid #74432C;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #432C24}
 #world-labels .sign-label[data-kind="5"]{background:#2f6b3a;color:#fff;border-color:#e8f0e8}
 #settlement-label,#road-tool{position:absolute;left:50%;transform:translateX(-50%);z-index:5;font:600 13px Fredoka,system-ui,sans-serif;color:#FFFAF0;background:rgba(59,36,51,.75);border-radius:10px;padding:2px 10px;pointer-events:none}
 #settlement-label{top:calc(6px + var(--sat,0px))}#road-tool{bottom:calc(90px + var(--sab,0px))}
-#world-tool-bar{position:absolute;right:calc(8px + var(--sar,0px));top:calc(108px + var(--sat,0px));z-index:6;display:flex;flex-direction:column;gap:6px}
+#world-tool-bar{position:absolute;right:calc(8px + var(--sar,0px));top:${WORLD_TOOL_BAR_TOP};z-index:6;display:flex;flex-direction:column;gap:6px}
 #world-tool-bar button,#road-confirm button{min-width:52px;min-height:44px;font:600 13px Fredoka,system-ui,sans-serif;color:#3B2433;background:#F6EAD2;border:2px solid #74432C;border-radius:10px;box-shadow:0 2px 0 #432C24;cursor:pointer;touch-action:manipulation}
 #world-tool-bar button[aria-pressed=true]{background:#ffd45a}#world-tool-bar button:disabled{opacity:.5}
 #road-confirm{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(124px + var(--sab,0px));z-index:6;display:flex;gap:10px}
