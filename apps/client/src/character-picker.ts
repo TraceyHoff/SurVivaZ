@@ -21,6 +21,10 @@
  * included) stay live underneath it, exactly as the world-gen controls stay live around
  * their overlay. Once lifted it never re-covers: rerolls repaint in place.
  *
+ * ADR-858: each card's buttons sit ON the card — Choose at the top centre, Reroll at
+ * the bottom centre — replacing the under-card button row, which was wider than the
+ * card and overlapped the neighbouring card's buttons on phone widths.
+ *
  * ADR-852 rule, as with the roster screen: the picker opens IMMEDIATELY. The catalog may
  * still be landing (the renderer build is deferred at menu time, ADR-761), so the grid
  * shows a visible "Loading character art…" state and rolls the set when the catalog
@@ -227,13 +231,18 @@ export function showCharacterPicker(o: PickerOptions): Promise<StoredCharacter |
       const card = doc.createElement("div"); card.dataset["role"] = "picker-card"; card.dataset["index"] = String(i); card.dataset["body"] = BODY_TYPES[look.bodyType] ?? "male";
       if (selected === i) card.dataset["selected"] = "1";
       card.style.cssText = `display:flex;flex-direction:column;gap:6px;align-items:center;background:#F6EAD2;border:${selected === i ? "3px solid #2D5A2E" : "2px solid #74432C"};border-radius:12px;padding:${compact ? 6 : 8}px;width:${compact ? 88 : 104}px;box-sizing:border-box`;
+      // ADR-858: the card's buttons live ON the card — Choose at its top centre,
+      // Reroll at its bottom centre (the user's ruling after the ADR-857 phone
+      // screenshot showed the old under-card row overflowing: each card's Reroll
+      // half-buried under the next card's Choose). DOM order per card is Choose
+      // then Reroll, so keyboard/gamepad focus order is unchanged.
+      const choose = mk(selected === i ? "Chosen" : "Choose", `picker-choose-${i}`, () => { selected = i; msg.textContent = ""; render(); }, selected === i ? "" : "alt");
+      choose.dataset["cardPos"] = "top";
       const sex = doc.createElement("span"); sex.dataset["role"] = "picker-sex"; sex.textContent = (BODY_TYPES[look.bodyType] ?? "male") === "female" ? "Female" : "Male";
       sex.style.cssText = "font:700 13px system-ui,sans-serif;color:#3B2433";
-      const btns = doc.createElement("div"); btns.style.cssText = "display:flex;gap:6px";
-      btns.append(
-        mk(selected === i ? "Chosen" : "Choose", `picker-choose-${i}`, () => { selected = i; msg.textContent = ""; render(); }, selected === i ? "" : "alt"),
-        mk("Reroll", `picker-reroll-${i}`, () => { if (liveCatalog && set) { set = rerollPickerSlot(liveCatalog, set, i, rnd); render(); } }));
-      card.append(previewHostFor(i, look), sex, btns);
+      const reroll = mk("Reroll", `picker-reroll-${i}`, () => { if (liveCatalog && set) { set = rerollPickerSlot(liveCatalog, set, i, rnd); render(); } });
+      reroll.dataset["cardPos"] = "bottom";
+      card.append(choose, previewHostFor(i, look), sex, reroll);
       grid.append(card);
     });
     updateOverlay();

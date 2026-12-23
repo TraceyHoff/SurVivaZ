@@ -445,10 +445,18 @@ export interface FishingTuning {
   /** ADR-806: catch tables by water class (river > deep > lake). One weighted roll per bite:
    *  weight x seasons[SeasonId]; a class with no positive total yields the generic fish. */
   readonly species: { readonly lake: readonly FishSpeciesDef[]; readonly river: readonly FishSpeciesDef[]; readonly deep: readonly FishSpeciesDef[] };
+  /** ADR-858: water-body size + fish stock. A body under `bodySmallMaxTiles` connected water
+   *  tiles is SMALL (the flood count is bounded by `bodyMeasureCap`); a body's stock capacity
+   *  is one slot per `stockTilesPerFish` measured tiles, clamped to [stockMin, stockMax];
+   *  the stock regrows one fish per `stockRegrowSeconds`, computed lazily at cast time. */
+  readonly bodySmallMaxTiles: number; readonly bodyMeasureCap: number;
+  readonly stockTilesPerFish: number; readonly stockMin: number; readonly stockMax: number;
+  readonly stockRegrowSeconds: number;
 }
 
-/** ADR-806: one catch-table row (item id resolved; seasons are per-SeasonId multipliers). */
-export interface FishSpeciesDef { readonly item: number; readonly weight: number; readonly seasons: readonly [number, number, number, number] }
+/** ADR-806: one catch-table row (item id resolved; seasons are per-SeasonId multipliers).
+ *  ADR-858: `largeOnly` rows never roll in a SMALL water body. */
+export interface FishSpeciesDef { readonly item: number; readonly weight: number; readonly seasons: readonly [number, number, number, number]; readonly largeOnly: boolean }
 
 /** resources.json `depletion` (ADR-134): respawn delay multiplier, tree stump time, and relocation rules (tiles). */
 export interface DepletionDef { respawnMul: number; stumpSeconds: number; minRadius: number; maxRadius: number; attempts: number; retrySeconds: number; maxTries: number; clearStructures: number; clearRoads: number; clearPlayers: number; clearNodes: number }
@@ -466,7 +474,7 @@ export interface RawItem extends RawVisual { key: string; name: string; category
   thrown?: ThrownDef; ammo?: { damageMul: number; structureMul?: number; armorPierce?: number; ignite?: boolean; recoverable?: boolean }; explosive?: Omit<ExplosiveDef, "ignite"> & { ignite?: boolean } }
 export interface RawRecipe { key: string; station: string; seconds: number; ingredients: { item: string; count: number }[]; output: { item: string; count: number }; skill?: { key: string; level: number }; torch?: boolean }
 /** ADR-806: one raw catch-table row (item key; seasons = per-SeasonId multipliers, default all 1). */
-export interface RawFishSpecies { item: string; weight: number; seasons?: number[] }
+export interface RawFishSpecies { item: string; weight: number; seasons?: number[]; largeOnly?: boolean }
 export interface RawResource extends RawVisual { key: string; requiredTool: string; minTier: number; capacity: number; respawnSeconds: number; cooldownSeconds: number; staminaCost: number; bonusPerTier: number; yields: { item: string; min: number; max: number; chance: number; seasonal?: boolean }[]; oneShot?: boolean }
 export interface RawWeather { kind: string; weight: number; durationSeconds: number[]; intensity: number[]; tempOffset: number; wetnessPerSec: number; thirstMul: number; staminaRegenMul: number; windSpeed?: number[] }
 export interface RawSeasonWeather { kind: string; weight: number; durationSeconds?: number[]; intensity?: number[]; tempOffset?: number; windSpeed?: number[] }
@@ -840,6 +848,11 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
   if (!Number.isInteger(f.deepWaterExtraFish) || f.deepWaterExtraFish < 0) err("fishing.deepWaterExtraFish must be a non-negative integer");
   if (!(f.staminaCost >= 0)) err("fishing.staminaCost must be >= 0");
   if (!Number.isInteger(f.fishMin) || f.fishMin < 1 || !Number.isInteger(f.fishMax) || f.fishMax < f.fishMin) err("fishing.fishMin/fishMax must be integers with 1 <= min <= max");
+  if (!Number.isInteger(f.bodySmallMaxTiles) || f.bodySmallMaxTiles < 1) err("fishing.bodySmallMaxTiles must be a positive integer");
+  if (!Number.isInteger(f.bodyMeasureCap) || f.bodyMeasureCap < f.bodySmallMaxTiles) err("fishing.bodyMeasureCap must be an integer >= bodySmallMaxTiles (the class must be decidable below the cap)");
+  if (!Number.isInteger(f.stockTilesPerFish) || f.stockTilesPerFish < 1) err("fishing.stockTilesPerFish must be a positive integer");
+  if (!Number.isInteger(f.stockMin) || f.stockMin < 0 || !Number.isInteger(f.stockMax) || f.stockMax < f.stockMin) err("fishing.stockMin/stockMax must be integers with 0 <= min <= max");
+  if (!(f.stockRegrowSeconds > 0)) err("fishing.stockRegrowSeconds must be > 0");
   const lookup = (r: StableIdRegistry) => (key: string): number => r.id(key);
   const pieceHash = pieceRegistry!.hash;
   const diseaseHash = fnv1a(diseases.map((d) => d.key).join(";"));
@@ -858,7 +871,7 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
         if (!(r.weight > 0)) err(`${where}[${i}].weight must be > 0`);
         const seasons = r.seasons ?? [1, 1, 1, 1];
         if (seasons.length !== 4 || seasons.some((s) => !(s >= 0))) err(`${where}[${i}].seasons must be 4 non-negative multipliers`);
-        return { item: itemRef(r.item, `${where}[${i}]`), weight: r.weight, seasons: seasons as [number, number, number, number] };
+        return { item: itemRef(r.item, `${where}[${i}]`), weight: r.weight, seasons: seasons as [number, number, number, number], largeOnly: r.largeOnly === true };
       });
       const sp = raw.fishing.species;
       return { lake: table(sp?.lake, "fishing.species.lake"), river: table(sp?.river, "fishing.species.river"), deep: table(sp?.deep, "fishing.species.deep") };

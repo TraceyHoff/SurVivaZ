@@ -29,10 +29,29 @@
  * farm prompt's `hidden` rule), so touch boat-fishing needs a follow-up; keyboard / gamepad reach
  * it through QuickUse, which fires the prompt even while driving. The bite auto-reels in v1 (no
  * timing minigame, no new UI): the catch is the visible outcome.
+ *
+ * ADR-858: water bodies have sizes and fish stocks. At bite resolution the connected
+ * body around the cast tile is measured with a BOUNDED flood count over the terrain
+ * (see measureFishBody — deterministic from terrain alone, cached per world, no rng
+ * draws, so both peers compute the same body and the one-draw discipline above is
+ * untouched). A body under bodySmallMaxTiles tiles is SMALL: rows flagged largeOnly
+ * in the species tables (sturgeon, pike, catfish, walleye, lake_trout) are filtered
+ * out of the roll BEFORE the single draw, using only that deterministic size. Each
+ * body also holds a stock (capacity scaled by measured size) that only the authority
+ * tracks: a landed catch depletes 1, an empty body produces nothing (no catch event,
+ * no item), and the stock regrows lazily from tick deltas when the body is next
+ * fished — no per-tick system, no state minted for bodies nobody fishes. The
+ * predicting client never reads stock (it cannot know it), exactly as it cannot know
+ * the authority's inventory space: the authority stays the source of truth for what
+ * lands, and a leap the client predicted for a just-emptied body simply lands
+ * nothing. Stock is session-scoped (a per-world map, not saved): there is no
+ * existing persisted home for a small side map like this, and adding one would move
+ * the world save schema for a flavour system — a reload restocks the world's ponds.
  */
 import { entityIndex, seasonAt, Transform, Weather, type Entity, type World } from "@engine/core";
 import { isRiverAt } from "../river_current.js"; // ADR-785: fish-run river classification (cached, seed-pure)
-import { WaterDepth } from "@engine/world";
+import { isWaterId, WaterDepth } from "@engine/world";
+import { TerrainRes } from "../world.js";
 import { Anim, AnimState, Dead, Equipment, Fishing, IntentAction, Inventory, PlayerIntent, Survival } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, type FishingTuning } from "../defs.js";
@@ -48,17 +67,22 @@ export const fishWaterClass = (river: boolean, deep: boolean): FishWaterClass =>
  * streams never diverge — the same discipline as the count roll). Weights scale by the
  * season multiplier; a table with no positive total (or no table) yields the generic
  * fish id, so the pre-ADR-806 catch is the floor, never a progression gate.
+ *
+ * ADR-858: in a SMALL water body (`large` false — the deterministic body measurement,
+ * never an rng input) rows flagged largeOnly contribute no weight. The filter is
+ * applied to the weights before the one roll, so the draw count is unchanged.
  */
-export function rollFishSpecies(tun: FishingTuning, cls: FishWaterClass, season: number, roll: number, fallbackFishId: number): number {
+export function rollFishSpecies(tun: FishingTuning, cls: FishWaterClass, season: number, roll: number, fallbackFishId: number, large = true): number {
   const rows = tun.species[cls];
+  const w = (r: (typeof rows)[number]): number => (large || !r.largeOnly ? r.weight * (r.seasons[season] ?? 1) : 0);
   let total = 0;
-  for (const r of rows) total += r.weight * (r.seasons[season] ?? 1);
+  for (const r of rows) total += w(r);
   if (!(total > 0)) return fallbackFishId;
   let x = roll * total;
   for (const r of rows) {
-    const w = r.weight * (r.seasons[season] ?? 1);
-    if (w <= 0) continue;
-    x -= w;
+    const rw = w(r);
+    if (rw <= 0) continue;
+    x -= rw;
     if (x < 0) return r.item;
   }
   return rows[rows.length - 1]!.item;
@@ -76,6 +100,96 @@ function setAnimOf(world: World, e: Entity, anim: Anim): void {
   if (cur === undefined) world.add(e, AnimState, { anim, startTick: world.tick });
   else if (cur !== anim) world.set(e, AnimState, { anim, startTick: world.tick });
   else world.setField(e, AnimState, "startTick", world.tick); // restart the one-shot on repeated casts
+}
+
+/** ADR-858: a measured water body. `size` is the connected-water tile count (exactly
+ *  `cap` when the flood count hit the measurement cap — the body is at least that big);
+ *  `key` is the canonical body key (the lexicographically smallest visited tile), which
+ *  is entry-point-independent for any body measured exhaustively — in particular every
+ *  SMALL body, the only kind whose stock can actually run dry in practice. */
+export interface FishBody { readonly key: string; readonly size: number; readonly large: boolean; readonly capacity: number }
+
+/** Per-world measurement cache, keyed by cast tile (the river_current memo pattern). */
+const bodyCache = new WeakMap<World, Map<string, FishBody | undefined>>();
+const BODY_CACHE_MAX = 256;
+
+/**
+ * ADR-858: measure the connected water body around tile (x, y) with a bounded flood
+ * count over the terrain resource. Pure function of terrain (deterministic, no rng),
+ * so the authority and the predicting client agree on the size class; cached per
+ * world by cast tile. Returns undefined when there is no terrain or the tile is not
+ * water (callers then fish by the pre-858 rules).
+ */
+export function measureFishBody(world: World, x: number, y: number, tun: FishingTuning): FishBody | undefined {
+  const tx = Math.floor(x), ty = Math.floor(y);
+  let cache = bodyCache.get(world);
+  if (!cache) bodyCache.set(world, (cache = new Map()));
+  const atKey = `${tx},${ty}`;
+  const hit = cache.get(atKey);
+  if (hit !== undefined || cache.has(atKey)) return hit;
+  const body = floodMeasure(world, tx, ty, tun);
+  if (cache.size >= BODY_CACHE_MAX) cache.delete(cache.keys().next().value!);
+  cache.set(atKey, body);
+  return body;
+}
+
+function floodMeasure(world: World, tx: number, ty: number, tun: FishingTuning): FishBody | undefined {
+  const terrain = world.getResource(TerrainRes);
+  if (!terrain || !isWaterId(terrain.tileAt(tx, ty))) return undefined;
+  const cap = tun.bodyMeasureCap;
+  const seen = new Set<string>([`${tx},${ty}`]);
+  const queue: [number, number][] = [[tx, ty]];
+  let size = 0, minX = tx, minY = ty;
+  for (let head = 0; head < queue.length && size < cap; head++) {
+    const [cx, cy] = queue[head]!;
+    size++;
+    if (cx < minX || (cx === minX && cy < minY)) { minX = cx; minY = cy; }
+    if (size >= cap) break;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = cx + dx, ny = cy + dy, k = `${nx},${ny}`;
+      if (seen.has(k) || !isWaterId(terrain.tileAt(nx, ny))) continue;
+      seen.add(k); queue.push([nx, ny]);
+    }
+  }
+  const capacity = Math.max(tun.stockMin, Math.min(tun.stockMax, Math.ceil(size / tun.stockTilesPerFish)));
+  return { key: `${minX},${minY}`, size, large: size >= tun.bodySmallMaxTiles, capacity };
+}
+
+/** ADR-858: per-body stock, authority-side session state (see the header for why it is
+ *  not persisted). Minted lazily, only for bodies actually fished (ADR-798). */
+interface FishStock { stock: number; updatedTick: number }
+const stockByWorld = new WeakMap<World, Map<string, FishStock>>();
+
+/** Apply lazy regrowth up to `world.tick` and return the body's current stock. */
+function stockNow(world: World, body: FishBody, tun: FishingTuning): FishStock {
+  let m = stockByWorld.get(world);
+  if (!m) stockByWorld.set(world, (m = new Map()));
+  let s = m.get(body.key);
+  if (!s) m.set(body.key, (s = { stock: body.capacity, updatedTick: world.tick }));
+  const per = secondsToTicks(tun.stockRegrowSeconds, 1 / 20);
+  const gained = Math.floor((world.tick - s.updatedTick) / per);
+  if (gained > 0) {
+    s.stock = Math.min(body.capacity, s.stock + gained);
+    s.updatedTick += gained * per; // keep the remainder: regrowth phase is stable
+  }
+  return s;
+}
+
+/** ADR-858: the current stock of the body at tile (x, y) after lazy regrowth
+ *  (undefined when the tile is not measurable water). Exported for tests/tools. */
+export function fishBodyStock(world: World, x: number, y: number, tun: FishingTuning): number | undefined {
+  const body = measureFishBody(world, x, y, tun);
+  return body ? stockNow(world, body, tun).stock : undefined;
+}
+
+/** ADR-858: take one fish out of the body at tile (x, y); returns what remains
+ *  (undefined when the tile is not measurable water). Exported for tests/tools. */
+export function depleteFishBody(world: World, x: number, y: number, tun: FishingTuning): number | undefined {
+  const body = measureFishBody(world, x, y, tun);
+  if (!body) return undefined;
+  const s = stockNow(world, body, tun);
+  s.stock = Math.max(0, s.stock - 1);
+  return s.stock;
 }
 
 /** Roll one wait (ticks) for a cast: biteDelaySeconds, shorter at dawn/dusk. Same stream as the bite. */
@@ -128,22 +242,30 @@ export function fishingSystem(world: World, dt: number): void {
     const chance = Math.min(1, tun.biteChance + (phase === "dawn" || phase === "dusk" ? tun.dawnDuskBonus : 0) + (raining ? tun.rainBonus : 0) + (deep ? tun.deepWaterBonus : 0) + (run ? tun.runBiteBonus : 0));
     const bit = rng.next() < chance;
     const count = tun.fishMin + Math.floor(rng.next() * (tun.fishMax - tun.fishMin + 1)) + (deep ? tun.deepWaterExtraFish : 0) + (run ? tun.runExtraFish : 0);
+    // ADR-858: the body at the cast tile (deterministic terrain measurement, no rng
+    // draws — both peers agree). SMALL bodies filter the large-only species out of
+    // the roll below; the authority also reads the body's stock.
+    const body = measureFishBody(world, at.x, at.y, tun);
     // ADR-806: the species roll — drawn here, on both peers, bit or miss (stream discipline
     // as above); only the authority spends it. In the run season the river table's fall
     // weights make the run land run_salmon.
-    const species = rollFishSpecies(tun, fishWaterClass(river, deep), season, rng.next(), fishId);
+    const species = rollFishSpecies(tun, fishWaterClass(river, deep), season, rng.next(), fishId, body?.large ?? true);
+    // ADR-858: an emptied body produces nothing. Stock is authority state, so only the
+    // authority consults it; the predicting client rolls on (see the header).
+    const stocked = !authority || !body || stockNow(world, body, tun).stock > 0;
     // ADR-808: the catch presentation event — emitted on both peers (the rolls above are
     // per-peer deterministic, so the predicted client leaps the same fish at the same
     // moment); no state is written and no rng is drawn here, so the stream discipline
     // above is untouched. Only the authority adds the item (below).
-    if (bit) emit(world, FishCaught, { entity: e, item: species, count, x: at.x, y: at.y });
-    if (bit && authority) {
+    if (bit && stocked) emit(world, FishCaught, { entity: e, item: species, count, x: at.x, y: at.y });
+    if (bit && authority && stocked) {
       // addItem returns the amount added (not the leftover); the lost fish are count - added.
       // No ItemGathered emit: that event names a ResourceNode (the progression handler reads its kind
       // for the XP source), and fishing has no node — fishing awards no XP in v1 (a "fish" source is a
       // follow-up). The inventory change is replicated, so the catch is visible.
       const added = addItem(world, e, species, count);
       if (added < count) emit(world, InventoryOverflow, { entity: e, item: species, lost: count - added });
+      if (added > 0 && body) { const s = stockNow(world, body, tun); s.stock = Math.max(0, s.stock - 1); } // ADR-858: a landed catch depletes the body by 1
       if (world.has(e, AnimState)) setAnimOf(world, e, Anim.Harvest);
     }
     // Re-cast (the line stays in while the fisher stands still) — pay again; an exhausted fisher
