@@ -88,6 +88,15 @@ export class QualityController {
   /** called once the Auto level has held >= 30 s (remember per device) */ onStable: ((level: number) => void) | undefined;
   private bench: number[] | undefined; private benchSkip = 0; private stableMs = 0; private stableSaved = -1;
   private benchAdjust: ((median: number) => number) | undefined;
+  /** ADR-859: while held, feed() drops every sample. Auto must not judge the device by the frames
+   * rendered behind the loading/entry overlay (worldgen, chunk streaming, atlas build — the slowest
+   * frames of the session): before this gate, the first-seconds bench window and the governor's EMA
+   * both ran on entry frames, so a cold start could demote the probed tier step by step to low, and
+   * the step-up hysteresis (8 s of sub-14 ms EMA per level, 32 s for a failed level) might never
+   * recover it in-session — a later warm restart then "fixed" it, which read as Auto being random.
+   * IsoRenderer holds from construction and releases at entry settle (stampRetierClock: world entry
+   * complete, first view drained, loading overlay lifting). Direct consumers start released. */
+  private samplesHeld = false;
   constructor(preset: QualityPreset = DEFAULT_QUALITY_PRESET, startLevel?: number) { this.preset = preset; this.governor = new QualityGovernor(startLevel); }
   /** Apply the probe result: Auto starts at `start`, never steps above `ceiling`; optional first-seconds bench. */
   configure(d: NonNullable<QualityController["detected"]>, bench?: (median: number) => number): void {
@@ -106,8 +115,14 @@ export class QualityController {
   setPreset(p: QualityPreset): void { this.preset = p; savePreset(p); }
   /** "Auto (Ultra)" etc. */
   autoLabel(): string { const n = QUALITY_TIERS[this.governor.level]!.name; return `Auto (${n[0]!.toUpperCase()}${n.slice(1)})`; }
+  /** ADR-859: stop consuming frame samples (entry/loading period — see the field note). Idempotent. */
+  holdSamples(): void { this.samplesHeld = true; }
+  /** ADR-859: entry has settled — the bench window and the governor start judging real play frames. */
+  releaseSamples(): void { this.samplesHeld = false; }
+  get isHoldingSamples(): boolean { return this.samplesHeld; }
   /** returns true when the applied tier changed */
   feed(dtMs: number): boolean {
+    if (this.samplesHeld) return false; // ADR-859: entry frames are not device evidence
     if (this.bench && dtMs > 0 && dtMs < 1000) {
       if (this.benchSkip > 0) this.benchSkip--; else this.bench.push(dtMs);
       if (this.bench.length >= 120) { const b = this.bench.sort((a, c) => a - c); const med = b[b.length >> 1]!; this.bench = undefined;

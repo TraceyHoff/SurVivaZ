@@ -18,7 +18,7 @@ describe("ADR-238 LootBag despawn persistence", () => {
     const b = makeWorld(store, { setup: reg(LootBag) }); b.chunks.setSource({ id: 1, x: 16, y: 16 }); step(b.world);
     const [x] = [...b.world.query([LootBag])]; const lb = b.world.get(x!, LootBag)!;
     expect(lb).toEqual({ owner: 9, despawnAtTick: 3_036_000, spawnTick: 3_000_000, kind: LootSource.Death, emptiedTick: 3_000_500 });
-    expect(bagExpiryTick(lb)).toBe(3_000_500 + Math.ceil(DESPAWN.emptiedSeconds * 20)); // emptied grace survives too
+    expect(bagExpiryTick(lb)).toBe(3_000_500); // ADR-859: an emptied bag's expiry is its emptied tick itself (the grace is gone)
   });
   it("pre-ADR-238 bags (owner + despawnAtTick only) load migrated: new fields zero = legacy, spawn derived, timer kept", async () => {
     const store = new MemoryWorldStore();

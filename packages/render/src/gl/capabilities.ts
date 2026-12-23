@@ -66,7 +66,7 @@ export function probeCompressedTextures(gl: { getExtension(name: string): unknow
   return { etc2: has("WEBGL_compressed_texture_etc"), astc: has("WEBGL_compressed_texture_astc"), s3tc: has("WEBGL_compressed_texture_s3tc"), bptc: has("EXT_texture_compression_bptc") };
 }
 
-export function detectCapabilities(gl: WebGL2RenderingContext, opts: { flags?: GlFlag[]; userAgent?: string; layerSize?: number; cores?: number; memoryGB?: number } = {}): RenderCapabilities {
+export function detectCapabilities(gl: WebGL2RenderingContext, opts: { flags?: GlFlag[]; userAgent?: string; layerSize?: number; cores?: number; memoryGB?: number; dpr?: number; screenW?: number; screenH?: number } = {}): RenderCapabilities {
   const flags = [...new Set(opts.flags ?? [])];
   const has = (f: GlFlag): boolean => flags.includes(f) || (f !== "lowend" && flags.includes("lowend"));
   const p = (n: number): number => Number(gl.getParameter(n)) || 0;
@@ -136,7 +136,8 @@ export function detectCapabilities(gl: WebGL2RenderingContext, opts: { flags?: G
   // ADR-116: probe-based tier. Ultra (desktop dGPU) gets full-res @2x pages + larger streamed budgets; ?gl=high
   // (gl-recovery after a context loss) keeps the pre-ADR-116 budgets (desktop 768, console 256 MB / 1080p).
   const nav = typeof navigator !== "undefined" ? navigator as Navigator & { deviceMemory?: number } : undefined;
-  const device = classifyDevice({ renderer, userAgent: ua, maxTextureSize: limits.maxTextureSize, cores: opts.cores ?? nav?.hardwareConcurrency ?? 0, memoryGB: opts.memoryGB ?? nav?.deviceMemory ?? 0, touchPoints: nav?.maxTouchPoints ?? 0 });
+  const win = typeof window !== "undefined" ? window : undefined; // ADR-859: the display joins the probe record
+  const device = classifyDevice({ renderer, userAgent: ua, maxTextureSize: limits.maxTextureSize, cores: opts.cores ?? nav?.hardwareConcurrency ?? 0, memoryGB: opts.memoryGB ?? nav?.deviceMemory ?? 0, touchPoints: nav?.maxTouchPoints ?? 0, dpr: opts.dpr ?? win?.devicePixelRatio ?? 0, screenW: opts.screenW ?? win?.screen?.width ?? 0, screenH: opts.screenH ?? win?.screen?.height ?? 0 });
   const capHigh = flags.includes("high") || lowEnd;
   if (capHigh && device.ceiling > 2) { device.ceiling = 2; device.start = Math.min(device.start, 2); device.name = (["low", "medium", "high", "ultra"] as const)[device.start]!; device.reasons.push(lowEnd ? "lowend: capped at high" : "?gl=high (context loss): capped at high"); }
   const ultra = device.start >= 3 && !lowmem && !flags.includes("safe");

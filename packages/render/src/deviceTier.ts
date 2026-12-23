@@ -6,6 +6,9 @@
  * Inputs: renderer string, MAX_TEXTURE_SIZE, hardwareConcurrency, deviceMemory, RGBA8 FBO check, plus first-seconds frame
  * timing (see QualityController bench). A tier that ran well is remembered per device (localStorage) unless a context loss
  * happened on it.
+ * ADR-859: the record also carries the display (devicePixelRatio + screen CSS size): an integrated GPU
+ * driving a 4K-class native pixel load starts medium instead of high — the high start was tuned on
+ * 1080p-class panels, and the governor ceiling still lets it climb back on real headroom.
  */
 import { isBasicAdapter, isConsole } from "./gl/sceneTarget.js";
 
@@ -19,6 +22,8 @@ export interface DeviceProbe {
   /** navigator.deviceMemory GB (0/undefined = unknown; Chrome caps the value at 8) */ memoryGB?: number;
   /** touch-first Mac UA = iPad */ touchPoints?: number;
   /** an RGBA8 colour+depth FBO completed (scene ladder) */ fboOk?: boolean;
+  /** ADR-859: window.devicePixelRatio (0/undefined = unknown) */ dpr?: number;
+  /** ADR-859: screen size in CSS px (0/undefined = unknown) */ screenW?: number; screenH?: number;
 }
 export interface DeviceTier { klass: DeviceClass; start: number; /** governor never goes above this */ ceiling: number; name: TierName; reasons: string[] }
 
@@ -51,7 +56,15 @@ export function classifyDevice(p: DeviceProbe): DeviceTier {
   if (weakCpu) reasons.push(`${cores} cores`); if (weakMem) reasons.push(`${mem} GB memory`); if (smallTex) reasons.push(`MAX_TEXTURE_SIZE ${tex}`);
   const weak = weakCpu || weakMem || smallTex;
   if (DGPU.test(r) || APPLE_M.test(r)) { reasons.push(`discrete/strong GPU (${r.slice(0, 40)})`); return weak ? mk("desktop-dgpu", 2, 3) : mk("desktop-dgpu", 3, 3); }
-  if (IGPU.test(r)) { reasons.push(`integrated GPU (${r.slice(0, 40)}): high, not ultra`); return mk("desktop-igpu", weak ? 1 : 2, 2); }
+  if (IGPU.test(r)) {
+    reasons.push(`integrated GPU (${r.slice(0, 40)}): high, not ultra`);
+    // ADR-859: native pixel load = CSS screen size scaled by DPR on both axes. A 4K-class load is
+    // ~4x the fragments of the 1080p panels the high start was tuned on: start medium (ceiling
+    // unchanged — the governor climbs to high if real play frames leave headroom).
+    const nativePx = (p.screenW ?? 0) > 0 && (p.screenH ?? 0) > 0 && (p.dpr ?? 0) > 0 ? p.screenW! * p.dpr! * (p.screenH! * p.dpr!) : 0;
+    if (nativePx >= 3840 * 2160) { reasons.push(`4K-class display load (${(nativePx / 1e6).toFixed(1)}M native px): medium start`); return mk("desktop-igpu", 1, 2); }
+    return mk("desktop-igpu", weak ? 1 : 2, 2);
+  }
   reasons.push(`unknown/masked desktop GPU (${r.slice(0, 40) || "no renderer string"}): high, bench may promote`);
   return mk("desktop-unknown", weak ? 1 : 2, 3);
 }

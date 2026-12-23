@@ -2,7 +2,7 @@ import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent,
 import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
-import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap, noteKnownChunk, pendingStrikes, applyPendingStrikes, weatherSpells, chunkBurns, applyWeatherCatchUp, applyChunkBurnCatchUp, applyRegrowthCatchUp, snapshotChunkBurns, despawnChunkSurface } from "@engine/gameplay";
+import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap, noteKnownChunk, pendingStrikes, applyPendingStrikes, weatherSpells, chunkBurns, fishStock, applyWeatherCatchUp, applyChunkBurnCatchUp, applyRegrowthCatchUp, snapshotChunkBurns, despawnChunkSurface } from "@engine/gameplay";
 import { applyStanceInput, stanceBlocksActions, GameplayEdgeBits } from "@engine/gameplay"; // ADR-244
 import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSignCommands, installPetCommands, installReadyCommands, installUiShieldCommands, markReady, pendingReady, PlayerReady, PetEvent, setWorldRules, worldRules, type WorldRulesOpts, installAnimalSkillCommands, installWorkerCommands, installDyeCommands, WorkerEvent, installTerrainCommands, installRampCommands, installItemRepairCommands, recordChunkDiscoveries, installPowerCommands } from "@engine/gameplay";
 import { parseChunkKey } from "@engine/world";
@@ -13,7 +13,7 @@ import { AI_SPAWN, computeAiSpawnPoints, type AiSpawnPoint, pickAiSpawnPoint, se
   appearanceServerHooks, applyReplication, installStallBuyHook, installViewBonus, setHitValidator, installPvp, PVP, installBedRespawn, installCraftQueue, installExpressionCommands, installVehicleCommands, installVehicleCraftCommands, installVehicleGuard, requestEmote, CraftQueue, CraftQueuesRes, playerNames, stallListing, listingRevision, stallOf, tillOf, StallHeader, StallOwnerKind, installMapMarkerCommands, MapMarker } from "@engine/gameplay";
 import { AppearanceServer, ChatServer, GroupReplicator, NameSync, NetServer, StallResult, StallServer, TileSync, validateHit, type ClientSession, type ServerTransport, type StallHooks } from "@engine/net";
 import { createAgentStore, type AgentIdentityStore } from "./agents.js";
-import { AccountAssigned, ClaimAccount, SetName, WorldPersistence, loadChunkBurns, loadPendingStrikes, loadSocial, loadWeatherSpells, warmWorldgen, tokenToHex, tokenToWords, wordsToName, wordsToToken, type SocialState, type WorldStore } from "@engine/persist";
+import { AccountAssigned, ClaimAccount, SetName, WorldPersistence, loadChunkBurns, loadFishStock, loadPendingStrikes, loadSocial, loadWeatherSpells, warmWorldgen, tokenToHex, tokenToWords, wordsToName, wordsToToken, type SocialState, type WorldStore } from "@engine/persist";
 import { giveRandomAppearance } from "./appearance.js";
 export { botAppearance, giveBotAppearance } from "./appearance.js"; // ADR-252: AI humans' looks
 import { SocialSync } from "./social_sync.js";
@@ -178,6 +178,10 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // ADR-798: the weather spell log and burn snapshots persist as the social blobs "spells"
   // and "burns" — same SocialSaver pattern; saved state is restored into the world here.
   if (o.store) { const sl = weatherSpells(world); sl.load(loadWeatherSpells(o.store)); (permissions as SocialState).weatherSpells = sl; const cb = chunkBurns(world); cb.load(loadChunkBurns(o.store)); (permissions as SocialState).chunkBurns = cb; }
+  // ADR-859: per-body fish stock persists as the social blob "fishstock" — same SocialSaver
+  // pattern; saved depletion + regrowth phase are restored into the world here, so a reload
+  // no longer restocks ponds (ADR-858's session-scoped stock, reversed by the user).
+  if (o.store) { const fs = fishStock(world); fs.load(loadFishStock(o.store)); (permissions as SocialState).fishStock = fs; }
   // ADR-428: the production generator runs the real worldgen bands (worldgen.json via gameplay defs).
   // Without `bands` it fell back to DEFAULT_BANDS (7 fossil kinds) and no wild crop / fruit tree
   // could ever spawn in a live world, on either the embedded or the dedicated server.

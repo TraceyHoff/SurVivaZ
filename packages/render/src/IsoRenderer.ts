@@ -215,8 +215,10 @@ export class IsoRenderer implements Renderer {
     if (r) { this.w = 0; console.info(`[render] entry re-tier: ${this.atlas.tiers.hot.length} hot x${this.atlas.tiers.hotScale}`); }
     return r;
   }
-  /** ADR-797/847: stamp the atlas re-tier spacing clock at overlay-lift and mark live gameplay active (disables mid-play SettleHold). */
-  stampRetierClock(): void { this.livePlay = true; this.atlas.stampRetierClock(this.totalFrames); }
+  /** ADR-797/847: stamp the atlas re-tier spacing clock at overlay-lift and mark live gameplay active (disables mid-play SettleHold).
+   *  ADR-859: this is also Auto's entry-settle signal — the quality controller starts consuming frame samples here
+   *  (it held them from construction, so world-entry frames never judged the device). */
+  stampRetierClock(): void { this.livePlay = true; this.quality.releaseSamples(); this.atlas.stampRetierClock(this.totalFrames); }
   private prepareQuarter = false;
   private applyQuality(): void {
     // @2x pages were dead code before: setPageScale was never called, so Ultra / Full rendered
@@ -410,6 +412,10 @@ export class IsoRenderer implements Renderer {
       const st = startLevel(dv, sig, caps.flags.includes("high") || caps.lowEnd ? 2 : 3);
       this.quality.configure({ klass: dv.klass, name: QUALITY_TIERS[st.level]!.name, start: st.level, ceiling: dv.ceiling, remembered: st.remembered, reasons: dv.reasons }, (m) => benchAdjust({ ...dv, start: st.level }, m));
       this.quality.onStable = (lvl) => rememberLevel(sig, lvl);
+      // ADR-859: Auto judges nothing until world entry settles — frames rendered behind the
+      // loading overlay (worldgen / streaming / atlas build) are the session's slowest and used
+      // to drag the probed start down to low before play began. Released in stampRetierClock.
+      this.quality.holdSamples();
       console.info(`[render] device ${dv.klass}: auto ${QUALITY_TIERS[st.level]!.name}${st.remembered ? " (remembered)" : ""} (ceiling ${QUALITY_TIERS[dv.ceiling]!.name}; ${dv.reasons.join("; ")})`);
     }
     if (!this.sink) { canvas.addEventListener("webglcontextlost", this.onLost, false); canvas.addEventListener("webglcontextrestored", this.onRestored, false); }

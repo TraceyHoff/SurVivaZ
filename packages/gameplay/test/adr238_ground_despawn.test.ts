@@ -14,9 +14,9 @@ const jump = (w: World, to: number) => { w.tick = to; steps(w, 20); };
 const deathBag = (w: World, p: Entity): Entity => { const ev = collect(w, G.DeathBagDropped); addItem(w, p, WOOD, 3); G.applyDamage(w, p, 1e6, p); steps(w, 1); return ev[0]!.bag; };
 
 describe("ADR-238 ground loot despawn", () => {
-  it("balance data: dropped ~10 min, death bags ~30 min, emptied 10-15 s, fade 30 s, death bags safe from the cap for 5 min", () => {
+  it("balance data: dropped ~10 min, death bags ~30 min, fade 30 s, death bags safe from the cap for 5 min (no emptied grace — ADR-859)", () => {
     expect(DESPAWN.droppedSeconds).toBe(180); expect(DESPAWN.deathBagSeconds).toBe(1800); expect(DESPAWN.fadeSeconds).toBe(30);
-    expect(DESPAWN.emptiedSeconds).toBeGreaterThanOrEqual(10); expect(DESPAWN.emptiedSeconds).toBeLessThanOrEqual(15);
+    expect("emptiedSeconds" in DESPAWN).toBe(false); // ADR-859: emptied bags vanish at once; there is no grace to tune
     expect(DESPAWN.deathBagMinAgeSeconds).toBe(300); expect(DESPAWN.maxGroundBags).toBeGreaterThan(50);
   });
   it("a dropped stack stores its spawn tick + kind and goes at spawn + droppedSeconds (with a despawn event)", () => {
@@ -40,21 +40,19 @@ describe("ADR-238 ground loot despawn", () => {
     expect(G.transferItem(w, bag, b, WOOD, 1)).toBe(1); steps(w, 40);
     const now = w.get(bag, LootBag)!; expect(now.spawnTick).toBe(before.spawnTick); expect(now.despawnAtTick).toBe(before.despawnAtTick); expect(now.emptiedTick).toBe(0);
   });
-  it("a bag looted to EMPTY despawns emptiedSeconds later (fades over that grace); refilling cancels the grace", () => {
+  it("a bag looted to EMPTY is removed at once (ADR-859: the ADR-238 grace and its refill window are gone)", () => {
     const w = makeWorld(); installPermissions(w); const a = mk(w, 1, 2); const bag = deathBag(w, a); const gone = collect(w, G.LootBagDespawned);
-    G.transferItem(w, bag, a, WOOD, 3); steps(w, 20); const e1 = w.getField(bag, LootBag, "emptiedTick")!; expect(e1).toBeGreaterThan(0);
-    expect(G.bagExpiryTick(w.get(bag, LootBag)!)).toBe(e1 + T(DESPAWN.emptiedSeconds));
-    expect(G.despawnFadeAlpha(w.get(bag, LootBag)!, e1 + T(DESPAWN.emptiedSeconds / 2))).toBeLessThan(0.9); // fading during the short grace
-    addItem(w, bag, WOOD, 1); steps(w, 20); expect(w.getField(bag, LootBag, "emptiedTick")).toBe(0); // refilled
-    steps(w, T(DESPAWN.emptiedSeconds) + 40); expect(w.isAlive(bag)).toBe(true);
-    G.transferItem(w, bag, a, WOOD, 1); steps(w, 20); expect(w.isAlive(bag)).toBe(true);
-    steps(w, T(DESPAWN.emptiedSeconds) + 20); expect(w.isAlive(bag)).toBe(false);
+    // the same despawn pass that stamps emptiedTick destroys it — no linger, no fade window
+    G.transferItem(w, bag, a, WOOD, 3); steps(w, 20);
+    expect(w.isAlive(bag)).toBe(false);
     steps(w, 1); expect(gone.map((g) => g.reason)).toEqual(["emptied"]); expect(gone[0]!.kind).toBe(LootSource.Death);
+    // and the pure rule: an emptied bag's expiry IS its emptied tick, whatever its own timer says
+    expect(G.bagExpiryTick({ owner: 0, despawnAtTick: 999_999, spawnTick: 0, kind: LootSource.Dropped, emptiedTick: 777 })).toBe(777);
   });
-  it("the emptied grace is 10-15 s, far below the death bag timer", () => {
+  it("the emptied removal lands within one despawn pass (≤1 s), not after the old 10-15 s grace", () => {
     const w = makeWorld(); installPermissions(w); const a = mk(w, 1, 2); const bag = deathBag(w, a); const t0 = w.tick;
     G.transferItem(w, bag, a, WOOD, 3); let n = 0; while (w.isAlive(bag) && n < 20 * 60) { steps(w, 1); n++; }
-    expect((w.tick - t0) / 20).toBeGreaterThanOrEqual(10); expect((w.tick - t0) / 20).toBeLessThanOrEqual(16);
+    expect(w.isAlive(bag)).toBe(false); expect((w.tick - t0) / 20).toBeLessThanOrEqual(1.05);
   });
   it("permanent caches never time out; legacy (pre-ADR-238) bags derive spawn from their old fixed lifetime", () => {
     const w = makeWorld(); installPermissions(w); const crate = w.create(); w.add(crate, Transform, { x: 4, y: 4 }).add(crate, G.Container, { slotCount: 4 }).add(crate, LootBag, { owner: 0, despawnAtTick: G.PERMANENT_DESPAWN });
@@ -89,9 +87,8 @@ describe("ADR-238 ground loot despawn", () => {
     expect(G.despawnFadeAlpha(w.get(crate, LootBag)!, w.tick + 10_000)).toBe(1);
     expect(G.transferItem(w, crate, p, WOOD, 1)).toBe(1); steps(w, 20); // one despawn pass (same cadence as before ADR-238)
     expect(w.isAlive(crate)).toBe(false); steps(w, 1); expect(gone.map((g) => g.reason)).toEqual(["emptied"]); expect(gone[0]!.kind).toBe(LootSource.Crate);
-    // a death bag emptied at the same moment keeps its emptiedSeconds fade
-    const v = mk(w, 3, 2); const bag = deathBag(w, v); G.transferItem(w, bag, v, WOOD, 3); steps(w, 20); expect(w.isAlive(bag)).toBe(true);
-    steps(w, T(DESPAWN.emptiedSeconds) + 20); expect(w.isAlive(bag)).toBe(false);
+    // ADR-859: a death bag emptied at the same moment vanishes in the same pass too (the grace is gone for every kind)
+    const v = mk(w, 3, 2); const bag = deathBag(w, v); G.transferItem(w, bag, v, WOOD, 3); steps(w, 20); expect(w.isAlive(bag)).toBe(false);
   });
   it("fade: 1 until the last fadeSeconds, then an eased, bounded fall (no blink: never back to full, never below the floor)", () => {
     const b = { owner: 0, despawnAtTick: 10_000, spawnTick: 0, kind: LootSource.Dropped, emptiedTick: 0 };

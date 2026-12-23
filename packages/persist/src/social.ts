@@ -6,6 +6,7 @@
  * - Claims use core's ClaimRegistry codec (v1, magic "CLLM"), blob "claims".
  * - Pending lightning strikes (ADR-796) use persist's own v1 codec, blob "lightning".
  * - The weather spell log and burn snapshots (ADR-798) use persist's own v1 codecs, blobs "spells" and "burns".
+ * - Per-body fish stock (ADR-859) uses persist's own v1 codec, blob "fishstock".
  * - Per-entity privilege data (OwnedBy, AccessList, PlayerId, Membership) are persistent components: they travel with
  *   the chunk codec (structures/containers) or the player record (players), not here.
  */
@@ -37,7 +38,7 @@ export function loadClaimsInto(store: WorldStore, reg: ClaimRegistry): boolean {
  *   (OwnerKind.Player/Group) so "sales of player 7" is a listRecords query. Written incrementally via
  *   `entriesSince`; rows older than the ledger's capacity are deleted in the same batch.
  */
-export interface SocialState { groups: GroupRegistry; claims: ClaimRegistry; names?: PlayerNameRegistry; ledger?: SaleLedger; pendingStrikes?: PendingStrikeSource; weatherSpells?: WeatherSpellSource; chunkBurns?: ChunkBurnSource }
+export interface SocialState { groups: GroupRegistry; claims: ClaimRegistry; names?: PlayerNameRegistry; ledger?: SaleLedger; pendingStrikes?: PendingStrikeSource; weatherSpells?: WeatherSpellSource; chunkBurns?: ChunkBurnSource; fishStock?: FishStockSource }
 
 /**
  * ADR-796: pending lightning strikes (gameplay's PendingStrikeStore, structurally) — strikes
@@ -141,6 +142,40 @@ export function loadChunkBurns(store: WorldStore): ChunkBurnRecord[] {
   try { return decodeChunkBurns(b.bytes); } catch (e) { throw new SocialCodecError(`saved chunk burns failed to decode: ${String(e)}`); }
 }
 
+/**
+ * ADR-859: per-body fish stock (gameplay's FishStockStore, structurally) — the water bodies a
+ * world's fishers have fished, with the stock remaining and the regrowth phase anchor
+ * (updatedTick). Blob "fishstock", format v1: u32 count, then per body i32 keyX, i32 keyY
+ * (the body's canonical key tile), u32 stock, u32 updatedTick. Regrowth derives from tick
+ * deltas and world.tick persists in WorldMeta, so a reload resumes depletion AND phase
+ * exactly; a save without the blob (pre-ADR-859) loads zero records = every body full.
+ * Only bodies actually fished have records — an unfished world writes no blob at all
+ * (the saver is primed to the store's loaded seq, so nothing is written until it moves).
+ */
+export const FISHSTOCK_BLOB = "fishstock";
+export const FISHSTOCK_VERSION = 1;
+export interface FishStockRecord { x: number; y: number; stock: number; updatedTick: number }
+export interface FishStockSource { entries: readonly FishStockRecord[]; seq: number }
+export function encodeFishStock(entries: readonly FishStockRecord[]): Uint8Array {
+  const w = new BinaryWriter(4 + entries.length * 16);
+  w.write("u32", entries.length);
+  for (const e of entries) { w.write("i32", e.x); w.write("i32", e.y); w.write("u32", e.stock); w.write("u32", e.updatedTick); }
+  return w.finish();
+}
+export function decodeFishStock(bytes: Uint8Array): FishStockRecord[] {
+  const r = new BinaryReader(bytes);
+  const n = r.read("u32"); const out: FishStockRecord[] = [];
+  for (let i = 0; i < n; i++) out.push({ x: r.read("i32"), y: r.read("i32"), stock: r.read("u32"), updatedTick: r.read("u32") });
+  return out;
+}
+/** Saved fish stock (empty when the save has none). A record that does not decode throws:
+ *  starting empty would silently restock ponds the world already fished out. */
+export function loadFishStock(store: WorldStore): FishStockRecord[] {
+  const b = store.readBlob(FISHSTOCK_BLOB); if (!b) return [];
+  if (b.format > FISHSTOCK_VERSION) throw new SocialCodecError(`fish stock: unsupported format ${b.format}`);
+  try { return decodeFishStock(b.bytes); } catch (e) { throw new SocialCodecError(`saved fish stock failed to decode: ${String(e)}`); }
+}
+
 export const NAMES_NS = "names";
 export const NAMES_ID = "registry";
 export const SALE_NS = "sale";
@@ -205,7 +240,7 @@ export function loadSocial(store: WorldStore): SocialState {
 
 /** Tracks what was last written so autosave only re-writes social records that changed. */
 export class SocialSaver {
-  private groupsSeq = -1; private claimsBytes: Uint8Array | undefined; private namesSeq = -1; private saleSeq = -1; private lightningSeq = -1; private spellsSeq = -1; private burnsSeq = -1;
+  private groupsSeq = -1; private claimsBytes: Uint8Array | undefined; private namesSeq = -1; private saleSeq = -1; private lightningSeq = -1; private spellsSeq = -1; private burnsSeq = -1; private fishStockSeq = -1;
   /** Ledger entries with seq <= saleLow are not in memory; rows <= diskLow are already deleted on disk. */
   private saleLow = 0; private diskLow = 0;
   constructor(readonly state: SocialState, store?: WorldStore) {
@@ -214,6 +249,10 @@ export class SocialSaver {
     if (state.pendingStrikes && store?.readBlob(LIGHTNING_BLOB)) this.lightningSeq = state.pendingStrikes.seq;
     if (state.weatherSpells && store?.readBlob(SPELLS_BLOB)) this.spellsSeq = state.weatherSpells.seq;
     if (state.chunkBurns && store?.readBlob(BURNS_BLOB)) this.burnsSeq = state.chunkBurns.seq;
+    // ADR-859: the fish stock store is restored (load()) before the saver is constructed, so its
+    // current seq IS the saved state, blob or no blob — prime unconditionally. An unfished world
+    // therefore writes no "fishstock" blob until the first body is actually fished.
+    if (state.fishStock) this.fishStockSeq = state.fishStock.seq;
     const c = store?.readBlob(CLAIMS_BLOB); if (c) this.claimsBytes = encodeClaims(state.claims);
     if (state.names && store?.readRecord(NAMES_NS, NAMES_ID)) this.namesSeq = state.names.seq;
     if (state.ledger) {
@@ -225,7 +264,7 @@ export class SocialSaver {
     }
   }
   /** A write carrying our blobs failed: write everything again next time. */
-  invalidate(): void { this.groupsSeq = -1; this.claimsBytes = undefined; this.namesSeq = -1; this.saleSeq = -1; this.lightningSeq = -1; this.spellsSeq = -1; this.burnsSeq = -1; }
+  invalidate(): void { this.groupsSeq = -1; this.claimsBytes = undefined; this.namesSeq = -1; this.saleSeq = -1; this.lightningSeq = -1; this.spellsSeq = -1; this.burnsSeq = -1; this.fishStockSeq = -1; }
   /**
    * Changed name registry / new sales as records (and remembers them as saved). Sale rows are upserts, so a rewrite
    * after `invalidate` (every entry still in memory) is idempotent; rows that fell out of the ledger are deleted.
@@ -260,6 +299,8 @@ export class SocialSaver {
     if (sl && (force || sl.seq !== this.spellsSeq)) { out.push({ key: SPELLS_BLOB, format: SPELLS_VERSION, bytes: encodeWeatherSpells(sl.entries), tick }); this.spellsSeq = sl.seq; }
     const burns = this.state.chunkBurns; // ADR-798
     if (burns && (force || burns.seq !== this.burnsSeq)) { out.push({ key: BURNS_BLOB, format: BURNS_VERSION, bytes: encodeChunkBurns(burns.chunks), tick }); this.burnsSeq = burns.seq; }
+    const fst = this.state.fishStock; // ADR-859
+    if (fst && (force || fst.seq !== this.fishStockSeq)) { out.push({ key: FISHSTOCK_BLOB, format: FISHSTOCK_VERSION, bytes: encodeFishStock(fst.entries), tick }); this.fishStockSeq = fst.seq; }
     return out;
   }
 }

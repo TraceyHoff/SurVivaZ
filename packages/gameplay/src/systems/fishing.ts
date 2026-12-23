@@ -44,11 +44,20 @@
  * predicting client never reads stock (it cannot know it), exactly as it cannot know
  * the authority's inventory space: the authority stays the source of truth for what
  * lands, and a leap the client predicted for a just-emptied body simply lands
- * nothing. Stock is session-scoped (a per-world map, not saved): there is no
- * existing persisted home for a small side map like this, and adding one would move
- * the world save schema for a flavour system — a reload restocks the world's ponds.
+ * nothing.
+ *
+ * ADR-859: the stock PERSISTS. ADR-858 kept it session-scoped (a per-world map, not
+ * saved — a reload restocked the world's ponds); the user reversed that call. The
+ * stock now lives in a world resource (FishStockStore, below) and rides the world
+ * save as the persist blob "fishstock" (the SocialSaver pattern of ADR-796/798:
+ * the saver rewrites the blob whenever the store's seq moves; apps/server game.ts
+ * restores it on load). Regrowth is a pure function of (stock, updatedTick,
+ * capacity) against world.tick, and world.tick persists in WorldMeta, so a reload
+ * resumes both the depletion and the regrowth phase exactly. Pre-ADR-859 saves
+ * have no blob: every body starts at full capacity, as if never fished. No
+ * component changes, so the world schema hash does not move.
  */
-import { entityIndex, seasonAt, Transform, Weather, type Entity, type World } from "@engine/core";
+import { defineResource, entityIndex, seasonAt, Transform, Weather, type Entity, type World } from "@engine/core";
 import { isRiverAt } from "../river_current.js"; // ADR-785: fish-run river classification (cached, seed-pure)
 import { isWaterId, WaterDepth } from "@engine/world";
 import { TerrainRes } from "../world.js";
@@ -155,24 +164,77 @@ function floodMeasure(world: World, tx: number, ty: number, tun: FishingTuning):
   return { key: `${minX},${minY}`, size, large: size >= tun.bodySmallMaxTiles, capacity };
 }
 
-/** ADR-858: per-body stock, authority-side session state (see the header for why it is
- *  not persisted). Minted lazily, only for bodies actually fished (ADR-798). */
-interface FishStock { stock: number; updatedTick: number }
-const stockByWorld = new WeakMap<World, Map<string, FishStock>>();
+/** ADR-859: one fished body's stock record: the fish remaining and the tick the record was last
+ * advanced to (the regrowth phase anchor — stock at tick t is this stock plus the whole regrow
+ * steps elapsed since updatedTick, capped at capacity). `capacity` is the body's measured
+ * capacity at last consult (kept for the eviction comparison; recomputed on consult, not saved). */
+export interface FishStockEntry { stock: number; updatedTick: number; capacity: number }
+/** ADR-859: one persisted stock record (persist blob "fishstock" v1): the body's canonical key
+ * tile (x, y) plus its stock + phase anchor. Mirrored structurally by @engine/persist. */
+export interface FishStockRecord { x: number; y: number; stock: number; updatedTick: number }
+/** ADR-859: remembered bodies are capped — a lifetime of fishing every pond on the map must not
+ * grow the save without bound. On overflow the FULLEST body (by stock/capacity) is forgotten:
+ * it loses the least by being treated as never fished. */
+export const FISH_STOCK_CAP = 512;
 
-/** Apply lazy regrowth up to `world.tick` and return the body's current stock. */
-function stockNow(world: World, body: FishBody, tun: FishingTuning): FishStock {
-  let m = stockByWorld.get(world);
-  if (!m) stockByWorld.set(world, (m = new Map()));
-  let s = m.get(body.key);
-  if (!s) m.set(body.key, (s = { stock: body.capacity, updatedTick: world.tick }));
+/** ADR-859: per-body fish stock, authority-side state (minted lazily, only for bodies actually
+ * fished — ADR-798). A world resource so the persistence layer can see it: it rides the save as
+ * the blob "fishstock" (see the header), rewritten whenever `seq` moves. */
+export class FishStockStore {
+  readonly bodies = new Map<string, FishStockEntry>();
+  /** Bumped on every mutation; the persistence saver compares it against the saved value. */
+  seq = 0;
+  /** Snapshot for the persistence layer: one record per fished body. */
+  get entries(): FishStockRecord[] {
+    const out: FishStockRecord[] = [];
+    for (const [k, s] of this.bodies) { const c = k.indexOf(","); out.push({ x: Number(k.slice(0, c)), y: Number(k.slice(c + 1)), stock: s.stock, updatedTick: s.updatedTick }); }
+    return out;
+  }
+  /** Restore records from the persistence layer (already capped there; re-cap defensively). */
+  load(records: readonly FishStockRecord[]): void {
+    this.bodies.clear();
+    for (const r of records.slice(-FISH_STOCK_CAP)) this.bodies.set(`${r.x},${r.y}`, { stock: r.stock, updatedTick: r.updatedTick, capacity: 0 });
+  }
+  /** Mark the saved state stale (a body was minted, depleted or regrown). */
+  touch(): void { this.seq++; }
+}
+const FishStockRes = defineResource<FishStockStore>("gameplay.FishStock");
+/** The world's fish stock store (created on first use). */
+export function fishStock(world: World): FishStockStore {
+  let s = world.getResource(FishStockRes);
+  if (!s) world.setResource(FishStockRes, (s = new FishStockStore()));
+  return s;
+}
+
+/** Apply lazy regrowth up to `world.tick` and return the body's current stock record. */
+function stockNow(world: World, body: FishBody, tun: FishingTuning): FishStockEntry {
+  const store = fishStock(world);
+  let s = store.bodies.get(body.key);
+  if (!s) {
+    if (store.bodies.size >= FISH_STOCK_CAP) { // forget the fullest body: it loses the least
+      let worstKey: string | undefined; let worst = -1;
+      for (const [k, e] of store.bodies) { const f = e.capacity > 0 ? e.stock / e.capacity : 1; if (f > worst) { worst = f; worstKey = k; } }
+      if (worstKey !== undefined) store.bodies.delete(worstKey);
+    }
+    store.bodies.set(body.key, (s = { stock: body.capacity, updatedTick: world.tick, capacity: body.capacity }));
+    store.touch();
+  }
+  s.capacity = body.capacity;
   const per = secondsToTicks(tun.stockRegrowSeconds, 1 / 20);
   const gained = Math.floor((world.tick - s.updatedTick) / per);
   if (gained > 0) {
     s.stock = Math.min(body.capacity, s.stock + gained);
     s.updatedTick += gained * per; // keep the remainder: regrowth phase is stable
+    store.touch();
   }
   return s;
+}
+
+/** ADR-858/859: take one fish out of a body (a landed catch); returns what remains. */
+function takeFish(world: World, body: FishBody, tun: FishingTuning): number {
+  const s = stockNow(world, body, tun);
+  if (s.stock > 0) { s.stock--; fishStock(world).touch(); }
+  return s.stock;
 }
 
 /** ADR-858: the current stock of the body at tile (x, y) after lazy regrowth
@@ -186,10 +248,7 @@ export function fishBodyStock(world: World, x: number, y: number, tun: FishingTu
  *  (undefined when the tile is not measurable water). Exported for tests/tools. */
 export function depleteFishBody(world: World, x: number, y: number, tun: FishingTuning): number | undefined {
   const body = measureFishBody(world, x, y, tun);
-  if (!body) return undefined;
-  const s = stockNow(world, body, tun);
-  s.stock = Math.max(0, s.stock - 1);
-  return s.stock;
+  return body ? takeFish(world, body, tun) : undefined;
 }
 
 /** Roll one wait (ticks) for a cast: biteDelaySeconds, shorter at dawn/dusk. Same stream as the bite. */
@@ -265,7 +324,7 @@ export function fishingSystem(world: World, dt: number): void {
       // follow-up). The inventory change is replicated, so the catch is visible.
       const added = addItem(world, e, species, count);
       if (added < count) emit(world, InventoryOverflow, { entity: e, item: species, lost: count - added });
-      if (added > 0 && body) { const s = stockNow(world, body, tun); s.stock = Math.max(0, s.stock - 1); } // ADR-858: a landed catch depletes the body by 1
+      if (added > 0 && body) takeFish(world, body, tun); // ADR-858: a landed catch depletes the body by 1
       if (world.has(e, AnimState)) setAnimOf(world, e, Anim.Harvest);
     }
     // Re-cast (the line stays in while the fisher stands still) — pay again; an exhausted fisher

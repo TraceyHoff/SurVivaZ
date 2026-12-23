@@ -33,7 +33,6 @@
     "thrownSeconds": 300,
     "creatureLootSeconds": 120,
     "stallBagSeconds": 600,
-    "emptiedSeconds": 12,
     "fadeSeconds": 30,
     "maxGroundBags": 400,
     "deathBagMinAgeSeconds": 300,

@@ -47,15 +47,15 @@ describe("ADR-238 ground loot despawn (server + replication)", () => {
     tick(T(DESPAWN.fadeSeconds / 2) + 30);
     expect(w.isAlive(bag)).toBe(false); expect(near(A.world, at.x, at.y)).toEqual([]); // removal replicated
   });
-  it("a death bag looted to empty vanishes for the client ~emptiedSeconds later (not instantly, not after 30 min)", async () => {
+  it("a death bag looted to empty vanishes for the client at once — the next despawn pass, not after a grace (ADR-859)", async () => {
     const { gs, tick, join } = await setup(new MemoryWorldStore()); const w = gs.world; const A = await join(); tick(5);
     const drops: Entity[] = []; w.events.on(DeathBagDropped as never, (p: { bag: Entity }) => drops.push(p.bag));
     addItem(w, A.e, PLANK, 6, A.pid); tick(2); applyDamage(w, A.e, 1e6, A.e); tick(3);
     const bag = drops[0]!; const at = { ...w.get(bag, Transform)! }; expect(near(A.world, at.x, at.y).length).toBe(1);
-    expect(transferItem(w, bag, A.e, PLANK, 6)).toBe(6); tick(40);
-    expect(near(A.world, at.x, at.y).length).toBe(1); // still there, fading (short grace)
-    const cl = A.world.get(near(A.world, at.x, at.y)[0]!, LootBag)!; expect(cl.emptiedTick).toBeGreaterThan(0); expect(bagExpiryTick(cl) - cl.emptiedTick).toBe(T(DESPAWN.emptiedSeconds));
-    tick(T(DESPAWN.emptiedSeconds));
+    // the pure rule the client's fade/puff math uses: an emptied bag's expiry is its emptied tick itself
+    expect(bagExpiryTick({ owner: 0, despawnAtTick: w.tick + 100_000, spawnTick: 0, kind: LootSource.Death, emptiedTick: w.tick })).toBe(w.tick);
+    expect(transferItem(w, bag, A.e, PLANK, 6)).toBe(6);
+    tick(60); // a despawn pass (20 ticks) + replication
     expect(w.isAlive(bag)).toBe(false); expect(near(A.world, at.x, at.y)).toEqual([]);
   });
   it("the timer survives a server restart (absolute spawn/despawn ticks + persisted world tick)", { timeout: 30_000 }, async () => {

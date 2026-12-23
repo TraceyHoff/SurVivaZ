@@ -4,8 +4,9 @@
  * save/load and server restarts (world.tick persists in WorldMeta). Rules (values: pvp.json "despawn"):
  *  - lifetime by kind: dropped 3 min (Task 25: was 10 min — loose player-dropped stacks go fast), death bag 30 min
  *    (thrown 5 min, creature loot 2 min, stall returns 10 min); an unlooted loot bag keeps its own kind's lifetime;
- *  - opening / partially looting a bag never resets anything; a bag looted down to EMPTY gets `emptiedTick` and
- *    goes `emptiedSeconds` later (refilled before that: the grace is cancelled);
+ *  - opening / partially looting a bag never resets anything; a bag looted down to EMPTY is removed at once
+ *    (ADR-859: the ADR-238 `emptiedSeconds` grace — 12 s, which existed so a refill could cancel it — is
+ *    gone; empty is gone, for every kind, exactly as permanent caches always behaved);
  *  - safety cap `maxGroundBags`: past it the OLDEST non-permanent bags are scheduled out first (they get the normal last-`fadeSeconds` fade), but a
  *    death bag younger than `deathBagMinAgeSeconds` never is (the cap may overflow rather than eat a fresh corpse run);
  *  - permanent caches (despawnAtTick 0xffffffff, e.g. the sandbox crate) never time out, and vanish IMMEDIATELY once
@@ -21,8 +22,9 @@
  * bags (placed liquid containers, the sandbox crate — placing one in water is the player's choice),
  * bags on FROZEN water (ADR-745: ice is a surface, the bag rests on it), and legacy kind-0 bags
  * (their spawn tick derives from despawnAtTick, so clamping would move their spawn; they are a
- * finite pre-ADR-238 population with at most legacyBagSeconds to live). Land lifetimes, the cap,
- * the death-bag protection window and the emptied grace are untouched.
+ * finite pre-ADR-238 population with at most legacyBagSeconds to live). Land lifetimes, the cap and
+ * the death-bag protection window are untouched. (The emptied grace ADR-857 left alone was removed
+ * by ADR-859 — see the rules above.)
  */
 import type { Entity, World } from "@engine/core";
 import { Transform, Weather } from "@engine/core";
@@ -43,7 +45,7 @@ import { TerrainRes } from "./world.js";
 
 export interface DespawnTuning {
   droppedSeconds: number; deathBagSeconds: number; thrownSeconds: number; creatureLootSeconds: number; stallBagSeconds: number;
-  emptiedSeconds: number; fadeSeconds: number; maxGroundBags: number; deathBagMinAgeSeconds: number;
+  fadeSeconds: number; maxGroundBags: number; deathBagMinAgeSeconds: number;
   /** Lifetime every pre-ADR-238 bag was created with (spawn tick of legacy saves = despawnAtTick - this). */
   legacyBagSeconds: number;
 }
@@ -77,23 +79,25 @@ export interface LootBagTimes { spawnTick: number; despawnAtTick: number; emptie
 export const isPermanentBag = (b: { despawnAtTick: number }): boolean => b.despawnAtTick >>> 0 === PERMANENT_DESPAWN;
 /** Spawn tick; legacy (pre-ADR-238, kind 0) bags derive it from their old fixed lifetime. */
 export const bagSpawnTick = (b: LootBagTimes): number => (b.kind ? b.spawnTick : Math.max(0, b.despawnAtTick - T(DESPAWN.legacyBagSeconds)));
-/** Tick the bag goes: its timer, or emptiedTick + emptied grace, whichever is first. PERMANENT_DESPAWN = never;
- * an emptied permanent cache goes at emptiedTick itself (no grace). */
+/** Tick the bag goes: its timer — or, once emptied, the emptied tick itself (ADR-859: no grace, for
+ * permanent bags too: this unifies the pre-ADR-859 permanent rule with every other kind). An un-emptied
+ * permanent cache never goes (PERMANENT_DESPAWN). */
 export function bagExpiryTick(b: LootBagTimes): number {
-  const emptied = b.emptiedTick ? b.emptiedTick + T(DESPAWN.emptiedSeconds) : Infinity;
-  if (isPermanentBag(b)) return b.emptiedTick ? b.emptiedTick : PERMANENT_DESPAWN;
-  return Math.min(b.despawnAtTick, emptied);
+  if (b.emptiedTick) return b.emptiedTick;
+  return isPermanentBag(b) ? PERMANENT_DESPAWN : b.despawnAtTick;
 }
 /** A death bag (or a legacy owner-tagged bag) still inside its protection window: the cap never takes it. */
 export const capProtected = (b: LootBagTimes, tick: number): boolean =>
   (b.kind === LootSource.Death || (b.kind === 0 && b.owner !== 0)) && tick - bagSpawnTick(b) < T(DESPAWN.deathBagMinAgeSeconds);
 /**
  * Client fade (pure): sprite alpha for a bag at `tick` (fractional ok). 1 until the last fade window, then an eased
- * fall to `floor` with a slow, shallow breathing (no blink); the window is `fadeSeconds`, or the whole emptied grace.
+ * fall to `floor` with a slow, shallow breathing (no blink); the window is `fadeSeconds`. An emptied bag's expiry
+ * IS its emptied tick (ADR-859), so it sits at/past expiry from the moment it empties — it never fades; the
+ * authority removes it at the next despawn pass and the client drops it on replication (with the dust puff).
  */
 export function despawnFadeAlpha(b: LootBagTimes, tick: number, floor = 0.25): number {
   const exp = bagExpiryTick(b); if (exp >= PERMANENT_DESPAWN) return 1;
-  const left = (exp - tick) * DT; const win = b.emptiedTick && exp !== b.despawnAtTick ? DESPAWN.emptiedSeconds : DESPAWN.fadeSeconds;
+  const left = (exp - tick) * DT; const win = DESPAWN.fadeSeconds;
   if (left >= win) return 1; if (left <= 0) return floor;
   const u = 1 - left / win; const ease = u * u * (3 - 2 * u); // smoothstep 0..1
   const breathe = 0.06 * Math.sin(tick * DT * Math.PI) * ease; // ~0.5 Hz, 6 % peak: a pulse you notice, never a blink
@@ -150,7 +154,7 @@ export function lootBagDespawnSystem(world: World): void {
     const lb = world.get(b, LootBag)!;
     // ADR-857: a bag resting on open water sinks at spawn + WATER_SINK_SECONDS (see the header).
     // The clamp rewrites despawnAtTick itself, so the client fade and every downstream rule
-    // (expiry, cap exclusion, emptied grace via bagExpiryTick's min) follow it unchanged.
+    // (expiry, cap exclusion) follow it unchanged.
     if (terrain && lb.kind !== 0 && !isPermanentBag(lb)) {
       const t = world.get(b, Transform);
       if (t) {
@@ -162,8 +166,10 @@ export function lootBagDespawnSystem(world: World): void {
       }
     }
     const empty = isEmpty(world, b);
+    // ADR-859: emptied = removed. The stamp and the expiry check below run in this same pass, so an
+    // emptied bag is destroyed here and now — there is no refill window to cancel any more (items
+    // dropped afterwards form a new bag, as usual).
     if (empty && !lb.emptiedTick) { lb.emptiedTick = Math.max(1, now); world.setField(b, LootBag, "emptiedTick", lb.emptiedTick); }
-    else if (!empty && lb.emptiedTick) { lb.emptiedTick = 0; world.setField(b, LootBag, "emptiedTick", 0); } // refilled: grace cancelled
     const exp = bagExpiryTick(lb);
     if (exp < PERMANENT_DESPAWN && now >= exp) { despawn(world, b, lb.kind, lb.emptiedTick && exp !== lb.despawnAtTick ? "emptied" : "expired"); continue; }
     if (lb.kind === LootSource.Placed) rainFillPlacedBag(world, b); // ADR-481: rain fills a placed container

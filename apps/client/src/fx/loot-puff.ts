@@ -1,6 +1,7 @@
 /**
  * ADR-238: a small dust puff where a ground bag despawned. The server removes a LootBag when its replicated timer
- * runs out (bagExpiryTick: despawnAtTick, or emptiedTick + the emptied grace), so the client remembers each bag's
+ * runs out (bagExpiryTick: despawnAtTick, or emptiedTick itself since ADR-859 — an emptied bag is removed at
+ * once), so the client remembers each bag's
  * position + expiry and puffs when one vanishes at (about) that tick; bags that merely leave interest range (or
  * the bag a chunk unload drops) vanish early and get no puff. No per-frame allocation once a bag is known.
  */

@@ -9,10 +9,10 @@ const mkWorld = () => { const w = new World({ seed: 1 }); w.register(Transform);
 const bag = (w: World, x: number, lb: Partial<{ despawnAtTick: number; emptiedTick: number }>) => { const e = w.create(); w.add(e, Transform, { x, y: 2, z: 0 }).add(e, G.LootBag, { owner: 0, despawnAtTick: 1e6, spawnTick: 0, kind: G.LootSource.Dropped, emptiedTick: 0, ...lb }); return e; };
 
 describe("ADR-238 loot despawn FX", () => {
-  it("puffs for a bag removed at its expiry (timer or emptied grace), not for one removed early (AOI exit) or a permanent crate", () => {
+  it("puffs for a bag removed at its expiry (timer or emptied), not for one removed early (AOI exit) or a permanent crate", () => {
     const w = mkWorld(); w.tick = 1000; const tr = new LootPuffTracker(); const puffs: number[] = []; const on = (x: number) => puffs.push(x);
     const timed = bag(w, 1, { despawnAtTick: 1010 }); const early = bag(w, 2, { despawnAtTick: 50_000 });
-    const emptied = bag(w, 3, { emptiedTick: 1000 - G.DESPAWN.emptiedSeconds * 20 + 5 }); const crate = bag(w, 4, { despawnAtTick: G.PERMANENT_DESPAWN });
+    const emptied = bag(w, 3, { emptiedTick: 1005 }); const crate = bag(w, 4, { despawnAtTick: G.PERMANENT_DESPAWN }); // ADR-859: an emptied bag's expiry IS its emptiedTick
     tr.step(w, true, on); expect(tr.tracked).toBe(4); expect(puffs).toEqual([]);
     w.tick = 1012; w.destroy(timed); w.destroy(early); w.destroy(emptied); w.destroy(crate); tr.step(w, true, on);
     expect(puffs.sort()).toEqual([1, 3]); expect(tr.tracked).toBe(0);

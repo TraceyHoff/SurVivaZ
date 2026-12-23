@@ -8,7 +8,7 @@ import { IsoRenderer } from "../src/IsoRenderer.js";
 describe("ADR-847 IsoRenderer mid-play SettleHold & incomplete FBO guard", () => {
   it("holds frames only before stampRetierClock (behind entry overlay) and never holds once livePlay is active", () => {
     const src = readFileSync(resolve(__dirname, "../src/IsoRenderer.ts"), "utf8");
-    expect(src).toContain("stampRetierClock(): void { this.livePlay = true; this.atlas.stampRetierClock(this.totalFrames); }");
+    expect(src).toContain("stampRetierClock(): void { this.livePlay = true; this.quality.releaseSamples(); this.atlas.stampRetierClock(this.totalFrames); }"); // ADR-859: entry settle also releases the quality sample hold
     expect(src).toContain("if (!this.livePlay && this.totalFrames > 0 && this.settleHold.hold(this.atlas.settling, t0)) { this.heldFrames++; return; }");
 
     // Exercise the real method logic on a lightweight IsoRenderer prototype instance
@@ -29,7 +29,7 @@ describe("ADR-847 IsoRenderer mid-play SettleHold & incomplete FBO guard", () =>
       lastNow: 0,
       time: 0,
       timeScale: 1,
-      quality: { feed: () => false, tier: { particles: 1 } },
+      quality: { feed: () => false, releaseSamples: () => {}, tier: { particles: 1 } },
       vfx: { maxActive: 0, update: () => { throw new Error("reached-draw"); } },
       stats: { tiles: 0 },
       prevTiles: 0,
@@ -74,7 +74,7 @@ describe("ADR-847 IsoRenderer mid-play SettleHold & incomplete FBO guard", () =>
       lastNow: 0,
       time: 0,
       timeScale: 1,
-      quality: { feed: () => false, tier: { particles: 1 } },
+      quality: { feed: () => false, releaseSamples: () => {}, tier: { particles: 1 } },
       vfx: { maxActive: 0, update: () => { vfxUpdated = true; } },
       stats: { tiles: 0 },
       prevTiles: 0,
