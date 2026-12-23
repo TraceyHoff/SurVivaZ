@@ -22,10 +22,10 @@ describe("ADR-856 shared bot pipeline (core = server, by reference)", () => {
     expect(SPAWN_LOOK_SLOTS).toEqual(["hair", "face", "eyes"]);
   });
 
-  it("picker-style sets (6 pinned male + 6 pinned female) pass server validation on the real catalog", () => {
+  it("picker-style sets (3 pinned male + 3 pinned female, ADR-857) pass server validation on the real catalog", () => {
     const rnd = mulberry(856);
-    const set = [...Array(6)].map(() => randomAppearance(cat, rnd, 0)).concat([...Array(6)].map(() => randomAppearance(cat, rnd, 1)));
-    expect(set.map((a) => a.bodyType)).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]);
+    const set = [...Array(3)].map(() => randomAppearance(cat, rnd, 0)).concat([...Array(3)].map(() => randomAppearance(cat, rnd, 1)));
+    expect(set.map((a) => a.bodyType)).toEqual([0, 0, 0, 1, 1, 1]);
     for (const a of set) {
       // checkAppearance's validation half: reject mode against a fresh player's (empty) unlocks.
       const v = validateAppearance(cat, a, { mode: "reject", unlocked: new Set<string>() });

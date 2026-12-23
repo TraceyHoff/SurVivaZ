@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * ADR-856: the character picker replaces the creator in player flows. Sets of twelve are
+ * ADR-856: the character picker replaces the creator in player flows. Sets of twelve were
  * rolled by the BOT pipeline (core randomAppearance — the function the server rolls AI
- * humans with), six male + six female with the sex fixed per slot; a card rerolls alone
+ * humans with), six male + six female with the sex fixed per slot; ADR-857 deals SIX
+ * (three + three) — the generation pins below are re-pinned to the smaller set; a card rerolls alone
  * (sex preserved) or the whole set rerolls at once; picking a card + a name saves through
  * the roster (selected at once, cap enforced by the store); roster Edit is change-look
  * via the same picker (name kept, stats kept). Parity with the server pipeline is pinned
@@ -40,13 +41,13 @@ const setName = (v: string): void => { nameIn().value = v; nameIn().dispatchEven
 const NO_UNLOCKS: ReadonlySet<string> = new Set();
 
 describe("ADR-856 picker generation (bot pipeline)", () => {
-  it("rolls twelve: six male then six female, every look valid with no unlocks", () => {
+  it("rolls six: three male then three female, every look valid with no unlocks", () => {
     const set = rollPickerSet(cat, seededRandom(11));
     expect(set).toHaveLength(PICKER_SET_SIZE);
-    expect(PICKER_SLOT_BODIES).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]);
+    expect(PICKER_SLOT_BODIES).toEqual([0, 0, 0, 1, 1, 1]);
     expect(set.map((a) => a.bodyType)).toEqual([...PICKER_SLOT_BODIES]);
-    expect(set.filter((a) => BODY_TYPES[a.bodyType] === "male")).toHaveLength(6);
-    expect(set.filter((a) => BODY_TYPES[a.bodyType] === "female")).toHaveLength(6);
+    expect(set.filter((a) => BODY_TYPES[a.bodyType] === "male")).toHaveLength(3);
+    expect(set.filter((a) => BODY_TYPES[a.bodyType] === "female")).toHaveLength(3);
     // The server's appearance validation (reject mode, a fresh player's empty unlock set —
     // the core of gameplay's checkAppearance) accepts every generated look as-is.
     for (const a of set) expect(validateAppearance(cat, a, { mode: "reject", unlocked: NO_UNLOCKS }).value).toEqual(a);
@@ -76,28 +77,28 @@ describe("ADR-856 picker generation (bot pipeline)", () => {
 
   it("per-slot reroll replaces only that slot and keeps its sex", () => {
     const set = rollPickerSet(cat, seededRandom(11));
-    const next = rerollPickerSlot(cat, set, 8, seededRandom(99));
-    expect(next).toHaveLength(12);
-    expect(next[8]).not.toEqual(set[8]);
-    expect(next[8]!.bodyType).toBe(1); // slot 8 is a female slot and stays one
-    for (let i = 0; i < 12; i++) if (i !== 8) expect(next[i]).toEqual(set[i]);
-    expect(set[8]).not.toBe(next[8]); // the input set is not mutated
+    const next = rerollPickerSlot(cat, set, 4, seededRandom(99));
+    expect(next).toHaveLength(6);
+    expect(next[4]).not.toEqual(set[4]);
+    expect(next[4]!.bodyType).toBe(1); // slot 4 is a female slot and stays one
+    for (let i = 0; i < 6; i++) if (i !== 4) expect(next[i]).toEqual(set[i]);
+    expect(set[4]).not.toBe(next[4]); // the input set is not mutated
     const m = rerollPickerSlot(cat, set, 0, seededRandom(3));
     expect(m[0]!.bodyType).toBe(0);
   });
 });
 
 describe("ADR-856 picker screen", () => {
-  it("shows twelve cards (6 Male / 6 Female); whole-set reroll deals a fresh set", async () => {
+  it("shows six cards (3 Male / 3 Female); whole-set reroll deals a fresh set", async () => {
     document.body.innerHTML = "";
     const replay = seededRandom(11);
     const first = rollPickerSet(cat, replay); const second = rollPickerSet(cat, replay);
     const p = showCharacterPicker({ root: document.body, catalog: cat, pads: () => [], rnd: seededRandom(11) });
-    expect(cards()).toHaveLength(12);
-    expect(cards().map((c) => c.dataset["body"])).toEqual(["male", "male", "male", "male", "male", "male", "female", "female", "female", "female", "female", "female"]);
-    expect(Array.from(document.querySelectorAll("[data-role=picker-sex]")).map((s) => s.textContent)).toEqual(["Male", "Male", "Male", "Male", "Male", "Male", "Female", "Female", "Female", "Female", "Female", "Female"]);
+    expect(cards()).toHaveLength(6);
+    expect(cards().map((c) => c.dataset["body"])).toEqual(["male", "male", "male", "female", "female", "female"]);
+    expect(Array.from(document.querySelectorAll("[data-role=picker-sex]")).map((s) => s.textContent)).toEqual(["Male", "Male", "Male", "Female", "Female", "Female"]);
     btn("picker-reroll-all").click();
-    expect(cards()).toHaveLength(12);
+    expect(cards()).toHaveLength(6);
     // Save slot 0 of the new set: it must be the replayed second set's first look.
     btn("picker-choose-0").click(); setName("Rerolled");
     btn("picker-save").click();
@@ -105,18 +106,18 @@ describe("ADR-856 picker screen", () => {
     expect(first[0]).not.toEqual(second[0]);
   });
 
-  it("a card's own Reroll re-rolls only that card (stream replay proves the other eleven)", async () => {
+  it("a card's own Reroll re-rolls only that card (stream replay proves the other five)", async () => {
     document.body.innerHTML = "";
     const replay = seededRandom(11);
-    const first = rollPickerSet(cat, replay); const after = rerollPickerSlot(cat, first, 8, replay);
+    const first = rollPickerSet(cat, replay); const after = rerollPickerSlot(cat, first, 4, replay);
     const p = showCharacterPicker({ root: document.body, catalog: cat, pads: () => [], rnd: seededRandom(11) });
-    btn("picker-reroll-8").click();
-    btn("picker-choose-8").click(); setName("Slot Eight");
+    btn("picker-reroll-4").click();
+    btn("picker-choose-4").click(); setName("Slot Four");
     btn("picker-save").click();
     const saved = await p;
-    expect(saved?.appearance).toEqual(after[8]);
+    expect(saved?.appearance).toEqual(after[4]);
     expect(saved?.appearance.bodyType).toBe(1);
-    expect(after[8]).not.toEqual(first[8]);
+    expect(after[4]).not.toEqual(first[4]);
   });
 
   it("Save demands a chosen card and a name, in that order; Back saves nothing", async () => {
@@ -146,7 +147,7 @@ describe("ADR-856 picker screen", () => {
     expect(document.querySelector("[data-role=picker-loading]")?.textContent).toMatch(/Loading character art/);
     expect(cards()).toHaveLength(0);
     land(cat); await flush();
-    expect(cards()).toHaveLength(12);
+    expect(cards()).toHaveLength(6);
     btn("picker-back").click(); await p;
   });
 
@@ -175,7 +176,7 @@ describe("ADR-856 roster flows ride the picker", () => {
     btn("roster-new").click(); await flush();
     expect(document.querySelector("[data-boot=picker]")).not.toBeNull();
     expect(document.querySelector("[data-boot=creator]")).toBeNull(); // the creator is gone from player flows
-    expect(cards()).toHaveLength(12);
+    expect(cards()).toHaveLength(6);
     btn("picker-choose-2").click(); setName("Pip"); btn("picker-save").click(); await flush();
     expect(document.querySelector("[data-boot=picker]")).toBeNull();
     expect(rows()).toHaveLength(1);

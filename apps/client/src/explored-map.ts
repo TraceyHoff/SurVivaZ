@@ -18,13 +18,20 @@
  * store is capped so a very long-lived world cannot grow storage without bound; the oldest
  * copies are dropped first. ADR-689's 7-field quadrant entries are ignored on load and
  * overwritten on the next save.
+ *
+ * ADR-857: feeding the store is gated by distance (noteAround) — only the 5x5 chunk area
+ * around the player is remembered, not every streamed chunk (see EXPLORED_REVEAL_RADIUS).
  */
-import { CHUNK_SIZE } from "@engine/world";
+import { CHUNK_SIZE, parseChunkKey } from "@engine/world";
 
 /** Structural minimum of the world's Chunk (so tile-source doubles can feed the store). */
 export interface ChunkLike { key: string; version: number; get(lx: number, ly: number): number }
 export interface ExploredChunk { v: number; tiles: Uint8Array }
 export const EXPLORED_MAX_CHUNKS = 8192;
+/** ADR-857: chunks are remembered only within this Chebyshev distance of the player's chunk
+ * (2 = the 5x5 chunk area centred on the player; the user picked the larger of the two
+ * radii offered, over 1 = 3x3). */
+export const EXPLORED_REVEAL_RADIUS = 2;
 const AREA = CHUNK_SIZE * CHUNK_SIZE;
 /** Quadrant sample points (chunk-local): the centre tile of each 16x16 quadrant. */
 const SAMPLES: readonly [number, number][] = [[8, 8], [24, 8], [8, 24], [24, 24]];
@@ -92,6 +99,18 @@ export class ExploredStore {
     if (this.chunks.size > EXPLORED_MAX_CHUNKS) { const oldest = this.chunks.keys().next().value as string; this.chunks.delete(oldest); }
     this.revision++; this.dirty = true;
     return true;
+  }
+  /** ADR-857: record a live chunk ONLY when it lies within the reveal radius of the player's
+   * chunk (pcx, pcy) — a 5x5 chunk area centred on the player. The client holds (and used to
+   * remember) the whole streamed set, so merely walking revealed a far wider swath than the
+   * player can see; chunks outside the radius are streamed and drawn live but NOT remembered.
+   * Returns true when the copy changed. Saved memory from before ADR-857 is never pruned —
+   * ground already revealed stays revealed; only new revealing slows. */
+  noteAround(c: ChunkLike, pcx: number, pcy: number): boolean {
+    const { cx, cy } = parseChunkKey(c.key);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return false;
+    if (Math.max(Math.abs(cx - pcx), Math.abs(cy - pcy)) > EXPLORED_REVEAL_RADIUS) return false;
+    return this.note(c);
   }
   get(cx: number, cy: number): ExploredChunk | undefined { return this.chunks.get(keyOf(cx, cy)); }
   /** True when the tile's chunk has ever been received (for ruin-marker discovery). */

@@ -11,6 +11,18 @@
  *  - permanent caches (despawnAtTick 0xffffffff, e.g. the sandbox crate) never time out, and vanish IMMEDIATELY once
  *    emptied (the pre-ADR-238 behaviour: no grace, no fade, no puff).
  * Clients read the replicated fields for the last-`fadeSeconds` sprite fade + a dust puff on removal.
+ *
+ * ADR-857: a bag resting on OPEN WATER sinks. Water offered no shorter life than land, so lakes and
+ * ponds accumulated floating bags for their full land lifetimes (a death bag: 30 min — census in the
+ * ADR-857 entry: 25 bags on still water, 5 of them still afloat after 20 minutes). Now the despawn
+ * pass clamps a waterborne bag's despawnAtTick to spawn + WATER_SINK_SECONDS, so every way a bag can
+ * come to rest on water (dropped while swimming, thrown in, creature loot, death in water, ADR-718
+ * drift out of a river into still water) is bounded by the same short water life. Exempt: permanent
+ * bags (placed liquid containers, the sandbox crate — placing one in water is the player's choice),
+ * bags on FROZEN water (ADR-745: ice is a surface, the bag rests on it), and legacy kind-0 bags
+ * (their spawn tick derives from despawnAtTick, so clamping would move their spawn; they are a
+ * finite pre-ADR-238 population with at most legacyBagSeconds to live). Land lifetimes, the cap,
+ * the death-bag protection window and the emptied grace are untouched.
  */
 import type { Entity, World } from "@engine/core";
 import { Transform, Weather } from "@engine/core";
@@ -36,6 +48,11 @@ export interface DespawnTuning {
   legacyBagSeconds: number;
 }
 export const DESPAWN: Readonly<DespawnTuning> = Object.freeze({ ...(raw as unknown as { despawn: DespawnTuning }).despawn });
+/** ADR-857: total lifetime (seconds from spawn) of a non-permanent bag resting on open water,
+ * whatever its kind's land lifetime. 60 s = the death-bag owner window (PVP.bagOwnerOnlySeconds):
+ * a drowned player's bag stays afloat, owner-only, for exactly the window in which they could
+ * swim back to it, then sinks; the standard fadeSeconds fade covers its last 30 s. */
+export const WATER_SINK_SECONDS = 60;
 const DT = 1 / 20;
 const T = (s: number): number => secondsToTicks(s, DT);
 /** LootBag.despawnAtTick of a permanent cache (never times out). */
@@ -128,8 +145,22 @@ export function lootBagDriftSystem(world: World): void {
 export function lootBagDespawnSystem(world: World): void {
   if (!isAuthority(world) || world.isReplaying) return;
   const now = world.tick; const live: { b: Entity; spawn: number; prot: boolean }[] = [];
+  const terrain = world.getResource(TerrainRes);
   for (const b of [...world.query([LootBag])].sort((a, c) => a - c)) {
     const lb = world.get(b, LootBag)!;
+    // ADR-857: a bag resting on open water sinks at spawn + WATER_SINK_SECONDS (see the header).
+    // The clamp rewrites despawnAtTick itself, so the client fade and every downstream rule
+    // (expiry, cap exclusion, emptied grace via bagExpiryTick's min) follow it unchanged.
+    if (terrain && lb.kind !== 0 && !isPermanentBag(lb)) {
+      const t = world.get(b, Transform);
+      if (t) {
+        const tx = Math.floor(t.x), ty = Math.floor(t.y);
+        if (isWaterId(terrain.tileAt(tx, ty)) && !isFrozenWaterAt(world, tx, ty)) {
+          const sinkAt = bagSpawnTick(lb) + T(WATER_SINK_SECONDS);
+          if (sinkAt < lb.despawnAtTick) { lb.despawnAtTick = sinkAt; world.setField(b, LootBag, "despawnAtTick", sinkAt); }
+        }
+      }
+    }
     const empty = isEmpty(world, b);
     if (empty && !lb.emptiedTick) { lb.emptiedTick = Math.max(1, now); world.setField(b, LootBag, "emptiedTick", lb.emptiedTick); }
     else if (!empty && lb.emptiedTick) { lb.emptiedTick = 0; world.setField(b, LootBag, "emptiedTick", 0); } // refilled: grace cancelled

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { AssetRegistry } from "@engine/assets";
-import { CharacterPreview2D, facingAngle, layerTintRef, previewLayers2D, tintPixels, type AppearanceBinding, type CharacterDrawLayer } from "../src/index.js";
+import { CharacterPreview2D, createSheetImageCache, facingAngle, layerTintRef, previewLayers2D, tintPixels, type AppearanceBinding, type CharacterDrawLayer } from "../src/index.js";
 
 // registry stub: sprite 1 = body (atlas "body"), 2 = top (atlas "top", tintmask); dirFrame records the facing it was asked for
 const asked: number[] = [];
@@ -36,5 +36,25 @@ describe("Canvas2D creator preview (same layers / anchors / tint as in-game)", (
     pv.setFacing(9); expect(pv.facing).toBe(1); pv.rotate(-2); expect(pv.facing).toBe(7);
     await pv.setAppearance(look as never); expect(new Set(loaded)).toEqual(new Set(["body.png", "top.png", "top.tint.png"]));
     pv.renderNow(0); // no 2D context: no-op, no throw
+  });
+});
+
+describe("ADR-857 shared sheet cache (a screenful of previews decodes each sheet once)", () => {
+  it("six previews' loads collapse to the unique URL set; a failed sheet settles once, as null", async () => {
+    const cache = createSheetImageCache();
+    let calls = 0; const loader = async (_u: string) => { calls++; return { width: 64, height: 64 } as never; };
+    const urls = ["body.png", "top.png", "top.tint.png"]; // the fixture look's sheets, per the suite above
+    // Six cards each loading the same three sheets: the pre-ADR-857 per-instance caches ran
+    // the loader 6 x 3 = 18 times (six decodes of every sheet); the shared cache runs it 3.
+    await Promise.all(Array.from({ length: 6 }, () => Promise.all(urls.map((u) => cache.load(u, loader)))));
+    expect(calls).toBe(3);
+    expect(cache.size()).toBe(3);
+    expect(cache.ready("body.png")).toEqual({ width: 64, height: 64 });
+    let fails = 0; const bad = async (_u: string): Promise<never> => { fails++; throw new Error("nope"); };
+    const rs = await Promise.all(Array.from({ length: 6 }, () => cache.load("gone.png", bad)));
+    expect(fails).toBe(1);
+    expect(rs).toEqual([null, null, null, null, null, null]);
+    expect(cache.ready("gone.png")).toBeNull();
+    expect(cache.ready("never-asked.png")).toBeUndefined();
   });
 });

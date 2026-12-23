@@ -150,7 +150,7 @@ describe("ADR-851 Characters screen", () => {
     btn("roster-new").click(); await flush();
     expect(document.querySelector("[data-boot=picker]")).not.toBeNull();
     expect(document.querySelector("[data-boot=creator]")).toBeNull();
-    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(12);
+    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(6); // ADR-857: the picker deals six
     btn("picker-choose-1").click();
     const inp = document.querySelector<HTMLInputElement>("[data-role=picker-name]")!; inp.value = "Cid";
     btn("picker-save").click(); await flush();

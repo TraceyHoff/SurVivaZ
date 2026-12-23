@@ -322,12 +322,19 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     const facing = t ? compassOf(t.facing) : undefined;
     const rose = t ? (idle ? idleCompass() : facing!) : undefined;
     const tiles = src.tiles();
-    // ADR-689: feed the explored memory every chunk the client currently holds (a chunk is
+    // ADR-689: feed the explored memory the chunks the client currently holds (a chunk is
     // re-summarised only when its version moves), and persist the memory at most every 5 s.
     // Structural like the chunkCount/getChunk reads below: a tile source without
     // loadedChunks simply never feeds the memory.
+    // ADR-857: only the 5x5 chunk area around the player is remembered (noteAround) — the
+    // streamed set is wider than what the player can see, and remembering all of it revealed
+    // the map far faster than the player travelled. Without a player position there is no
+    // centre to reveal around, so nothing is noted.
     const loadedChunks = tiles ? (tiles as { loadedChunks?: () => Iterable<ChunkLike> }).loadedChunks : undefined;
-    if (tiles && loadedChunks) for (const c of loadedChunks.call(tiles)) explored.note(c);
+    if (tiles && loadedChunks && t) {
+      const pcx = Math.floor(t.x / CHUNK_SIZE), pcy = Math.floor(t.y / CHUNK_SIZE);
+      for (const c of loadedChunks.call(tiles)) explored.noteAround(c, pcx, pcy);
+    }
     if (explored.dirty && performance.now() - lastExploredSave > 5000) { explored.save(); lastExploredSave = performance.now(); }
     // ADR-688: persist the view whenever it actually changed (pan, zoom, follow toggle).
     const viewNow = JSON.stringify({ x: state.centre.x, y: state.centre.y, scale: state.scale, following: state.following });

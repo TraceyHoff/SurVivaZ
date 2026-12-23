@@ -75,7 +75,7 @@ describe("ADR-852 roster open with the art still building", () => {
     expect(document.querySelector("[data-role=picker-loading]")?.textContent).toMatch(/Loading character art/);
     expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(0);
     catD.resolve(cat); await flush();
-    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(12);
+    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(6); // ADR-857: the picker deals six
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await flush();
     expect(document.querySelector("[data-boot=picker]")).toBeNull();
     btn("roster-back").click(); await p;
@@ -118,7 +118,7 @@ describe("ADR-852 roster open with the art still building", () => {
     expect(document.querySelector("[data-boot=picker]")).not.toBeNull(); // open at once, waiting on art visibly
     expect(document.querySelector("[data-role=picker-loading]")?.textContent).toMatch(/Loading character art/);
     catD.resolve(cat); await flush();
-    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(12);
+    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(6); // ADR-857: the picker deals six
     expect(document.querySelector("[data-boot=picker] h2")!.textContent).toBe("Change look");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await flush();
     btn("roster-back").click(); await p;

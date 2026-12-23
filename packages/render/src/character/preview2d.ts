@@ -48,13 +48,49 @@ export function tintPixels(px: Uint8ClampedArray, mask: Uint8ClampedArray | unde
 export interface CharacterPreview2DOptions { registry: AssetRegistry; binding: AppearanceBinding; appearance: AppearanceValue; sources?: ReadonlyMap<string, AtlasSource>; facing?: number; backdrop?: string;
   /** image loader (tests); default HTMLImageElement */ loadImage?: (url: string) => Promise<Img> }
 
+/**
+ * ADR-857: decoded-sheet cache shared by every CharacterPreview2D on the DEFAULT loader path.
+ * Before ADR-857 each preview instance kept a private image cache, so a screenful of previews
+ * (the ADR-856 picker's set, the roster rows) fetched and decoded the SAME atlas sheets once
+ * per card — measured with the preview2d fixture (3 sheet URLs per look): 6 previews made 18
+ * loader calls where 3 unique URLs exist. The shared cache dedupes in-flight and settled loads
+ * across instances, so a sheet is decoded once per session and later previews (rerolls, the
+ * roster, a reopened picker) paint from the warm cache. Instances with an injected loadImage
+ * (tests) keep the private path, untouched. The cache is bounded by the character atlas set
+ * itself — the same sheets the renderer's own atlas cache keeps resident — so it is not capped.
+ */
+export interface SheetImageCache {
+  load(url: string, loadImage: (url: string) => Promise<Img>): Promise<Img | null>;
+  /** The settled image for a URL (null = failed), or undefined while in flight / never asked. */
+  ready(url: string): Img | null | undefined;
+  size(): number;
+}
+export function createSheetImageCache(): SheetImageCache {
+  const loads = new Map<string, Promise<Img | null>>();
+  const settled = new Map<string, Img | null>();
+  return {
+    load(url, loadImage) {
+      let p = loads.get(url); if (p) return p;
+      p = loadImage(url).then((im) => { settled.set(url, im); return im; }, () => { settled.set(url, null); return null; });
+      loads.set(url, p); return p;
+    },
+    ready: (url) => settled.get(url),
+    size: () => loads.size,
+  };
+}
+export const sharedSheetImages: SheetImageCache = createSheetImageCache();
+const defaultLoadImage = (url: string): Promise<Img> => new Promise<Img>((res, rej) => { const im = new Image(); im.decoding = "async"; im.onload = () => res(im as unknown as Img); im.onerror = () => rej(new Error(url)); im.src = url; });
+
 export class CharacterPreview2D {
   facing: number; private a: AppearanceValue; private imgs = new Map<string, Promise<Img | null>>(); private ready = new Map<string, Img | null>();
   private tinted = new Map<string, HTMLCanvasElement | OffscreenCanvas>(); private cssW = 160; private cssH = 200; private dpr = 1; private pick = 0;
   constructor(readonly canvas: HTMLCanvasElement, private o: CharacterPreview2DOptions) { this.a = o.appearance; this.facing = ((o.facing ?? FRONT_FACING) % 8 + 8) % 8; }
   private load(url: string): Promise<Img | null> {
+    // ADR-857: the default path goes through the shared sheet cache (one decode per sheet per
+    // session, across every preview on screen); an injected loader keeps the private cache.
+    if (!this.o.loadImage) return sharedSheetImages.load(url, defaultLoadImage).then((im) => { this.ready.set(url, im); return im; });
     let p = this.imgs.get(url); if (p) return p;
-    const ld = this.o.loadImage ?? ((u: string) => new Promise<Img>((res, rej) => { const im = new Image(); im.decoding = "async"; im.onload = () => res(im); im.onerror = () => rej(new Error(u)); im.src = u; }));
+    const ld = this.o.loadImage;
     p = ld(url).then((im) => { this.ready.set(url, im); return im; }, () => { this.ready.set(url, null); return null; }); this.imgs.set(url, p); return p;
   }
   /** Loads every sheet the look needs (all 8 facings) then swaps it in; a newer call supersedes. */
