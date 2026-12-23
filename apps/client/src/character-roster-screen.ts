@@ -2,39 +2,42 @@
  * ADR-851: the main-menu Characters screen — the roster list. Each character shows a small
  * static preview (the ADR-114 Canvas2D paper-doll, CharacterPreview2D; the palette sketch
  * when no art registry is loaded), its name, and Select / Edit / Delete actions, plus
- * New character. Create/Edit open the existing creator in roster mode (confirmLabel
- * "Save character" / "Save changes") — the creator is parameterized, never forked.
- * Delete is a two-step inline confirm. Input parity with the creator and boot menu:
- * touch / mouse, keyboard (arrows, Enter, Esc = Back) and gamepad (D-pad / stick, A, B).
- * The screen is an overlay above the boot menu (same z layer as the creator); closing it
- * returns to whichever menu screen opened it.
+ * New character. ADR-856: New / Edit open the character PICKER (bot-pipeline generated
+ * sets) — the creator is retired from player flows; Edit is change-look via the same
+ * picker (name kept). Delete is a two-step inline confirm. Input parity with the picker
+ * and boot menu: touch / mouse, keyboard (arrows, Enter, Esc = Back) and gamepad
+ * (D-pad / stick, A, B). The screen is an overlay above the boot menu (same z layer as
+ * the picker); closing it returns to whichever menu screen opened it.
  */
 import { navPad, PadEdges, padKeyEdge, traceAction, type PadControl } from "./pad-input.js";
 import { markNavFocus } from "./back-history.js";
 import { CharacterPreview2D, coreAppearanceBinding, parseCharArt, withCharArt } from "@engine/render";
 import type { CosmeticCatalogLike } from "@engine/core";
-import { drawPreview, showCharacterCreator, type CreatorPreviewSource, type StoredCharacter } from "./character-creator.js";
+import { drawPreview, type CreatorPreviewSource } from "./character-creator.js";
+import { showCharacterPicker } from "./character-picker.js";
 import { ROSTER_CAP, addToRoster, formatPlayTime, loadRoster, removeFromRoster, selectRosterCharacter, selectedRosterId, updateRosterCharacter, type RosterCharacter } from "./character-roster.js";
 
 type RosterStoreArg = Parameters<typeof loadRoster>[0];
 export interface RosterScreenOptions {
   root: HTMLElement;
   catalog: CosmeticCatalogLike | undefined;
-  /** Real sprite previews (the loaded art registry + atlas sources), as the creator takes. */
+  /** Real sprite previews (the loaded art registry + atlas sources), as the picker takes. */
   preview?: CreatorPreviewSource | undefined;
   /** ADR-852: the cosmetics catalog when it lands after the screen has opened (at menu time
    * the renderer build is deferred, ADR-761, so the catalog may not exist yet). Rows gain
-   * sketch previews when it lands; the creator waits for it (with a visible loading note)
-   * if the player asks first. Settles to undefined when the art never lands. */
+   * sketch previews when it lands; the picker (ADR-856) receives the same promise and
+   * shows the wait on its own screen. Settles to undefined when the art never lands. */
   catalogReady?: Promise<CosmeticCatalogLike | undefined> | undefined;
   /** ADR-852: the sprite-preview source when the renderer lands; upgrades row previews
    * from the sketch to the real paper-doll. Settles to undefined if it never lands. */
   previewReady?: Promise<CreatorPreviewSource | undefined> | undefined;
   artBase?: string | undefined;
-  /** ADR-851: open straight into the creator editing this roster id (in-game Edit character). */
+  /** ADR-851: open straight into the picker (change-look) for this roster id (in-game Edit character). */
   editId?: string | undefined;
   /** Gamepad poll (tests pass a stub); default navigator.getGamepads. */
   pads?: (() => readonly (Gamepad | null)[]) | undefined;
+  /** Test hook: the picker's roll source (tests pin the stream). */
+  rnd?: (() => number) | undefined;
   /** Test hook: storage override for the roster functions. */
   store?: RosterStoreArg;
 }
@@ -74,7 +77,7 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   const doc = o.root.ownerDocument;
   const st = o.store;
   let disposed = false;
-  let childOpen = false; // the creator is up: this screen's keys/pad stand down
+  let childOpen = false; // the picker is up: this screen's keys/pad stand down
   let confirmDeleteId: string | undefined;
   // ADR-853: row previews are the expensive part of a render (a CharacterPreview2D plus
   // its async sheet loads per character). They persist across re-renders keyed by
@@ -100,7 +103,6 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   // renders without it and upgrades in place when the readiness promises settle.
   let liveCatalog = o.catalog;
   let livePreview = o.preview;
-  let catalogSettled = !o.catalogReady;
 
   const wrap = doc.createElement("div"); wrap.dataset["boot"] = "roster"; wrap.className = "boot roster"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Characters");
   wrap.setAttribute("style", "position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(30,20,28,.72);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)");
@@ -112,42 +114,32 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   const list = doc.createElement("div"); list.dataset["role"] = "roster-list"; list.style.cssText = "display:flex;flex-direction:column;gap:8px";
   const foot = doc.createElement("div"); foot.style.cssText = "display:flex;flex-wrap:wrap;gap:8px";
   panel.append(h, note, list, foot); wrap.append(panel);
-  const defaultNote = note.textContent;
-  /** ADR-852: transient status on the note line (art loading / art failed) so a wait or a
-   * failure is always visible on the screen itself, never a silent dead click. */
-  const setStatus = (msg?: string): void => { note.textContent = msg ?? defaultNote; };
-
   let done: () => void = () => undefined;
   const mk = (t: string, act: string, fn: () => void, cls = "alt"): HTMLButtonElement => {
     const b = doc.createElement("button"); b.type = "button"; b.textContent = t; b.className = cls; b.dataset["action"] = act;
     b.style.minHeight = "44px"; b.addEventListener("click", fn); return b;
   };
 
-  const openCreator = async (initial: RosterCharacter | undefined): Promise<void> => {
+  /** ADR-856: New / Edit open the character picker. It opens IMMEDIATELY (ADR-852): the
+   * readiness promises ride into the picker, which shows the art wait on its own screen
+   * and rolls its set when the catalog lands — the roster never pre-waits, so there is
+   * no dead click here either. On Save the roster owns persistence, exactly as it did
+   * with the creator: New adds + selects; Edit (change-look) replaces the entry's
+   * name/appearance, keeping its id and stats. */
+  const openPicker = async (initial: RosterCharacter | undefined): Promise<void> => {
     if (childOpen || disposed) return;
     childOpen = true;
     try {
-      // ADR-852: the creator needs the catalog. If it has not landed yet, wait for it with
-      // the wait VISIBLE on the note line — never a dead click. If it never lands, say so
-      // on the screen and stay on the list.
-      if (!liveCatalog && o.catalogReady && !catalogSettled) {
-        setStatus("Loading character art…");
-        try { const c = await o.catalogReady; if (c) liveCatalog = c; } catch { /* settles as no art */ }
-        catalogSettled = true;
-        if (disposed) return;
-        setStatus();
-      }
-      if (!liveCatalog) { setStatus("Character art couldn't load, so the creator can't open — check your connection, then reload the page."); return; }
-      const seedChar: StoredCharacter | undefined = initial ? { v: 1, name: initial.name, appearance: initial.appearance, ...(initial.skinScheme !== undefined ? { skinScheme: initial.skinScheme } : {}) } : undefined;
-      const c = await showCharacterCreator({ root: o.root, catalog: liveCatalog, initial: seedChar, title: initial ? "Edit character" : "Create your character",
-        confirmLabel: initial ? "Save changes" : "Save character",
-        ...(livePreview ? { preview: livePreview } : {}), ...(o.artBase ? { artBase: o.artBase } : {}), ...(o.pads ? { pads: o.pads } : {}) });
+      const c = await showCharacterPicker({ root: o.root, catalog: liveCatalog, catalogReady: o.catalogReady, previewReady: o.previewReady,
+        title: initial ? "Change look" : "New character", confirmLabel: initial ? "Save changes" : "Save character",
+        ...(initial ? { initialName: initial.name } : {}),
+        ...(livePreview ? { preview: livePreview } : {}), ...(o.pads ? { pads: o.pads } : {}), ...(o.rnd ? { rnd: o.rnd } : {}) });
       if (disposed) return;
       if (c) {
         if (initial) updateRosterCharacter(initial.id, c, st);
         else { const added = addToRoster(c, st); if (added) selectRosterCharacter(added.id, st); } // a fresh character is the one you meant to play
       }
-    } finally { childOpen = false; padHold = true; if (!disposed) render(); } // padHold: ignore the creator's closing press until the pad is released
+    } finally { childOpen = false; padHold = true; if (!disposed) render(); } // padHold: ignore the picker's closing press until the pad is released
   };
 
   function render(): void {
@@ -186,7 +178,7 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
       } else {
         actions.append(
           mk(char.id === selId ? "Selected" : "Select", `roster-select-${char.id}`, () => { selectRosterCharacter(char.id, st); render(); }, char.id === selId ? "alt" : ""),
-          mk("Edit", `roster-edit-${char.id}`, () => { void openCreator(char); }),
+          mk("Edit", `roster-edit-${char.id}`, () => { void openPicker(char); }),
           mk("Delete", `roster-delete-${char.id}`, () => { confirmDeleteId = char.id; render(); }));
       }
       mid.append(actions);
@@ -195,7 +187,7 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
     }
     foot.replaceChildren();
     const full = chars.length >= ROSTER_CAP;
-    const add = mk(full ? `New character (roster full — ${ROSTER_CAP} max)` : "New character", "roster-new", () => { void openCreator(undefined); }, "");
+    const add = mk(full ? `New character (roster full — ${ROSTER_CAP} max)` : "New character", "roster-new", () => { void openPicker(undefined); }, "");
     add.disabled = full;
     foot.append(add, mk("Back", "roster-back", () => done()));
     // Keep focus somewhere sensible after a re-render (keyboard / gamepad players).
@@ -204,7 +196,7 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   }
   render();
 
-  // keyboard / gamepad focus navigation, mirroring the creator's loop
+  // keyboard / gamepad focus navigation, mirroring the picker's loop
   const focusables = (): HTMLElement[] => Array.from(panel.querySelectorAll<HTMLElement>("button:not(:disabled)"));
   const move = (d: number): void => { const f = focusables(); if (!f.length) return; const i = f.indexOf(doc.activeElement as HTMLElement); const n = f[(i + d + f.length) % f.length]; n?.focus(); n?.scrollIntoView?.({ block: "nearest" }); };
   const onKey = (e: KeyboardEvent): void => {
@@ -246,17 +238,16 @@ export function showCharacterRoster(o: RosterScreenOptions): Promise<void> {
   // the catalog lands, sprite previews when the renderer lands). A rejection settles as
   // "no art" — the list stays fully usable either way.
   if (o.catalogReady) void Promise.resolve(o.catalogReady).then((c) => {
-    catalogSettled = true;
     if (disposed || !c) return;
     liveCatalog = c;
     if (!childOpen) render();
-  }, () => { catalogSettled = true; });
+  }, () => undefined);
   if (o.previewReady) void Promise.resolve(o.previewReady).then((p) => {
     if (disposed || !p) return;
     livePreview = p;
     if (!childOpen) render();
   }, () => undefined);
-  if (o.editId) { const target = loadRoster(st).find((c) => c.id === o.editId); if (target) void openCreator(target); }
+  if (o.editId) { const target = loadRoster(st).find((c) => c.id === o.editId); if (target) void openPicker(target); }
   return new Promise<void>((resolve) => {
     done = () => {
       if (disposed) return;

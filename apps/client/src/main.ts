@@ -656,7 +656,7 @@ function rosterPreviewReady(): Promise<CreatorPreviewSource | undefined> {
  * a dead click: no screen, no feedback, and a rejection anywhere in the chain became an
  * unhandled promise at the fire-and-forget call site with done() never called. Now the list
  * renders at once (names, selection and actions need no art), previews upgrade when the
- * catalog / registry land, the creator waits on the catalog with a visible loading note,
+ * catalog / registry land, the picker waits on the catalog with a visible loading note,
  * failures surface the error overlay, and done() always runs — the menu is never wedged. */
 function openRosterScreen(done: () => void, editId?: string): void {
   let finished = false;

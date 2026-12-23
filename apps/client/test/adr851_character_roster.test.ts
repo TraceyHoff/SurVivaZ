@@ -2,9 +2,11 @@
 /**
  * ADR-851: the main-menu character roster. Store round-trip / cap / corruption, the one-time
  * migration of ADR-114 per-slot characters (deduped), selection wiring (entry applies the
- * selected character through the per-slot store; the menu gates Play on a selection), the
- * creator's roster mode (confirm label = the save target's name), and the Characters screen
- * itself (list, select, create, edit, delete-with-confirm).
+ * selected character through the per-slot store; the menu gates Play on a selection), and
+ * the Characters screen itself (list, select, create, edit, delete-with-confirm).
+ * ADR-856: create/edit ride the character PICKER (bot-pipeline sets) — the flow tests below
+ * were converted from the creator to the picker; the creator component survives only as
+ * the ?creator=shot harness, and its one remaining component test is labelled as such.
  */
 import { describe, expect, it, vi } from "vitest";
 import { SLOT_COUNT, SKIN_TONE_SCHEME, mapLegacySkinTone, type AppearanceValue, type CosmeticCatalogLike, type WearableDef } from "@engine/core";
@@ -114,7 +116,7 @@ describe("ADR-851 roster store", () => {
   });
 });
 
-describe("ADR-851 creator roster mode", () => {
+describe("creator component (ADR-851 roster mode; harness-only since ADR-856)", () => {
   it("the confirm button names the roster save; the default stays 'Enter world'", async () => {
     document.body.innerHTML = "";
     const p = showCharacterCreator({ root: document.body, catalog: cat, confirmLabel: "Save character", pads: () => [] });
@@ -143,20 +145,24 @@ describe("ADR-851 Characters screen", () => {
     expect(document.querySelector<HTMLElement>("[data-role=roster-selected]")?.closest<HTMLElement>("[data-role=roster-row]")?.dataset["id"]).toBe(a.id);
     btn(`roster-select-${b.id}`).click();
     expect(selectedRosterCharacter(st)?.id).toBe(b.id);
-    // create: the creator opens in roster mode; saving returns to the list with the new character selected
+    // create (ADR-856): the picker opens; choosing a card + a name + Save returns to the
+    // list with the new character selected. The creator never appears in player flows.
     btn("roster-new").click(); await flush();
-    expect(document.querySelector("[data-boot=creator]")).not.toBeNull();
-    expect(document.querySelector('[data-action="creator-done"]')!.textContent).toBe("Save character");
-    const inp = document.querySelector<HTMLInputElement>("[data-role=creator-name]")!; inp.value = "Cid"; inp.dispatchEvent(new Event("input"));
-    btn("creator-done").click(); await flush();
+    expect(document.querySelector("[data-boot=picker]")).not.toBeNull();
     expect(document.querySelector("[data-boot=creator]")).toBeNull();
+    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(12);
+    btn("picker-choose-1").click();
+    const inp = document.querySelector<HTMLInputElement>("[data-role=picker-name]")!; inp.value = "Cid";
+    btn("picker-save").click(); await flush();
+    expect(document.querySelector("[data-boot=picker]")).toBeNull();
     expect(rows()).toHaveLength(3);
     expect(selectedRosterCharacter(st)?.name).toBe("Cid");
-    // edit: rename Ann; the id (and so the entry) is kept
+    // edit (ADR-856 change-look): rename Ann via the prefilled name field; the id is kept
     btn(`roster-edit-${a.id}`).click(); await flush();
-    expect(document.querySelector("[data-boot=creator] h2")!.textContent).toMatch(/Edit/);
-    const inp2 = document.querySelector<HTMLInputElement>("[data-role=creator-name]")!; inp2.value = "Ana"; inp2.dispatchEvent(new Event("input"));
-    btn("creator-done").click(); await flush();
+    expect(document.querySelector("[data-boot=picker] h2")!.textContent).toBe("Change look");
+    const inp2 = document.querySelector<HTMLInputElement>("[data-role=picker-name]")!; expect(inp2.value).toBe("Ann"); inp2.value = "Ana";
+    btn("picker-choose-0").click();
+    btn("picker-save").click(); await flush();
     expect(loadRoster(st).find((c) => c.id === a.id)?.name).toBe("Ana");
     // delete: two-step — first click asks, confirm removes
     btn(`roster-delete-${b.id}`).click();
@@ -167,15 +173,16 @@ describe("ADR-851 Characters screen", () => {
     expect(document.querySelector("[data-boot=roster]")).toBeNull();
   });
 
-  it("editId opens the creator on that character (in-game Edit character)", async () => {
+  it("editId opens change-look in the picker for that character (in-game Edit character)", async () => {
     document.body.innerHTML = "";
     const st = new FakeStore();
     const a = addToRoster(char("Ann", 11), st)!;
     const p = openScreen(st, a.id);
     await flush();
-    expect(document.querySelector("[data-boot=creator]")).not.toBeNull();
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await flush();
+    expect(document.querySelector("[data-boot=picker]")).not.toBeNull();
     expect(document.querySelector("[data-boot=creator]")).toBeNull();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await flush();
+    expect(document.querySelector("[data-boot=picker]")).toBeNull();
     expect(document.querySelector("[data-boot=roster]")).not.toBeNull(); // back on the list, not closed
     btn("roster-back").click(); await p;
   });

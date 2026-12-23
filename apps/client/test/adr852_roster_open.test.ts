@@ -6,8 +6,11 @@
  * selected-character gate, Singleplayer and Join — silently did nothing. These tests pin
  * the fix at the screen seam (main.ts's openRosterScreen hands the screen two readiness
  * promises): the list opens at once with no art, previews upgrade when the catalog lands,
- * the creator waits with a VISIBLE loading note and says so when the art never lands, and
+ * the child flow waits with a VISIBLE loading note and says so when the art never lands, and
  * the menu gate returns to a live menu screen when the screen closes.
+ * ADR-856: the child flow is the character PICKER (the creator when ADR-852 shipped). The
+ * picker owns the wait now — it opens at once and shows the loading / failure state on its
+ * own screen — so the stall tests below pin the picker at the same seam.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -43,7 +46,6 @@ const deferred = <T>() => {
   return { promise, resolve, reject };
 };
 const btn = (action: string): HTMLButtonElement => document.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!;
-const note = (): string => document.querySelector<HTMLElement>("[data-role=roster-note]")?.textContent ?? "";
 
 describe("ADR-852 roster open with the art still building", () => {
   it("opens immediately with no art; the catalog landing upgrades row previews in place", async () => {
@@ -63,45 +65,49 @@ describe("ADR-852 roster open with the art still building", () => {
     expect(document.querySelector("[data-boot=roster]")).toBeNull();
   });
 
-  it("the creator waits with a visible loading note, then opens when the catalog lands", async () => {
+  it("the picker opens at once with a visible loading note, then rolls when the catalog lands", async () => {
     document.body.innerHTML = "";
     const st = new FakeStore();
     const catD = deferred<CosmeticCatalogLike | undefined>();
     const p = showCharacterRoster({ root: document.body, catalog: undefined, catalogReady: catD.promise, pads: () => [], store: st });
     btn("roster-new").click(); await flush();
-    expect(document.querySelector("[data-boot=creator]")).toBeNull(); // not yet — but the wait is on screen
-    expect(note()).toMatch(/Loading character art/);
+    expect(document.querySelector("[data-boot=picker]")).not.toBeNull(); // open NOW — the wait is on the picker's own screen
+    expect(document.querySelector("[data-role=picker-loading]")?.textContent).toMatch(/Loading character art/);
+    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(0);
     catD.resolve(cat); await flush();
-    expect(document.querySelector("[data-boot=creator]")).not.toBeNull();
+    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(12);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await flush();
-    expect(document.querySelector("[data-boot=creator]")).toBeNull();
+    expect(document.querySelector("[data-boot=picker]")).toBeNull();
     btn("roster-back").click(); await p;
   });
 
-  it("art that never lands: the creator attempt says why, and the screen still closes cleanly", async () => {
+  it("art that never lands: the picker says why, and both screens still close cleanly", async () => {
     document.body.innerHTML = "";
     const p = showCharacterRoster({ root: document.body, catalog: undefined, catalogReady: Promise.resolve(undefined), pads: () => [], store: new FakeStore() });
     await flush();
     btn("roster-new").click(); await flush();
-    expect(document.querySelector("[data-boot=creator]")).toBeNull();
-    expect(note()).toMatch(/couldn't load/);
+    expect(document.querySelector("[data-boot=picker]")).not.toBeNull();
+    expect(document.querySelector("[data-role=picker-loading]")?.textContent).toMatch(/couldn't load/);
+    btn("picker-back").click(); await flush();
+    expect(document.querySelector("[data-boot=roster]")).not.toBeNull(); // back on the list, not wedged
     btn("roster-back").click(); await p; // done() path: the screen's promise resolves, the menu is not wedged
     expect(document.querySelector("[data-boot=roster]")).toBeNull();
   });
 
-  it("a rejecting catalog promise still opens the screen and surfaces on the creator attempt", async () => {
+  it("a rejecting catalog promise still opens the screen and surfaces on the picker attempt", async () => {
     document.body.innerHTML = "";
     const catD = deferred<CosmeticCatalogLike | undefined>();
     const p = showCharacterRoster({ root: document.body, catalog: undefined, catalogReady: catD.promise, pads: () => [], store: new FakeStore() });
     expect(document.querySelector("[data-boot=roster]")).not.toBeNull();
     catD.reject(new Error("net down")); await flush();
     btn("roster-new").click(); await flush();
-    expect(document.querySelector("[data-boot=creator]")).toBeNull();
-    expect(note()).toMatch(/couldn't load/);
+    expect(document.querySelector("[data-boot=picker]")).not.toBeNull();
+    expect(document.querySelector("[data-role=picker-loading]")?.textContent).toMatch(/couldn't load/);
+    btn("picker-back").click(); await flush();
     btn("roster-back").click(); await p;
   });
 
-  it("editId (in-game Edit character) waits for the same art, then opens the creator on that character", async () => {
+  it("editId (in-game Edit character) opens change-look in the picker, which waits for the same art", async () => {
     document.body.innerHTML = "";
     const st = new FakeStore();
     const a = addToRoster(char("Ann", 11), st)!;
@@ -109,11 +115,11 @@ describe("ADR-852 roster open with the art still building", () => {
     const p = showCharacterRoster({ root: document.body, catalog: undefined, catalogReady: catD.promise, editId: a.id, pads: () => [], store: st });
     await flush();
     expect(document.querySelector("[data-boot=roster]")).not.toBeNull();
-    expect(document.querySelector("[data-boot=creator]")).toBeNull(); // waiting on art, visibly (list + loading note)
-    expect(note()).toMatch(/Loading character art/);
+    expect(document.querySelector("[data-boot=picker]")).not.toBeNull(); // open at once, waiting on art visibly
+    expect(document.querySelector("[data-role=picker-loading]")?.textContent).toMatch(/Loading character art/);
     catD.resolve(cat); await flush();
-    expect(document.querySelector("[data-boot=creator]")).not.toBeNull();
-    expect(document.querySelector("[data-boot=creator] h2")!.textContent).toMatch(/Edit/);
+    expect(document.querySelectorAll("[data-role=picker-card]")).toHaveLength(12);
+    expect(document.querySelector("[data-boot=picker] h2")!.textContent).toBe("Change look");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await flush();
     btn("roster-back").click(); await p;
   });

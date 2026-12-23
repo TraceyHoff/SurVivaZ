@@ -1,8 +1,10 @@
 /**
- * ADR-114 character creator. ADR-851 MOVED it to the main menu: it is now the roster's
- * create/edit screen (Characters screen, character-roster-screen.ts) and no longer appears
- * in the entry flow after the mode choice — entering a game uses the selected roster
- * character (character-roster.ts), applied through the same per-slot store as before.
+ * ADR-114 character creator. ADR-851 MOVED it to the main menu as the roster's create/edit
+ * screen; ADR-856 RETIRED it from player flows — the roster's New / Edit now open the
+ * character picker (character-picker.ts, bot-pipeline generated sets). This module remains
+ * as (a) the per-slot character store + name rules the roster is built on (StoredCharacter,
+ * loadCharacter / saveCharacter, cleanName) and (b) the ?creator=shot dev harness's screen
+ * (main.ts runCreatorShot) — no player flow reaches showCharacterCreator anymore.
  * Fields: name (with a Roll button for a random name matching the body type — Task 27), body, skin, hair (+colour), face, eyes (+colour); a rotating
  * preview (auto-turn + ⟲/⟳) and Randomize. Task 23: clothing is NOT offered here — a new survivor starts
  * with no clothes and must craft clothing in game. The result is stored per save (mode + slot) and sent on join as the
