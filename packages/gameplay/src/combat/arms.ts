@@ -15,7 +15,7 @@ import { lootBagInit } from "../loot_despawn.js";
 import { defineResource, entityIndex, PlayerId, Transform, type Entity, type World } from "@engine/core";
 import { BuildPiece, Container, DamageCause, ContainerViewers, Dead, Equipment, Exposure, Health, ExplosiveOwner, IntentAction, Inventory, LiveExplosive, LootBag, NO_SLOT, PlayerIntent, Tribe, WeaponState, Worn } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
-import { BODY_WEAR_SLOTS, ItemCategory, secondsToTicks, WearSlot, WEAR_SLOTS, type ItemDef } from "../defs.js";
+import { BODY_WEAR_SLOTS, ItemCategory, secondsToTicks, WearSlot, WEAR_SLOTS, type DamageType, type ItemDef } from "../defs.js";
 import { emit, ev } from "../events.js";
 import { countItem, moveSlotTuples, readSlots, removeItem, slotItem, takeFromSlot } from "../inventory.js";
 import { embedShot, isProjectileCarrier, rollProjectileBreak } from "./projectiles.js";
@@ -152,8 +152,8 @@ export function chargeMul(world: World, e: Entity, def: ItemDef, dt: number): nu
 
 export type AttackMode =
   | { kind: "melee" }
-  | { kind: "ranged"; reach: number; damage: number; structureMul: number; pierce: number; ignite: boolean; cooldownSeconds: number; staminaCost: number }
-  | { kind: "thrown"; reach: number; damage: number; slot: number }
+  | { kind: "ranged"; reach: number; damage: number; structureMul: number; pierce: number; ignite: boolean; cooldownSeconds: number; staminaCost: number; /** ADR-861: the loaded round's damage type (the ammo overrides the weapon's). */ damageType: DamageType }
+  | { kind: "thrown"; reach: number; damage: number; slot: number; /** ADR-861: the thrown weapon's damage type. */ damageType: DamageType }
   | { kind: "explosive"; reach: number; slot: number; item: number };
 
 /** Picks the attack mode for the held item given the target distance and melee reach. */
@@ -165,10 +165,10 @@ export function resolveAttack(world: World, e: Entity, dist: number, meleeReach:
     const ws = world.get(e, WeaponState);
     if (ws && ws.slot === h.slot + 1 && ws.loaded > 0 && ws.reloadUntilTick === 0) {
       const a = itemDef(world, ws.ammoItem)?.ammo; const mul = chargeMul(world, e, d, dt) * (a?.damageMul ?? 1);
-      return { kind: "ranged", reach: d.ranged.range + slack, damage: d.ranged.damage * mul * (QUALITY_DAMAGE_MUL[slotQuality(world, e, h.slot)] ?? 1), structureMul: d.ranged.structureMul * (a?.structureMul ?? 1), pierce: a?.armorPierce ?? 0, ignite: a?.ignite ?? false, cooldownSeconds: d.ranged.cooldownSeconds, staminaCost: d.ranged.staminaCost };
+      return { kind: "ranged", reach: d.ranged.range + slack, damage: d.ranged.damage * mul * (QUALITY_DAMAGE_MUL[slotQuality(world, e, h.slot)] ?? 1), structureMul: d.ranged.structureMul * (a?.structureMul ?? 1), pierce: a?.armorPierce ?? 0, ignite: a?.ignite ?? false, cooldownSeconds: d.ranged.cooldownSeconds, staminaCost: d.ranged.staminaCost, damageType: a?.damageType ?? d.ranged.damageType };
     }
   }
-  if (d.thrown && !closeEnough) return { kind: "thrown", reach: d.thrown.range + slack, damage: d.thrown.damage, slot: h.slot };
+  if (d.thrown && !closeEnough) return { kind: "thrown", reach: d.thrown.range + slack, damage: d.thrown.damage, slot: h.slot, damageType: d.thrown.damageType };
   return { kind: "melee" };
 }
 /** Authority: spend one loaded round (after the shot is validated). */
@@ -252,11 +252,11 @@ export function explosivesSystem(world: World): void {
         if (rule && !rule(owner, t)) continue;
         const own = ow.ownerTribe !== 0 && world.getField(t, Tribe, "id") === ow.ownerTribe;
         const amt = d.structureDamage * f * (own ? cfg.ownTribeStructureMul : 1);
-        if (amt > 0) applyDamage(world, t, amt, owner, DamageCause.Explosion);
+        if (amt > 0) applyDamage(world, t, amt, owner, DamageCause.Explosion, 0, false, d.damageType);
         if (d.ignite && f >= 1 - (1 - cfg.edgeFalloff) * cfg.igniteRadiusFrac) ignite(world, t);
       } else {
         const amt = d.damage * f * (hasPlayerId(world, t) ? cfg.playerDamageMul : 1);
-        applyDamage(world, t, amt, owner, DamageCause.Explosion);
+        applyDamage(world, t, amt, owner, DamageCause.Explosion, 0, false, d.damageType);
       }
     }
     emit(world, Exploded, { entity: b, item: lx.item, owner, x: p.x, y: p.y, radius: d.radius });

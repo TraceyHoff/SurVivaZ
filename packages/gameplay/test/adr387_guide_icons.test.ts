@@ -106,7 +106,7 @@ function resolves(icon: GuideRowIcon): boolean {
 describe("ADR-387 guide fact-row icons", () => {
   it("every disease row shows that disease's status icon — broken leg shows the broken-leg icon", () => {
     const rows = allFactRows().filter((r) => /^diseases\.[a-z_]+\.(durationSeconds|cure)$/.test(r.fact));
-    expect(rows.length).toBe(16); // ADR-492: bleeding adds one cure row (no duration — duration 0 would render "0 s")
+    expect(rows.length).toBe(19); // ADR-492: bleeding adds one cure row (no duration — duration 0 would render "0 s"); ADR-861: bruising adds lasts + cure, cut adds cure
     for (const r of rows) {
       const key = r.fact.split(".")[1]!;
       expect(r.icon).toEqual({ kind: "condition", icon: diseaseIcon(key) });
@@ -151,7 +151,7 @@ describe("ADR-387 guide fact-row icons", () => {
       expect(resolves(r.icon), `${r.section}:${r.fact} -> ${JSON.stringify(r.icon)}`).toBe(true);
       if (r.icon.kind === "file") expect(KNOWN_FILES.has(r.icon.file), r.icon.file).toBe(true);
       if (r.icon.kind === "condition") {
-        expect(["broken_leg", "infected", "st_bleeding", "st_poisoned", "st_exhausted", "st_hot", "st_cold", "ic_temp.png", "ic_health.png"]).toContain(r.icon.icon); // ADR-640: the st_* status family
+        expect(["broken_leg", "infected", "st_bleeding", "st_poisoned", "st_exhausted", "st_hot", "st_cold", "ic_temp.png", "ic_health.png", "ic_bruise.png", "ic_cut.png"]).toContain(r.icon.icon); // ADR-640: the st_* status family; ADR-861: bruising/cut ride dedicated ic_ art (embedded, like ic_temp)
       }
     }
   });
@@ -162,13 +162,13 @@ describe("ADR-387 guide fact-row icons", () => {
     }
   });
 
-  it("pins the coverage: 147 fact rows, 68 with icons (19 file, 16 condition, 33 guide)", () => { // ADR-492: bleeding adds one cure row (a condition icon)
+  it("pins the coverage: 150 fact rows, 71 with icons (19 file, 19 condition, 33 guide)", () => { // ADR-492: bleeding adds one cure row (a condition icon); ADR-861: +3 rows, all condition icons (bruising lasts/cure, cut cure)
     const rows = allFactRows();
-    expect(rows.length).toBe(147);
+    expect(rows.length).toBe(150);
     const withIcon = rows.filter((r) => r.icon);
-    expect(withIcon.length).toBe(68);
+    expect(withIcon.length).toBe(71);
     expect(withIcon.filter((r) => r.icon!.kind === "file").length).toBe(19);
-    expect(withIcon.filter((r) => r.icon!.kind === "condition").length).toBe(16);
+    expect(withIcon.filter((r) => r.icon!.kind === "condition").length).toBe(19);
     expect(withIcon.filter((r) => r.icon!.kind === "guide").length).toBe(33);
     // rows without an icon describe a number, not a thing — spot-check the shape of the gap list
     const noIcon = rows.filter((r) => !r.icon).map((r) => r.label);

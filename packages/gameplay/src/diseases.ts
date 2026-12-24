@@ -7,7 +7,7 @@
 import { DEFAULT_TICK_HZ, entityIndex, Transform, type Entity, type World } from "@engine/core";
 import { BuildPiece, CraftingStation, DamageCause, Diseases, Exposure, Fuel, Health, MAX_DISEASES, Animal, Survival, Wetness, Worn, Zombie } from "./components.js";
 import { gameplayDefs, isAuthority } from "./config.js";
-import { secondsToTicks, StationKind, WearSlot, type DiseaseDef } from "./defs.js";
+import { DamageType, secondsToTicks, StationKind, WearSlot, type DiseaseDef, type InjuryTuning } from "./defs.js";
 import { Damaged } from "./events.js";
 import { pieceOf } from "./building/links.js";
 
@@ -66,7 +66,7 @@ export function cureDisease(world: World, e: Entity, key: string): boolean {
 export function cureDiseasesForItem(world: World, e: Entity, item: number): string[] {
   const cured: string[] = [];
   const def = gameplayDefs(world).items.get(item);
-  if (def?.key === "bandage") { treatWoundInfection(world, e); treatBleeding(world, e); }
+  if (def?.key === "bandage") { treatWoundInfection(world, e); treatBleeding(world, e); cureDisease(world, e, "cut"); } // ADR-861: a plain bandage closes a cut outright (the medicated one also lists it in cures)
   for (const key of def?.cures ?? []) if (cureDisease(world, e, key)) cured.push(key);
   return cured;
 }
@@ -100,6 +100,8 @@ export function diseaseIcon(key: string): string {
   if (key === "broken_leg") return "broken_leg";
   if (key === "wound_infection") return "infected";
   if (key === "bleeding") return "st_bleeding";
+  if (key === "bruising") return "ic_bruise.png"; // ADR-861: dedicated embedded icons (the ic_* route — the UI kit's st_* frames are external binary art)
+  if (key === "cut") return "ic_cut.png";
   if (key === "food_poisoning") return "st_poisoned";
   if (key === "exhaustion") return "st_exhausted";
   if (key === "heatstroke") return "st_hot";
@@ -159,6 +161,34 @@ export function isBleedingStaunched(world: World, e: Entity): boolean {
   const st = world.store(Diseases), s = st.slot(entityIndex(e)); if (s < 0) return false;
   const until = st.data.untilTick[s * MAX_DISEASES + slot]!;
   return until !== 0 && world.tick < until;
+}
+
+/**
+ * ADR-861: typed-injury rolls for one landed hit on a survivor (called from applyDamage, outermost
+ * call only, target survived). The damage TYPE decides the wound:
+ *  - Piercing: bleeding (the ADR-492 roll, re-keyed: its flat chance/minDamage from the bleed block)
+ *    and a cut roll. Falls and untyped hits no longer bleed — a fall breaks legs, it does not open veins.
+ *  - Slashing: a cut roll.
+ *  - Blunt / Blast: a bruising roll.
+ *  - Fire: no injury row (burns are the Burning state, not a lingering wound).
+ * Bruising/cut chances scale with post-armor damage above their floor (diseases.json `injuries`).
+ * Each roll draws from its own rng stream, so the three never share a draw.
+ */
+export function rollTypedInjuries(world: World, target: Entity, amount: number, damageType: DamageType): void {
+  const tun = gameplayDefs(world).diseaseTuning;
+  const roll = (key: string, t: InjuryTuning, stream: string): void => {
+    if (amount < t.minDamage) return;
+    const p = Math.min(t.maxChance, t.chance + t.perDamage * (amount - t.minDamage));
+    if (p > 0 && world.rngFor(stream, target).next() < p) contractDisease(world, target, key);
+  };
+  if (damageType === DamageType.Piercing) {
+    const b = tun.bleed;
+    if (amount >= b.minDamage && b.chance > 0 && world.rngFor("disease.bleed", target).next() < b.chance) contractDisease(world, target, "bleeding");
+    roll("cut", tun.injuries.cut, "disease.cut");
+  } else if (damageType === DamageType.Slashing) {
+    roll("cut", tun.injuries.cut, "disease.cut");
+  }
+  if (damageType === DamageType.Blunt || damageType === DamageType.Blast) roll("bruising", tun.injuries.bruising, "disease.bruise");
 }
 /** Disease identity/cure stays wound_infection; stage labels and dedicated atlas art are presentation, not extra diseases. */
 export function diseasePresentation(world: World, e: Entity, def: DiseaseDef): { short: string; name: string; icon: string; stage: InfectionTier | undefined } {

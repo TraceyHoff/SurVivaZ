@@ -86,6 +86,7 @@ export * from "./spawn_points.js";
 export * from "./respawn.js";
 export * from "./ai_spawn.js";
 export * from "./combat/arms.js";
+export * from "./combat/animal_bleed.js"; // ADR-861: pierced-animal bleed store + system
 export * from "./combat/projectiles.js";
 export * from "./net_hooks.js";
 export * from "./input_hooks.js";

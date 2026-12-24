@@ -151,6 +151,9 @@ const EXPECTED: Record<string, string> = {
   "diseases.broken_leg.durationSeconds": fmtDur(disease("broken_leg").durationSeconds),
   "diseases.broken_leg.cure": itemName(disease("broken_leg").cure!),
   "diseases.bleeding.cure": itemName(disease("bleeding").cure!), // ADR-492: bleeding has no duration line (duration 0 would render "0 s")
+  "diseases.bruising.durationSeconds": fmtDur(disease("bruising").durationSeconds), // ADR-861
+  "diseases.bruising.cure": "Time alone", // ADR-861: no cure item — the guide renders the words, not "Rest"
+  "diseases.cut.cure": itemName(disease("cut").cure!), // ADR-861: cut has no duration line either (it drains until closed)
   "diseases.exhaustion.cure": "Rest",
   "diseases.transmission.radiusTiles": `${(diseasesRaw as unknown as { transmission: { radiusTiles: number } }).transmission.radiusTiles} tiles`,
   "diseases.transmission.contactSeconds": fmtDur((diseasesRaw as unknown as { transmission: { contactSeconds: number } }).transmission.contactSeconds),

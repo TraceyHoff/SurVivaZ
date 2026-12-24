@@ -33,8 +33,8 @@ const soak = (w: World) => {
 };
 
 describe("ADR-455 footprints in snow and mud", () => {
-  it("tuning: fade 60 s, snow 0.5, wetness 0.5, near 40, sample 5 ticks, cap 512", () => {
-    expect(tuning).toEqual({ fadeSeconds: 60, snowCover: 0.5, wetness: 0.5, nearPlayerTiles: 40, sampleTicks: 5, maxFootprints: 512 });
+  it("tuning: fade 60 s, snow 0.5, wetness 0.5, near 40, sample 5 ticks, cap 512, blood under 25% (ADR-861)", () => {
+    expect(tuning).toEqual({ fadeSeconds: 60, snowCover: 0.5, wetness: 0.5, nearPlayerTiles: 40, sampleTicks: 5, maxFootprints: 512, bloodBelowFrac: 0.25 });
     expect(DEFAULT_FOOTPRINTS_TUNING).toEqual(tuning);
   });
 

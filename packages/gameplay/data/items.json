@@ -5233,7 +5233,7 @@
     ,{"key": "apple_cider", "name": "Apple Cider", "category": "food", "maxStack": 10, "weight": 0.4, "spoilSeconds": 7200, "food": {"hunger": 0, "thirst": 22, "health": 0}}
     ,{"key": "mead", "name": "Mead", "category": "food", "maxStack": 10, "weight": 0.4, "spoilSeconds": 7200, "food": {"hunger": 0, "thirst": 20, "health": 2}}
     ,{"key": "cooling_brew", "name": "Cooling Brew", "category": "food", "maxStack": 10, "weight": 0.3, "food": {"hunger": 0, "thirst": 20, "health": 2}, "cures": ["heatstroke"]}
-    ,{"key": "medicated_bandage", "name": "Medicated Bandage", "category": "food", "maxStack": 10, "weight": 0.2, "food": {"hunger": 0, "thirst": 0, "health": 10}, "cures": ["wound_infection", "bleeding"]}
+    ,{"key": "medicated_bandage", "name": "Medicated Bandage", "category": "food", "maxStack": 10, "weight": 0.2, "food": {"hunger": 0, "thirst": 0, "health": 10}, "cures": ["wound_infection", "bleeding", "cut"]}
     ,{"key": "paint_brush", "name": "Paint Brush", "category": "tool", "maxStack": 1, "weight": 0.3, "tool": {"kind": "brush", "tier": 1}, "tier": 1, "family": "brush", "durability": 200}
     ,{"key": "lettuce", "name": "Lettuce", "category": "food", "maxStack": 20, "weight": 0.1, "food": {"hunger": 6, "thirst": 8, "health": 0}, "spoilSeconds": 1800}
     ,{"key": "lettuce_seeds", "name": "Lettuce Seeds", "category": "resource", "maxStack": 50, "weight": 0.01}

@@ -36,8 +36,9 @@ import { goTo } from "./base_behaviors.js";
 import { instantChores, stuckOn } from "./autonomy.js";
 
 export interface SelfCareSensors {
-  /** ADR-801: set while the bot is bleeding or wound-infected; absent when whole. */
-  selfCare?: { bleeding: boolean; infected: boolean; hasCure: boolean; bandageSlot?: number };
+  /** ADR-801: set while the bot is bleeding or wound-infected; absent when whole.
+   * ADR-861: `cut` joins the set — a bandage closes it, so tend_wound treats it too. */
+  selfCare?: { bleeding: boolean; infected: boolean; cut: boolean; hasCure: boolean; bandageSlot?: number };
 }
 
 const itemIds = new WeakMap<GameDefs, Map<string, number>>();
@@ -53,7 +54,8 @@ function itemIdOf(world: World, key: string): number {
 export function fillSelfCareSensors(world: World, self: Entity, view: AgentWorldView & SelfCareSensors): void {
   const bleeding = hasDisease(world, self, "bleeding");
   const infected = infectionTier(world, self) !== undefined;
-  if (!bleeding && !infected) { delete view.selfCare; return; }
+  const cut = hasDisease(world, self, "cut");
+  if (!bleeding && !infected && !cut) { delete view.selfCare; return; }
   const bandage = itemIdOf(world, "bandage"), medicated = itemIdOf(world, "medicated_bandage");
   let plainSlot: number | undefined, medSlot: number | undefined;
   const sl = readSlots(world, self);
@@ -62,9 +64,10 @@ export function fillSelfCareSensors(world: World, self: Entity, view: AgentWorld
     if (sl.items[i] === bandage && plainSlot === undefined) plainSlot = i;
     if (sl.items[i] === medicated && medSlot === undefined) medSlot = i;
   }
-  // Spend the cure on the infection; save it when only bleeding (a plain bandage staunches that).
+  // Spend the cure on the infection; save it when only bleeding (a plain bandage staunches that)
+  // or cut (a plain bandage closes that outright, ADR-861).
   const bandageSlot = infected ? (medSlot ?? plainSlot) : (plainSlot ?? medSlot);
-  view.selfCare = { bleeding, infected, hasCure: medSlot !== undefined, ...(bandageSlot !== undefined ? { bandageSlot } : {}) };
+  view.selfCare = { bleeding, infected, cut, hasCure: medSlot !== undefined, ...(bandageSlot !== undefined ? { bandageSlot } : {}) };
 }
 
 type Ctx = AgentContext<AgentWorldView & SelfCareSensors>;

@@ -1,6 +1,6 @@
 /**
  * ADR-838: bloody tracks fade smoothly over their whole life and expire cleanly; a player who dies and respawns
- * leaves (and keeps) no bloody tracks.
+ * leaves (and keeps) no bloody tracks. ADR-861: drips now need < 25% hp (plus the bleeding disease for survivors).
  */
 import { describe, expect, it } from "vitest";
 import { Transform, type Entity, type World } from "@engine/core";
@@ -28,7 +28,7 @@ function bleedAcross(store: FootprintStore, w: World, p: Entity, from: number, t
 describe("ADR-838 bloody tracks fade over their whole life", () => {
   it("alpha falls linearly from 1 at the stamp tick (no full-strength plateau) and the first drip is stamped at full alpha", () => {
     const w = makeWorld(); const deer = G.spawnAnimal(w, "animal_deer", 5.5, 7.5); const store = new FootprintStore();
-    w.setField(deer, G.Health, "hp", Math.floor(w.getField(deer, G.Health, "max")! * 0.4));
+    w.setField(deer, G.Health, "hp", Math.floor(w.getField(deer, G.Health, "max")! * 0.2));
     sample(store, w); move(w, deer, 6.5, 7.5); sample(store, w);
     const b = bloodOf(store)[0]!; expect(b).toBeDefined();
     expect(b.life).toBe(FADE * 2); expect(b.untilTick - b.tick).toBe(FADE * 2);
@@ -74,7 +74,8 @@ describe("ADR-838 death + respawn leaves no bloody tracks", () => {
     const w = makeWorld(); installPermissions(w); const store = new FootprintStore();
     const p = mkPlayer(w, 1, 5.5, 8.5); const deer = G.spawnAnimal(w, "animal_deer", 5.5, 7.5);
     w.setField(deer, G.Health, "hp", 10);
-    w.setField(p, G.Health, "hp", Math.floor(w.getField(p, G.Health, "max")! * 0.4));
+    expect(G.contractDisease(w, p, "bleeding")).toBe(true); // ADR-861: a survivor drips only while bleeding
+    w.setField(p, G.Health, "hp", Math.floor(w.getField(p, G.Health, "max")! * 0.2));
     sample(store, w); bleedAcross(store, w, p, 6, 4); move(w, deer, 6.5, 7.5); sample(store, w);
     expect(bloodOf(store, p).length).toBeGreaterThanOrEqual(3); const deerKeys = [...store.stamps].filter(([, s]) => s.blood && s.maker === deer).map(([k]) => k); expect(deerKeys.length).toBeGreaterThan(0);
     // die: the corpse drips nothing more, the trail to the body stays until the respawn

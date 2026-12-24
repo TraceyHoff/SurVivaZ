@@ -10,7 +10,7 @@ import { StanceMode } from "../components.js";
 import { AimMode, entityIndex, NetId, Transform, type Entity, type World } from "@engine/core";
 import { Anim, AnimState, Attacker, BuildPiece, DamageCause, Dead, Equipment, Health, HitReact, IntentAction, Inventory, NO_SLOT, PlayerIntent, Survival, VitalsState, WeaponState, Zombie } from "../components.js";
 import { gameplayDefs, isAuthority, rangeSlack } from "../config.js";
-import { secondsToTicks, type WeaponDef } from "../defs.js";
+import { secondsToTicks, DamageType, type WeaponDef } from "../defs.js";
 import { AttackSwing, Damaged, emit } from "../events.js";
 import { isBrokenSlot, slotItem, wearDurability } from "../inventory.js";
 import { damagePiece } from "../building/integrity.js";
@@ -18,7 +18,8 @@ import { makeNoise } from "../systems/noise.js";
 import { distance } from "../systems/fuel.js";
 import { spendStamina } from "../systems/vitals.js";
 import { checkHit, tagCombat } from "./pvp.js";
-import { contractDisease } from "../diseases.js";
+import { rollTypedInjuries } from "../diseases.js";
+import { startAnimalBleed } from "./animal_bleed.js";
 import { installSpatialIndex } from "@engine/world";
 import { Animal, Driver, Mount, Pet, Riding } from "../components.js";
 import { mountOfRider, MOUNT_TUNING } from "../mount_defs.js";
@@ -31,7 +32,7 @@ import { Progression } from "../components.js";
 import { armorReduce, igniteTarget, resolveAttack, settleThrownHit, settleThrownMiss, spendRound, throwExplosive } from "./arms.js";
 import { settleRangedShot } from "./projectiles.js";
 
-export const FISTS: WeaponDef = { damage: 5, range: 1.0, cooldownSeconds: 0.4, staminaCost: 3, structureMul: 0.2 };
+export const FISTS: WeaponDef = { damage: 5, range: 1.0, cooldownSeconds: 0.4, staminaCost: 3, structureMul: 0.2, damageType: DamageType.Blunt };
 /** ADR-714: damage multiplier from the held weapon's slot quality (1 for fists/empty). */
 export function heldQualityMul(world: World, e: Entity): number {
   const slot = world.getField(e, Equipment, "mainHandSlot");
@@ -194,7 +195,7 @@ export function lastAttacker(world: World, e: Entity): { e: Entity; tick: number
 }
 /** ADR-244: blocks only stop melee: the attacker stands within 2.5 tiles. */
 function isMeleeRange(world: World, a: Entity, b: Entity): boolean { const ta = world.get(a, Transform), tb = world.get(b, Transform); return !!ta && !!tb && Math.hypot(ta.x - tb.x, ta.y - tb.y) <= 2.5; }
-export function applyDamage(world: World, target: Entity, amount: number, source: Entity, cause: DamageCause = DamageCause.Combat, pierce = 0, nested = false): void {
+export function applyDamage(world: World, target: Entity, amount: number, source: Entity, cause: DamageCause = DamageCause.Combat, pierce = 0, nested = false, damageType: DamageType = DamageType.None): void {
   if (!isAuthority(world) || world.isReplaying || amount <= 0 || !world.isAlive(target)) return;
   if (cause === DamageCause.Combat && world.has(source, Progression)) { // ADR-113 weapon mastery / berserker
     const eq = world.get(source, Equipment); const held = eq && eq.mainHandSlot !== NO_SLOT ? slotItem(world, source, eq.mainHandSlot) : undefined;
@@ -218,7 +219,7 @@ export function applyDamage(world: World, target: Entity, amount: number, source
   if ((cause === DamageCause.Combat || cause === DamageCause.Explosion) && world.isRegistered(Riding) && world.has(target, Riding)) {
     // ADR-319: the mount takes its share of a hit on its rider (each side then reduced by its own armor + saddle)
     const m = mountOfRider(world, target);
-    if (m !== undefined && m !== source && !world.has(m, Dead)) { const share = MOUNT_TUNING.riderDamageShare; applyDamage(world, m, amount * (1 - share), source, cause, pierce, true); amount *= share; }
+    if (m !== undefined && m !== source && !world.has(m, Dead)) { const share = MOUNT_TUNING.riderDamageShare; applyDamage(world, m, amount * (1 - share), source, cause, pierce, true, damageType); amount *= share; }
   }
   if (cause === DamageCause.Combat || cause === DamageCause.Explosion) amount = armorReduce(world, target, amount, pierce);
   if (stanceMode(world, target) === StanceMode.Sleep) wake(world, target); // ADR-244: damage wakes a sleeper
@@ -228,14 +229,16 @@ export function applyDamage(world: World, target: Entity, amount: number, source
   }
   world.setField(target, Health, "hp", Math.max(0, hp - amount));
   if (world.has(target, VitalsState)) { world.setField(target, VitalsState, "lastDamageCause", cause); world.setField(target, VitalsState, "lastDamageSource", source); }
-  emit(world, Damaged, { target, source, amount, cause });
-  // ADR-492: bleeding wounds — a heavy hit (post-armor, post-block) can leave a survivor bleeding.
+  emit(world, Damaged, { target, source, amount, cause, damageType });
+  // ADR-861 (was ADR-492): typed injuries — the weapon's damage type decides the wound a landed hit
+  // leaves (diseases.ts rollTypedInjuries): Piercing bleeds + cuts, Slashing cuts, Blunt/Blast bruises.
   // Outermost call only (nested = the mount-share recursion: a rider hit must not roll once for the
-  // mount and once for the rider). Combat/Contact/Fall only — damage from disease or starvation
-  // must not cause bleeding — and only when the target survived the hit.
-  if (!nested && hp - amount > 0 && world.has(target, Survival) && (cause === DamageCause.Combat || cause === DamageCause.Contact || cause === DamageCause.Fall)) {
-    const tun = gameplayDefs(world).diseaseTuning.bleed;
-    if (amount >= tun.minDamage && tun.chance > 0 && world.rngFor("disease.bleed", target).next() < tun.chance) contractDisease(world, target, "bleeding");
+  // mount and once for the rider), only when the target survived, and only for typed hits — untyped
+  // damage (falls, starvation, disease, weather) leaves no weapon wound. A pierced ANIMAL gets the
+  // mechanical bleed instead (combat/animal_bleed.ts): animals hold no Diseases.
+  if (!nested && hp - amount > 0 && damageType !== DamageType.None) {
+    if (world.has(target, Survival)) rollTypedInjuries(world, target, amount, damageType);
+    else if (damageType === DamageType.Piercing) startAnimalBleed(world, target, amount);
   }
   if (source !== 0 && source !== target && world.isAlive(source)) lastHitsOf(world).set(target, { e: source, tick: world.tick }); // ADR-194 retaliation
   if (cause === DamageCause.Combat || cause === DamageCause.Explosion) tagCombat(world, source, target);
@@ -307,13 +310,13 @@ export function combatSystem(world: World, dt: number): void {
       continue;
     }
     if (mode.kind === "ranged") {
-      applyDamage(world, target, piece ? mode.damage * mode.structureMul : mode.damage, e, DamageCause.Combat, mode.pierce);
+      applyDamage(world, target, piece ? mode.damage * mode.structureMul : mode.damage, e, DamageCause.Combat, mode.pierce, false, mode.damageType);
       if (mode.ignite) igniteTarget(world, target);
       settleRangedShot(world, e, target, ammoItem, true); // ADR-778: the round sticks in a creature / lands at a structure
       makeNoise(world, e, noise.attack * 3); continue;
     }
-    if (mode.kind === "thrown") { applyDamage(world, target, piece ? mode.damage * w.structureMul : mode.damage, e); settleThrownHit(world, e, mode.slot, target); makeNoise(world, e, noise.attack); continue; }
-    applyDamage(world, target, (piece ? w.damage * w.structureMul : w.damage) * heldQualityMul(world, e), e); // ADR-714: quality scales melee damage
+    if (mode.kind === "thrown") { applyDamage(world, target, piece ? mode.damage * w.structureMul : mode.damage, e, DamageCause.Combat, 0, false, mode.damageType); settleThrownHit(world, e, mode.slot, target); makeNoise(world, e, noise.attack); continue; }
+    applyDamage(world, target, (piece ? w.damage * w.structureMul : w.damage) * heldQualityMul(world, e), e, DamageCause.Combat, 0, false, w.damageType); // ADR-714: quality scales melee damage
     // ADR-474: weapon wear — one durability per landed melee hit (creature or structure; attacking a wall with an
     // axe is a melee hit). Ranged / thrown / explosive never reach this line, so they wear nothing. A weapon that
     // reaches 0 here is broken but stays in the bag.

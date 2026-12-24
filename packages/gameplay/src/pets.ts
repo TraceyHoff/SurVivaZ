@@ -14,9 +14,10 @@ import { lootBagInit, placedBagInit } from "./loot_despawn.js";
 import { defineCommand, DEFAULT_TICK_HZ, entityIndex, PlayerId, Transform, type CommandDef, type CommandHandlers, type Entity, type World } from "@engine/core";
 import raw from "../data/pets.json";
 import {
-  Anim, Animal, AnimalSkills, AnimState, BuildPiece, Container, ContainerViewers, Dead, Health, Inventory, LootBag, Pet, PET_NAME_MAX, PetBrain, PetCmd, PetGuard, PetStatus, PetStatusComp, PieceOwner,
+  Anim, Animal, AnimalSkills, AnimState, BuildPiece, Container, ContainerViewers, DamageCause, Dead, Health, Inventory, LootBag, Pet, PET_NAME_MAX, PetBrain, PetCmd, PetGuard, PetStatus, PetStatusComp, PieceOwner,
   Survival, Tamed, Tribe, TroughOwner, Worker, Zombie,
 } from "./components.js";
+import { DamageType } from "./defs.js";
 import { pieceOf } from "./building/links.js";
 import { nearestClaimHostile } from "./territory.js";
 import { pendingReady } from "./ready.js";
@@ -545,7 +546,7 @@ export function petSystem(world: World, dt: number): void {
           world.set(e, Transform, { facing: Math.atan2(tt.y - ty, tt.x - tx) });
           if (now >= bNextAttack) {
             const before = world.getField(target, Health, "hp") ?? 0; const thp = world.getField(target, Health, "max") ?? before;
-            applyDamage(world, target, st.damage, e); setAnim(world, e, Anim.Attack); world.setField(e, PetBrain, "nextAttack", now + sec(T.attackCooldownSeconds));
+            applyDamage(world, target, st.damage, e, DamageCause.Combat, 0, false, animalDefs()[world.getField(e, Animal, "kind") ?? -1]?.attackType ?? DamageType.Piercing); setAnim(world, e, Anim.Attack); world.setField(e, PetBrain, "nextAttack", now + sec(T.attackCooldownSeconds));
             const after = world.getField(target, Health, "hp") ?? 0;
             grantXp(world, e, T.xpPerHit * Math.max(1, before - after) + (after <= 0 && before > 0 ? thp * T.xpPerKillHp : 0));
             if (after <= 0) world.setField(e, PetBrain, "target", 0);

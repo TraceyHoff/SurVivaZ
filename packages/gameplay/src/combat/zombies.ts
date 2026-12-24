@@ -16,9 +16,9 @@ const _zSteer: SteerScratch = { dx: 0, dy: 0, facing: 0 };
 import { isCrouched, STANCE } from "../stance.js";
 import { entityIndex, NetId, Transform, Weather, timeOfDay, sunFractionOf, type Entity, type World } from "@engine/core";
 import { installSpatialIndex, EmitterIndexRes } from "@engine/world";
-import { Anim, AnimState, Attacker, BodyTemp, Dead, Exposure, Health, NoiseLevel, Survival, WorldRules, Zombie, ZombieBrain, ZState } from "../components.js";
+import { Anim, AnimState, Attacker, BodyTemp, DamageCause, Dead, Exposure, Health, NoiseLevel, Survival, WorldRules, Zombie, ZombieBrain, ZState } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
-import { secondsToTicks, WeatherKind, type AiTuning, type ZombieDef } from "../defs.js";
+import { secondsToTicks, WeatherKind, DamageType, type AiTuning, type ZombieDef } from "../defs.js";
 import { DayPhase, emit, ZombieSpawned, ZombieStateChanged } from "../events.js";
 import { indexEntity } from "../spawn.js";
 import { defineResource } from "@engine/core";
@@ -366,8 +366,8 @@ export function zombieAISystem(world: World, dt: number): void {
       if (world.tick >= br.data.attackAt[s]!) {
         br.data.attackAt[s] = world.tick + secondsToTicks(def.attackCooldownSeconds, dt); br.markChanged(idx);
         setAnim(world, z, Anim.Attack);
-        if (state === ZState.AttackPlayer) applyDamage(world, tgt, def.damage, z);
-        else { applyDamage(world, tgt, def.structureDamage, z); makeNoise(world, z, defs.noise.structureHit); }
+        if (state === ZState.AttackPlayer) applyDamage(world, tgt, def.damage, z, DamageCause.Combat, 0, false, DamageType.Slashing); // ADR-861: a zombie rakes with its claws
+        else { applyDamage(world, tgt, def.structureDamage, z, DamageCause.Combat, 0, false, DamageType.Slashing); makeNoise(world, z, defs.noise.structureHit); }
       }
       continue;
     }

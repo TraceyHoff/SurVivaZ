@@ -15,7 +15,7 @@ import { Animal, BuildPiece, Buffs, Container, DamageCause, Dead, Defense, Healt
 import { STANDING, standingOf } from "../standing.js"; // ADR-791: hostile-standing players are valid targets
 import { animalDefs } from "../population.js"; // ADR-784: snare prey kinds resolve through the animal defs
 import { gameplayDefs, isAuthority } from "../config.js";
-import { secondsToTicks, type PieceDef } from "../defs.js";
+import { secondsToTicks, DamageType, type PieceDef } from "../defs.js";
 import { emit, ev } from "../events.js";
 import { listSlots, removeItem } from "../inventory.js";
 import { attachmentsOf } from "../building/links.js";
@@ -108,13 +108,13 @@ export function defenseSystem(world: World, dt: number): void {
       if (best === undefined || !ammo) { if (world.getField(d, Defense, "target")) world.setField(d, Defense, "target", 0); continue; }
       removeItem(world, ammo.box, ammo.item, 1);
       world.set(d, Defense, { readyTick: world.tick + secondsToTicks(t.cooldownSeconds, dt), target: best });
-      applyDamage(world, best, t.damage, d, DamageCause.Turret);
+      applyDamage(world, best, t.damage, d, DamageCause.Turret, 0, false, gameplayDefs(world).items.get(ammo.item)?.ammo?.damageType ?? DamageType.Piercing); // ADR-861: a turret hit carries its round's type
       if ((t.igniteChance ?? 0) > 0 && world.rngFor("turret.ignite", d).next() < t.igniteChance!) ignite(world, best);
       emit(world, TurretFired, { turret: d, target: best, ammo: ammo.item });
     } else if (def.features.trap) {
       const tr = def.features.trap; const v = hostilesNear(world, d, p.x, p.y, tr.radius)[0]; if (v === undefined) continue;
       world.set(d, Defense, { readyTick: world.tick + secondsToTicks(tr.rearmSeconds, dt), target: v });
-      applyDamage(world, v, tr.damage, d, DamageCause.Trap);
+      applyDamage(world, v, tr.damage, d, DamageCause.Trap, 0, false, DamageType.Piercing); // ADR-861: a jaw trap bites
       addModifier(world, v, Buffs, { stat: Stat.MoveSpeed, op: ModOp.Mul, value: 0, expiresAtTick: world.tick + secondsToTicks(tr.rootSeconds, dt) });
       emit(world, TrapSprung, { trap: d, victim: v });
     } else if (def.features.snare) {

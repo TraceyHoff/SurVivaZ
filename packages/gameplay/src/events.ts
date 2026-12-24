@@ -4,7 +4,7 @@
  * Reliability per event: DESIGN.md section 7 / EVENT_RELIABILITY.
  */
 import { defineEvent, type Entity, type EventType, type World } from "@engine/core";
-import type { WeatherKind } from "./defs.js";
+import type { DamageType, WeatherKind } from "./defs.js";
 import type { DamageCause, ZState } from "./components.js";
 
 export type GEvent<T> = EventType<T & { tick: number }> & { readonly __payload?: T };
@@ -107,7 +107,7 @@ export const ContainerOpened = ev<{ container: Entity; entity: Entity; clientId:
 export const ContainerClosed = ev<{ container: Entity; entity: Entity; clientId: number }>("gameplay.ContainerClosed");
 // combat / zombies
 export const AttackSwing = ev<{ entity: Entity; target: Entity }>("gameplay.AttackSwing");
-export const Damaged = ev<{ target: Entity; source: Entity; amount: number; cause: DamageCause }>("gameplay.Damaged");
+export const Damaged = ev<{ target: Entity; source: Entity; amount: number; cause: DamageCause; /** ADR-861: the weapon damage type of the hit (DamageType.None for untyped damage). */ damageType: DamageType }>("gameplay.Damaged");
 export const RaidAlarm = ev<{ bell: Entity; piece: Entity; tribe: number }>("gameplay.RaidAlarm");
 export const Ignited = ev<{ entity: Entity }>("gameplay.Ignited");
 export const Extinguished = ev<{ entity: Entity }>("gameplay.Extinguished");

@@ -21,9 +21,10 @@
  */
 import { DEFAULT_TICK_HZ, entityIndex, NetId, PlayerId, Transform, type CommandHandlers, type Entity, type World } from "@engine/core";
 import {
-  Anim, AnimState, Animal, Container, ContainerViewers, Dead, Driver, Health, Hitch, IntentAction, LootBag, Mount, MOUNT_NAME_MAX, MountHarness, MountHunger, MountTaming, Pet, PlayerIntent,
+  Anim, AnimState, Animal, Container, ContainerViewers, DamageCause, Dead, Driver, Health, Hitch, IntentAction, LootBag, Mount, MOUNT_NAME_MAX, MountHarness, MountHunger, MountTaming, Pet, PlayerIntent,
   Riding, Tamed, Viewing, VitalsState, Worker,
 } from "./components.js";
+import { DamageType } from "./defs.js";
 import { STANDING, addStanding, standingAttackerOf } from "./standing.js"; // ADR-791: killing a group's mount sours the group
 import { gameplayDefs, isAuthority } from "./config.js";
 import { emit, ev, Damaged } from "./events.js";
@@ -127,7 +128,7 @@ export function feedMount(world: World, actor: Entity, target: Entity, item: num
     progress = Math.max(0, progress - T.spookLoss);
     const def = animalDefs()[world.getField(target, Animal, "kind") ?? 0];
     world.has(target, MountTaming) ? world.set(target, MountTaming, { progress, by, lastTick: world.tick }) : world.add(target, MountTaming, { progress, by, lastTick: world.tick });
-    if (def?.attack && rng.next() < 0.5) { applyDamage(world, actor, T.kickDamage, target); setAnim(world, target, Anim.Attack); return say(MountResult.Kicked, Math.round(progress)); }
+    if (def?.attack && rng.next() < 0.5) { applyDamage(world, actor, T.kickDamage, target, DamageCause.Combat, 0, false, DamageType.Blunt); setAnim(world, target, Anim.Attack); return say(MountResult.Kicked, Math.round(progress)); }
     const at = world.get(actor, Transform), mt = world.get(target, Transform)!; const ang = at ? Math.atan2(mt.y - at.y, mt.x - at.x) : 0;
     world.set(target, Animal, { state: AnimalState.Wander, goalX: mt.x + Math.cos(ang) * 4, goalY: mt.y + Math.sin(ang) * 4, thinkAt: world.tick + 3 * DEFAULT_TICK_HZ });
     return say(MountResult.Spooked, Math.round(progress));

@@ -26,13 +26,15 @@
  */
 import { Transform, type Entity, type World } from "@engine/core";
 import { seasonVisual, type VfxSpawn } from "@engine/render";
-import { Animal, animalDefs, chunkWetnessAt, Dead, Health, Survival, Vehicle, Zombie, type EnvironmentTuning } from "@engine/gameplay";
+import { Animal, animalDefs, chunkWetnessAt, Dead, Diseases, hasDisease, Health, isBleedingStaunched, Survival, Vehicle, Zombie, type EnvironmentTuning } from "@engine/gameplay";
 
 export interface FootprintsTuning {
   fadeSeconds: number; snowCover: number; wetness: number; nearPlayerTiles: number; sampleTicks: number; maxFootprints: number;
+  /** ADR-861: blood drips only below this fraction of max hp. */
+  bloodBelowFrac: number;
 }
 export const DEFAULT_FOOTPRINTS_TUNING: FootprintsTuning = Object.freeze({
-  fadeSeconds: 60, snowCover: 0.5, wetness: 0.5, nearPlayerTiles: 40, sampleTicks: 5, maxFootprints: 512,
+  fadeSeconds: 60, snowCover: 0.5, wetness: 0.5, nearPlayerTiles: 40, sampleTicks: 5, maxFootprints: 512, bloodBelowFrac: 0.25,
 });
 /** Tuning from the gameplay data (environment.json `footprints`); defaults when absent (old data). */
 export function footprintTuning(env: EnvironmentTuning | undefined): FootprintsTuning {
@@ -40,6 +42,7 @@ export function footprintTuning(env: EnvironmentTuning | undefined): FootprintsT
   return {
     fadeSeconds: f.fadeSeconds ?? 60, snowCover: f.snowCover ?? 0.5, wetness: f.wetness ?? 0.5,
     nearPlayerTiles: f.nearPlayerTiles ?? 40, sampleTicks: f.sampleTicks ?? 5, maxFootprints: f.maxFootprints ?? 512,
+    bloodBelowFrac: f.bloodBelowFrac ?? 0.25,
   };
 }
 /** Ground snow cover 0..1 for the world (the render formula: 0.82 * smooth(0.15, 0.85, winter weight)). */
@@ -116,11 +119,17 @@ export function sampleFootprints(
     // Record the position even when nothing stamps (standing still must not stamp on the next sample).
     const step = last ? last.step : 0;
     if (last) { last.x = t.x; last.y = t.y; last.tx = tx; last.ty = ty; last.step = step; } else store.lastPos.set(e, { x: t.x, y: t.y, tx, ty, step });
-    // ADR-724: blood — a wounded mover (hp <= 60%) drips on ANY surface: on tile entry, and
-    // every ~2 s while it stands (a growing pool). Blood lasts twice as long as a print.
+    // ADR-724 blood, narrowed by ADR-861 to the piercing rule: a mover drips only while it is
+    // actually bleeding AND under bloodBelowFrac (25%) of max hp. Survivors carry the bleeding
+    // disease (networked, so the client can read it — a staunched bleed drips nothing); animals
+    // and zombies hold no readable injury state, so for them the hp line alone decides. Blood
+    // lasts twice as long as a print.
     const hp = world.has(e, Health) ? world.get(e, Health) : undefined;
-    if (hp && hp.hp > 0 && hp.max > 0 && hp.hp * 5 <= hp.max * 3) {
-      const drip = moved || tick - (store.lastBlood.get(e) ?? -1e9) >= 40;
+    if (hp && hp.hp > 0 && hp.max > 0 && hp.hp < hp.max * tuning.bloodBelowFrac) {
+      const bleeding = world.has(e, Survival)
+        ? world.isRegistered(Diseases) && hasDisease(world, e, "bleeding") && !isBleedingStaunched(world, e)
+        : world.has(e, Animal) || world.has(e, Zombie);
+      const drip = bleeding && (moved || tick - (store.lastBlood.get(e) ?? -1e9) >= 40);
       if (drip && Math.abs(t.x - playerX) <= near && Math.abs(t.y - playerY) <= near) {
         store.lastBlood.set(e, tick);
         const bk = `b${tx},${ty},${Math.floor(tick / 40)}`;

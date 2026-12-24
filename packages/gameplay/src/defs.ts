@@ -26,6 +26,29 @@ export const enum WearSlot { Head = 0, Torso = 1, Legs = 2, Feet = 3, Hands = 4,
 export const WEAR_SLOTS = 8;
 export const BODY_WEAR_SLOTS = 6;
 export const enum ToolKind { None = 0, Axe = 1, Pickaxe = 2, Shovel = 3, Knife = 4, Brush = 5, Fishing = 6 }
+/** ADR-861: weapon damage types. Resolved ONCE per item in loadDefs from family / tool kind (see
+ * FAMILY_DAMAGE_TYPE below) with an optional per-item `damageType` override in items.json; carried on
+ * the resolved Weapon/Ranged/Thrown/Ammo/Explosive defs and threaded through applyDamage onto the
+ * Damaged event. None = the hit has no weapon type (falls, starvation, disease, weather, spikes) and
+ * rolls no typed injury. This is the one damage-type taxonomy — skills keep their separate
+ * weaponClassOf for mastery, which is about learning, not about what a hit does to a body. */
+export const enum DamageType { None = 0, Blunt = 1, Piercing = 2, Slashing = 3, Blast = 4, Fire = 5 }
+const DAMAGE_TYPE_BY_KEY: Record<string, DamageType> = { blunt: DamageType.Blunt, piercing: DamageType.Piercing, slashing: DamageType.Slashing, blast: DamageType.Blast, fire: DamageType.Fire };
+/** ADR-861: family -> damage type. Ammo families included: a sling stone is Blunt, every other
+ * projectile Piercing; ignite ammo/explosives resolve to Fire in the loader, not here. */
+const FAMILY_DAMAGE_TYPE: Record<string, DamageType> = {
+  mace: DamageType.Blunt, maul: DamageType.Blunt, bat: DamageType.Blunt, staff: DamageType.Blunt, flail: DamageType.Blunt, sling: DamageType.Blunt, sling_stone: DamageType.Blunt,
+  spear: DamageType.Piercing, pike: DamageType.Piercing, halberd: DamageType.Piercing, javelin: DamageType.Piercing, bow: DamageType.Piercing, crossbow: DamageType.Piercing, blowgun: DamageType.Piercing,
+  pistol: DamageType.Piercing, shotgun: DamageType.Piercing, rifle: DamageType.Piercing, autorifle: DamageType.Piercing, bayonet: DamageType.Piercing, war_pick: DamageType.Piercing, pickaxe: DamageType.Piercing,
+  arrow: DamageType.Piercing, bolt: DamageType.Piercing, dart: DamageType.Piercing, musket_ball: DamageType.Piercing, pistol_round: DamageType.Piercing, rifle_round: DamageType.Piercing, shotgun_shell: DamageType.Piercing,
+  sword: DamageType.Slashing, dagger: DamageType.Slashing, knife: DamageType.Slashing, machete: DamageType.Slashing, sickle: DamageType.Slashing, axe: DamageType.Slashing, tomahawk: DamageType.Slashing, throwing_axe: DamageType.Slashing,
+};
+const TOOL_DAMAGE_TYPE: Partial<Record<ToolKind, DamageType>> = { [ToolKind.Axe]: DamageType.Slashing, [ToolKind.Pickaxe]: DamageType.Piercing, [ToolKind.Knife]: DamageType.Slashing, [ToolKind.Shovel]: DamageType.Blunt };
+/** ADR-861: the family/tool resolution shared by every combat def kind on an item. An unmapped
+ * family with no tool kind defaults to Blunt (any held object swung at someone is, at worst, a club). */
+export function damageTypeFor(family: string, toolKind: ToolKind): DamageType {
+  return FAMILY_DAMAGE_TYPE[family] ?? TOOL_DAMAGE_TYPE[toolKind] ?? DamageType.Blunt;
+}
 export const enum StationKind { None = 0, Campfire = 1, Workbench = 2, Furnace = 3, Anvil = 4, Garage = 5,
   /** ADR-420: deep-water boatbuilding stations (dock tier 1, shipyard tier 2). */
   Dock = 6, Shipyard = 7,
@@ -50,17 +73,17 @@ const OPENING: Record<string, SocketKind> = { door: SocketKind.Door, window: Soc
 
 export interface FoodDef { readonly hunger: number; readonly thirst: number; readonly health: number }
 export interface ToolDef { readonly kind: ToolKind; readonly tier: number }
-export interface WeaponDef { readonly damage: number; readonly range: number; readonly cooldownSeconds: number; readonly staminaCost: number; readonly structureMul: number }
+export interface WeaponDef { readonly damage: number; readonly range: number; readonly cooldownSeconds: number; readonly staminaCost: number; readonly structureMul: number; /** ADR-861: resolved damage type (family-derived, see damageTypeFor). */ readonly damageType: DamageType }
 /** Wearable (clothing / armor): insulation in deg C added to felt temperature, waterproof 0..1 (fraction of rain
  * wetting blocked; worn slots average), armor points (combat/explosion damage x 100/(100+armor)), carryBonus kg. */
 export interface WearDef { readonly slot: WearSlot; readonly insulation: number; readonly waterproof: number; readonly armor: number; readonly carryBonus: number }
 /** Ranged mode: shots need loaded ammo (Reload), chargeSeconds > 0 = draw weapon (Charge hold scales damage minChargeMul..1). */
-export interface RangedDef { readonly ammo: readonly number[]; readonly damage: number; readonly range: number; readonly magazine: number; readonly reloadSeconds: number; readonly cooldownSeconds: number; readonly staminaCost: number; readonly chargeSeconds: number; readonly minChargeMul: number; readonly structureMul: number }
+export interface RangedDef { readonly ammo: readonly number[]; readonly damage: number; readonly range: number; readonly magazine: number; readonly reloadSeconds: number; readonly cooldownSeconds: number; readonly staminaCost: number; readonly chargeSeconds: number; readonly minChargeMul: number; readonly structureMul: number; /** ADR-861: the weapon's own damage type; the loaded ammo's type overrides it per shot. */ readonly damageType: DamageType }
 /** Throwable weapon (spears, axes): Attack beyond melee reach throws it; it lands in a loot bag at the target. */
-export interface ThrownDef { readonly damage: number; readonly range: number }
-export interface AmmoDef { readonly damageMul: number; readonly structureMul: number; readonly armorPierce: number; readonly ignite: boolean; /** ADR-778: a fired round can be recovered (sticks in creatures / lands on a miss) instead of vanishing — arrows, bolts, darts, sling stones; never gun ammo. */ readonly recoverable: boolean }
+export interface ThrownDef { readonly damage: number; readonly range: number; /** ADR-861: resolved damage type of the thrown weapon. */ readonly damageType: DamageType }
+export interface AmmoDef { readonly damageMul: number; readonly structureMul: number; readonly armorPierce: number; readonly ignite: boolean; /** ADR-778: a fired round can be recovered (sticks in creatures / lands on a miss) instead of vanishing — arrows, bolts, darts, sling stones; never gun ammo. */ readonly recoverable: boolean; /** ADR-861: this round's damage type — overrides the firing weapon's (bullets Piercing, sling stones Blunt, ignite rounds Fire). */ readonly damageType: DamageType }
 /** Thrown charge: detonates fuseSeconds after the throw; linear falloff to 25% at radius. */
-export interface ExplosiveDef { readonly damage: number; readonly radius: number; readonly structureDamage: number; readonly fuseSeconds: number; readonly throwRange: number; readonly ignite: boolean }
+export interface ExplosiveDef { readonly damage: number; readonly radius: number; readonly structureDamage: number; readonly fuseSeconds: number; readonly throwRange: number; readonly ignite: boolean; /** ADR-861: Blast, or Fire when the charge ignites. */ readonly damageType: DamageType }
 export interface Visual { readonly spriteKey: string; readonly visualId: number }
 export interface ItemDef extends Visual {
   readonly id: number; readonly key: string; readonly name: string; readonly category: ItemCategory;
@@ -109,11 +132,20 @@ export interface DiseaseDef {
   readonly durationSeconds: number; readonly hpDps: number; readonly hungerMul: number; readonly thirstMul: number;
   readonly staminaDrainPerSec: number; readonly moveMul: number; readonly cure: string | null;
 }
+/** ADR-861: one typed-injury roll table (data/diseases.json `injuries`). */
+export interface InjuryTuning { readonly minDamage: number; readonly chance: number; readonly perDamage: number; readonly maxChance: number }
 /** Disease tuning (data/diseases.json): roll chances per cause event, transmission and exposure thresholds. */
 export interface DiseasesTuning {
   readonly causes: { readonly rawMeatChance: number; readonly sickFoodChance: number; readonly rottenFoodChance: number; readonly rawWaterChance: number; readonly woundChance: number; /** ADR-471: river water is riskier than a lake, isolated (elevated / great) lakes are safest. */ readonly riverWaterChance: number; readonly isolatedWaterChance: number };
-  /** ADR-492: bleeding — chance per heavy hit, and the post-armor damage that counts as heavy. */
+  /** ADR-492: bleeding — chance per heavy hit, and the post-armor damage that counts as heavy.
+   * ADR-861: the roll now fires only for Piercing-typed hits (see combat.ts). */
   readonly bleed: { readonly chance: number; readonly minDamage: number };
+  /** ADR-861: typed injuries (bruising / cut) — a typed hit at/above minDamage rolls
+   * chance + perDamage for each post-armor damage point above minDamage, capped at maxChance. */
+  readonly injuries: { readonly bruising: InjuryTuning; readonly cut: InjuryTuning };
+  /** ADR-861: animal bleeding — mechanical, not a disease (animals hold no Diseases): a piercing
+   * hit at/above minDamage starts a dps drain lasting durationSeconds (combat/animal_bleed.ts). */
+  readonly animalBleed: { readonly dps: number; readonly durationSeconds: number; readonly minDamage: number };
   readonly transmission: { readonly radiusTiles: number; readonly contactSeconds: number; readonly chance: number; readonly scanEveryTicks: number;
     /** ADR-726: enclosed-space spread — carriers in the same enclosed space expose at roomRadiusTiles
      *  and accumulate contact roomMul times faster. Absent = room spread off. */
@@ -228,7 +260,7 @@ export interface EnvironmentTuning {
    *  its tile when the ground snow cover >= snowCover or the chunk wetness >= wetness; the print fades
    *  after fadeSeconds. sampleTicks = how often the client samples mover positions (5 ticks = 0.25 s);
    *  maxFootprints caps the transient store (oldest evicted first). */
-  readonly footprints: { readonly fadeSeconds: number; readonly snowCover: number; readonly wetness: number; readonly nearPlayerTiles: number; readonly sampleTicks: number; readonly maxFootprints: number };
+  readonly footprints: { readonly fadeSeconds: number; readonly snowCover: number; readonly wetness: number; readonly nearPlayerTiles: number; readonly sampleTicks: number; readonly maxFootprints: number; /** ADR-861: blood drips only below this fraction of max hp (0.25), and for survivors only while a piercing bleed is active. */ readonly bloodBelowFrac: number };
   readonly spoilage: { readonly tempRefC: number; readonly mulPerDegree: number; readonly minMul: number; readonly maxMul: number; readonly rebaseThreshold: number; readonly sickSeconds: number; readonly spoiledItem: string; readonly staleFreshness: number;
     /** Four freshness stages, descending minFresh (fresh, stale, spoiling, rotten). */
     readonly stages?: readonly SpoilStage[] };
@@ -467,11 +499,14 @@ export interface BareHandsDef { readonly maxMinTier: number; readonly tools: Rea
 // ---- raw JSON shapes ----------------------------------------------------------------------------
 
 interface RawVisual { sprite?: string }
-export interface RawItem extends RawVisual { key: string; name: string; category: string; maxStack: number; weight: number; food?: FoodDef; tool?: { kind: string; tier: number }; weapon?: WeaponDef; fuelSeconds?: number; spoilSeconds?: number; durability?: number; tradeable?: boolean; sips?: number;
+export interface RawItem extends RawVisual { key: string; name: string; category: string; maxStack: number; weight: number; food?: FoodDef; tool?: { kind: string; tier: number }; weapon?: Omit<WeaponDef, "damageType">; fuelSeconds?: number; spoilSeconds?: number; durability?: number; tradeable?: boolean; sips?: number;
   tier?: number; family?: string; heldLight?: number; wear?: { slot: string; insulation?: number; waterproof?: number; armor?: number; carryBonus?: number };
   boiled?: boolean; boilTo?: string; safeWater?: boolean; wellTo?: string; cures?: string[]; rawMeat?: boolean; mask?: boolean;
-  ranged?: Omit<RangedDef, "ammo" | "chargeSeconds" | "minChargeMul" | "staminaCost" | "structureMul"> & { ammo: string[]; chargeSeconds?: number; minChargeMul?: number; staminaCost?: number; structureMul?: number };
-  thrown?: ThrownDef; ammo?: { damageMul: number; structureMul?: number; armorPierce?: number; ignite?: boolean; recoverable?: boolean }; explosive?: Omit<ExplosiveDef, "ignite"> & { ignite?: boolean } }
+  /** ADR-861: per-item damage-type override (blunt|piercing|slashing|blast|fire) for items whose
+   * family misleads; absent = resolved from family / tool kind (damageTypeFor). */
+  damageType?: string;
+  ranged?: Omit<RangedDef, "ammo" | "chargeSeconds" | "minChargeMul" | "staminaCost" | "structureMul" | "damageType"> & { ammo: string[]; chargeSeconds?: number; minChargeMul?: number; staminaCost?: number; structureMul?: number };
+  thrown?: Omit<ThrownDef, "damageType">; ammo?: { damageMul: number; structureMul?: number; armorPierce?: number; ignite?: boolean; recoverable?: boolean }; explosive?: Omit<ExplosiveDef, "ignite" | "damageType"> & { ignite?: boolean } }
 export interface RawRecipe { key: string; station: string; seconds: number; ingredients: { item: string; count: number }[]; output: { item: string; count: number }; skill?: { key: string; level: number }; torch?: boolean }
 /** ADR-806: one raw catch-table row (item key; seasons = per-SeasonId multipliers, default all 1). */
 export interface RawFishSpecies { item: string; weight: number; seasons?: number[]; largeOnly?: boolean }
@@ -499,7 +534,7 @@ export interface RawPiece extends RawVisual {
 }
 export interface RawZombie extends RawVisual { key: string; hp: number; speed: number; damage: number; structureDamage: number; attackRange: number; attackCooldownSeconds: number; sightRange: number; hearingMul: number; variants: number; tint?: [number, number, number]; light?: ZombieLightDef }
 export interface RawDisease { key: string; name: string; short: string; color: string; contagious?: boolean; durationSeconds: number; hpDps?: number; hungerMul?: number; thirstMul?: number; staminaDrainPerSec?: number; moveMul?: number; cure?: string | null }
-export interface RawDiseases { $comment?: string; diseases: RawDisease[]; causes: DiseasesTuning["causes"]; transmission: DiseasesTuning["transmission"]; exposure: DiseasesTuning["exposure"]; bleed: DiseasesTuning["bleed"] }
+export interface RawDiseases { $comment?: string; diseases: RawDisease[]; causes: DiseasesTuning["causes"]; transmission: DiseasesTuning["transmission"]; exposure: DiseasesTuning["exposure"]; bleed: DiseasesTuning["bleed"]; /** ADR-861: typed-injury rolls + animal bleed (absent in old data = defaults in the loader). */ injuries?: DiseasesTuning["injuries"]; animalBleed?: DiseasesTuning["animalBleed"] }
 /** One animal skill node (data/animal_skills.json). `requires` names the previous rank in the same tree (null = no prereq). */
 export type AnimalSkillEffectType = "produce" | "produceSpeed" | "fertility" | "damage" | "health" | "speed";
 export interface RawAnimalSkillNode { key: string; name: string; desc: string; cost: number; requires?: string; effect: { type: AnimalSkillEffectType; value: number } }
@@ -575,10 +610,17 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
     const chance = (v: number | undefined, name: string): void => { if (!(v !== undefined && v >= 0 && v <= 1)) err(`${where}.causes.${name} must be in [0, 1]`); };
     for (const [k, v] of Object.entries(rd?.causes ?? {})) chance(v, k);
     const bl = rd?.bleed; if (!(bl && bl.chance >= 0 && bl.chance <= 1 && bl.minDamage >= 0)) err(`${where}.bleed: need chance in [0, 1], minDamage >= 0`);
+    // ADR-861: typed-injury rolls + animal bleed (absent in old data = the shipped defaults below).
+    const inj = rd?.injuries;
+    if (inj !== undefined) for (const k of ["bruising", "cut"] as const) { const t = inj[k]; if (!(t && t.minDamage >= 0 && t.chance >= 0 && t.chance <= 1 && t.perDamage >= 0 && t.maxChance >= t.chance && t.maxChance <= 1)) err(`${where}.injuries.${k}: need minDamage >= 0, chance in [0, 1], perDamage >= 0, maxChance in [chance, 1]`); }
+    const ab = rd?.animalBleed;
+    if (ab !== undefined && !(ab.dps > 0 && ab.durationSeconds > 0 && ab.minDamage >= 0)) err(`${where}.animalBleed: need dps > 0, durationSeconds > 0, minDamage >= 0`);
     const tr = rd?.transmission; if (!(tr && tr.radiusTiles > 0 && tr.contactSeconds > 0 && tr.chance >= 0 && tr.chance <= 1 && Number.isInteger(tr.scanEveryTicks) && tr.scanEveryTicks >= 1)) err(`${where}.transmission: need radiusTiles > 0, contactSeconds > 0, chance in [0, 1], scanEveryTicks >= 1`);
     const ex = rd?.exposure; if (!(ex && ex.coldSeconds > 0 && ex.heatSeconds > 0 && ex.sprintSeconds > 0 && ex.restSeconds > 0)) err(`${where}.exposure: cold/heat/sprint/rest seconds must be > 0`);
   }
-  const diseaseTuning: DiseasesTuning = { causes: { ...raw.diseases.causes }, transmission: { ...raw.diseases.transmission }, exposure: { ...raw.diseases.exposure }, bleed: { chance: raw.diseases.bleed.chance, minDamage: raw.diseases.bleed.minDamage } };
+  const diseaseTuning: DiseasesTuning = { causes: { ...raw.diseases.causes }, transmission: { ...raw.diseases.transmission }, exposure: { ...raw.diseases.exposure }, bleed: { chance: raw.diseases.bleed.chance, minDamage: raw.diseases.bleed.minDamage },
+    injuries: raw.diseases.injuries ?? { bruising: { minDamage: 6, chance: 0.25, perDamage: 0.015, maxChance: 0.8 }, cut: { minDamage: 8, chance: 0.2, perDamage: 0.012, maxChance: 0.7 } },
+    animalBleed: raw.diseases.animalBleed ?? { dps: 0.3, durationSeconds: 90, minDamage: 5 } };
   const diseaseKeys = new Set(diseases.map((d) => d.key));
 
   // animal skill trees (Task 15): one small tree per tameable/farmable animal kind.
@@ -640,16 +682,22 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
     if (r.explosive && !(r.explosive.radius > 0 && r.explosive.fuseSeconds >= 0)) err(`${where}.explosive: radius > 0, fuseSeconds >= 0`);
     const id = itemsR.reg.tryId(r.key) ?? 0;
     const rg = r.ranged;
+    // ADR-861: resolve the item's damage type once — explicit override, else family / tool kind.
+    // Ammo overrides per round (ignite rounds burn); explosives are Blast, or Fire when they ignite.
+    const toolKind = r.tool ? enumOf(TOOL, r.tool.kind, `${where}.tool.kind`) : ToolKind.None;
+    const typeOverride = r.damageType !== undefined ? DAMAGE_TYPE_BY_KEY[r.damageType] : undefined;
+    if (r.damageType !== undefined && typeOverride === undefined) err(`${where}.damageType: unknown value "${r.damageType}" (expected blunt|piercing|slashing|blast|fire)`);
+    const baseType = typeOverride ?? damageTypeFor(r.family ?? "", toolKind);
     items.set(id, {
       id, key: r.key, name: r.name, category, maxStack: r.maxStack, weight: r.weight, ...visual(r.key, r.sprite),
-      food: r.food ? { ...r.food } : null, tool: r.tool ? { kind: enumOf(TOOL, r.tool.kind, `${where}.tool.kind`), tier: r.tool.tier } : null,
-      weapon: r.weapon ? { ...r.weapon } : null, fuelSeconds: r.fuelSeconds ?? 0, spoilSeconds: r.spoilSeconds ?? 0, maxDurability: r.durability ?? (r.tool || r.weapon ? 200 : 0), tradeable: r.tradeable ?? true, sips: r.sips ?? 0,
+      food: r.food ? { ...r.food } : null, tool: r.tool ? { kind: toolKind, tier: r.tool.tier } : null,
+      weapon: r.weapon ? { ...r.weapon, damageType: baseType } : null, fuelSeconds: r.fuelSeconds ?? 0, spoilSeconds: r.spoilSeconds ?? 0, maxDurability: r.durability ?? (r.tool || r.weapon ? 200 : 0), tradeable: r.tradeable ?? true, sips: r.sips ?? 0,
       tier: r.tier ?? 0, family: r.family ?? "",
       wear: r.wear ? { slot: enumOf(WEAR, r.wear.slot, `${where}.wear.slot`), insulation: r.wear.insulation ?? 0, waterproof: r.wear.waterproof ?? 0, armor: r.wear.armor ?? 0, carryBonus: r.wear.carryBonus ?? 0 } : null,
-      ranged: rg ? { ammo: rg.ammo.map((k, i) => itemRef(k, `${where}.ranged.ammo[${i}]`)), damage: rg.damage, range: rg.range, magazine: rg.magazine, reloadSeconds: rg.reloadSeconds, cooldownSeconds: rg.cooldownSeconds, staminaCost: rg.staminaCost ?? 0, chargeSeconds: rg.chargeSeconds ?? 0, minChargeMul: rg.minChargeMul ?? 1, structureMul: rg.structureMul ?? 0.1 } : null,
-      thrown: r.thrown ? { ...r.thrown } : null,
-      ammo: r.ammo ? { damageMul: r.ammo.damageMul, structureMul: r.ammo.structureMul ?? 1, armorPierce: r.ammo.armorPierce ?? 0, ignite: r.ammo.ignite ?? false, recoverable: r.ammo.recoverable ?? false } : null,
-      explosive: r.explosive ? { ...r.explosive, ignite: r.explosive.ignite ?? false } : null,
+      ranged: rg ? { ammo: rg.ammo.map((k, i) => itemRef(k, `${where}.ranged.ammo[${i}]`)), damage: rg.damage, range: rg.range, magazine: rg.magazine, reloadSeconds: rg.reloadSeconds, cooldownSeconds: rg.cooldownSeconds, staminaCost: rg.staminaCost ?? 0, chargeSeconds: rg.chargeSeconds ?? 0, minChargeMul: rg.minChargeMul ?? 1, structureMul: rg.structureMul ?? 0.1, damageType: baseType } : null,
+      thrown: r.thrown ? { ...r.thrown, damageType: baseType } : null,
+      ammo: r.ammo ? { damageMul: r.ammo.damageMul, structureMul: r.ammo.structureMul ?? 1, armorPierce: r.ammo.armorPierce ?? 0, ignite: r.ammo.ignite ?? false, recoverable: r.ammo.recoverable ?? false, damageType: typeOverride ?? (r.ammo.ignite ? DamageType.Fire : damageTypeFor(r.family ?? "", ToolKind.None)) } : null,
+      explosive: r.explosive ? { ...r.explosive, ignite: r.explosive.ignite ?? false, damageType: typeOverride ?? (r.explosive.ignite ? DamageType.Fire : DamageType.Blast) } : null,
       heldLight: r.heldLight ?? 0,
       boiled: r.boiled === true, boilTarget: 0, boilSource: 0, safeWater: r.safeWater === true, wellTarget: 0, wellSource: 0, cures: [...(r.cures ?? [])], rawMeat: r.rawMeat === true, mask: r.mask === true,
     });
@@ -714,6 +762,7 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
 
   const env = raw.environment;
   if (!(env.dayLengthSeconds > 0)) err("environment.dayLengthSeconds must be > 0");
+  if (env.footprints && !(env.footprints.bloodBelowFrac > 0 && env.footprints.bloodBelowFrac <= 1)) err("environment.footprints.bloodBelowFrac must be in (0, 1]");
   const weather: WeatherDef[] = env.weather.map((w, i) => {
     const where = `environment.weather[${i}]`;
     const pair = (a: number[], name: string): [number, number] => { if (a.length !== 2 || !(a[0]! <= a[1]!)) err(`${where}.${name} must be [min, max]`); return [a[0] ?? 0, a[1] ?? 0]; };

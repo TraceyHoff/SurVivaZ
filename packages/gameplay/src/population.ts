@@ -31,7 +31,7 @@ import { nearWater } from "./systems/vitals.js";
 import { shelterAt } from "./building/shelter.js";
 import { isRaining, setSmellEmitter } from "./realism.js";
 import { weatherPatternState } from "./systems/environment.js"; // ADR-800: the ADR-701 drought pattern, for animal weather goals
-import { WeatherKind } from "./defs.js";
+import { WeatherKind, DamageType } from "./defs.js";
 import { creatureStep, walledOff, type TileBlocked } from "./systems/creature_nav.js";
 import { nearestClaimHostile, tamedOwnerTribe, TERRITORY_BITE, TERRITORY_DEFEND_RANGE } from "./territory.js";
 import { installSpatialIndex } from "@engine/world";
@@ -63,6 +63,11 @@ export function isAggressiveSpawnKind(kind: string, category: string, zombiesOff
 export interface AnimalDef {
   key: string; spriteKey: string; hp: number; speed: number; fleeSpeed: number; fleeRange: number; fleeHpFrac: number; wanderRadius: number;
   aggro: { mode: AggroMode; range: number; leashRange: number }; attack: { damage: number; range: number; cooldownSeconds: number } | null;
+  /** ADR-861: the damage type of this species' attack (bite = Piercing, claws = Slashing,
+   * ram/hooves = Blunt) — resolved from ANIMAL_ATTACK_TYPE below, default Piercing (most animal
+   * attacks are bites). Rides into applyDamage so a wolf's bite can bleed a survivor and a
+   * pierced-by-nothing ram cannot. */
+  attackType: DamageType;
   loot: readonly LootEntry[]; drops: string[];
   /** ADR-495: per-phase activity window from ai.json (undefined = unwindowed, 1.0 at every phase). */
   activity?: ActivityWindow;
@@ -106,6 +111,14 @@ export const activityMul = (def: AnimalDef, phase: PhaseKey): number => def.acti
  * passive animals keep today's behaviour exactly (their 0.4 night activity still shrinks their
  * defensive range at night, and an unwindowed species is still 1.0 at every phase). */
 export const aggroActivityMul = (def: AnimalDef, phase: PhaseKey): number => def.aggroActivity?.[phase] ?? activityMul(def, phase);
+/** ADR-861: species attack types by archetype key. Bites, fangs, tusks, beaks and stings pierce;
+ * cat claws slash; horned/hooved charges and body slams are blunt. Unlisted attackers default to
+ * Piercing (the generic animal attack in this game is a bite — see TERRITORY_BITE). */
+const ANIMAL_ATTACK_TYPE: Record<string, DamageType> = {
+  animal_cat_tabby: DamageType.Slashing, animal_cat_siamese: DamageType.Slashing, animal_cat_black: DamageType.Slashing,
+  animal_elk: DamageType.Blunt, animal_moose: DamageType.Blunt, animal_cow: DamageType.Blunt, animal_bison: DamageType.Blunt, animal_yak: DamageType.Blunt, animal_goat: DamageType.Blunt,
+};
+export const animalAttackType = (key: string): DamageType => ANIMAL_ATTACK_TYPE[key] ?? DamageType.Piercing;
 let animalsCache: AnimalDef[] | undefined;
 export const animalDefs = (): readonly AnimalDef[] => (animalsCache ??= buildAnimalDefs());
 function buildAnimalDefs(): AnimalDef[] {
@@ -113,7 +126,7 @@ function buildAnimalDefs(): AnimalDef[] {
   .filter(([, a]) => a.kind === "animal").map(([key]) => {
     const b = resolveBehavior(key);
     return { key, spriteKey: key, hp: b.hp, speed: b.speed * 0.45, fleeSpeed: b.speed, fleeRange: b.flee.range, fleeHpFrac: b.flee.hpFrac, wanderRadius: b.wander.radius,
-      aggro: b.aggro, attack: b.attack, loot: b.loot, drops: b.loot.map((l) => l.item),
+      aggro: b.aggro, attack: b.attack, attackType: animalAttackType(key), loot: b.loot, drops: b.loot.map((l) => l.item),
       hearingMul: b.perception.hearingMul,
       ...(b.activity === undefined ? {} : { activity: b.activity }),
       ...(b.aggroActivity === undefined ? {} : { aggroActivity: b.aggroActivity }),
@@ -954,7 +967,7 @@ function packMemberTick(world: World, e: Entity, def: AnimalDef, tx: number, ty:
     if (ddx * ddx + ddy * ddy <= range * range) {
       gx = tx; gy = ty;
       if (world.tick >= a.thinkAt) {
-        applyDamage(world, prey, def.attack.damage, e); animAt(world, e, Anim.Attack);
+        applyDamage(world, prey, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
         world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
       }
     }
@@ -1216,7 +1229,7 @@ export function animalAISystem(world: World, dt: number): void {
       if (territory.d2 <= (range + 0.4) * (range + 0.4)) {
         gx = tx; gy = ty;
         if (world.tick >= aThinkAt) {
-          applyDamage(world, territory.e, damage, e); animAt(world, e, Anim.Attack);
+          applyDamage(world, territory.e, damage, e, DamageCause.Combat, 0, false, def.attack ? def.attackType : DamageType.Piercing); animAt(world, e, Anim.Attack);
           world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(cd / dt)));
         }
       }
@@ -1225,7 +1238,7 @@ export function animalAISystem(world: World, dt: number): void {
       if (threat.d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4)) {
         gx = tx; gy = ty;
         if (world.tick >= aThinkAt) {
-          applyDamage(world, threat.e, def.attack.damage, e); animAt(world, e, Anim.Attack);
+          applyDamage(world, threat.e, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
           world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
         }
       }
@@ -1365,7 +1378,7 @@ export function animalAISystem(world: World, dt: number): void {
             else {
               state = AnimalState.Attack; gx = tPos.x; gy = tPos.y; hunted = true;
               if (def.attack && d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && world.tick >= aThinkAt) {
-                applyDamage(world, tgt, def.attack.damage, e); animAt(world, e, Anim.Attack);
+                applyDamage(world, tgt, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
                 world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
               }
             }

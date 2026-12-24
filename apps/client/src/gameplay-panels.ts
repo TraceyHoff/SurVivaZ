@@ -128,7 +128,7 @@ const fmtDur = (s: number): string => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}
 /** Task 31: care conditions the sheet reports as still unmet, in plain words. */
 const CARE_NEED_LABEL: Record<string, string> = { dry: "drying off", fed: "food", hydrated: "water", warm: "warmth" };
 /** ADR-640: the sheet's wound conditions — injuries, shown on their own row apart from the sicknesses. */
-const WOUND_KEYS = new Set(["bleeding", "wound_infection", "broken_leg"]);
+const WOUND_KEYS = new Set(["bleeding", "wound_infection", "broken_leg", "bruising", "cut"]);
 /** ADR-639: the character sheet's modern stat bars — rounded gradient fills with the number inside the bar, a
  * low-stat pulse, the body-temperature gradient strip and disease chips. One injected stylesheet (the fill-bar.ts
  * pattern); the per-stat colours match the HUD bars in hud.ts. Each bar element's textContent stays

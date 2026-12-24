@@ -1,7 +1,9 @@
 /**
- * ADR-724: blood trails & track reading. A wounded mover (hp <= 60%) drips blood on any
+ * ADR-724: blood trails & track reading. A wounded mover drips blood on any
  * surface (client-side decals, the ADR-455 pattern), and stepping on someone else's fresh
  * stamp queues a reading (species + heading; a warning for blood).
+ * ADR-861 narrowed the drip rule: blood only below 25% of max hp, and for survivors only
+ * while the bleeding disease is actually running (animals/zombies: the hp line alone).
  */
 import { describe, expect, it } from "vitest";
 import { Transform, type Entity, type World } from "@engine/core";
@@ -20,7 +22,7 @@ const step = (store: FootprintStore, w: World, px: number, py: number) => {
 };
 
 describe("ADR-724 blood trails & track reading", () => {
-  it("a wounded animal drips blood on dry ground; a healthy one does not", () => {
+  it("a badly wounded animal drips blood on dry ground; at half hp it no longer does (ADR-861)", () => {
     const w = makeWorld();
     const p = spawnLearned(w, { x: 5.5, y: 5.5 });
     const deer = G.spawnAnimal(w, "animal_deer", 5.5, 7.5);
@@ -30,8 +32,12 @@ describe("ADR-724 blood trails & track reading", () => {
     step(store, w, 5.5, 5.5);
     expect([...store.stamps.values()].filter((s) => s.blood)).toHaveLength(0); // healthy: no blood, no prints on dry ground
     const max = w.getField(deer, G.Health, "max")!;
-    w.setField(deer, G.Health, "hp", Math.floor(max * 0.5));
+    w.setField(deer, G.Health, "hp", Math.floor(max * 0.5)); // half hp: above the 25% line
     move(w, deer, 7.5, 7.5);
+    step(store, w, 5.5, 5.5);
+    expect([...store.stamps.values()].filter((s) => s.blood)).toHaveLength(0);
+    w.setField(deer, G.Health, "hp", Math.floor(max * 0.2)); // under a quarter: drips
+    move(w, deer, 8.5, 7.5);
     step(store, w, 5.5, 5.5);
     const blood = [...store.stamps.values()].filter((s) => s.blood);
     expect(blood).toHaveLength(1);
@@ -42,12 +48,32 @@ describe("ADR-724 blood trails & track reading", () => {
     expect(out.some((o) => o.spriteId === 12)).toBe(true);
     // reading: the player steps onto the blood tile
     trackNoteQueue.length = 0;
-    noteTrackAtPlayer(store, p, 7.5, 7.5, w.tick);
+    noteTrackAtPlayer(store, p, 8.5, 7.5, w.tick);
     expect(trackNoteQueue).toHaveLength(1);
     expect(trackNoteQueue[0]).toContain("blood trail");
     // and only once
-    noteTrackAtPlayer(store, p, 7.5, 7.5, w.tick);
+    noteTrackAtPlayer(store, p, 8.5, 7.5, w.tick);
     expect(trackNoteQueue).toHaveLength(1);
+  });
+
+  it("a survivor drips only while bleeding AND under 25% hp (ADR-861)", () => {
+    const w = makeWorld();
+    const p = spawnLearned(w, { x: 5.5, y: 5.5 });
+    const store = new FootprintStore();
+    const max = w.getField(p, G.Health, "max")!;
+    w.setField(p, G.Health, "hp", Math.floor(max * 0.2)); // under a quarter but NOT bleeding
+    step(store, w, 5.5, 5.5);
+    move(w, p, 6.5, 5.5);
+    step(store, w, 5.5, 5.5);
+    expect([...store.stamps.values()].filter((s) => s.blood)).toHaveLength(0);
+    expect(G.contractDisease(w, p, "bleeding")).toBe(true); // now bleeding, still under 25%
+    move(w, p, 7.5, 5.5);
+    step(store, w, 5.5, 5.5);
+    expect([...store.stamps.values()].filter((s) => s.blood)).toHaveLength(1);
+    w.setField(p, G.Health, "hp", Math.floor(max * 0.5)); // bleeding but back above the line
+    move(w, p, 8.5, 5.5);
+    step(store, w, 5.5, 5.5);
+    expect([...store.stamps.values()].filter((s) => s.blood)).toHaveLength(1);
   });
 
   it("the blood splat paints opaque red pixels", () => {
