@@ -39,6 +39,7 @@ function handle(m: ToWorker): void {
     case "send": clients.get(m.cid)?.send(m.bytes, m.ch); break;
     case "close": clients.get(m.cid)?.close(); break;
     case "save": void Promise.resolve(local.game.persist?.saveAll()).then(() => post({ t: "done", req: m.req }), (e: unknown) => post({ t: "done", req: m.req, error: String(e) })); break;
+    case "telemetry": { const t = local.game.telemetry(); post({ t: "telemetry", req: m.req, tickWorstMs: t.tickWorstMs, tickMeanMs: t.tickMeanMs, deferred: t.deferred }); break; }
     case "stop": {
       if (timer !== undefined) clearTimeout(timer); timer = undefined;
       const l = local; void l.stop().then(() => post({ t: "done", req: m.req }), (e: unknown) => post({ t: "done", req: m.req, error: String(e) }));

@@ -88,6 +88,9 @@ export class QualityController {
   /** called once the Auto level has held >= 30 s (remember per device) */ onStable: ((level: number) => void) | undefined;
   private bench: number[] | undefined; private benchSkip = 0; private stableMs = 0; private stableSaved = -1;
   private benchAdjust: ((median: number) => number) | undefined;
+  /** ADR-860: bench samples discarded because the frame was busy (page-in / terrain backlogs
+   *  non-zero — see feed). Diag / tests. */
+  benchBusyDrops = 0;
   /** ADR-859: while held, feed() drops every sample. Auto must not judge the device by the frames
    * rendered behind the loading/entry overlay (worldgen, chunk streaming, atlas build — the slowest
    * frames of the session): before this gate, the first-seconds bench window and the governor's EMA
@@ -120,10 +123,21 @@ export class QualityController {
   /** ADR-859: entry has settled — the bench window and the governor start judging real play frames. */
   releaseSamples(): void { this.samplesHeld = false; }
   get isHoldingSamples(): boolean { return this.samplesHeld; }
-  /** returns true when the applied tier changed */
-  feed(dtMs: number): boolean {
+  /** returns true when the applied tier changed.
+   *  ADR-860: `busy` marks a frame the renderer spent catching up (atlas page-in queue non-empty
+   *  or terrain chunk builds deferred at frame start). The ADR-859 hold fixed the bench judging
+   *  ENTRY frames, but the bench window opens the moment the hold releases — and the first
+   *  seconds of play are still the heaviest of the session (streaming page-ins, terrain builds),
+   *  so a mid-range phone could median > 25 ms on backlog frames alone and take a bench demotion
+   *  (plus the applyQuality resize hitch) ~2.5-5 s after entry. A busy sample is therefore
+   *  discarded for bench purposes: it neither burns the skip window nor enters the collection,
+   *  so the bench only ever judges frames the device rendered without a streaming backlog. The
+   *  governor still receives every sample — its sustained-EMA step-down (5 s) is the backstop
+   *  that demotes a genuinely weak device promptly, backlog or not. */
+  feed(dtMs: number, busy = false): boolean {
     if (this.samplesHeld) return false; // ADR-859: entry frames are not device evidence
-    if (this.bench && dtMs > 0 && dtMs < 1000) {
+    if (this.bench && busy && dtMs > 0 && dtMs < 1000) this.benchBusyDrops++;
+    else if (this.bench && dtMs > 0 && dtMs < 1000) {
       if (this.benchSkip > 0) this.benchSkip--; else this.bench.push(dtMs);
       if (this.bench.length >= 120) { const b = this.bench.sort((a, c) => a - c); const med = b[b.length >> 1]!; this.bench = undefined;
         const lvl = this.benchAdjust!(med); if (lvl !== this.governor.level) { this.governor.reset(lvl); this.governor.changes++; return this.preset === "auto"; } }

@@ -23,7 +23,7 @@ describe("ADR-847 IsoRenderer mid-play SettleHold & incomplete FBO guard", () =>
       heldFrames: 0,
       contextLost: false,
       glc: { isContextLost: () => false },
-      atlas: { settling: true, stampRetierClock: () => {} },
+      atlas: { settling: true, stampRetierClock: () => {}, pageInBacklog: { queue: 0, inflight: 0 } }, // ADR-860: render() reads the page-in backlog for the bench busy flag
       settleHold: { hold: (s: boolean) => s },
       freezeClock: true,
       lastNow: 0,
@@ -68,7 +68,7 @@ describe("ADR-847 IsoRenderer mid-play SettleHold & incomplete FBO guard", () =>
       heldFrames: 0,
       contextLost: false,
       glc: { isContextLost: () => false },
-      atlas: { settling: false },
+      atlas: { settling: false, pageInBacklog: { queue: 0, inflight: 0 } }, // ADR-860: see above
       settleHold: { hold: () => false },
       freezeClock: true,
       lastNow: 0,

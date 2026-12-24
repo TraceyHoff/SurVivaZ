@@ -614,7 +614,11 @@ export class IsoRenderer implements Renderer {
     if (!this.livePlay && this.totalFrames > 0 && this.settleHold.hold(this.atlas.settling, t0)) { this.heldFrames++; return; }
     const dt = this.freezeClock || this.lastNow < 0 ? 0 : Math.min(0.1, (t0 - this.lastNow) / 1000);
     this.lastNow = t0; this.time += dt * (this.timeScale > 0 ? Math.min(1, this.timeScale) : 1);
-    if (!this.freezeClock && this.quality.feed(dt * 1000) && this.lastCss[0] > 0) this.applyQuality();
+    // ADR-860: bench blindness — the frame is "busy" while the atlas page-in queue holds work or
+    // terrain chunk builds are still deferred from the last sync; such frames measure the
+    // streaming backlog, not the device, so the quality bench discards them (see QualityController.feed).
+    const pageBusy = this.atlas.pageInBacklog; const benchBusy = pageBusy.queue + pageBusy.inflight > 0 || (this.tilemap ? this.terrain.syncDeferred > 0 : false);
+    if (!this.freezeClock && this.quality.feed(dt * 1000, benchBusy) && this.lastCss[0] > 0) this.applyQuality();
     this.vfx.maxActive = Math.round(2048 * this.quality.tier.particles);
     this.prevTiles = this.stats.tiles; const stats = (this.stats = newStats());
     const pt = this.phaseTimer; pt.start(t0); // ADR-381: per-phase CPU for ?diag=1 (see gl/util.ts PhaseTimer)

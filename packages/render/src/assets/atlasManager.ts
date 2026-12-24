@@ -498,6 +498,17 @@ export const RETIER_MIN_GAP_FRAMES = 1800;
  *  waits at least this many frames after the previous re-tier, so species walking into view one after another
  *  coalesce into one rebuild instead of one full rebuild (and one held frame) each. ~10 s at the phone's frame rate. */
 export const RETIER_FAST_GAP_FRAMES = 300;
+/** ADR-860: after world entry (stampRetierClock), the fast path stays suppressed for one full
+ * RETIER_MIN_GAP_FRAMES window. ADR-660/837's settleForEntry only settles the sheets the entry
+ * drain itself drew; the first creature / wear sheet that streams in AFTER the overlay lifts
+ * re-armed the fast path, and ~RETIER_FAST_GAP_FRAMES frames into play it fired a full atlas
+ * rebuild — in-play resizes are sliced at 6 ms/frame, so ~1 s of rebuild CPU became several
+ * seconds of degraded frames right after entry (the user's "pause a few seconds after
+ * entering"). During the grace the drawn-below-x1 need follows the normal path exactly
+ * (RETIER_CONFIRM consecutive checks + the 1800-frame gap from the entry stamp), so a sheet
+ * that still needs lifting gets it on the ordinary cadence — re-tiering is never disabled,
+ * and sheets render at their current scale until then (no pop-in, no soft-art trade). */
+export const RETIER_ENTRY_GRACE_FRAMES = RETIER_MIN_GAP_FRAMES;
 const RESIZE_CACHE_PER_SOURCE = 2;
 const resizeCache = new WeakMap<object, Map<string, Promise<ImageLike>>>();
 let resizeChain: Promise<unknown> = Promise.resolve(); let sliceStart = -1; let pendingJobs = 0;
@@ -1221,8 +1232,14 @@ export class AtlasManager {
   /** ADR-797: stamp the re-tier spacing clock at world entry (the renderer calls this when the entry
    *  overlay lifts). The boot rebuild leaves retierAt at -Infinity, so without the stamp the first
    *  in-play re-tier could fire on its fast gap (~RETIER_FAST_GAP_FRAMES) a few seconds into play and
-   *  land a full atlas rebuild mid-walk; with it, the fast gap runs from entry, like every later gap. */
-  stampRetierClock(frame: number): void { if (frame > this.retierAt) this.retierAt = frame; }
+   *  land a full atlas rebuild mid-walk; with it, the fast gap runs from entry, like every later gap.
+   *  ADR-860: the stamp also opens the entry grace (RETIER_ENTRY_GRACE_FRAMES): the fast path itself
+   *  stays off for one full min-gap window after entry, because settleForEntry only covers the
+   *  sheets the entry drain drew — a sheet streaming in just after the overlay lifts otherwise
+   *  re-armed the fast path and rebuilt ~5 s into play anyway. */
+  stampRetierClock(frame: number): void { if (frame > this.retierAt) this.retierAt = frame; const g = frame + RETIER_ENTRY_GRACE_FRAMES; if (g > this.retierGraceUntil) this.retierGraceUntil = g; }
+  /** ADR-860: fast-path re-tiers are suppressed until this frame (set by stampRetierClock). */
+  private retierGraceUntil = -Infinity;
   /** Rebuild so recently drawn atlases move to the hot (full-res) tier; at most once per `minGap` frames. */
   async retier(frame: number, minGap = RETIER_MIN_GAP_FRAMES, force = false): Promise<boolean> {
     // ADR-190 hysteresis: the need must hold on RETIER_CONFIRM consecutive checks (a passing zoom / a sprite drawn
@@ -1236,7 +1253,10 @@ export class AtlasManager {
     if (!this.needsRetier) { this.retierWant = 0; return false; }
     // ADR-660: the fast path skips RETIER_CONFIRM but not a short spacing (RETIER_FAST_GAP_FRAMES); `force` (the
     // pre-entry settle, settleForEntry) skips both — the loading screen is up, nothing is on screen to hold.
-    const fast = this.creatureRetierDue || this.charRetierDue || this.groundRetierDue; // ADR-605/829: char & active-season ground sheets take the fast path
+    // ADR-860: inside the post-entry grace (see RETIER_ENTRY_GRACE_FRAMES) the fast path is off:
+    // a sheet that streams in just after entry takes the normal hysteresis path instead of
+    // landing a full rebuild a few seconds into play.
+    const fast = (this.creatureRetierDue || this.charRetierDue || this.groundRetierDue) && frame >= this.retierGraceUntil; // ADR-605/829: char & active-season ground sheets take the fast path
     if (!force && (fast ? frame - this.retierAt < Math.min(minGap, RETIER_FAST_GAP_FRAMES) : (++this.retierWant < RETIER_CONFIRM || frame - this.retierAt < minGap))) return false;
     this.retierWant = 0; this.retierAt = frame; this.retierBusy = true;
     let done!: () => void; this.retierInflight = new Promise<void>((r) => { done = r; });

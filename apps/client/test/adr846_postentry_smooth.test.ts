@@ -120,8 +120,8 @@ describe("ADR-846 #1 palette workers are not terminated mid-play", () => {
     const main = readFileSync(resolve(__dirname, "../src/main.ts"), "utf8");
     expect(main).toContain("setPaletteSessionPlaying(true)");
     expect(main).toContain("if (!reshown) { stampRetierClock(); sendIntent(readyIntent()); }");
-    expect(main).toContain("menus?.startWarm()");
-    expect(main).toMatch(/setTimeout\(\(\) => menus\?\.startWarm\(\), \d+\)/); // after the entry churn, never at overlay lift
+    expect(main).toContain("menus?.startWarm({ overBudget:"); // ADR-860: the warm queue's one-shot builds are gated on the frame EMA
+    expect(main).toMatch(/setTimeout\(\(\) => menus\?\.startWarm\(\{ overBudget:.*\}\), \d+\)/); // after the entry churn, never at overlay lift
   });
 });
 

@@ -16,7 +16,7 @@ import { WeatherKind, type GameDefs } from "./defs.js";
 import { commandIntentSystem, queueCommand, ToggleDoorCmd } from "./input.js";
 import { setHotbarSelection, slotItem } from "./inventory.js";
 import { applyReplication, type NetReplicationHooks } from "./replication.js";
-import { applyWeatherCatchUp, chunkSurfaceSystem, clockSystem, exposureSystem, EXPOSURE_EVERY, gameplayClimateModel, SURFACE_EVERY, weatherSystem } from "./systems/environment.js";
+import { queueWeatherCatchUp, runAfterWeatherCatchUp, cancelWeatherCatchUp, pumpWeatherCatchUps, chunkSurfaceSystem, clockSystem, exposureSystem, EXPOSURE_EVERY, gameplayClimateModel, SURFACE_EVERY, weatherSystem } from "./systems/environment.js";
 import { craftingSystem } from "./systems/crafting.js";
 import { fuelSystem } from "./systems/fuel.js";
 import { applyRegrowthCatchUp, floodNodeSystem, gatherSystem, respawnSystem } from "./systems/gathering.js";
@@ -131,6 +131,7 @@ export const GAMEPLAY_SYSTEM_ORDER: readonly (readonly [Phase, string, number?])
   ["postSim", "gameplay.creativeStart"], // ADR-624: was in the system map since ADR-582 but never scheduled, so the Creative start grant never ran in a live game (its tests called the system directly)
   ...BUILDING_SYSTEMS.postSim,
   ["postSim", "gameplay.abandonedStamps"], // ADR-382: time-sliced stamp pump (plan on chunk load, place ≤20/tick)
+  ["postSim", "gameplay.weatherCatchUp"], // ADR-860: time-sliced weather catch-up pump (≤1.5 ms/tick; chunk arrives fully caught up)
   ...COMBAT_SYSTEMS.postSim,
   ["postSim", "gameplay.noiseDecay"],
   ["postSim", "gameplay.pruneBuffs", 20],
@@ -180,7 +181,7 @@ export function installGameplay(world: World, options: GameplayOptions | number 
     "gameplay.spoilage": spoilageSystem, "gameplay.chunkSurface": chunkSurfaceSystem,
     "gameplay.recruitment": recruitmentSystem,
     "gameplay.clearIntents": clearIntentsSystem, "gameplay.equipmentSync": equipmentSyncSystem, "gameplay.noiseDecay": noiseDecaySystem,
-    "gameplay.pruneBuffs": (w) => pruneModifiers(w, Buffs), "gameplay.stallDisplay": stallDisplaySystem, "gameplay.storeFill": storeFillSystem, "gameplay.expression": expressionSystem, "gameplay.vehicles": vehicleSystem, "gameplay.mountGate": mountGateSystem, "gameplay.mounts": mountSystem, "gameplay.vehicleGuard": vehicleGuardSystem, "gameplay.animSettle": animSettleSystem, "gameplay.thinIce": thinIceSystem, "gameplay.abandonedStamps": (w) => { pumpAbandonedStamps(w); }, "gameplay.farmUse": farmUseSystem, "gameplay.crops": cropGrowthSystem, "gameplay.power": powerGridSystem, "gameplay.terrainFlow": terrainFlowSystem, "gameplay.flood": floodSystem, "gameplay.floodNodes": floodNodeSystem, "gameplay.husbandryUse": husbandryUseSystem, "gameplay.husbandry": husbandrySystem, "gameplay.standing": standingSystem, "gameplay.aid": aidSystem, "gameplay.gift": giftSystem, "gameplay.settlement": settlementTradeSystem,
+    "gameplay.pruneBuffs": (w) => pruneModifiers(w, Buffs), "gameplay.stallDisplay": stallDisplaySystem, "gameplay.storeFill": storeFillSystem, "gameplay.expression": expressionSystem, "gameplay.vehicles": vehicleSystem, "gameplay.mountGate": mountGateSystem, "gameplay.mounts": mountSystem, "gameplay.vehicleGuard": vehicleGuardSystem, "gameplay.animSettle": animSettleSystem, "gameplay.thinIce": thinIceSystem, "gameplay.abandonedStamps": (w) => { pumpAbandonedStamps(w); }, "gameplay.weatherCatchUp": (w) => { pumpWeatherCatchUps(w); }, "gameplay.farmUse": farmUseSystem, "gameplay.crops": cropGrowthSystem, "gameplay.power": powerGridSystem, "gameplay.terrainFlow": terrainFlowSystem, "gameplay.flood": floodSystem, "gameplay.floodNodes": floodNodeSystem, "gameplay.husbandryUse": husbandryUseSystem, "gameplay.husbandry": husbandrySystem, "gameplay.standing": standingSystem, "gameplay.aid": aidSystem, "gameplay.gift": giftSystem, "gameplay.settlement": settlementTradeSystem,
     "gameplay.hordes": hordeDirectorSystem, "gameplay.packs": packDirectorSystem, "gameplay.xpTravel": xpTravelSystem, "gameplay.progressionMigrate": progressionMigrateSystem, "gameplay.creativeStart": creativeStartSystem, "gameplay.equip": equipSystem, "gameplay.stance": stanceSystem, "gameplay.pets": petSystem, "gameplay.rope": ropeSystem, "gameplay.dung": dungSystem,
     ...installBuildingSystems(world), ...installCombatSystems(world),
   };
@@ -213,15 +214,22 @@ export function installGameplay(world: World, options: GameplayOptions | number 
  * On unload the burn snapshot runs before the chunk's nodes despawn. The
  * production server calls the same functions from its own ChunkManager hooks (game.ts),
  * ahead of persistence — these registrations serve attachWorldStreaming worlds.
+ * ADR-860: the weather pass is QUEUED, not run in the hook — its integration is sliced
+ * across ticks by the gameplay.weatherCatchUp pump (a full retained window measured ~11 ms
+ * per chunk synchronously). The burn / regrowth follow-ups register through
+ * runAfterWeatherCatchUp, so they still run strictly after the surface lands (and, when
+ * there is nothing to integrate, immediately, in the hook, exactly as before). On unload
+ * a still-queued catch-up is cancelled: the next load re-queues it against fresh state.
  */
 let catchUpHooksRegistered = false;
 function installChunkCatchUp(): void {
   if (catchUpHooksRegistered) return;
   catchUpHooksRegistered = true;
-  addChunkLoadHook((w, key) => applyWeatherCatchUp(w, key));
-  addChunkLoadHook((w, key) => applyChunkBurnCatchUp(w, key));
-  addChunkLoadHook((w, key) => applyRegrowthCatchUp(w, key));
+  addChunkLoadHook((w, key) => queueWeatherCatchUp(w, key));
+  addChunkLoadHook((w, key) => runAfterWeatherCatchUp(w, key, (ww, kk) => applyChunkBurnCatchUp(ww, kk)));
+  addChunkLoadHook((w, key) => runAfterWeatherCatchUp(w, key, (ww, kk) => applyRegrowthCatchUp(ww, kk)));
   addChunkUnloadHook((w, key) => snapshotChunkBurns(w, key));
+  addChunkUnloadHook((w, key) => cancelWeatherCatchUp(w, key));
 }
 
 /** One-shot actions are consumed at the end of the simulation phase (so simulate() replays are correct). */

@@ -16,6 +16,10 @@ export interface DiagSources { renderer(): IsoRenderer | undefined; entities(): 
   loadCost?(): string | undefined;
   /** ADR-543: where the singleplayer server runs ("in Web Worker" / "in tab ...") — undefined before singleplayer starts. */
   serverLocation?(): string | undefined;
+  /** ADR-860: the local server's own telemetry (worst / mean world.step ms over its retained
+   *  window + NetServer snapshot-budget deferrals), polled by main.ts under ?diag=1 only.
+   *  Undefined for remote guests and before the first poll answers. */
+  serverTelemetry?(): { tickWorstMs: number; tickMeanMs: number; deferred: number } | undefined;
   /** World spawn points (ADR-106) and the seed they were computed for. */
   spawnPoints?(): { seed: number; points: { x: number; y: number }[] } | undefined;
   /** ADR-566: structure dump text (pieces + terrain heights near the camera) on demand; undefined when no world is live. */
@@ -177,7 +181,12 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
       // ADR-795: the window's hitch counters — a spike in exactly one column names the culprit system.
       // ADR-797: pages are the window MAXIMA of the page-in backlog, plus visible-path (visit) builds
       // and the re-tiers that ran in the window.
-      L.push(`hitch frameMax ${frameMax.toFixed(1)}ms terr ${terrBuilds} builds ${terrMs.toFixed(1)}ms visit ${visitBuilds} pages q${pagesQMax}+${pagesIMax} retier ${retierRuns} snapGap ${snapGapMax.toFixed(0)}ms`);
+      // ADR-860: srvTick / deferred are the SERVER's own numbers (ADR-795 could only infer a worker
+      // stall from the client-side snapGap): a high srvTick worst with a low snapGap is a server
+      // stall the client absorbed; matching spikes in both are the rubber-band signature; a
+      // climbing deferred count with healthy srvTick points at the 16 KiB snapshot budget instead.
+      const srvT = src.serverTelemetry?.();
+      L.push(`hitch frameMax ${frameMax.toFixed(1)}ms terr ${terrBuilds} builds ${terrMs.toFixed(1)}ms visit ${visitBuilds} pages q${pagesQMax}+${pagesIMax} retier ${retierRuns} snapGap ${snapGapMax.toFixed(0)}ms${srvT ? ` srvTick worst ${srvT.tickWorstMs.toFixed(1)}ms avg ${srvT.tickMeanMs.toFixed(1)}ms deferred ${srvT.deferred}` : ""}`);
       const lc = src.loadCost?.(); if (lc) L.push(lc);
       // ADR-543: plain worker-vs-in-tab line (the `local server <state>` line below is only the lifecycle
       // state — running/connecting/... — it never said where the server runs; the console-only log in

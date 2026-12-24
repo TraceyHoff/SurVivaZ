@@ -203,12 +203,16 @@ export class GameMenus {
    */
   startWarm(opts: WarmOptions = {}): () => void {
     if (this.warmCancel) return this.warmCancel;
-    const detached = (id: GameplayPanel): WarmUnit => ({ name: id, run: () => { if (this.o.gameplay) { const host = document.createElement("div"); host.append(...this.gameplayNodes(id)); } return true; } });
+    // ADR-860: the detached panel builds and the map build are one-shot units (one synchronous
+    // DOM construction each — they cannot slice themselves), so the queue starts them only in
+    // a genuinely idle slot or on a timeout slot with frames in budget; the icon warmer is
+    // sliceable and keeps its bounded-step behaviour in any slot.
+    const detached = (id: GameplayPanel): WarmUnit => ({ name: id, oneShot: true, run: () => { if (this.o.gameplay) { const host = document.createElement("div"); host.append(...this.gameplayNodes(id)); } return true; } });
     const icons = createIconWarmer();
     const units: WarmUnit[] = [
       { name: "icons", run: (ms) => icons.step(ms) },
       detached("inventory"), detached("crafting"),
-      { name: "map", run: () => { if (this.o.mapBody) { const host = document.createElement("div"); host.append(...this.o.mapBody()); } return true; } },
+      { name: "map", oneShot: true, run: () => { if (this.o.mapBody) { const host = document.createElement("div"); host.append(...this.o.mapBody()); } return true; } },
     ];
     this.warmCancel = runWarmQueue(units, { paused: () => this.nav.isOpen || (typeof document !== "undefined" && document.visibilityState === "hidden"), ...opts });
     return this.warmCancel;

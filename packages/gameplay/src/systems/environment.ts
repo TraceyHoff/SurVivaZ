@@ -870,14 +870,54 @@ export function chunkSurfaceSystem(world: World, dt: number): void {
  *  is integrated at most once per residency: surfaces despawn on unload, so a returning
  *  chunk gets a fresh entity — and a fresh integration. */
 const integratedSurfaces = new WeakMap<World, Set<Entity>>();
-export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
-  if (!isAuthority(world) || world.isReplaying) return;
+
+/**
+ * ADR-860: one chunk's weather catch-up as a resumable job. The integration arithmetic is
+ * exactly ADR-798's loop, but it no longer runs inside the chunk-load hook: measured on a
+ * desktop core, a full retained window (3 days = 216,000 ticks = 10,800 SURFACE_EVERY steps,
+ * each with a linear spell-log scan) costs ~11 ms per chunk — several blown 50 ms ticks when
+ * a returning save streams a burst of chunks at entry / first movement, which is precisely
+ * when the FixedLoop drops its backlog and snapshots bunch (the rubber banding the user
+ * reported). The job accumulates into private wet/snow state across pump slices and writes
+ * the surface ONCE, at completion, with the identical end state the synchronous pass
+ * produced — a chunk is never visible in a half-integrated state, and nothing about the
+ * written values depends on how the work was sliced. The pump (gameplay.weatherCatchUp,
+ * postSim) advances jobs FIFO — install order, which the ChunkManager already drains
+ * player-first — under a per-tick wall-clock budget in the ADR-378/379 sliced-stamp mould.
+ */
+export interface WeatherCatchUpJob {
+  key: ChunkKey;
+  /** The surface that existed at begin (flood-made / attach-minted), or undefined when the
+   *  chunk has none yet — the common production case: the surface is minted only at
+   *  write-back, and only when the window actually wets or snows the chunk. */
+  surf: Entity | undefined;
+  /** Loop cursor: the next tick to integrate. */
+  t: number;
+  /** Integration end (world.tick at begin). The resident pass owns the surface from
+   *  write-back on, so the ticks a job spent in flight are simply never double-applied. */
+  now: number;
+  wet: number; snow: number;
+  secPerTick: number; centreWater: boolean; centreAlt: number;
+  /** A surface that appeared mid-flight (flood) restarts the job onto it once; a second
+   *  appearance does not restart it again (write-back proceeds onto that surface). */
+  restarted: boolean;
+}
+
+/** ADR-860: per-tick wall-clock budget for the catch-up pump, and the step slice between
+ *  budget checks (a full-window job is 10,800 steps; a slice is ~0.25 ms on a desktop core). */
+export const WEATHER_CATCHUP_BUDGET_MS = 1.5;
+export const WEATHER_CATCHUP_SLICE_STEPS = 256;
+
+/** ADR-798 setup, unchanged: guards, the already-integrated early-out, and the job's starting
+ *  state read from the chunk's current surface (if any). Undefined = nothing to integrate. */
+function beginWeatherCatchUp(world: World, key: ChunkKey): WeatherCatchUpJob | undefined {
+  if (!isAuthority(world) || world.isReplaying) return undefined;
   const env = gameplayDefs(world).environment;
   const log = weatherSpells(world);
-  if (log.entries.length === 0) return;
+  if (log.entries.length === 0) return undefined;
   const now = world.tick;
   const from = Math.max(log.entries[0]!.startTick, now - spellKeepTicks(world));
-  if (now <= from) return;
+  if (now <= from) return undefined;
   // ADR-798 follow-up: the integration runs BEFORE any surface is minted. A chunk with no
   // surface reads dry and snowless (chunkWetnessAt / chunkSnowAt), so when the missed window
   // integrates to exactly that state there is nothing to write — and minting an all-zero
@@ -893,10 +933,10 @@ export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
   if (surf0 !== undefined) {
     let done = integratedSurfaces.get(world);
     if (!done) integratedSurfaces.set(world, (done = new Set()));
-    if (done.has(surf0)) return; // already caught up this residency: the resident pass owns it
+    if (done.has(surf0)) return undefined; // already caught up this residency: the resident pass owns it
     done.add(surf0);
     slot = st.slot(entityIndex(surf0));
-    if (slot < 0) return;
+    if (slot < 0) return undefined;
   }
   const dayTicks = timeOfDay(world).dayLengthTicks;
   const secPerTick = dayTicks > 0 ? env.dayLengthSeconds / dayTicks : 1 / 20;
@@ -909,10 +949,54 @@ export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
   // surfaceTemperature; catch-up has no band history, so the lapse on the seasonal base is the
   // documented approximation — the resident pass is the authority once the chunk is loaded).
   const centreAlt = terrain ? terrain.heightAt(cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2) : 0;
-  let wet = surf0 !== undefined ? st.data.wetness[slot]! / 255 : 0;
-  let snow = surf0 !== undefined ? st.data.snow[slot]! : 0;
-  for (let t = from; t < now; t += SURFACE_EVERY) {
-    const dtSec = Math.min(SURFACE_EVERY, now - t) * secPerTick;
+  const wet = surf0 !== undefined ? st.data.wetness[slot]! / 255 : 0;
+  const snow = surf0 !== undefined ? st.data.snow[slot]! : 0;
+  return { key, surf: surf0, t: from, now, wet, snow, secPerTick, centreWater, centreAlt, restarted: false };
+}
+
+/** ADR-798 write-back, unchanged, run once when a job's cursor reaches its end: mint the
+ *  surface only if the window left something to carry, then write wetness / snow / the snow
+ *  remainder through the same u8 representation the resident pass maintains. The store slot
+ *  is re-read here (never captured at begin): other systems may have compacted the store
+ *  while the job was in flight. */
+function finishWeatherCatchUp(world: World, job: WeatherCatchUpJob): void {
+  // The residency ended while the job was in flight (surface despawned on unload, or the
+  // chunk itself evicted): drop the result — the next load integrates fresh.
+  if (job.surf !== undefined && !world.isAlive(job.surf)) return;
+  if (job.surf === undefined) {
+    const terrain = world.getResource(TerrainRes);
+    if (terrain?.loaded) { const { cx, cy } = parseChunkKey(job.key); if (!terrain.loaded(cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2)) return; }
+  }
+  const wetU8 = Math.round(job.wet * 255);
+  const snowWhole = Math.floor(job.snow + 1e-9); // epsilon: float error must not flip the floor at exact integers
+  const frac = Math.max(0, job.snow - snowWhole);
+  // Nothing missed and nothing to carry: leave the chunk surface-less (see the header note).
+  if (job.surf === undefined && wetU8 === 0 && snowWhole === 0 && frac === 0) return;
+  const st = world.store(ChunkSurface);
+  const surf = job.surf ?? ensureChunkSurface(world, job.key);
+  if (job.surf === undefined) {
+    let done = integratedSurfaces.get(world);
+    if (!done) integratedSurfaces.set(world, (done = new Set()));
+    done.add(surf);
+  }
+  const slot = st.slot(entityIndex(surf));
+  if (slot < 0) return;
+  if (wetU8 !== st.data.wetness[slot]) { st.data.wetness[slot] = wetU8; st.markChanged(entityIndex(surf)); }
+  if (snowWhole !== st.data.snow[slot]) { st.data.snow[slot] = snowWhole; st.markChanged(entityIndex(surf)); }
+  const rem = snowRemainder(world);
+  if (frac > 0) rem.set(surf, { snow: frac, wet: 0 }); else rem.delete(surf);
+}
+
+/** Advance one job by at most `maxSteps` integration steps; true when it has finished
+ *  (written back, or dropped by a finish-time guard). The step body is ADR-798's loop
+ *  verbatim — same rates, same order (snow/melt, wet, meltwater credit), same gates. */
+function stepWeatherCatchUp(world: World, job: WeatherCatchUpJob, maxSteps: number): boolean {
+  const env = gameplayDefs(world).environment;
+  const log = weatherSpells(world);
+  let wet = job.wet, snow = job.snow, n = 0;
+  while (job.t < job.now && n < maxSteps) {
+    const t = job.t; job.t += SURFACE_EVERY; n++;
+    const dtSec = Math.min(SURFACE_EVERY, job.now - t) * job.secPerTick;
     const spell = log.spellAt(t);
     const kind = spell?.kind ?? WeatherKind.Clear;
     const time = timeOfDay(world, t);
@@ -924,32 +1008,115 @@ export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
     // lapsed temperature is above freezing gains no snow from the step, and melts standing snow
     // at the standard rate; at or below freezing its snow holds — the same local rule the
     // resident pass applies, with the lapse standing in for the full local temperature.
-    const localBase = seasonalBaseTemp(env, worldSeason(world, env, time), time) + altitudeTempOffsetAtLevel(env, centreAlt);
+    const localBase = seasonalBaseTemp(env, worldSeason(world, env, time), time) + altitudeTempOffsetAtLevel(env, job.centreAlt);
     const stepMeltPerSec = localBase > FREEZING_C ? env.surface.meltPerSec : 0;
     // Snow / melt first, then the wet delta, then the meltwater credit — the resident order,
     // so meltwater is not dried by the same step that released it.
     let melted = 0;
-    if (rates.snowPerSec > 0 && !centreWater && localBase <= FREEZING_C) snow += rates.snowPerSec * dtSec;
+    if (rates.snowPerSec > 0 && !job.centreWater && localBase <= FREEZING_C) snow += rates.snowPerSec * dtSec;
     if (stepMeltPerSec > 0 && snow > 0) { melted = Math.min(snow, stepMeltPerSec * dtSec); snow -= melted; }
     snow = Math.max(0, Math.min(255, snow));
     wet = Math.max(0, Math.min(1, wet + rates.wetPerSec * dtSec));
     if (melted > 0) wet = Math.min(1, wet + (melted * env.surface.meltWetMul) / 255);
   }
-  const wetU8 = Math.round(wet * 255);
-  const snowWhole = Math.floor(snow + 1e-9); // epsilon: float error must not flip the floor at exact integers
-  const frac = Math.max(0, snow - snowWhole);
-  // Nothing missed and nothing to carry: leave the chunk surface-less (see the header note).
-  if (surf0 === undefined && wetU8 === 0 && snowWhole === 0 && frac === 0) return;
-  const surf = surf0 ?? ensureChunkSurface(world, key);
-  if (surf0 === undefined) {
-    let done = integratedSurfaces.get(world);
-    if (!done) integratedSurfaces.set(world, (done = new Set()));
-    done.add(surf);
-    slot = st.slot(entityIndex(surf));
-    if (slot < 0) return;
+  job.wet = wet; job.snow = snow;
+  if (job.t < job.now) return false;
+  // Flood edge: the job integrated from dry (no surface at begin), but a flood minted one
+  // while it was in flight. The flood's state is the correct integration start, not 0/0 —
+  // restart onto that surface once; the restarted job integrates from its values.
+  if (job.surf === undefined && !job.restarted) {
+    const existing = world.getResource(ChunkSurfaces)?.get(job.key);
+    const cur = existing !== undefined && world.isAlive(existing) && world.has(existing, ChunkSurface) ? existing : undefined;
+    if (cur !== undefined) {
+      const fresh = beginWeatherCatchUp(world, job.key);
+      if (fresh === undefined) return true; // window no longer integrates: the resident pass owns the flood surface
+      Object.assign(job, fresh, { restarted: true });
+      return false;
+    }
   }
-  if (wetU8 !== st.data.wetness[slot]) { st.data.wetness[slot] = wetU8; st.markChanged(entityIndex(surf)); }
-  if (snowWhole !== st.data.snow[slot]) { st.data.snow[slot] = snowWhole; st.markChanged(entityIndex(surf)); }
-  const rem = snowRemainder(world);
-  if (frac > 0) rem.set(surf, { snow: frac, wet: 0 }); else rem.delete(surf);
+  finishWeatherCatchUp(world, job);
+  return true;
 }
+
+const catchUpQueue = new WeakMap<World, Map<ChunkKey, WeatherCatchUpJob>>();
+const catchUpSettlers = new WeakMap<World, Map<ChunkKey, ((world: World, key: ChunkKey) => void)[]>>();
+function fireCatchUpSettlers(world: World, key: ChunkKey): void {
+  const m = catchUpSettlers.get(world); const fns = m?.get(key);
+  if (!fns) return;
+  m!.delete(key);
+  for (const fn of fns) fn(world, key);
+}
+
+/**
+ * ADR-798 synchronous catch-up (tests, tools, and any caller that needs the surface NOW):
+ * runs a job to completion in this call, exactly as the pre-ADR-860 hook did. Production
+ * chunk-load wiring uses queueWeatherCatchUp + the pump instead.
+ */
+export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
+  cancelWeatherCatchUp(world, key); // a queued job for this chunk is superseded by the synchronous pass
+  const job = beginWeatherCatchUp(world, key);
+  if (job) while (!stepWeatherCatchUp(world, job, Infinity)) { /* the flood-restart case steps again */ }
+  fireCatchUpSettlers(world, key);
+}
+
+/** ADR-860: queue a chunk's catch-up for the sliced pump (production chunk-load wiring).
+ *  Settles on the spot — firing any registered follow-ups — when there is nothing to
+ *  integrate, so a fresh world's loads behave exactly as the synchronous pass did. */
+export function queueWeatherCatchUp(world: World, key: ChunkKey): void {
+  if (!isAuthority(world) || world.isReplaying) { fireCatchUpSettlers(world, key); return; }
+  let q = catchUpQueue.get(world);
+  if (q?.has(key)) return; // already in flight for this residency
+  const job = beginWeatherCatchUp(world, key);
+  if (!job) { fireCatchUpSettlers(world, key); return; }
+  if (!q) catchUpQueue.set(world, (q = new Map()));
+  q.set(key, job);
+}
+
+/** ADR-860: run `fn` once this chunk's weather catch-up has settled — immediately when no
+ *  job is in flight for it. The burn / regrowth catch-ups register through here so their
+ *  ADR-798/799 order behind the weather pass survives the slicing: fire spread reads the
+ *  caught-up wetness, and regrowth still runs last. */
+export function runAfterWeatherCatchUp(world: World, key: ChunkKey, fn: (world: World, key: ChunkKey) => void): void {
+  const q = catchUpQueue.get(world);
+  if (q?.has(key)) {
+    let m = catchUpSettlers.get(world);
+    if (!m) catchUpSettlers.set(world, (m = new Map()));
+    const arr = m.get(key); if (arr) arr.push(fn); else m.set(key, [fn]);
+    return;
+  }
+  fn(world, key);
+}
+
+/** ADR-860: drop a chunk's queued catch-up and its follow-ups (chunk unload). The follow-ups
+ *  are dropped, not fired: the residency ended, and the next load re-registers them against
+ *  the freshest state (the burn snapshot is re-taken at every unload). */
+export function cancelWeatherCatchUp(world: World, key: ChunkKey): void {
+  catchUpQueue.get(world)?.delete(key);
+  catchUpSettlers.get(world)?.delete(key);
+}
+
+/** ADR-860: chunks whose catch-up is still in flight (diag / tests). */
+export function weatherCatchUpPending(world: World): number { return catchUpQueue.get(world)?.size ?? 0; }
+
+/** ADR-860: advance every queued catch-up under a per-call wall-clock budget (the pump
+ *  system passes WEATHER_CATCHUP_BUDGET_MS per tick; the server boot drain and tests pass
+ *  Infinity). Jobs finish in queue (load) order; a finished job fires its follow-ups in
+ *  registration order. Returns how many jobs remain queued. */
+export function pumpWeatherCatchUps(world: World, budgetMs: number = WEATHER_CATCHUP_BUDGET_MS): number {
+  const q = catchUpQueue.get(world);
+  if (!q || q.size === 0) return 0;
+  const t0 = performance.now();
+  for (const [key, job] of [...q]) {
+    if (q.get(key) !== job) continue; // cancelled / replaced while an earlier settler ran
+    let done = stepWeatherCatchUp(world, job, WEATHER_CATCHUP_SLICE_STEPS);
+    while (!done && performance.now() - t0 <= budgetMs) done = stepWeatherCatchUp(world, job, WEATHER_CATCHUP_SLICE_STEPS);
+    if (done) { q.delete(key); fireCatchUpSettlers(world, key); }
+    if (performance.now() - t0 > budgetMs) break;
+  }
+  return q.size;
+}
+
+/** ADR-860: run every queued catch-up to completion in this call (server boot drain — the
+ *  entry chunks arrive fully caught up before the first tick, as the synchronous pass left
+ *  them — and tests). */
+export function drainWeatherCatchUps(world: World): void { while (pumpWeatherCatchUps(world, Infinity) > 0) { /* one unbounded pass completes every queued job */ } }

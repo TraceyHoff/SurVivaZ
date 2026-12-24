@@ -2,7 +2,7 @@ import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent,
 import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
-import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap, noteKnownChunk, pendingStrikes, applyPendingStrikes, weatherSpells, chunkBurns, fishStock, applyWeatherCatchUp, applyChunkBurnCatchUp, applyRegrowthCatchUp, snapshotChunkBurns, despawnChunkSurface } from "@engine/gameplay";
+import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap, noteKnownChunk, pendingStrikes, applyPendingStrikes, weatherSpells, chunkBurns, fishStock, queueWeatherCatchUp, runAfterWeatherCatchUp, cancelWeatherCatchUp, drainWeatherCatchUps, applyChunkBurnCatchUp, applyRegrowthCatchUp, snapshotChunkBurns, despawnChunkSurface } from "@engine/gameplay";
 import { applyStanceInput, stanceBlocksActions, GameplayEdgeBits } from "@engine/gameplay"; // ADR-244
 import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSignCommands, installPetCommands, installReadyCommands, installUiShieldCommands, markReady, pendingReady, PlayerReady, PetEvent, setWorldRules, worldRules, type WorldRulesOpts, installAnimalSkillCommands, installWorkerCommands, installDyeCommands, WorkerEvent, installTerrainCommands, installRampCommands, installItemRepairCommands, recordChunkDiscoveries, installPowerCommands } from "@engine/gameplay";
 import { parseChunkKey } from "@engine/world";
@@ -151,6 +151,11 @@ export interface GameServer {
   /** Wall-clock ms of recent world.step calls (filled by the host loop via step()). */
   step(dt: number): void;
   tickTimes: number[];
+  /** ADR-860: diag telemetry — worst / mean world.step ms over the retained tickTimes window,
+   *  plus the NetServer snapshot-budget deferral total across sessions. Surfaced to the
+   *  client's ?diag=1 hitch line through the local-worker protocol (the audit's missing
+   *  evidence: whether a band is worker tick stalls or snapshot-budget deferral). */
+  telemetry(): { tickWorstMs: number; tickMeanMs: number; deferred: number };
   /** Graceful shutdown: full save, close the store. Does not close the transport. */
   shutdown(): Promise<{ chunks: number; players: number }>;
 }
@@ -259,12 +264,12 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // ADR-428: node kinds are resource ids (worldgenBands), so spawn every kind the defs know — the old
   // 7-entry NODE_RESOURCES allowlist silently dropped every wild crop and fruit tree the generator
   // placed. Abandoned-site stamping on chunk load is preserved.
-  chunks.onLoad((_c, nodes) => { for (const n of nodes) if (defs.resources.has(n.kind)) spawnResourceNode(world, n.kind, n.tx + 0.5, n.ty + 0.5); stampAbandonedChunk(world, _c.key); noteKnownChunk(world, _c.key); applyPendingStrikes(world, _c.key); applyWeatherCatchUp(world, _c.key); applyChunkBurnCatchUp(world, _c.key); applyRegrowthCatchUp(world, _c.key); }); // ADR-796: chunk joins the strike candidate set; pending strikes for it land now (after its nodes exist). ADR-798: then the weather it missed is integrated into its (fresh) surface, and any fire it unloaded with is advanced by the time away (after the surface, so spread dryness reads caught-up wetness). ADR-799: finally, regrow markers whose deadline elapsed while away are processed, so the chunk arrives already regrown instead of popping in a tick later
+  chunks.onLoad((_c, nodes) => { for (const n of nodes) if (defs.resources.has(n.kind)) spawnResourceNode(world, n.kind, n.tx + 0.5, n.ty + 0.5); stampAbandonedChunk(world, _c.key); noteKnownChunk(world, _c.key); applyPendingStrikes(world, _c.key); queueWeatherCatchUp(world, _c.key); runAfterWeatherCatchUp(world, _c.key, (w, k) => { applyChunkBurnCatchUp(w, k); applyRegrowthCatchUp(w, k); }); }); // ADR-796: chunk joins the strike candidate set; pending strikes for it land now (after its nodes exist). ADR-798: then the weather it missed is integrated into its (fresh) surface, and any fire it unloaded with is advanced by the time away (after the surface, so spread dryness reads caught-up wetness). ADR-799: finally, regrow markers whose deadline elapsed while away are processed, so the chunk arrives already regrown instead of popping in a tick later. ADR-860: the weather integration itself is queued and sliced across ticks by the gameplay.weatherCatchUp pump (it measured ~11 ms per chunk over a full retained window — whole blown ticks inside this hook); the burn + regrowth follow-ups run when the surface lands, preserving the ADR-798/799 order, and the boot drain below runs the queue dry so entry chunks are caught up before the first tick exactly as the synchronous pass left them
   // ADR-798: snapshot burning chunks as they unload. Registered here — ahead of
   // persist.attach below — so the snapshot runs before persistence encodes/despawns them.
   // The chunk's ChunkSurface despawns with it too (surfaces are runtime state, recreated
   // and caught up on the next load — without this they would leak and keep ticking).
-  chunks.onUnload((_c) => { snapshotChunkBurns(world, _c.key); despawnChunkSurface(world, _c.key); });
+  chunks.onUnload((_c) => { snapshotChunkBurns(world, _c.key); despawnChunkSurface(world, _c.key); cancelWeatherCatchUp(world, _c.key); }); // ADR-860: a still-queued catch-up dies with the residency (the next load re-queues it)
 
   const mode = gameModeConfig(o.mode ?? "multiplayer", !!o.virtualPlayers, worldRules(world).aiHumans);
   const players = new Map<number, Player>();
@@ -815,6 +820,12 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // saved game -> blank light-blue world" hang: the worker/tab locked up in this loop). Those chunks install on their
   // own when the reads resolve (ChunkManager .then -> install); the tick loop's chunks.update() keeps streaming.
   for (let guard = 0; guard < 10_000; guard++) { chunks.update(); if (chunks.pendingLoads - chunks.inflightLoads <= 0) break; }
+  // ADR-860: the boot drain's chunk loads queued their weather catch-ups instead of running
+  // them inline; run the queue dry now, still at load time (behind the loading screen), so
+  // the spawn area's surfaces are caught up before the first tick — the same end state the
+  // synchronous ADR-798 pass produced. Async-provider chunks that install later queue as
+  // usual and are pumped across their first ticks by gameplay.weatherCatchUp.
+  drainWeatherCatchUps(world);
   // ADR-382: boot-area stamps complete synchronously, before the first tick, so the AI's
   // early gather/claim/campfire decisions see the same world as synchronous stamping
   // (ADR-203: the campfire came ~2400 ticks late when boot ruins were still assembling).
@@ -832,9 +843,17 @@ export function createGameServer(o: GameServerOptions): GameServer {
 
   const tickTimes: number[] = [];
   const step = (dt: number): void => { const t0 = performance.now(); world.step(dt); tickTimes.push(performance.now() - t0); if (tickTimes.length > 4096) tickTimes.splice(0, 2048); };
+  // ADR-860: read-only rollup of the tickTimes ring + NetServer deferrals (see the interface note).
+  const telemetry = (): { tickWorstMs: number; tickMeanMs: number; deferred: number } => {
+    let worst = 0, sum = 0;
+    for (const t of tickTimes) { if (t > worst) worst = t; sum += t; }
+    let deferred = 0;
+    for (const s of net.sessions.values()) deferred += s.stats.deferred;
+    return { tickWorstMs: worst, tickMeanMs: tickTimes.length ? sum / tickTimes.length : 0, deferred };
+  };
   const loop = new FixedLoop({ tickHz, step });
   return {
-    world, net, chunks, persist, loop, permissions, players, spawnPoints: worldSpawnPoints(world), mode: mode.mode, modeConfig: mode, population, markVirtual, setStreaming, stalls, appearance, chat, agents, step, tickTimes,
+    world, net, chunks, persist, loop, permissions, players, spawnPoints: worldSpawnPoints(world), mode: mode.mode, modeConfig: mode, population, markVirtual, setStreaming, stalls, appearance, chat, agents, step, tickTimes, telemetry,
     async shutdown() {
       if (!persist || closing) return { chunks: 0, players: 0 };
       await agents.flush();

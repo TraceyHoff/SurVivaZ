@@ -440,7 +440,7 @@ const session = new ClientSession({ storage: localStorage, slot: SLOT, sampleInp
   hashes: async () => { await isoReady.catch(() => undefined); const c = iso?.registry.cosmetics; return c?.size ? cosmeticsHashes(c) : undefined; } });
 let world = new World({ seed: 1234 }); installDemoWorld(world, "client");
 installFullscreenRestore();
-const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.entityCount, tick: () => world.tick, player: () => session.player, loadCost: () => loadCost.format(), serverLocation: () => serverLocation,
+const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.entityCount, tick: () => world.tick, player: () => session.player, loadCost: () => loadCost.format(), serverLocation: () => serverLocation, serverTelemetry: () => spTelemetry,
   // ADR-566: pieces + raw chunk.height terrain within 12 tiles of the player, for verbatim ADR-562 harness rebuilds.
   structureDump: () => {
     try {
@@ -686,6 +686,17 @@ function sendStoredLook(): void {
 }
 
 let pumpLocal: ((ms: number) => void) | undefined;
+/** ADR-860: latest server telemetry for ?diag=1, polled ~1/s while a local server runs (the
+ *  poll exists only under ?diag=1, so normal play pays nothing). Filled from the worker
+ *  protocol in singleplayer, or read straight off the in-tab game (in-tab fallback / host). */
+let spTelemetry: import("./local-worker-protocol.js").ServerTelemetry | undefined;
+let spTelemetryStop: (() => void) | undefined;
+function pollServerTelemetry(read: () => Promise<import("./local-worker-protocol.js").ServerTelemetry | undefined>): void {
+  spTelemetryStop?.(); spTelemetryStop = undefined; spTelemetry = undefined;
+  if (params.get("diag") !== "1") return;
+  const timer = setInterval(() => { void read().then((t) => { if (t) spTelemetry = t; }, () => { /* a stopped server just stops answering */ }); }, 1000);
+  spTelemetryStop = () => clearInterval(timer);
+}
 /** Singleplayer local-server status (./local.ts localStatus) once singleplayer starts; diag + camera fallback. */
 let spStatus: { state: string; error: string | undefined } | undefined;
 const settings = loadSettings();
@@ -734,7 +745,7 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
       localStatus.state = "starting";
       const inTab = await createLocalServer({ store, bots, devSandbox, worldRules: newWorldRules(fresh), ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}), ...(handoff ? { worldgenHandoff: handoff.box } : {}), ...(catalog ? { catalog } : {}), log });
       pumpLocal = inTab.pump; if (devSandbox) (window as { __qaServer?: unknown }).__qaServer = inTab.game; // ADR-145 QA: in-tab server (?worker=0)
-      local = { inWorker: false, createTransport: () => inTab.createTransport(), save: async () => { await inTab.game.persist?.saveAll(); }, stop: () => inTab.stop() };
+      local = { inWorker: false, createTransport: () => inTab.createTransport(), save: async () => { await inTab.game.persist?.saveAll(); }, telemetry: async () => inTab.game.telemetry(), stop: () => inTab.stop() };
     }
     await isoReady; await iso?.ensureWearShards();
     log(local.inWorker ? "server running in Web Worker" : "server running in tab");
@@ -743,6 +754,7 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     serverLocation = serverLocationNote(local.inWorker, params.get("worker") === "0");
     loadCost.note(serverLocation);
     const srv = local;
+    pollServerTelemetry(() => srv.telemetry()); // ADR-860: ?diag=1 only (see pollServerTelemetry)
     let wiped = false; // after "Delete save" nothing may write the slot again
     addEventListener("pagehide", () => { if (!wiped) void srv.save(); });
     leaveCurrent = async () => { if (!wiped) await srv.save(); };
@@ -795,6 +807,7 @@ async function startHost(chosenSeed?: number, spawnIndex?: number): Promise<void
       ...(iso?.registry.cosmetics?.size ? { catalog: iso.registry.cosmetics } : {}), log: (m) => console.info(`[host] ${m}`) });
   } catch (e) { backToMenu(`Couldn't host: ${e instanceof Error ? e.message : String(e)}`, "multiplayer"); return; }
   pumpLocal = host.local.pump;
+  pollServerTelemetry(async () => host.local.game.telemetry()); // ADR-860: the hosted server is in-tab — read its telemetry directly (?diag=1 only)
   const { formatRoomCode } = await dynImport(() => import("./p2p.js"));
   const end = (): void => { void host.leave().finally(() => backToMenu("Session ended.", "multiplayer")); };
   leaveCurrent = () => host.leave();
@@ -883,7 +896,11 @@ const settleForEntry = async (): Promise<boolean> => {
 /** ADR-797: stamp the re-tier spacing clock when the entry overlay lifts, so the first in-play
  *  re-tier's fast gap runs from entry instead of firing a few seconds into play. */
 const stampRetierClock = (): void => {
-  setTimeout(() => menus?.startWarm(), 6000); // ADR-846: idle-time warm of the first Crafting / Inventory / Map open (icon set + panel builders), after the entry churn (0-6 s)
+  // ADR-846: idle-time warm of the first Crafting / Inventory / Map open (icon set + panel builders), after the entry churn (0-6 s).
+  // ADR-860: the warm queue's one-shot builds may start on a timeout slot only while the quality
+  // governor's frame EMA is at its 20 ms target — never on frames already over budget (an
+  // unknown EMA, e.g. the Canvas2D path, counts as over budget: genuine idle slots still run).
+  setTimeout(() => menus?.startWarm({ overBudget: () => (iso?.renderer.quality?.governor.ema ?? Infinity) > 20 }), 6000);
   setPaletteSessionPlaying(true); // ADR-846: HUD-ready — palette workers stay up for the session (their teardown blocked the main thread mid-play)
   const r = iso?.renderer as unknown as { stampRetierClock?: () => void } | undefined;
   r?.stampRetierClock?.();

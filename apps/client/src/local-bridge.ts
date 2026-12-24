@@ -6,7 +6,7 @@
 import type { Channel, ClientTransport } from "@engine/net";
 import { snapshotCatalog } from "./catalog-snapshot.js";
 import type { CosmeticCatalogLike } from "@engine/core";
-import type { FromWorker, ToWorker, WorkerInit } from "./local-worker-protocol.js";
+import type { FromWorker, ServerTelemetry, ToWorker, WorkerInit } from "./local-worker-protocol.js";
 import type { HandoffTicket } from "./seed-handoff.js";
 import { regionPlanBuffers } from "@engine/world";
 
@@ -14,6 +14,8 @@ export interface LocalServerHandle {
   createTransport(): ClientTransport;
   save(): Promise<void>;
   stop(): Promise<void>;
+  /** ADR-860: one round trip for the server's diag telemetry (undefined on timeout / no answer). */
+  telemetry(): Promise<ServerTelemetry | undefined>;
   readonly inWorker: boolean;
 }
 export interface WorkerStatusSink { state: string; store: string; error: string | undefined }
@@ -41,6 +43,7 @@ export async function startWorkerServer(o: { dbName: string; bots: number; devSa
   const clients = new Map<number, WorkerClientTransport>(); let nextCid = 1;
   const reqs = new Map<number, { res: () => void; rej: (e: Error) => void }>(); let nextReq = 1;
   const call = (t: "save" | "stop"): Promise<void> => new Promise((res, rej) => { const req = nextReq++; reqs.set(req, { res, rej }); post({ t, req }); });
+  const treqs = new Map<number, (t: ServerTelemetry | undefined) => void>();
   let settle: ((ok: boolean, err?: string) => void) | undefined;
   worker.onmessage = (ev: MessageEvent<FromWorker>) => {
     const m = ev.data;
@@ -52,6 +55,7 @@ export async function startWorkerServer(o: { dbName: string; bots: number; devSa
       case "msg": clients.get(m.cid)?.deliver(m.bytes, m.ch); break;
       case "closed": clients.get(m.cid)?.closed(); clients.delete(m.cid); break;
       case "done": { const r = reqs.get(m.req); reqs.delete(m.req); if (r) { if (m.error) r.rej(new Error(m.error)); else r.res(); } break; }
+      case "telemetry": { const r = treqs.get(m.req); treqs.delete(m.req); r?.({ tickWorstMs: m.tickWorstMs, tickMeanMs: m.tickMeanMs, deferred: m.deferred }); break; }
       case "log": o.log?.(m.msg); break;
     }
   };
@@ -77,6 +81,7 @@ export async function startWorkerServer(o: { dbName: string; bots: number; devSa
     inWorker: true,
     createTransport: () => { const t = new WorkerClientTransport({ post }, nextCid++); clients.set(t.cid, t); return t; },
     save: () => call("save"),
+    telemetry: () => new Promise<ServerTelemetry | undefined>((res) => { const req = nextReq++; const to = setTimeout(() => { treqs.delete(req); res(undefined); }, 2000); treqs.set(req, (t) => { clearTimeout(to); res(t); }); post({ t: "telemetry", req }); }),
     stop: async () => { try { await call("stop"); } finally { worker.terminate(); } },
   };
 }

@@ -4,12 +4,17 @@ import type { CatalogSnapshot } from "./catalog-snapshot.js";
 import type { WorldgenHandoff } from "@engine/world";
 
 export interface WorkerInit { dbName: string; bots: number; devSandbox?: boolean; catalog?: CatalogSnapshot; worldRules?: { hordes: boolean; hordeGraceDays: number; aiHumans?: boolean; zombies?: boolean; creative?: boolean }; /** ADR-254: optional pinned world seed */ seed?: number; /** ADR-589: the creator's chosen spawn point index */ spawnIndex?: number; /** ADR-845: the seed screen's finished spawn points + region plans for `seed` (structured clone; the shore grids ride the transfer list) */ worldgenHandoff?: WorldgenHandoff }
+/** ADR-860: server diag telemetry (GameServer.telemetry): worst / mean world.step ms over the
+ *  server's retained tick window, plus the NetServer snapshot-budget deferral total. The client
+ *  polls it under ?diag=1 only, to attribute rubber banding (worker tick stalls vs deferral). */
+export interface ServerTelemetry { tickWorstMs: number; tickMeanMs: number; deferred: number }
 export type ToWorker =
   | { t: "init"; init: WorkerInit }
   | { t: "connect"; cid: number }
   | { t: "send"; cid: number; bytes: Uint8Array; ch: Channel }
   | { t: "close"; cid: number }
   | { t: "save"; req: number }
+  | { t: "telemetry"; req: number }
   | { t: "stop"; req: number };
 export type FromWorker =
   | { t: "status"; state: string; store: string; error: string | undefined }
@@ -19,4 +24,5 @@ export type FromWorker =
   | { t: "msg"; cid: number; bytes: Uint8Array; ch: Channel }
   | { t: "closed"; cid: number }
   | { t: "done"; req: number; error?: string }
+  | { t: "telemetry"; req: number; tickWorstMs: number; tickMeanMs: number; deferred: number }
   | { t: "log"; msg: string };
