@@ -23,6 +23,9 @@ export interface Terrain { tileAt(tx: number, ty: number): number; heightAt(tx: 
   /** ADR-263 (authority, optional): raw stored height (flowing water keeps its offset encoding). */ rawHeightAt?(tx: number, ty: number): number;
   /** ADR-263: whether (tx,ty) is in a loaded chunk (terrain edits / water flow only touch loaded ground). */ loaded?(tx: number, ty: number): boolean;
   /** ADR-263: write a tile id / raw height (shovel edits, flowing water). */ setTile?(tx: number, ty: number, id: number): void; setRawHeight?(tx: number, ty: number, h: number): void;
+  /** ADR-863 (authority, optional): set/clear the tile's FLOW_FLOOD mark in its chunk's flow bytes —
+   *  the render-only marker that tells every client's drain planner "this natural water tile is
+   *  storm/seasonal flood water" (the flood system maintains it; see flood.ts). */ setFloodMark?(tx: number, ty: number, on: boolean): void;
   /** ADR-796: keys of the chunks currently resident in the streaming map (absent on stub terrains). */ loadedChunkKeys?(): ChunkKey[] }
 export const TerrainRes = defineResource<Terrain>("gameplay.Terrain");
 export function terrainFromTileMap(map: TileMap): Terrain {
@@ -32,6 +35,7 @@ export function terrainFromTileMap(map: TileMap): Terrain {
     rawHeightAt: (tx, ty) => map.getChunk(tileToChunk(tx), tileToChunk(ty))?.getHeight(tileToLocal(tx), tileToLocal(ty)) ?? 0,
     loaded: (tx, ty) => map.getChunk(tileToChunk(tx), tileToChunk(ty)) !== undefined,
     setTile: (tx, ty, id) => { map.getChunk(tileToChunk(tx), tileToChunk(ty))?.set(tileToLocal(tx), tileToLocal(ty), id); },
+    setFloodMark: (tx, ty, on) => { map.getChunk(tileToChunk(tx), tileToChunk(ty))?.setFlowFlood(tileToLocal(tx), tileToLocal(ty), on); },
     setRawHeight: (tx, ty, h) => { map.getChunk(tileToChunk(tx), tileToChunk(ty))?.setHeight(tileToLocal(tx), tileToLocal(ty), h); },
     loadedChunkKeys: () => [...map.loadedChunks()].map((c) => c.key),
   };

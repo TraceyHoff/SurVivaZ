@@ -54,11 +54,16 @@ describe("ADR-533 network rivers push you downstream", () => {
 
   it("riverCurrentAt: undefined on land, on a lake, and on sink water (still water)", () => {
     const w = makeWorld();
-    // Land beside the channel (a bank tile — not a channel, not water).
+    // Land beside the channel (a bank tile — not a channel, not water). ADR-863: rivers
+    // proper run up to 8 wide now, so the mid-channel tile's immediate neighbours are all
+    // channel water — scan outward along the axes for the first true land tile (not a
+    // network tile, not deep or shallow water).
     let land: { tx: number; ty: number } | undefined;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const tx = CH.tx + dx, ty = CH.ty + dy;
-      if (gen.tileAt(tx, ty) !== 1) { land = { tx, ty }; break; }
+    for (let d = 1; d <= 5 && !land; d++) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const tx = CH.tx + dx * d, ty = CH.ty + dy * d;
+        if (!net.tiles.has(`${tx},${ty}`) && gen.tileAt(tx, ty) !== 1 && gen.tileAt(tx, ty) !== 8) { land = { tx, ty }; break; }
+      }
     }
     expect(land, "a bank tile beside the channel").toBeDefined();
     expect(G.riverCurrentAt(w, land!.tx + 0.5, land!.ty + 0.5)).toBeUndefined();

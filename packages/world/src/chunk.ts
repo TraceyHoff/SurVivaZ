@@ -9,8 +9,13 @@ export type ChunkKey = string;
 /** Tile ids are u16 numeric ids into a tile registry (0 = empty). */
 /** ADR-743 flow byte: bits 0-2 downstream direction (0 none, 1 +x, 2 +y, 3 -x, 4 -y), bit 3 diagonal (the other axis
  *  carries >= 40% of the vector: the renderer blends the _x / _y surface orientations), bit 4 delta sand, bit 5 lake
- *  outlet (first tile of an outflow). Bits 6-7 reserved (0). */
-export const FLOW_DIR_MASK = 7, FLOW_DIAGONAL = 8, FLOW_DELTA = 16, FLOW_OUTLET = 32;
+ *  outlet (first tile of an outflow). Bit 7 reserved (0).
+ *  ADR-863: bit 6 (FLOW_FLOOD) is the storm-flood marker — the ONE bit the generator never writes. The flood
+ *  system (gameplay) sets it on a tile while that tile is storm/seasonal flood water (a natural WATER_TILE,
+ *  indistinguishable in the tile data from lake water) and clears it when the flood drains, so the renderer
+ *  can give exactly the flooded tiles the flood-flow treatment without any tile-data heuristic. Runtime
+ *  state, not worldgen: a regenerated chunk loses it and the flood system re-stamps it (see flood.ts). */
+export const FLOW_DIR_MASK = 7, FLOW_DIAGONAL = 8, FLOW_DELTA = 16, FLOW_OUTLET = 32, FLOW_FLOOD = 64;
 /** World axis delta for a FLOW_DIR_MASK value (index 0 = none). */
 export const FLOW_DIR_DELTA: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]];
 /** Encode a downstream vector as a flow byte (dominant axis, ties to x; 0 for a zero vector). */
@@ -30,6 +35,9 @@ export class Chunk {
   flow: Uint8Array | undefined;
   /** ADR-263: height edits since the last drain (heights have no delta stream; TileSync resends the chunk in full). */
   heightEdited = false;
+  /** ADR-863: flow-byte edits since the last drain (FLOW_FLOOD marks; flow has no delta stream either —
+   *  TileSync resends the chunk in full, exactly like a height edit). */
+  flowEdited = false;
   /** Set when tiles change; cleared by whoever persists/streams the chunk. */
   dirty = false; version = 0;
   /** Tile edits since the last drain: flat triples (index, old, new). Only recorded when old !== new. */
@@ -49,6 +57,15 @@ export class Chunk {
     const i = ly * CHUNK_SIZE + lx; if (this.height[i] === h) return;
     this.height[i] = h; this.dirty = true; this.version++; this.heightEdited = true; this.changeSink?.add(this);
   }
+  /** ADR-863: set/clear this tile's FLOW_FLOOD mark (allocates the flow array on first use). Bookkeeping
+   *  mirrors setHeight: a real change bumps the version and flags the chunk for a Full resend. */
+  setFlowFlood(lx: number, ly: number, on: boolean): void {
+    const i = ly * CHUNK_SIZE + lx;
+    const cur = this.flow?.[i] ?? 0; const next = on ? cur | FLOW_FLOOD : cur & ~FLOW_FLOOD;
+    if (next === cur) return;
+    (this.flow ??= new Uint8Array(CHUNK_AREA))[i] = next;
+    this.dirty = true; this.version++; this.flowEdited = true; this.changeSink?.add(this);
+  }
 }
 const I32 = (n: number): number => n | 0;
 export const chunkKey = (cx: number, cy: number): ChunkKey => `${I32(cx)},${I32(cy)}`;
@@ -63,7 +80,8 @@ export const chunkKeyOf = (x: number, y: number): ChunkKey => chunkKey(Math.floo
 
 /** Plain chunk container (no streaming). ChunkManager builds on it. */
 export interface TileChangeSet { key: ChunkKey; chunk: Chunk; version: number; /** flat (index, old, new) triples in edit order */ changes: number[];
-  /** ADR-263: heights changed too (no delta encoding: replicate the whole chunk). */ heights?: boolean }
+  /** ADR-263: heights changed too (no delta encoding: replicate the whole chunk). */ heights?: boolean;
+  /** ADR-863: flow bytes changed too (FLOW_FLOOD marks; no delta encoding: replicate the whole chunk). */ flow?: boolean }
 /** ADR-506: the chunk table; every structural change (set / delete / clear) bumps `gen`, so TileMap.getChunk can keep a
  *  one-entry (cx, cy) -> chunk cache that is exact even when a subclass (ChunkManager) edits the map directly. */
 export class ChunkTable extends Map<ChunkKey, Chunk> {
@@ -90,8 +108,9 @@ export class TileMap {
     const out: TileChangeSet[] = [];
     for (const c of this.changed) {
       const heights = c.heightEdited; c.heightEdited = false;
-      if ((!c.tileChanges.length && !heights) || this.chunks.get(c.key) !== c) { c.tileChanges.length = 0; continue; }
-      out.push({ key: c.key, chunk: c, version: c.version, changes: c.tileChanges.splice(0), ...(heights ? { heights: true } : {}) });
+      const flow = c.flowEdited; c.flowEdited = false;
+      if ((!c.tileChanges.length && !heights && !flow) || this.chunks.get(c.key) !== c) { c.tileChanges.length = 0; continue; }
+      out.push({ key: c.key, chunk: c, version: c.version, changes: c.tileChanges.splice(0), ...(heights ? { heights: true } : {}), ...(flow ? { flow: true } : {}) });
     }
     this.changed.clear(); return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   }

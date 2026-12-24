@@ -16,7 +16,7 @@ import { DEFAULT_BANDS, type GeneratedChunk, type NodePlacement, type Procedural
  * cached rows, so they are unaffected. The fingerprint test (adr827_worldgen_fingerprint.test.ts) fails when the
  * generator's output moves without a bump here.
  */
-export const WORLDGEN_CACHE_VERSION = 3; // ADR-862: plains mask changed wilderness heights (new worlds)
+export const WORLDGEN_CACHE_VERSION = 4; // ADR-863: linked rivers + 2–8 widths changed river plans (new worlds); ADR-862 was v3
 
 const stable = (v: unknown): string => {
   if (v === undefined) return "u";

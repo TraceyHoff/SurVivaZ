@@ -13,6 +13,10 @@
  *    height — the raw height never changes, so it renders flat at surface 0 and freezes in winter,
  *    ADR-450), never flow-encoded. A tile with a piece / node / crop on it never floods
  *    (terrainTileBlocked, the flow system's occupancy rule); a dug tile belongs to the dug flow.
+ *  - ADR-863: while a tile is flooded it also carries the FLOW_FLOOD mark in its chunk's flow bytes
+ *    (set at flood time, cleared at drain, re-stamped on the silt-sweep cadence) — the render-only
+ *    signal that lets clients give flood water the flowing treatment without mistaking lake water
+ *    for flood water. The water itself stays natural (the ADR-467 pins above are untouched).
  *  - Recession: each flooded tile is a persistent FloodTile entity (origTile, drainTick, kind, dist).
  *    Storm tiles drain drainAfterSeconds after flooding, outermost first (one distance step every
  *    drainStepSeconds), at most drainPerStep per step — the flood shrinks back toward the river over
@@ -120,6 +124,12 @@ function floodTile(world: World, t: Terrain, tx: number, ty: number, dist: numbe
   const setTile = t.setTile; if (!setTile) return 0;
   const origTile = t.tileAt(tx, ty);
   setTile(tx, ty, WATER_TILE); // natural water: the raw height (the bed) is left alone, so it renders flat at surface 0 and freezes
+  // ADR-863: stamp the FLOW_FLOOD mark so every client's drain planner knows this natural
+  // water tile is flood water (the tile data alone cannot say so — it is identical to lake
+  // water). The mark is render-only state in the chunk's flow bytes, streamed with the
+  // chunk's next Full section; the drain below clears it, and the maintenance sweep in
+  // floodSystem re-stamps it if a chunk regeneration ever loses it.
+  t.setFloodMark?.(tx, ty, true);
   noteNewlyWet(world, tx, ty); // ADR-757: flood water destroys the resource nodes it covers
   const drainTick = kind === FLOOD_KIND_STORM
     ? world.tick + secondsToTicks(FLOOD.drainAfterSeconds, DT) + (FLOOD.maxDistance - dist) * secondsToTicks(FLOOD.drainStepSeconds, DT)
@@ -179,6 +189,7 @@ function floodDrain(world: World, t: Terrain): number {
     world.set(surf, ChunkSurface, { wetness: 255 });
     if (isWaterId(t.tileAt(d.tx, d.ty))) {
       setTile(d.tx, d.ty, f.origTile); n++;
+      t.setFloodMark?.(d.tx, d.ty, false); // ADR-863: the flood is gone from this tile — its mark lapses with it
       // ADR-787: the flood also leaves SILT — the record converts in place (FloodTile off, Silt
       // on, same entity) so the tile stays watered + fertile for FLOOD.siltDays after the water
       // leaves; farming reads it on the crop cadence and the sweep clears it when it washes out.
@@ -188,6 +199,7 @@ function floodDrain(world: World, t: Terrain): number {
       world.add(d.e, Silt, { untilTick: world.tick + siltTicks, fed: 0 });
     } else {
       // something else changed the tile (a player filled it with earth) — the flood record just goes away
+      t.setFloodMark?.(d.tx, d.ty, false); // ADR-863: clear any stale mark on the edited tile
       world.destroy(d.e);
     }
   }
@@ -237,6 +249,19 @@ export function floodSystem(world: World): void {
   if (world.tick - fst.lastSiltSweep >= 200) {
     fst.lastSiltSweep = world.tick;
     for (const e of [...world.query([Silt])]) if (world.get(e, Silt)!.untilTick <= world.tick) world.destroy(e);
+    // ADR-863: re-stamp FLOW_FLOOD marks on the same slow cadence. The mark lives in the
+    // chunk's flow bytes, which are seed-derived render data — a chunk regenerated after
+    // an unload (or a world reloaded mid-flood) comes back without it, while the
+    // persistent FloodTile record remains. Re-asserting the mark on water tiles only
+    // (setFlowFlood writes solely on an actual change) heals the marker within one sweep
+    // and costs one entity scan per 200 ticks, bounded by the live flood's size.
+    if (t.setFloodMark) {
+      for (const e of world.query([FloodTile, Transform])) {
+        const tr = world.get(e, Transform)!; const tx = Math.floor(tr.x), ty = Math.floor(tr.y);
+        if (t.loaded && !t.loaded(tx, ty)) continue;
+        if (isWaterId(t.tileAt(tx, ty))) t.setFloodMark(tx, ty, true);
+      }
+    }
   }
 }
 /** The rain seed, on WeatherChanged (once per world). ADR-626: floods happen only when it rains,

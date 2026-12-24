@@ -91,7 +91,8 @@ export interface RiverChannel {
   delta: { x: number; y: number }[];
   /** Stream order: 1 = headwater; a channel fed by a tributary is 2+, widened downstream. */
   order: number;
-  /** Painted width at the mouth (1..3 tiles). */
+  /** Painted width at the mouth (1..3 tiles; ADR-863 linked plans: 2..8 for rivers
+   *  proper, 1 for tiny streams). */
   widthAtMouth: number;
   /** Carve footprint (centreline + widening + sink/delta), absolute coords. */
   bbox: { x0: number; y0: number; x1: number; y1: number };
@@ -131,6 +132,17 @@ export interface RiverNetworkContext {
    *  >= 2 feeder rivers in and >= 1 outflow river out (see planRiverNetwork). Empty when
    *  the region has no huge lake. */
   hugeLakes?: { x: number; y: number; r: number }[];
+  /** ADR-863: linked-river plans. Absent/false = the ADR-533/534/671/862 planner,
+   *  byte-identical (worlds stamped TERRAIN_GEN < 2 keep their river plans forever).
+   *  True: every lake/pond in `lakes` gets >= 1 outflow to the nearest other water (the
+   *  ADR-534 outflow machinery generalised beyond huge lakes), every confluence counts
+   *  toward the parent's width, and rivers proper run 2–8 tiles wide (see the widths
+   *  pass). The generator passes it for TERRAIN_GEN >= 2 worlds only. */
+  linked?: boolean;
+  /** ADR-863: the connectable lake/pond discs (absolute coords) — each gets an outflow
+   *  guarantee under `linked`. The great lake is NOT in this list (its ADR-534 pass
+   *  already guarantees feeders + outflow). */
+  lakes?: { x: number; y: number; r: number }[];
   /** ADR-742: natural drainage (world-gen v2). Absent = the ADR-533 v1 planner, byte-identical. */
   drainage?: { starter?: boolean };
   /** ADR-862: true when the generator runs the plains-masked field (new worlds only — the
@@ -445,7 +457,9 @@ export function profileChannelLevels(levels: readonly number[], ground: readonly
  * after the lake pass, every sink pond gets outlet attempts of the same shape, so a
  * pond that can reach the network joins it instead of dead-ending. Widths are
  * assigned in a second pass: a channel widens by 1 downstream of each tributary that joins
- * it (cap 3 tiles).
+ * it (cap 3 tiles). ADR-863 (ctx.linked only): after the huge-lake pass, every ordinary
+ * lake/pond gets the same outflow guarantee, every confluence records a join, and the
+ * width pass runs rivers proper at 2 + joins (cap 8) with tiny streams at 1.
  */
 /** ADR-742: the starter creek stays inside this Chebyshev radius of the origin — inside ADR-619's 160-tile fade window,
  *  where heights never consult the region shore grid (building it cost 1.7-2.2 s at world creation). */
@@ -472,10 +486,20 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
    *  region-local coords, so the wrappers below convert. */
   const lowWaterAt = (x: number, y: number): boolean => ctx.isLowWater(x - ctx.ox, y - ctx.oy);
   const blockedAt = (x: number, y: number): boolean => ctx.isBlocked(x - ctx.ox, y - ctx.oy);
+  /** ADR-863 (linked plans only): a massif's summit cap is blocked ground for walks. The
+   *  denser linked web sends walks contouring along massif flanks that ADR-533's sparser
+   *  web never reached; a walk that boxes in inside the cap stamps its sink pond ON the
+   *  summit and decapitates the peak (measured seed 1 region (1,1): a snowmelt main sank
+   *  3 tiles from a cone's peak tile — summit read 29 against a target of 57). Blocking
+   *  the cap (the inner fifth of the disc, at least 10 tiles) makes such a walk box in on
+   *  the flank below, where a tarn is ordinary terrain. Unlinked plans keep the ADR-533
+   *  walkable field exactly. */
+  const nearSummitCap = (x: number, y: number): boolean =>
+    ctx.massifs.some((m) => Math.hypot(x - m.cx, y - m.cy) <= Math.max(10, Math.ceil(m.radius * 0.2)));
   /** What a walk may not step on: the generator's blocks plus every slope wedge (a channel
    *  must never enter the approach sector — see inSlopeWedge). The walk's boxed-in report
    *  calls these "blocked". */
-  const walkBlocked = (x: number, y: number): boolean => blockedAt(x, y) || inSlopeWedge(ctx, x, y);
+  const walkBlocked = (x: number, y: number): boolean => blockedAt(x, y) || inSlopeWedge(ctx, x, y) || (ctx.linked ? nearSummitCap(x, y) : false);
   /** Per-plan tile cache for the walks: a walk queries each corridor tile ~twice as it passes
    *  (a tile beside the path is a neighbour for 2–3 consecutive steps), and every query costs
    *  a layout lookup plus a noise evaluation. One combined lookup per tile, cached, roughly
@@ -504,7 +528,29 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
   const channels: RiverChannel[] = [];
   // Join records for the width pass: parent channel index + centreline index of the join +
   // the side the tributary approached from (the channel widens toward the tributary first).
-  const joins: { parent: number; atIndex: number; side: number }[] = [];
+  const joins: { parent: number; atIndex: number; side: number; child: number }[] = [];
+  // ADR-863: rivers proper (mains, lake feeders, lake/pond outflows) — the channels the
+  // linked width model widens to 2–8. Tributaries, sink outlets and the region-zero
+  // starter creek are tiny streams and stay 1 wide; they are simply never added here.
+  // Consulted only under ctx.linked (unlinked plans keep the ADR-533 widths exactly).
+  const proper = new Set<RiverChannel>();
+  /** ADR-863: record a confluence join against the channel owning `end` (linked plans
+   *  only — every confluence adds water, so every confluence widens the parent below it;
+   *  unlinked plans record tributary joins only, in buildTributary, exactly as ADR-533). */
+  const recordJoin = (child: RiverChannel, end: { x: number; y: number }): void => {
+    const owner = channels.findIndex((c) => c !== child && c.centreline.some((t) => t.x === end.x && t.y === end.y));
+    if (owner < 0) return;
+    const oc = channels[owner]!;
+    const at = oc.centreline.findIndex((t) => t.x === end.x && t.y === end.y);
+    if (at < 0) return;
+    const jt = oc.centreline[at]!;
+    const nx = oc.centreline[Math.min(at + 1, oc.centreline.length - 1)]!;
+    let pdx = nx.x - jt.x, pdy = nx.y - jt.y;
+    const pl = Math.hypot(pdx, pdy) || 1; pdx /= pl; pdy /= pl;
+    const mouth = child.centreline[child.centreline.length - 1]!;
+    const side = (mouth.x - jt.x) * -pdy + (mouth.y - jt.y) * pdx;
+    joins.push({ parent: owner, atIndex: at, side: side === 0 ? 1 : Math.sign(side), child: channels.indexOf(child) });
+  };
 
   /** Build one channel from a source: walk to the nearest water (up to 3 targets), else sink. */
   const buildMain = (sx: number, sy: number, kind: "spring" | "snowmelt"): RiverChannel | undefined => {
@@ -575,7 +621,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
           const mouth = ch.centreline[ch.centreline.length - 1]!;
           // Side = the sign of the approach projected onto the parent's left normal.
           const side = (mouth.x - jt.x) * -pdy + (mouth.y - jt.y) * pdx;
-          joins.push({ parent: owner, atIndex: at, side: side === 0 ? 1 : Math.sign(side) });
+          joins.push({ parent: owner, atIndex: at, side: side === 0 ? 1 : Math.sign(side), child: channels.indexOf(ch) });
         }
       }
       return ch;
@@ -629,6 +675,10 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       }
     }
     channels.push(ch);
+    // ADR-863: under linked plans a confluence from ANY channel (a main joining an earlier
+    // main, an outflow joining the network) widens the parent below the join — tributaries
+    // record their own join in buildTributary, exactly as ADR-533 did for every plan.
+    if (ctx.linked && kind !== "tributary" && endKind === "channel") recordJoin(ch, end);
     // Later streams see this channel's centreline as a confluence target from now on.
     for (const t of centreline) if (!painted.has(keyOf(t.x, t.y))) painted.set(keyOf(t.x, t.y), t.level);
     return ch;
@@ -662,7 +712,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       cands.push({ x, y, h: heightAt(x, y) });
     }
     const pick = pickSource(cands);
-    if (pick) buildMain(pick.x, pick.y, "spring");
+    if (pick) { const ch = buildMain(pick.x, pick.y, "spring"); if (ch) proper.add(ch); }
   }
   const snowmelt = 1 + (rng.next() < 0.5 ? 1 : 0);
   for (let s = 0; s < snowmelt; s++) {
@@ -673,11 +723,14 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       cands.push({ x, y, h: heightAt(x, y) });
     }
     const pick = pickSource(cands);
-    if (pick) buildMain(pick.x, pick.y, "snowmelt");
+    if (pick) { const ch = buildMain(pick.x, pick.y, "snowmelt"); if (ch) proper.add(ch); }
   }
   // ---- tributaries: join a main mid-course (guaranteed confluences) ----
+  // ADR-863: linked plans grow a denser web — up to 4 tributaries (the extra confluences
+  // are what let the biggest rivers accumulate the flow the 2–8 width model reads).
   const mains = channels.length;
-  for (let t = 0; t < 2 && channels.length < mains + 2; t++) {
+  const tribCap = ctx.linked ? 4 : 2;
+  for (let t = 0; t < tribCap && channels.length < mains + tribCap; t++) {
     if (!channels.length) break;
     const parent = Math.floor(rng.next() * channels.length);
     const p = channels[parent]!;
@@ -698,6 +751,10 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
   // feeder/outflow walk is simply retried elsewhere, never sunk into a sink pond at the shore).
   const inHugeLake = (x: number, y: number): boolean =>
     (ctx.hugeLakes ?? []).some((L) => Math.hypot(x + 0.5 - L.x, y + 0.5 - L.y) <= L.r);
+  /** ADR-863: the in-disc predicate for one connectable body (the outflow builder below is
+   *  shared between the ADR-534 huge lakes and the ADR-863 lake/pond pass). */
+  const inDisc = (body: { x: number; y: number; r: number }) => (x: number, y: number): boolean =>
+    Math.hypot(x + 0.5 - body.x, y + 0.5 - body.y) <= body.r;
   const feedersInto = (lake: { x: number; y: number; r: number }): number =>
     channels.filter((c) => c.endKind === "water" && Math.hypot(c.end.x + 0.5 - lake.x, c.end.y + 0.5 - lake.y) <= lake.r).length;
   const hasOutflow = (lake: { x: number; y: number; r: number }): boolean =>
@@ -763,6 +820,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       }
       const ch = finishChannel("spring", { x: sx, y: sy }, w);
       if (!ch) continue;
+      proper.add(ch); // ADR-863: a huge-lake feeder is a river proper, wherever it ended
       // Counts only when the mouth is actually in the lake — a nearer pond or sea can still
       // steal the walk if the corridor check missed it. A feeder that ended elsewhere stays
       // in the network (it is a real stream — it just doesn't count toward this lake's two),
@@ -771,7 +829,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     }
     return false;
   };
-  const buildOutflow = (lake: { x: number; y: number; r: number }): boolean => {
+  const buildOutflow = (lake: { x: number; y: number; r: number }, inBody: (x: number, y: number) => boolean): boolean => {
     // Outlet starts: a dense scan of the shore ring (every degree, r+1..r+3) for the LOWEST
     // land tiles adjacent to lake water — the lake's natural outlet. Random sampling misses
     // them: seed 1's shore has only 12/1080 tiles at height 1..4 (the boat-enterable band —
@@ -796,7 +854,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
         if (inSlopeWedge(ctx, x, y)) continue;
         const h = spotH(x, y);
         if (h < (ctx.plains ? 0 : 1)) continue;
-        if (!N4.some(([dx, dy]) => inHugeLake(x + dx, y + dy))) continue;
+        if (!N4.some(([dx, dy]) => inBody(x + dx, y + dy))) continue;
         spots.push({ x, y, h });
       }
     }
@@ -821,7 +879,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     }
     for (const start of starts) {
       // Nearest OTHER water (the lake itself excluded from the target scan).
-      const targets = nearestWaterTargets(ctx, start.x, start.y, heightAt(start.x, start.y), 3, 12, (x, y) => inHugeLake(x, y));
+      const targets = nearestWaterTargets(ctx, start.x, start.y, heightAt(start.x, start.y), 3, 12, (x, y) => inBody(x, y));
       if (!targets.length) continue;
       for (const t of targets) {
         const w = walkStream({
@@ -834,14 +892,15 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
           heightAt: (x, y) => ctx.shoreHeightAt ? ctx.shoreHeightAt(x, y) : tileInfo(x, y).h,
           // Lake tiles are neither water nor steps for this walk (the blocked wrapper below
           // covers steps; the end check must not fire on the lake the outlet leaves).
-          isLowWater: (x, y) => tileInfo(x, y).water && !inHugeLake(x, y),
-          channelAt, isBlocked: (x, y) => tileInfo(x, y).blocked || inHugeLake(x, y), inWindow,
+          isLowWater: (x, y) => tileInfo(x, y).water && !inBody(x, y),
+          channelAt, isBlocked: (x, y) => tileInfo(x, y).blocked || inBody(x, y), inWindow,
         });
         if (w.boxedIn) {
           continue;
         }
         const ch = finishChannel("outflow", { ...start }, w);
         if (!ch) continue;
+        proper.add(ch); // ADR-863: a lake/pond outflow is a river proper, wherever it ended
         // An end at a channel is a real confluence, but not a proven outflow to still water
         // — keep it (it is a real stream) and try another target for the proven one.
         if (ch.endKind === "water") return true;
@@ -853,7 +912,25 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     for (let n = feedersInto(lake); n < 2; n++) {
       if (!buildFeeder(lake)) break;
     }
-    if (!hasOutflow(lake)) buildOutflow(lake);
+    if (!hasOutflow(lake)) buildOutflow(lake, inHugeLake);
+  }
+
+  // ---- ADR-863: lake/pond connections — every ordinary body gets an outflow ----
+  // The ADR-534 guarantee covered only the great lake; the layout's ordinary lake and
+  // pond were dead ends (a main could end in one, but nothing ever flowed out, and no
+  // pass tried to link body to body). Under linked plans each of them gets the same
+  // outflow treatment: a level-1 outlet stream from the body's lowest shore to the
+  // nearest OTHER water (the shared buildOutflow — its target scan excludes the body
+  // itself, so the link always lands somewhere else: another lake, a pond, the sine
+  // river, the sea, or a confluence into the network). Failed attempts leave no ditch,
+  // exactly as ADR-534. Runs before the sink-outlet pass so sink outlets can join the
+  // new channels, and before the widths pass so outflows widen as rivers proper.
+  // A body already holding an outflow (a sink outlet or an earlier pass reached its
+  // shore first) is not given a second one.
+  if (ctx.linked) {
+    for (const body of ctx.lakes ?? []) {
+      if (!hasOutflow(body)) buildOutflow(body, inDisc(body));
+    }
   }
 
   // ---- ADR-671: sink outlets — a sink pond joins the network when it can ----
@@ -1030,7 +1107,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       cands.push({ x, y, h });
     }
     const pick = cands[0];
-    if (pick) buildMain(pick.x, pick.y, "spring");
+    if (pick) { const ch = buildMain(pick.x, pick.y, "spring"); if (ch) proper.add(ch); }
   }
 
   } else {
@@ -1063,6 +1140,31 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
   // channel's course — its realised height MUST be the channel's level (the tests assert
   // it) — so a widening tile from an earlier channel must never occupy a later channel's
   // centreline tile. Widenings/sinks/deltas are subordinate: they skip occupied tiles.
+  // ADR-863: the width model under linked plans — rivers proper (the `proper` set) start
+  // at 2 wide and grow with the flow they carry: each confluence at or upstream of the
+  // tile adds the joining channel's whole accumulated flow (a tributary that itself
+  // collected an outflow brings more water than a bare trickle), capped at 8; tiny
+  // streams stay 1. Unlinked plans keep the ADR-533 model for every channel (1 + joins,
+  // cap 3). A channel can only join an EARLIER channel (the walk ends at tiles painted
+  // before it started), so child indices exceed parent indices and the flow accumulation
+  // resolves in one reverse pass.
+  const flow = new Array<number>(channels.length).fill(1);
+  if (ctx.linked) {
+    for (let ci = channels.length - 1; ci >= 0; ci--) {
+      let f = 1;
+      for (const j of joins) if (j.parent === ci) f += flow[j.child]!;
+      flow[ci] = f;
+    }
+  }
+  const widthAtFor = (ch: RiverChannel, chJoins: { atIndex: number; child: number }[], i: number): number => {
+    if (!ctx.linked) return Math.min(3, 1 + chJoins.reduce((n, j) => n + (j.atIndex <= i ? 1 : 0), 0));
+    if (!proper.has(ch)) return 1;
+    let carried = 0;
+    for (const j of chJoins) if (j.atIndex <= i) carried += flow[j.child]!;
+    // Baseflow growth: a long river is a big river even between confluences (real
+    // discharge grows along the course, not only at joins) — +1 per 160 tiles flowed.
+    return Math.min(8, 2 + carried + Math.floor(i / 160));
+  };
   const paintCentre = (ch: RiverChannel, x: number, y: number, level: number, dx: number, dy: number): void => {
     const k = keyOf(x, y);
     if (tiles.has(k)) return; // centrelines never overlap (a walk never steps on a channel)
@@ -1077,7 +1179,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     const chJoins = joins.filter((j) => j.parent === ci).sort((a, b) => a.atIndex - b.atIndex);
     // Order: 1 + the number of tributaries feeding it (a channel fed by a tributary is order 2+).
     ch.order = 1 + chJoins.length;
-    const widthAt = (i: number): number => Math.min(3, 1 + chJoins.filter((j) => j.atIndex <= i).length);
+    const widthAt = (i: number): number => widthAtFor(ch, chJoins, i);
     ch.widthAtMouth = widthAt(ch.centreline.length - 1);
     for (let i = 0; i < ch.centreline.length; i++) {
       const t = ch.centreline[i]!;
@@ -1099,7 +1201,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       const j = chJoins.find((jj) => jj.atIndex <= i);
       return j ? j.side : 1;
     };
-    const widthAt = (i: number): number => Math.min(3, 1 + chJoins.filter((j) => j.atIndex <= i).length);
+    const widthAt = (i: number): number => widthAtFor(ch, chJoins, i);
     const paintSide = (x: number, y: number, level: number, dx: number, dy: number): void => {
       const k = keyOf(x, y);
       if (tiles.has(k)) return; // first channel wins — never overwrite another channel's tile
@@ -1115,15 +1217,20 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       let dx = next.x - t.x, dy = next.y - t.y;
       const len = Math.hypot(dx, dy) || 1;
       dx /= len; dy /= len;
-      // Widen downstream of each join: the extra tile goes on the join side first (the side
-      // the tributary came from), then the other side. A side tile is skipped when the ground
-      // beside the channel falls more than 2 below the channel level (no perched bank).
+      // Widen downstream of each join: the extra tiles go on the join side first (the side
+      // the tributary came from), then alternate sides outward — join side 1, other side 1,
+      // join side 2, ... (ADR-863: out to ±3 a side at width 8; at the ADR-533 widths 2–3
+      // this paints exactly the same tiles in exactly the same order). A side tile is
+      // skipped when the ground beside the channel falls more than 2 below the channel
+      // level (no perched bank) — checked per offset tile, against the centreline level
+      // every side tile carries.
       const w = widthAt(i);
       if (w > 1) {
         const joinSide = sideAt(i);
-        const sides: number[] = [joinSide, -joinSide];
-        for (let s = 0; s < w - 1 && s < sides.length; s++) {
-          const px = Math.round(-dy * sides[s]!), py = Math.round(dx * sides[s]!);
+        for (let s = 0; s < w - 1; s++) {
+          const dist = Math.floor(s / 2) + 1;
+          const side = s % 2 === 0 ? joinSide : -joinSide;
+          const px = Math.round(-dy * side) * dist, py = Math.round(dx * side) * dist;
           if (px === 0 && py === 0) continue;
           const x = t.x + px, y = t.y + py;
           if (tiles.has(keyOf(x, y))) continue;
@@ -1155,13 +1262,20 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
         }
       }
     }
+    // ADR-863: the fan record is pruned to the tiles actually painted — a fan tile claimed
+    // earlier by another channel's centreline or widening (a crossing the denser linked
+    // networks make common) stays that channel's water, and the record must not claim it
+    // as this channel's sand.
+    const keptDelta: { x: number; y: number }[] = [];
     for (const d of ch.delta) {
       const k = keyOf(d.x, d.y);
       if (tiles.has(k)) continue;
       tiles.set(k, { kind: "delta", level: 1, dx: 0, dy: 0 });
+      keptDelta.push(d);
       if (d.x < ch.bbox.x0) ch.bbox.x0 = d.x; if (d.x > ch.bbox.x1) ch.bbox.x1 = d.x;
       if (d.y < ch.bbox.y0) ch.bbox.y0 = d.y; if (d.y > ch.bbox.y1) ch.bbox.y1 = d.y;
     }
+    ch.delta = keptDelta;
     if (!Number.isFinite(ch.bbox.x0)) ch.bbox = { x0: ch.source.x, y0: ch.source.y, x1: ch.source.x, y1: ch.source.y };
   }
 

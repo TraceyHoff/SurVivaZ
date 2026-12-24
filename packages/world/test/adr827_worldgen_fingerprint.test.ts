@@ -8,8 +8,8 @@ import { ProceduralGenerator, WORLDGEN_CACHE_VERSION, decodeGeneratedChunk, enco
  * several seeds and regions. If it fails you changed world generation: bump WORLDGEN_CACHE_VERSION in worldgenCache.ts
  * (every saved world then rebuilds its cached map once) and update GOLDEN / GOLDEN_VERSION below.
  */
-const GOLDEN_VERSION = 3; // ADR-862: plains mask (new worlds) changed worldgen output (was 2 at ADR-849)
-const GOLDEN = "2b89ad29"; // ADR-862 (was 80132ff8 at version 2)
+const GOLDEN_VERSION = 4; // ADR-863: linked rivers + 2–8 widths changed river plans for new worlds (was 3 at ADR-862)
+const GOLDEN = "2b89ad29"; // unchanged from ADR-862: the fingerprint spots' water is all natural/feature water — none of the 7 spots intersects a planner channel tile (verified by linked-vs-unlinked chunk comparison), so the sampled output is byte-identical even though river plans changed; the version bump still invalidates saved map caches as intended
 const SPOTS: [number, number, number][] = [[1234, 0, 0], [1234, 5, -3], [1234, 0, 48], [7, 2, 2], [7, -30, 10], [987654, 12, 40], [987654, -50, -50]];
 
 describe("ADR-827 worldgen fingerprint", () => {

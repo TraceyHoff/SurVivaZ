@@ -106,10 +106,20 @@ describe("ADR-533 river networks", () => {
           expect(c.boxedDetail.neighbours.every((n) => n.why !== "ok"), `seed ${seed} sink was truly boxed in`).toBe(true);
         }
       }
-      // Width grows downstream: a channel fed by a tributary is wider at the mouth.
+      // ADR-863 re-pin (was ADR-533's 1..3 and >= min(3, order)): the default generator
+      // plans linked rivers now — rivers proper (the mains) run 2..8 wide and grow with
+      // the flow they carry (every direct join contributes its whole accumulated flow, so
+      // a main's mouth width is at least order + 1 until the 8 cap); tiny streams
+      // (tributaries — and sink outlets, kind "outflow" below) stay 1 wide however much
+      // joins them. The 1..3 model survives verbatim on unlinked plans (adr863 test).
       expect(c.widthAtMouth, `seed ${seed} width at mouth`).toBeGreaterThanOrEqual(1);
-      expect(c.widthAtMouth, `seed ${seed} width at mouth`).toBeLessThanOrEqual(3);
-      expect(c.widthAtMouth, `seed ${seed} width grows with order`).toBeGreaterThanOrEqual(Math.min(3, c.order));
+      expect(c.widthAtMouth, `seed ${seed} width at mouth`).toBeLessThanOrEqual(8);
+      if (c.source.kind === "tributary") {
+        expect(c.widthAtMouth, `seed ${seed} tributary stays a tiny stream`).toBe(1);
+      } else if (c.source.kind === "spring" || c.source.kind === "snowmelt") {
+        expect(c.widthAtMouth, `seed ${seed} main is a river proper (>= 2 wide)`).toBeGreaterThanOrEqual(2);
+        expect(c.widthAtMouth, `seed ${seed} width grows with order`).toBeGreaterThanOrEqual(Math.min(8, c.order + 1));
+      }
     }
     expect(waters, `seed ${seed} water mouths`).toBeGreaterThan(0);
     // ADR-619: confluences are an emergent shape statistic of planning on the field —

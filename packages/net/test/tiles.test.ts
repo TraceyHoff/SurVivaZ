@@ -102,4 +102,23 @@ describe("tile replication", () => {
     expect(got.flow?.[5]).toBe(9); expect(got.flow?.[700]).toBe(35); expect(got.flow?.[6]).toBe(0);
     expect(x.cs[0]!.tiles.tiles.getChunkByKey("0,0")?.flow).toBeUndefined();
   });
+  it("ADR-863: a FLOW_FLOOD mark edit resends the chunk in Full (flow has no delta stream)", async () => {
+    const { FLOW_FLOOD } = await import("@engine/world");
+    const x = await setup(1, 0);
+    x.step(4);
+    const before = x.sync.sessionStats(1)!;
+    x.tiles.getChunkByKey("1,1")!.setFlowFlood(5, 5, true);
+    x.step(4);
+    const after = x.sync.sessionStats(1)!;
+    expect(after.fulls - before.fulls).toBe(1); // the mark rode a Full resend…
+    expect(after.deltas - before.deltas).toBe(0); // …never a tile delta
+    const got = x.cs[0]!.tiles.tiles.getChunkByKey("1,1")!;
+    expect(got.flow?.[5 * CHUNK_SIZE + 5]).toBe(FLOW_FLOOD);
+    // Clearing the mark resends again and the client's byte clears with it.
+    const before2 = x.sync.sessionStats(1)!;
+    x.tiles.getChunkByKey("1,1")!.setFlowFlood(5, 5, false);
+    x.step(4);
+    expect(x.sync.sessionStats(1)!.fulls - before2.fulls).toBe(1);
+    expect(x.cs[0]!.tiles.tiles.getChunkByKey("1,1")!.flow?.[5 * CHUNK_SIZE + 5]).toBe(0);
+  });
 });

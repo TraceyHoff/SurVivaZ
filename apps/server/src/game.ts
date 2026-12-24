@@ -203,7 +203,9 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // pre-862 field forever (every chunk, visited or not — no seams, no changed homesteads); a new world
   // gets TERRAIN_GEN and the stamp.
   const terrainGen = !meta ? TERRAIN_GEN : (meta.terrainGen ?? 0);
-  const generator = new ProceduralGenerator({ seed, bands: worldgenBands(defs), sunkenCacheKind: defs.resourceId("sunken_cache"), sunkenCacheChance: defs.worldgen.sunkenCacheChance, sinkReedKind: defs.resourceId("reed_bed"), ...(drainGen >= 1 ? {} : { drainage: false as const }), ...(terrainGen >= 1 ? {} : { plains: false as const }) });
+  // ADR-863: linked rivers + river widths are terrain v2 (on top of the v1 plains field). A save
+  // stamped < 2 keeps the river plans it was created with forever; a new world gets TERRAIN_GEN.
+  const generator = new ProceduralGenerator({ seed, bands: worldgenBands(defs), sunkenCacheKind: defs.resourceId("sunken_cache"), sunkenCacheChance: defs.worldgen.sunkenCacheChance, sinkReedKind: defs.resourceId("reed_bed"), ...(drainGen >= 1 ? {} : { drainage: false as const }), ...(terrainGen >= 1 ? {} : { plains: false as const }), ...(terrainGen >= 2 ? {} : { linkedRivers: false as const }) });
   // ADR-665: gameplay reads of generated terrain (AI off-screen travel, network-river currents) share THIS generator —
   // regions the player's streaming / ADR-546 precompute warmed — and never build a cold region mid-tick (a 1536-tile
   // region build is ~1 s on a desktop core, seconds on a phone, and froze the singleplayer worker server).

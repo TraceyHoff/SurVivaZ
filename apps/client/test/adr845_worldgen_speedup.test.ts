@@ -50,7 +50,8 @@ describe("ADR-845: worldgen handoff is bit-identical to cold generation", () => 
   // ADR-849: the handoff itself still changes nothing — but ADR-849 bumped the version 1 -> 2 for its
   // worldgen snow-gate / water-wall changes, so the pin follows the batch, not the handoff.
   // ADR-862: bumped 2 -> 3 for the plains mask (new worlds), same discipline.
-  it("does not change the worldgen cache version (output is unchanged)", () => { expect(WORLDGEN_CACHE_VERSION).toBe(3); });
+  // ADR-863: bumped 3 -> 4 for linked rivers + 2–8 widths (new worlds), same discipline.
+  it("pins the worldgen cache version (the handoff itself changes no output)", () => { expect(WORLDGEN_CACHE_VERSION).toBe(4); });
 
   it("a game generator primed with survey spawn points + region plans loads exactly the chunks a cold one does, around all twelve spawns", () => {
     const seed = 424242;
@@ -141,9 +142,16 @@ describe("ADR-845: handoff safety", () => {
     expect(planKeys(plans).size).toBeGreaterThanOrEqual(9);
     // the production generator (node bands, sunken caches, reeds) builds every planned region from scratch to identical data
     const game = gameGen(seed); const warm = game as unknown as { warmPlanPiece(piece: string, rx: number, ry: number): void };
+    // ADR-863: the survey's fringe regions can be partial plans (only the pieces its sampling
+    // happened to memoise — region (-2,-2) exports water/massifs/shore only, because the
+    // linked-river terrain changed which pieces spawn sampling touches). Partial plans are
+    // production-safe (import installs what is present; the game computes the rest, and the
+    // pieces are pure functions of seed + options), so the data-level check warms BOTH
+    // generators' pieces and compares the completed plans piece for piece.
+    const warmSurvey = survey as unknown as { warmPlanPiece(piece: string, rx: number, ry: number): void };
     for (const e of plans) {
-      for (const piece of ["water", "massifs", "canyons", "rivers", "shore"]) warm.warmPlanPiece(piece, e.rx, e.ry);
-      expect(flat(game.exportRegionPlan(e.rx, e.ry))).toBe(flat(e.plan));
+      for (const piece of ["water", "massifs", "canyons", "rivers", "shore"]) { warm.warmPlanPiece(piece, e.rx, e.ry); warmSurvey.warmPlanPiece(piece, e.rx, e.ry); }
+      expect(flat(game.exportRegionPlan(e.rx, e.ry))).toBe(flat(survey.exportRegionPlan(e.rx, e.ry)));
     }
   }, 240_000);
 

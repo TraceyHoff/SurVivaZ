@@ -15,7 +15,7 @@
  * Still water keeps the ADR-251 gt_water instance; 2-level cascade sheets stay the ADR-389 waterfall art. Frozen
  * water (ADR-745 winter freeze) swaps surfaces / faces to the static ice keys and drops lips, mist and foam.
  */
-import { CHUNK_SIZE, FLOW_DIR_DELTA, FLOW_DIR_MASK, isFlowWater, renderTileHeight, type TileMap } from "@engine/world";
+import { CHUNK_SIZE, FLOW_DIR_DELTA, FLOW_DIR_MASK, FLOW_FLOOD, isFlowWater, renderTileHeight, type TileMap } from "@engine/world";
 import { DRAIN_DIRS, DRAIN_DIR_DELTA, edgePieces, planDrainCell, type DrainDir } from "./drainTiles.js";
 import { isWaterTile } from "./ids.js";
 
@@ -44,8 +44,10 @@ export interface DrainArtInput {
   isWater(x: number, y: number): boolean;
   /** Render surface level (water: flat level - 0.25 inset is fine; land: ground); non-finite / <= -1e8 = unloaded. */
   level(x: number, y: number): number;
-  /** View-space downstream vector for flowing water, else undefined. */
-  flow(x: number, y: number): { x: number; y: number } | undefined;
+  /** View-space downstream vector for flowing water, else undefined. ADR-863: `flood` marks a
+   *  direction derived for a dynamic flood sheet (see drainFlowAt) — only flood-derived flow
+   *  grows runoff fronts. */
+  flow(x: number, y: number): { x: number; y: number; flood?: boolean } | undefined;
   /** Frozen water (ADR-745): ice surfaces / faces. */
   frozen(x: number, y: number): boolean;
   /** Is the key in the pack (ids resolve)? */
@@ -123,6 +125,12 @@ export function planDrainArt(m: DrainArtInput, x: number, y: number, out: DrainA
     if (plan.mouth) put(`gt_drain_mouthfoam_${plan.mouth}`, x, y, z, DRAIN_DECAL_MODE, 2);
     if (plan.outlet) put(`gt_drain_outlet_${plan.outlet}`, x, y, z, DRAIN_DECAL_MODE, 2);
     if (fd) for (const s of plan.seams) put(`gt_drain_seam_${fd}_${s}`, x, y, z, DRAIN_DECAL_MODE, 2);
+    // ADR-863: dress the flood front — water running over ground (runoff sheet + foam where
+    // it spills), so a flood's edge reads as spilling water instead of a vertical wall face.
+    for (const d of plan.runoff) {
+      put(`gt_drain_runoff_${d}`, x, y, z, DRAIN_DECAL_MODE, 2);
+      put(`gt_drain_rockfoam_${d}`, x, y, z, DRAIN_DECAL_MODE, 2);
+    }
   }
   return out;
 }
@@ -133,18 +141,66 @@ export function worldToViewDelta(dx: number, dy: number, q: number): [number, nu
 }
 export { DRAIN_DIRS };
 
+/** Chebyshev radius of the ADR-863 flood-sheet land sample (the ADR-184 shore tint scans 6 —
+ *  this stays well inside that cost class, and it runs at chunk build only). */
+export const DRAIN_FLOOD_SAMPLE_RADIUS = 3;
+
+/** ADR-863: the flood-sheet land sample shared by both flood derivations — dry land in a
+ *  small radius around (tx, ty); the sheet flows toward the lowest ground at/below its
+ *  surface (`atOrBelow`: storm floods sit at the flat sea surface, so shore ground AT the
+ *  surface counts as downhill-to; basin sheets use strictly below). First-lowest wins ties
+ *  in scan order (deterministic — every peer computes the same direction). */
+function floodLandFlow(map: TileMap, tx: number, ty: number, surface: number, atOrBelow: boolean): { x: number; y: number; flood: true } | undefined {
+  let bx = 0, by = 0, bl = Infinity;
+  const R = DRAIN_FLOOD_SAMPLE_RADIUS;
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+    if (dx === 0 && dy === 0) continue;
+    const nx = tx + dx, ny = ty + dy; const n = map.getChunk(Math.floor(nx / CHUNK_SIZE), Math.floor(ny / CHUNK_SIZE)); if (!n) continue;
+    const j = (((ny % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((nx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
+    const nid = n.tiles[j]!; if (nid === 0 || isWaterTile(nid)) continue;
+    const lh = renderTileHeight(nid, n.height[j]!);
+    if ((atOrBelow ? lh <= surface : lh < surface) && lh < bl) { bl = lh; bx = dx; by = dy; }
+  }
+  return bl === Infinity ? undefined : { x: bx, y: by, flood: true };
+}
+
 /**
  * World-space downstream vector at a world tile: the ADR-743 chunk flow byte when the server sent one, else (dug
  * channels, player-made streams) derived from levels — flow-encoded water runs toward its lowest lower water
- * neighbour. Still water / land / unloaded -> undefined.
+ * neighbour. ADR-863: flow-encoded water with no byte and no lower water neighbour is a dynamic
+ * flood sheet (a breached ADR-733 basin spread at one level, a dug pond) — its flow is derived
+ * from the surrounding land instead: toward the lowest dry ground below its surface within
+ * DRAIN_FLOOD_SAMPLE_RADIUS (the direction the sheet spreads / drains), flagged `flood` so the
+ * planner can dress its front. No lower land in reach = ponded = still. Storm-flood water is
+ * natural water and is only ever derived for when the sim's FLOW_FLOOD mark is on the tile
+ * (flood.ts maintains it) — the tile data alone cannot distinguish flood water from lake/sea
+ * water (same id; stored height is the bed across the full range — measured ADR-863, any
+ * bed heuristic false-positives on 85–94% of genuine water), so unmarked natural water is
+ * never given a derived direction. Still water / land / unloaded -> undefined.
  */
-export function drainFlowAt(map: TileMap, tx: number, ty: number): { x: number; y: number } | undefined {
+export function drainFlowAt(map: TileMap, tx: number, ty: number): { x: number; y: number; flood?: boolean } | undefined {
   const c = map.getChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(ty / CHUNK_SIZE)); if (!c) return undefined;
   const i = (((ty % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((tx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
   const id = c.tiles[i]!; if (!isWaterTile(id)) return undefined;
   const v = c.flow?.[i] ?? 0; const dir = v & FLOW_DIR_MASK;
   if (dir >= 1 && dir <= 4) { const [x, y] = FLOW_DIR_DELTA[dir]!; return { x, y }; }
-  const raw = c.height[i]!; if (!isFlowWater(id, raw)) return undefined;
+  const raw = c.height[i]!;
+  // ADR-863 storm floods (see the header): a FLOW_FLOOD-marked tile is natural water whose
+  // raw height IS its bed — flow toward the lowest-bed natural-water neighbour (the sheet
+  // draining back toward its source water); on a flat bed, toward the lowest shore ground
+  // at/below the surface (the spreading front). Neither in reach = ponded = still.
+  if ((v & FLOW_FLOOD) !== 0 && !isFlowWater(id, raw)) {
+    let fb: [number, number] | undefined, bb = raw;
+    for (const [dx, dy] of FLOW_DIR_DELTA.slice(1)) {
+      const nx = tx + dx!, ny = ty + dy!; const n = map.getChunk(Math.floor(nx / CHUNK_SIZE), Math.floor(ny / CHUNK_SIZE)); if (!n) continue;
+      const j = (((ny % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((nx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
+      const nid = n.tiles[j]!; if (!isWaterTile(nid) || isFlowWater(nid, n.height[j]!)) continue;
+      if (n.height[j]! < bb) { bb = n.height[j]!; fb = [dx!, dy!]; }
+    }
+    if (fb) return { x: fb[0], y: fb[1], flood: true };
+    return floodLandFlow(map, tx, ty, renderTileHeight(id, raw), true);
+  }
+  if (!isFlowWater(id, raw)) return undefined;
   const h = renderTileHeight(id, raw); let best: [number, number] | undefined, bh = h - 0.5;
   for (const [dx, dy] of FLOW_DIR_DELTA.slice(1)) {
     const nx = tx + dx!, ny = ty + dy!; const n = map.getChunk(Math.floor(nx / CHUNK_SIZE), Math.floor(ny / CHUNK_SIZE)); if (!n) continue;
@@ -152,5 +208,8 @@ export function drainFlowAt(map: TileMap, tx: number, ty: number): { x: number; 
     if (!isWaterTile(n.tiles[j]!)) continue; const nh = renderTileHeight(n.tiles[j]!, n.height[j]!);
     if (nh < bh) { bh = nh; best = [dx!, dy!]; }
   }
-  return best && { x: best[0], y: best[1] };
+  if (best) return { x: best[0], y: best[1] };
+  // ADR-863 basin-sheet fallback (see the header): sample dry land in a small radius; the
+  // sheet flows toward the lowest ground below its surface.
+  return floodLandFlow(map, tx, ty, h, false);
 }

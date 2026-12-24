@@ -476,7 +476,7 @@ export class TileTerrain {
     const drainIn: DrainArtInput | undefined = drainOn ? {
       isWater: (X, Y) => isWaterTile(tileAt(X, Y)),
       level: (X, Y) => hAt(X, Y),
-      flow: (X, Y) => { const f = drainFlowAt(map, wx(X, Y), wy(X, Y)); if (!f) return undefined; const [vx, vy] = worldToViewDelta(f.x, f.y, q); return { x: vx, y: vy }; },
+      flow: (X, Y) => { const f = drainFlowAt(map, wx(X, Y), wy(X, Y)); if (!f) return undefined; const [vx, vy] = worldToViewDelta(f.x, f.y, q); return { x: vx, y: vy, ...(f.flood ? { flood: true as const } : {}) }; },
       frozen: (X, Y) => this.drainFrozen(map, wx(X, Y), wy(X, Y), sx ? this.sxWater : art - 1), // ADR-747: the global water season (the ice the gt_water layer shows)
       has: (k) => g!.id(k) >= 0,
       waterfallSheet: (X, Y, d) => { if (!wfArt) return false; const [vx, vy] = DRAIN_DIR_DELTA_V[d]; return hAt(X, Y) - hAt(X + vx, Y + vy) <= 2.01 && isWaterfallSheetAt(map, wx(X, Y), wy(X, Y), viewToWorldDir(d)); },

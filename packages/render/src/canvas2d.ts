@@ -477,7 +477,7 @@ export class Canvas2DRenderer {
     const input: DrainArtInput = {
       isWater: (X, Y) => isWaterId(tm.getTile(wx(X, Y), wy(X, Y))),
       level: (X, Y) => tileSurfaceHeight(tm, wx(X, Y), wy(X, Y)),
-      flow: (X, Y) => { const f = drainFlowAt(tm, wx(X, Y), wy(X, Y)); if (!f) return undefined; const [a, b] = worldToViewDelta(f.x, f.y, q); return { x: a, y: b }; },
+      flow: (X, Y) => { const f = drainFlowAt(tm, wx(X, Y), wy(X, Y)); if (!f) return undefined; const [a, b] = worldToViewDelta(f.x, f.y, q); return { x: a, y: b, ...(f.flood ? { flood: true as const } : {}) }; },
       frozen: (X, Y) => winter && (this.drainFrozenAt ? this.drainFrozenAt(wx(X, Y), wy(X, Y)) : true),
       has,
     };

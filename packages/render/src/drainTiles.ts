@@ -68,8 +68,10 @@ export interface DrainCellInput {
   isWater(x: number, y: number): boolean;
   /** Render surface level (water: its flat level; land: ground level). Callers pass NaN / -Infinity for unloaded. */
   level(x: number, y: number): number;
-  /** Downstream vector for flowing water (network / forced river / flow-encoded), undefined for still water. */
-  flow(x: number, y: number): { x: number; y: number } | undefined;
+  /** Downstream vector for flowing water (network / forced river / flow-encoded), undefined for still water.
+   *  ADR-863: `flood` marks a direction derived for a dynamic flood sheet (no fall of its own — the
+   *  direction comes from the surrounding land); only flood-derived flow grows runoff fronts. */
+  flow(x: number, y: number): { x: number; y: number; flood?: boolean } | undefined;
   /** Stream order (1 headwater …), optional; selects calm vs riffle. */
   order?(x: number, y: number): number;
 }
@@ -91,6 +93,10 @@ export interface DrainCellPlan {
   outlet?: DrainDir;
   /** Confluence: flow joins from the left / right of the main flow. */
   seams: ("l" | "r")[];
+  /** ADR-863: flood front — directions in which this flood-sheet cell borders dry land at or
+   *  below its surface (water spilling over ground, not a walled shore). Only ever set for
+   *  flood-derived flow; genuinely flowing channels and still water keep it empty. */
+  runoff: DrainDir[];
 }
 
 const loaded = (v: number): boolean => Number.isFinite(v);
@@ -135,7 +141,20 @@ export function planDrainCell(m: DrainCellInput, x: number, y: number): DrainCel
       if (g && m.isWater(x + dx, y + dy) && quantizeFlow(g.x, g.y) === dir) { outlet = dir; break; }
     }
   }
-  const plan: DrainCellPlan = { flowClass, faces, edges, seams };
+  // ADR-863: the flood front. A flood-derived flow means this cell is part of a dynamic sheet
+  // sitting at one level over ground that falls away — where the sheet's edge borders dry land
+  // at or below its surface, the water is spilling over that ground (the advancing/standing
+  // front), not resting against a bank. Land above the surface is an ordinary shore (the
+  // lap/bank edges above already draw it).
+  const runoff: DrainDir[] = [];
+  if (f?.flood) {
+    for (const dir of DRAIN_DIRS) {
+      const [dx, dy] = DRAIN_DIR_DELTA[dir]; const nx = x + dx, ny = y + dy;
+      if (m.isWater(nx, ny)) continue; const lh = m.level(nx, ny); if (!loaded(lh)) continue;
+      if (lh <= z) runoff.push(dir);
+    }
+  }
+  const plan: DrainCellPlan = { flowClass, faces, edges, seams, runoff };
   if (flowDir) plan.flowDir = flowDir; if (mouth) plan.mouth = mouth; if (outlet) plan.outlet = outlet;
   return plan;
 }

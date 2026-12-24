@@ -36,8 +36,10 @@ const NEW_ROWS: Record<number, number[]> = {
 const heights = (g: ProceduralGenerator): number[] => PTS.map(([x, y]) => g.heightAt(x, y) + 0);
 
 describe("ADR-862 plains mask", () => {
-  it("TERRAIN_GEN stamp is v1 and the shipped tuning is the measured one", () => {
-    expect(TERRAIN_GEN).toBe(1);
+  it("TERRAIN_GEN stamp follows the current batch and the shipped tuning is the measured one", () => {
+    // ADR-863 re-pin: the stamp moved 1 -> 2 for linked rivers + 2–8 widths (new worlds);
+    // the plains tuning below is ADR-862's and unchanged.
+    expect(TERRAIN_GEN).toBe(2);
     expect(PLAINS_DEFAULTS).toEqual({ maskScale: 512, maskLo: 0.43, maskHi: 0.63, keep: 0.18, trendAmp: 0.5 });
   });
 

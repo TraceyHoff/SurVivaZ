@@ -14,6 +14,7 @@
  *  TilesCtl (c->s): u2 kind (0 Evict: dropped from cache, 1 Nack: resend full), chunkKey.
  * Heights travel only in Full (core records no height edit stream). ADR-263: a drained set flagged `heights` (shovel
  * terrain edit) is resent as Full to every subscriber holding an older version, the same tick.
+ * ADR-863: a set flagged `flow` (FLOW_FLOOD marks from the flood system) takes the same Full resend.
  */
 import { CHUNK_SIZE, Chunk, TileMap, applyTileDelta, encodeTileDelta, parseChunkKey, type ChunkKey } from "@engine/world";
 import { BitReader, BitWriter } from "./bits.js";
@@ -90,7 +91,7 @@ export class TileSync {
     const deltas = new Map<ChunkKey, { version: number; blob: Blob }>();
     const heightKeys = new Set<ChunkKey>(); // ADR-263: shovel height edits -> full resend to subscribers holding an older version
     for (const set of tiles.tileChanges()) {
-      if (set.heights) { heightKeys.add(set.key); continue; }
+      if (set.heights || set.flow) { heightKeys.add(set.key); continue; } // ADR-863: flow-byte (FLOW_FLOOD) edits ride the same full resend — flow has no delta encoding
       const bytes = encodeTileDelta(set); const w = new BitWriter(); w.writeVarUint(bytes.length); w.writeBytes(bytes);
       deltas.set(set.key, { version: set.version, blob: { bytes: w.finish(), bits: w.bitLength } });
       this.stats.deltaChunks++; this.stats.deltaBytesEncoded += bytes.length;

@@ -91,7 +91,9 @@ export interface WorldMeta { seed: number; tick: number; schemaHash: number; cre
   intactStampTick?: number;
   /** ADR-742: world-gen drainage version the world was created with (absent = v1, legacy drainage). */
   drainGen?: number;
-  /** ADR-862: world-gen terrain version the world was created with (absent = pre-plains field, kept forever). */
+  /** ADR-862: world-gen terrain version the world was created with (absent = pre-plains field, kept
+   *  forever). ADR-863: v2 adds linked rivers + river widths; a world keeps its stamped version's
+   *  field AND river plans in every chunk. */
   terrainGen?: number }
 
 /** Everything written in one transaction. Either all of it becomes durable or none of it does. */

@@ -489,12 +489,19 @@ export interface ProceduralOptions {
    *  field, byte-identical — the server passes it for saves made before the TERRAIN_GEN stamp, so an
    *  existing world keeps generating exactly the terrain it was created with, in every chunk. */
   plains?: false | Partial<PlainsOptions>;
+  /** ADR-863: linked rivers (world-gen v3 rivers): every lake/pond gets an outflow to the
+   *  nearest other water, and rivers proper run 2–8 tiles wide (tiny streams stay 1).
+   *  Default ON (new worlds). false = the ADR-533/534/671/862 river plans, byte-identical —
+   *  the server passes it for saves stamped TERRAIN_GEN < 2, so an existing world keeps the
+   *  river network it was created with, in every chunk. */
+  linkedRivers?: false;
 }
 /** ADR-742: world-gen drainage version written to the save meta (`drainGen`); a save without it is v1. */
 export const DRAINAGE_GEN = 1;
-/** ADR-862: world-gen terrain version written to the save meta (`terrainGen`); a save without it
- *  predates the plains mask and keeps the pre-862 field forever. */
-export const TERRAIN_GEN = 1;
+/** World-gen terrain version written to the save meta (`terrainGen`): 1 = ADR-862 plains field
+ *  (a save without the stamp predates it and keeps the pre-862 field forever); 2 = ADR-863
+ *  linked rivers + river widths on top of the v1 field. */
+export const TERRAIN_GEN = 2;
 /** ADR-742: graded-bank reach (tiles) — dry ground within this Chebyshev distance of river water is capped at
  *  water level + distance, so a channel sits in a stepped V instead of a slot hidden behind its near bank. */
 export const DRAIN_BANK_REACH = 3;
@@ -613,6 +620,8 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   private readonly benchOpts: BenchOptions | undefined;
   /** ADR-862: plains-mask knobs (undefined = the pre-862 field, byte-identical). */
   private readonly plainsOpts: PlainsOptions | undefined;
+  /** ADR-863: linked-river plans (false = the pre-863 planner, byte-identical). */
+  private readonly linkedRivers: boolean;
   private guaranteed: { kind: number; tx: number; ty: number }[] | undefined;
   /** kind -> band tile ids that may host it (from nodeKinds lists). */
   private readonly kindTiles: Map<number, number[]>;
@@ -626,6 +635,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     this.seaMax = this.waterBand.max;
     this.benchOpts = opts.benches === false ? undefined : { ...BENCH_DEFAULTS, ...(opts.benches ?? {}) };
     this.plainsOpts = opts.plains === false ? undefined : { ...PLAINS_DEFAULTS, ...(opts.plains ?? {}) };
+    this.linkedRivers = opts.linkedRivers !== false;
     if (this.benchOpts) {
       // The core must fit inside its own lattice cell with room for a ramp in every direction:
       // the centre sits at cell/2 (+/- jitter) from the cell's edges, so coreMax is clamped to
@@ -1327,7 +1337,17 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     const isLowWater = (lx: number, ly: number): boolean => {
       if (islandAt(layout, lx, ly)) return false;
       // ADR-534: the widened sea — an ocean sector is a mouth like any other sea water.
-      if (this.isBiomeSea(ox + lx, oy + ly)) return true;
+      // ADR-863 (linked plans only): the sea MASK ignores height — it also claims raised
+      // sand plateaus the tile painter leaves dry (measured seed 1234 region (1,0): a
+      // claimed "sea" tile at ground 9, realised as sand, stopped an outflow 8 tiles short
+      // of the water). A linked plan therefore only counts the sea branch where the ground
+      // sits at a plausible sea bed (<= 2); unlinked plans keep the ADR-533 predicate
+      // byte-identical, phantom edge and all. Region zero is exempt: it is the
+      // hand-authored starter layout and its planner predicate is part of the ADR-742
+      // creek tuning — measured seed 1234: with the gate applied there, the creek's
+      // qualifying candidates were rejected and the accepted creek ran 324 tiles out of
+      // the creek zone; exempting region zero restores the byte-identical creek.
+      if (this.isBiomeSea(ox + lx, oy + ly) && (!this.linkedRivers || (rx === 0 && ry === 0) || this.preNetworkHeightAt(ox + lx, oy + ly) <= 2)) return true;
       const k = waterFeatureAt(regionSeed, lx, ly, layout);
       if (k === "lake" || k === "river" || k === "pond" || k === "greatLake") return true;
       // ADR-532: canyon-floor water (a sub-sea-level floor holds water) is a valid mouth.
@@ -1376,6 +1396,15 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       ...(this.opts.drainage === false ? {} : { drainage: { starter: rx === 0 && ry === 0 } }),
       // ADR-862: the planner's source thresholds scale to the field variant (see riverNetwork).
       ...(this.plainsOpts ? { plains: true, shoreHeightAt: (tx: number, ty: number) => this.heightAt(tx, ty) } : {}),
+      // ADR-863: linked-river plans + the connectable lake/pond discs (absolute coords, the
+      // waterAnchors discs minus the great lake, which keeps its own ADR-534 pass).
+      ...(this.linkedRivers ? {
+        linked: true,
+        lakes: [
+          { x: ox + layout.lake.x, y: oy + layout.lake.y, r: layout.lake.r },
+          { x: ox + layout.pond.x, y: oy + layout.pond.y, r: layout.pond.r },
+        ],
+      } : {}),
     };
     return planRiverNetwork(ctx);
   }
