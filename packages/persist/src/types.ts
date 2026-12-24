@@ -90,7 +90,9 @@ export interface WorldMeta { seed: number; tick: number; schemaHash: number; cre
    *  intact); they are restored when loaded. 0 / absent on a stamped world = none; a save without it is legacy. */
   intactStampTick?: number;
   /** ADR-742: world-gen drainage version the world was created with (absent = v1, legacy drainage). */
-  drainGen?: number }
+  drainGen?: number;
+  /** ADR-862: world-gen terrain version the world was created with (absent = pre-plains field, kept forever). */
+  terrainGen?: number }
 
 /** Everything written in one transaction. Either all of it becomes durable or none of it does. */
 export interface SaveBatch {

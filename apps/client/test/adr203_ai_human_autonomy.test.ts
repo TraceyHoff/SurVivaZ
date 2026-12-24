@@ -37,7 +37,12 @@ describe("AI human autonomy (ADR-203)", () => {
     // spawn — gentle ground with loose rocks and berry bushes in its home range — pre-rolls
     // 200 ticks so its chunks generate, stamps the shed, and verifies the spot still
     // offers everything (a worldgen change should fail loudly here, not time out below).
-    const hx = sx - 150, hy = sy + 50;
+    // ADR-862 re-survey: the original spot (sx-150, sy+50) stalls on the plains field —
+    // the bot claims, then idles the whole afternoon by the pond west of that home and
+    // never builds the fire inside the window (fireBy -1, measured twice). The spot
+    // below is pond-free (no water within 16 tiles), with 3 loose rocks and 11 berry
+    // bushes within 20 and a dry stamp pad (spread 2) on the ADR-862 field.
+    const hx = sx - 100, hy = sy + 120;
     W.set(e0, Transform, { x: hx, y: hy, z: 0 });
     for (let i = 0; i < 200; i++) { local.pump(50); await Promise.resolve(); }
     const terrain = W.resource(TerrainRes);

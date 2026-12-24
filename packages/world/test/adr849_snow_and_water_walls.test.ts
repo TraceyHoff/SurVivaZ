@@ -131,10 +131,14 @@ describe("ADR-849 no water body stands above its shore (NEIGH8)", () => {
     // Centred on the actual features probe-verified pre-fix (seed 7's region (2,0) spillway at
     // (3088,-299); seed 8080's region (0,-1) channel reach at (-235,-1547)) — the region-centre
     // windows above contain the lakes but not the spillway path itself.
+    // ADR-862: seed 7's spillway sits identically on the plains field, but seed 8080's
+    // region (0,-1) network re-plans (plains source thresholds) and no channel crosses
+    // the old window any more — the window moves to the new field's outflow reach,
+    // centred on its midpoint (-249,-1250), a 96-tile channel.
     const spill = scan(7, 3088, -299, 3);
     expect(spill.spillTiles).toBeGreaterThan(0);
     expect(spill.walls).toEqual([]);
-    const chan = scan(8080, -235, -1547, 3);
+    const chan = scan(8080, -249, -1250, 3);
     expect(chan.flowTiles).toBeGreaterThan(0);
     expect(chan.walls).toEqual([]);
   });

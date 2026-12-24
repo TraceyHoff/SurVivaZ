@@ -14,12 +14,17 @@ describe("ADR-411 varied terrain height", () => {
     // massif summits sit in wilderness regions. Sampled +-1536 at step 12 (~66k tiles,
     // the same count as the old +-512 step-4 grid): observed min -88..-99, max 85..100.
     // The exact -100 bed is pinned in adr619_shore_slope.test.ts (ocean sector heart).
+    // ADR-862: on the plains field the in-window FIELD peaks compress toward the trend —
+    // measured max 73 (seed 42) / 74 (seed 1234), other seeds still >= 85 — so the max
+    // bar drops to 70. Massif summits (the 85..100 peaks) are sited on the masked field
+    // and still occur (adr531's summit distribution, unmodified); the min side is
+    // unchanged (beds shelf from the shore cap, not the field amplitude).
     for (let y = -1536; y <= 1536; y += 12) for (let x = -1536; x <= 1536; x += 12) {
       const h = g.heightAt(x, y);
       expect(h).toBeGreaterThanOrEqual(HEIGHT_MIN); expect(h).toBeLessThanOrEqual(HEIGHT_MAX);
       if (h < min) min = h; if (h > max) max = h;
     }
-    expect(min).toBeLessThanOrEqual(-80); expect(max).toBeGreaterThanOrEqual(80); // ADR-530: [-100, 100]
+    expect(min).toBeLessThanOrEqual(-80); expect(max).toBeGreaterThanOrEqual(70); // ADR-530: [-100, 100]; ADR-862: max bar 80 -> 70 (see above)
   });
 
   it.each([1, 1234, 424242])("seed %i: flat buildable areas near spawn still place (faces <= 3 on every spawn patch)", (seed) => {

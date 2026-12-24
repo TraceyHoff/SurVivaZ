@@ -8,8 +8,8 @@ import { ProceduralGenerator, WORLDGEN_CACHE_VERSION, decodeGeneratedChunk, enco
  * several seeds and regions. If it fails you changed world generation: bump WORLDGEN_CACHE_VERSION in worldgenCache.ts
  * (every saved world then rebuilds its cached map once) and update GOLDEN / GOLDEN_VERSION below.
  */
-const GOLDEN_VERSION = 2; // ADR-849: snow gate (Fix 2) + water-wall levelling (Fix 3) changed worldgen output
-const GOLDEN = "80132ff8"; // ADR-849 (was fbdad9af at version 1)
+const GOLDEN_VERSION = 3; // ADR-862: plains mask (new worlds) changed worldgen output (was 2 at ADR-849)
+const GOLDEN = "2b89ad29"; // ADR-862 (was 80132ff8 at version 2)
 const SPOTS: [number, number, number][] = [[1234, 0, 0], [1234, 5, -3], [1234, 0, 48], [7, 2, 2], [7, -30, 10], [987654, 12, 40], [987654, -50, -50]];
 
 describe("ADR-827 worldgen fingerprint", () => {

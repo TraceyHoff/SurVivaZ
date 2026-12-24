@@ -141,6 +141,19 @@ export const HEIGHT_MIN = -100;
 const HEIGHT_SALT = 0x6834; // "h4"
 const TERRACE_SALT = 0x7465; // "te"
 
+/** ADR-862: plains mask — broad low-relief regions in the wilderness field (see heightFromNoise).
+ *  One coarse valueNoise (own salt) decides where the plains are; inside them the natural field's
+ *  deviation from a broad trend level is compressed to `keep` of itself, so the ground stays
+ *  within a level or two of the trend for hundreds of tiles at a time instead of rolling a level
+ *  every tile or two. The trend is the outer field's own octave pair re-sampled at 512/256, mapped
+ *  at `trendAmp` of the full range, so plains levels live in the lowland band (never at the
+ *  ADR-531 snow line) while still varying region to region. `maskLo`/`maskHi` are the smoothstep
+ *  band on the mask noise: below maskLo the field is byte-identical to the pre-862 field, at
+ *  maskHi the compression is full. Generation-time only; nothing per tick or per frame. */
+const PLAINS_SALT = 0x706c; // "pl"
+export interface PlainsOptions { maskScale: number; maskLo: number; maskHi: number; keep: number; trendAmp: number }
+export const PLAINS_DEFAULTS: PlainsOptions = { maskScale: 512, maskLo: 0.43, maskHi: 0.63, keep: 0.18, trendAmp: 0.5 };
+
 /** ADR-534: small oceans — the TRUE cross-region sea (user decision 4, "if possible").
  *  Biome-sea widening: inside a designated ocean sector the sea band widens from the water
  *  band's max (0.3) to OCEAN_SEA_MAX (1.0 — every tile in the sector is sea). The sector field
@@ -471,9 +484,17 @@ export interface ProceduralOptions {
    *  v1 generator, byte-identical — the server passes it for saves made before the DRAINAGE_GEN stamp, so an
    *  existing world never grows seams between old and new chunks. */
   drainage?: false;
+  /** ADR-862: plains mask (world-gen v3 field): broad low-relief plains regions in the wilderness
+   *  field (see PLAINS_DEFAULTS / heightFromNoise). Default ON (new worlds). false = the pre-862
+   *  field, byte-identical — the server passes it for saves made before the TERRAIN_GEN stamp, so an
+   *  existing world keeps generating exactly the terrain it was created with, in every chunk. */
+  plains?: false | Partial<PlainsOptions>;
 }
 /** ADR-742: world-gen drainage version written to the save meta (`drainGen`); a save without it is v1. */
 export const DRAINAGE_GEN = 1;
+/** ADR-862: world-gen terrain version written to the save meta (`terrainGen`); a save without it
+ *  predates the plains mask and keeps the pre-862 field forever. */
+export const TERRAIN_GEN = 1;
 /** ADR-742: graded-bank reach (tiles) — dry ground within this Chebyshev distance of river water is capped at
  *  water level + distance, so a channel sits in a stepped V instead of a slot hidden behind its near bank. */
 export const DRAIN_BANK_REACH = 3;
@@ -585,11 +606,13 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    *  cell's class (a tiny pond / islet). Built and evicted together with regionShoreDist. */
   private readonly regionSpeckFlip = new Map<string, Uint8Array>();
   /** ADR-530 fix-up: memoised bench levels per lattice cell (cap 1024, FIFO like regionWater). */
-  private readonly benchCellStatsCache = new Map<string, { level: number; range: number }>();
+  private readonly benchCellStatsCache = new Map<string, { level: number; range: number; lo: number; hi: number }>();
   private readonly benchLevelCache = new Map<string, number>();
   private readonly benchMaxR0Cache = new Map<string, number>();
   /** ADR-530 fix-up: bench knobs (undefined = benches off). */
   private readonly benchOpts: BenchOptions | undefined;
+  /** ADR-862: plains-mask knobs (undefined = the pre-862 field, byte-identical). */
+  private readonly plainsOpts: PlainsOptions | undefined;
   private guaranteed: { kind: number; tx: number; ty: number }[] | undefined;
   /** kind -> band tile ids that may host it (from nodeKinds lists). */
   private readonly kindTiles: Map<number, number[]>;
@@ -602,6 +625,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     this.waterBand = this.bands.find((b) => b.tile === 1) ?? this.bands[0]!;
     this.seaMax = this.waterBand.max;
     this.benchOpts = opts.benches === false ? undefined : { ...BENCH_DEFAULTS, ...(opts.benches ?? {}) };
+    this.plainsOpts = opts.plains === false ? undefined : { ...PLAINS_DEFAULTS, ...(opts.plains ?? {}) };
     if (this.benchOpts) {
       // The core must fit inside its own lattice cell with room for a ramp in every direction:
       // the centre sits at cell/2 (+/- jitter) from the cell's edges, so coreMax is clamped to
@@ -1350,6 +1374,8 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
         riverWidth: layout.river.width,
       },
       ...(this.opts.drainage === false ? {} : { drainage: { starter: rx === 0 && ry === 0 } }),
+      // ADR-862: the planner's source thresholds scale to the field variant (see riverNetwork).
+      ...(this.plainsOpts ? { plains: true, shoreHeightAt: (tx: number, ty: number) => this.heightAt(tx, ty) } : {}),
     };
     return planRiverNetwork(ctx);
   }
@@ -1513,6 +1539,24 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       if (grad >= FACE_T) { cap = -1; break; }
       cap = Math.min(cap, rEdge - maxDev / (FACE_T - grad));
     }
+    // ADR-862: whole-cell cap (plains variant only — the legacy field keeps the ADR-530/692
+    // gate byte-identical). The ray gate samples 3 points per ray, but the plains mask makes
+    // the field spatially heterogeneous — compression strength varies across a cell — so an
+    // unsampled skirt stretch can shed far more than every sampled ray suggests (measured:
+    // an ocean-flank bench grew to r0 82 on gentle sampled rays while an unsampled skirt tile
+    // shed 29 levels in a 13-tile span, a face of 4). benchCellStats already samples the
+    // whole cell (~289 points) for the level, so bound the skirt span by the cell's worst
+    // ONE-SIDED deviation from the pinned level (the same quantity the ray gate bounds, but
+    // over the whole cell instead of 24 sampled points), reserving 0.9 of the gate for the
+    // natural gradient + rounding the rays may miss. In a true plains cell the deviation is
+    // small and the cap stays loose (cores stay plains-scale); in a rough cell it shrinks
+    // the core back toward what the legacy gate would have allowed.
+    if (cap !== -1 && this.plainsOpts) {
+      const stats = this.benchCellStats(gx, gy);
+      const dev = Math.max(stats.hi - level, level - stats.lo);
+      const sMax = Math.min(cx - x0, (x1 - 1) - cx, cy - y0, (y1 - 1) - cy);
+      cap = Math.min(cap, Math.floor(sMax - dev / (FACE_T - 0.9)));
+    }
     const maxR0 = cap === -1 ? -1 : Math.floor(cap);
     if (this.benchMaxR0Cache.size >= BENCH_CACHE_CAP) this.benchMaxR0Cache.delete(this.benchMaxR0Cache.keys().next().value!);
     this.benchMaxR0Cache.set(key, maxR0);
@@ -1527,7 +1571,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    *  on the inland side and faces up to 5 appeared (ADR-272 bound is 3). Uncapped stats keep
    *  bench placement and the gate exactly as ADR-530 left them; the shore cap reaches the
    *  bench through benchLevel's uniform level clamp instead. */
-  private benchCellStats(gx: number, gy: number): { level: number; range: number } {
+  private benchCellStats(gx: number, gy: number): { level: number; range: number; lo: number; hi: number } {
     const key = `${gx},${gy}`;
     const hit = this.benchCellStatsCache.get(key); if (hit) return hit;
     const o = this.benchOpts!;
@@ -1545,7 +1589,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       }
     // +0: Math.round(-0.5) is -0, and a -0 bench level leaked into canyon floorStart,
     // whose Object.is comparisons (adr532) distinguish -0 from the floor array's +0.
-    const stats = { level: Math.round((lo + hi) / 2) + 0, range: hi - lo };
+    const stats = { level: Math.round((lo + hi) / 2) + 0, range: hi - lo, lo, hi };
     if (this.benchCellStatsCache.size >= BENCH_CACHE_CAP) this.benchCellStatsCache.delete(this.benchCellStatsCache.keys().next().value!);
     this.benchCellStatsCache.set(key, stats);
     return stats;
@@ -1633,6 +1677,32 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    *  gradient (smoothstep concentrates it 1.5x in the middle — measured BFS 97.7% vs the 99% bar
    *  — and the BFS samples every 2 tiles, so peak gradient is what closes rings). Only where the
    *  massif bump is 0, so massif discs read exactly as ADR-531 left them. */
+  /** ADR-862: plains-mask strength at (tx, ty) in [0, 1] — a smoothstepped coarse valueNoise,
+   *  faded in over the reliefFade window (160 -> 416, the `distance` heightFromNoise already
+   *  computed) so the protected inner zone is never touched and the mask has no hard edge.
+   *  Below maskLo the strength is exactly 0 (byte-identical pre-862 field); the smoothstep band
+   *  blends the compression in gradually, so plains borders are gentle swells, never cliffs:
+   *  the mask's own gradient at scale ~512 is ~0.003/tile, and it only ever scales a deviation
+   *  DOWN toward the trend. */
+  private plainsMaskAt(tx: number, ty: number, distance: number): number {
+    const o = this.plainsOpts!;
+    const raw = valueNoise((this.opts.seed >>> 0) ^ PLAINS_SALT, tx, ty, o.maskScale);
+    if (raw <= o.maskLo) return 0;
+    const t = Math.min(1, (raw - o.maskLo) / (o.maskHi - o.maskLo));
+    const s = t * t * (3 - 2 * t);
+    return s * Math.min(1, (distance - 160) / 256);
+  }
+  /** ADR-862: the plains' local level — the outer field's octave pair re-sampled at broad
+   *  scales (512/256), mapped at `trendAmp` of the full range so plains sit in the lowland
+   *  band (with trendAmp 0.5 the trend stays within ±50, never near the ±70 snow line) yet
+   *  still vary from region to region. Pure in (seed, tx, ty). */
+  private plainsTrendAt(tx: number, ty: number): number {
+    const o = this.plainsOpts!;
+    const seed = this.opts.seed >>> 0; const H = this.opts.heightMax ?? HEIGHT_MAX; const L = this.opts.heightMin ?? HEIGHT_MIN;
+    const f = 0.70 * valueNoise(seed ^ HEIGHT_SALT ^ 0x333, tx, ty, 512)
+      + 0.30 * valueNoise(seed ^ HEIGHT_SALT ^ 0x444, tx, ty, 256);
+    return Math.max(L, Math.min(H, Math.floor((f - 0.5) * (H - L) * o.trendAmp + (H + L) / 2)));
+  }
   /** ADR-619: the shore cap on the natural field (see SHORE_HALO). The cap is the tile's
    *  true distance to the nearest opposite-class tile (1 level per tile), read from the
    *  region's distance grid; the spawn fade (160 -> 288, the terraceFade window) lerps it
@@ -2387,6 +2457,25 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       + 0.30 * valueNoise(seed ^ HEIGHT_SALT ^ 0x444, tx, ty, 48);
     const outer = Math.max(L, Math.min(H, Math.floor((outerField - 0.5) * (H - L) * 1.3 + (H + L) / 2)));
     let natural = Math.max(L, Math.min(H, Math.floor(mid * (1 - reliefFade) + outer * reliefFade)));
+    // ADR-862: plains mask. Where the coarse mask is high, the natural field's deviation from a
+    // broad trend level is compressed to `keep` (≈ ×0.3) of itself, so multi-hundred-tile plains
+    // form; where the mask is low the field is byte-identical to the pre-862 field. The mask
+    // strength fades in over the reliefFade window (160 -> 416) alongside the outer field's own
+    // takeover, so the byte-identical inner zone (<= 160) is untouched and there is no step at
+    // its edge. The compression is applied to `natural` BEFORE the shore cap, massifs, benches
+    // and canyons, so every later layer (and every siting probe, which reads this same field)
+    // sees the plains: bench levels/gates read the gentler field and stop shrinking in plains,
+    // and the shore cap still slopes every shore to the waterline on top of the compressed
+    // field. Both the mask and the trend are pure valueNoise in (seed, tx, ty) — no call-order
+    // dependence, generation-time only (3 extra noise samples per tile, new worlds only).
+    if (this.plainsOpts && distance > 160) {
+      const m = this.plainsMaskAt(tx, ty, distance);
+      if (m > 0) {
+        const trend = this.plainsTrendAt(tx, ty);
+        const k = 1 - (1 - this.plainsOpts.keep) * m;
+        natural = Math.max(L, Math.min(H, Math.floor(trend + (natural - trend) * k)));
+      }
+    }
     // ADR-619: shores slope to the waterline (see SHORE_HALO) — applied to the natural field
     // before every feature, so benches / massifs / canyons all sit on the sloped field.
     // (Bench levels are the one exception: they are pinned on the UNCAPPED field and the

@@ -287,8 +287,14 @@ describe("ADR-384 single-level abandoned ruins", () => {
     // adr331 lesson above). Density away from shores is unaffected.
     // ADR-685: flatRate measures 0.1429 — the planned set on this survey is small at
     // the 0.015 rate, so the naturally-flat share runs noisier; floor re-pinned to 0.10.
+    // ADR-862: flatRate measures 0.750 (3 of only 4 plans; the legacy field scores
+    // 1/4 = 0.250 on this identical survey) — the centre is plains-flat by design now,
+    // so most planned footprints are already single-level. Cap re-pinned 0.60 -> 0.85
+    // (a total flattening, 4/4, still fails); the density guards below are unchanged:
+    // planRate 0.00181 and realised 0.00181 measure the same as the legacy field's
+    // 0.00181 / 0.00136 modulo the pad gate (padRate 0.750 -> 1.000).
     expect(flatRate).toBeGreaterThan(0.10);
-    expect(flatRate).toBeLessThan(0.60);
+    expect(flatRate).toBeLessThan(0.85);
     // Realised density at the centre: ~0.010 under ADR-680 (was ~0.10 in the ADR-385 era).
     // ADR-682: realised is planRate x padRate now — the stamp grades pad-gate footprints
     // flat instead of skipping every straddling one (flatRate above keeps guarding the

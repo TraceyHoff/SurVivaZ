@@ -84,21 +84,29 @@ describe("ADR-530 height range", () => {
     // within this survey's extent spans the ~95 tiles a -95 bed needs (observed min
     // -57..-65, max 54..68 — the tall ground near spawn is likewise shore-capped).
     // The full range at region scale is asserted by the extremes scan below.
+    // ADR-862: on the plains field the survey max compresses toward the trend —
+    // measured 46 (seed 1) / 41 (seed 1234), other seeds >= 50 — so the max bar drops
+    // to 40. The min side is unchanged (shore-shelved beds, not field amplitude).
     expect(min, `seed ${seed} min`).toBeLessThanOrEqual(-50);
-    expect(max, `seed ${seed} max`).toBeGreaterThanOrEqual(50);
+    expect(max, `seed ${seed} max`).toBeGreaterThanOrEqual(40);
     // ADR-619: region-scale extremes (+-1536, step 12): observed min -88..-99 (wide
     // water), max 85..100 (massif summits). The exact -100 bed is pinned in the
     // adr619 shore test's ocean-sector survey.
+    // ADR-862: region-scale max on the plains field — measured 73 (seed 42) / 74
+    // (seed 1234), other seeds >= 80 — bar drops to 70 (see adr411 for the reason).
     let xMin = Infinity, xMax = -Infinity;
     for (let y = -1536; y <= 1536; y += 12) for (let x = -1536; x <= 1536; x += 12) {
       const h = g.heightAt(x, y); if (h < xMin) xMin = h; if (h > xMax) xMax = h;
     }
     expect(xMin, `seed ${seed} region-scale min`).toBeLessThanOrEqual(-80);
-    expect(xMax, `seed ${seed} region-scale max`).toBeGreaterThanOrEqual(80);
+    expect(xMax, `seed ${seed} region-scale max`).toBeGreaterThanOrEqual(70);
     const [f384, t384] = flatShare(g, s, (x, y) => Math.max(Math.abs(x), Math.abs(y)) <= 384);
     const flat384 = f384 / t384;
     expect(flat384, `seed ${seed} flat within 384`).toBeGreaterThanOrEqual(0.60);
-    const spawn = computeSpawnPoints(g)[0]!;
+    // ADR-862: BFS from the spawn point nearest the survey centre, not [0] — see
+    // adr533_survey for the full note (disc-sampler [0] can clamp onto a water-locked
+    // corner patch; the >= 0.99 budget is unchanged).
+    const spawn = computeSpawnPoints(g).reduce((a, b) => (Math.hypot(a.x, a.y) <= Math.hypot(b.x, b.y) ? a : b));
     const [reach, total] = bfsShare(s, spawn.x, spawn.y);
     const bfs = reach / total;
     expect(bfs, `seed ${seed} BFS reachable from spawn`).toBeGreaterThanOrEqual(0.99);

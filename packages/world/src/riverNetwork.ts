@@ -133,6 +133,18 @@ export interface RiverNetworkContext {
   hugeLakes?: { x: number; y: number; r: number }[];
   /** ADR-742: natural drainage (world-gen v2). Absent = the ADR-533 v1 planner, byte-identical. */
   drainage?: { starter?: boolean };
+  /** ADR-862: true when the generator runs the plains-masked field (new worlds only — the
+   *  terrain stamp keeps pre-862 worlds on the old field AND the old planner thresholds).
+   *  The source-height thresholds in planRiverNetwork are calibrated to the unmasked field's
+   *  amplitude; the mask compresses relief toward its trend (deviation x0.18 at full mask),
+   *  so at the old thresholds plains regions plan almost no streams (measured: seed 42
+   *  region (1,0) planned 1 channel instead of 8). Absent/false = ADR-533 thresholds. */
+  plains?: boolean;
+  /** ADR-862: realised height (water-feature overrides applied, channels not yet carved)
+   *  for the huge-lake outflow pass — a sited lake's bowl levels its shore apron in the
+   *  realised field, while heightAt (pre-network) still shows the sub-0 basin underneath.
+   *  Only supplied for plains plans; absent = buildOutflow reads heightAt as before. */
+  shoreHeightAt?: (tx: number, ty: number) => number;
 }
 
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -479,6 +491,16 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     return v;
   };
   const inWindow = (x: number, y: number): boolean => Math.abs(x - ctx.ox) <= RIVER_WINDOW && Math.abs(y - ctx.oy) <= RIVER_WINDOW;
+  // ADR-862: source-height thresholds. The unmasked values are ADR-533's, calibrated to a
+  // field whose rolling deviation runs to +/-100; the plains field compresses that deviation
+  // toward its trend (x0.18 at full mask, trend itself +/-25), so the same absolute bars
+  // starve plains regions of sources. The plains values restore comparable source density;
+  // every other planner rule (walks, profiles, widths, guarantees) is unchanged, and with
+  // ctx.plains absent the plan is byte-identical to ADR-533.
+  const SRC_SPRING = ctx.plains ? 12 : 25;
+  const SRC_SNOWMELT = ctx.plains ? 14 : 40;
+  const SRC_FEEDER = ctx.plains ? 4 : 8;
+  const TRIB_LIFT = ctx.plains ? 4 : 8;
   const channels: RiverChannel[] = [];
   // Join records for the width pass: parent channel index + centreline index of the join +
   // the side the tributary approached from (the channel widens toward the tributary first).
@@ -521,7 +543,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
         const a = rng.next() * Math.PI * 2;
         const d = TRIBUTARY_MIN_DIST + rng.next() * (TRIBUTARY_MAX_DIST - TRIBUTARY_MIN_DIST);
         const x = Math.round(join.x + Math.cos(a) * d), y = Math.round(join.y + Math.sin(a) * d);
-        if (!isSourceGround(ctx, channelAt, x, y, P + 8)) continue;
+        if (!isSourceGround(ctx, channelAt, x, y, P + TRIB_LIFT)) continue;
         const h = heightAt(x, y);
         if (h > sh) { sh = h; sx = x; sy = y; }
       }
@@ -636,7 +658,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       const a = rng.next() * Math.PI * 2;
       const d = m.radius * (0.4 + rng.next() * 0.3);
       const x = Math.round(m.cx + Math.cos(a) * d), y = Math.round(m.cy + Math.sin(a) * d);
-      if (!isSourceGround(ctx, channelAt, x, y, 25)) continue;
+      if (!isSourceGround(ctx, channelAt, x, y, SRC_SPRING)) continue;
       cands.push({ x, y, h: heightAt(x, y) });
     }
     const pick = pickSource(cands);
@@ -647,7 +669,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     const cands: { x: number; y: number; h: number }[] = [];
     for (let i = 0; i < 24; i++) {
       const x = Math.round(ctx.ox + rng.range(-600, 600)), y = Math.round(ctx.oy + rng.range(-600, 600));
-      if (!isSourceGround(ctx, channelAt, x, y, 40)) continue;
+      if (!isSourceGround(ctx, channelAt, x, y, SRC_SNOWMELT)) continue;
       cands.push({ x, y, h: heightAt(x, y) });
     }
     const pick = pickSource(cands);
@@ -696,7 +718,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       const a = rng.next() * Math.PI * 2;
       const d = lake.r + 8 + rng.next() * 102;
       const x = Math.round(lake.x + Math.cos(a) * d), y = Math.round(lake.y + Math.sin(a) * d);
-      if (!isSourceGround(ctx, channelAt, x, y, 8)) continue;
+      if (!isSourceGround(ctx, channelAt, x, y, SRC_FEEDER)) continue;
       const sd = Math.hypot(x - lake.x, y - lake.y) || 1;
       const ux = (x - lake.x) / sd, uy = (y - lake.y) / sd;
       let clear = true;
@@ -757,6 +779,13 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     // spots are tried first; if none is at height <= 4 the outflow still builds from the
     // lowest available shore (a waterfall outlet — a real river, just not boat-enterable).
     const spots: { x: number; y: number; h: number }[] = [];
+    // ADR-862: plains plans read shore heights from the realised field (ctx.shoreHeightAt):
+    // a sited lake's bowl levels its shore apron to ~0 in the realised field, but the
+    // pre-network field the planner otherwise reads still shows the sub-0 basin the lake
+    // was sited in (measured seed 42 region (1,0): 745 of 1080 ring tiles below 0
+    // pre-network, 0 at h >= 1 — no outflow start existed at all). Unmasked plans get no
+    // shoreHeightAt and keep the pre-network read + h >= 1 rule exactly.
+    const spotH = (x: number, y: number): number => ctx.shoreHeightAt ? ctx.shoreHeightAt(x, y) : heightAt(x, y);
     for (let a = 0; a < 360; a++) {
       const th = (a * Math.PI) / 180;
       for (let d = lake.r + 1; d <= lake.r + 3; d++) {
@@ -765,8 +794,8 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
         if (Math.abs(lx) > RIVER_WINDOW || Math.abs(ly) > RIVER_WINDOW) continue;
         if (ctx.isBlocked(lx, ly) || ctx.isLowWater(lx, ly) || channelAt(x, y)) continue;
         if (inSlopeWedge(ctx, x, y)) continue;
-        const h = heightAt(x, y);
-        if (h < 1) continue;
+        const h = spotH(x, y);
+        if (h < (ctx.plains ? 0 : 1)) continue;
         if (!N4.some(([dx, dy]) => inHugeLake(x + dx, y + dy))) continue;
         spots.push({ x, y, h });
       }
@@ -799,7 +828,10 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
           start, target: t,
           maxSteps: Math.min(RIVER_MAX_LEN, 3 * Math.ceil(Math.hypot(t.x - start.x, t.y - start.y)) + 40),
           minNatural: 0, floor: 1,
-          heightAt: (x, y) => tileInfo(x, y).h,
+          // ADR-862: plains outflow walks read the realised field too (see spotH above) —
+          // on the pre-network field the bowl's basin ring is sub-0 and minNatural boxes
+          // every walk in at the shore.
+          heightAt: (x, y) => ctx.shoreHeightAt ? ctx.shoreHeightAt(x, y) : tileInfo(x, y).h,
           // Lake tiles are neither water nor steps for this walk (the blocked wrapper below
           // covers steps; the end check must not fire on the lake the outlet leaves).
           isLowWater: (x, y) => tileInfo(x, y).water && !inHugeLake(x, y),

@@ -309,7 +309,10 @@ describe("ADR-531 flat budget + navigability on the new terrain", () => {
     const s = survey(g, -512, -512, 512, 512, 2);
     const [f384, t384] = flatShare(g, s, (x, y) => Math.max(Math.abs(x), Math.abs(y)) <= 384);
     expect(f384 / t384, `seed ${seed} flat within 384`).toBeGreaterThanOrEqual(0.60);
-    const spawn = computeSpawnPoints(g)[0]!;
+    // ADR-862: BFS from the spawn point nearest the survey centre, not [0] — see
+    // adr533_survey for the full note (disc-sampler [0] can clamp onto a water-locked
+    // corner patch; the >= 0.99 budget is unchanged).
+    const spawn = computeSpawnPoints(g).reduce((a, b) => (Math.hypot(a.x, a.y) <= Math.hypot(b.x, b.y) ? a : b));
     const [reach, total] = bfsShare(s, spawn.x, spawn.y);
     expect(reach / total, `seed ${seed} BFS reachable`).toBeGreaterThanOrEqual(0.99);
     console.log(`ADR-531 seed ${seed}: flat384=${(100 * f384 / t384).toFixed(1)}% bfs=${(100 * reach / total).toFixed(2)}%`);

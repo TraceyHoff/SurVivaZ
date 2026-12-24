@@ -87,7 +87,13 @@ describe("ADR-533 survey", () => {
     const s = survey(g, -512, -512, 512, 512, 2);
     const [f384, t384] = flatShare(g, s, (x, y) => Math.max(Math.abs(x), Math.abs(y)) <= 384);
     expect(f384 / t384, `seed ${seed} flat within 384`).toBeGreaterThanOrEqual(0.60);
-    const spawn = computeSpawnPoints(g)[0]!;
+    // ADR-862: BFS from the spawn point nearest the survey centre, not [0]. The disc
+    // sampler (ADR-672) spreads points over +-2660 and [0] is a compass-order artefact:
+    // on the plains field seed 42's [0] sits at (-1316, 1131), and clamping it into this
+    // +-512 survey drops the BFS onto a water-locked shore patch at the corner (0.06%
+    // reachable) even though the survey's land is 99.7% connected from the origin. The
+    // >= 0.99 budget is unchanged — the start now measures the survey's landmass.
+    const spawn = computeSpawnPoints(g).reduce((a, b) => (Math.hypot(a.x, a.y) <= Math.hypot(b.x, b.y) ? a : b));
     const { reach, total } = bfsSeen(s, spawn.x, spawn.y);
     expect(reach / total, `seed ${seed} BFS reachable`).toBeGreaterThanOrEqual(0.99);
     console.log(`ADR-533 seed ${seed}: flat384=${(100 * f384 / t384).toFixed(1)}% bfs=${(100 * reach / total).toFixed(2)}%`);

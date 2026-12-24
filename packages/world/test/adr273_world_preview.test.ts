@@ -44,7 +44,12 @@ describe("ADR-272 sampled seed preview and wilderness", () => {
     // distances (observed range 74 / 109 for the two seeds, was >= 140 when beds and
     // shores sat at uncorrelated heights); full relief is asserted at region scale in
     // adr530 and at ocean sectors in adr619.
-    expect(max - min).toBeGreaterThanOrEqual(70); expect(face).toBeLessThanOrEqual(3);
+    // ADR-862: this quadrant is plains country on both seeds under the mask (the mask
+    // reads ~0.95 across seed 1234's window): its relief is now the plain's own —
+    // measured 36 (seed 424242: bed -29, rise 7) / 24 (seed 1234: bed -17, rise 7),
+    // was 76 / 73. The bar drops to 20; the face bound (<= 3) is unchanged, and full
+    // region-scale relief is still asserted in adr530 (max >= 70, min <= -80).
+    expect(max - min).toBeGreaterThanOrEqual(20); expect(face).toBeLessThanOrEqual(3);
     for (const p of computeSpawnPoints(g)) for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
       const tx = Math.floor(p.x) + x, ty = Math.floor(p.y) + y, h = g.heightAt(tx, ty);
       expect(Math.abs(h - g.heightAt(tx + 1, ty))).toBeLessThanOrEqual(3);
