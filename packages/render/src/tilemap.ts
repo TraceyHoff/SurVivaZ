@@ -5,7 +5,9 @@
  * Meshes are rebuilt only when a chunk's `version` (or a neighbour's) changes. Chunks outside
  * the camera rect are culled (one draw call per visible chunk).
  */
-import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, viewRect, tileToChunk, tileToLocal, renderTileHeight, waterCornerTint, classifyGroundShape, cliffEdgeSpan, type TileMap, type Chunk, type IsoConfig, type GroundShape } from "@engine/world";
+import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, viewRect, tileToChunk, tileToLocal, renderTileHeight, waterCornerTint, classifyGroundShape, cliffEdgeSpan, GROUND_SHAPE_SIDE_CORNERS, NEIGHBOUR_EDGE_CORNERS, type TileMap, type Chunk, type IsoConfig, type GroundShape } from "@engine/world";
+import { drainFloodCoreAt } from "./drainArt.js";
+import { makeWaterSlope } from "./waterSlope.js";
 import { SEASON_GROUND_GLSL } from "./season.js";
 import { createProgram, GLSL_COMMON, type FrameStats, type Program } from "./gl/util.js";
 import type { Rect } from "./camera.js";
@@ -288,6 +290,13 @@ export class TilemapRenderer {
     const edgeScratch: [number, number, number, number] = [0, 0, 0, 0];
     const diagScratch: [number, number, number, number] = [0, 0, 0, 0];
     const shapeInput = { h: 0, edge: edgeScratch, diag: diagScratch };
+    // ADR-864: corner-shared water heights for flood sheets (exact averaged corners; the
+    // level space is low()'s, i.e. water surfaces carry the 0.25 inset, as the quad does).
+    const wslope = makeWaterSlope({
+      isWater: (a, b) => tileIsWater(map, a, b),
+      level: (a, b) => low(a, b),
+      floodCore: (a, b) => drainFloodCoreAt(map, a, b),
+    });
     for (let ly = 0; ly < CHUNK_SIZE; ly++) { if (ly > 0) yield; for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       const i = ly * CHUNK_SIZE + lx; const id = cTiles[i]!; if (id === 0) continue;
       const x = ox + lx, y = oy + ly; const z = renderTileHeight(id, cHeight[i]!);
@@ -309,10 +318,14 @@ export class TilemapRenderer {
       }
       const cornerDrops: [0 | 1, 0 | 1, 0 | 1, 0 | 1] = shape?.cornerDrops ?? [0, 0, 0, 0];
       if (shape?.sloped) minZ = Math.min(minZ, z - 1);
+      let wc: [number, number, number, number] | undefined; // ADR-864: ramped corner heights (flood sheets)
       if (water) { // ADR-182: shore tint blended per corner (smooth, not stepped) over one flat surface
+        wc = wslope.corners(x, y); // ADR-864: undefined = flat, exactly the pre-864 surface
+        if (wc) minZ = Math.min(minZ, wc[0], wc[1], wc[2], wc[3]);
         const base = verts.length / 3; const corners = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]] as const;
-        for (const [qx, qy] of corners) {
-          const k = waterCornerTint(tg, qx, qy); verts.push(qx, qy, zt); // ADR-184: shared corners -> continuous gradient
+        for (let ci = 0; ci < 4; ci++) {
+          const [qx, qy] = corners[ci]!;
+          const k = waterCornerTint(tg, qx, qy); verts.push(qx, qy, wc ? wc[ci]! : zt); // ADR-184: shared corners -> continuous gradient
           cols.push(...([0, 1, 2] as const).map((j) => DEEP_RGB[j] + (SHALLOW_RGB[j] - DEEP_RGB[j]) * k), water); // ADR-246: no per-tile brightness jitter on water (a visible diamond grid)
         }
         idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -372,13 +385,26 @@ export class TilemapRenderer {
           quad([mA, mB, p[2]!, p[3]!], side[0], side[1], side[2], normalFlag + 8);
         } else quad(p, side[0], side[1], side[2], f);
       };
-      const spx = span(0, bx, x + 1, y);
+      // ADR-864: a water tile's faces follow its ramped top corners (and the neighbour's
+      // ramped corners when it is water too), so a 1-level flood transition closes into the
+      // ramp instead of a vertical wall, while a 2+ drop or an out-of-scope neighbour keeps
+      // the ordinary span (fall faces included). face() still classifies on the flat nLow.
+      const wspan = (edge: number, nH: number, nx: number, ny: number): { top: [number, number]; bottom: [number, number] } | undefined => {
+        const s = span(edge, nH, nx, ny);
+        const [c0, c1] = GROUND_SHAPE_SIDE_CORNERS[edge]!;
+        const top: [number, number] = wc ? [wc[c0]!, wc[c1]!] : [zt, zt];
+        let bottom: [number, number] = s ? s.bottom : [nH, nH];
+        if (tileIsWater(map, nx, ny)) { const nw = wslope.corners(nx, ny); if (nw) { const [n0, n1] = NEIGHBOUR_EDGE_CORNERS[edge]!; bottom = [nw[n0]!, nw[n1]!]; } }
+        return top[0] > bottom[0] + 1e-9 || top[1] > bottom[1] + 1e-9 ? { top, bottom } : undefined;
+      };
+      const spanFor = water ? wspan : span;
+      const spx = spanFor(0, bx, x + 1, y);
       if (spx) face([[x + 1, y, spx.top[0]], [x + 1, y + 1, spx.top[1]], [x + 1, y + 1, spx.bottom[1]], [x + 1, y, spx.bottom[0]]], CLIFF_PX, bx);
-      const spy = span(2, by, x, y + 1);
+      const spy = spanFor(2, by, x, y + 1);
       if (spy) face([[x, y + 1, spy.top[1]], [x + 1, y + 1, spy.top[0]], [x + 1, y + 1, spy.bottom[0]], [x, y + 1, spy.bottom[1]]], CLIFF_PY, by);
-      const snx = span(1, bnx, x - 1, y);
+      const snx = spanFor(1, bnx, x - 1, y);
       if (snx) face([[x, y + 1, snx.top[1]], [x, y, snx.top[0]], [x, y, snx.bottom[0]], [x, y + 1, snx.bottom[1]]], CLIFF_NX, bnx);
-      const sny = span(3, bny, x, y - 1);
+      const sny = spanFor(3, bny, x, y - 1);
       if (sny) face([[x + 1, y, sny.top[1]], [x, y, sny.top[0]], [x, y, sny.bottom[0]], [x + 1, y, sny.bottom[1]]], CLIFF_NY, bny);
     } }
     yield; // ADR-846: slice boundary before the vertex packing

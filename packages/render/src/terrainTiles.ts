@@ -29,7 +29,8 @@ import type { Rect } from "./camera.js";
 import { TileId, TERRAIN_SPRITES, isWaterTile } from "./ids.js";
 import { GroundArt, GroundLayerKind, groundHash, groundLayers, groundMaterial, groundSideKey, groundSideLevels, groundSlopeKey, type GroundLayer } from "./groundArt.js";
 import type { SurfaceState, SurfaceProvider } from "./tilemap.js";
-import { planDrainArt, drainArtResident, drainFlowAt, worldToViewDelta, DRAIN_SURF_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
+import { planDrainArt, drainArtResident, drainFlowAt, drainFloodCoreAt, worldToViewDelta, DRAIN_SURF_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
+import { makeWaterSlope, waterCornerDropMask, waterCornerQuantised } from "./waterSlope.js";
 import type { DrainDir } from "./drainTiles.js";
 
 const FLOATS = 16;
@@ -482,6 +483,15 @@ export class TileTerrain {
       waterfallSheet: (X, Y, d) => { if (!wfArt) return false; const [vx, vy] = DRAIN_DIR_DELTA_V[d]; return hAt(X, Y) - hAt(X + vx, Y + vy) <= 2.01 && isWaterfallSheetAt(map, wx(X, Y), wy(X, Y), viewToWorldDir(d)); },
     } : undefined;
     const dIns: DrainArtInstance[] = [];
+    // ADR-864: corner-shared water heights for flood sheets, in view space like the drain
+    // input (level = hAt, the inset surface). The instanced pass encodes corners in the
+    // ADR-409 whole-level drop bits, so this path quantises (waterCornerQuantised); the
+    // mesh and Canvas2D use the exact averaged corners.
+    const wslope = makeWaterSlope({
+      isWater: (X, Y) => isWaterTile(tileAt(X, Y)),
+      level: (X, Y) => hAt(X, Y),
+      floodCore: (X, Y) => drainFloodCoreAt(map, wx(X, Y), wy(X, Y)),
+    });
     for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       const i = ly * CHUNK_SIZE + lx; const id = c.tiles[i]!; if (id === 0) continue;
       const tx = ox + lx, ty = oy + ly; const water = isWaterTile(id); // world tile
@@ -504,7 +514,18 @@ export class TileTerrain {
       const hideX = water && pu > NO_TILE_HEIGHT && (dropX >= WATERFALL_MIN_DROP || (wfArt && isWaterfallSheetAt(map, tx, ty, dirX)));
       const hideY = water && pv > NO_TILE_HEIGHT && (dropY >= WATERFALL_MIN_DROP || (wfArt && isWaterfallSheetAt(map, tx, ty, dirY)));
       const slopeU = !!shape && shape.slopeSides.includes(0), slopeV = !!shape && shape.slopeSides.includes(2);
-      const mask = (pu < z && !hideX && !slopeU ? 1 : 0) | (pv < z && !hideY && !slopeV ? 2 : 0) | (shape?.cornerMask ?? 0);
+      // ADR-864: flood-sheet water ramps — corner-drop bits on the water rows, and the
+      // skirt toward a neighbour is suppressed where the quantised corners meet that
+      // neighbour's level exactly (the ramp closes the edge; the mesh draws no face either).
+      const wc = water ? wslope.corners(x, y) : undefined;
+      let wcMask = 0, closedU = false, closedV = false;
+      if (wc) {
+        wcMask = waterCornerDropMask(wc, z);
+        const q = waterCornerQuantised(wc, z);
+        closedU = q[1] === pu && q[2] === pu;
+        closedV = q[2] === pv && q[3] === pv;
+      }
+      const mask = (pu < z && !hideX && !slopeU && !closedU ? 1 : 0) | (pv < z && !hideY && !slopeV && !closedV ? 2 : 0) | (shape?.cornerMask ?? 0) | wcMask;
       if (drainIn) { planDrainArt(drainIn, x, y, dIns); dIns.sort((a, b) => a.layer - b.layer); } else dIns.length = 0;
       const surf = dIns.length && dIns[0]!.mode === DRAIN_SURF_MODE ? dIns[0] : undefined;
       if (art && g) { // ADR-246: gt_ layers (base, edges by priority, shore/bank | water or ice, leaves)

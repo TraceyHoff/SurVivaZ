@@ -21,7 +21,8 @@ import { previewLayers2D, tintPixels, type PreviewLayer2D } from "./character/pr
 import { worldToScreen, toView, fromView, viewRect, DEFAULT_ISO, CHUNK_SIZE, floorToTerrainZ, terrainZToFloor, renderTileHeight, isWaterId, waterShoreTint, VIEW_COS, VIEW_SIN, type TileMap, type Chunk } from "@engine/world";
 import { C2D_GT_Z_CLAMP, c2dClampHeight, c2dCliffShade, c2dGroundGeometry, c2dGtDatum, c2dGtPads, c2dNeighbourLow, c2dTileHeight, drawC2DGroundCell, drawC2DLedgeLips, fillC2DPoly, offsetC2DPoly, type C2DGroundGeom, type C2DSide } from "./canvasGroundHeight.js";
 import { allWaterfallArtKeys, planWaterfallArt, tileSurfaceHeight, WATERFALL_ANIM } from "./waterfallTiles.js";
-import { planDrainArt, drainArtResident, drainFlowAt, worldToViewDelta, DRAIN_DECAL_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
+import { planDrainArt, drainArtResident, drainFlowAt, drainFloodCoreAt, worldToViewDelta, DRAIN_DECAL_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
+import { makeWaterSlope, waterCornerDropsPx } from "./waterSlope.js";
 import type { AssetRegistry } from "@engine/assets";
 import { IsoCamera } from "./camera.js";
 import { Sprite, LightSource, Occluder, SpriteAlpha, TintNeutral } from "./components.js";
@@ -536,6 +537,17 @@ export class Canvas2DRenderer {
     if (!build || typeof document === "undefined") return hit ? { cv: hit.cv, topPad: hit.topPad, datum: hit.datum } : null; // stale block until rebuilt (no flash)
     const at = q === 0 ? (a: number, b: number): number => tm.getTile(a, b) : (a: number, b: number): number => { const w = fromView(a, b, q); return tm.getTile(w.x, w.y); };
     const tintAt = (a: number, b: number): number => waterShoreTint(at, a, b);
+    // ADR-864: corner-shared water heights for flood sheets, in view space. Level space is
+    // c2dTileHeight (no 0.25 inset — it cancels in the averages, as in the other paths).
+    // In-scope water is collected in the first pass below so its art bakes at its true
+    // height, warped onto the ramped corners; out-of-scope water keeps the flat z = 0 bake.
+    const wOf = (vx: number, vy: number): { x: number; y: number } => (q === 0 ? { x: vx, y: vy } : fromView(vx, vy, q));
+    const wslope = makeWaterSlope({
+      isWater: (vx, vy) => isWaterId(at(vx, vy)),
+      level: (vx, vy) => { const w2 = wOf(vx, vy); const h = c2dTileHeight(tm, w2.x, w2.y); return h === undefined ? NaN : h; },
+      floodCore: (vx, vy) => { const w2 = wOf(vx, vy); return drainFloodCoreAt(tm, w2.x, w2.y); },
+    });
+    const wRaw = new Map<string, { zRaw: number; corners: [number, number, number, number] }>();
     // ADR-414: per-cell heights + geometry (view-space neighbours), and the canvas pads.
     // ADR-758: heights are baked relative to a per-block datum (c2dGtDatum) so terrain beyond
     // the old absolute +/-32 clamp keeps its relief; the clamp still bounds each block's span.
@@ -544,7 +556,19 @@ export class Canvas2DRenderer {
     const rawCells: { x: number; y: number; lx: number; d: number; t: number; wx: number; wy: number; zRaw: number }[] = [];
     let zHiRaw = 0, zLoRaw = 0;
     for (let d = 0; d <= 2 * (B - 1); d++) for (let lx = Math.max(0, d - B + 1); lx <= Math.min(B - 1, d); lx++) {
-      const x = x0 + lx, y = y0 + d - lx; const id = at(x, y); if (!id || isWaterId(id)) continue;
+      const x = x0 + lx, y = y0 + d - lx; const id = at(x, y); if (!id) continue;
+      if (isWaterId(id)) { // ADR-864: in-scope flood water joins the height range + warp set
+        if (wslope.scope(x, y)) {
+          const w = q === 0 ? { x, y } : fromView(x, y, q);
+          const zRaw = c2dTileHeight(tm, w.x, w.y);
+          if (zRaw !== undefined) {
+            const wc = wslope.corners(x, y) ?? [zRaw, zRaw, zRaw, zRaw] as [number, number, number, number];
+            wRaw.set(`${x},${y}`, { zRaw, corners: wc });
+            zHiRaw = Math.max(zHiRaw, zRaw); zLoRaw = Math.min(zLoRaw, zRaw, wc[0], wc[1], wc[2], wc[3]);
+          }
+        }
+        continue;
+      }
       const w = q === 0 ? { x, y } : fromView(x, y, q);
       const zRaw = c2dTileHeight(tm, w.x, w.y); if (zRaw === undefined) continue;
       rawCells.push({ x, y, lx, d, t: id, wx: w.x, wy: w.y, zRaw });
@@ -560,6 +584,14 @@ export class Canvas2DRenderer {
       cells.push({ ...rc, z, geom });
       zHi = Math.max(zHi, z); zLo = Math.min(zLo, z, geom.minLow);
     }
+    // ADR-864: in-scope water cells — true (datum-relative) height + per-corner warp drops.
+    const wCells = new Map<string, { z: number; drops: [number, number, number, number] }>();
+    for (const [wk, wr] of wRaw) {
+      const z = c2dClampHeight(wr.zRaw - datum);
+      const cc = wr.corners.map((h) => c2dClampHeight(h - datum)) as [number, number, number, number];
+      wCells.set(wk, { z, drops: waterCornerDropsPx(cc, z) });
+      zHi = Math.max(zHi, z); zLo = Math.min(zLo, z, cc[0], cc[1], cc[2], cc[3]);
+    }
     const { topPad, botPad } = c2dGtPads(zHi, zLo);
     const L: GroundLayer[] = [];
     type GtOp = { img: CanvasImageSource; f: { x: number; y: number; w: number; h: number; anchorX: number; anchorY: number }; dx: number; dy: number; br: number | undefined; drops: [number, number, number, number] | undefined }
@@ -570,7 +602,8 @@ export class Canvas2DRenderer {
     for (let d = 0; d <= 2 * (B - 1); d++) for (let lx = Math.max(0, d - B + 1); lx <= Math.min(B - 1, d); lx++) {
       const x = x0 + lx, y = y0 + d - lx; if (!at(x, y)) continue;
       const cell = zOf.get(`${x},${y}`);
-      const dx = (lx - (d - lx)) * 32 + GT_OX, dy = d * 16 + GT_OY - (cell?.z ?? 0) * 16 + topPad;
+      const wcell = wCells.get(`${x},${y}`); // ADR-864: in-scope flood water bakes at its true height
+      const dx = (lx - (d - lx)) * 32 + GT_OX, dy = d * 16 + GT_OY - (cell?.z ?? wcell?.z ?? 0) * 16 + topPad;
       const w = q === 0 ? null : fromView(x, y, q);
       const grazed = this.grazedAt ? (a: number, b: number): boolean => { const ww = q === 0 ? { x: a, y: b } : fromView(a, b, q); return this.grazedAt!(ww.x, ww.y); } : undefined;
       // ALL cliff faces first, in full, under the cell art (the art paints over their overlap, as
@@ -616,7 +649,7 @@ export class Canvas2DRenderer {
         const id = ga.id(l.key); if (id < 0) continue; let f; try { f = reg.dirFrame(id, "idle", 0, 0); } catch { continue; }
         const img = this.image(f.atlas.key); if (!img) return hit ? { cv: hit.cv, topPad: hit.topPad, datum: hit.datum } : null;
         const br = l.kind === GroundLayerKind.Water ? 0.80 + 0.26 * tintAt(x, y) : undefined;
-        ops.push({ img, f, dx, dy, br, drops });
+        ops.push({ img, f, dx, dy, br, drops: drops ?? (wcell ? wcell.drops : undefined) }); // ADR-864: flood water warps onto its ramped corners
       }
       // ADR-759: ledge lips over the cell art (the mesh's ADR-254 top-vertex darkening, which the
       // flat art otherwise loses — far-side ledges showed no dark line on the console path).

@@ -178,6 +178,24 @@ function floodLandFlow(map: TileMap, tx: number, ty: number, surface: number, at
  * bed heuristic false-positives on 85–94% of genuine water), so unmarked natural water is
  * never given a derived direction. Still water / land / unloaded -> undefined.
  */
+/**
+ * ADR-864: is this tile a CORE flood-sheet tile — the tiles ADR-863's flood look treats as a
+ * dynamic sheet: a FLOW_FLOOD-marked storm tile (natural water; the sim's mark is the only
+ * discriminator, exactly as in drainFlowAt) or flow-encoded water whose direction comes from
+ * the flood fallback (a basin sheet / dug pond with no byte and no lower water neighbour).
+ * Byte-carrying channel water and neighbour-derived flow water are NOT core — their steps
+ * keep the ADR-744 faces. Cheap rejections first: the fallback (with its land sample) runs
+ * only for byte-less flow-encoded water.
+ */
+export function drainFloodCoreAt(map: TileMap, tx: number, ty: number): boolean {
+  const c = map.getChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(ty / CHUNK_SIZE)); if (!c) return false;
+  const i = (((ty % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((tx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
+  const id = c.tiles[i]!; if (!isWaterTile(id)) return false;
+  const raw = c.height[i]!;
+  if (isFlowWater(id, raw)) return drainFlowAt(map, tx, ty)?.flood === true;
+  return ((c.flow?.[i] ?? 0) & FLOW_FLOOD) !== 0;
+}
+
 export function drainFlowAt(map: TileMap, tx: number, ty: number): { x: number; y: number; flood?: boolean } | undefined {
   const c = map.getChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(ty / CHUNK_SIZE)); if (!c) return undefined;
   const i = (((ty % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((tx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
