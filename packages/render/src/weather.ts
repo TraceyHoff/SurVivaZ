@@ -100,13 +100,28 @@ export class WeatherState implements WeatherLevels {
   rain = 0; snow = 0; fog = 0; wind = 0; storm = 0; dryLightning = 0;
   /** Seconds to reach ~63% of the way. */
   timeConstant = 1.5;
+  /** ADR-866 W1: the dimming channels (storm / fog / dryLightning — what darkens the sky) ease
+   *  FASTER than precipitation, so the sky darkens ahead of the arriving rain and lifts ahead of
+   *  its end; rain / snow / wind keep `timeConstant`. */
+  dimTimeConstant = 0.6;
   update(target: WeatherLevels, dt: number): void {
     const k = 1 - Math.exp(-dt / this.timeConstant);
+    const kd = 1 - Math.exp(-dt / this.dimTimeConstant);
     this.rain += (target.rain - this.rain) * k; this.snow += (target.snow - this.snow) * k;
-    this.fog += (target.fog - this.fog) * k; this.wind += (target.wind - this.wind) * k; this.storm += (target.storm - this.storm) * k;
-    this.dryLightning += ((target.dryLightning ?? 0) - this.dryLightning) * k;
+    this.wind += (target.wind - this.wind) * k;
+    this.fog += (target.fog - this.fog) * kd; this.storm += (target.storm - this.storm) * kd;
+    this.dryLightning += ((target.dryLightning ?? 0) - this.dryLightning) * kd;
   }
   snap(target: WeatherLevels): void { Object.assign(this, target); }
+}
+
+/** ADR-866: sheet lightning — the only ambient lightning left after real strikes took over the
+ *  bolts: a distant flash with NO bolt sprite and NO thunder, at a reduced rate. The flash level
+ *  (a fraction of the full strike flash) and the interval between flashes (a multiple of the
+ *  style's meanIntervalSec, `rand` in [0, 1)) are pinned here so the cadence is testable. */
+export const SHEET_LIGHTNING_FLASH = 0.3;
+export function sheetLightningInterval(meanIntervalSec: number, rand: number): number {
+  return meanIntervalSec * 3 * (0.5 + Math.min(1, Math.max(0, rand)));
 }
 
 const VS = /* glsl */ `#version 300 es

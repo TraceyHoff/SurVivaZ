@@ -61,7 +61,6 @@ export class AmbienceDirector {
     const blizzard = i.weather === WEATHER.Blizzard;
     const windy = i.weather === WEATHER.Windy;
     const coldSnap = i.weather === WEATHER.ColdSnap;
-    const heatLightning = i.weather === WEATHER.HeatLightning;
     const heat = i.weather === WEATHER.Heat;
     const fog = i.weather === WEATHER.Fog;
     const wx = Math.max(0.25, Math.min(1, i.intensity || 0.6));
@@ -92,9 +91,9 @@ export class AmbienceDirector {
       loops.push({ id: "bed.cicadas", key: "amb.season.cicadas", gain: (heat ? 0.85 : 0.5) * day * inside });
     }
 
-    // Weather one-shots
-    if (i.weather === WEATHER.Storm && this.due("thunder", 12, 35)) events.push({ key: "weather.thunder", gain: 0.6 + this.rng() * 0.4 });
-    if (heatLightning && this.due("dry_thunder", 10, 28)) events.push({ key: "weather.thunder.dry", gain: 0.55 + this.rng() * 0.4 });
+    // Weather one-shots. ADR-866: no random-timer thunder any more — thunder is strike-driven
+    // (audio/thunder.ts, from the server's LightningStruck event), so a bang always belongs to a
+    // real strike at a real distance. The old 12-35 s storm / 10-28 s dry-thunder timers are gone.
     if ((blizzard || windy) && this.due("wind_gust", 7, 18)) events.push({ key: "weather.wind.gust", gain: (0.55 + this.rng() * 0.45) * inside });
     if (blizzard && wx > 0.55 && !i.indoors && this.due("snow_fall_off", 16, 36)) events.push({ key: "weather.snow.fall_off", gain: 0.5 + this.rng() * 0.35 });
     if (coldSnap && (i.biome.water > 0.04 || season === 2) && !i.indoors && this.due("ice_crack", 12, 30)) events.push({ key: "weather.ice.crack", gain: 0.55 + this.rng() * 0.4 });

@@ -59,7 +59,7 @@ import { structureDumpText, collectStructureDump, type StructureDumpPiece } from
 import { buildingFaceReport } from "./building-diag.js";
 import { InputSystem, AimResolver, DEFAULT_ACTIONS, DEFAULT_CONTEXTS, DEFAULT_PROFILES, DEFAULT_TOUCH_LAYOUTS } from "@engine/input";
 import { attachBrowserInput } from "@engine/input/browser";
-import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, MountEventEvt, ChronicleEvt, gameplayNet, installDemoWorld, onGameplayRejected } from "@engine/server/protocol";
+import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, MountEventEvt, ChronicleEvt, LightningStruckEvt, gameplayNet, installDemoWorld, onGameplayRejected } from "@engine/server/protocol";
 import { terrainRejectText } from "./terrain-reject.js";
 import { inventoryOpRejectText } from "./inventory-reject.js";
 import { netIdOf, ChatChannel, type ChatDelivered } from "@engine/net";
@@ -99,6 +99,7 @@ import { Health, Zombie, Progression, hasDisease, worldDays } from "@engine/game
 import { sunFractionOf, timeOfDay } from "@engine/core";
 import { Survival, PlayerIntent, HotbarSelection, heldTool, ResourceNode, toolHint, Animal, LootBag, openContainer } from "@engine/gameplay";
 import { AudioSystem } from "./audio/index.js";
+import { strikeFlashScale, thunderCue } from "./audio/thunder.js";
 import { commandAudioKey } from "./audio/events.js";
 import { mountDeathScreen, type DeathScreen } from "./death-screen.js";
 import { mountPadDebug } from "./pad-input.js";
@@ -399,6 +400,16 @@ function wireChat(): void {
   // ADR-319 / ADR-320 mount feedback (owner only): taming progress, tamed, spooked, saddle changes, blocked actions -> toast + panel refresh
   c.onEvent(MountEventEvt, (e) => { const t = mountEventText(e.result, e.value); if (t) farm?.toast(t); if (e.result === 2 && e.mount) menus?.openMount(e.mount); else menus?.refresh(); });
   c.onEvent(WorkerEventEvt, (e) => { const t = workerEventText(world, e.worker as never, e.result, e.value); if (t) farm?.toast(t); menus?.refresh(); });
+  // ADR-866: a real lightning strike (the server scopes it to the audible radius): the bolt
+  // lands at the strike's real position, and the thunder arrives after the sound-travel delay,
+  // faded by distance — flash and bang belong to the same strike now.
+  c.onEvent(LightningStruckEvt, (e) => {
+    const p = session.player; if (p === undefined) return;
+    const t = world.get(p, Transform); if (!t) return;
+    const dist = Math.hypot(e.x - t.x, e.y - t.y);
+    iso?.renderer.strikeLightning(e.x, e.y, strikeFlashScale(dist));
+    const cue = thunderCue(dist, e.dry === 1); if (cue) audio.strikeThunder(cue);
+  });
   // ADR-205 / ADR-264: inventory ops and shovel edits rejected by the server -> specific panel text + toast
   onGameplayRejected(c, (r) => {
     const t = inventoryOpRejectText(r.command, r.reason) ?? terrainRejectText(r.command, r.reason) ?? mountRejectText(r.command.name, r.reason);

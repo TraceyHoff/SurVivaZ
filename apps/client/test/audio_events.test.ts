@@ -84,14 +84,17 @@ describe("ADR-117 music + ambience", () => {
     for (let i = 0; i < 40; i++) m.step({ mode: "game", night: true, threat: 0, dt: 0.1 }); expect(m.phase).toBe("gap"); expect(m.gains["music.night"]).toBe(0);
     for (let i = 0; i < 40; i++) m.step({ mode: "game", night: true, threat: 1, dt: 0.1 }); expect(m.gains["music.combat.high"]).toBe(1);
   });
-  test("ambience: day/night beds, biome pick, rain indoor variant, storm thunder", () => {
+  test("ambience: day/night beds, biome pick, rain indoor variant, no timer thunder (ADR-866)", () => {
     expect(daylight(0)).toBe(0); expect(daylight(0.5)).toBe(1); expect(daylight(0.25)).toBeCloseTo(0.5);
     expect(dayBedKey({ water: 0, sand: 0, forest: 0.6, stone: 0 })).toBe("amb.day.forest"); expect(dayBedKey({ water: 0, sand: 0.1, forest: 0.1, stone: 0 })).toBe("amb.day");
     const a = new AmbienceDirector(() => 0.5); const base = { dayFrac: 0.5, weather: 0, intensity: 0, windSpeed: 0, indoors: false, biome: { water: 0.3, sand: 0.5, forest: 0, stone: 0 }, dt: 1, inGame: true };
     const day = a.step(base).loops.map((l) => l.key); expect(day).toContain("amb.day.beach"); expect(day).toContain("amb.water.shore"); expect(day).not.toContain("amb.night");
     expect(a.step({ ...base, dayFrac: 0 }).loops.map((l) => l.key)).toContain("amb.night");
     expect(a.step({ ...base, weather: 1, indoors: true }).loops.map((l) => l.key)).toContain("weather.rain.indoor");
-    let thunder = 0; for (let i = 0; i < 200; i++) thunder += a.step({ ...base, weather: 2 }).events.filter((e) => e.key === "weather.thunder").length; expect(thunder).toBeGreaterThan(2);
+    // ADR-866 re-pin: the director no longer rolls random-timer thunder in a storm — thunder is
+    // strike-driven (audio/thunder.ts, from the server's LightningStruck event), so 200 storm
+    // frames here must produce ZERO thunder events (the pre-866 pin expected > 2 timer rolls).
+    let thunder = 0; for (let i = 0; i < 200; i++) thunder += a.step({ ...base, weather: 2 }).events.filter((e) => e.key === "weather.thunder").length; expect(thunder).toBe(0);
   });
   test("LoopSet starts, updates, retries while loading and stops stale loops", () => {
     const calls: string[] = []; let next = 1; let loading = true;

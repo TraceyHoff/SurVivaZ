@@ -45,7 +45,7 @@ import type { TerrainFrameArgs } from "./webgpu/terrainParity.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass } from "./composite.js";
-import { WeatherPass, WeatherState, visibilityFromWeather, weatherDraws, weatherTargets, type WeatherDraw } from "./weather.js";
+import { SHEET_LIGHTNING_FLASH, WeatherPass, WeatherState, sheetLightningInterval, visibilityFromWeather, weatherDraws, weatherTargets, type WeatherDraw } from "./weather.js";
 import type { WeatherFrame } from "./webgpu/postPass.js";
 import { applySkyEvents, computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
 import { isoZDepthFactor } from "./depth.js";
@@ -284,8 +284,25 @@ export class IsoRenderer implements Renderer {
    *  fail early-Z). false = the pre-ADR-507 mesh-first order (A/B and pixel-identity checks only). */
   tilesFirst = true;
   private flash = 0; private nextBolt = 3; private cloudOff = [0, 0];
-  /** Fires when lightning strikes (screen-space x/y of a random visible point, world tile coords). */
+  /** ADR-866: fires when a REAL strike's bolt is drawn (world tile coords of the strike point). */
   onLightning: ((x: number, y: number) => void) | null = null;
+  /**
+   * ADR-866: draw a real lightning strike at world (x, y) — the bolt sprite at the strike point
+   * (visible when the point is on screen) plus a screen flash at `flashScale` (1 = overhead,
+   * fading with distance; the client computes it). Replaces the pre-866 cosmetic bolts, which
+   * spawned at random view positions unconnected to any actual strike.
+   */
+  strikeLightning(x: number, y: number, flashScale = 1): void {
+    if (!this.style.lightning.enabled) return;
+    this.flash = Math.max(this.flash, Math.max(0, Math.min(1, flashScale)));
+    if (!this.lightningFxIds.length) { const lid = this.atlas.registry?.ids.sprites.tryId("fx_lightning"); if (lid !== undefined) { this.atlas.retainSprite(lid); this.lightningFxIds = [lid]; } }
+    const bolt = this.atlas.registry?.ids.sprites.tryId("fx_lightning");
+    if (bolt !== undefined) { // ADR-242: random strike_a/b/c variant per bolt
+      let names: string[] = []; try { names = this.atlas.registry!.sprite(bolt).animList.map((a) => a.name ?? ""); } catch { /* unknown sprite */ }
+      this.vfx.spawn({ spriteId: bolt, anim: lightningStrikeAnim(names, Math.random()), x, y, lifetime: 0.25, scale: 2 });
+    }
+    this.onLightning?.(x, y);
+  }
   /** Status particle sprites by key (Art's survival_fx status atlas); missing keys disable that particle. rate = spawns/s per entity at level 1. */
   statusFx = { wet: { sprite: "fx_drip", rate: 1.2, lifetime: 0.6 }, cold: { sprite: "fx_breath_puff", rate: 0.8, lifetime: 1.0 }, heat: { sprite: "fx_sweat_drop", rate: 0.6, lifetime: 0.7 } };
   private statusDt = 0;
@@ -710,17 +727,12 @@ export class IsoRenderer implements Renderer {
       if (!this.lightningFxIds.length) { const lid = this.atlas.registry?.ids.sprites.tryId("fx_lightning"); if (lid !== undefined) { this.atlas.retainSprite(lid); this.lightningFxIds = [lid]; } }
     } else if (this.lightningFxIds.length) { for (const lid of this.lightningFxIds) this.atlas.releaseSprite(lid); this.lightningFxIds = []; }
     if (wantLightningFx) {
+      // ADR-866: ambient lightning is sheet lightning only — a distant flash with no bolt and no
+      // thunder, at a reduced rate. Real bolts (with distance-delayed thunder) arrive through
+      // strikeLightning() from the server's LightningStruck event, at the strike's real position.
       this.nextBolt -= dt;
       if (this.nextBolt <= 0) {
-        this.flash = 1; this.nextBolt = style.lightning.meanIntervalSec * (0.3 + Math.random() * 1.4);
-        const r = this.rect; const sx = r.x0 + Math.random() * (r.x1 - r.x0), sy = r.y0 + Math.random() * (r.y1 - r.y0) * 0.6;
-        const wp = screenToWorld(sx, sy, 0, this.iso); const tx = wp.x, ty = wp.y; // ADR-253: rotation-aware
-        const bolt = this.atlas.registry?.ids.sprites.tryId("fx_lightning");
-        if (bolt !== undefined) { // ADR-242: random strike_a/b/c variant per bolt
-          let names: string[] = []; try { names = this.atlas.registry!.sprite(bolt).animList.map((a) => a.name ?? ""); } catch { /* unknown sprite */ }
-          this.vfx.spawn({ spriteId: bolt, anim: lightningStrikeAnim(names, Math.random()), x: tx, y: ty, lifetime: 0.25, scale: 2 });
-        }
-        this.onLightning?.(tx, ty);
+        this.flash = Math.max(this.flash, SHEET_LIGHTNING_FLASH); this.nextBolt = sheetLightningInterval(style.lightning.meanIntervalSec, Math.random());
       }
     }
     // ADR-246: Art's weather sprites (snowflakes, blizzard gusts, heat haze) from the ADR-239 weather

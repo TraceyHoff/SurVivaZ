@@ -229,6 +229,17 @@ export interface EnvironmentTuning {
   /** ADR-627: seconds over which a rolled weather spell's intensity / wind ease from the previous
    *  spell's values to the new spell's targets (~95% of the way). Absent = 90. */
   readonly weatherRampSeconds?: number;
+  /** ADR-866: intra-spell weather dynamics (W1 staggered arrival + W2 gusts / storm envelope).
+   *  All knobs optional; absent fields take the shipped defaults in weatherDynamicsOf. Tau
+   *  multipliers scale the ADR-627 ramp tau (weatherRampSeconds / 3) per channel and direction:
+   *  rising wind eases with tau x windLeadTauMul (wind arrives first), falling wind with
+   *  tau x windLingerTauMul (wind outlasts the rain), falling intensity with tau x precipDecayTauMul
+   *  (precipitation dies first); rising intensity keeps tau exactly (the ADR-627 pin). Gusts wander
+   *  the live wind around its eased value by a factor in [1 - gustDown, 1 + gustUp] with direction
+   *  veer within ±gustVeerRad; Storm / Blizzard live intensity follows a build-peak-decay envelope
+   *  that never drops below stormEnvelopeFloor x the rolled target. Live values only — spell
+   *  targets, the spell log and WeatherChanged are untouched. */
+  readonly weatherDynamics?: { readonly windLeadTauMul?: number; readonly windLingerTauMul?: number; readonly precipDecayTauMul?: number; readonly gustUp?: number; readonly gustDown?: number; readonly gustVeerRad?: number; readonly stormEnvelopeFloor?: number };
   /** ADR-701: multi-day weather patterns, rolled once per day. A drought holds Clear weather (no
    *  precipitation of any kind) for droughtDays; a wet spell holds constant Rain — or Snow when snow
    *  is seasonally allowed — for wetDays. Absent = patterns off. */

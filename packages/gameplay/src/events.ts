@@ -87,6 +87,11 @@ export const WaterDrunk = ev<{ entity: Entity; item: number; sips: number }>("ga
 export const VitalDepleted = ev<{ entity: Entity; vital: Vital }>("gameplay.VitalDepleted");
 export const Died = ev<{ entity: Entity; cause: DamageCause }>("gameplay.Died");
 export const WeatherChanged = ev<{ from: WeatherKind; to: WeatherKind; intensity: number; ticks: number }>("gameplay.WeatherChanged");
+/** ADR-866: a lightning strike resolved LIVE at a world point (FX only — clients render the bolt
+ *  at the point and play thunder delayed by the distance). `dry` = a heat-lightning strike (dry
+ *  thunder sample). Strikes recorded for unloaded chunks never emit this: they materialise on
+ *  chunk load as fire / aftermath with no bolt or thunder replay. */
+export const LightningStruck = ev<{ x: number; y: number; dry: boolean }>("gameplay.LightningStruck");
 export const DayPhaseChanged = ev<{ phase: DayPhase; day: number }>("gameplay.DayPhaseChanged");
 export const FuelOut = ev<{ entity: Entity }>("gameplay.FuelOut");
 export const FireToggled = ev<{ entity: Entity; lit: number }>("gameplay.FireToggled");

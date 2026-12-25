@@ -527,5 +527,6 @@
     }
   },
   "weatherRampSeconds": 90,
+  "weatherDynamics": { "windLeadTauMul": 0.4, "windLingerTauMul": 1.8, "precipDecayTauMul": 0.5, "gustUp": 0.45, "gustDown": 0.35, "gustVeerRad": 0.35, "stormEnvelopeFloor": 0.55 },
   "patterns": { "droughtChancePerDay": 0.02, "droughtDays": [1, 14], "wetChancePerDay": 0.03, "wetDays": [1, 7], "meltDays": 3, "droughtDryMul": 2, "heatLightningGapSeconds": [900, 2400] }
 }

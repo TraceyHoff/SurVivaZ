@@ -16,7 +16,7 @@ import fireRaw from "../../data/fire.json";
 import { BuildPiece, Buffs, Burning, Crop, DamageCause, Dead, DoorState, Health, LightningFire, Power, ResourceNode, Stat, Survival, Tribe } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, ToolKind, WeatherKind, type PieceDef } from "../defs.js";
-import { emit, Extinguished, Ignited, RaidAlarm, WeatherChanged } from "../events.js";
+import { emit, Extinguished, Ignited, LightningStruck, RaidAlarm, WeatherChanged } from "../events.js";
 import { depleteNode } from "../systems/gathering.js";
 import { isRaining, setSmellEmitter } from "../realism.js";
 import { weatherSpells } from "../spells.js"; // ADR-798: historical weather for fire catch-up
@@ -466,6 +466,12 @@ export function resolveLightningStrike(world: World, rng: { next(): number; int(
   return resolveStrikeAtPoint(world, a.x + Math.cos(ang) * dist, a.y + Math.sin(ang) * dist);
 }
 
+/** ADR-866: how far (tiles = metres) a lightning strike is presented on clients — the bolt is
+ *  visible and the thunder audible (fading to silence) inside this radius. The server scopes the
+ *  LightningStruck net event to clients whose view comes within it; the client mirrors the value
+ *  for its delay / gain curve (apps/client audio/thunder.ts). */
+export const LIGHTNING_AUDIBLE_RADIUS = 2000;
+
 /**
  * ADR-796: one WORLD-WIDE strike. The world streams unboundedly from the seed, so the target
  * set is every chunk that exists — resident now, or loaded earlier this session (knownChunkKeys).
@@ -478,7 +484,12 @@ export function resolveWorldLightningStrike(world: World, rng: { next(): number;
   if (keys.length === 0) return undefined;
   const { cx, cy } = parseChunkKey(keys[rng.int(0, keys.length)]!);
   const x = cx * CHUNK_SIZE + rng.next() * CHUNK_SIZE, y = cy * CHUNK_SIZE + rng.next() * CHUNK_SIZE;
-  if (isResidentAt(world, x, y)) return resolveStrikeAtPoint(world, x, y);
+  if (isResidentAt(world, x, y)) {
+    // ADR-866: a live strike is a presentation event too (bolt at the point + distance-delayed
+    // thunder on clients). Pending strikes below never emit — on load they are fire / aftermath.
+    emit(world, LightningStruck, { x, y, dry: world.env(Weather).kind === WeatherKind.HeatLightning });
+    return resolveStrikeAtPoint(world, x, y);
+  }
   pendingStrikes(world).add(x, y, world.tick);
   return { kind: "pending" };
 }

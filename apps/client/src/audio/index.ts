@@ -7,6 +7,7 @@ import { AmbienceDirector, daylight, WEATHER } from "./ambience.js";
 import { MusicDriver, type MusicMode } from "./music.js";
 import { LoopSet } from "./loops.js";
 import { snapshotWorld, type WorldAudioState } from "./snapshot.js";
+import type { ThunderCue } from "./thunder.js";
 import bankJson from "./bank.json";
 import type { SoundBankJson } from "./bank.js";
 export { AudioMixer } from "./mixer.js";
@@ -134,5 +135,8 @@ export class AudioSystem {
   }
   /** Local horn (no horn flag is replicated; ADR-117). */
   horn(): void { this.mixer.play("vehicle.horn"); }
+  /** ADR-866: strike-driven thunder — the cue (sample, sound-travel delay, distance gain) is
+   *  precomputed by audio/thunder.ts from the strike's real position. */
+  strikeThunder(cue: ThunderCue): void { if (this.mixer.running) this.mixer.play(cue.key, { gain: cue.gain, delay: cue.delay }); }
   stopWorld(): void { this.loops.clear(); this.ambLoops.clear(); }
 }

@@ -101,11 +101,15 @@ export const ProgressDeleted = defineNetEvent("account.progressDeleted", { ok: "
 export const PetEventEvt = defineNetEvent("gameplay.petEvent", { pet: "u32", result: "u8", value: "u16" }, { entityFields: ["pet"] });
 /** ADR-727: one survival-chronicle entry for the owning client (day = whole world days). */
 export const ChronicleEvt = defineNetEvent("gameplay.chronicle", { code: "u16", day: "u16", value: "u16" });
+/** ADR-866: a lightning strike resolved live at world (x, y) — FX only: clients render the bolt at
+ *  the point and play thunder delayed / faded by their distance to it. dry = heat lightning.
+ *  Scoped to clients whose view comes within LIGHTNING_AUDIBLE_RADIUS of the point. */
+export const LightningStruckEvt = defineNetEvent("gameplay.lightningStruck", { x: "f32", y: "f32", dry: "u8" });
 /** ADR-319 / ADR-320 mount feedback to the acting player (MountResult; value = progress %, item, tier or blocked action). */
 export const MountEventEvt = defineNetEvent("gameplay.mountEvent", { mount: "u32", result: "u8", value: "u16" }, { entityFields: ["mount"] });
 /** Task 22: AI-human hire feedback (hired / job set / released) to the acting / owning client only. */
 export const WorkerEventEvt = defineNetEvent("gameplay.workerEvent", { worker: "u32", result: "u8", value: "u16" }, { entityFields: ["worker"] });
-export const DEMO_EVENTS = [...SESSION_EVENTS, Pong, /* appended */ ClanRoster, ClanRosterMember, OnlinePlayer, ExplodedEvt, ReloadedEvt, VehicleStationOpenedEvt, ProgressDeleted, /* ADR-145 */ PetEventEvt, /* Task 22 */ WorkerEventEvt, /* ADR-319 */ MountEventEvt, /* ADR-727 */ ChronicleEvt] as const;
+export const DEMO_EVENTS = [...SESSION_EVENTS, Pong, /* appended */ ClanRoster, ClanRosterMember, OnlinePlayer, ExplodedEvt, ReloadedEvt, VehicleStationOpenedEvt, ProgressDeleted, /* ADR-145 */ PetEventEvt, /* Task 22 */ WorkerEventEvt, /* ADR-319 */ MountEventEvt, /* ADR-727 */ ChronicleEvt, /* ADR-866 */ LightningStruckEvt] as const;
 
 /**
  * Wire codes for gameplay command rejections (CommandRejection.reason; the reason string also rides in `detail`).

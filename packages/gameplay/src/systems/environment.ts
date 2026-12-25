@@ -199,11 +199,14 @@ function heatLightningGap(env: EnvironmentTuning): readonly [number, number] {
   return g && g[0] <= g[1] ? g : HL_GAP_DEFAULT;
 }
 
-interface WeatherRamp { kind: number; endsAt: number; tIntensity: number; tWindSpeed: number; tWindDir: number }
+interface WeatherRamp { kind: number; endsAt: number; tIntensity: number; tWindSpeed: number; tWindDir: number;
+  /** ADR-866: tick the current spell was rolled by applySpell; -1 for a snap-managed spell
+   *  (loaded / admin-set / test-set), which is eased plainly with no gust / envelope modulation. */
+  startTick: number }
 const WeatherRampRes = defineResource<WeatherRamp>("gameplay.WeatherRamp");
 function weatherRamp(world: World): WeatherRamp {
   let r = world.getResource(WeatherRampRes);
-  if (!r) world.setResource(WeatherRampRes, (r = { kind: -1, endsAt: 0, tIntensity: 0, tWindSpeed: 0, tWindDir: 0 }));
+  if (!r) world.setResource(WeatherRampRes, (r = { kind: -1, endsAt: 0, tIntensity: 0, tWindSpeed: 0, tWindDir: 0, startTick: -1 }));
   return r;
 }
 /** Tests / tools: the managed spell's ease targets (ADR-627), or undefined when no spell is managed. */
@@ -211,25 +214,91 @@ export function weatherRampTargets(world: World): { kind: number; tIntensity: nu
   const r = world.getResource(WeatherRampRes);
   return r && r.kind >= 0 ? { kind: r.kind, tIntensity: r.tIntensity, tWindSpeed: r.tWindSpeed, tWindDir: r.tWindDir } : undefined;
 }
+
+/** ADR-866: the resolved intra-spell dynamics knobs (environment.weatherDynamics, defaults shipped). */
+export interface WeatherDynamics { windLeadTauMul: number; windLingerTauMul: number; precipDecayTauMul: number; gustUp: number; gustDown: number; gustVeerRad: number; stormEnvelopeFloor: number }
+export function weatherDynamicsOf(env: EnvironmentTuning): WeatherDynamics {
+  const d = env.weatherDynamics;
+  const pos = (v: number | undefined, fallback: number): number => (v !== undefined && v > 0 ? v : fallback);
+  return {
+    windLeadTauMul: pos(d?.windLeadTauMul, 0.4), windLingerTauMul: pos(d?.windLingerTauMul, 1.8),
+    precipDecayTauMul: pos(d?.precipDecayTauMul, 0.5),
+    gustUp: Math.max(0, d?.gustUp ?? 0.45), gustDown: Math.max(0, d?.gustDown ?? 0.35),
+    gustVeerRad: Math.max(0, d?.gustVeerRad ?? 0.35), stormEnvelopeFloor: Math.min(1, Math.max(0, d?.stormEnvelopeFloor ?? 0.55)),
+  };
+}
+/** ADR-866: deterministic phase in [0, 2pi) from an integer seed + salt (splitmix-style hash). */
+function gustPhase(seed: number, salt: number): number {
+  let h = (Math.imul(seed | 0, 374761393) + Math.imul(salt | 0, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296 * Math.PI * 2;
+}
+/** ADR-866: summed-sine wander in [-1, 1] — three slow periods (47 / 83 / 131 s), phases keyed to
+ *  the spell's start tick so every spell breathes differently but reproducibly. Pure: same
+ *  (seed, tSec, salt) always gives the same value, on any peer, with no state. */
+export function gustNoise(seed: number, tSec: number, salt: number): number {
+  const p = salt * 3;
+  const n = Math.sin(tSec * (2 * Math.PI / 47) + gustPhase(seed, p))
+    + 0.6 * Math.sin(tSec * (2 * Math.PI / 83) + gustPhase(seed, p + 1))
+    + 0.35 * Math.sin(tSec * (2 * Math.PI / 131) + gustPhase(seed, p + 2));
+  return n / 1.95;
+}
+/** ADR-866 W2: the gust factor on a spell's wind target at `elapsedSec` into the spell:
+ *  in [1 - gustDown, 1 + gustUp] (shipped [0.65, 1.45]). */
+export function gustFactorAt(startTick: number, elapsedSec: number, dyn: WeatherDynamics): number {
+  const n = gustNoise(startTick, elapsedSec, 1);
+  return 1 + (n >= 0 ? n * dyn.gustUp : n * dyn.gustDown);
+}
+/** ADR-866 W2: the wind-direction veer (radians) at `elapsedSec` into the spell, within ±gustVeerRad. */
+export function gustVeerAt(startTick: number, elapsedSec: number, dyn: WeatherDynamics): number {
+  return gustNoise(startTick, elapsedSec, 7) * dyn.gustVeerRad;
+}
+/** ADR-866 W2: a Storm / Blizzard spell's build -> peak -> decay envelope over its progress
+ *  (0 at the boundaries -> floor, 1 at mid-spell). Smooth (sin^0.8), never below `floor`. */
+export function stormEnvelopeAt(progress: number, floor: number): number {
+  const p = Math.min(1, Math.max(0, progress));
+  return floor + (1 - floor) * Math.pow(Math.sin(Math.PI * p), 0.8);
+}
 /** Ease the live Weather toward the managed spell's targets (exponential approach, tau = ramp / 3,
- *  so ~95% of the way in weatherRampSeconds). Pinned or externally-set weather is never eased. */
+ *  so ~95% of the way in weatherRampSeconds). Pinned or externally-set weather is never eased.
+ *  ADR-866: the channels are staggered (W1) — rising wind eases with tau x windLeadTauMul so the
+ *  wind arrives before the rain, falling wind with tau x windLingerTauMul so it outlasts the rain,
+ *  and falling intensity with tau x precipDecayTauMul so precipitation dies first; rising intensity
+ *  keeps the ADR-627 tau exactly. For a rolled spell the EFFECTIVE targets also wander (W2 gusts)
+ *  and breathe (W2 storm envelope) — pure functions of (spell start, tick) applied to the targets
+ *  only, so the recorded spell targets, the spell log and WeatherChanged are untouched. */
 function easeWeather(world: World, dt: number): void {
   const w = world.env(Weather);
   const r = weatherRamp(world);
-  if (w.endsAtTick === PINNED) { r.kind = -1; return; }
+  if (w.endsAtTick === PINNED) { r.kind = -1; r.startTick = -1; return; }
   if (r.kind !== w.kind || r.endsAt !== w.endsAtTick) { // loaded / admin-set / test-set spell: manage it as-is
-    r.kind = w.kind; r.endsAt = w.endsAtTick; r.tIntensity = w.intensity; r.tWindSpeed = w.windSpeed; r.tWindDir = w.windDir; return;
+    r.kind = w.kind; r.endsAt = w.endsAtTick; r.tIntensity = w.intensity; r.tWindSpeed = w.windSpeed; r.tWindDir = w.windDir; r.startTick = -1; return;
   }
-  const ramp = gameplayDefs(world).environment.weatherRampSeconds ?? 90;
+  const env = gameplayDefs(world).environment;
+  const ramp = env.weatherRampSeconds ?? 90;
   if (!(ramp > 0) || !(dt > 0)) return;
-  const k = 1 - Math.exp(-dt / (ramp / 3));
-  if (k <= 0) return;
-  w.intensity += (r.tIntensity - w.intensity) * k;
-  w.windSpeed += (r.tWindSpeed - w.windSpeed) * k;
-  let dd = r.tWindDir - w.windDir;
-  while (dd > Math.PI) dd -= 2 * Math.PI;
-  while (dd < -Math.PI) dd += 2 * Math.PI;
-  w.windDir += dd * k;
+  const dyn = weatherDynamicsOf(env);
+  const tau = ramp / 3;
+  let tI = r.tIntensity, tWS = r.tWindSpeed, tWD = r.tWindDir;
+  if (r.startTick >= 0) { // a spell this session rolled: gusts + (for storms) the envelope
+    const elapsedSec = (world.tick - r.startTick) * dt;
+    tWS = Math.min(32, Math.max(0, r.tWindSpeed * gustFactorAt(r.startTick, elapsedSec, dyn))); // the wire range
+    tWD = r.tWindDir + gustVeerAt(r.startTick, elapsedSec, dyn);
+    if (w.kind === WeatherKind.Storm || w.kind === WeatherKind.Blizzard) {
+      const dur = Math.max(1, r.endsAt - r.startTick);
+      tI = r.tIntensity * stormEnvelopeAt((world.tick - r.startTick) / dur, dyn.stormEnvelopeFloor);
+    }
+  }
+  const kI = 1 - Math.exp(-dt / (tau * (tI < w.intensity ? dyn.precipDecayTauMul : 1)));
+  const kW = 1 - Math.exp(-dt / (tau * (tWS > w.windSpeed ? dyn.windLeadTauMul : dyn.windLingerTauMul)));
+  if (kI > 0) w.intensity += (tI - w.intensity) * kI;
+  if (kW > 0) {
+    w.windSpeed += (tWS - w.windSpeed) * kW;
+    let dd = tWD - w.windDir;
+    while (dd > Math.PI) dd -= 2 * Math.PI;
+    while (dd < -Math.PI) dd += 2 * Math.PI;
+    w.windDir += dd * kW;
+  }
 }
 
 /**
@@ -252,6 +321,7 @@ function applySpell(world: World, dt: number, def: WeatherDef, fixedTicks?: numb
   w.endsAtTick = world.tick + ticks + 1;
   const r = weatherRamp(world);
   r.kind = def.kind; r.endsAt = w.endsAtTick; r.tIntensity = tIntensity; r.tWindSpeed = tWindSpeed; r.tWindDir = tWindDir;
+  r.startTick = world.tick; // ADR-866: a rolled spell — gusts / the storm envelope key off its start
   // ADR-798: every applied spell enters the world spell log, so chunks that are unloaded
   // while it runs can integrate it on load (and fire catch-up can read the weather that
   // actually happened). The rolled TARGETS are recorded, matching what downstream systems

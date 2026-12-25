@@ -172,9 +172,11 @@ describe("ADR-824 gameplay triggers & ambience", () => {
     expect(a.step({ ...base, weather: WEATHER.Blizzard, indoors: true }).loops.map((l) => l.key)).toContain("weather.blizzard.indoor");
     expect(a.step({ ...base, weather: WEATHER.Heat }).loops.map((l) => l.key)).toContain("amb.season.cicadas");
     expect(a.step({ ...base, river: 0.8, waterfall: 0.7 }).loops.map((l) => l.key)).toEqual(expect.arrayContaining(["amb.river.flow", "amb.waterfall"]));
+    // ADR-866 re-pin: no random-timer dry thunder during heat lightning — thunder (dry or wet)
+    // is strike-driven now (audio/thunder.ts); the pre-866 pin expected the 10-28 s timer to fire.
     let dryThunder = 0;
     for (let i = 0; i < 60; i++) dryThunder += a.step({ ...base, weather: WEATHER.HeatLightning }).events.filter((e) => e.key === "weather.thunder.dry").length;
-    expect(dryThunder).toBeGreaterThan(0);
+    expect(dryThunder).toBe(0);
   });
 
   test("commandAudioKey maps container, craft queue, demolish, repair, map pin, fishing, rope, pet, trade, well, medical", () => {
