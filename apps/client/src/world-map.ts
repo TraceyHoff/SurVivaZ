@@ -20,6 +20,7 @@ import { Discoveries, DiscoveryKind, compassOf, discoveriesOf, discoveryLabel, d
 import { TILE_COLORS } from "@engine/render";
 import { createIdleTracker, idleCompass } from "./compass-hud.js";
 import { CHUNK_SIZE, ProceduralGenerator, northUpToWorld, worldToNorthUp, type TileMap } from "@engine/world";
+import { chunkHasFlood, chunkLocalFlood, floodPulseBucket, floodPulsePhase, floodTintCssAt, floodTintRgbAt, isFloodTile } from "./flood-tint.js";
 import { iconImg } from "./game-icons.js";
 import { ExploredStore, type ChunkLike } from "./explored-map.js";
 import { loadMapView, loadShowMembers, loadShowStructures, saveMapView, saveShowMembers, saveShowStructures } from "./map-prefs.js";
@@ -115,13 +116,16 @@ export function memberDotsFrom(markers: ReadonlyMap<number, MemberMarkerLike>, g
  * ADR-731: superseded when the caller passes the discovery set — markers then follow
  * proximity discovery only (see discovery.ts). */
 /** ADR-705: RGBA pixels of one chunk at FULL 32x32 per-tile detail (the far-zoom map image).
- *  Every tile contributes its own pixel — nothing is quadrant-sampled away. */
-export function chunkDetailPixels(tileAt: (lx: number, ly: number) => number): Uint8ClampedArray<ArrayBuffer> {
+ *  Every tile contributes its own pixel — nothing is quadrant-sampled away.
+ *  ADR-865: `floodAt`/`floodRgb` paint live flood water in the flood tint instead of the
+ *  plain water blue (live chunks only — explored copies pass no floodAt and stay blue). */
+export function chunkDetailPixels(tileAt: (lx: number, ly: number) => number, floodAt?: (lx: number, ly: number) => boolean, floodRgb?: readonly [number, number, number]): Uint8ClampedArray<ArrayBuffer> {
   const px: Uint8ClampedArray<ArrayBuffer> = new Uint8ClampedArray(CHUNK_SIZE * CHUNK_SIZE * 4);
   for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
     const id = tileAt(lx, ly); if (!id) continue;
-    const hex = TILE_COLORS[id % TILE_COLORS.length]!;
     const i = (ly * CHUNK_SIZE + lx) * 4;
+    if (floodAt && floodRgb && floodAt(lx, ly)) { px[i] = floodRgb[0]; px[i + 1] = floodRgb[1]; px[i + 2] = floodRgb[2]; px[i + 3] = 255; continue; }
+    const hex = TILE_COLORS[id % TILE_COLORS.length]!;
     px[i] = parseInt(hex.slice(1, 3), 16); px[i + 1] = parseInt(hex.slice(3, 5), 16); px[i + 2] = parseInt(hex.slice(5, 7), 16); px[i + 3] = 255;
   }
   return px;
@@ -188,14 +192,28 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
   const explored = ExploredStore.load(seed0);
   // ADR-705: cached full-detail chunk images for far-zoom painting (rebuilt when a chunk's
   // version moves; FIFO-capped — the widest view spans ~1,000 chunks).
-  const chunkImgs = new Map<string, { v: number; cv: HTMLCanvasElement }>();
-  const chunkImage = (key: string, version: number, tileAt: (lx: number, ly: number) => number): HTMLCanvasElement => {
-    const hit = chunkImgs.get(key); if (hit && hit.v === version) return hit.cv;
+  // ADR-865: a live chunk holding flood water also keys its image on the pulse salt, so the
+  // baked flood tint follows the pulse; flood-free chunks keep the version-only key and are
+  // never rebuilt by the pulse.
+  const chunkImgs = new Map<string, { v: number; salt: string; cv: HTMLCanvasElement }>();
+  const chunkImage = (key: string, version: number, tileAt: (lx: number, ly: number) => number, floodAt?: (lx: number, ly: number) => boolean, floodRgb?: readonly [number, number, number], salt = ""): HTMLCanvasElement => {
+    const hit = chunkImgs.get(key); if (hit && hit.v === version && hit.salt === salt) return hit.cv;
     const cv = doc.createElement("canvas"); cv.width = CHUNK_SIZE; cv.height = CHUNK_SIZE;
-    const c2 = cv.getContext("2d"); if (c2) c2.putImageData(new ImageData(chunkDetailPixels(tileAt), CHUNK_SIZE, CHUNK_SIZE), 0, 0);
+    const c2 = cv.getContext("2d"); if (c2) c2.putImageData(new ImageData(chunkDetailPixels(tileAt, floodAt, floodRgb), CHUNK_SIZE, CHUNK_SIZE), 0, 0);
     if (chunkImgs.size > 1024) { const first = chunkImgs.keys().next().value; if (first !== undefined) chunkImgs.delete(first); }
-    chunkImgs.set(key, { v: version, cv });
+    chunkImgs.set(key, { v: version, salt, cv });
     return cv;
+  };
+  // ADR-865: per-chunk "holds flood water" verdicts, cached by chunk version (a FLOW_FLOOD
+  // mark edit bumps the version, as does any tile/height edit, so a cached verdict can
+  // never outlive the state it describes). The scan itself is early-exit (chunkHasFlood).
+  const floodChunkCache = new Map<string, { v: number; has: boolean }>();
+  const chunkFloodCached = (key: string, version: number, chunk: unknown): boolean => {
+    const hit = floodChunkCache.get(key); if (hit && hit.v === version) return hit.has;
+    const has = chunkHasFlood(chunk as Parameters<typeof chunkHasFlood>[0]);
+    if (floodChunkCache.size > 2048) floodChunkCache.clear();
+    floodChunkCache.set(key, { v: version, has });
+    return has;
   };
   let lastSavedView = "";
   let lastExploredSave = 0;
@@ -340,13 +358,22 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     const viewNow = JSON.stringify({ x: state.centre.x, y: state.centre.y, scale: state.scale, following: state.following });
     if (viewNow !== lastSavedView) { lastSavedView = viewNow; saveMapView(seed0, { x: state.centre.x, y: state.centre.y, scale: state.scale, following: state.following }); }
     let tv = 0;
+    // ADR-865: is any flood water visible in the live chunks? (Explored copies hold no flow
+    // data and never count.) While one is, the pulse bucket joins the signature below —
+    // the map's only timed redraw driver; with no flood in view the bucket stays -1 and
+    // task26's no-redraw-when-unchanged behaviour is untouched.
+    let floodVisible = false;
     if (tiles) {
       const s0 = state.scale, c0 = state.centre;
       const { x0: tx0, x1: tx1, y0: ty0, y1: ty1 } = mapWorldBounds(canvas.width, canvas.height, c0, s0);
       tv = (tiles as { chunkCount?: number }).chunkCount ?? 0;
       const getChunk = (tiles as { getChunk?: (cx: number, cy: number) => { version?: number } | undefined }).getChunk;
-      if (getChunk) for (let cy = Math.floor(ty0 / 32); cy <= Math.floor(ty1 / 32); cy++) for (let cx = Math.floor(tx0 / 32); cx <= Math.floor(tx1 / 32); cx++) tv += getChunk.call(tiles, cx, cy)?.version ?? 0;
+      if (getChunk) for (let cy = Math.floor(ty0 / CHUNK_SIZE); cy <= Math.floor(ty1 / CHUNK_SIZE); cy++) for (let cx = Math.floor(tx0 / CHUNK_SIZE); cx <= Math.floor(tx1 / CHUNK_SIZE); cx++) {
+        const ch = getChunk.call(tiles, cx, cy); tv += ch?.version ?? 0;
+        if (ch && chunkFloodCached(`${cx},${cy}`, ch.version ?? 0, ch)) floodVisible = true;
+      }
     }
+    const pulseBucket = floodVisible ? floodPulseBucket(performance.now()) : -1;
     const mapSeed = src.seed?.();
     const ruins = discoveredRuins(ruinSites(), tiles, (x, y) => explored.coversTile(x, y), mapSeed !== undefined ? discoveredRuinsFor(mapSeed) : undefined);
     // ADR-806: the player's named discoveries (the ADR-498 journal, replicated) — drawn as
@@ -360,10 +387,15 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     // claimed sites join the signature by key + claimant, so a claim or a lapse repaints.
     const hires = showMembers ? (src.hires?.() ?? []) : [];
     const claims = src.claims?.() ?? NO_CLAIMS;
-    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, explored.revision, showStructures, showMembers, members.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), hires.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), [...claims].map(([k, v]) => `${k}:${v.by}:${v.bot ? 1 : 0}`).join("|"), ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : "", discs.map((d) => `${d.kind}:${d.cx},${d.cy}`).join("|")].join("|");
+    const sig = [state.centre.x.toFixed(2), state.centre.y.toFixed(2), state.scale, t ? t.x.toFixed(2) : "", t ? t.y.toFixed(2) : "", facing ? Math.round(facing.heading / 2) : "", idle, markers.map((m) => `${m.entity}:${m.label}:${m.visibility}`).join("|"), tv, pulseBucket, explored.revision, showStructures, showMembers, members.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), hires.map((d) => `${d.player}:${d.x.toFixed(1)}:${d.y.toFixed(1)}:${d.hp}:${d.name}`).join("|"), [...claims].map(([k, v]) => `${k}:${v.by}:${v.bot ? 1 : 0}`).join("|"), ruinCache ? `${ruinCache.seed}:${ruinCache.key}:${ruins.length}` : "", discs.map((d) => `${d.kind}:${d.cx},${d.cy}`).join("|")].join("|");
     rebuildList(markers);
     if (sig === lastSig) return;
     lastSig = sig;
+    // ADR-865: this frame's flood tint (pulsed while flood water is in view; the static
+    // mid-pulse colour when it is not, so a flood's first frame is never off-tint).
+    const floodPhase = floodPulsePhase(pulseBucket >= 0 ? pulseBucket : 2);
+    const floodCss = floodTintCssAt(floodPhase);
+    const floodRgb = floodTintRgbAt(floodPhase);
     const W = canvas.width, H = canvas.height, s = state.scale, c = state.centre;
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#1b1f1a"; ctx.fillRect(0, 0, W, H);
     const { x0, x1, y0, y1 } = mapWorldBounds(W, H, c, s);
@@ -377,7 +409,8 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
           const id = tiles.getTile(x, y); if (!id) continue;
           // Half a screen pixel of overdraw seals antialiased seams between tiles.
-          ctx.fillStyle = TILE_COLORS[id % TILE_COLORS.length]!; ctx.fillRect(x - bleed, y - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
+          // ADR-865: live flood water takes the flood tint; everything else its tile colour.
+          ctx.fillStyle = isFloodTile(tiles, x, y) ? floodCss : TILE_COLORS[id % TILE_COLORS.length]!; ctx.fillRect(x - bleed, y - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
         }
         // ADR-689/690: chunks the server no longer streams fall back to their remembered
         // copy, painted per tile (ADR-690) so explored ground is indistinguishable from
@@ -402,7 +435,15 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
         for (let cy = Math.floor(y0 / CHUNK_SIZE); cy <= Math.floor(y1 / CHUNK_SIZE); cy++) for (let cx = Math.floor(x0 / CHUNK_SIZE); cx <= Math.floor(x1 / CHUNK_SIZE); cx++) {
           const bx = cx * CHUNK_SIZE, by = cy * CHUNK_SIZE;
           const live = tiles.getChunk(cx, cy);
-          if (live) { ctx.drawImage(chunkImage(live.key, live.version, (lx, ly) => live.get(lx, ly)), bx - ob, by - ob, CHUNK_SIZE + 2 * ob, CHUNK_SIZE + 2 * ob); continue; }
+          if (live) {
+            // ADR-865: a flood-holding live chunk bakes its flood tiles in the tint, keyed
+            // on the pulse salt so the far-zoom tint pulses with the near painter's.
+            const hasFlood = chunkFloodCached(live.key, live.version, live);
+            ctx.drawImage(hasFlood
+              ? chunkImage(live.key, live.version, (lx, ly) => live.get(lx, ly), (lx, ly) => chunkLocalFlood(live, lx, ly), floodRgb, `f${pulseBucket}`)
+              : chunkImage(live.key, live.version, (lx, ly) => live.get(lx, ly)), bx - ob, by - ob, CHUNK_SIZE + 2 * ob, CHUNK_SIZE + 2 * ob);
+            continue;
+          }
           const e = explored.get(cx, cy); if (!e) continue;
           ctx.drawImage(chunkImage(`${cx},${cy}e`, e.v, (lx, ly) => e.tiles[ly * CHUNK_SIZE + lx]!), bx - ob, by - ob, CHUNK_SIZE + 2 * ob, CHUNK_SIZE + 2 * ob);
         }

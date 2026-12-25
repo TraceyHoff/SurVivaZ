@@ -18,6 +18,7 @@
 import { Transform, type Entity, type World } from "@engine/core";
 import { TILE_COLORS } from "@engine/render";
 import type { TileMap } from "@engine/world";
+import { FLOOD_TINT_RGB, isFloodTile } from "./flood-tint.js";
 import { loadSettings } from "./menu.js";
 import { mountUi } from "./ui-root.js";
 
@@ -33,8 +34,11 @@ function rgb(hex: string): [number, number, number] {
 }
 
 /** Pure raster: `size`×`size` RGBA pixels of the tile field centred on (cx, cy), spanning
- * MINIMAP_SPAN tiles. Exported for tests. */
-export function minimapPixels(tileAt: (x: number, y: number) => number, cx: number, cy: number, size: number, out?: Uint8ClampedArray<ArrayBuffer>): Uint8ClampedArray<ArrayBuffer> {
+ * MINIMAP_SPAN tiles. Exported for tests.
+ * ADR-865: `floodAt` (optional) paints live flood water in the static flood tint; it is
+ * consulted exactly where tileAt is — once per unique sampled tile — so the ADR-831
+ * sampling cost class is unchanged. */
+export function minimapPixels(tileAt: (x: number, y: number) => number, cx: number, cy: number, size: number, out?: Uint8ClampedArray<ArrayBuffer>, floodAt?: (x: number, y: number) => boolean): Uint8ClampedArray<ArrayBuffer> {
   // ADR-831: sample each unique tile at most once (row copyWithin + x-run cache) — bit-identical
   // output with ~29x fewer tileAt() chunk lookups at 300x300 and zero per-redraw allocation when `out` is reused.
   const px = out && out.length === size * size * 4 ? out : new Uint8ClampedArray(size * size * 4) as Uint8ClampedArray<ArrayBuffer>;
@@ -53,7 +57,7 @@ export function minimapPixels(tileAt: (x: number, y: number) => number, cx: numb
       if (wx !== prevWx) {
         prevWx = wx;
         const id = tileAt(wx, wy);
-        const c = id ? rgb(TILE_COLORS[id % TILE_COLORS.length]!) : DARK;
+        const c = id && floodAt && floodAt(wx, wy) ? FLOOD_TINT_RGB : id ? rgb(TILE_COLORS[id % TILE_COLORS.length]!) : DARK;
         r = c[0]; g = c[1]; b = c[2];
       }
       const i = rowOff + x * 4;
@@ -71,7 +75,9 @@ export function minimapViewHash(tm: TileMap, cx: number, cy: number): number {
   let h = tm.chunkCount | 0;
   const bx = Math.floor(cx), by = Math.floor(cy);
   for (const oy of [-28, -14, 0, 14, 28]) for (const ox of [-28, -14, 0, 14, 28]) {
-    h = (Math.imul(h, 31) + (tm.getTile(bx + ox, by + oy) ?? 0)) | 0;
+    // ADR-865: a probe tile's flood state joins its id — a FLOW_FLOOD mark landing on (or
+    // draining off) an already-water probe tile changes no id, but the tint must repaint.
+    h = (Math.imul(h, 31) + (tm.getTile(bx + ox, by + oy) ?? 0) + (isFloodTile(tm, bx + ox, by + oy) ? 0x10000 : 0)) | 0;
   }
   return h;
 }
@@ -113,7 +119,7 @@ export function mountMinimap(world: () => World, player: () => Entity | undefine
     if (sig === lastSig) return;
     lastSig = sig;
     if (!imgBuf) imgBuf = new ImageData(size, size);
-    minimapPixels((x, y) => tm.getTile(x, y) ?? 0, t.x, t.y, size, imgBuf.data as Uint8ClampedArray<ArrayBuffer>);
+    minimapPixels((x, y) => tm.getTile(x, y) ?? 0, t.x, t.y, size, imgBuf.data as Uint8ClampedArray<ArrayBuffer>, (x, y) => isFloodTile(tm, x, y));
     ctx.putImageData(imgBuf, 0, 0);
     // player arrow at the centre, rotated to facing (0 = east, north up)
     const c = size / 2, r = Math.max(6, size * 0.055);
