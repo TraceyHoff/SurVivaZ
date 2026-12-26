@@ -80,7 +80,11 @@ export function seasonClassOf(key: string | undefined, rules: readonly SeasonCla
 }
 
 /** ADR-246: explicit per-season art for keys that are themselves season art without twins: [summer, fall, winter]. */
-export const SEASON_ALIASES: Readonly<Record<string, readonly (string | undefined)[]>> = { tree_autumn: [undefined, undefined, "tree_winter", undefined] };
+export const SEASON_ALIASES: Readonly<Record<string, readonly (string | undefined)[]>> = { tree_autumn: [undefined, undefined, "tree_winter", undefined],
+  // Pack A: the weather-station summer art is keyed `<piece>_summer` (windsock_pole_summer, barometer_copper_summer, barometer_powered_summer)
+  windsock_pole_summer: ["windsock_pole_summer", "windsock_pole_fall", "windsock_pole_winter", "windsock_pole_spring"],
+  barometer_copper_summer: ["barometer_copper_summer", "barometer_copper_fall", "barometer_copper_winter", "barometer_copper_spring"],
+  barometer_powered_summer: ["barometer_powered_summer", "barometer_powered_fall", "barometer_powered_winter", "barometer_powered_spring"] };
 /** Suffixes tried for `<key>_<season>` art (first hit wins). */
 export const SEASON_SUFFIXES: readonly (readonly string[])[] = [["summer"], ["fall", "autumn"], ["winter"], ["spring"]];
 interface SpriteIds { ids: { sprites: { tryId(k: string): number | undefined } }; sprite(id: number): { key: string } }

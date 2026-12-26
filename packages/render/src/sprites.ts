@@ -12,6 +12,7 @@
  *   split into per-column slices, each keyed by its front-most footprint tile.
  */
 import { fireAnimTime } from "./fire-anim.js";
+import { BAROMETER_VANE_LIFT_PX, BAROMETER_VANE_SPRITE, WINDSOCK_SOCK_LIFT_PX, WINDSOCK_SOCK_SPRITE, vaneAnim, windArtDir, windsockSockAnim, windsockSockBehindPole, type WeatherStationDraw } from "./building/weatherStation.js";
 import { lineDots, rodTipOffset, LINE_MAX_DOTS, type HeldPose } from "./heldLine.js";
 import { snowSurfaceCapFor, snowStructureOverlayFor, snowDepthBucket } from "./snowDepth.js";
 import { wildfireVegetationSprite, fireStructOverlayKey, fireStructAnimState } from "./forestFire.js";
@@ -257,6 +258,8 @@ export interface GameplayBindings {
    *  BuildPiece.visualId (the legacy roof) draws as before (Art's §4 fallback; 0 for the ADR-398 forms: nothing). Canvas2D
    *  reads the same binding once the page image is loaded (ADR-400). undefined = not an rfx roof. */
   pieceRoofFx?: (entity: number) => RoofFxBinding | undefined;
+  /** Pack A: placed wind sock / copper barometer / powered weather station -> its live wind + dial state (undefined = not a station). */
+  pieceWeatherStation?: (entity: number) => WeatherStationDraw | undefined;
   /** ADR-404: height (1x px above the upright's floor: one level + the roof's seat) of the seated rfx roof plane one level
    *  above an upright piece whose pivot (world tiles) touches its tile, else undefined. Both renderers drop the upright's
    *  pixels above that plane (`roofClipLine`). */
@@ -714,6 +717,13 @@ export class SpriteBatch {
   private depthMin = 0; private depthRange = 1;
   private res: ResolvedFrame = newResolved();
   private crackRes: ResolvedFrame = newResolved();
+  /** Pack A overlay frame scratch + sprite ids (sock, vane). */
+  private wxRes: ResolvedFrame = newResolved(); private wxIds: { reg: unknown; sock: number; vane: number } | null = null;
+  private wxOverlayId(atlas: AtlasManager, which: "sock" | "vane"): number {
+    const reg = atlas.registry; if (!reg) return -1;
+    if (!this.wxIds || this.wxIds.reg !== reg) this.wxIds = { reg, sock: reg.ids.sprites.tryId(WINDSOCK_SOCK_SPRITE) ?? -1, vane: reg.ids.sprites.tryId(BAROMETER_VANE_SPRITE) ?? -1 };
+    return this.wxIds[which];
+  }
   private snowCapRes: ResolvedFrame = newResolved();
   /** ADR-816: progressive snow accumulation depth (0..1); retains snow_surface_caps only while >= 0.15. */
   snowDepth = 0; private snowCapIds: number[] = []; private snowCapReady = false;
@@ -731,10 +741,10 @@ export class SpriteBatch {
   private dynamicChunkKeys = new Set<string>();
   // per-frame scratch reused across frames (no allocations in the gather/sort hot paths)
   private pieceTmp: number[] = [];
-  private pieceParts: { vis: number; rot: number; layer: number; x: number; y: number; last: boolean; liftPx: number; bias: number; snow: boolean; rfx: boolean }[] = [];
+  private pieceParts: { vis: number; rot: number; layer: number; x: number; y: number; last: boolean; liftPx: number; bias: number; snow: boolean; rfx: boolean; wxAnim?: string }[] = [];
   /** ADR-381: scratch single-part object — the common case (no L-corner arms) reuses it instead of allocating one per piece per frame. */
-  private piecePartScratch: { vis: number; rot: number; layer: number; x: number; y: number; last: boolean; liftPx: number; bias: number; snow: boolean; rfx: boolean } = { vis: 0, rot: 0, layer: 0, x: 0, y: 0, last: true, liftPx: 0, bias: 0, snow: false, rfx: false };
-  private roofParts: { vis: number; rot: number; layer: number; x: number; y: number; last: boolean; liftPx: number; bias: number; snow: boolean; rfx: boolean }[] = [];
+  private piecePartScratch: { vis: number; rot: number; layer: number; x: number; y: number; last: boolean; liftPx: number; bias: number; snow: boolean; rfx: boolean; wxAnim?: string } = { vis: 0, rot: 0, layer: 0, x: 0, y: 0, last: true, liftPx: 0, bias: 0, snow: false, rfx: false };
+  private roofParts: { vis: number; rot: number; layer: number; x: number; y: number; last: boolean; liftPx: number; bias: number; snow: boolean; rfx: boolean; wxAnim?: string }[] = [];
   /** ADR-381: per-part static cache. A static piece's instances are a pure function of its signature (see PIECE_SIG_N):
    *  on a hit the slice loop, crack block and per-frame FNV hash are skipped and the chunk sum comes from the stored
    *  per-part hashes. Keyed by dense slot * 4 + part index (≤3 parts: 2 L arms + post); the signature (incl. entity
@@ -1837,6 +1847,7 @@ export class SpriteBatch {
       if (cx.bindings.pieceSwingSprite && cx.bindings.pieceSwingSprite(e) !== undefined) return false;
       const vis0 = d.visualId![k]!;
       if (typeof atlas.flapAnim === "function" && atlas.flapAnim(vis0, 0) >= 0) return false; // ADR-842: wind-flapping banners animate dynamically
+      if (cx.bindings.pieceWeatherStation?.(e) !== undefined) return false; // Pack A: weather stations animate + carry overlays
       if (atlas.lArmOf(vis0) >= 0) return false;
       const fx = roofFx ? roofFx(e) : undefined;
       const fxState = fx ? (atlas.pageReady(fx.vis, PRIO_NEAR) ? 2 : 1) : 0;
@@ -1919,10 +1930,25 @@ export class SpriteBatch {
       if (this.pieceFastEnabled && tryFastPiece(k, e, i, ts)) continue;
       // ADR-211: an L corner draws its two arm walls (same tier straight wall at the arm edge pivots) then its post art
       const parts = this.pieceParts; parts.length = 0;
+      const wsPiece = cx.bindings.pieceWeatherStation?.(e); // Pack A
       { const v0 = d.visualId![k]!, r0 = d.rotation![k]!, arm = atlas.lArmOf(v0);
         if (arm >= 0) for (const a of lCornerArmPivots(tr.data.x[ts]!, tr.data.y[ts]!, r0)) parts.push({ vis: arm, rot: a.rot | ROT_EXACT_PIVOT | ROT_DECK_LIFT, layer: 1, x: a.x, y: a.y, last: false, liftPx: 0, bias: 0, snow: false, rfx: false });
         // ADR-381: the common single-part case reuses one scratch object instead of allocating one per piece per frame.
-        const p0 = this.piecePartScratch; p0.vis = v0; p0.rot = r0; p0.layer = d.layer![k]!; p0.x = tr.data.x[ts]!; p0.y = tr.data.y[ts]!; p0.last = true; p0.liftPx = 0; p0.bias = 0; p0.snow = false; p0.rfx = false; parts.push(p0);
+        const p0 = this.piecePartScratch; p0.vis = v0; p0.rot = r0; p0.layer = d.layer![k]!; p0.x = tr.data.x[ts]!; p0.y = tr.data.y[ts]!; p0.last = true; p0.liftPx = 0; p0.bias = 0; p0.snow = false; p0.rfx = false; delete p0.wxAnim;
+        const ws = d.ghost![k]! > 0 ? undefined : cx.bindings.pieceWeatherStation?.(e);
+        let wsBehind = false, wsFront: { vis: number; anim: string; lift: number } | undefined;
+        if (ws && ws.tier !== 2) {
+          const wd = windArtDir(ws.dir, vq);
+          const oid = this.wxOverlayId(atlas, ws.tier === 1 ? "sock" : "vane");
+          if (oid >= 0 && atlas.pageReady(oid, PRIO_NEAR)) {
+            if (ws.tier === 1 && windsockSockBehindPole(wd)) wsBehind = true;
+            const ov = { vis: oid, anim: ws.tier === 1 ? windsockSockAnim(ws.stage, wd) : vaneAnim(wd), lift: ws.tier === 1 ? WINDSOCK_SOCK_LIFT_PX : BAROMETER_VANE_LIFT_PX };
+            if (wsBehind) parts.push({ vis: ov.vis, rot: r0 & ~3, layer: p0.layer, x: p0.x, y: p0.y, last: false, liftPx: ov.lift, bias: -0.004, snow: false, rfx: false, wxAnim: ov.anim });
+            else wsFront = ov;
+          } else if (oid >= 0) atlas.pageReady(oid, PRIO_NEAR);
+        }
+        parts.push(p0);
+        if (wsFront) parts.push({ vis: wsFront.vis, rot: r0 & ~3, layer: p0.layer, x: p0.x, y: p0.y, last: false, liftPx: wsFront.lift, bias: 0.004, snow: false, rfx: false, wxAnim: wsFront.anim });
         const fx = roofFx ? roofFx(e) : undefined;
         if (fx) { // ADR-397: rfx tile raised by its band, overlays right after it; legacy art until the rfx page is resident
           if (atlas.pageReady(fx.vis, PRIO_NEAR)) {
@@ -1955,7 +1981,11 @@ export class SpriteBatch {
             if (sw && atlas.resolvePiece(sw.vis, 0, (rot + vq) & 3, dmg, res, sw.state)) swung = true;
           }
         }
-        if (!swung && !atlas.resolvePiece(drawVis, d.variant![k]!, (rot + vq) & 3, dmg, res, pst)) continue;
+        if (part.wxAnim !== undefined) { // Pack A: windsock sock / weather-station vane overlay (plain animated sprite, no building frames)
+          const wa = atlas.namedAnim(drawVis, part.wxAnim);
+          if (wa < 0 || !atlas.resolve(drawVis, wa, 0, cx.now, 0, res)) continue;
+          res.flipX = false;
+        } else if (!swung && !atlas.resolvePiece(drawVis, d.variant![k]!, (rot + vq) & 3, dmg, res, pst)) continue;
         if ((vq & 1) && !atlas.isDirectional(swung ? cx.bindings.pieceSwingSprite!(e)! : drawVis)) res.flipX = !res.flipX; // ADR-253 fallback: no facing art -> mirror
         // ADR-218: lit fires animate their idle loop on the render clock (per-entity phase); out fires show their unlit frame
         let animated = swung;
@@ -1973,7 +2003,12 @@ export class SpriteBatch {
             if (atlas.resolve(drawVis, fl, 0, fireAnimTime(cx.now, i), 0, res)) { animated = true; res.flipX = flip; res.hasDamageFrames = hd; }
           }
         }
-        const info = this.cachedPieceInfo(atlas, vis); const sway = atlas.swayOf(vis);
+        if (part.wxAnim === undefined && dmg === 0 && ghost === 0 && wsPiece?.tier === 2 && wsPiece.anim) { // Pack A: copper barometer dial loop by pressure tendency
+          const ca = atlas.namedAnim(drawVis, wsPiece.anim);
+          if (ca >= 0) { const flip = res.flipX, hd = res.hasDamageFrames; if (atlas.resolve(drawVis, ca, 0, cx.now, 0, res)) { animated = true; res.flipX = flip; res.hasDamageFrames = hd; } }
+        }
+        if (part.wxAnim !== undefined || wsPiece !== undefined) animated = true; // Pack A: never cache a station (its loops change every frame)
+        const info = this.cachedPieceInfo(atlas, part.wxAnim !== undefined ? d.visualId![k]! : vis); const sway = part.wxAnim !== undefined ? undefined : atlas.swayOf(vis);
         if (res.atlas >= 0) atlas.markUsedAt(res.atlas); // drawn building art counts as recently used: without this, fitBudget's idle demotion could cold-shrink walls/foundations/ceilings while characters stayed pinned at 1x
         const fw = info ? (rot & 1 ? info.fh : info.fw) : 1, fh = info ? (rot & 1 ? info.fw : info.fh) : 1;
         const ax = Math.floor(part.x), ay = Math.floor(part.y);

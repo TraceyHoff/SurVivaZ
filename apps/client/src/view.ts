@@ -84,6 +84,7 @@ export function hitPose(ms: number, dir: number, directed = true): { dx: number;
 }
 const animMap = (a: number): number => (a >= 14 && a <= 24 ? a : a === 8 ? 8 : ANIM_MAP[a] ?? 0); // 16..19 ADR-128 harvest/chop/mine/drink, 20..24 ADR-241 block/aim/crouch/carry/sleep, 8 eat
 import { LightTable, type LightSpec } from "./lights.js";
+import { barometerReading, windsockReading, Tendency } from "@engine/gameplay"; // Pack A weather-station art
 import { Burning, Defense, Driver, weaponClassOf, Stance, StanceMode, netIdEntity, bedSpots, bedRot } from "@engine/gameplay";
 import { animChainFor, bedFit, mapSleepTuckLayers, type AnimChainCtx, type SleepTuckBedInfo } from "@engine/render";
 import { floorToTerrainZ, worldToScreen } from "@engine/world";
@@ -380,7 +381,20 @@ export class IsoView {
   /** ADR-314: door open state + render-clock swing per view entity. */
   private readonly doors = new DoorView();
   /** ADR-218: fired piece view entity -> FireState (0 out, 1 lit, 2 lit hearth); drives flame anim + embers/smoke. */
-  private pieceLit = new Map<number, number>(); private litHearths = new Map<number, number>();
+  private pieceLit = new Map<number, number>();
+  /** Pack A: view piece entity -> live weather-station draw state (wind sock dir/stage, copper dial tendency). */
+  private weatherStations = new Map<number, { tier: 1 | 2 | 3; dir: number; stage: number; anim?: string }>();
+  private syncWeatherStation(net: World, e: Entity, ve: Entity, defs: ReturnType<typeof gameplayDefs> | undefined): void {
+    const p = net.get(e, GPiece); const key = p && defs ? defs.pieces.get(p.type)?.key : undefined;
+    const tier = key === "windsock" ? 1 : key === "barometer_copper" ? 2 : key === "barometer_powered" ? 3 : 0;
+    if (!tier) { if (this.weatherStations.size) this.weatherStations.delete(ve); return; }
+    const t = net.get(e, Transform); if (!t) return;
+    const w = windsockReading(net, t.x, t.y);
+    if (tier === 2) {
+      const td = barometerReading(net, t.x, t.y).tendency;
+      this.weatherStations.set(ve, { tier: 2, dir: w.dir, stage: w.stage, anim: td === Tendency.Rising ? "rising" : td === Tendency.Falling ? "falling" : td === Tendency.FallingFast ? "falling_fast" : "steady" });
+    } else this.weatherStations.set(ve, { tier: tier as 1 | 3, dir: w.dir, stage: w.stage });
+  } private litHearths = new Map<number, number>();
   /** ADR-230: clan-tinted piece view entity -> [primary, secondary] RGBA8 (tintmask R/G) + the tint index it was built from. */
   private pieceTintPairs = new Map<number, readonly [number, number]>(); private pieceTintIdx = new Map<number, number>();
   /** ADR-125: character view entities (players/human bots); their Walk plays at walkAnimRate so feet match ground speed. */
@@ -413,7 +427,7 @@ export class IsoView {
     // resolveLayers already skips unknown wearables, so characters draw body-only until the shards
     // land instead of losing their replicated Appearance entirely.
     if (cat) this.view.register(Appearance);
-    renderer.bindGameplay({ animState: VAnim, buildPiece: VPiece, wetness: VWet, bodyTemp: VTemp, lit: VFuel, burning: VBurn, pieceState: (e) => this.pieceStates.get(e), pieceSwing: (e, now) => this.doors.swing(e, now), pieceRoofFx: (e) => (e === this.ghost?.entity ? this.roofPreview?.fx : this.roofs.binding(e)), pieceRoofPlane: (x, y, l) => this.roofs.planeOver(x, y, l), pieceSwingSprite: (e) => this.doors.swingSprite(e), pieceScale: (e) => this.pieceScales.get(e), pieceLit: (e) => this.pieceLit.get(e), pieceTints: (e) => this.pieceTintPairs.get(e), litPieces: () => this.litHearths,
+    renderer.bindGameplay({ animState: VAnim, buildPiece: VPiece, wetness: VWet, bodyTemp: VTemp, lit: VFuel, burning: VBurn, pieceState: (e) => this.pieceStates.get(e), pieceSwing: (e, now) => this.doors.swing(e, now), pieceRoofFx: (e) => (e === this.ghost?.entity ? this.roofPreview?.fx : this.roofs.binding(e)), pieceRoofPlane: (x, y, l) => this.roofs.planeOver(x, y, l), pieceSwingSprite: (e) => this.doors.swingSprite(e), pieceScale: (e) => this.pieceScales.get(e), pieceLit: (e) => this.pieceLit.get(e), pieceWeatherStation: (e) => this.weatherStations.get(e), pieceTints: (e) => this.pieceTintPairs.get(e), litPieces: () => this.litHearths,
       carriedSprite: (e) => this.carriedOf.get(e), bedFit: (e) => this.bedOf.get(e)?.fit, riderClip: (e) => this.riderClipOf.get(e), riderWindow: (e) => this.riderWinOf.get(e), // ADR-244 carry socket / bed fit
       hitFlash: (e) => this.hitPoseOf.get(e)?.flash ?? 0, hitTilt: (e) => this.hitPoseOf.get(e)?.tilt ?? 0,
       animRate: (e, st) => (st === 1 && this.characters.has(e) ? this.walkRate : undefined),
@@ -1282,12 +1296,12 @@ export class IsoView {
       if (hasVSprite && netCrop !== undefined && netCrop.size > 0 && netCrop.has(ei)) { const c = net.get(e, Crop)!; const r = this.rs(cropSpriteKey(c.kind, c.stage)); if (r && (v.get(ve, Sprite)!.spriteId !== r.id || v.get(ve, Sprite)!.scale !== r.scale)) { v.set(ve, Sprite, { spriteId: r.id, scale: r.scale, tint: r.tint }); this.scales.set(ve, r.scale); } }
       if (hasVSprite && netRoad !== undefined && netRoad.size > 0 && netRoad.has(ei)) { const r0 = net.get(e, Road)!; const r = this.roadSprite(r0.surface, r0.mask); if (r && v.get(ve, Sprite)!.spriteId !== r.id) v.set(ve, Sprite, { spriteId: r.id }); } // neighbours placed / removed
       if (hasVSprite && netSign !== undefined && netSign.size > 0 && netSign.has(ei)) { const sp = v.get(ve, Sprite)!; const fid = this.signFrame(sp.spriteId, net.get(e, Sign)!.rot); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } // rotated
-      if (vPiece.has(vei)) { this.syncPieceState(net, e, ve, defs); this.syncPieceTint(net, e, ve); this.syncRaid(net, e, ve); }
+      if (vPiece.has(vei)) { this.syncPieceState(net, e, ve, defs); this.syncWeatherStation(net, e, ve, defs); this.syncPieceTint(net, e, ve); this.syncRaid(net, e, ve); }
       if (vFuel.has(vei)) { const f = net.get(e, Fuel); if (f) { v.set(ve, VFuel, { lit: f.lit, burnUntilTick: f.burnUntilTick }); if (hasVSprite) { const sp = v.get(ve, Sprite)!; const fid = this.fireFrame(sp.spriteId, f.lit !== 0); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } } }
     }
     this.lastTileGen = tiles && !tiles.hasPendingEdits ? tileGen : -1;
     if (r.vfx) this.raid.step(this.registry, r.vfx, this.raidPieces, performance.now() / 1000); this.raidPieces.length = 0; // ADR-242 (Canvas2D: no vfx layer)
-    for (const [ne, ve] of this.map) if (!seen.has(ne)) { this.roofs.remove(ve); if (ve === this.focusVe) { r.setFocusEntity(-1); this.focusVe = -1; } v.destroy(ve); this.map.delete(ne); this.corrSampler.forget(ne); this.lastFace.delete(ne); this.characters.delete(ve); this.movingVe.delete(ve); this.driverVe.delete(ve); this.bedOf.delete(ve); this.carriedOf.delete(ve); this.lightOf.delete(ne); this.dropHeldLight(ve); this.pieceStates.delete(ve); this.doors.forget(ve); this.pieceScales.delete(ve); this.pieceLit.delete(ve); this.litHearths.delete(ve); this.pieceTintPairs.delete(ve); this.pieceTintIdx.delete(ve); this.nodeAmt.delete(ne); this.nodeHit.delete(ne); this.animalHp.delete(ne); this.animalPrev.delete(ne); this.scales.delete(ve); this.hitSeen.delete(ne); this.hitPoseOf.delete(ve); this.gearOf.delete(ve); }
+    for (const [ne, ve] of this.map) if (!seen.has(ne)) { this.roofs.remove(ve); if (ve === this.focusVe) { r.setFocusEntity(-1); this.focusVe = -1; } v.destroy(ve); this.map.delete(ne); this.corrSampler.forget(ne); this.lastFace.delete(ne); this.characters.delete(ve); this.movingVe.delete(ve); this.driverVe.delete(ve); this.bedOf.delete(ve); this.carriedOf.delete(ve); this.lightOf.delete(ne); this.dropHeldLight(ve); this.pieceStates.delete(ve); this.doors.forget(ve); this.pieceScales.delete(ve); this.pieceLit.delete(ve); this.weatherStations.delete(ve); this.litHearths.delete(ve); this.pieceTintPairs.delete(ve); this.pieceTintIdx.delete(ve); this.nodeAmt.delete(ne); this.nodeHit.delete(ne); this.animalHp.delete(ne); this.animalPrev.delete(ne); this.scales.delete(ve); this.hitSeen.delete(ne); this.hitPoseOf.delete(ve); this.gearOf.delete(ve); }
 
     this.roofs.refreshWalls((x, y, l) => roofWallMaterial(net, x, y, l)); // ADR-402: wall material changes reach the roof
     this.roofs.flush(); // ADR-397: re-picks only levels where a roof was placed / removed
