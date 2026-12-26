@@ -7,15 +7,24 @@
  */
 import { createProgram, type FrameStats, type Program } from "./gl/util.js";
 
-export interface WeatherLevels { rain: number; snow: number; fog: number; wind: number; storm: number; /** ADR-796: bolt activity without precipitation (heat lightning); absent = 0. */ dryLightning?: number; /** ADR-867: live cloud cover 0..1 (from the replicated Weather value, not the kind table); absent = hold. */ cloud?: number }
+export interface WeatherLevels { rain: number; snow: number; fog: number; wind: number; storm: number;
+  /** Three fog densities: 0 = Light Fog (the original fog look, and every non-fog kind), 1 = Medium Fog,
+   *  2 = Heavy Fog. Fractional while easing between densities. Absent = 0 (legacy callers unchanged). */
+  fogDensity?: number; /** ADR-796: bolt activity without precipitation (heat lightning); absent = 0. */ dryLightning?: number; /** ADR-867: live cloud cover 0..1 (from the replicated Weather value, not the kind table); absent = hold. */ cloud?: number }
 
 /** Default kind ids (gameplay WeatherKind: Clear 0, Rain 1, Storm 2, Snow 3, Fog 4; ADR-239 seasonal kinds Overcast 5,
- * Heat 6, Blizzard 7, Windy 8; ColdSnap 9; ADR-796 HeatLightning 10). Gameplay owns the values. */
-export const enum WeatherKindId { Clear = 0, Rain = 1, Storm = 2, Snow = 3, Fog = 4, Overcast = 5, Heat = 6, Blizzard = 7, Windy = 8, ColdSnap = 9, HeatLightning = 10 }
+ * Heat 6, Blizzard 7, Windy 8; ColdSnap 9; ADR-796 HeatLightning 10; fog densities MediumFog 11, HeavyFog 12
+ * (Fog 4 = Light Fog, the original fog). Gameplay owns the values. */
+export const enum WeatherKindId { Clear = 0, Rain = 1, Storm = 2, Snow = 3, Fog = 4, Overcast = 5, Heat = 6, Blizzard = 7, Windy = 8, ColdSnap = 9, HeatLightning = 10, MediumFog = 11, HeavyFog = 12 }
+
+/** Three fog densities: density tier of a weather kind (0 light / not fog, 1 medium, 2 heavy). */
+export function fogDensityOfKind(kind: number): 0 | 1 | 2 { return kind === WeatherKindId.HeavyFog ? 2 : kind === WeatherKindId.MediumFog ? 1 : 0; }
+/** Any fog density (Light = Fog, Medium, Heavy). */
+export function isFogKindId(kind: number): boolean { return kind === WeatherKindId.Fog || kind === WeatherKindId.MediumFog || kind === WeatherKindId.HeavyFog; }
 
 /** Visual levels at intensity 1 for one weather kind; scaled by intensity (fog has a floor).
  *  dryLightning (ADR-796): bolt/flash activity with NO precipitation — heat lightning. */
-export interface WeatherVisual { rain: number; snow: number; fog: number; wind: number; storm: number; fogFloor?: number; dryLightning?: number }
+export interface WeatherVisual { rain: number; snow: number; fog: number; wind: number; storm: number; fogFloor?: number; dryLightning?: number; /** Three fog densities: 0 light, 1 medium, 2 heavy (absent = 0). */ fogDensity?: number }
 /** kind -> visuals. Replace/extend with setWeatherTable() when gameplay adds kinds; unknown kinds fall back to `fallback`. */
 export const DEFAULT_WEATHER_TABLE: Record<number, WeatherVisual> = {
   [WeatherKindId.Clear]: { rain: 0, snow: 0, fog: 0, wind: 0, storm: 0 },
@@ -23,6 +32,10 @@ export const DEFAULT_WEATHER_TABLE: Record<number, WeatherVisual> = {
   [WeatherKindId.Storm]: { rain: 1, snow: 0, fog: 0.5, wind: 1, storm: 0.45 },
   [WeatherKindId.Snow]: { rain: 0, snow: 1, fog: 0.3, wind: 0.2, storm: 0 },
   [WeatherKindId.Fog]: { rain: 0, snow: 0, fog: 1, wind: 0.05, storm: 0, fogFloor: 0.2 },
+  // Three fog densities: Medium / Heavy keep the fog channel at 1 (x intensity, with a higher floor so a
+  // thin spell still reads thicker than light fog) and carry the density tier that thickens the composite.
+  [WeatherKindId.MediumFog]: { rain: 0, snow: 0, fog: 1, wind: 0.04, storm: 0, fogFloor: 0.45, fogDensity: 1 },
+  [WeatherKindId.HeavyFog]: { rain: 0, snow: 0, fog: 1, wind: 0.03, storm: 0, fogFloor: 0.65, fogDensity: 2 },
   [WeatherKindId.Overcast]: { rain: 0, snow: 0, fog: 0.28, wind: 0.2, storm: 0.12 },
   [WeatherKindId.Heat]: { rain: 0, snow: 0, fog: 0, wind: 0, storm: 0 },
   [WeatherKindId.Blizzard]: { rain: 0, snow: 1, fog: 0.65, wind: 1, storm: 0.22, fogFloor: 0.25 },
@@ -39,7 +52,7 @@ export function setWeatherTable(t: Record<number, WeatherVisual>, fb: WeatherVis
 export function weatherTargets(kind: number, intensity: number): WeatherLevels {
   const i = Math.max(0, Math.min(1, intensity));
   const v = table[kind] ?? fallback;
-  return { rain: v.rain * i, snow: v.snow * i, fog: Math.max(v.fogFloor ?? 0, v.fog * i), wind: v.wind * i, storm: v.storm * i, dryLightning: (v.dryLightning ?? 0) * i };
+  return { rain: v.rain * i, snow: v.snow * i, fog: Math.max(v.fogFloor ?? 0, v.fog * i), wind: v.wind * i, storm: v.storm * i, dryLightning: (v.dryLightning ?? 0) * i, fogDensity: v.fogDensity ?? 0 };
 }
 
 /**
@@ -186,13 +199,42 @@ export function visibilityFromWeather(ws: WeatherLevels): { strength: number; ra
   const s = Math.max(ws.fog, ws.storm * 0.9, ws.snow * 0.75, ws.rain * 0.6);
   if (s <= 0.02) return { strength: 0, radius: 2.6 };
   const c = Math.min(1, s);
-  return { strength: c, radius: 2.6 - 1.85 * c };
+  const radius = 2.6 - 1.85 * c;
+  // Three fog densities: Light (0 / absent) is the ADR-756 radius verbatim. Medium pulls the edge of
+  // sight in by 22%, Heavy by 42% (never below 0.4 half-heights, so the player and the nearest tiles stay clear).
+  const dens = fogDensityLevel(ws);
+  if (dens <= 0) return { strength: c, radius };
+  const scale = dens <= 1 ? 1 - 0.22 * dens : 0.78 - 0.2 * (dens - 1);
+  return { strength: c, radius: Math.max(0.4, radius * scale) };
+}
+
+/** Three fog densities: clamped density of a levels object (absent = 0 = Light Fog / original look). */
+export function fogDensityLevel(ws: WeatherLevels): number {
+  const d = ws.fogDensity ?? 0;
+  return Number.isFinite(d) ? Math.max(0, Math.min(2, d)) : 0;
+}
+
+/**
+ * Three fog densities: Canvas2D fallback parameters mirroring the composite shader's density branch.
+ * veil = flat fog veil alpha multiplier (Light: 0.32, the original); inner = where the radial sight
+ * veil starts closing, as a fraction of its radius (Light: 0.55); cap = max edge blend (Light: 0.97);
+ * roll = strength of the extra drifting mist banks (Light: 0).
+ */
+export function canvasFogDensityParams(ws: WeatherLevels): { veil: number; inner: number; cap: number; roll: number; density: number } {
+  const d = fogDensityLevel(ws);
+  if (d <= 0) return { veil: 0.32, inner: 0.55, cap: 0.97, roll: 0, density: 0 };
+  const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+  if (d <= 1) return { veil: lerp(0.32, 0.46, d), inner: lerp(0.55, 0.4, d), cap: 0.97, roll: 0.16 * d, density: d };
+  const t = d - 1;
+  return { veil: lerp(0.46, 0.5, t), inner: lerp(0.4, 0.3, t), cap: lerp(0.97, 0.95, t), roll: lerp(0.16, 0.3, t), density: d };
 }
 
 export class WeatherState implements WeatherLevels {
   rain = 0; snow = 0; fog = 0; wind = 0; storm = 0; dryLightning = 0;
   /** ADR-867: live cloud cover 0..1, eased toward the replicated Weather.cloud. */
   cloud = 0;
+  /** Three fog densities: eased fog density tier (0 light, 1 medium, 2 heavy). */
+  fogDensity = 0;
   /** Seconds to reach ~63% of the way. */
   timeConstant = 1.5;
   /** ADR-866 W1: the dimming channels (storm / fog / dryLightning — what darkens the sky) ease
@@ -204,7 +246,9 @@ export class WeatherState implements WeatherLevels {
     const kd = 1 - Math.exp(-dt / this.dimTimeConstant);
     this.rain += (target.rain - this.rain) * k; this.snow += (target.snow - this.snow) * k;
     this.wind += (target.wind - this.wind) * k;
-    this.fog += (target.fog - this.fog) * kd; this.storm += (target.storm - this.storm) * kd;
+    this.fog += (target.fog - this.fog) * kd;
+    this.fogDensity += ((target.fogDensity ?? 0) - this.fogDensity) * kd; // three fog densities ease with the fog channel
+    this.storm += (target.storm - this.storm) * kd;
     this.dryLightning += ((target.dryLightning ?? 0) - this.dryLightning) * kd;
     // ADR-867: cloud rides the dim family (it IS a sky channel); a target without cloud holds.
     if (target.cloud !== undefined) this.cloud += (target.cloud - this.cloud) * kd;

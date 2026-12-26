@@ -145,6 +145,8 @@ export function reactionCandidates(world: World, self: Entity, agent: Agent, vie
     case WeatherKind.Storm: add("storm", 58); add("lightning", 57); break;
     case WeatherKind.HeatLightning: add("lightning", 50); break;
     case WeatherKind.Fog: add("fog", 44); break;
+    case WeatherKind.MediumFog: add("medium_fog", 46); break;
+    case WeatherKind.HeavyFog: add("heavy_fog", 50); break;
     case WeatherKind.Snow: add("snow", 45); break;
     case WeatherKind.Blizzard: add("blizzard", 60); break;
     case WeatherKind.Heat: add("heatwave", 46); if (!view.cold && agent.current !== "cool_down") add("overheating", 30); break;
@@ -255,7 +257,7 @@ const RULES: readonly [ReplyIntent, RegExp][] = [
   ["status", /\b(how are you|you ok|you okay|how'?s it going|what'?s up|wassup|sup|how are things)\b/i],
   ["food", /\b(food|hungry|eat|meal|starving)\b/i],
   ["follow", /\b(follow|come with|let'?s go|join me|with me)\b/i],
-  ["weather", /\b(rain|storm|snow|cold|weather|fog|hot|wind)\b/i],
+  ["weather", /\b(rain|storm|snow|cold|weather|fog|foggy|mist|misty|hot|wind)\b/i],
   ["joke", /\b(lol|haha|hah|joke|funny|lmao|rofl)\b/i],
   ["compliment", /\b(nice|good job|well done|great|awesome|cool base|love your)\b/i],
   ["insult", /\b(stupid|idiot|ugly|dumb|loser|shut up)\b/i],

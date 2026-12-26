@@ -36,6 +36,7 @@ uniform float uFog, uHaze, uStorm, uTime, uNight, uWind, uBands, uBandMix, uNigh
 uniform float uBloomStrength, uLutSizeA, uLutSizeB, uLutMix, uLutStrength, uFlash, uCloudAlpha, uCloudScale, uShimmer, uShimmerScale, uShimmerSpeed;
 uniform float uVis, uVisRadius; // ADR-756: weather visibility limit (strength, radius in half-heights)
 uniform float uSharpen; // Contrast-Adaptive Sharpening (CAS) strength (0..1)
+uniform float uFogDensity; // three fog densities: 0 = Light Fog (original look), 1 = Medium Fog, 2 = Heavy Fog
 uniform vec2 uWorldOrigin, uWorldSize, uWindDir, uCloudOffset;
 uniform vec4 uHeat[${MAX_HEAT}]; uniform int uHeatCount; uniform int uTransparent;
 out vec4 o;
@@ -97,11 +98,27 @@ void main() {
   float n = fbm(wp + vec2(uTime * (0.04 + 0.12 * uWind), uTime * 0.015));
   float fogAmt = clamp(uFog * (0.45 + 0.75 * n), 0.0, 0.92);
   vec3 fogCol = uFogColor * (0.3 + 0.7 * clamp(dot(uAmbient, vec3(0.33)), 0.0, 1.0)) + light * 0.06;
+  // three fog densities: 0 keeps the original light-fog math verbatim; denser fog adds a second,
+  // counter-drifting noise octave (rolling mist banks) and a thicker base veil.
+  float fogDens = clamp(uFogDensity, 0.0, 2.0);
+  float densEdge = length((vUv - 0.5) * vec2(1.0, 1.0)) * 2.0;
+  if (fogDens > 0.0) {
+    float n2 = fbm(wp * 1.85 + vec2(-uTime * 0.035, uTime * (0.022 + 0.06 * uWind)) + vec2(17.0, 9.0));
+    float roll = mix(n, n2, 0.6);
+    float med = clamp(uFog * (0.60 + 0.62 * roll), 0.0, 0.94);
+    float hvy = clamp(uFog * (0.62 + 0.50 * roll) + 0.10 * uFog * smoothstep(0.25, 1.1, densEdge), 0.0, 0.93);
+    fogAmt = fogDens <= 1.0 ? mix(fogAmt, med, fogDens) : mix(med, hvy, fogDens - 1.0);
+  }
   col = mix(col, fogCol, fogAmt);
   if (uVis > 0.0) { // ADR-756: weather closes in — past uVisRadius from the centre, sight ends in fog
     vec2 ts = vec2(textureSize(uScene, 0));
     vec2 vd = (vUv - 0.5) * vec2(ts.x / max(1.0, ts.y), 1.0);
-    col = mix(col, fogCol, clamp(uVis * smoothstep(uVisRadius * 0.55, uVisRadius, length(vd) * 2.0), 0.0, 0.97));
+    float visInner = 0.55, visCap = 0.97;
+    if (fogDens > 0.0) { // denser fog: the veil starts closing nearer the player; heavy keeps faint distant silhouettes
+      visInner = fogDens <= 1.0 ? mix(0.55, 0.40, fogDens) : mix(0.40, 0.30, fogDens - 1.0);
+      visCap = fogDens <= 1.0 ? 0.97 : mix(0.97, 0.95, fogDens - 1.0);
+    }
+    col = mix(col, fogCol, clamp(uVis * smoothstep(uVisRadius * visInner, uVisRadius, length(vd) * 2.0), 0.0, visCap));
   }
   col += vec3(1.0, 0.6, 0.35) * uHaze * 0.05;
   col += uFlashColor * uFlash * (0.35 + 0.65 * scene);
@@ -136,6 +153,8 @@ export interface LutBinding { tex: WebGLTexture; size: number }
 export interface CompositeParams {
   ambient: readonly [number, number, number]; fog: number; haze: number; storm: number; night: number; wind: number; time: number;
   vis?: number; visRadius?: number; // ADR-756 (see visibilityFromWeather)
+  /** Three fog densities: 0 = Light Fog (original look), 1 = Medium Fog, 2 = Heavy Fog. Absent = 0. */
+  fogDensity?: number;
   origin: readonly [number, number]; size: readonly [number, number]; style: StyleConfig;
   fogColor?: readonly [number, number, number];
   bloom?: WebGLTexture | null; bloomStrength?: number;
@@ -189,7 +208,7 @@ export class CompositePass {
     v3("uAmbient", U.ambient); v3("uFogColor", U.fogColor); v3("uNightTint", U.nightTint); v3("uLift", U.lift); v3("uGain", U.gain);
     v3("uFlashColor", U.flashColor);
     f("uFog", U.fog); f("uHaze", U.haze); f("uStorm", U.storm); f("uNight", U.night); f("uWind", U.wind); f("uTime", U.time);
-    f("uVis", U.vis); f("uVisRadius", U.visRadius); f("uSharpen", U.sharpen);
+    f("uVis", U.vis); f("uVisRadius", U.visRadius); f("uSharpen", U.sharpen); f("uFogDensity", U.fogDensity);
     f("uBands", U.bands); f("uBandMix", U.bandMix); f("uNightMin", U.nightMin);
     f("uSat", U.sat); f("uContrast", U.contrast);
     f("uBloomStrength", U.bloomStrength);
@@ -211,7 +230,7 @@ export interface CompositeUniforms {
   ambient: readonly number[]; fogColor: readonly number[]; nightTint: readonly number[]; lift: readonly number[]; gain: readonly number[]; flashColor: readonly number[];
   fog: number; haze: number; storm: number; night: number; wind: number; time: number; bands: number; bandMix: number; nightMin: number; sat: number; contrast: number;
   bloomStrength: number; lutSizeA: number; lutSizeB: number; lutMix: number; lutStrength: number; flash: number; cloudAlpha: number; cloudScale: number;
-  vis: number; visRadius: number; sharpen: number;
+  vis: number; visRadius: number; sharpen: number; fogDensity: number;
   cloudOffset: [number, number]; shimmer: number; shimmerScale: number; shimmerSpeed: number; heatCount: number; transparent: number; hasShimmerTex: number;
   origin: readonly [number, number]; size: readonly [number, number]; heat: Float32Array | undefined;
 }
@@ -220,7 +239,7 @@ export function compositeUniforms(p: CompositeParams): CompositeUniforms {
   return {
     ambient: p.ambient, fogColor: p.fogColor ?? st.fogColor, nightTint: st.nightTint, lift: st.grading.lift, gain: st.grading.gain, flashColor: st.lightning.color,
     fog: p.fog, haze: p.haze, storm: p.storm, night: p.night, wind: p.wind, time: p.time, bands: st.lightBands, bandMix: st.bandMix, nightMin: st.nightMinBrightness,
-    vis: p.vis ?? 0, visRadius: p.visRadius ?? 2.6, sharpen: Math.min(1, Math.max(0, st.sharpen ?? 0)),
+    vis: p.vis ?? 0, visRadius: p.visRadius ?? 2.6, fogDensity: Math.min(2, Math.max(0, p.fogDensity ?? 0)), sharpen: Math.min(1, Math.max(0, st.sharpen ?? 0)),
     sat: st.grading.saturation, contrast: st.grading.contrast, bloomStrength: p.bloom ? (p.bloomStrength ?? 0) : 0,
     lutSizeA: p.lutA?.size ?? 0, lutSizeB: p.lutB?.size ?? 0, lutMix: p.lutMix ?? 0, lutStrength: p.lutA ? st.gradingLut.strength : 0,
     flash: p.flash ?? 0, cloudAlpha: p.cloudAlpha ?? 0, cloudScale: Math.max(64, st.clouds.scalePx), cloudOffset: [p.cloudOffset?.[0] ?? 0, p.cloudOffset?.[1] ?? 0],

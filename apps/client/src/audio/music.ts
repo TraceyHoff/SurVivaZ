@@ -119,7 +119,7 @@ export class MusicDirector {
     // 5. Night (priority 50) & 6. Dusk / Dawn Twilight / Dense Fog (priority 48)
     const dl = i.dayFrac !== undefined ? daylight(i.dayFrac) : (i.night ? 0 : 1);
     if (dl < 0.35) return "music.night";
-    if ((i.dayFrac !== undefined && dl < 0.62) || (wk === 4 && wi > 0.4)) return "music.dusk";
+    if ((i.dayFrac !== undefined && dl < 0.62) || (wk === 4 && wi > 0.4) || ((wk === 11 || wk === 12) && wi > 0.3)) return "music.dusk";
     // 7. Rain (priority 46)
     if (wk === 1 && wi > 0.25) return "music.rain";
     // 8. Winter / Snow / ColdSnap (priority 45) — SeasonId.Winter === 2

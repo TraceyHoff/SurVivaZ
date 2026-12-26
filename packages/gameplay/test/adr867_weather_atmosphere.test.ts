@@ -41,7 +41,7 @@ const without = (e: G.EnvironmentTuning, ...keys: ("patterns" | "seasons")[]): G
   return c;
 };
 /** WeatherKind is a const enum (no runtime reverse map): kind id -> name, in id order. */
-const KIND_NAME = ["Clear", "Rain", "Storm", "Snow", "Fog", "Overcast", "Heat", "Blizzard", "Windy", "ColdSnap", "HeatLightning"] as const;
+const KIND_NAME = ["Clear", "Rain", "Storm", "Snow", "Fog", "Overcast", "Heat", "Blizzard", "Windy", "ColdSnap", "HeatLightning", "MediumFog", "HeavyFog"] as const;
 
 describe("ADR-867 W4 data: atmosphere knobs and per-kind cloud ranges", () => {
   it("shipped knobs resolve from environment.json; code defaults match them when the block is absent", () => {
@@ -59,6 +59,7 @@ describe("ADR-867 W4 data: atmosphere knobs and per-kind cloud ranges", () => {
       Clear: [0.05, 0.25], Rain: [0.9, 1], Storm: [1, 1], Snow: [0.85, 0.95], Fog: [0.4, 0.6],
       Overcast: [0.8, 0.9], Heat: [0, 0.1], Blizzard: [0.85, 0.95], Windy: [0.25, 0.45],
       ColdSnap: [0.1, 0.3], HeatLightning: [0.2, 0.4],
+      MediumFog: [0.5, 0.7], HeavyFog: [0.6, 0.8],
     };
     for (const def of env.weather) {
       const name = KIND_NAME[def.kind]!;

@@ -53,7 +53,7 @@ import { stanceMode, StanceMode, liftableNear, bedNear } from "@engine/gameplay"
  * Falls back to the Canvas2D debug draw with ?renderer=debug or when WebGL2 / the art fails to load.
  * URL params: ?server=ws://host:7777 (default: same host, port 7777), ?player=N (separate saved account per N),
  *             ?offline=1 (skip the menu: singleplayer), ?menu=0 (skip the menu: legacy connect overlay), ?bots=N,
- *             ?ice=<JSON RTCIceServer[]> (P2P STUN/TURN override, also VITE_ICE_SERVERS), ?renderer=debug, ?time=0..24 / ?weather=clear|rain|storm|snow|fog|overcast|heat|blizzard|windy &intensity=0..1, ?season=summer|fall|winter|0..3 (view-only overrides), ?hud=0.
+ *             ?ice=<JSON RTCIceServer[]> (P2P STUN/TURN override, also VITE_ICE_SERVERS), ?renderer=debug, ?time=0..24 / ?weather=clear|rain|storm|snow|fog|overcast|heat|blizzard|windy|mediumfog|heavyfog &intensity=0..1, ?season=summer|fall|winter|0..3 (view-only overrides), ?hud=0.
  */
 import { BODY_TYPES, cosmeticsHashes, createGameLoop, World, PlayerId, Transform, PrevTransform, lerp, entityIndex, InputState, type FixedLoop, type Entity } from "@engine/core";
 import { TileMap, worldToScreen, screenToWorld, DEFAULT_ISO, ProceduralGenerator, computeSpawnPoints, CHUNK_SIZE, tileToChunk, tileToLocal } from "@engine/world";
@@ -118,12 +118,13 @@ let ctx: CanvasRenderingContext2D | null = null;
 /** Canvas the Canvas2D debug view draws on; declared before isoReady (?renderer=debug calls fallback() synchronously: ADR-164). */
 let debugCanvas = canvas;
 let iso: IsoView | undefined;
-const WEATHERS = ["clear", "rain", "storm", "snow", "fog", "overcast", "heat", "blizzard", "windy"];
+const WEATHERS = ["clear", "rain", "storm", "snow", "fog", "overcast", "heat", "blizzard", "windy", "coldsnap", "heatlightning", "mediumfog", "heavyfog"]; // index = WeatherKind id
+const WEATHER_ALIASES: Record<string, string> = { lightfog: "fog", light_fog: "fog", medium_fog: "mediumfog", heavy_fog: "heavyfog", densefog: "heavyfog", dense_fog: "heavyfog" };
 const SEASONS = ["summer", "fall", "winter", "spring"]; // ADR-239 ?season= view override (name or 0..3 fractional blend)
 const num = (k: string): number | undefined => { const v = params.get(k); return v === null || !Number.isFinite(Number(v)) ? undefined : Number(v); };
 setAssetCacheVersion(BUILD_HASH);
 void loadAssetContentHashes(new URL(`${import.meta.env.BASE_URL}art/`, location.href).href); // ADR-661 (shared with prefetch-art.ts's load)
-const wq = params.get("weather"); const wi = wq ? WEATHERS.indexOf(wq) : -1;
+const wq = params.get("weather"); const wi = wq ? WEATHERS.indexOf(WEATHER_ALIASES[wq.toLowerCase()] ?? wq.toLowerCase()) : -1;
 const sq = params.get("season"); const si = sq ? (SEASONS.indexOf(sq === "autumn" ? "fall" : sq) >= 0 ? SEASONS.indexOf(sq === "autumn" ? "fall" : sq) : Number.isFinite(Number(sq)) ? Number(sq) : -1) : -1;
 const seasonOv = si >= 0 ? { season: si } : {};
 const serverParam = params.get("server");

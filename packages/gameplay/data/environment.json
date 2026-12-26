@@ -59,6 +59,48 @@
       ]
     },
     {
+      "kind": "mediumfog",
+      "cloud": [0.5, 0.7],
+      "weight": 6,
+      "durationSeconds": [
+        90,
+        240
+      ],
+      "intensity": [
+        0.55,
+        1
+      ],
+      "tempOffset": -2.5,
+      "wetnessPerSec": 0.003,
+      "thirstMul": 1.0,
+      "staminaRegenMul": 1.0,
+      "windSpeed": [
+        0,
+        1.2
+      ]
+    },
+    {
+      "kind": "heavyfog",
+      "cloud": [0.6, 0.8],
+      "weight": 2,
+      "durationSeconds": [
+        120,
+        300
+      ],
+      "intensity": [
+        0.7,
+        1
+      ],
+      "tempOffset": -3,
+      "wetnessPerSec": 0.004,
+      "thirstMul": 1.0,
+      "staminaRegenMul": 1.0,
+      "windSpeed": [
+        0,
+        1
+      ]
+    },
+    {
       "kind": "rain",
       "cloud": [0.9, 1],
       "weight": 22,
@@ -380,6 +422,24 @@
             0.2,
             0.5
           ]
+        },
+        {
+          "kind": "mediumfog",
+          "weight": 1.5,
+          "tempOffset": -1,
+          "intensity": [
+            0.3,
+            0.6
+          ]
+        },
+        {
+          "kind": "heavyfog",
+          "weight": 0.5,
+          "tempOffset": -1.5,
+          "intensity": [
+            0.4,
+            0.7
+          ]
         }
       ]
     },
@@ -409,6 +469,16 @@
           "kind": "fog",
           "weight": 20,
           "tempOffset": -1
+        },
+        {
+          "kind": "mediumfog",
+          "weight": 8,
+          "tempOffset": -1.5
+        },
+        {
+          "kind": "heavyfog",
+          "weight": 3,
+          "tempOffset": -2
         },
         {
           "kind": "windy",
@@ -480,6 +550,24 @@
           ]
         },
         {
+          "kind": "mediumfog",
+          "weight": 5,
+          "tempOffset": -1.5,
+          "intensity": [
+            0.4,
+            0.8
+          ]
+        },
+        {
+          "kind": "heavyfog",
+          "weight": 2.5,
+          "tempOffset": -2,
+          "intensity": [
+            0.5,
+            0.9
+          ]
+        },
+        {
           "kind": "windy",
           "weight": 10
         },
@@ -526,6 +614,24 @@
           ]
         },
         {
+          "kind": "mediumfog",
+          "weight": 3,
+          "tempOffset": -1.5,
+          "intensity": [
+            0.3,
+            0.6
+          ]
+        },
+        {
+          "kind": "heavyfog",
+          "weight": 1,
+          "tempOffset": -2,
+          "intensity": [
+            0.4,
+            0.7
+          ]
+        },
+        {
           "kind": "storm",
           "weight": 8,
           "tempOffset": -3,
@@ -540,6 +646,6 @@
   "weatherRampSeconds": 90,
   "weatherDynamics": { "windLeadTauMul": 0.4, "windLingerTauMul": 1.8, "precipDecayTauMul": 0.5, "gustUp": 0.45, "gustDown": 0.35, "gustVeerRad": 0.35, "stormEnvelopeFloor": 0.55 },
   "weatherAtmosphere": { "cloudLeadTauMul": 0.4, "cloudTempShadeC": 2.5, "cloudTempBlanketC": 1.5, "humidityRiseSeconds": 450, "humidityDecaySeconds": 2700, "fogHumidityMin": 0.85, "fogCalmWindMax": 2, "fogWeightMul": 4 },
-  "weatherRegions": { "cellTiles": 128, "frontCrossMinutes": 15, "windFrontFactor": 0.8, "windDelayMin": 0.6, "windDelayMax": 1.8, "pressureTauSeconds": 1800, "pressureByKind": { "0": 1022, "1": 1006, "2": 992, "3": 1008, "4": 1015, "5": 1012, "6": 1024, "7": 996, "8": 1016, "9": 1020, "10": 1004 }, "risingHpa": 1.5, "fallingHpa": 1.5, "fallingFastHpa": 3, "sleepAfterSeconds": 3600 },
+  "weatherRegions": { "cellTiles": 128, "frontCrossMinutes": 15, "windFrontFactor": 0.8, "windDelayMin": 0.6, "windDelayMax": 1.8, "pressureTauSeconds": 1800, "pressureByKind": { "0": 1022, "1": 1006, "2": 992, "3": 1008, "4": 1015, "11": 1016, "12": 1017, "5": 1012, "6": 1024, "7": 996, "8": 1016, "9": 1020, "10": 1004 }, "risingHpa": 1.5, "fallingHpa": 1.5, "fallingFastHpa": 3, "sleepAfterSeconds": 3600 },
   "patterns": { "droughtChancePerDay": 0.02, "droughtDays": [1, 14], "wetChancePerDay": 0.03, "wetDays": [1, 7], "meltDays": 3, "droughtDryMul": 2, "heatLightningGapSeconds": [900, 2400] }
 }

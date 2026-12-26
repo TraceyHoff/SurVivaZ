@@ -17,7 +17,11 @@ export const WEATHER = {
   Windy: 8,
   ColdSnap: 9,
   HeatLightning: 10,
+  MediumFog: 11,
+  HeavyFog: 12,
 } as const;
+/** Three fog densities: Light (Fog), Medium and Heavy fog share the fog ambience. */
+const isFogWeather = (kind: number): boolean => kind === WEATHER.Fog || kind === WEATHER.MediumFog || kind === WEATHER.HeavyFog;
 
 export interface AmbienceInput {
   /** 0..1 fraction of day (0.25 dawn, 0.5 noon, 0.75 dusk, 0 midnight). */ dayFrac: number;
@@ -62,7 +66,7 @@ export class AmbienceDirector {
     const windy = i.weather === WEATHER.Windy;
     const coldSnap = i.weather === WEATHER.ColdSnap;
     const heat = i.weather === WEATHER.Heat;
-    const fog = i.weather === WEATHER.Fog;
+    const fog = isFogWeather(i.weather);
     const wx = Math.max(0.25, Math.min(1, i.intensity || 0.6));
     const inside = i.indoors ? 0.45 : 1;
     const season = i.season ?? 0; // 0=Summer, 1=Fall, 2=Winter, 3=Spring

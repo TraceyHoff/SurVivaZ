@@ -45,7 +45,7 @@ import type { TerrainFrameArgs } from "./webgpu/terrainParity.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass, cloudShadowAlpha } from "./composite.js";
-import { SHEET_LIGHTNING_FLASH, WeatherPass, WeatherState, sheetLightningInterval, visibilityFromWeather, weatherDraws, weatherTargetsAt, sleetBlendLevels, type WeatherDraw } from "./weather.js";
+import { SHEET_LIGHTNING_FLASH, WeatherPass, WeatherState, sheetLightningInterval, visibilityFromWeather, fogDensityLevel, weatherDraws, weatherTargetsAt, sleetBlendLevels, type WeatherDraw } from "./weather.js";
 import { WIND_SEASON_NAMES, createScreenWind, projectWindToScreen, seasonWindProfile, windGustFactor } from "./wind.js";
 import type { WeatherFrame } from "./webgpu/postPass.js";
 import { applySkyEvents, computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
@@ -923,6 +923,7 @@ export class IsoRenderer implements Renderer {
     const cp: CompositeParams | null = diag.safe ? null : {
       ambient: amb, fog: this.settings.fog ? ws.fog : 0, haze: day.haze, storm: ws.storm, night, wind: ws.wind, time: this.time,
       vis: this.settings.fog ? visNow.strength : 0, visRadius: visNow.radius,
+      fogDensity: this.settings.fog ? fogDensityLevel(ws) : 0, // three fog densities (0 = Light Fog, original look)
       origin: [rect.x0, rect.y1], size: [rect.x1 - rect.x0, rect.y0 - rect.y1], style,
       fogColor: kf ? this.mixFog(kf.fog, day.fog) : day.fog,
       bloom: bloomOn ? this.bloom.output : null, bloomStrength: style.bloom.strength * (1 + (style.bloom.nightBoost - 1) * night),

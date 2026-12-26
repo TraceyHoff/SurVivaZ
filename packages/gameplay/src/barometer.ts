@@ -16,7 +16,7 @@ import { gameplayDefs, isAuthority } from "./config.js";
 import { BuildPiece, Dead, IntentAction, PlayerIntent, Power } from "./components.js";
 import { slotItem } from "./inventory.js";
 import { BarometerRead, WeatherStationRead, emit, type WeatherStationReadEvent } from "./events.js";
-import { ToolKind, WeatherKind } from "./defs.js";
+import { ToolKind, WeatherKind, isFogKind } from "./defs.js";
 import {
   cellCoordsAt,
   cellKey,
@@ -62,8 +62,8 @@ export interface DailyForecast {
 export const FORECAST_OFFSETS_HOURS = [0, 3, 8, 14] as const;
 export const FORECAST_LABELS = ["Now", "Soon (+3h)", "Later (+8h)", "Tonight (+14h)"] as const;
 
-const KIND_NAME = ["clear skies", "rain", "a storm", "snow", "fog", "overcast skies", "heat", "a blizzard", "wind", "a cold snap", "heat lightning"];
-export const WEATHER_KIND_SHORT = ["Clear", "Rain", "Storm", "Snow", "Fog", "Overcast", "Heat", "Blizzard", "Windy", "Cold Snap", "Dry Storm"] as const;
+const KIND_NAME = ["clear skies", "rain", "a storm", "snow", "light fog", "overcast skies", "heat", "a blizzard", "wind", "a cold snap", "heat lightning", "medium fog", "heavy fog"];
+export const WEATHER_KIND_SHORT = ["Clear", "Rain", "Storm", "Snow", "Light Fog", "Overcast", "Heat", "Blizzard", "Windy", "Cold Snap", "Dry Storm", "Medium Fog", "Heavy Fog"] as const;
 export const RISK_LABELS = ["Low", "Rain", "Storm", "Flood"] as const;
 /** 8-point compass names for a world atan2 angle (+x east, +y south, north up-centre). */
 const DIR_NAME = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
@@ -139,7 +139,7 @@ function segmentRisk(kind: number, airWet: number, heavyWetContext: boolean): Fo
     return ForecastRisk.Rain;
   }
   if (kind === WeatherKind.HeatLightning) return ForecastRisk.Storm;
-  if (kind === WeatherKind.Snow || kind === WeatherKind.Fog) return ForecastRisk.Rain;
+  if (kind === WeatherKind.Snow || isFogKind(kind)) return ForecastRisk.Rain;
   return ForecastRisk.Low;
 }
 
@@ -239,7 +239,7 @@ export function dailyWeatherForecast(world: World, x: number, y: number, powered
       }
       if (kind === WeatherKind.Storm || kind === WeatherKind.Blizzard) windStage = Math.max(windStage, 3) as 0 | 1 | 2 | 3;
       else if (kind === WeatherKind.Windy || kind === WeatherKind.Rain) windStage = Math.max(windStage, 2) as 0 | 1 | 2 | 3;
-      else if (kind === WeatherKind.Clear || kind === WeatherKind.Fog) windStage = Math.min(windStage, 1) as 0 | 1 | 2 | 3;
+      else if (kind === WeatherKind.Clear || isFogKind(kind)) windStage = Math.min(windStage, 1) as 0 | 1 | 2 | 3;
     }
 
     const estWindSpeed = windStage === 0 ? 1 : windStage === 1 ? 4 : windStage === 2 ? 8 : 13;

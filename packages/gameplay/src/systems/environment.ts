@@ -7,7 +7,7 @@
  *    BuildingGrid isCovered/exposure + edge-wall enclosure, wetness, felt temperature, buff modifiers;
  *    Task 24: inside an enclosed room the fire heat is smoothed into RoomHeat (slow rise/fall), not instant.
  *  - chunk surface wetness (every 20 ticks): rises with rain, dries with wind and sun.
- * WeatherKind values are stable (renderer contract): 0 Clear, 1 Rain, 2 Storm, 3 Snow, 4 Fog, 5 Overcast, 6 Heat, 7 Blizzard, 8 Windy, 9 ColdSnap, 10 HeatLightning (ADR-796).
+ * WeatherKind values are stable (renderer contract): 0 Clear, 1 Rain, 2 Storm, 3 Snow, 4 Fog, 5 Overcast, 6 Heat, 7 Blizzard, 8 Windy, 9 ColdSnap, 10 HeatLightning (ADR-796), 11 MediumFog, 12 HeavyFog (Fog 4 = Light Fog).
  *  - seasons (ADR-239): core Season on the environment; season weather tables + seasonal temperature live here.
  */
 import { poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
@@ -17,7 +17,7 @@ import { Buffs, ChunkSurface, Exposure, Health, Inventory, RoomHeat, Stat, Wetne
 import { fillContainer } from "../food.js";
 import { listSlots } from "../inventory.js";
 import { gameplayDefs, isAuthority } from "../config.js";
-import { secondsToTicks, WeatherKind, isSnowing, type EnvironmentTuning, type VitalsTuning, type WeatherDef } from "../defs.js";
+import { secondsToTicks, WeatherKind, isSnowing, isFogKind, type EnvironmentTuning, type VitalsTuning, type WeatherDef } from "../defs.js";
 import { DayPhase, DayPhaseChanged, emit, WeatherChanged } from "../events.js";
 import { EmitterKind, isRaining } from "../realism.js";
 import { shelterAt, roomOpennessAt, type Shelter } from "../building/shelter.js";
@@ -95,6 +95,7 @@ export const WEATHER_LADDER: Readonly<Record<number, number>> = {
   [WeatherKind.Clear]: 0, [WeatherKind.Heat]: 1, [WeatherKind.Windy]: 1, [WeatherKind.Overcast]: 2,
   [WeatherKind.Fog]: 2, [WeatherKind.Rain]: 3, [WeatherKind.Snow]: 3, [WeatherKind.Storm]: 4, [WeatherKind.Blizzard]: 4, [WeatherKind.ColdSnap]: 3,
   [WeatherKind.HeatLightning]: 2, // ADR-796: a dry storm — sits with the overcast rung, under rain
+  [WeatherKind.MediumFog]: 2, [WeatherKind.HeavyFog]: 2, // fog densities share the fog rung: fog thickens and thins stepwise
 };
 /** Front bias for rolling `to` while `from` is current: adjacent rungs full weight, two rungs 0.45, further 0.15 (never zero — a freak jump stays possible). */
 export function weatherTransitionBias(from: number, to: number): number {
@@ -298,6 +299,13 @@ export function referenceHumidity(world: World): number {
 export function isNightCooling(t: number): boolean {
   return t > 0.54 || t < 0.04;
 }
+/** Three fog densities: extra formation multiplier for Medium / Heavy fog while the ADR-867 fog
+ *  gate holds (saturated, calm, cooling night air). Light Fog keeps its exact ADR-867 boost; the
+ *  denser fogs get a stronger one, so thick fog favours damp, still nights and pre-dawn hours
+ *  while staying rarer than Light Fog overall (their table weights are smaller). */
+export function fogDensityFormationMul(kind: number): number {
+  return kind === WeatherKind.HeavyFog ? 2 : kind === WeatherKind.MediumFog ? 1.5 : 1;
+}
 /** ADR-867 W5: fog formation at a spell boundary — all three must hold: the air is saturated
  *  (reference humidity at the gate), calm (wind target at most the gate), and cooling through
  *  the night (the day curve on its falling half). Pure; the roll multiplies Fog's weight by
@@ -457,6 +465,7 @@ function rollCellSpell(world: World, cell: WeatherCell, dt: number, env: Environ
     if (d.kind === WeatherKind.HeatLightning && !heatLightningEligible(world)) return { ...d, weight: 0 };
     if (isSnowing(d.kind) && !snowAllowed(env, si, time)) return { ...d, weight: 0 };
     if (fogBoost && d.kind === WeatherKind.Fog) return { ...d, weight: d.weight * atm.fogWeightMul };
+    if (fogBoost && isFogKind(d.kind)) return { ...d, weight: d.weight * atm.fogWeightMul * fogDensityFormationMul(d.kind) }; // denser fog favoured in saturated calm night air
     return d;
   });
   const def = rollTable.some((d) => d.weight > 0) ? rollTable[weightedIndexRng(rng, biasedWeatherWeights(rollTable, cell.live.kind))]! : NEUTRAL;
@@ -626,6 +635,7 @@ function legacyWeatherSystem(world: World, dt: number): void {
     if (d.kind === WeatherKind.HeatLightning && !heatLightningEligible(world)) return { ...d, weight: 0 }; // ADR-796: extended hot dry weather only (drought, or a 3+ day hot streak)
     if (isSnowing(d.kind) && !snowAllowed(env, si, time)) return { ...d, weight: 0 };
     if (fogBoost && d.kind === WeatherKind.Fog) return { ...d, weight: d.weight * atm.fogWeightMul }; // ADR-867: saturated calm night air breeds fog
+    if (fogBoost && isFogKind(d.kind)) return { ...d, weight: d.weight * atm.fogWeightMul * fogDensityFormationMul(d.kind) };
     return d;
   });
   // A custom all-rain table still needs a dry fallback on day zero.

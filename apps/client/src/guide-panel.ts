@@ -317,7 +317,7 @@ export interface GuideLiveContext {
   readonly bindings?: BindingSource;
 }
 
-const GUIDE_WEATHER_LABELS = ["Clear", "Rain", "Storm", "Snow", "Fog", "Overcast", "Heat", "Blizzard", "Windy", "Cold snap", "Heat Lightning"] as const;
+const GUIDE_WEATHER_LABELS = ["Clear", "Rain", "Storm", "Snow", "Light Fog", "Overcast", "Heat", "Blizzard", "Windy", "Cold snap", "Heat Lightning", "Medium Fog", "Heavy Fog"] as const;
 const GUIDE_SEASON_ICONS = ["ic_sun.png", "ic_leaf.png", "ic_snowflake.png", "ic_blossom.png"] as const;
 
 type RawProfile = { layout?: string; bindings: Record<string, readonly { action: string; control?: string; chord?: string[]; composite?: Record<string, string | undefined>; modifiers?: string[]; interaction?: { type: string } }[]> };

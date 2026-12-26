@@ -165,6 +165,32 @@
   "fog like this, sound plays tricks",
   "wait for it to lift before heading out"
  ],
+ "medium_fog": [
+  "mist's thicker than usual today",
+  "medium fog. keep the lantern close",
+  "hard to make out the treeline in this",
+  "this fog's settling in, not lifting",
+  "stay on the path, the fog hides the drop",
+  "can't see past the next few trees",
+  "everything sounds muffled in this fog",
+  "thick mist rolling in off the marsh",
+  "keep talking so I know where you are",
+  "fog like this swallows the horizon"
+ ],
+ "heavy_fog": [
+  "heavy fog. I can barely see my own hands",
+  "pea soup out there, stay close",
+  "this fog's so thick the camp vanished",
+  "don't wander off in this, you'll get lost",
+  "can't see the fire from here",
+  "heavy fog. listen more than you look",
+  "something moved out there... or maybe not",
+  "thickest fog I've seen in years",
+  "stay by the light until this lifts",
+  "the fog's closed right in around us",
+  "even the trees are just shadows now",
+  "heavy fog like this, zombies hear you first"
+ ],
  "snow": [
   "snow's coming down",
   "first snow. winter's here",
@@ -937,7 +963,11 @@
   "hope it passes soon",
   "at least we're dry for now",
   "weather's been wild lately",
-  "tell me about it"
+  "tell me about it",
+  "fog's thick today, watch your step",
+  "can't see far in this fog",
+  "hope this fog lifts before dark",
+  "keep a light on you in this mist"
  ],
  "reply_unknown": [
   "hm?",

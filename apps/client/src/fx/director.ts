@@ -215,7 +215,7 @@ export class FxDirector {
     const fx = this.fx, wx = f.weather, d = f.daylight;
     const rain = wx.kind === 1 || wx.kind === 2 ? Math.max(0.2, wx.intensity) : 0, clear = wx.kind === 0;
     const se = f.sunElev; fx.raysTarget = clear && se > 2 && se < 40 ? Math.min(1, (se - 2) / 6) * Math.min(1, (40 - se) / 15) : 0; // low sun only
-    if (d < 0.3 && (clear || wx.kind === 4)) this.spawnIn(f, 5 * (1 - d / 0.3), 0);
+    if (d < 0.3 && (clear || wx.kind === 4 || wx.kind === 11 || wx.kind === 12)) this.spawnIn(f, 5 * (1 - d / 0.3), 0);
     if (d > 0.45 && clear && f.snap?.listener) this.spawnIn(f, 2.5, 1);
     if (rain > 0) this.spawnIn(f, (wx.kind === 2 ? 70 : 40) * rain, 2);
     const fall = f.season?.fall ?? 0, winter = f.season?.winter ?? 0;

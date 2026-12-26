@@ -15,7 +15,7 @@ import {
   type DailyForecast,
 } from "@engine/gameplay";
 
-const KIND_EMOJI = ["☀️", "🌧️", "⛈️", "❄️", "🌫️", "☁️", "🌡️", "🌨️", "💨", "🥶", "⚡"] as const;
+const KIND_EMOJI = ["☀️", "🌧️", "⛈️", "❄️", "🌫️", "☁️", "🌡️", "🌨️", "💨", "🥶", "⚡", "🌫️", "🌁"] as const;
 const TENDENCY_BADGE = ["Steady", "Rising", "Falling", "Falling Fast"] as const;
 
 const CSS = `

@@ -118,6 +118,9 @@ export function fogSightFactor(world: World, x?: number, y?: number): number {
   // (population.ts's per-run hoist keeps the global read deliberately — one factor per run).
   const kind = (x !== undefined && y !== undefined ? weatherAt(world, x, y).kind : world.env(Weather).kind) as WeatherKind;
   if (kind === WeatherKind.Fog) return gameplayDefs(world).ai.sightFogMul.fog;
+  // Three fog densities: Medium / Heavy fog blind sight further (scaled off the Light Fog multiplier).
+  if (kind === WeatherKind.MediumFog) return gameplayDefs(world).ai.sightFogMul.fog * 0.75;
+  if (kind === WeatherKind.HeavyFog) return gameplayDefs(world).ai.sightFogMul.fog * 0.55;
   if (kind === WeatherKind.Blizzard) return gameplayDefs(world).ai.sightFogMul.blizzard;
   return 1;
 }

@@ -108,13 +108,29 @@ fn scr(uv: vec2f) -> vec2f { return select(vec2f(uv.x, 1.0 - uv.y), uv, u.d.y > 
   col = mix(col, vec3f(l), 0.35 * uStorm) * (1.0 - 0.3 * uStorm);
   let wp = wpx / 380.0;
   let n = fbm(wp + vec2f(uTime * (0.04 + 0.12 * u.a5.w), uTime * 0.015));
-  let fogAmt = clamp(u.a0.w * (0.45 + 0.75 * n), 0.0, 0.92);
+  var fogAmt = clamp(u.a0.w * (0.45 + 0.75 * n), 0.0, 0.92);
   let fogCol = u.a1.xyz * (0.3 + 0.7 * clamp(dot(u.a0.xyz, vec3f(0.33)), 0.0, 1.0)) + light * 0.06;
+  // three fog densities (u.e.y): 0 keeps the original light-fog math verbatim; denser fog adds a second,
+  // counter-drifting noise octave (rolling mist banks) and a thicker base veil.
+  let fogDens = clamp(u.e.y, 0.0, 2.0);
+  let densEdge = length(vUv - vec2f(0.5)) * 2.0;
+  if (fogDens > 0.0) {
+    let n2 = fbm(wp * 1.85 + vec2f(-uTime * 0.035, uTime * (0.022 + 0.06 * u.a5.w)) + vec2f(17.0, 9.0));
+    let roll = mix(n, n2, 0.6);
+    let med = clamp(u.a0.w * (0.60 + 0.62 * roll), 0.0, 0.94);
+    let hvy = clamp(u.a0.w * (0.62 + 0.50 * roll) + 0.10 * u.a0.w * smoothstep(0.25, 1.1, densEdge), 0.0, 0.93);
+    fogAmt = select(mix(med, hvy, fogDens - 1.0), mix(fogAmt, med, fogDens), fogDens <= 1.0);
+  }
   col = mix(col, fogCol, fogAmt);
   if (u.d.z > 0.0) { // ADR-756: weather closes in (u.d.z = uVis strength, u.d.w = uVisRadius in half-heights)
     let ts = textureDimensions(uScene);
     let vd = (vUv - vec2f(0.5)) * vec2f(f32(ts.x) / max(1.0, f32(ts.y)), 1.0);
-    col = mix(col, fogCol, clamp(u.d.z * smoothstep(u.d.w * 0.55, u.d.w, length(vd) * 2.0), 0.0, 0.97));
+    var visInner = 0.55; var visCap = 0.97;
+    if (fogDens > 0.0) { // denser fog: the veil starts closing nearer the player; heavy keeps faint distant silhouettes
+      visInner = select(mix(0.40, 0.30, fogDens - 1.0), mix(0.55, 0.40, fogDens), fogDens <= 1.0);
+      visCap = select(mix(0.97, 0.95, fogDens - 1.0), 0.97, fogDens <= 1.0);
+    }
+    col = mix(col, fogCol, clamp(u.d.z * smoothstep(u.d.w * visInner, u.d.w, length(vd) * 2.0), 0.0, visCap));
   }
   col += vec3f(1.0, 0.6, 0.35) * u.a1.w * 0.05;
   col += u.a5.xyz * u.b2.z * (0.35 + 0.65 * scene);

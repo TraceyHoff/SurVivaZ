@@ -15,7 +15,13 @@ export const enum WeatherKind { Clear = 0, Rain = 1, Storm = 2, Snow = 3, Fog = 
   /** ADR-239 seasonal kinds */ Overcast = 5, Heat = 6, Blizzard = 7, Windy = 8,
   /** ADR-645: a short, much-colder spell (fall/winter only). */ ColdSnap = 9,
   /** ADR-796: heat lightning — lightning with no rain at all (wetnessPerSec 0). Only rolls in
-   *  extended hot dry weather (see systems/environment.ts heatLightningEligible). */ HeatLightning = 10 }
+   *  extended hot dry weather (see systems/environment.ts heatLightningEligible). */ HeatLightning = 10,
+  /** Three fog densities: Fog (4) is Light Fog — the original fog, unchanged, so legacy "fog" saves /
+   *  data stay Light Fog. MediumFog and HeavyFog are thicker, appended ids. */ MediumFog = 11, HeavyFog = 12 }
+/** Any of the three fog densities (Light = Fog 4, Medium 11, Heavy 12). */
+export const isFogKind = (kind: number): boolean => kind === WeatherKind.Fog || kind === WeatherKind.MediumFog || kind === WeatherKind.HeavyFog;
+/** Fog density tier: 0 = light (also every non-fog kind), 1 = medium, 2 = heavy. */
+export const fogDensityTier = (kind: number): 0 | 1 | 2 => kind === WeatherKind.HeavyFog ? 2 : kind === WeatherKind.MediumFog ? 1 : 0;
 /** Kinds that drop snow (render snow particles + snow cover; never in summer). */
 export const isSnowing = (kind: number): boolean => kind === WeatherKind.Snow || kind === WeatherKind.Blizzard;
 
@@ -65,7 +71,9 @@ const CATEGORY: Record<string, ItemCategory> = { resource: ItemCategory.Resource
 const WEAR: Record<string, WearSlot> = { head: WearSlot.Head, torso: WearSlot.Torso, legs: WearSlot.Legs, feet: WearSlot.Feet, hands: WearSlot.Hands, back: WearSlot.Back, offhand: WearSlot.OffHand, accessory: WearSlot.Accessory };
 const TOOL: Record<string, ToolKind> = { none: ToolKind.None, axe: ToolKind.Axe, pickaxe: ToolKind.Pickaxe, shovel: ToolKind.Shovel, knife: ToolKind.Knife, brush: ToolKind.Brush, fishing: ToolKind.Fishing, barometer: ToolKind.Barometer };
 const STATION: Record<string, StationKind> = { none: StationKind.None, campfire: StationKind.Campfire, workbench: StationKind.Workbench, furnace: StationKind.Furnace, anvil: StationKind.Anvil, garage: StationKind.Garage, dock: StationKind.Dock, shipyard: StationKind.Shipyard, electrician: StationKind.Electrician, tailor_bench: StationKind.TailorBench };
-const WEATHER: Record<string, WeatherKind> = { clear: WeatherKind.Clear, rain: WeatherKind.Rain, storm: WeatherKind.Storm, snow: WeatherKind.Snow, fog: WeatherKind.Fog, overcast: WeatherKind.Overcast, heat: WeatherKind.Heat, blizzard: WeatherKind.Blizzard, windy: WeatherKind.Windy, coldsnap: WeatherKind.ColdSnap, heatlightning: WeatherKind.HeatLightning };
+const WEATHER: Record<string, WeatherKind> = { clear: WeatherKind.Clear, rain: WeatherKind.Rain, storm: WeatherKind.Storm, snow: WeatherKind.Snow, fog: WeatherKind.Fog, overcast: WeatherKind.Overcast, heat: WeatherKind.Heat, blizzard: WeatherKind.Blizzard, windy: WeatherKind.Windy, coldsnap: WeatherKind.ColdSnap, heatlightning: WeatherKind.HeatLightning,
+  lightfog: WeatherKind.Fog, light_fog: WeatherKind.Fog, mediumfog: WeatherKind.MediumFog, medium_fog: WeatherKind.MediumFog,
+  heavyfog: WeatherKind.HeavyFog, heavy_fog: WeatherKind.HeavyFog, densefog: WeatherKind.HeavyFog, dense_fog: WeatherKind.HeavyFog };
 export const WEATHER_KEYS: readonly string[] = Object.keys(WEATHER);
 const PLACEMENT: Record<string, Placement> = { cell: Placement.Cell, edge: Placement.Edge, opening: Placement.Opening, free: Placement.Free, tri: Placement.Tri };
 const OPENING: Record<string, SocketKind> = { door: SocketKind.Door, window: SocketKind.Window, hatch: SocketKind.Hatch };
@@ -614,6 +622,7 @@ export const CLOUD_RANGE_DEFAULTS: Readonly<Record<number, readonly [number, num
   [WeatherKind.Snow]: [0.85, 0.95], [WeatherKind.Fog]: [0.4, 0.6], [WeatherKind.Overcast]: [0.8, 0.9],
   [WeatherKind.Heat]: [0, 0.1], [WeatherKind.Blizzard]: [0.85, 0.95], [WeatherKind.Windy]: [0.25, 0.45],
   [WeatherKind.ColdSnap]: [0.1, 0.3], [WeatherKind.HeatLightning]: [0.2, 0.4],
+  [WeatherKind.MediumFog]: [0.5, 0.7], [WeatherKind.HeavyFog]: [0.6, 0.8],
 };
 
 export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
