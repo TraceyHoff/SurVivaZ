@@ -539,7 +539,11 @@ export class BootUI {
         }
         let generated = randomWorldSeed();
         const seed = mpInput("world-seed", "World seed", "Blank = random"); seed.inputMode = "numeric"; seed.id = "boot-world-seed";
-        seed.value = opts.initialSeed ?? String(generated); seed.dataset["autofocus"] = "1";
+        seed.value = opts.initialSeed ?? String(generated);
+        // Seed keyboard fix: do NOT mark the seed field data-autofocus. screen() focuses the
+        // [data-autofocus] control on open, and focusing a text <input> pops the on-screen keyboard on
+        // phones and the Xbox Edge virtual keyboard. With no marker, focus starts on the first button
+        // ("Create world"); the seed field stays in the D-pad / Tab order and a tap or click focuses it.
         const label = document.createElement("label"); label.textContent = "World seed (0–4294967295)"; label.htmlFor = seed.id;
         const chosen = document.createElement("p"); chosen.dataset["role"] = "chosen-seed"; chosen.setAttribute("aria-live", "polite");
         const preview = document.createElement("img"); preview.className = "world-preview"; preview.dataset["role"] = "world-preview";

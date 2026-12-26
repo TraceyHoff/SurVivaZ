@@ -24,7 +24,13 @@ describe("ADR-270: world seed before character creation", () => {
     await flush();
     expect(savedSeed).toHaveBeenCalledWith(mode); expect(resolved).toBe(false);
     const input = document.querySelector<HTMLInputElement>("[data-role=world-seed]")!;
-    expect(input).not.toBeNull(); expect(document.activeElement).toBe(input);
+    // Seed keyboard fix: opening the New world screen must not focus the seed <input>
+    // (that pops the phone / Xbox virtual keyboard). Focus starts on "Create world".
+    expect(input).not.toBeNull(); expect(document.activeElement).not.toBe(input);
+    expect(document.activeElement).toBe(button("Create world"));
+    expect(document.querySelector("[data-role=world-seed][data-autofocus]")).toBeNull();
+    // Tapping / clicking the seed field still focuses it and typing updates the seed.
+    input.focus(); expect(document.activeElement).toBe(input);
     input.value = " 424242 "; input.dispatchEvent(new Event("input"));
     expect(document.querySelector("[data-role=chosen-seed]")?.textContent).toContain("424242");
     button("Create world").click();
@@ -59,6 +65,12 @@ describe("ADR-270: world seed before character creation", () => {
   it("gamepad navigation reaches field, Random, zoom buttons, Create, Back; B returns without creating a world", async () => {
     open(); button("Singleplayer").click(); await flush();
     const press = (key: string) => { for (const type of ["keydown", "keyup"]) document.activeElement!.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); };
+    // Seed keyboard fix: focus starts on Create world, so walk Back -> (wrap) seed -> Random.
+    expect(document.activeElement).toBe(button("Create world"));
+    press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Back"));
+    press("GamepadDPadDown"); expect(document.activeElement).toBe(document.querySelector("[data-role=world-seed]"));
+    press("GamepadDPadUp"); expect(document.activeElement).toBe(button("Back"));
+    press("GamepadDPadDown"); expect(document.activeElement).toBe(document.querySelector("[data-role=world-seed]"));
     press("GamepadDPadDown"); expect(document.activeElement).toBe(button("Random"));
     // ADR-585: the survey zoom buttons are gamepad-reachable stops between Random and Create.
     // ADR-677: the survey opens at the widest stride, so Zoom out starts disabled and the
