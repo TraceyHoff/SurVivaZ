@@ -1599,7 +1599,8 @@
     "snare_trap": 262,
     "bait_pile": 263,
     "fermentation_barrel": 264,
-    "sandbag": 265
+    "sandbag": 265,
+    "sandbag_corner": 266
   },
   "zombies": {
     "zombie_brute": 1,

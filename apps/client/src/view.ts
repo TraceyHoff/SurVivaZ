@@ -25,7 +25,7 @@ import { clanPieceTint, clanPieceTintPair } from "./clan-tint.js";
 import { pieceVariantOpts } from "./piece-variant.js";
 import { DoorView, doorArt } from "./door-view.js";
 import { loadManifest, buildPieceVisual, quarterTurn, type AssetRegistry } from "@engine/assets";
-import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, animalEyeGlints, computeDayLighting, readDayFraction, FishLeapFx, SwimFx, type SwimSample, fishSpriteKey, isWaterTile, sandbagBracingAt, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
+import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, animalEyeGlints, computeDayLighting, readDayFraction, FishLeapFx, SwimFx, type SwimSample, fishSpriteKey, isWaterTile, sandbagBracingAt, sandbagWetRotation, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
 import { countFraction, partitionPhase } from "./load-progress.js";
 import { isWarmupCandidate, warmupPageBudget, type WarmupResult } from "@engine/render";
 import { WebGpuRenderer, detectCapabilities, parseGlFlags, type GpuEntryLike, type RenderError } from "@engine/render";
@@ -1672,11 +1672,30 @@ export class IsoView {
       if ((net.tick + entityIndex(e)) % 15 !== 0 && this.pieceStates.has(ve)) return;
       const tr = net.get(e, Transform);
       const bracing = tr !== undefined && sandbagBracingAt(this.lastTiles, Math.floor(tr.x), Math.floor(tr.y));
-      const vis = buildPieceVisual(this.registry, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage, state: bracing ? "wet" : "dry" }, { tier: p0.tier, pieceKey: (typ) => this.pk(defs.pieces.get(typ)?.key), ...pieceVariantOpts(pieceDef.variantNames, p0.variant) });
-      this.pieceStates.set(ve, vis.stateIndex);
-      // Loop multi-frame water-lap animation when Art ships the "wet" state; while on fallback art, apply a subtle damp tint.
-      this.pieceLit.set(ve, bracing && vis.stateIndex >= 0 ? 1 : 0);
-      if (vis.stateIndex < 0) this.view.set(ve, VPiece, { tint: bracing ? 0x6f8498ff : 0 });
+      // Art pack B: dry art is the piece sprite (`sandbag` / `sandbag_corner`); wet / flood-bracing art is the separate
+      // `<piece>_wet` sprite (4-frame loop @ 6 fps). The renderer swaps both to `<key>_<season>` for fall / winter / spring.
+      const key = pieceDef.key;
+      const dryId = this.sid(key);
+      const wetId = bracing ? this.sid(`${key}_wet`) : undefined;
+      const want = wetId ?? dryId;
+      const cur = this.view.get(ve, VPiece);
+      // Pack B v2: wet art rotation is the one whose outer water apron faces the adjacent flood tile,
+      // not necessarily the rotation the player placed. Dry art keeps the placed rotation.
+      const placedRot = pieceArt(net, p0.type, p0.rot).rot & 3;
+      const drawRot = wetId !== undefined && tr !== undefined
+        ? sandbagWetRotation(this.lastTiles, Math.floor(tr.x), Math.floor(tr.y), key === "sandbag_corner", placedRot)
+        : placedRot;
+      if (cur) {
+        const rot = (cur.rotation & ~3) | drawRot;
+        const patch: { visualId?: number; tint?: number; rotation?: number } = {};
+        if (want !== undefined && cur.visualId !== want) { patch.visualId = want; patch.tint = 0; }
+        else if (cur.tint === 0x6f8498ff) patch.tint = 0;
+        if (cur.rotation !== rot) patch.rotation = rot;
+        if (patch.visualId !== undefined || patch.tint !== undefined || patch.rotation !== undefined) this.view.set(ve, VPiece, patch);
+      }
+      this.pieceStates.set(ve, -1);
+      // pieceLit 1 = play the wet sprite's looping idle (per-rotation rows) on the render clock; 0 = static dry art.
+      this.pieceLit.set(ve, wetId !== undefined ? 1 : 0);
       return;
     }
     const def = pieceDef as { fired?: boolean } | undefined;

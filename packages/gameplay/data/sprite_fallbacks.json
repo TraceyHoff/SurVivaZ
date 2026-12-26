@@ -1655,12 +1655,6 @@
       "to": [
         "mount_yak"
       ]
-    },
-    "sandbag": {
-      "to": [
-        "barricade_spiked"
-      ],
-      "tint": "#c8b58a"
     }
   },
   "stages": {
@@ -1837,8 +1831,7 @@
     "canteen": "water_flask",
     "water_bottle": "water_flask",
     "hay": "fiber_grass",
-    "hay_seeds": "fiber_grass",
-    "sandbag": "sand"
+    "hay_seeds": "fiber_grass"
   },
   "categoryIcons": {
     "resource": "fiber",

@@ -207,6 +207,58 @@ export function sandbagBracingAt(map: TileMap | undefined, tx: number, ty: numbe
   );
 }
 
+/**
+ * Pack B v2 wet sandbag rotation: the wet sprite's outer water-apron faces a fixed world side.
+ * Straight `sandbag`: r0 = -y, r1 = -x, r2 = +y, r3 = +x.
+ * `sandbag_corner`: r0 = -x/-y, r1 = +x/-y, r2 = +x/+y, r3 = -x/+y.
+ * Straight pieces keep the placed run (even = along +x, water on +/-y; odd = along +y, water on +/-x)
+ * and only flip to the side that actually touches flood water. Corners pick the quadrant whose
+ * outside faces the adjacent flood, preferring the placed rotation when it already does.
+ */
+export function sandbagWetRotation(map: TileMap | undefined, tx: number, ty: number, corner: boolean, placedRot: number): number {
+  const placed = ((placedRot % 4) + 4) % 4;
+  if (!map) return placed;
+  const nx = drainFloodCoreAt(map, tx - 1, ty);
+  const px = drainFloodCoreAt(map, tx + 1, ty);
+  const ny = drainFloodCoreAt(map, tx, ty - 1);
+  const py = drainFloodCoreAt(map, tx, ty + 1);
+  if (!corner) {
+    if ((placed & 1) === 0) {
+      if (ny && !py) return 0;
+      if (py && !ny) return 2;
+      if (ny && py) return placed;
+      if (nx) return 1;
+      if (px) return 3;
+      return placed;
+    }
+    if (nx && !px) return 1;
+    if (px && !nx) return 3;
+    if (nx && px) return placed;
+    if (ny) return 0;
+    if (py) return 2;
+    return placed;
+  }
+  // outside sides per corner rotation: [ -x, +x, -y, +y ]
+  const outside: readonly (readonly [boolean, boolean, boolean, boolean])[] = [
+    [true, false, true, false],
+    [false, true, true, false],
+    [false, true, false, true],
+    [true, false, false, true],
+  ];
+  const flood = [nx, px, ny, py] as const;
+  let best = placed, bestScore = -Infinity;
+  for (let r = 0; r < 4; r++) {
+    const o = outside[r]!;
+    let score = 0;
+    for (let i = 0; i < 4; i++) {
+      if (!flood[i]) continue;
+      score += o[i] ? 2 : -1;
+    }
+    if (score > bestScore || (score === bestScore && r === placed)) { bestScore = score; best = r; }
+  }
+  return best;
+}
+
 export function drainFlowAt(map: TileMap, tx: number, ty: number): { x: number; y: number; flood?: boolean } | undefined {
   const c = map.getChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(ty / CHUNK_SIZE)); if (!c) return undefined;
   const i = (((ty % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((tx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);

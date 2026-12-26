@@ -245,3 +245,66 @@ describe("Flood-blocking sandbags", () => {
     expect(tileAt(w2, 9, 10)).toBe(WATER_TILE);
   });
 });
+
+describe("sandbag_corner flood barrier", () => {
+  it("is registered like sandbag and blocks, reclaims and breaches floods identically", () => {
+    const w = makeWorld();
+    const map = makeRiverTerrain(w);
+    const defs = G.gameplayDefs(w);
+    const p = G.spawnPlayer(w, { x: 15.5, y: 10.5 });
+    const a = defs.pieces.get(defs.pieceId("sandbag")!)!;
+    const c = defs.pieces.get(defs.pieceId("sandbag_corner")!)!;
+    expect(c.features.floodBarrier).toBe(true);
+    expect(c.placement).toBe(a.placement);
+    expect(c.layer).toBe(a.layer);
+    expect(c.hp).toBe(a.hp);
+    expect(c.solid).toBe(a.solid);
+    expect(c.blocksPath).toBe(a.blocksPath);
+    expect(c.rotSteps).toBe(4);
+    expect(c.cost).toEqual(a.cost);
+
+    const place = (key: string, tx: number, ty: number) => {
+      const sn = G.snapPlacement(w, { piece: defs.pieceId(key)!, x: tx + 0.5, y: ty + 0.5, level: 0, rot: 0, tier: 1, variant: 0 });
+      if (typeof sn === "number") throw new Error(`snapPlacement failed: ${sn}`);
+      const fail = G.validatePlacement(w, p, sn, { ignoreClaim: true, ignoreRange: true, ignoreCost: true });
+      if (fail !== 0) throw new Error(`validatePlacement failed: ${fail}`);
+      return G.placePiece(w, p, sn, { pay: false });
+    };
+
+    // Dike of straight sandbags with sandbag_corner pieces at both wing corners
+    for (let y = 3; y <= 17; y++) place("sandbag", 11, y);
+    place("sandbag_corner", 11, 2);
+    place("sandbag_corner", 11, 18);
+    for (let x = 12; x <= 15; x++) { place("sandbag", x, 2); place("sandbag", x, 18); }
+    expect(G.isFloodBarrierAt(w, 11, 2)).toBe(true);
+    expect(G.isFloodBarrierAt(w, 11, 18)).toBe(true);
+
+    triggerStorm(w);
+    for (let i = 0; i < 4; i++) G.floodSystem(w);
+    for (let y = 5; y <= 15; y++) {
+      expect(tileAt(w, 11, y)).toBe(3);
+      expect(tileAt(w, 12, y)).toBe(3);
+      expect(floodMarkAt(map, 12, y)).toBe(false);
+    }
+    expect(tileAt(w, 11, 2)).toBe(3);
+    expect(tileAt(w, 11, 18)).toBe(3);
+    expect(tileAt(w, 9, 10)).toBe(WATER_TILE);
+  });
+
+  it("placing a sandbag_corner on a flooded tile reclaims it", () => {
+    const w = makeWorld();
+    const map = makeRiverTerrain(w);
+    const defs = G.gameplayDefs(w);
+    const p = G.spawnPlayer(w, { x: 15.5, y: 10.5 });
+    triggerStorm(w);
+    for (let i = 0; i < 3; i++) G.floodSystem(w);
+    expect(G.isFloodedTile(w, 12, 10)).toBe(true);
+    const sn = G.snapPlacement(w, { piece: defs.pieceId("sandbag_corner")!, x: 12.5, y: 10.5, level: 0, rot: 1, tier: 1, variant: 0 });
+    if (typeof sn === "number") throw new Error(`snapPlacement failed: ${sn}`);
+    expect(G.validatePlacement(w, p, sn, { ignoreClaim: true, ignoreRange: true, ignoreCost: true })).toBe(0);
+    G.placePiece(w, p, sn, { pay: false });
+    expect(tileAt(w, 12, 10)).toBe(3);
+    expect(floodMarkAt(map, 12, 10)).toBe(false);
+    expect(G.isFloodBarrierAt(w, 12, 10)).toBe(true);
+  });
+});

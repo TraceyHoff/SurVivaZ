@@ -1963,7 +1963,12 @@ export class SpriteBatch {
         const psc = pieceScale ? pieceScale(e) ?? 1 : 1; // ADR-227
         if (fire !== undefined && dmg === 0 && ghost === 0) {
           const flip = res.flipX, hd = res.hasDamageFrames;
-          if (fire > 0) { const fa = atlas.fireAnim(drawVis); if (fa >= 0 && atlas.resolve(drawVis, fa, 0, fireAnimTime(cx.now, i), 0, res)) { animated = true; res.flipX = flip; res.hasDamageFrames = hd; } }
+          if (fire > 0) {
+            const fa = atlas.fireAnim(drawVis);
+            // Sandbag flood-bracing: a looping idle with per-rotation rows plays that rotation's own frames (unique4 wet art)
+            if (fa >= 0 && typeof atlas.rotIdleAnim === "function" && atlas.rotIdleAnim(drawVis)) { if (atlas.resolveAnimRot(drawVis, "idle", (rot + vq) & 3, fireAnimTime(cx.now, i), res)) { animated = true; res.hasDamageFrames = hd; } }
+            else if (fa >= 0 && atlas.resolve(drawVis, fa, 0, fireAnimTime(cx.now, i), 0, res)) { animated = true; res.flipX = flip; res.hasDamageFrames = hd; }
+          }
           else if (pst < 0) { const ua = atlas.namedAnim(drawVis, "unlit"); if (ua >= 0 && atlas.resolve(drawVis, ua, 0, 0, 0, res)) { res.flipX = flip; res.hasDamageFrames = hd; } }
         } else if (!animated && dmg === 0 && ghost === 0) {
           // ADR-842: clan banners play their looping "flap" / "flap_r1" wind animation on the render clock

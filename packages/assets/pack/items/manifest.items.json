@@ -422,6 +422,23 @@
           "ktx2": "atlases/items_fish@2x.ktx2"
         }
       ]
+    },
+    {
+      "key": "items_sandbag",
+      "image": "atlases/items_sandbag.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 1,
+      "rows": 1,
+      "residency": "resident",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/items_sandbag@2x.png",
+          "ktx2": "atlases/items_sandbag@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/items_sandbag.ktx2"
     }
   ],
   "sprites": [
@@ -21822,6 +21839,57 @@
         "idle": {
           "frames": [
             13
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_sandbag",
+      "category": "ui",
+      "atlas": "items_sandbag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_sandbag",
+      "category": "ui",
+      "atlas": "items_sandbag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_sandbag_corner",
+      "category": "ui",
+      "atlas": "items_sandbag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
           ],
           "fps": 1
         }
