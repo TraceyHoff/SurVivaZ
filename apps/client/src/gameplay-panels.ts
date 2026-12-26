@@ -118,7 +118,7 @@ let buildCat = "";
 /** ADR-224: tile preview glyph from the piece key (pieces have no item art; keyword → symbol, else a block). */
 export function pieceGlyph(key: string): string {
   const m: [RegExp, string][] = [[/foundation/, "▦"], [/roof/, "⌂"], [/stair|steps|ramp/, "▤"], [/floor|hatch_frame|skylight/, "▭"], [/pillar/, "▮"], [/door|gate|hatch/, "🚪"], [/window/, "🪟"],
-    [/wall|barricade/, "🧱"], [/fire|stove|furnace|torch/, "🔥"], [/lantern|lamp|light|candle/, "💡"], [/chest|box|storage|crate|shelf|cabinet/, "📦"], [/bed/, "🛏"], [/chair|bench|stool|sofa|couch/, "🪑"],
+    [/wall|barricade|sandbag/, "🧱"], [/fire|stove|furnace|torch/, "🔥"], [/lantern|lamp|light|candle/, "💡"], [/chest|box|storage|crate|shelf|cabinet/, "📦"], [/bed/, "🛏"], [/chair|bench|stool|sofa|couch/, "🪑"],
     [/table|counter|desk|workbench|anvil/, "🛠"], [/plant|flower|tree|bush|garden/, "🌿"], [/rug|carpet|mat/, "🟫"], [/banner|flag|windsock/, "🚩"], [/totem|bell|tower/, "🗼"], [/stall|booth|pavilion|cart/, "🎪"], [/mirror|painting|trophy|frame/, "🖼"], [/garage/, "🚗"]];
   for (const [r, g] of m) if (r.test(key)) return g; return "◼";
 }

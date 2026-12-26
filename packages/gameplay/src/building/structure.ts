@@ -382,7 +382,8 @@ export class StructureIndex {
       }
       return { root: false, list: out };
     }
-    if (def.placement === Placement.Free && def.ground && z === 0) {
+    if ((def.placement === Placement.Free || def.placement === Placement.Cell) && def.ground && z === 0) {
+      if (def.groundOnly) return { root: true, list: out };
       let onDeck = false; for (const [x, y] of tiles) if (this.isDeck(this.deck(x, y, 0))) { onDeck = true; break; }
       if (!onDeck) return { root: true, list: out };
     }

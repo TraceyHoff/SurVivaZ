@@ -25,7 +25,7 @@ import { clanPieceTint, clanPieceTintPair } from "./clan-tint.js";
 import { pieceVariantOpts } from "./piece-variant.js";
 import { DoorView, doorArt } from "./door-view.js";
 import { loadManifest, buildPieceVisual, quarterTurn, type AssetRegistry } from "@engine/assets";
-import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, animalEyeGlints, computeDayLighting, readDayFraction, FishLeapFx, SwimFx, type SwimSample, fishSpriteKey, isWaterTile, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
+import { BuildGhost, pieceArtRow, pieceRotFlags, ROT_NO_OCCLUDE, IsoRenderer, Canvas2DRenderer, chooseRenderer, Sprite, Shadow, LightSource, Occluder, SpriteAlpha, SpriteFlag, sourcesFromManifest, coreAppearanceBinding, CameraTargetGuard, setResizeSlicing, skyPoolsAt, animalEyeGlints, computeDayLighting, readDayFraction, FishLeapFx, SwimFx, type SwimSample, fishSpriteKey, isWaterTile, sandbagBracingAt, type AtlasSource, type SkyPool, type VfxSpawn } from "@engine/render";
 import { countFraction, partitionPhase } from "./load-progress.js";
 import { isWarmupCandidate, warmupPageBudget, type WarmupResult } from "@engine/render";
 import { WebGpuRenderer, detectCapabilities, parseGlFlags, type GpuEntryLike, type RenderError } from "@engine/render";
@@ -1666,6 +1666,17 @@ export class IsoView {
       const sprung = (net.getField(e, Defense, "readyTick") ?? 0) > net.tick;
       const vis = buildPieceVisual(this.registry, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage, state: sprung ? "sprung" : "armed" }, { tier: p0.tier, pieceKey: (typ) => this.pk(defs.pieces.get(typ)?.key), ...pieceVariantOpts(pieceDef.variantNames, p0.variant) });
       this.pieceStates.set(ve, vis.stateIndex);
+      return;
+    }
+    if (pieceDef?.features.floodBarrier) {
+      if ((net.tick + entityIndex(e)) % 15 !== 0 && this.pieceStates.has(ve)) return;
+      const tr = net.get(e, Transform);
+      const bracing = tr !== undefined && sandbagBracingAt(this.lastTiles, Math.floor(tr.x), Math.floor(tr.y));
+      const vis = buildPieceVisual(this.registry, { type: p0.type, ...pieceArt(net, p0.type, p0.rot), tint: p0.tint, paint: p0.paint, damageStage: p0.damageStage, state: bracing ? "wet" : "dry" }, { tier: p0.tier, pieceKey: (typ) => this.pk(defs.pieces.get(typ)?.key), ...pieceVariantOpts(pieceDef.variantNames, p0.variant) });
+      this.pieceStates.set(ve, vis.stateIndex);
+      // Loop multi-frame water-lap animation when Art ships the "wet" state; while on fallback art, apply a subtle damp tint.
+      this.pieceLit.set(ve, bracing && vis.stateIndex >= 0 ? 1 : 0);
+      if (vis.stateIndex < 0) this.view.set(ve, VPiece, { tint: bracing ? 0x6f8498ff : 0 });
       return;
     }
     const def = pieceDef as { fired?: boolean } | undefined;

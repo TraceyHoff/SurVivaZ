@@ -42,6 +42,7 @@ import { secondsToTicks, WeatherKind } from "./defs.js";
 import { WeatherChanged } from "./events.js";
 import { snowmeltActive, worldSeason } from "./systems/environment.js";
 import { cellCoordsAt, regionsOf } from "./weather_field.js"; // ADR-868: cell-scoped storm seeding
+import { structures } from "./building/structure.js";
 import { noteNewlyWet, terrainTileBlocked, TERRAIN, waterSurfaceAt } from "./terrain.js";
 import { terrainDigAt, tkey, untkey } from "./terrain_depth.js";
 import { ensureChunkSurface, TerrainRes, type Terrain } from "./world.js";
@@ -66,7 +67,25 @@ function tileHash(k: number): number { let x = (k ^ 0x9e3779b9) >>> 0; x = Math.
 const SEA_SURFACE = 0;
 /** True when (tx,ty) is a water tile whose surface is NOT sea level (an elevated lake, its spillway, or a raised dug channel) — the waterfall-rule exclusion. */
 function nonSeaWater(t: Terrain, tx: number, ty: number): boolean { const s = waterSurfaceAt(t, tx, ty); return s !== undefined && s !== SEA_SURFACE; }
-/** True when a tile may be flooded: land, loaded, not dug, nothing standing on it, and no non-sea water beside it. */
+/** True when a flood-blocking barrier piece (e.g. sandbag) stands on ground tile (tx,ty). O(1) lookup via StructureIndex. */
+export function isFloodBarrierAt(world: World, tx: number, ty: number): boolean {
+  const b = structures(world);
+  for (let layer = 0; layer <= 3; layer++) {
+    const e = b.cell(tx, ty, 0, layer);
+    if (e && b.def(e)?.features.floodBarrier) return true;
+  }
+  return false;
+}
+/** True when tile (tx,ty) currently carries an active FloodTile record. */
+export function isFloodedTile(world: World, tx: number, ty: number): boolean {
+  if (!world.isRegistered(FloodTile)) return false;
+  for (const e of world.query([FloodTile, Transform])) {
+    const tr = world.get(e, Transform)!;
+    if (Math.floor(tr.x) === tx && Math.floor(tr.y) === ty) return true;
+  }
+  return false;
+}
+/** True when a tile may be flooded: land, loaded, not dug, no flood barrier or obstacle standing on it, and no non-sea water beside it. */
 function floodable(world: World, t: Terrain, tx: number, ty: number): boolean {
   return seedable(world, t, tx, ty) && !terrainTileBlocked(world, tx, ty);
 }
@@ -75,10 +94,73 @@ function floodable(world: World, t: Terrain, tx: number, ty: number): boolean {
  *  the advance actually processes. A seeded tile that turns out blocked is dropped by the advance. */
 function seedable(world: World, t: Terrain, tx: number, ty: number): boolean {
   if (t.loaded && !t.loaded(tx, ty)) return false;
+  if (isFloodBarrierAt(world, tx, ty)) return false;
   const id = t.tileAt(tx, ty); if (id === 0 || isWaterId(id)) return false;
   if (terrainDigAt(world, tx, ty) < 0) return false;
   for (const [dx, dy] of N4) if (nonSeaWater(t, tx + dx, ty + dy)) return false;
   return true;
+}
+/** Placing a flood barrier (sandbag) on a flooded tile reclaims/drains it immediately: restores origTile, clears FLOW_FLOOD, leaves mud, and drops its FloodTile record. */
+export function reclaimFloodedTile(world: World, tx: number, ty: number): boolean {
+  if (!isAuthority(world) || world.isReplaying) return false;
+  const k = tkey(tx, ty);
+  floodState(world).seeded.delete(k);
+  if (!world.isRegistered(FloodTile)) return false;
+  const t = world.getResource(TerrainRes);
+  for (const e of [...world.query([FloodTile, Transform])]) {
+    const tr = world.get(e, Transform)!;
+    if (Math.floor(tr.x) !== tx || Math.floor(tr.y) !== ty) continue;
+    const f = world.get(e, FloodTile)!;
+    if (t?.setTile && isWaterId(t.tileAt(tx, ty))) t.setTile(tx, ty, f.origTile);
+    t?.setFloodMark?.(tx, ty, false);
+    const surf = ensureChunkSurface(world, chunkKeyOf(tx, ty));
+    world.set(surf, ChunkSurface, { wetness: 255 });
+    world.destroy(e);
+    return true;
+  }
+  return false;
+}
+/** Removing/destroying a flood barrier (sandbag) during an active flood re-seeds the breached tile so flood water can advance through the gap on subsequent flood steps. */
+export function onFloodBarrierRemoved(world: World, tx: number, ty: number): number {
+  if (!isAuthority(world) || world.isReplaying) return 0;
+  const t = world.getResource(TerrainRes); if (!t?.setTile) return 0;
+  if (!seedable(world, t, tx, ty)) return 0;
+  const bed = t.rawHeightAt ? t.rawHeightAt(tx, ty) : t.heightAt(tx, ty);
+  if (bed > SEA_SURFACE) return 0;
+  const st = floodState(world);
+  const k = tkey(tx, ty);
+  let bestStormDist = Infinity;
+  let anyStorm = false;
+  let anySeasonal = false;
+  const flooded = new Set<number>();
+  if (world.isRegistered(FloodTile)) {
+    for (const e of world.query([FloodTile, Transform])) {
+      const tr = world.get(e, Transform)!;
+      const fx = Math.floor(tr.x), fy = Math.floor(tr.y);
+      const fk = tkey(fx, fy);
+      flooded.add(fk);
+      const f = world.get(e, FloodTile)!;
+      if (f.kind === FLOOD_KIND_STORM) anyStorm = true;
+      else if (f.kind === FLOOD_KIND_SEASONAL) anySeasonal = true;
+      if (Math.abs(fx - tx) + Math.abs(fy - ty) === 1) {
+        if (f.kind === FLOOD_KIND_STORM && f.dist < FLOOD.maxDistance && f.dist + 1 < bestStormDist) {
+          bestStormDist = f.dist + 1;
+        }
+      }
+    }
+  }
+  if (!anyStorm) for (const s of st.seeded.values()) if (s.kind === FLOOD_KIND_STORM) { anyStorm = true; break; }
+  if (!anySeasonal) for (const s of st.seeded.values()) if (s.kind === FLOOD_KIND_SEASONAL) { anySeasonal = true; break; }
+  if (hasSeaSource(t, tx, ty, flooded)) {
+    if (anyStorm) { st.seeded.set(k, { dist: 1, kind: FLOOD_KIND_STORM }); return 1; }
+    if (anySeasonal) { st.seeded.set(k, { dist: 1, kind: FLOOD_KIND_SEASONAL }); return 1; }
+  }
+  if (bestStormDist <= FLOOD.maxDistance) {
+    const ex = st.seeded.get(k);
+    if (ex === undefined || ex.dist > bestStormDist) st.seeded.set(k, { dist: bestStormDist, kind: FLOOD_KIND_STORM });
+    return 1;
+  }
+  return 0;
 }
 /** True when (tx,ty) has a 4-neighbour that is sea-level water (a flood source). `fromFlood` also counts flood water (the advancing flood); the seed counts original water only. */
 function hasSeaSource(t: Terrain, tx: number, ty: number, flooded: ReadonlySet<number> | undefined): boolean {

@@ -26,6 +26,7 @@ import { emitterSpecs, EmitterKind } from "../realism.js";
 import { makeNoise } from "../systems/noise.js";
 import { recordRecentBuild } from "../recent.js";
 import { isCreativePlayer } from "../creative.js";
+import { isFloodedTile, reclaimFloodedTile } from "../flood.js";
 import { TerrainRes } from "../world.js";
 import { POWER, poweredTierAllowed, poweredTierIndex, powerHeatOf, powerSpecFor } from "../power/data.js";
 import { addPowerState } from "../power/state.js";
@@ -364,7 +365,7 @@ export function validatePlacement(world: World, builder: Entity, sn: Snapped, op
     } else {
       let lo = Infinity, hi = -Infinity;
       for (const [x, y] of tiles) {
-        if (defs.worldgen.unbuildableTiles.has(terrain.tileAt(x, y)) && waterDepthAt(terrain.tileAt, x, y, defs.movement.shallowRadius) !== WaterDepth.Shallow) return BuildFail.Terrain; // ADR-181: shallow is buildable, deep is not
+        if (defs.worldgen.unbuildableTiles.has(terrain.tileAt(x, y)) && waterDepthAt(terrain.tileAt, x, y, defs.movement.shallowRadius) !== WaterDepth.Shallow && !(def.features.floodBarrier && isFloodedTile(world, x, y))) return BuildFail.Terrain; // ADR-181: shallow is buildable, deep is not; flood barriers may also reclaim flooded land
         const h = terrain.heightAt(x, y); lo = Math.min(lo, h); hi = Math.max(hi, h);
       }
       if (hi - lo > (def.maxSlope >= 0 ? def.maxSlope : b.maxSlope)) return BuildFail.Terrain;
@@ -487,6 +488,9 @@ export function placePiece(world: World, builder: Entity | 0, sn: Snapped, opts:
     const power = powerSpecFor(def, sn.tier, defs.tiers); if (power) addPowerState(world, e, power); // ADR-590
     if (def.stall && builder) assignStallOwner(world, e, builder);
     initDefense(world, e, def, builder);
+    if (def.features.floodBarrier && slot.z === 0) {
+      for (const [fx, fy] of idx.grid.footprintTiles(def.id, slot.tx, slot.ty, gridRot(def, slot.rot))) reclaimFloodedTile(world, fx, fy);
+    }
     if (def.features.planter) { // ADR-112 planter soil; ADR-592: a hydroponic table carries two spots along its long side
       if (POWER.pieces[def.key]?.use === "grow") for (const [ox, oy] of hydroSpots(gridRot(def, slot.rot))) spawnCrop(world, sn.pos.x + ox, sn.pos.y + oy, 0);
       else spawnCrop(world, sn.pos.x, sn.pos.y, 0);

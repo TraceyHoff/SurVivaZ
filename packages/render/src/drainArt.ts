@@ -196,6 +196,17 @@ export function drainFloodCoreAt(map: TileMap, tx: number, ty: number): boolean 
   return ((c.flow?.[i] ?? 0) & FLOW_FLOOD) !== 0;
 }
 
+/** True when a flood-barrier piece (sandbag) at (tx,ty) is adjacent (N4) to active flood water and should display its wet / flood-bracing visual state. */
+export function sandbagBracingAt(map: TileMap | undefined, tx: number, ty: number): boolean {
+  if (!map) return false;
+  return (
+    drainFloodCoreAt(map, tx + 1, ty) ||
+    drainFloodCoreAt(map, tx - 1, ty) ||
+    drainFloodCoreAt(map, tx, ty + 1) ||
+    drainFloodCoreAt(map, tx, ty - 1)
+  );
+}
+
 export function drainFlowAt(map: TileMap, tx: number, ty: number): { x: number; y: number; flood?: boolean } | undefined {
   const c = map.getChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(ty / CHUNK_SIZE)); if (!c) return undefined;
   const i = (((ty % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((tx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);

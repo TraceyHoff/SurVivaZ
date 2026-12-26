@@ -345,7 +345,7 @@ describe("ADR-362 guide content + data", () => {
     expect(resolveGuideFact("building.claimCost", "cost")).toBe("10 Pine Log, 10 Stone, 2 Dye");
     expect(resolveGuideFact("safety.safeRadiusTiles", "tiles")).toBe("20 tiles");
     expect(resolveGuideFact("inventory.totalSlots", "count")).toBe("24");
-    expect(resolveGuideFact("cooking.recipeCount", "count")).toBe("548"); // ADR-868: +1 barometer recipe // ADR-808: +8 fillet recipes // preserved goods: +7 pickling recipes // ADR-702/703: +11 garment recipes // ADR-608: +4 gate/fence kit recipes // ADR-597/598: +11 electrician unit recipes // ADR-590: +29 electrician recipes // ADR-493: fishing_rod recipe // ADR-479: sailboat kit recipe // ADR-449–463: +5 recipes (cured_venison, cured_poultry, cured_prime_cut, smoked_fish, dry_wet_wood) // ADR-806: +6 fillet recipes
+    expect(resolveGuideFact("cooking.recipeCount", "count")).toBe("550"); // Sandbag: +2 sandbag recipes (cloth+sand, cloth+soil) // ADR-868: +1 barometer recipe // ADR-808: +8 fillet recipes // preserved goods: +7 pickling recipes // ADR-702/703: +11 garment recipes // ADR-608: +4 gate/fence kit recipes // ADR-597/598: +11 electrician unit recipes // ADR-590: +29 electrician recipes // ADR-493: fishing_rod recipe // ADR-479: sailboat kit recipe // ADR-449–463: +5 recipes (cured_venison, cured_poultry, cured_prime_cut, smoked_fish, dry_wet_wood) // ADR-806: +6 fillet recipes
     expect(resolveGuideFact("temperature.fireHeatMaxC", "tempDelta")).toBe("+15 °C (+27 °F)");
   });
 

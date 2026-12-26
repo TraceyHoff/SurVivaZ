@@ -398,6 +398,8 @@ export interface PieceFeatures {
   /** ADR-608: a powered gate — while powered it swings on its motor (the `<key>_swing_powered` art) and
    *  auto-closes after `autoCloseSeconds`; unpowered it opens by hand (the plain `<key>_swing` art). */
   readonly poweredGate?: { readonly autoCloseSeconds: number };
+  /** Flood-blocking barrier (sandbag): impermeable to storm/seasonal floods, reclaims flooded tiles on place, and displays wet/flood-bracing art beside active flood water. */
+  readonly floodBarrier?: boolean;
 }
 /** ADR-108 light behaviour of a zombie kind (zombies.json `light`). Absent = avoids lit areas at night. */
 export interface ZombieLightDef { readonly ignoresLight: boolean; readonly targetsLights: boolean; readonly seekRange: number; readonly snuffDamage: number; readonly extinguishChance: number }
