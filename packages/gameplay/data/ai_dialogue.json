@@ -1,0 +1,952 @@
+{
+ "greet": [
+  "hey {player}",
+  "oh hi, didn't see you there",
+  "evening. stay safe out here",
+  "hi! got any spare berries?",
+  "hey there. you look like you've been walking a while",
+  "hello! friendly face, finally",
+  "hi. keep your voice down, sound carries",
+  "good to see someone breathing",
+  "hey {player}, how's the road been?",
+  "welcome, pull up a spot by the fire",
+  "hiya. you lost, or just passing?",
+  "morning. or whatever time it is now",
+  "hey. seen any of them nearby?",
+  "hello there. nice to meet a neighbor",
+  "hi {player}. staying warm?",
+  "well hey. didn't expect company",
+  "greetings. got water to spare?",
+  "hey friend. long day?",
+  "hi! careful, the woods are busy tonight",
+  "hello. you from the east camp?"
+ ],
+ "farewell": [
+  "take care out there",
+  "see you around. stay alive",
+  "safe travels, {player}",
+  "watch your back on the road",
+  "later. don't wander after dark",
+  "goodbye, and keep a fire lit",
+  "off you go. hope we meet again",
+  "so long. mind the river crossings",
+  "bye for now. come back if you need a hand",
+  "heading off? good luck out there",
+  "farewell. keep dry if the rain comes",
+  "see you, friend. stay sharp"
+ ],
+ "idle": [
+  "anyone around?",
+  "this place is too quiet",
+  "quiet day. I'll take it",
+  "wonder if the traps caught anything",
+  "should check the walls before dusk",
+  "nice breeze. almost peaceful",
+  "hmm, where did I leave that axe",
+  "camp could use more firewood",
+  "one day at a time",
+  "listening... nothing. good",
+  "might tidy the stores later",
+  "a roof, a fire, a full belly. someday",
+  "still here. still breathing",
+  "counting supplies again",
+  "the birds are loud today",
+  "could use a decent meal",
+  "I'll rest my legs a minute",
+  "wonder who's out past the ridge",
+  "need to sharpen this blade",
+  "another day we made it through"
+ ],
+ "camp_chatter": [
+  "pass the water, would you?",
+  "fire's burning low, I'll grab wood",
+  "who cooked last night? it was good",
+  "we should mend that fence",
+  "anyone seen my whetstone?",
+  "save some stew for the night watch",
+  "the roof held up. good",
+  "let's stack the logs by the door",
+  "I'll take first watch",
+  "somebody left the gate open again",
+  "smells like rain coming",
+  "we did alright today",
+  "got room in the box for more stone?",
+  "keep the noise down near the treeline",
+  "this camp's starting to feel like home",
+  "who's on firewood duty?",
+  "warm hands, warm fire, good company",
+  "let's eat before it gets dark",
+  "I'll patch the wall in the morning",
+  "anyone want the last of the bread?"
+ ],
+ "dawn": [
+  "sun's up. we made it through the night",
+  "dawn already. time to get moving",
+  "first light. check the traps",
+  "morning air's cold, but it's quiet",
+  "another sunrise. I'll take it",
+  "daylight. safer to travel now",
+  "the night's over. let's see the damage",
+  "up with the sun. lots to do",
+  "dawn. birds are back, that's a good sign",
+  "light at last. I barely slept"
+ ],
+ "dusk": [
+  "sun's going down. time to head in",
+  "dusk already? where did the day go",
+  "getting dim. light the fire",
+  "shadows are getting long",
+  "almost night. stay close to camp",
+  "dusk is when they start moving",
+  "better be behind walls before dark",
+  "sky's turning orange. hurry home",
+  "last light. bar the door soon",
+  "evening's here. hope the fire's stocked"
+ ],
+ "night": [
+  "dark out. keep the fire going",
+  "hate the night. every sound is something",
+  "stay near the light",
+  "quiet night... hopefully",
+  "can't see past the firelight",
+  "night's long when you're alone",
+  "hear that? probably just the wind",
+  "keep your torch handy",
+  "nothing good walks around this late",
+  "moonlit night. at least I can see a little",
+  "I'll be glad when the sun's up",
+  "something's out there. I can feel it"
+ ],
+ "rain": [
+  "rain again. everything's soaked",
+  "great, wet boots for the rest of the day",
+  "rain's picking up",
+  "at least the rain hides our noise",
+  "good rain for the crops, bad for my mood",
+  "I'm drenched",
+  "find some cover, this isn't letting up",
+  "rain's cold today",
+  "mud everywhere now",
+  "listen to it come down"
+ ],
+ "storm": [
+  "storm's rolling in!",
+  "thunder. get inside",
+  "this storm's a bad one",
+  "hold onto your roof",
+  "wind and rain, lovely",
+  "storm's right on top of us",
+  "better wait this out under cover",
+  "can't hear anything over this storm",
+  "hope the walls hold",
+  "nasty storm. stay low"
+ ],
+ "lightning": [
+  "lightning! that was close",
+  "did you see that flash?",
+  "thunder right after. it's near",
+  "sky's cracking open",
+  "lightning over the ridge",
+  "count the seconds... not many",
+  "that bolt hit somewhere close",
+  "stay away from the tall trees",
+  "heat lightning. no rain, just flashes",
+  "another flash. keep your head down"
+ ],
+ "fog": [
+  "fog's thick this morning",
+  "can't see ten paces in this fog",
+  "anything could be hiding in that",
+  "fog makes me nervous",
+  "stay close, we'll lose each other",
+  "fog's rolling off the water",
+  "hard to tell what's moving out there",
+  "pea soup. watch your step",
+  "fog like this, sound plays tricks",
+  "wait for it to lift before heading out"
+ ],
+ "snow": [
+  "snow's coming down",
+  "first snow. winter's here",
+  "everything's white",
+  "snow's pretty until your toes go numb",
+  "tracks will show in this snow",
+  "snow's piling up against the door",
+  "cold and snowy. keep moving",
+  "hope we stored enough wood",
+  "snow muffles everything",
+  "brush the snow off the roof later"
+ ],
+ "blizzard": [
+  "blizzard! get inside now",
+  "can't see a thing in this whiteout",
+  "wind's howling, stay by the fire",
+  "this blizzard will bury the path",
+  "don't go out in this",
+  "whiteout. follow the fence line home",
+  "blizzard's brutal tonight",
+  "frozen to the bone out here"
+ ],
+ "heatwave": [
+  "scorching today",
+  "heat's brutal. drink more water",
+  "sun's baking the ground",
+  "too hot to work at midday",
+  "shade. I need shade",
+  "sweating through my shirt",
+  "save your water, it's a hot one",
+  "heat like this wears you down",
+  "find a stream and cool off",
+  "the air's shimmering out there"
+ ],
+ "windy": [
+  "wind's really picking up",
+  "hold your hat",
+  "wind's coming from the north",
+  "gusty day. fire's flickering",
+  "wind carries smells. and sounds",
+  "breezy. good day to dry clothes",
+  "that wind cuts right through",
+  "wind's loud in the trees"
+ ],
+ "overcast": [
+  "grey sky all day",
+  "clouds hanging low",
+  "looks like weather's coming",
+  "dull day. no sun at all",
+  "overcast. at least no heat",
+  "sky's heavy today"
+ ],
+ "cold_snap": [
+  "cold snap. feel that bite?",
+  "temperature just dropped hard",
+  "sudden cold. bundle up",
+  "frost on everything this morning",
+  "cold snap came out of nowhere",
+  "breath's fogging already"
+ ],
+ "spring": [
+  "spring's here. things are growing",
+  "thaw's starting",
+  "spring air smells like mud and flowers",
+  "good season to plant",
+  "rivers are running high with the melt",
+  "new leaves everywhere",
+  "spring. finally warm enough to work outside"
+ ],
+ "summer": [
+  "summer days are long",
+  "warm nights, finally",
+  "summer's good for gathering",
+  "long light, long work",
+  "summer heat, but the berries are ripe",
+  "enjoy the warmth while it lasts"
+ ],
+ "autumn": [
+  "leaves are turning",
+  "autumn already. winter's not far",
+  "harvest time",
+  "stock up, the cold is coming",
+  "fall air's crisp",
+  "leaves crunching underfoot",
+  "better fill the stores before frost"
+ ],
+ "winter": [
+  "winter's hard on everyone",
+  "cold season. stay near the fire",
+  "winter again. hope the stores last",
+  "frozen ground, frozen fingers",
+  "winter nights are the longest",
+  "keep the fire fed through winter",
+  "snow and ice everywhere"
+ ],
+ "flood": [
+  "water's rising!",
+  "the river's over its banks",
+  "flood's coming into camp",
+  "ground's underwater here",
+  "move the stores up high",
+  "floodwater everywhere",
+  "careful, the path's washed out",
+  "hope the sandbags hold",
+  "everything downstream is flooded",
+  "get to higher ground"
+ ],
+ "peat_marsh": [
+  "this marsh stinks",
+  "watch your step, it's all bog",
+  "peat everywhere. squelchy",
+  "frogs are loud out here",
+  "bog water. don't drink it",
+  "the marsh goes on forever",
+  "mud up to my knees",
+  "careful, the bog sucks at your boots",
+  "marsh air's thick and damp",
+  "saw a frog the size of my fist"
+ ],
+ "wildflower_meadow": [
+  "look at all these flowers",
+  "meadow's beautiful this time of year",
+  "bees everywhere",
+  "nice place to rest a while",
+  "wildflowers as far as I can see",
+  "pheasants in the grass",
+  "smells wonderful here",
+  "could lie down right here",
+  "good spot for a garden",
+  "colors everywhere"
+ ],
+ "birch_hollow": [
+  "birch trees all around",
+  "mushrooms everywhere in this hollow",
+  "quiet hollow. a bit spooky",
+  "birch bark makes good tinder",
+  "look at the mushrooms by the roots",
+  "the hollow's cool and shady",
+  "don't eat the wrong mushroom",
+  "pretty place, in a pale sort of way",
+  "birches glowing white in the dark",
+  "hollow's full of good forage"
+ ],
+ "highland_crags": [
+  "high up here. thin air",
+  "crags are steep. watch the edge",
+  "what a view from up here",
+  "mountain goats on the ridge",
+  "cold wind up on the crags",
+  "rocks everywhere, careful footing",
+  "you can see the whole valley",
+  "highland air bites",
+  "long climb, but worth it",
+  "don't slip on the scree"
+ ],
+ "hot_springs": [
+  "hot springs! feel that steam",
+  "warm water, finally",
+  "the springs don't freeze, even in winter",
+  "soaking here would be heaven",
+  "smells of sulfur, but it's warm",
+  "steam rising off the pools",
+  "warmest spot for miles",
+  "my hands are thawing already",
+  "hot springs. careful, it's hot",
+  "could stay here all winter"
+ ],
+ "forest": [
+  "woods are thick here",
+  "trees everywhere",
+  "good timber in this forest",
+  "watch for movement between the trunks",
+  "forest's quiet. too quiet?",
+  "plenty of wood to gather",
+  "shade feels good under the trees",
+  "something rustled in the brush"
+ ],
+ "mountains": [
+  "steep climb ahead",
+  "mountains all around",
+  "rocky ground up here",
+  "the high country is cold",
+  "careful on these slopes",
+  "good stone up in the hills"
+ ],
+ "water": [
+  "water nearby. fill the skins",
+  "river's running fast",
+  "lake looks calm today",
+  "stay close to shore",
+  "could fish here",
+  "fresh water, good",
+  "the current's strong",
+  "don't wade too deep"
+ ],
+ "zombies": [
+  "zombie!",
+  "dead one, over there",
+  "we've got company. the bad kind",
+  "shambler coming this way",
+  "one of them, close",
+  "keep quiet, there's a zombie",
+  "ugly one by the trees",
+  "infected, watch out",
+  "there's a walker near the fence",
+  "don't let it bite you"
+ ],
+ "horde": [
+  "horde! there's a whole bunch!",
+  "too many of them!",
+  "they're coming in numbers",
+  "a crowd of them, run or fight together",
+  "horde headed this way!",
+  "that's not a few. that's a swarm",
+  "stick together, there's loads of them",
+  "so many dead ones..."
+ ],
+ "bear": [
+  "bear! back away slowly",
+  "that's a bear. don't run yet",
+  "big bear near the trees",
+  "bear's close. keep your distance",
+  "don't get between a bear and its food",
+  "bear! get to cover",
+  "a bear could tear the walls apart",
+  "hear that growl? bear"
+ ],
+ "wolf": [
+  "wolves!",
+  "hear them howling?",
+  "wolf pack nearby",
+  "wolves circling",
+  "keep the fire between you and the wolves",
+  "a wolf, watching us",
+  "wolves hunt at night",
+  "stay together, wolves are close"
+ ],
+ "wildlife": [
+  "deer over there",
+  "something moving in the brush",
+  "animal tracks, fresh",
+  "boar nearby, careful",
+  "wild animal close",
+  "game around here",
+  "heard something big in the woods",
+  "critter ran off"
+ ],
+ "taking_damage": [
+  "agh! I'm hit!",
+  "ow, that hurt",
+  "they got me!",
+  "I'm bleeding!",
+  "took a hit there",
+  "ugh, that stings",
+  "not good, I'm hurt",
+  "that one landed"
+ ],
+ "healing": [
+  "that's better",
+  "feeling stronger",
+  "patching myself up",
+  "getting my strength back",
+  "healing up nicely",
+  "a bit of rest did wonders",
+  "back on my feet"
+ ],
+ "bandaging": [
+  "wrapping this wound",
+  "bandage on. that'll hold",
+  "tying it off",
+  "hold still... there, bandaged",
+  "need to stop this bleeding",
+  "clean bandage, good"
+ ],
+ "low_hp": [
+  "I'm in bad shape",
+  "barely standing",
+  "need help, I'm hurt bad",
+  "can't take much more",
+  "I'm not going to last like this",
+  "too hurt to fight",
+  "somebody, help me"
+ ],
+ "survived_fight": [
+  "still alive. somehow",
+  "that was too close",
+  "we made it through",
+  "phew. thought that was it",
+  "survived another one",
+  "heart's still pounding",
+  "glad that's over"
+ ],
+ "killed_threat": [
+  "got it!",
+  "that's one down",
+  "stay down",
+  "one less to worry about",
+  "got you!",
+  "down it goes",
+  "that's the end of that one",
+  "not getting up from that"
+ ],
+ "hunger": [
+  "starving here",
+  "my stomach's growling",
+  "need food, soon",
+  "anything to eat?",
+  "so hungry I could eat bark",
+  "haven't eaten all day",
+  "food. I need food"
+ ],
+ "thirst": [
+  "parched",
+  "need water",
+  "throat's dry as dust",
+  "so thirsty",
+  "where can I find water?",
+  "mouth's like sand",
+  "water. please"
+ ],
+ "cold": [
+  "freezing",
+  "so cold",
+  "can't feel my fingers",
+  "need a fire, now",
+  "shivering like mad",
+  "cold's getting into my bones",
+  "need to warm up"
+ ],
+ "overheating": [
+  "too hot",
+  "burning up",
+  "need to cool down",
+  "heat's getting to me",
+  "I'm overheating",
+  "shade and water, quick"
+ ],
+ "exhaustion": [
+  "exhausted",
+  "can barely keep my eyes open",
+  "need sleep",
+  "worn out",
+  "dead on my feet",
+  "so tired",
+  "need to rest soon"
+ ],
+ "eating": [
+  "finally, food",
+  "that hits the spot",
+  "mm, needed that",
+  "good meal",
+  "eating while I can",
+  "not bad at all",
+  "better already"
+ ],
+ "cooking": [
+  "something's cooking",
+  "stew's almost ready",
+  "smell that? dinner",
+  "cooking up a meal",
+  "fire's good for cooking",
+  "let it simmer"
+ ],
+ "campfire_warmth": [
+  "ah, warm fire",
+  "nothing like a fire on a cold night",
+  "warming my hands",
+  "fire feels good",
+  "cozy by the flames",
+  "thawing out by the fire",
+  "good fire tonight"
+ ],
+ "drinking": [
+  "that's better. water",
+  "needed that drink",
+  "fresh water, finally",
+  "good, clean water"
+ ],
+ "building": [
+  "laying down some walls",
+  "this wall's going up",
+  "building takes time",
+  "one plank at a time",
+  "good foundation",
+  "raising the roof",
+  "camp's getting bigger",
+  "hammering away",
+  "sturdy enough",
+  "let's make this place safe"
+ ],
+ "crafting": [
+  "working at the bench",
+  "crafting something useful",
+  "almost finished this",
+  "need a few more parts",
+  "making tools",
+  "good, that came out well",
+  "hands busy at the bench"
+ ],
+ "gathering": [
+  "gonna grab some wood",
+  "need more rocks",
+  "these berries look ok",
+  "gathering what I can",
+  "plenty to collect here",
+  "filling my pack",
+  "more fiber for rope",
+  "chopping wood",
+  "picking berries",
+  "good haul today"
+ ],
+ "farming": [
+  "checking the crops",
+  "crops are coming along",
+  "time to water the garden",
+  "harvest soon",
+  "weeding the plot",
+  "seeds are in",
+  "garden's looking healthy",
+  "hope the frost stays off the crops"
+ ],
+ "vehicles": [
+  "nice ride",
+  "engine's running",
+  "hop in, let's go",
+  "this thing saves my legs",
+  "check the fuel",
+  "wheels beat walking",
+  "careful on the rough ground",
+  "good vehicle, this"
+ ],
+ "mounts": [
+  "easy there",
+  "good horse",
+  "riding beats walking",
+  "steady, steady",
+  "mount's tired, let it rest"
+ ],
+ "electricity": [
+  "lights are on!",
+  "power's running",
+  "generator's humming",
+  "got electricity working",
+  "lights make the night easier",
+  "check the batteries",
+  "wired it up right",
+  "power's holding steady"
+ ],
+ "pets": [
+  "good boy",
+  "stay close, buddy",
+  "my pet's hungry",
+  "who's a good companion?",
+  "glad I've got you with me",
+  "easy, friend",
+  "pet's keeping watch",
+  "come here, pal"
+ ],
+ "trading": [
+  "want to trade?",
+  "fair swap?",
+  "got goods to trade",
+  "let's see what you've got",
+  "deal?",
+  "I'll trade food for wood",
+  "what's your price?",
+  "good trade"
+ ],
+ "clan_party": [
+  "stick with the group",
+  "we're stronger together",
+  "party up?",
+  "glad to have you with us",
+  "clan sticks together",
+  "watch each other's backs",
+  "teamwork keeps us alive",
+  "let's move together"
+ ],
+ "helping": [
+  "need a hand?",
+  "I've got you",
+  "let me help with that",
+  "here, take this",
+  "on my way to help",
+  "you okay there?",
+  "happy to help"
+ ],
+ "warning": [
+  "look out!",
+  "behind you!",
+  "watch out!",
+  "danger ahead!",
+  "careful!",
+  "get back!",
+  "trouble coming!",
+  "heads up!"
+ ],
+ "sick": [
+  "feeling rough — resting by the fire",
+  "caught something. need to rest a while",
+  "not working till this cold passes",
+  "feeling sick",
+  "need to lie down",
+  "this fever won't quit"
+ ],
+ "needs_medicine": [
+  "this wound's gone bad — I need a medicated bandage",
+  "infection's setting in. anyone got medicine?",
+  "no cure in my bag. resting till it passes — or till someone brings medicine",
+  "infection's spreading. need medicine",
+  "wound's infected. help?"
+ ],
+ "give_gift": [
+  "made this for you — here",
+  "been working on something. it's yours",
+  "for you. no, really, take it",
+  "thought you could use this",
+  "here, a little something"
+ ],
+ "flee": [
+  "zombies! run!",
+  "nope nope nope",
+  "they're on me!",
+  "run!",
+  "get out of here!",
+  "too many, falling back!",
+  "not fighting that!",
+  "retreat!"
+ ],
+ "return_home": [
+  "getting dark, heading back",
+  "not staying out at night",
+  "heading home",
+  "back to camp",
+  "time to go home",
+  "home before dark"
+ ],
+ "rest": [
+  "need some rest",
+  "quiet night... hopefully",
+  "time to sleep",
+  "lying down for a bit",
+  "resting my eyes",
+  "sleep at last"
+ ],
+ "shelter": [
+  "getting under cover",
+  "heading inside",
+  "waiting this out indoors",
+  "need a roof over my head",
+  "taking shelter"
+ ],
+ "fire_evac": [
+  "fire! get out!",
+  "flames! move!",
+  "fire's spreading, run!",
+  "get away from the flames!"
+ ],
+ "rally": [
+  "hold on, I'm coming!",
+  "on my way!",
+  "coming to help!",
+  "hang in there!"
+ ],
+ "combat": [
+  "come on then!",
+  "stay back!",
+  "not today!",
+  "bring it!",
+  "I've got this one!"
+ ],
+ "trade": [
+  "got something to trade",
+  "want to swap?",
+  "fair trade?",
+  "let's make a deal"
+ ],
+ "mourn": [
+  "gone too soon",
+  "we'll remember you",
+  "rest easy, friend",
+  "didn't deserve that"
+ ],
+ "grieving": [
+  "gone too soon",
+  "we'll remember you",
+  "rest easy, friend",
+  "we will carry on for them"
+ ],
+ "reply_greeting": [
+  "hey {player}!",
+  "hi there. good to see you",
+  "hello! you doing alright?",
+  "hey. welcome",
+  "hi {player}, how's it going?",
+  "well hello",
+  "hey there, friend",
+  "good to see you, {player}",
+  "hi! been out long?",
+  "hello. stay a while if you like"
+ ],
+ "reply_farewell": [
+  "safe travels",
+  "see you around",
+  "take care, {player}",
+  "bye. stay safe",
+  "later! watch the roads",
+  "goodbye, friend",
+  "so long. come back anytime",
+  "farewell. keep warm"
+ ],
+ "reply_thanks": [
+  "anytime",
+  "no problem",
+  "glad to help",
+  "don't mention it",
+  "you'd do the same",
+  "sure thing",
+  "happy to",
+  "of course, {player}",
+  "we're in this together",
+  "no trouble at all"
+ ],
+ "reply_question": [
+  "good question",
+  "hmm, let me think",
+  "not sure, honestly",
+  "depends what you're after",
+  "hard to say out here",
+  "maybe. why do you ask?",
+  "could be",
+  "I'd have to look",
+  "ask me again when I've had food",
+  "wish I knew"
+ ],
+ "reply_warning": [
+  "thanks for the warning",
+  "got it, I'll be careful",
+  "where? show me",
+  "understood. staying alert",
+  "appreciate the heads up",
+  "I'll keep my eyes open",
+  "good call. thanks",
+  "warned and ready"
+ ],
+ "reply_trade": [
+  "sure, let's trade",
+  "what are you offering?",
+  "maybe. what do you need?",
+  "show me your goods",
+  "a fair trade works for me",
+  "depends on the deal",
+  "I've got some spare stuff",
+  "let's see if we can swap"
+ ],
+ "reply_trade_decline": [
+  "not today, sorry",
+  "nothing to spare right now",
+  "maybe later",
+  "I'll pass for now",
+  "can't spare it",
+  "not interested, thanks"
+ ],
+ "reply_help": [
+  "I'll help if I can",
+  "what's wrong?",
+  "sure, what do you need?",
+  "on my way",
+  "tell me what you need",
+  "of course, lead on",
+  "happy to lend a hand",
+  "what can I do?"
+ ],
+ "reply_joke": [
+  "ha! good one",
+  "heh. needed a laugh",
+  "okay, that was funny",
+  "hah, don't make me laugh out here",
+  "nice one",
+  "a joke? in this world? sure",
+  "heh heh"
+ ],
+ "reply_danger": [
+  "where?!",
+  "I see it! get ready",
+  "everyone, stay sharp",
+  "danger? where from?",
+  "on it!",
+  "get behind me",
+  "let's deal with it together",
+  "stay close!"
+ ],
+ "reply_directions": [
+  "follow the river",
+  "head toward the ridge",
+  "back the way you came, then left",
+  "camp's not far from here",
+  "look for the smoke",
+  "north, past the trees",
+  "stick to the path",
+  "I'm not sure, but try the valley"
+ ],
+ "reply_status": [
+  "doing alright, thanks",
+  "tired, but alive",
+  "been better, been worse",
+  "holding up",
+  "hungry, honestly",
+  "fine. you?",
+  "still standing",
+  "could use a rest"
+ ],
+ "reply_compliment": [
+  "thanks!",
+  "appreciate that",
+  "you're not so bad yourself",
+  "kind of you to say",
+  "thanks, {player}",
+  "well, I try"
+ ],
+ "reply_apology": [
+  "no harm done",
+  "it's fine",
+  "don't worry about it",
+  "forget it",
+  "all good",
+  "we're okay"
+ ],
+ "reply_food": [
+  "I could eat",
+  "food sounds great",
+  "got any to spare?",
+  "sure, I'm hungry",
+  "a meal would be welcome",
+  "yes please"
+ ],
+ "reply_follow": [
+  "sure, I'll come along",
+  "lead the way",
+  "right behind you",
+  "okay, let's go",
+  "where to?",
+  "alright, with you"
+ ],
+ "reply_insult": [
+  "no need for that",
+  "suit yourself",
+  "keep walking",
+  "charming",
+  "I've heard worse",
+  "whatever you say"
+ ],
+ "reply_yes": [
+  "alright",
+  "sure",
+  "sounds good",
+  "okay, deal",
+  "fine by me",
+  "yes"
+ ],
+ "reply_no": [
+  "no thanks",
+  "not right now",
+  "I'd rather not",
+  "maybe another time",
+  "nope"
+ ],
+ "reply_weather": [
+  "yeah, rough weather",
+  "hope it passes soon",
+  "at least we're dry for now",
+  "weather's been wild lately",
+  "tell me about it"
+ ],
+ "reply_unknown": [
+  "hm?",
+  "what was that?",
+  "didn't catch that",
+  "you talking to me?",
+  "say again?",
+  "mm-hm",
+  "huh. okay",
+  "right..."
+ ]
+}

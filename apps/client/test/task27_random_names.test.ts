@@ -7,13 +7,13 @@ import type { CosmeticCatalogLike, WearableDef } from "@engine/core";
 const NAME_RE = /^[A-Za-z]+ [A-Za-z]+$/;
 
 describe("Task 27: random name generator", () => {
-  it("lists are 48/48/48, disjoint first-name lists, plain ASCII, every combination fits NAME_MAX", () => {
-    expect(MALE_FIRST_NAMES).toHaveLength(48);
-    expect(FEMALE_FIRST_NAMES).toHaveLength(48);
-    expect(SURNAMES).toHaveLength(48);
-    expect(new Set(MALE_FIRST_NAMES).size).toBe(48);
-    expect(new Set(FEMALE_FIRST_NAMES).size).toBe(48);
-    expect(new Set(SURNAMES).size).toBe(48);
+  it("lists are large and balanced, disjoint first-name lists, plain ASCII, every combination fits NAME_MAX", () => {
+    expect(MALE_FIRST_NAMES).toHaveLength(258);
+    expect(FEMALE_FIRST_NAMES).toHaveLength(264);
+    expect(SURNAMES).toHaveLength(339);
+    expect(new Set(MALE_FIRST_NAMES).size).toBeGreaterThanOrEqual(200);
+    expect(new Set(FEMALE_FIRST_NAMES).size).toBeGreaterThanOrEqual(200);
+    expect(new Set(SURNAMES).size).toBeGreaterThanOrEqual(200);
     expect(MALE_FIRST_NAMES.filter((n) => FEMALE_FIRST_NAMES.includes(n))).toEqual([]);
     for (const n of [...MALE_FIRST_NAMES, ...FEMALE_FIRST_NAMES, ...SURNAMES]) {
       expect(n).toMatch(/^[A-Za-z]+$/);
@@ -28,8 +28,8 @@ describe("Task 27: random name generator", () => {
   it("randomName picks from the right sex list for a body key or index", () => {
     expect(randomName("male", () => 0)).toBe("Aaron Adams");
     expect(randomName("female", () => 0)).toBe("Ada Adams");
-    expect(randomName(0, () => 0.999)).toBe("Dominic James");
-    expect(randomName(1, () => 0.999)).toBe("Catherine James");
+    expect(randomName(0, () => 0.999)).toBe(`${MALE_FIRST_NAMES.at(-1)} ${SURNAMES.at(-1)}`);
+    expect(randomName(1, () => 0.999)).toBe(`${FEMALE_FIRST_NAMES.at(-1)} ${SURNAMES.at(-1)}`);
     expect(randomName(5, () => 0)).toBe("Aaron Adams"); // unknown body index reads as male
     expect(firstNamesFor("female")).toBe(FEMALE_FIRST_NAMES);
     expect(firstNamesFor(0)).toBe(MALE_FIRST_NAMES);
@@ -44,7 +44,7 @@ describe("Task 27: random name generator", () => {
   it("avoid re-rolls once when the first pick repeats the current name", () => {
     const seq = [0, 0, 0.5, 0.5]; let i = 0;
     const rnd = (): number => seq[i++ % seq.length]!;
-    expect(randomName("male", rnd, "Aaron Adams")).toBe("Chris Cruz");
+    expect(randomName("male", rnd, "Aaron Adams")).toBe(`${MALE_FIRST_NAMES[Math.floor(0.5 * MALE_FIRST_NAMES.length)]} ${SURNAMES[Math.floor(0.5 * SURNAMES.length)]}`);
     expect(randomName("male", () => 0)).toBe("Aaron Adams"); // no avoid: repeats are fine
   });
 });

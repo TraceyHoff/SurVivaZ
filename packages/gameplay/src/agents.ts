@@ -6,7 +6,7 @@
  */
 import { pickSkillNode, treesOf } from "./skills/progression.js";
 import { Progression } from "./components.js";
-import { Agent, AgentController, BehaviorRegistry, ChatTemplates, Rng, Transform, canSee, entityIndex, timeOfDay, sunFractionOf, type AgentContext, type AgentIdentity, type AgentSelf, type BehaviorDef, type ScheduleSlot, type World, type Entity, type Imperfections, type PerceptionConfig } from "@engine/core";
+import { Agent, AgentController, BehaviorRegistry, ChatTemplates, Rng, botBodyTypeIndex, fnv1a, Transform, canSee, entityIndex, timeOfDay, sunFractionOf, type AgentContext, type AgentIdentity, type AgentSelf, type BehaviorDef, type ScheduleSlot, type World, type Entity, type Imperfections, type PerceptionConfig } from "@engine/core";
 import raw from "../data/agents.json";
 import { Animal, Dead, Health, ResourceNode, Survival, Zombie, WorkerJob } from "./components.js";
 import { currentPhaseKey } from "./combat/zombies.js";
@@ -35,6 +35,7 @@ import { fillSelfCareSensors, selfCareBehaviors, type SelfCareSensors } from "./
 import { aidBehaviors, fillAidSensors, observeAidMemory, type AidSensors } from "./ai/mutual_aid.js"; // ADR-801: mutual aid between clanmates
 import { dangerShift, fillPlaceSensors } from "./ai/places.js"; // ADR-804: remembered places (writes on existing events, reads at re-plan)
 import { fillProjectSensors, observeGiftMemory, projectBehaviors, type ProjectSensors } from "./ai/projects.js"; // ADR-804: self-set projects + the gift handoff
+import { FEMALE_FIRST_NAMES, MALE_FIRST_NAMES, SURNAMES, survivorNameAt } from "./ai/names.js";
 import { archetypeChatLine, personalityArchetypeOf, personalityProfileOf, shapeTraitsForArchetype, type PersonalityArchetype } from "./ai/personalities.js"; // ADR-822: 8 deterministic personality archetypes
 import { fillHazardSensors, hazardBehaviors, type HazardSensors } from "./ai/hazards.js"; // ADR-822: fire evacuation, severe weather shelter, campfire maintenance
 import { fillSettlementSensors, flushTradeIntent, observeSettlementMemory, settlementBehaviors, type SettlementSensors } from "./ai/settlements.js"; // ADR-822: organic settlements, role-splitting, rally, surplus trading
@@ -220,6 +221,29 @@ export function survivorRegistry(extra: readonly GameBehavior[] = []): BehaviorR
   return r;
 }
 /**
+ * AI human name for virtual player #slot of a world seed: "First Last", with the first name drawn from the
+ * pool matching the body type botAppearance() rolls for the stable id bot-<seed>-<slot>. Deterministic, and
+ * unique within a world for every slot below the smaller pool x surnames: names are assigned slot by slot,
+ * hashing (seed, slot) into the pool and stepping forward past any full name an earlier slot already took.
+ */
+export function aiHumanName(seed: number, slot: number): string {
+  const taken = new Set<string>(); let name = "";
+  for (let i = 0; i <= slot; i++) {
+    const sex = botBodyTypeIndex(`bot-${seed}-${i}`) === 1 ? "female" : "male";
+    const NF = sex === "female" ? FEMALE_FIRST_NAMES.length : MALE_FIRST_NAMES.length;
+    const span = NF * SURNAMES.length;
+    let k = fnv1a(`${seed}|${i}|ai-name`) % span;
+    for (let tries = 0; tries < span; tries++) {
+      name = survivorNameAt(sex, k % NF, Math.floor(k / NF));
+      if (!taken.has(name)) break;
+      k = (k + 1) % span;
+    }
+    taken.add(name);
+  }
+  return name;
+}
+
+/**
  * Deterministic identity for virtual player #slot of a world seed. archetype = a bots.json archetype (picked by the
  * seed when omitted); traits come from rollTraits within that archetype's ranges, goals from its goal weights.
  */
@@ -228,8 +252,8 @@ export function makeAgentIdentity(seed: number, slot: number, archetype?: string
   const arch = archetype ?? keys[rng.int(0, keys.length)]!; const b = bots.archetypes[arch]; if (!b) throw new Error(`unknown bot archetype ${arch}`);
   // unique per world for the first names.length slots: a per-seed offset, then one name per slot (the rng draw is kept so
   // trait rolls stay identical); the old per-slot random pick gave several "Ash" bots in one world
-  const N = AGENTS_DATA.names.length; rng.int(0, N); const off = ((seed * 2246822519) >>> 0) % N;
-  const name = AGENTS_DATA.names[(off + slot) % N]!;
+  rng.int(0, AGENTS_DATA.names.length); // legacy draw kept so trait rolls stay identical
+  const name = aiHumanName(seed, slot);
   const goals = Object.entries(b.goals).sort((x, y) => y[1] - x[1]).map(([g]) => ({ name: g, progress: 0 }));
   const id = `bot-${seed}-${slot}`;
   const baseTraits = rollTraits(arch, () => rng.next());

@@ -7,7 +7,7 @@
  * mode: "multiplayer" allows human bots only when AI humans are on (Task 22 world rule; a save keeps its own value).
  */
 import { CommandRegistry, DEFAULT_TICK_HZ, FixedLoop, Owner, Transform, World, type CosmeticCatalogLike, type Agent, type AgentOutput, type Entity } from "@engine/core";
-import { Respawned, TRAVEL, aiSpawnPoints, markSpawnOffscreen, offscreenStep, setAiHomeLocator, spawnedOffscreen, travelKeepsHome, wantsOffscreen } from "@engine/gameplay";
+import { Respawned, TRAVEL, reactionFor, replyToPlayerChat, aiSpawnPoints, markSpawnOffscreen, offscreenStep, setAiHomeLocator, spawnedOffscreen, travelKeepsHome, wantsOffscreen } from "@engine/gameplay";
 import { Animal, Dead, Health, ResourceNode, Zombie, agentOutputFrame, agentOutputIntents, applyAgentEmote, buildAgentSelf, buildAgentView, type AgentWorldView, flushSocialMemory, makeAgent, makeAgentIdentity, survivorController, HOME_MAX_DIST, aiMemoryOf, baseHome, flushAiMemory, flushAiLife, flushDefenceMemory, RespawnCmd, agentStanceInput, fillStanceSensors, stanceMode, StanceMode, GameplayEdgeBits, targetLockOf, thinkIntervalFor } from "@engine/gameplay";
 import { ChatChannel, DirectClient, LoopbackNetwork, MultiServerTransport, NetClient, type ClientTransport, type ServerTransport } from "@engine/net";
 import { ClaimAccount, IndexedDbWorldStore, MemoryWorldStore, SetName, nameToWords, preloadMapCache, tokenToWords, type WorldStore } from "@engine/persist";
@@ -295,11 +295,43 @@ export async function createLocalServer(o: LocalServerOptions = {}): Promise<Loc
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const l = cells.get(cellKey(cx + dx, cy + dy)); if (l) for (const e of l) out.push(e); }
     return out;
   };
+  // Player chat the bots heard (local radius / party / clan / whisper recipients), answered on the next agent tick.
+  const pendingChat = new Map<Agent, { text: string; from: string; tick: number }>();
+  game.chat.log.push((d) => {
+    if (d.emote || !d.text.trim()) return;
+    const from = game.players.get(d.fromClient); if (!from || from.bot) return;
+    // Only the nearest AI human that heard the line answers, so a group doesn't all reply at once.
+    const fromT = game.world.isAlive(from.entity) ? game.world.get(from.entity, Transform) : undefined;
+    let best: VirtualPlayer | undefined, bestD = Infinity;
+    for (const vp of bots) {
+      if (!d.recipients.includes(vp.client.clientId) || vp.client.clientId === d.fromClient) continue;
+      const e = serverEntityOf(vp.client.clientId); const t = e !== undefined ? game.world.get(e, Transform) : undefined;
+      const dist = fromT && t ? Math.hypot(t.x - fromT.x, t.y - fromT.y) : 0;
+      if (!best || dist < bestD) { best = vp; bestD = dist; }
+    }
+    if (best) pendingChat.set(best.agent, { text: d.text, from: from.name, tick: game.world.tick });
+  });
   let lastRespawnTry = -1e9;
   const agentLoop = new FixedLoop({ tickHz: DEFAULT_TICK_HZ, step: () => {
     const tick = game.world.tick; const humans = humanPositions();
     if (byAgent.size !== bots.length) { byAgent.clear(); for (const b of bots) byAgent.set(b.agent, b); }
-    const outs = controller.tick(tick, (a) => viewFor(a, tick, humans));
+    const views = new Map<Agent, NonNullable<ReturnType<typeof viewFor>>>();
+    const outs = controller.tick(tick, (a) => { const v = viewFor(a, tick, humans); if (v) views.set(a, v); return v; });
+    // AI human dialogue: answer player chat heard nearby first, otherwise a contextual reaction
+    // (weather, season, micro-biome, threats, needs, activity). Neither touches the agent RNG.
+    for (const vp of bots) {
+      const out = outs.get(vp.agent); if (!out) continue;
+      const heard = pendingChat.get(vp.agent);
+      if (heard) {
+        pendingChat.delete(vp.agent);
+        if (tick - heard.tick <= 20 * 10) { const r = replyToPlayerChat(vp.agent, heard.text, tick, heard.from || "friend"); if (r) { out.chat = { channel: "local", text: r.text }; continue; } }
+      }
+      if (out.chat) continue;
+      const v = views.get(vp.agent); const e = serverEntityOf(vp.client.clientId);
+      if (!v || e === undefined || !game.world.isAlive(e) || game.world.has(e, Dead)) continue;
+      const r = reactionFor(game.world, e, vp.agent, v.world, v.self, tick, v.world.playerName);
+      if (r) out.chat = { channel: "local", text: r.text };
+    }
     for (const vp of bots) { const out = outs.get(vp.agent); if (!out) continue; vp.output = out; vp.client.sendInput(sampleOf(vp)); if (out.chat) vp.client.chat.send(ChatChannel.Local, out.chat.text); if (out.emote) { const e = serverEntityOf(vp.client.clientId); if (e !== undefined) applyAgentEmote(game.world, e, out); } if (out.commands) sendAgentCommands(vp.client, out.commands); }
     if (tick - lastRespawnTry >= 40) { lastRespawnTry = tick; for (const vp of bots) { const e = serverEntityOf(vp.client.clientId); if (e !== undefined && game.world.has(e, Dead)) sendAgentCommands(vp.client, [{ type: RespawnCmd.name, payload: {} }]); } // ADR-252: a dead bot presses Respawn like a player (server enforces respawnSeconds)
     }

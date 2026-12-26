@@ -199,3 +199,6 @@ export * from "./building/terrain-hatch.js"; // ADR-299
 export * from "./exposure-stages.js";
 
 export { AUTO_SPRINT_SECONDS, AUTO_SPRINT_HEADING_COS } from "./systems/auto-sprint.js";
+
+export * from "./ai/names.js";
+export * from "./ai/dialogue.js";

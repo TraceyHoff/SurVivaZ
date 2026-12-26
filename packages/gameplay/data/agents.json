@@ -2,27 +2,168 @@
   "$comment": "Virtual-player (human bot) archetypes + templated chat lines keyed by situation (see docs/AI_AGENTS.md). Survival Systems owns this file; behaviors are registered in src/agents.ts.",
   "archetypes": {
     "survivor": {
-      "perception": { "sightRange": 12, "sightConeDeg": 140, "hearingRange": 18, "memorySeconds": 20 },
-      "imperfections": { "reactionTicks": [4, 12], "aimErrorRad": 0.15, "inputJitter": 0.08, "idlePauseChance": 0.004, "lookAroundChance": 0.01, "pathWobble": 0.25 },
+      "perception": {
+        "sightRange": 12,
+        "sightConeDeg": 140,
+        "hearingRange": 18,
+        "memorySeconds": 20
+      },
+      "imperfections": {
+        "reactionTicks": [
+          4,
+          12
+        ],
+        "aimErrorRad": 0.15,
+        "inputJitter": 0.08,
+        "idlePauseChance": 0.004,
+        "lookAroundChance": 0.01,
+        "pathWobble": 0.25
+      },
       "schedule": [
-        { "from": 0.3, "to": 0.72, "prefer": ["gather", "explore"] },
-        { "from": 0.72, "to": 0.85, "prefer": ["return_home"] },
-        { "from": 0.85, "to": 0.2, "prefer": ["rest"] }
+        {
+          "from": 0.3,
+          "to": 0.72,
+          "prefer": [
+            "gather",
+            "explore"
+          ]
+        },
+        {
+          "from": 0.72,
+          "to": 0.85,
+          "prefer": [
+            "return_home"
+          ]
+        },
+        {
+          "from": 0.85,
+          "to": 0.2,
+          "prefer": [
+            "rest"
+          ]
+        }
       ],
-      "goals": ["stockpile_food", "craft_better_gear", "build_base"],
+      "goals": [
+        "stockpile_food",
+        "craft_better_gear",
+        "build_base"
+      ],
       "chatMinSeconds": 25
     }
   },
-  "names": ["Ash", "Briar", "Cole", "Dana", "Ellis", "Fern", "Gus", "Hollis", "Ivy", "Jun", "Kit", "Lark", "Moss", "Nell", "Otto", "Pip", "Quinn", "Rue", "Sage", "Tam"],
+  "names": [
+    "Ash",
+    "Briar",
+    "Cole",
+    "Dana",
+    "Ellis",
+    "Fern",
+    "Gus",
+    "Hollis",
+    "Ivy",
+    "Jun",
+    "Kit",
+    "Lark",
+    "Moss",
+    "Nell",
+    "Otto",
+    "Pip",
+    "Quinn",
+    "Rue",
+    "Sage",
+    "Tam"
+  ],
   "chat": {
-    "greet": ["hey {player}", "oh hi, didn't see you there", "evening. stay safe out here", "hi! got any spare berries?"],
-    "flee": ["zombies! run!", "nope nope nope", "they're on me!"],
-    "gather": ["gonna grab some wood", "need more rocks", "these berries look ok"],
-    "return_home": ["getting dark, heading back", "not staying out at night"],
-    "rest": ["need some rest", "quiet night... hopefully"],
-    "sick_rest": ["feeling rough — resting by the fire", "caught something. need to rest a while", "not working till this cold passes"],
-    "needs_medicine": ["this wound's gone bad — I need a medicated bandage", "infection's setting in. anyone got medicine?", "no cure in my bag. resting till it passes — or till someone brings medicine"],
-    "give_gift": ["made this for you — here", "been working on something. it's yours", "for you. no, really, take it"],
-    "idle": ["anyone around?", "this place is too quiet"]
+    "greet": [
+      "hey {player}",
+      "oh hi, didn't see you there",
+      "evening. stay safe out here",
+      "hi! got any spare berries?",
+      "hey there",
+      "hello, friend",
+      "hi. you look friendly enough",
+      "good to see you",
+      "hey {player}, all well?",
+      "hi! welcome to our little corner"
+    ],
+    "flee": [
+      "zombies! run!",
+      "nope nope nope",
+      "they're on me!",
+      "run for it!",
+      "get away!",
+      "too close!"
+    ],
+    "gather": [
+      "gonna grab some wood",
+      "need more rocks",
+      "these berries look ok",
+      "collecting supplies",
+      "more wood wouldn't hurt",
+      "foraging while it's light"
+    ],
+    "return_home": [
+      "getting dark, heading back",
+      "not staying out at night",
+      "heading back to camp",
+      "home before the dark",
+      "back to the fire"
+    ],
+    "rest": [
+      "need some rest",
+      "quiet night... hopefully",
+      "time to rest",
+      "sleep sounds good",
+      "resting up"
+    ],
+    "sick_rest": [
+      "feeling rough — resting by the fire",
+      "caught something. need to rest a while",
+      "not working till this cold passes",
+      "feeling sick. resting",
+      "need to lie down a while"
+    ],
+    "needs_medicine": [
+      "this wound's gone bad — I need a medicated bandage",
+      "infection's setting in. anyone got medicine?",
+      "no cure in my bag. resting till it passes — or till someone brings medicine",
+      "this infection needs medicine"
+    ],
+    "give_gift": [
+      "made this for you — here",
+      "been working on something. it's yours",
+      "for you. no, really, take it",
+      "here, take this",
+      "a gift for you"
+    ],
+    "idle": [
+      "anyone around?",
+      "this place is too quiet",
+      "quiet around here",
+      "just keeping busy",
+      "another day"
+    ],
+    "rally": [
+      "coming to help!",
+      "on my way!",
+      "hold on!"
+    ],
+    "trade": [
+      "want to trade?",
+      "got goods to swap",
+      "fair trade?"
+    ],
+    "shelter": [
+      "getting under cover",
+      "heading inside"
+    ],
+    "fire_evac": [
+      "fire! get out!",
+      "flames! move!"
+    ],
+    "combat": [
+      "come on then!",
+      "stay back!"
+    ]
   }
 }

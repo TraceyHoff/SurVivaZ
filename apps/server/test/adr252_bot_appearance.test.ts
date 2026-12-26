@@ -24,3 +24,10 @@ describe("ADR-252 bot appearance", () => {
     const keys = new Set<string>(); for (let i = 0; i < 40; i++) keys.add(JSON.stringify(botAppearance(cat, `bot-${i}`))); expect(keys.size).toBeGreaterThan(35);
   });
 });
+
+import { botBodyTypeIndex } from "@engine/core";
+describe("botBodyTypeIndex", () => {
+  it("matches the body type botAppearance rolls, so AI human names match their body", () => {
+    for (let i = 0; i < 80; i++) { const id = `bot-${i * 13}-${i}`; expect(botBodyTypeIndex(id)).toBe(botAppearance(cat, id).bodyType); }
+  });
+});

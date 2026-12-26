@@ -55,40 +55,57 @@
         "greet": [
           "Welcome by the hearth, {player}!",
           "Always room for a good neighbor.",
-          "Keeping the garden tidy today."
+          "Keeping the garden tidy today.",
+          "Come in, {player}, the kettle's warm.",
+          "Good day for chores, isn't it?",
+          "Welcome. Mind the seedlings."
         ],
         "flee": [
           "Back behind the walls!",
-          "Too many of them — retreating to camp!"
+          "Too many of them — retreating to camp!",
+          "Not my crops' day to be trampled — run!",
+          "Inside, bar the door!"
         ],
         "gather": [
           "Stocking up for the homestead.",
           "Good timber for the walls.",
-          "Time to harvest and store."
+          "Time to harvest and store.",
+          "Firewood first, then water.",
+          "Roots and berries for the pantry."
         ],
         "combat": [
           "Stay off our land!",
-          "I built this place — you're not wrecking it!"
+          "I built this place — you're not wrecking it!",
+          "Not on my doorstep!",
+          "You'll not take this homestead!"
         ],
         "trade": [
           "Got extra harvest if you want to swap.",
-          "Fair trade helps the whole camp."
+          "Fair trade helps the whole camp.",
+          "Fresh vegetables for iron?",
+          "Swap seeds? I've got plenty."
         ],
         "shelter": [
           "Weather's turning rough — getting under a roof.",
-          "Better wait this storm out by the fire."
+          "Better wait this storm out by the fire.",
+          "Storm shutters down. Inside."
         ],
         "fire_evac": [
           "Fire! Get out of the wood structures!",
-          "The timber's catching — fall back!"
+          "The timber's catching — fall back!",
+          "Leave the stores, save yourselves!"
         ],
         "rally": [
           "Hold on, I'm coming to help!",
-          "Neighbors stick together!"
+          "Neighbors stick together!",
+          "Coming! Hold the gate!"
         ],
         "idle": [
           "Walls look solid, crops look green.",
-          "Just one more shelf and this place is cozy."
+          "Just one more shelf and this place is cozy.",
+          "Fence needs a new post.",
+          "The hens would be loud, if we had hens.",
+          "Soil's good here."
         ]
       }
     },
@@ -145,39 +162,53 @@
       "chat": {
         "greet": [
           "Passing through, {player}. Roads are wild today.",
-          "Good to see a friendly face on the trail."
+          "Good to see a friendly face on the trail.",
+          "Well met on the road, {player}.",
+          "Another traveler. Share the trail?"
         ],
         "flee": [
           "Time to move on — fast!",
-          "Not dying in this ditch!"
+          "Not dying in this ditch!",
+          "Legs, don't fail me now!",
+          "Gone with the wind!"
         ],
         "gather": [
           "Grabbing supplies for the road.",
-          "Travel light, pack smart."
+          "Travel light, pack smart.",
+          "Forage for the next leg.",
+          "Whatever the land gives."
         ],
         "combat": [
           "Keep moving, wear 'em down!",
-          "You picked the wrong traveler!"
+          "You picked the wrong traveler!",
+          "I've outrun worse than you!"
         ],
         "trade": [
           "Picked up extras on the road — wanna trade?",
-          "Lightening my pack, want a swap?"
+          "Lightening my pack, want a swap?",
+          "Road goods, cheap to a fellow traveler."
         ],
         "shelter": [
           "Even I'm not walking through a blizzard like this.",
-          "Finding cover till the wind drops."
+          "Finding cover till the wind drops.",
+          "Any overhang will do till it passes."
         ],
         "fire_evac": [
           "Wildfire! Moving upwind!",
-          "Whole treeline's burning — move out!"
+          "Whole treeline's burning — move out!",
+          "Smoke on the horizon — moving on!"
         ],
         "rally": [
           "On my way! Hold the line!",
-          "Road's clear, coming in hot!"
+          "Road's clear, coming in hot!",
+          "Heard you — cutting across!"
         ],
         "idle": [
           "Wonder what's over the next ridge.",
-          "Boots are itching to move."
+          "Boots are itching to move.",
+          "The road keeps calling.",
+          "Camp is wherever I stop.",
+          "Maps in my head, mostly."
         ]
       }
     },
@@ -234,39 +265,54 @@
       "chat": {
         "greet": [
           "Stay behind me if trouble shows up, {player}.",
-          "Perimeter's clear for now."
+          "Perimeter's clear for now.",
+          "Halt— oh, a friend. Welcome, {player}.",
+          "All clear on this side."
         ],
         "flee": [
           "Regrouping — too hurt to hold!",
-          "Tactical pullback!"
+          "Tactical pullback!",
+          "Falling back to a better position!",
+          "Can't hold — pulling out!"
         ],
         "gather": [
           "Need materials for stronger defences.",
-          "Resupplying for the watch."
+          "Resupplying for the watch.",
+          "Stone for the barricades.",
+          "Gathering while it's quiet."
         ],
         "combat": [
           "I've got this — stay back!",
-          "Come on then!"
+          "Come on then!",
+          "You won't get past me!",
+          "Stand down or be put down!"
         ],
         "trade": [
           "Sharing spare gear keeps everyone alive.",
-          "Take what you need for the watch."
+          "Take what you need for the watch.",
+          "Spare arrows for food?"
         ],
         "shelter": [
           "Storm's too thick to patrol — hunker down.",
-          "Taking shelter till visibility returns."
+          "Taking shelter till visibility returns.",
+          "No patrol in this weather. Inside."
         ],
         "fire_evac": [
           "Everyone out of the fire zone, NOW!",
-          "Evacuate the burning structures!"
+          "Evacuate the burning structures!",
+          "Clear the area! Fire!"
         ],
         "rally": [
           "I hear you — rushing in!",
-          "Hold fast, Guardian incoming!"
+          "Hold fast, Guardian incoming!",
+          "Moving to support!"
         ],
         "idle": [
           "Keeping an eye on the treeline.",
-          "Quiet watch is a good watch."
+          "Quiet watch is a good watch.",
+          "Watching the north approach.",
+          "Walls first, worries later.",
+          "All quiet on watch."
         ]
       }
     },
@@ -323,39 +369,54 @@
       "chat": {
         "greet": [
           "{player}! Looking to trade? I've got surplus!",
-          "Best bargains this side of the river!"
+          "Best bargains this side of the river!",
+          "Welcome, welcome, {player}! Care to browse?",
+          "A customer! Lovely."
         ],
         "flee": [
           "Bad for business — running!",
-          "Not losing my inventory today!"
+          "Not losing my inventory today!",
+          "My goods! No — my life first!",
+          "Retreating with the inventory!"
         ],
         "gather": [
           "Building up trade stock.",
-          "High-demand goods right here."
+          "High-demand goods right here.",
+          "Stocking the stall.",
+          "Good prices on these materials."
         ],
         "combat": [
           "Hands off my merchandise!",
-          "Guard! Little help here!"
+          "Guard! Little help here!",
+          "You'll pay for that!"
         ],
         "trade": [
           "Got surplus to swap — fair deal!",
-          "Let's make a trade that helps us both!"
+          "Let's make a trade that helps us both!",
+          "Best deal you'll find today!",
+          "Let's talk numbers."
         ],
         "shelter": [
           "Can't do business in a blizzard — heading indoors.",
-          "Keeping the stock dry!"
+          "Keeping the stock dry!",
+          "Stock stays dry, I stay dry."
         ],
         "fire_evac": [
           "My stock! Get away from the flames!",
-          "Fire! Save yourself first!"
+          "Fire! Save yourself first!",
+          "Forget the stall — run!"
         ],
         "rally": [
           "Coming — don't let our camp go under!",
-          "Helping out a trading partner!"
+          "Helping out a trading partner!",
+          "A partner in trouble is bad for business — coming!"
         ],
         "idle": [
           "Counting inventory...",
-          "Always looking for the next good swap."
+          "Always looking for the next good swap.",
+          "Prices are fair. Mostly.",
+          "Inventory check... again.",
+          "Someone will want these nails."
         ]
       }
     },
@@ -412,39 +473,52 @@
       "chat": {
         "greet": [
           "...hmph. Don't stay long.",
-          "Too crowded around here already."
+          "Too crowded around here already.",
+          "...oh. It's you.",
+          "Hm. Hello, I suppose."
         ],
         "flee": [
           "Back to the woods.",
-          "Leave me be!"
+          "Leave me be!",
+          "Not worth it. Gone."
         ],
         "gather": [
           "Self-sufficient. Need nobody.",
-          "Quiet work."
+          "Quiet work.",
+          "Mine. All mine.",
+          "Foraging alone, as usual."
         ],
         "combat": [
           "Stay away from my camp.",
-          "Shouldn't have come here."
+          "Shouldn't have come here.",
+          "Get off my land."
         ],
         "trade": [
           "Quick swap, then I'm gone.",
-          "Fine. Take it."
+          "Fine. Take it.",
+          "Leave it there. Take that."
         ],
         "shelter": [
           "Storm's rolling in. Inside.",
-          "Fire and four walls — all I need."
+          "Fire and four walls — all I need.",
+          "Alone and dry. Perfect."
         ],
         "fire_evac": [
           "Woods are burning — moving clear.",
-          "Fire's too close."
+          "Fire's too close.",
+          "Fire. Leaving."
         ],
         "rally": [
           "...fine. I'll lend a hand.",
-          "Don't expect a speech."
+          "Don't expect a speech.",
+          "...coming. Don't make it a habit."
         ],
         "idle": [
           "Nice and quiet.",
-          "Peace at last."
+          "Peace at last.",
+          "Quiet suits me.",
+          "No neighbors. Good.",
+          "Talking to myself again."
         ]
       }
     },
@@ -501,39 +575,53 @@
       "chat": {
         "greet": [
           "Tracks are fresh out here, {player}.",
-          "Watch the wind — game's spooked."
+          "Watch the wind — game's spooked.",
+          "Quiet, {player}. You'll scare the game.",
+          "Good tracks today."
         ],
         "flee": [
           "Outmatched — breaking contact!",
-          "Pulling back to reset!"
+          "Pulling back to reset!",
+          "Breaking trail — away!",
+          "Not this prey's day — mine!"
         ],
         "gather": [
           "Tracking game and leather.",
-          "Good hunting grounds nearby."
+          "Good hunting grounds nearby.",
+          "Snares to check.",
+          "Hides to cure later."
         ],
         "combat": [
           "Got you in my sights!",
-          "Clean strike!"
+          "Clean strike!",
+          "Steady... now!"
         ],
         "trade": [
           "Got spare meat and hides to trade.",
-          "Fresh hunt — want to swap?"
+          "Fresh hunt — want to swap?",
+          "Pelts for salt?"
         ],
         "shelter": [
           "Blizzard's wiping out the tracks — taking cover.",
-          "Waiting out the whiteout."
+          "Waiting out the whiteout.",
+          "No tracking in this. Wait it out."
         ],
         "fire_evac": [
           "Wildfire! Game's bolting — move out!",
-          "Flames ahead, pulling clear!"
+          "Flames ahead, pulling clear!",
+          "Smoke spooked the herd — moving!"
         ],
         "rally": [
           "Flanking in to help!",
-          "I've got your back!"
+          "I've got your back!",
+          "Coming in from the flank!"
         ],
         "idle": [
           "Listening for footsteps.",
-          "Checking my blade."
+          "Checking my blade.",
+          "Wind's shifted.",
+          "Sharpening arrows.",
+          "Tracks lead east."
         ]
       }
     },
@@ -590,39 +678,52 @@
       "chat": {
         "greet": [
           "Hey {player}! Have you eaten enough today?",
-          "Let me know if you need food or bandages."
+          "Let me know if you need food or bandages.",
+          "Hello {player}! Are you hurt anywhere?",
+          "Come sit, you look tired."
         ],
         "flee": [
           "Need to stay safe so I can help others!",
-          "Getting out of harm's way!"
+          "Getting out of harm's way!",
+          "I can't help anyone if I'm caught!"
         ],
         "gather": [
           "Gathering herbs and food for camp.",
-          "Keeping the fire and pantry full."
+          "Keeping the fire and pantry full.",
+          "Herbs for the medicine shelf.",
+          "Berries for everyone."
         ],
         "combat": [
           "Leave everyone alone!",
-          "Back off!"
+          "Back off!",
+          "Stay away from my friends!"
         ],
         "trade": [
           "Here, take some extra supplies!",
-          "Always glad to share what we have."
+          "Always glad to share what we have.",
+          "Take what you need, truly."
         ],
         "shelter": [
           "Too cold out here — everyone by the fire!",
-          "Getting indoors before anyone catches a chill."
+          "Getting indoors before anyone catches a chill.",
+          "Everyone inside, please!"
         ],
         "fire_evac": [
           "Fire! Make sure everyone gets out safely!",
-          "Away from the flames!"
+          "Away from the flames!",
+          "Is everyone out? Fire!"
         ],
         "rally": [
           "Hold on, bringing help!",
-          "You're not alone — I'm coming!"
+          "You're not alone — I'm coming!",
+          "Coming! Stay with me!"
         ],
         "idle": [
           "Checking if anyone's hungry.",
-          "Fire's warm and steady."
+          "Fire's warm and steady.",
+          "Anyone need a bandage?",
+          "Soup would lift spirits.",
+          "Hope everyone's warm."
         ]
       }
     },
@@ -679,39 +780,52 @@
       "chat": {
         "greet": [
           "What've you got on you, {player}?",
-          "Keeping my eyes open for good salvage."
+          "Keeping my eyes open for good salvage.",
+          "Well, well, {player}. Got anything shiny?",
+          "Hey. Nice pack."
         ],
         "flee": [
           "Not worth the risk — I'm out!",
-          "Live to loot another day!"
+          "Live to loot another day!",
+          "Nope. Not today!"
         ],
         "gather": [
           "Finders keepers.",
-          "Good salvage right here."
+          "Good salvage right here.",
+          "Salvage, salvage.",
+          "One person's trash..."
         ],
         "combat": [
           "Easy pickings!",
-          "Let's see what you drop!"
+          "Let's see what you drop!",
+          "Drop it and walk away!"
         ],
         "trade": [
           "Only if it's worth my while.",
-          "Sure, I'll take the better end of that deal."
+          "Sure, I'll take the better end of that deal.",
+          "Only if I come out ahead."
         ],
         "shelter": [
           "Not freezing to death for scraps — heading in.",
-          "Waiting out the worst of it."
+          "Waiting out the worst of it.",
+          "Loot's no good if I'm frozen."
         ],
         "fire_evac": [
           "Too hot to salvage — bailing!",
-          "Flames everywhere, getting clear!"
+          "Flames everywhere, getting clear!",
+          "Not burning for scrap!"
         ],
         "rally": [
           "Fine, I'll jump in — you owe me one!",
-          "On my way!"
+          "On my way!",
+          "Fine, but I get first pick after."
         ],
         "idle": [
           "Always an angle if you look closely.",
-          "Wonder what's left in those ruins."
+          "Wonder what's left in those ruins.",
+          "What's in that chest, I wonder.",
+          "Opportunity knocks quietly.",
+          "Always a better deal somewhere."
         ]
       }
     }
