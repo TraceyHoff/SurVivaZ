@@ -24,7 +24,8 @@ import { indexEntity } from "../spawn.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { DestroyCause, emit, PieceDamaged, PieceDestroyed } from "../events.js";
 import { unlinkPiece } from "./links.js";
-import { structures, unmarkLinked, type StructureIndex } from "./structure.js";
+import { gridRot, structures, unmarkLinked, type StructureIndex } from "./structure.js";
+import { onFloodBarrierRemoved } from "../flood.js";
 
 const value = (w: World, e: Entity): number => w.getField(e, PieceStability, "value") ?? 0;
 function lossOf(world: World, idx: StructureIndex, e: Entity, kind: number): number {
@@ -136,6 +137,8 @@ export function destroyPiece(world: World, e: Entity, cause: DestroyCause, credi
   const idx = structures(world); if (!idx.info.has(e)) return;
   if (credit && cause === DestroyCause.Collapse) world.getResource(CollapseRefundRes)?.piece(world, credit, e);
   const type = world.getField(e, BuildPiece, "type") ?? 0;
+  let breachTiles: readonly (readonly [number, number])[] | undefined;
+  { const d = idx.def(e); const s = idx.info.get(e)?.slot; if (d?.features.floodBarrier && s && s.z === 0 && isAuthority(world)) breachTiles = idx.grid.footprintTiles(d.id, s.tx, s.ty, gridRot(d, s.rot)); }
   const op = idx.opening(e); if (op) destroyPiece(world, op, cause, credit);
   { const d = idx.def(e); const s = idx.info.get(e)?.slot; if (d && s && d.placement === Placement.Edge && !d.features.mount) for (const m of idx.mountsOn(s.tx, s.ty, s.z, s.side)) destroyPiece(world, m, cause, credit); }
   const sc: [Entity, number][] = [];
@@ -156,6 +159,7 @@ export function destroyPiece(world: World, e: Entity, cause: DestroyCause, credi
   idx.removePiece(e); idx.removedNeighbors.delete(e); idx.collapseCredit.delete(e);
   emit(world, PieceDestroyed, { piece: e, type, cause });
   world.destroy(e);
+  if (breachTiles) for (const [bx, by] of breachTiles) onFloodBarrierRemoved(world, bx, by);
 }
 
 /** Queue hp damage on a piece; applied once per tick by structureDamageSystem. */

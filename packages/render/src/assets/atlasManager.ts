@@ -3484,6 +3484,21 @@ export class AtlasManager {
     const i = s.anims.findIndex((a) => a.name === "idle"); const a = s.anims[i];
     return a && a.loop && a.fps > 0 && a.frames.length > 1 ? i : -1;
   }
+  /** Sandbag flood-bracing: true when the sprite's `idle` is a looping multi-frame animation with per-rotation rows (wet sandbag art, 4 frames @ 6 fps x 4 rotations). */
+  rotIdleAnim(spriteId: number): boolean {
+    const s = this.sprites[spriteId]; if (!s) return false;
+    const a = s.anims.find((x) => x.name === "idle");
+    return !!a && !!a.rotations && a.rotations.length > 1 && a.loop && a.fps > 0 && a.frames.length > 1;
+  }
+  /** Resolve a building animation frame for rotation `rot` through AssetRegistry.animFrame (honours anim.rotations rows), on the render clock. */
+  resolveAnimRot(spriteId: number, anim: string, rot: number, timeSec: number, out: ResolvedFrame): boolean {
+    const s = this.sprites[spriteId]; if (!s || !this.registry) return false;
+    let ref; try { ref = this.registry.animFrame(spriteId, anim, rot & 3, timeSec); } catch { return false; }
+    const a = this.atlases[s.atlasIdx]!;
+    this.fill(a, ref.frame, s, out);
+    out.flipX = !!ref.flipX; out.sprite = spriteId; out.frame = ref.frame; out.anim = anim; out.atlas = s.atlasIdx;
+    return true;
+  }
   /** ADR-842: looping multi-frame wind-flap animation on banner pieces ("flap_r1" when rotated odd, else "flap"), else -1. */
   flapAnim(spriteId: number, rot = 0): number {
     const s = this.sprites[spriteId]; if (!s) return -1;

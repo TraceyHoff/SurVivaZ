@@ -20,6 +20,7 @@ export * from "./transformSource.js";
 export * from "./vfx.js";
 export * from "./tilemap.js";
 export * from "./waterfallTiles.js";
+export { drainFloodCoreAt, sandbagBracingAt, sandbagWetRotation } from "./drainArt.js";
 export * from "./facingHysteresis.js";
 export * from "./sprites.js";
 export * from "./buildPieces.js";

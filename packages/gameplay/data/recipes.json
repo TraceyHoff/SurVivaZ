@@ -459,6 +459,8 @@
     {"key": "steel_arrow", "station": "workbench", "seconds": 2, "ingredients": [{"item": "sticks", "count": 2}, {"item": "steel_ingot", "count": 1}, {"item": "feather", "count": 2}], "output": {"item": "steel_arrow", "count": 6}},
     {"key": "alloy_arrow", "station": "workbench", "seconds": 2, "ingredients": [{"item": "sticks", "count": 2}, {"item": "alloy_ingot", "count": 1}, {"item": "feather", "count": 2}], "output": {"item": "alloy_arrow", "count": 6}},
     {"key": "alloy_bolt", "station": "workbench", "seconds": 3, "ingredients": [{"item": "sticks", "count": 1}, {"item": "alloy_ingot", "count": 1}, {"item": "feather", "count": 1}], "output": {"item": "alloy_bolt", "count": 4}},
-    {"key": "barometer", "station": "workbench", "seconds": 20, "ingredients": [{"item": "glass", "count": 1}, {"item": "copper_ingot", "count": 1}, {"item": "iron_ingot", "count": 1}], "output": {"item": "barometer", "count": 1}}
+    {"key": "barometer", "station": "workbench", "seconds": 20, "ingredients": [{"item": "glass", "count": 1}, {"item": "copper_ingot", "count": 1}, {"item": "iron_ingot", "count": 1}], "output": {"item": "barometer", "count": 1}},
+    {"key":"sandbag","station":"none","seconds":2,"ingredients":[{"item":"cloth","count":1},{"item":"sand","count":3}],"output":{"item":"sandbag","count":2}},
+    {"key":"sandbag_from_soil","station":"none","seconds":2,"ingredients":[{"item":"cloth","count":1},{"item":"soil","count":3}],"output":{"item":"sandbag","count":2}}
   ]
 }
