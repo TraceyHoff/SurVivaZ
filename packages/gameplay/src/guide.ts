@@ -33,6 +33,10 @@ import economyRaw from "../data/economy.json";
 import fireRaw from "../data/fire.json";
 import inputRaw from "../data/input.json";
 import piecesRaw from "../data/pieces.json";
+import powerRaw from "../data/power.json";
+import floodRaw from "../data/flood.json";
+import recipesRaw from "../data/recipes.json";
+import itemsRaw from "../data/items.json";
 import { INVENTORY_SLOTS, PACK_SLOTS } from "./components.js";
 import { defaultDefs } from "./data.js";
 import { StationKind, WeatherKind } from "./defs.js";
@@ -44,6 +48,7 @@ import { RAMP_MAX_DELTA, RAMP_MAX_EDITS } from "./ramp.js";
 import { WANTED_ITEM_KEYS } from "./recruitment.js";
 import { SAFE_SPAWN_RADIUS } from "./spawn_points.js";
 import { FIRE_HEAT_MAX_C, FIRE_HEAT_TAU_S, FREEZING_C, WET_INSULATION_LOSS } from "./systems/environment.js";
+import { FORECAST_OFFSETS_HOURS } from "./barometer.js";
 import { SALT_CONSUME_TICKS } from "./systems/spoilage.js";
 import { drawnSpeedCap, storageCapacity, VEHICLE_DEFS, vehicleDef, vehicleDefId } from "./vehicles.js";
 
@@ -79,6 +84,19 @@ export interface GuideSection {
   readonly icon: GuideIconRef;
   readonly intro: string;
   readonly items: readonly GuideItem[];
+  /** ADR-870: two or three short plain-English lines shown in the "At a glance" card. Prose: no digits. */
+  readonly glance?: readonly string[];
+  /** ADR-870: one short plain-English tip shown in the chapter's tip callout. Prose: no digits. */
+  readonly tip?: string;
+  /** ADR-870: ids of related chapters, rendered as "See also" jump links. */
+  readonly related?: readonly string[];
+}
+
+/** ADR-870: one button in the "Start here" quick-start strip. */
+export interface GuideQuickStart {
+  readonly label: string;
+  readonly section: string;
+  readonly icon: GuideIconRef;
 }
 
 /** A section with every fact resolved to its display string, ready for ADR-363 to render. */
@@ -126,6 +144,20 @@ const file = (fileName: string): GuideRowIcon => ({ kind: "file", file: fileName
 const FACT_ICONS: Readonly<Record<string, GuideRowIcon>> = {
   // the item the row is about
   "temperature.furCoatInsulation": guide("item:fur_coat"),
+  // ADR-870
+  "weather.windsockCost": guide("piece:windsock"),
+  "weather.copperBarometerCost": guide("piece:barometer_copper"),
+  "weather.poweredBarometerCost": guide("piece:barometer_powered"),
+  "weather.poweredBarometerWatts": guide("piece:barometer_powered"),
+  "flood.sandbagsPerCraft": guide("item:sandbag"),
+  "flood.sandbagHp": guide("piece:sandbag"),
+  "power.generatorFuelWatts": guide("piece:generator_fuel"),
+  "power.solarPanelWatts": guide("piece:solar_panel"),
+  "power.windTurbineWatts": guide("piece:wind_turbine"),
+  "power.batteryLargeStore": guide("piece:battery_large"),
+  "power.pylonReachTiles": guide("piece:power_pylon"),
+  "power.electricFurnaceWatts": guide("piece:electric_furnace"),
+  "food.jerkySpoilSeconds": guide("item:jerky"),
   "temperature.furHatInsulation": guide("item:fur_hat"),
   "food.saltConsumeSeconds": guide("item:salt"),
   "animals.ropeAttachRangeTiles": guide("item:rope"),
@@ -194,6 +226,9 @@ export interface ResolvedGuideSection {
   readonly icon: GuideIconRef;
   readonly intro: string;
   readonly items: readonly ResolvedGuideItem[];
+  readonly glance: readonly string[];
+  readonly tip: string | undefined;
+  readonly related: readonly string[];
 }
 
 // ---- raw JSON shapes (narrow: only the fields the fact registry reads) -------------------------------
@@ -287,6 +322,20 @@ export function formatGuideValue(raw: unknown, format: GuideFactFormat): string 
   }
 }
 
+
+// ADR-870: data for the new chapters, read from the same files the game reads.
+const power = powerRaw as unknown as {
+  readonly pieces: Readonly<Record<string, { readonly watts?: number; readonly produce?: number; readonly store?: number; readonly reach?: number }>>;
+  readonly poweredTier: { readonly holdC: number };
+};
+const flood = floodRaw as unknown as { readonly maxDistance: number; readonly rainChance: number; readonly drainAfterSeconds: number; readonly siltDays: number };
+const recipes = (recipesRaw as unknown as { recipes: { key: string; output: { item: string; count: number } }[] }).recipes;
+const skills = skillsRaw as unknown as {
+  readonly categories: readonly unknown[]; readonly nodes: readonly unknown[];
+  readonly treeLevels: { readonly pointsPerLevel: number; readonly maxLevel: number };
+  readonly respec: { readonly base: number };
+};
+
 // ---- fact registry: every path the guide may reference, resolved from the game's own data -------------
 
 type FactResolver = () => unknown;
@@ -330,6 +379,36 @@ const loveTreats = (speciesKey: string): string[] => {
 
 /** Every fact path in guide.json, resolved from the data files / named constants the game reads. */
 export const GUIDE_FACTS: Readonly<Record<string, FactResolver>> = {
+
+  // ADR-870: weather stations (pieces.json costs, power.json draw, barometer.ts forecast slots)
+  "weather.windsockCost": () => pieceByKey("windsock")?.cost,
+  "weather.copperBarometerCost": () => pieceByKey("barometer_copper")?.cost,
+  "weather.poweredBarometerCost": () => pieceByKey("barometer_powered")?.cost,
+  "weather.poweredBarometerWatts": () => power.pieces["barometer_powered"]?.watts,
+  "weather.forecastSegments": () => FORECAST_OFFSETS_HOURS.length,
+  // ADR-870: floods and sandbags (flood.ts FLOOD tuning from flood.json, sandbag recipe + piece)
+  "flood.maxDistanceTiles": () => flood.maxDistance,
+  "flood.rainChance": () => flood.rainChance,
+  "flood.drainAfterSeconds": () => flood.drainAfterSeconds,
+  "flood.siltDays": () => flood.siltDays,
+  "flood.sandbagsPerCraft": () => recipes.find((r) => r.key === "sandbag")?.output.count,
+  "flood.sandbagHp": () => (pieces as readonly (RawPiece & { hp?: number })[]).find((p) => p.key === "sandbag")?.hp,
+  // ADR-870: electricity (power.json)
+  "power.generatorFuelWatts": () => power.pieces["generator_fuel"]?.produce,
+  "power.solarPanelWatts": () => power.pieces["solar_panel"]?.produce,
+  "power.windTurbineWatts": () => power.pieces["wind_turbine"]?.produce,
+  "power.batteryLargeStore": () => power.pieces["battery_large"]?.store,
+  "power.pylonReachTiles": () => power.pieces["power_pylon"]?.reach,
+  "power.electricFurnaceWatts": () => power.pieces["electric_furnace"]?.watts,
+  "power.poweredRoomHoldC": () => power.poweredTier.holdC,
+  // ADR-870: preserved food
+  "food.jerkySpoilSeconds": () => (itemsRaw as unknown as { items: { key: string; spoilSeconds?: number }[] }).items.find((i) => i.key === "jerky")?.spoilSeconds,
+  // ADR-870: skills (skills.json)
+  "skills.categoryCount": () => skills.categories.length,
+  "skills.nodeCount": () => skills.nodes.length,
+  "skills.pointsPerLevel": () => skills.treeLevels.pointsPerLevel,
+  "skills.maxLevel": () => skills.treeLevels.maxLevel,
+  "skills.respecBase": () => skills.respec.base,
   // diseases (data/diseases.json; care/flu constants in src/diseases.ts)
   "diseases.count": () => defaultDefs().diseases.length,
   "diseases.food_poisoning.durationSeconds": () => disease("food_poisoning").durationSeconds,
@@ -546,6 +625,7 @@ export function validateGuide(doc: unknown = guideRaw): string[] {
   const errs: string[] = [];
   if (!isRecord(doc) || !Array.isArray(doc.sections)) return ["guide: needs a sections array"];
   const seen = new Set<string>();
+  const sectionIds = new Set<string>(doc.sections.map((x) => (isRecord(x) && typeof x.id === "string" ? x.id : "")));
   doc.sections.forEach((raw, si) => {
     const where = `sections[${si}]`;
     if (!isRecord(raw)) { errs.push(`${where}: not an object`); return; }
@@ -557,6 +637,22 @@ export function validateGuide(doc: unknown = guideRaw): string[] {
     if (typeof raw.intro !== "string" || raw.intro.length === 0) errs.push(`${where}.intro: needs a non-empty intro`);
     else if (DIGIT_RE.test(raw.intro)) errs.push(`${where}.intro: prose must not contain digits (use a fact entry)`);
     if (!Array.isArray(raw.items) || raw.items.length === 0) { errs.push(`${where}.items: needs at least one body item`); return; }
+    // ADR-870: optional "At a glance" lines, tip and related-chapter links.
+    if (raw.glance !== undefined) {
+      if (!Array.isArray(raw.glance) || raw.glance.length === 0 || raw.glance.some((g) => typeof g !== "string" || g.length === 0)) errs.push(`${where}.glance: needs a non-empty array of prose lines`);
+      else for (const g of raw.glance as string[]) if (DIGIT_RE.test(g)) errs.push(`${where}.glance: prose must not contain digits (use a fact entry)`);
+    }
+    if (raw.tip !== undefined) {
+      if (typeof raw.tip !== "string" || raw.tip.length === 0) errs.push(`${where}.tip: needs non-empty prose`);
+      else if (DIGIT_RE.test(raw.tip)) errs.push(`${where}.tip: prose must not contain digits (use a fact entry)`);
+    }
+    if (raw.related !== undefined) {
+      if (!Array.isArray(raw.related) || raw.related.some((r) => typeof r !== "string")) errs.push(`${where}.related: needs an array of section ids`);
+      else for (const r of raw.related as string[]) {
+        if (!sectionIds.has(r)) errs.push(`${where}.related: unknown section ${r}`);
+        if (r === raw.id) errs.push(`${where}.related: a section cannot link to itself`);
+      }
+    }
     raw.items.forEach((item, ii) => {
       const iw = `${where}.items[${ii}]`;
       if (!isRecord(item)) { errs.push(`${iw}: not an object`); return; }
@@ -589,7 +685,26 @@ export function validateGuide(doc: unknown = guideRaw): string[] {
       }
     });
   });
+  // ADR-870: the optional "Start here" quick-start strip.
+  const qs = (doc as Record<string, unknown>).quickStart;
+  if (qs !== undefined) {
+    if (!Array.isArray(qs)) errs.push("quickStart: needs an array");
+    else qs.forEach((q, qi) => {
+      const qw = `quickStart[${qi}]`;
+      if (!isRecord(q)) { errs.push(`${qw}: not an object`); return; }
+      if (typeof q.label !== "string" || q.label.length === 0) errs.push(`${qw}.label: needs a non-empty label`);
+      else if (DIGIT_RE.test(q.label)) errs.push(`${qw}.label: prose must not contain digits`);
+      if (typeof q.section !== "string" || !sectionIds.has(q.section)) errs.push(`${qw}.section: unknown section ${String(q.section)}`);
+      if (typeof q.icon !== "string" || !iconResolves(q.icon)) errs.push(`${qw}.icon: unresolvable icon key ${String(q.icon)}`);
+    });
+  }
   return errs;
+}
+
+/** ADR-870: the "Start here" quick-start strip entries (empty when the guide has none). */
+export function getGuideQuickStart(): readonly GuideQuickStart[] {
+  const qs = (guideRaw as unknown as { quickStart?: GuideQuickStart[] }).quickStart;
+  return qs ?? [];
 }
 
 let cached: readonly GuideSection[] | undefined;
@@ -614,6 +729,7 @@ export function resolvedGuideSection(id: string): ResolvedGuideSection | undefin
   if (!s) return undefined;
   return {
     id: s.id, title: s.title, icon: s.icon, intro: s.intro,
+    glance: s.glance ?? [], tip: s.tip, related: s.related ?? [],
     items: s.items.map((item): ResolvedGuideItem => {
       if ("text" in item) return { kind: "text", text: item.text };
       if ("fact" in item) return { kind: "fact", label: item.label, value: resolveGuideFact(item.fact, item.format), icon: guideFactIcon(item.fact, item.format) };

@@ -104,10 +104,10 @@ const fakeGuideUrls = new Map([[GUIDE_GHOST_STORE, "data:image/png;base64,ghost-
 const effectiveKeys = new Set([...shippedKeys, ...iconKeysFromCss([storeMenuIconsCss(fakeStoreUrls), vehicleMenuIconsCss(fakeVehicleUrls), guideArtCss(fakeGuideUrls)])]);
 
 describe("ADR-364 guide section icons", () => {
-  it("all 15 sections resolve an icon against the shipped + runtime art (both ADR-363 gaps closed)", () => {
+  it("all 19 sections resolve an icon against the shipped + runtime art (both ADR-363 gaps closed)", () => {
     const has = (k: string): boolean => effectiveKeys.has(k);
     const sections = getGuideSections();
-    expect(sections).toHaveLength(15);
+    expect(sections).toHaveLength(19);
     for (const s of sections) expect(guideIconKey(s.icon, has), s.id).toBeDefined();
     expect(guideIconKey("pet:dog_lab", has)).toBe("pet_dog_lab");
     expect(guideIconKey("mount:horse", has)).toBe("mount_horse");

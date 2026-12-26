@@ -39,6 +39,8 @@ import vehicleStorageRaw from "../data/vehicle_storage.json";
 import recipesRaw from "../data/recipes.json";
 import vehicleRecipesRaw from "../data/vehicle_recipes.json";
 import tiersRaw from "../data/tiers.json";
+import powerRaw from "../data/power.json";
+import floodRawJson from "../data/flood.json";
 import animalSkillsRaw from "../data/animal_skills.json";
 import zombiesRaw from "../data/zombies.json";
 import kbmRaw from "../../input/profiles/keyboardMouse.json";
@@ -60,8 +62,8 @@ const menuSrc = readFileSync(join(testDir, "../../../apps/client/src/game-menus.
 
 const SECTION_IDS = [
   "getting-started", "controls", "icons", "diseases", "temperature", "cooking", "building",
-  "ai-humans", "animals", "mounts-vehicles", "crops-farming", "storage", "seasons-weather",
-  "combat-defence", "multiplayer-clans",
+  "ai-humans", "animals", "mounts-vehicles", "crops-farming", "storage", "electricity", "seasons-weather",
+  "weather-stations", "floods", "skills", "combat-defence", "multiplayer-clans",
 ] as const;
 
 // ---- independent expectations (recomputed from the raw source files, not from the loader) ------------
@@ -135,6 +137,14 @@ const pvp = pvpRaw as unknown as {
 const tiers = tiersRaw as unknown as { tiers: { key: string }[]; building: { maxPiecesPerZone: number; maxLevel: number; containerReach: number; repairBlockedSeconds: number; demolishRefund: number } };
 
 /** Expected display string for every fact path the guide references, recomputed from source data. */
+
+const floodRaw = floodRawJson as unknown as { maxDistance: number; rainChance: number; drainAfterSeconds: number; siltDays: number };
+const powerPiece = (key: string): { watts?: number; produce?: number; store?: number; reach?: number } =>
+  (powerRaw as unknown as { pieces: Record<string, { watts?: number; produce?: number; store?: number; reach?: number }> }).pieces[key]!;
+const costOf = (key: string): string =>
+  (piecesRaw as { pieces: { key: string; cost?: { resource: string; amount: number }[] }[] }).pieces.find((p) => p.key === key)!.cost!
+    .map((c) => `${c.amount} ${itemName(c.resource)}`).join(", ");
+
 const EXPECTED: Record<string, string> = {
   "diseases.food_poisoning.durationSeconds": fmtDur(disease("food_poisoning").durationSeconds),
   "diseases.food_poisoning.cure": itemName(disease("food_poisoning").cure!),
@@ -291,6 +301,31 @@ const EXPECTED: Record<string, string> = {
   "trade.ledgerSize": String((economyRaw as { ledgerSize: number }).ledgerSize),
   "trade.currency": itemName((economyRaw as { currency: string }).currency),
   "icons.wetnessStages": [0.1, 0.5, 0.9].map((w) => wetnessStage(w)).join(", "),
+  // ADR-870: new chapters — expectations recomputed from the same source files, independently of the loader
+  "weather.windsockCost": costOf("windsock"),
+  "weather.copperBarometerCost": costOf("barometer_copper"),
+  "weather.poweredBarometerCost": costOf("barometer_powered"),
+  "weather.poweredBarometerWatts": String(powerPiece("barometer_powered").watts),
+  "weather.forecastSegments": "4",
+  "flood.maxDistanceTiles": `${floodRaw.maxDistance} tiles`,
+  "flood.rainChance": `${Math.round(floodRaw.rainChance * 100)}%`,
+  "flood.drainAfterSeconds": fmtDur(floodRaw.drainAfterSeconds),
+  "flood.siltDays": String(floodRaw.siltDays),
+  "flood.sandbagsPerCraft": String((recipesRaw as { recipes: { key: string; output: { count: number } }[] }).recipes.find((r) => r.key === "sandbag")!.output.count),
+  "flood.sandbagHp": String((piecesRaw as { pieces: { key: string; hp?: number }[] }).pieces.find((p) => p.key === "sandbag")!.hp),
+  "power.generatorFuelWatts": String(powerPiece("generator_fuel").produce),
+  "power.solarPanelWatts": String(powerPiece("solar_panel").produce),
+  "power.windTurbineWatts": String(powerPiece("wind_turbine").produce),
+  "power.batteryLargeStore": String(powerPiece("battery_large").store),
+  "power.pylonReachTiles": `${powerPiece("power_pylon").reach} tiles`,
+  "power.electricFurnaceWatts": String(powerPiece("electric_furnace").watts),
+  "power.poweredRoomHoldC": `${cToF((powerRaw as { poweredTier: { holdC: number } }).poweredTier.holdC)} °F`,
+  "food.jerkySpoilSeconds": fmtDur((itemsRaw as { items: { key: string; spoilSeconds?: number }[] }).items.find((i) => i.key === "jerky")!.spoilSeconds!),
+  "skills.categoryCount": String((skillsRaw as unknown as { categories: unknown[] }).categories.length),
+  "skills.nodeCount": String((skillsRaw as unknown as { nodes: unknown[] }).nodes.length),
+  "skills.pointsPerLevel": String((skillsRaw as unknown as { treeLevels: { pointsPerLevel: number } }).treeLevels.pointsPerLevel),
+  "skills.maxLevel": String((skillsRaw as unknown as { treeLevels: { maxLevel: number } }).treeLevels.maxLevel),
+  "skills.respecBase": String((skillsRaw as unknown as { respec: { base: number } }).respec.base),
 };
 
 type GuideItemRaw = { text?: string; fact?: string; format?: string; label?: string; keys?: string[]; action?: string; actions?: string[]; verify?: string; image?: string; caption?: string };

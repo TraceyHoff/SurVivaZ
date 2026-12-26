@@ -162,14 +162,14 @@ describe("ADR-387 guide fact-row icons", () => {
     }
   });
 
-  it("pins the coverage: 150 fact rows, 71 with icons (19 file, 19 condition, 33 guide)", () => { // ADR-492: bleeding adds one cure row (a condition icon); ADR-861: +3 rows, all condition icons (bruising lasts/cure, cut cure)
+  it("pins the coverage: 174 fact rows, 84 with icons (19 file, 19 condition, 46 guide)", () => { // ADR-492: bleeding adds one cure row (a condition icon); ADR-861: +3 rows, all condition icons (bruising lasts/cure, cut cure)
     const rows = allFactRows();
-    expect(rows.length).toBe(150);
+    expect(rows.length).toBe(174);
     const withIcon = rows.filter((r) => r.icon);
-    expect(withIcon.length).toBe(71);
+    expect(withIcon.length).toBe(84);
     expect(withIcon.filter((r) => r.icon!.kind === "file").length).toBe(19);
     expect(withIcon.filter((r) => r.icon!.kind === "condition").length).toBe(19);
-    expect(withIcon.filter((r) => r.icon!.kind === "guide").length).toBe(33);
+    expect(withIcon.filter((r) => r.icon!.kind === "guide").length).toBe(46);
     // rows without an icon describe a number, not a thing — spot-check the shape of the gap list
     const noIcon = rows.filter((r) => !r.icon).map((r) => r.label);
     expect(noIcon).not.toContain("Spring temperatures"); // ADR-400: spring has ic_blossom now

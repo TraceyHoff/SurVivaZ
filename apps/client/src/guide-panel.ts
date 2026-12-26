@@ -17,8 +17,9 @@
  * composed by ./task364-art.ts (GUIDE_ACTION_IMAGES) plus the caption. Tiles are spans, never `<img>` —
  * the same rule as the section icons — and every tile key is pinned to real pixels by the ADR-364 tests.
  */
-import { defaultDefs, discoveryLabel, discoveryName, getGuideSections, iconForItem, resolvedGuideSection, type ChronicleEntry, type Discovery, type GuideIconRef, type GuideRowIcon, type ResolvedGuideSection } from "@engine/gameplay";
+import { defaultDefs, discoveryLabel, discoveryName, getGuideQuickStart, getGuideSections, iconForItem, resolvedGuideSection, type ChronicleEntry, type Discovery, type GuideIconRef, type GuideRowIcon, type ResolvedGuideSection } from "@engine/gameplay";
 import { chronicleLine } from "./chronicle-text.js";
+import { formatTemp, formatTempDelta, loadTempUnit, TEMP_UNIT_EVENT } from "./hud-temp.js";
 import { conditionIconImg, iconImg } from "./game-icons.js";
 import { buildIconKey, iconKeysFromCss } from "./gameplay-panels.js";
 import { guideActionImage } from "./task364-art.js";
@@ -33,7 +34,8 @@ const CSS = `.guide{display:flex;flex-direction:column;gap:10px}
 .guide-detail p{margin:0;font-size:14px;line-height:1.4}
 .guide-icon{display:inline-block;flex:none;width:28px;height:28px;background:var(--cz-icon,none) var(--cz-ipos,center)/var(--cz-isize,contain) no-repeat}
 .guide-fact{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:14px}
-.guide-fact-label{display:flex;align-items:center;gap:6px;min-width:0}
+.guide-fact-label{display:block;min-width:0}/* ADR-870: inline flow (not flex) so search <mark> highlights never split a word across lines */
+.guide-fact-label > .guide-icon,.guide-fact-label > img{vertical-align:middle;margin-right:6px}
 .guide-fact .guide-icon{width:20px;height:20px}
 .guide-fact b{white-space:nowrap;text-align:right}
 .guide-keys{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:14px}
@@ -48,6 +50,61 @@ const CSS = `.guide{display:flex;flex-direction:column;gap:10px}
   .guide-sections{display:flex;flex-direction:column;gap:6px;max-height:min(68vh,620px);overflow-y:auto;padding:4px 8px 4px 2px;overscroll-behavior:contain}
   .guide-sections button{justify-content:flex-start;width:100%;text-align:left}
   .guide-detail{max-height:min(68vh,620px);overflow-y:auto;padding:12px 16px;border-radius:10px;background:rgba(255,250,240,.65);border:2px solid #E6C47E;overscroll-behavior:contain}
+  .guide-top{grid-column:1/-1}
+}
+/* ADR-870: guide upgrades — search bar, Start here strip, chapter banner, At a glance card, tip callout, fact cards, See also links. */
+.guide-top{display:flex;flex-direction:column;gap:8px;min-width:0}
+.guide-search{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.guide-search-box{position:relative;flex:1 1 220px;min-width:0;display:flex;align-items:center}
+.guide-search-box::before{content:"⌕";position:absolute;left:12px;font-size:20px;color:#74432C;pointer-events:none;line-height:1}
+.guide-search input{flex:1;min-width:0;width:100%;min-height:44px;box-sizing:border-box;font:600 16px Fredoka,system-ui,sans-serif;color:#3B2433;background:#FFFAF0;border:3px solid #74432C;border-radius:12px;padding:6px 44px 6px 36px}
+.guide-search input:focus-visible{outline:3px solid #FFD45A;outline-offset:2px}
+.guide-search input::-webkit-search-cancel-button{display:none}
+.guide-search .guide-search-clear{position:absolute;right:4px;min-width:36px;min-height:36px;width:36px;height:36px;padding:0;border-radius:9px;font-size:16px;line-height:1}
+.guide-search-status{font:600 13px Fredoka,system-ui,sans-serif;color:#74432C;flex:0 1 auto;min-width:0}
+.guide-quick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.guide-quick-label{font:700 13px Fredoka,system-ui,sans-serif;color:#74432C;text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
+.guide-quick button{font:700 14px Fredoka,system-ui,sans-serif;min-height:44px;border-radius:999px;padding:4px 12px 4px 8px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;box-sizing:border-box;max-width:100%}
+.guide-quick .guide-icon{width:22px;height:22px}
+.guide-sections button[hidden],.guide-quick[hidden]{display:none}
+.guide-sections button{flex-wrap:wrap;overflow-wrap:normal;word-break:normal}
+.guide-sections button.guide-hit::after{margin-left:auto;flex:none}
+.guide-sections button.guide-hit::after{content:attr(data-hits);margin-left:auto;font-size:12px;background:#FFD45A;color:#3B2433;border-radius:999px;padding:0 7px;line-height:18px}
+.guide-chapter{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;background:linear-gradient(135deg,#8A5234 0%,#6B3E2A 60%,#5A3324 100%);color:#FFF6E3;border:2px solid #432C24;box-shadow:0 3px 0 #432C24;min-width:0}
+.guide-detail .guide-chapter h3{margin:0;font-size:21px;color:#FFF6E3;display:block;min-width:0;overflow-wrap:break-word}
+.guide-chapter-icon{flex:none;width:46px;height:46px;border-radius:12px;background:rgba(255,246,227,.92);border:2px solid #E6C47E;display:flex;align-items:center;justify-content:center}
+.guide-chapter-icon .guide-icon{width:34px;height:34px}
+.guide-chapter-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.guide-chapter-kicker{font:700 11px Fredoka,system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#FFD45A}
+.guide-detail .guide-intro{font-size:15px;line-height:1.45;color:#5A3324;font-weight:600}
+.guide-glance{background:#FFF6E3;border:2px solid #E6C47E;border-left:6px solid #5A9A4A;border-radius:10px;padding:8px 12px}
+.guide-glance h4,.guide-related h4{margin:0 0 4px;font:700 13px Fredoka,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#3F6E33}
+.guide-glance ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.guide-glance li{font-size:14px;line-height:1.4}
+.guide-tip{display:flex;gap:8px;align-items:flex-start;background:#FFF1C9;border:2px solid #E0B85A;border-radius:10px;padding:8px 12px;font-size:14px;line-height:1.4}
+.guide-tip-badge{flex:none;font:700 12px Fredoka,system-ui,sans-serif;background:#E0A93B;color:#3B2433;border-radius:999px;padding:2px 9px;margin-top:1px}
+.guide-detail p.guide-text{line-height:1.45}
+.guide-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px}
+.guide-facts .guide-fact{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:2px;background:#FFFAF0;border:2px solid #E6C47E;border-radius:10px;padding:6px 10px;min-width:0}
+.guide-facts .guide-fact b{white-space:normal;text-align:left;color:#5A3324;font-size:16px;overflow-wrap:anywhere}
+.guide-facts .guide-fact-label{font-size:13px;color:#6B4A3A}
+.guide-related{display:flex;flex-direction:column;gap:6px;border-top:2px dashed #E6C47E;padding-top:8px;margin-top:4px}
+.guide-related-links{display:flex;flex-wrap:wrap;gap:6px}
+.guide-related button{font:700 14px Fredoka,system-ui,sans-serif;min-height:44px;border-radius:999px;padding:4px 12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;box-sizing:border-box;max-width:100%}
+.guide-related .guide-icon{width:22px;height:22px}
+.guide-empty{font-size:14px;line-height:1.4;background:#FFF6E3;border:2px dashed #E6C47E;border-radius:10px;padding:10px 12px}
+.guide-results{display:flex;flex-direction:column;gap:6px}
+.guide-result{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;min-height:44px;border-radius:10px;padding:8px 12px;cursor:pointer;width:100%;box-sizing:border-box}
+.guide-result-chapter{font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
+.guide-result-snippet{font-size:14px;font-weight:600;white-space:normal;overflow-wrap:anywhere}
+mark.guide-mark{background:#FFD45A;color:#3B2433;border-radius:3px;padding:0 1px}
+@media (max-width:480px){
+  .guide-sections{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .guide-chapter{padding:8px 10px;gap:8px}
+  .guide-chapter h3{font-size:18px}
+  .guide-chapter-icon{width:38px;height:38px}
+  .guide-chapter-icon .guide-icon{width:28px;height:28px}
+  .guide-facts{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
 }`;
 
 /** Inject the guide stylesheet once (same pattern as GameMenus' `#gm-style`). */
@@ -134,20 +191,106 @@ function factIconNode(icon: GuideRowIcon, has: (k: string) => boolean, label: st
   return iconImg(icon.file, 20, label);
 }
 
-function renderGuideSection(s: ResolvedGuideSection, has: (k: string) => boolean): Node[] {
+
+/**
+ * ADR-870 / ADR-282: guide temperature facts are resolved by gameplay as Fahrenheit strings ("32 °F",
+ * "0–35 °F", "+15 °C (+27 °F)"). Show them in the player's chosen unit through hud-temp: °F keeps the
+ * resolved string as is; °C converts back to the Celsius reading (the Fahrenheit rounding is exactly
+ * invertible for the guide's values) and formats it with formatTemp / formatTempDelta.
+ */
+export function localizeGuideTemp(value: string, unit: "C" | "F" = loadTempUnit()): string {
+  if (unit === "F") return value;
+  const delta = /^\+(\d+(?:\.\d+)?) °C \(\+\d+(?:\.\d+)? °F\)$/.exec(value);
+  if (delta) return `+${formatTempDelta(Number(delta[1]), "C", 0)}`;
+  const range = /^(-?\d+)–(-?\d+) °F$/.exec(value);
+  if (range) return `${formatTemp(fToC(Number(range[1])), "C")}–${formatTemp(fToC(Number(range[2])), "C")}`;
+  const one = /^(-?\d+) °F$/.exec(value);
+  if (one) return formatTemp(fToC(Number(one[1])), "C");
+  return value;
+}
+const fToC = (f: number): number => ((f - 32) * 5) / 9;
+
+/** ADR-870: wrap every case-insensitive occurrence of `q` inside the text nodes under `root` in <mark>. */
+export function highlightGuideMatches(root: HTMLElement, q: string): number {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return 0;
+  const doc = root.ownerDocument;
+  const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+  const nodes: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const parent = (n as Text).parentElement;
+    if (parent && !parent.closest("mark")) nodes.push(n as Text);
+  }
+  let count = 0;
+  for (const node of nodes) {
+    const text = node.data; const lower = text.toLowerCase();
+    let i = lower.indexOf(needle);
+    if (i < 0) continue;
+    const frag = doc.createDocumentFragment();
+    let last = 0;
+    while (i >= 0) {
+      if (i > last) frag.append(text.slice(last, i));
+      const m = doc.createElement("mark"); m.className = "guide-mark"; m.textContent = text.slice(i, i + needle.length);
+      frag.append(m); count++;
+      last = i + needle.length;
+      i = lower.indexOf(needle, last);
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    node.replaceWith(frag);
+  }
+  return count;
+}
+
+/** ADR-870: every searchable line of a resolved chapter (title, intro, glance, tip, body text). */
+function sectionLines(s: ResolvedGuideSection): string[] {
+  const lines: string[] = [s.intro, ...s.glance];
+  if (s.tip) lines.push(s.tip);
+  for (const it of s.items) {
+    if (it.kind === "text") lines.push(it.text);
+    else if (it.kind === "fact") lines.push(`${it.label}: ${localizeGuideTemp(it.value)}`);
+    else if (it.kind === "image") lines.push(it.caption);
+    else lines.push(`${it.keys.join(" ")} ${it.label}`);
+  }
+  return lines;
+}
+
+function matchesQuery(hay: string, q: string): boolean {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const h = hay.toLowerCase();
+  return words.length > 0 && words.every((w) => h.includes(w));
+}
+
+function renderGuideSection(s: ResolvedGuideSection, has: (k: string) => boolean, jump?: (id: string) => void, chapterNo?: { n: number; total: number }): Node[] {
   const out: Node[] = [];
-  const h = document.createElement("h3"); h.dataset["role"] = "guide-title";
+  // ADR-870: themed chapter banner — icon medallion, "Chapter n of N" kicker and the title.
+  const banner = document.createElement("div"); banner.className = "guide-chapter"; banner.dataset["role"] = "guide-chapter";
   const icon = guideIconKey(s.icon, has);
   if (icon) {
+    const med = document.createElement("span"); med.className = "guide-chapter-icon"; med.setAttribute("aria-hidden", "true");
     const ic = document.createElement("span"); ic.className = "guide-icon"; ic.dataset["role"] = "ic"; ic.dataset["icon"] = icon;
-    ic.setAttribute("aria-hidden", "true"); h.append(ic);
+    med.append(ic); banner.append(med);
   }
+  const ct = document.createElement("div"); ct.className = "guide-chapter-text";
+  if (chapterNo) {
+    const k = document.createElement("span"); k.className = "guide-chapter-kicker"; k.dataset["role"] = "guide-kicker";
+    k.textContent = `Chapter ${chapterNo.n} of ${chapterNo.total}`; ct.append(k);
+  }
+  const h = document.createElement("h3"); h.dataset["role"] = "guide-title";
   h.append(s.title);
+  ct.append(h); banner.append(ct);
   const intro = document.createElement("p"); intro.className = "guide-intro"; intro.dataset["role"] = "guide-intro"; intro.textContent = s.intro;
-  out.push(h, intro);
+  out.push(banner, intro);
+  // ADR-870: "At a glance" card — the chapter's key points in short plain-English lines.
+  if (s.glance.length) {
+    const g = document.createElement("div"); g.className = "guide-glance"; g.dataset["role"] = "guide-glance";
+    const gh = document.createElement("h4"); gh.textContent = "At a glance";
+    const ul = document.createElement("ul");
+    for (const line of s.glance) { const li = document.createElement("li"); li.dataset["role"] = "guide-glance-line"; li.textContent = line; ul.append(li); }
+    g.append(gh, ul); out.push(g);
+  }
   for (const item of s.items) {
     if (item.kind === "text") {
-      const p = document.createElement("p"); p.dataset["role"] = "guide-text"; p.textContent = item.text; out.push(p);
+      const p = document.createElement("p"); p.className = "guide-text"; p.dataset["role"] = "guide-text"; p.textContent = item.text; out.push(p);
     } else if (item.kind === "fact") {
       const row = document.createElement("div"); row.className = "guide-fact"; row.dataset["role"] = "guide-fact";
       // ADR-387: the row's icon immediately before its label — the broken-leg status icon before
@@ -156,8 +299,12 @@ function renderGuideSection(s: ResolvedGuideSection, has: (k: string) => boolean
       const ic = item.icon ? factIconNode(item.icon, has, item.label) : undefined;
       if (ic) l.append(ic);
       l.append(document.createTextNode(item.label));
-      const v = document.createElement("b"); v.textContent = item.value;
-      row.append(l, v); out.push(row);
+      const v = document.createElement("b"); v.textContent = localizeGuideTemp(item.value);
+      row.append(l, v);
+      // ADR-870: consecutive fact rows render together as a grid of small stat cards.
+      const prev = out[out.length - 1] as HTMLElement | undefined;
+      if (prev && prev instanceof HTMLElement && prev.classList.contains("guide-facts")) prev.append(row);
+      else { const grid = document.createElement("div"); grid.className = "guide-facts"; grid.dataset["role"] = "guide-facts"; grid.append(row); out.push(grid); }
     } else if (item.kind === "image") {
       // An action image: a row of [data-icon] tiles from the ADR-364 registry plus its caption. Tiles
       // are spans (never <img>); a tile with no art yet shows as an empty box, never a broken image.
@@ -180,6 +327,30 @@ function renderGuideSection(s: ResolvedGuideSection, has: (k: string) => boolean
       for (const k of item.keys) { const chip = document.createElement("kbd"); chip.textContent = k; row.append(chip); }
       const l = document.createElement("span"); l.textContent = item.label; row.append(l); out.push(row);
     }
+  }
+  // ADR-870: tip callout, then "See also" jump links to related chapters.
+  if (s.tip) {
+    const tip = document.createElement("div"); tip.className = "guide-tip"; tip.dataset["role"] = "guide-tip";
+    const b = document.createElement("span"); b.className = "guide-tip-badge"; b.textContent = "Tip";
+    const t = document.createElement("span"); t.textContent = s.tip;
+    tip.append(b, t); out.push(tip);
+  }
+  if (jump && s.related.length) {
+    const rel = document.createElement("div"); rel.className = "guide-related"; rel.dataset["role"] = "guide-related";
+    const rh = document.createElement("h4"); rh.textContent = "See also";
+    const links = document.createElement("div"); links.className = "guide-related-links";
+    for (const id of s.related) {
+      const target = resolvedGuideSection(id);
+      if (!target) continue;
+      const b = document.createElement("button"); b.type = "button"; b.className = "alt";
+      b.dataset["guideRelated"] = id; b.dataset["key"] = `guide-related-${id}`;
+      const ric = guideIconKey(target.icon, has);
+      if (ric) { const ic = document.createElement("span"); ic.className = "guide-icon"; ic.dataset["role"] = "ic"; ic.dataset["icon"] = ric; ic.setAttribute("aria-hidden", "true"); b.append(ic); }
+      b.append(document.createTextNode(target.title));
+      b.addEventListener("click", () => jump(id));
+      links.append(b);
+    }
+    rel.append(rh, links); out.push(rel);
   }
   return out;
 }
@@ -253,33 +424,122 @@ export function buildGuidePanel(initialId?: string, journal?: Discovery[], chron
   list.setAttribute("aria-label", "Guide sections");
   const detail = document.createElement("div"); detail.className = "guide-detail"; detail.dataset["role"] = "guide-detail";
   let selectedId = (initialId === "discoveries" && journal !== undefined ? "discoveries" : sections.find((s) => s.id === initialId)?.id) ?? sections[0]!.id;
+  let query = "";
+  const resolved = new Map(sections.map((s) => [s.id, resolvedGuideSection(s.id)!] as const));
+  const chapterNo = (id: string): { n: number; total: number } => ({ n: sections.findIndex((s) => s.id === id) + 1, total: sections.length });
+
+  // ADR-870: search bar — filters the chapter list live and highlights matches in the open chapter.
+  const top = document.createElement("div"); top.className = "guide-top"; top.dataset["role"] = "guide-top";
+  const search = document.createElement("div"); search.className = "guide-search"; search.dataset["role"] = "guide-search";
+  const box = document.createElement("label"); box.className = "guide-search-box";
+  const input = document.createElement("input"); input.type = "search"; input.placeholder = "Search the guide…";
+  input.setAttribute("aria-label", "Search the guide"); input.dataset["role"] = "guide-search-input"; input.dataset["key"] = "guide-search";
+  input.autocomplete = "off"; input.spellcheck = false;
+  const clear = document.createElement("button"); clear.type = "button"; clear.className = "alt guide-search-clear";
+  clear.textContent = "✕"; clear.setAttribute("aria-label", "Clear search"); clear.dataset["role"] = "guide-search-clear"; clear.dataset["key"] = "guide-search-clear";
+  clear.hidden = true;
+  box.append(input, clear);
+  const status = document.createElement("span"); status.className = "guide-search-status"; status.dataset["role"] = "guide-search-status";
+  status.setAttribute("aria-live", "polite");
+  search.append(box, status);
+
+  // ADR-870: "Start here" quick-start strip — one tap to the chapters a new survivor needs first.
+  const quick = document.createElement("div"); quick.className = "guide-quick"; quick.dataset["role"] = "guide-quick";
+  quick.setAttribute("aria-label", "Start here");
+  const ql = document.createElement("span"); ql.className = "guide-quick-label"; ql.textContent = "Start here";
+  quick.append(ql);
+  for (const q of getGuideQuickStart()) {
+    if (!resolved.has(q.section)) continue;
+    const b = document.createElement("button"); b.type = "button"; b.className = "alt";
+    b.dataset["guideQuick"] = q.section; b.dataset["key"] = `guide-quick-${q.section}`;
+    const ic = guideIconKey(q.icon, has);
+    if (ic) { const s = document.createElement("span"); s.className = "guide-icon"; s.dataset["role"] = "ic"; s.dataset["icon"] = ic; s.setAttribute("aria-hidden", "true"); b.append(s); }
+    b.append(document.createTextNode(q.label));
+    b.addEventListener("click", () => jumpTo(q.section));
+    quick.append(b);
+  }
+  top.append(search, quick);
+
   const markSelected = (id: string): void => {
     for (const b of Array.from(list.querySelectorAll<HTMLButtonElement>("button"))) {
       const on = b.dataset["guideSection"] === id;
       // Same tab convention as the chat channels: selected is the plain (green) button, the rest are "alt" —
       // cycleTabs (gamepad LB/RB) reads the current tab from aria-pressed / the missing "alt" class.
-      b.className = on ? "" : "alt"; b.setAttribute("aria-pressed", String(on));
+      b.className = (on ? "" : "alt") + (b.classList.contains("guide-hit") ? " guide-hit" : ""); b.setAttribute("aria-pressed", String(on));
     }
   };
+  const highlight = (): void => { if (query.trim()) highlightGuideMatches(detail, query); };
   const render = (id: string): void => {
     if (id === "discoveries" && journal !== undefined) {
       selectedId = id;
       markSelected(id);
       detail.replaceChildren(...renderJournal(journal, seed));
+      highlight();
       return;
     }
     if (id === "chronicle" && chronicle !== undefined) {
       selectedId = id;
       markSelected(id);
       detail.replaceChildren(...renderChronicle(chronicle));
+      highlight();
       return;
     }
-    const s = resolvedGuideSection(id);
+    const s = resolved.get(id);
     if (!s) return;
     selectedId = id;
     markSelected(id);
-    detail.replaceChildren(...renderGuideSection(s, has));
+    detail.replaceChildren(...renderGuideSection(s, has, jumpTo, chapterNo(id)));
+    detail.scrollTop = 0;
+    highlight();
   };
+  /** ADR-870: open a chapter from a See also link, a Start here button or a search result (clears nothing unless hidden). */
+  function jumpTo(id: string): void {
+    if (query.trim()) { query = ""; input.value = ""; applyFilter(); }
+    render(id);
+    const b = list.querySelector<HTMLButtonElement>(`[data-guide-section="${id}"]`);
+    b?.focus();
+    b?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  /** ADR-870: live filter. Chapters with no match are hidden (and skipped by gamepad LB/RB); matching
+   *  chapters show a hit count. If the open chapter drops out, the first matching chapter opens. */
+  function applyFilter(): void {
+    const q = query.trim();
+    clear.hidden = q.length === 0;
+    quick.hidden = q.length > 0;
+    let chapters = 0; let hits = 0; let firstMatch: string | undefined;
+    for (const b of Array.from(list.querySelectorAll<HTMLButtonElement>("button"))) {
+      const id = b.dataset["guideSection"] ?? "";
+      b.classList.remove("guide-hit"); delete b.dataset["hits"];
+      if (!q) { b.hidden = false; b.disabled = false; continue; }
+      const sec = resolved.get(id);
+      const lines = sec ? [sec.title, ...sectionLines(sec)] : [b.textContent ?? ""];
+      // lines[0] is the intro; the title is matched too, and a title-only match counts as one hit.
+      const n = lines.filter((l) => matchesQuery(l, q)).length;
+      const titleHit = matchesQuery(sec?.title ?? b.textContent ?? "", q);
+      const total = Math.max(n, titleHit ? 1 : 0);
+      if (total > 0) {
+        b.hidden = false; b.disabled = false; chapters++; hits += total;
+        b.classList.add("guide-hit"); b.dataset["hits"] = String(total);
+        firstMatch ??= id;
+      } else { b.hidden = true; b.disabled = true; }
+    }
+    if (!q) { status.textContent = ""; render(selectedId); return; }
+    status.textContent = chapters === 0 ? "No matches" : `${hits} match${hits === 1 ? "" : "es"} in ${chapters} chapter${chapters === 1 ? "" : "s"}`;
+    const cur = list.querySelector<HTMLButtonElement>(`[data-guide-section="${selectedId}"]`);
+    if (chapters === 0) {
+      const empty = document.createElement("p"); empty.className = "guide-empty"; empty.dataset["role"] = "guide-empty";
+      empty.textContent = "Nothing in the guide matches that search. Try a shorter word, like sandbag, flood, pet or boat.";
+      detail.replaceChildren(empty);
+      markSelected("");
+      return;
+    }
+    if (cur?.hidden && firstMatch) render(firstMatch);
+    else render(selectedId);
+  }
+  input.addEventListener("input", () => { query = input.value; applyFilter(); });
+  clear.addEventListener("click", () => { query = ""; input.value = ""; applyFilter(); input.focus(); });
+
   for (const s of sections) {
     const b = document.createElement("button"); b.type = "button";
     b.dataset["guideSection"] = s.id; b.dataset["key"] = `guide-${s.id}`;
@@ -311,7 +571,12 @@ export function buildGuidePanel(initialId?: string, journal?: Discovery[], chron
     b.addEventListener("click", () => render("chronicle"));
     list.append(b);
   }
-  el.append(list, detail);
+  el.append(top, list, detail);
   render(selectedId);
+  // ADR-870 / ADR-282: re-render the open chapter when the player switches °F / °C.
+  if (typeof window !== "undefined") {
+    const onUnit = (): void => { if (!el.isConnected) { window.removeEventListener(TEMP_UNIT_EVENT, onUnit); return; } render(selectedId); };
+    window.addEventListener(TEMP_UNIT_EVENT, onUnit);
+  }
   return el;
 }

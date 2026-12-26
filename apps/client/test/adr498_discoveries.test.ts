@@ -22,19 +22,19 @@ const journal: Discovery[] = [
 ];
 
 describe("ADR-498 the Guide journal panel", () => {
-  test("no journal: the boot Guide keeps its 15 static sections, no Discoveries button", () => {
+  test("no journal: the boot Guide keeps its 19 static sections, no Discoveries button", () => {
     document.body.innerHTML = "";
     const el = buildGuidePanel();
     document.body.append(el);
     expect(sectionButton(document, "discoveries")).toBeNull();
-    expect(document.querySelectorAll("[data-guide-section]").length).toBe(15);
+    expect(document.querySelectorAll("[data-guide-section]").length).toBe(19);
   });
 
   test("a journal adds a Discoveries section; its detail lists the discoveries, most recent first", () => {
     document.body.innerHTML = "";
     const el = buildGuidePanel(undefined, journal);
     document.body.append(el);
-    expect(document.querySelectorAll("[data-guide-section]").length).toBe(16);
+    expect(document.querySelectorAll("[data-guide-section]").length).toBe(20);
     const btn = sectionButton(document, "discoveries");
     expect(btn.textContent).toBe("Discoveries");
     btn.click();
@@ -96,9 +96,9 @@ describe("ADR-498 the in-game Guide carries the player's journal", () => {
       expect(detailText(document)).toContain(discoveryName(w.seed, d));
       expect(detailText(document)).toContain(`(${d.cx}, ${d.cy})`);
     }
-    // Gamepad: cycling forward from the first static section 15 times lands on Discoveries.
+    // Gamepad: cycling forward from the first static section 19 times lands on Discoveries.
     menus.open("guide");
-    for (let i = 0; i < 15; i++) expect(cycleTabs(menus.nav, 1, "tab")).toBe(true);
+    for (let i = 0; i < 19; i++) expect(cycleTabs(menus.nav, 1, "tab")).toBe(true);
     expect(detailText(document)).toContain("Discoveries");
     menus.destroy();
   });

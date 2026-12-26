@@ -51,16 +51,18 @@ describe("ADR-363 guideIconKey (the [data-icon] hook; pet:/mount: art landed in 
 });
 
 describe("ADR-363 buildGuidePanel", () => {
-  test("all 15 sections list in order; every section renders title, intro and all its items", () => {
+  test("all 19 sections list in order; every section renders title, intro and all its items", () => {
     document.body.innerHTML = "";
     const el = buildGuidePanel();
     document.body.append(el);
     const sections = getGuideSections();
-    expect(sections).toHaveLength(15);
+    expect(sections).toHaveLength(19);
     const buttons = Array.from(el.querySelectorAll<HTMLButtonElement>("[data-guide-section]"));
     expect(buttons.map((b) => b.dataset["guideSection"])).toEqual(sections.map((s) => s.id));
     expect(buttons.map((b) => b.textContent)).toEqual(sections.map((s) => s.title));
-    expect(el.querySelector("input,select,textarea")).toBeNull(); // no search box: the list IS the quick-jump
+    // ADR-870: the guide now has one search box (live chapter filter); nothing else is typed into.
+    expect(el.querySelectorAll("input,select,textarea")).toHaveLength(1);
+    expect(el.querySelector("input")?.dataset["role"]).toBe("guide-search-input");
     for (const s of sections) {
       sectionButton(el, s.id).click();
       const r = resolvedGuideSection(s.id)!;
@@ -95,15 +97,15 @@ describe("ADR-363 buildGuidePanel", () => {
     const el = buildGuidePanel();
     document.body.append(el);
     sectionButton(el, "getting-started").click();
-    expect(el.querySelector("[data-role=guide-title] [data-icon]")?.getAttribute("data-icon")).toBe("torch");
+    expect(el.querySelector("[data-role=guide-chapter] [data-icon]")?.getAttribute("data-icon")).toBe("torch");
     sectionButton(el, "animals").click();
-    expect(el.querySelector("[data-role=guide-title] [data-icon]")?.getAttribute("data-icon")).toBe("pet_dog_lab");
+    expect(el.querySelector("[data-role=guide-chapter] [data-icon]")?.getAttribute("data-icon")).toBe("pet_dog_lab");
     sectionButton(el, "mounts-vehicles").click();
-    expect(el.querySelector("[data-role=guide-title] [data-icon]")?.getAttribute("data-icon")).toBe("mount_horse");
+    expect(el.querySelector("[data-role=guide-chapter] [data-icon]")?.getAttribute("data-icon")).toBe("mount_horse");
     sectionButton(el, "storage").click();
     // jsdom has no bundled stylesheet, so has() is true for every candidate and the tiered key wins
     // (in production the shipped CSS has only the plain build_ore_store rule, so that is what renders)
-    expect(el.querySelector("[data-role=guide-title] [data-icon]")?.getAttribute("data-icon")).toMatch(/^build_ore_store/);
+    expect(el.querySelector("[data-role=guide-chapter] [data-icon]")?.getAttribute("data-icon")).toMatch(/^build_ore_store/);
   });
   test("initialId opens on that section", () => {
     document.body.innerHTML = "";
@@ -178,7 +180,7 @@ describe("ADR-363 guide on the main menu", () => {
     button("Guide").click();
     const guide = document.querySelector("[data-role=guide]")!;
     expect(guide).not.toBeNull();
-    expect(guide.querySelectorAll("[data-guide-section]")).toHaveLength(15);
+    expect(guide.querySelectorAll("[data-guide-section]")).toHaveLength(19);
     expect(document.activeElement).toBe(sectionButton(document, "getting-started")); // focus starts on the first section
     sectionButton(document, "diseases").click();
     expect(detailText(document)).toContain("Diseases");
