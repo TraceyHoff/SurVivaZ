@@ -31,6 +31,7 @@ import { hasPrivilege } from "./building/place.js";
 import { emit, XpActivity } from "./events.js";
 import { indexEntity } from "./spawn.js";
 import { TerrainRes, type Terrain } from "./world.js";
+import { weatherAt } from "./weather_field.js"; // ADR-868: basin rain recovery reads the basin's own sky
 import { snowmeltActive } from "./systems/environment.js";
 import { editAt, editIndex, invalidateTerrainIndex, LEVEL_MAX, LEVEL_MIN, terrainDigAt, TERRAIN, tkey, untkey } from "./terrain_depth.js";
 export { LEVEL_MAX, LEVEL_MIN, TERRAIN, TERRAIN_EDIT_RANGE, terrainDigAt, undergroundDepthAt, isUnderground, invalidateTerrainIndex } from "./terrain_depth.js";
@@ -701,12 +702,18 @@ function basinRainRecovery(world: World): void {
   const st = flow(world);
   if (st.lastLedgerTick >= 0 && world.tick - st.lastLedgerTick < TERRAIN.reseedEveryTicks) return;
   st.lastLedgerTick = world.tick;
-  const kind = world.env(Weather)?.kind;
   // ADR-722: during the spring snowmelt window, meltwater pays basin volume back like rain.
-  if (kind !== WeatherKind.Rain && kind !== WeatherKind.Storm && !snowmeltActive(world)) return;
+  const melt = snowmeltActive(world);
   for (const [id, b] of st.basins) {
     const full = capacityAt(b, 0);
     if (b.volume >= full) continue;
+    // ADR-868: rain recovery is per basin — the weather at the basin's own anchor tile
+    // (its first source tile) decides, so a storm two cells away does not refill this lake.
+    if (!melt) {
+      const anchor = b.sources.values().next().value as number | undefined;
+      const kind = anchor !== undefined ? weatherAt(world, ...untkey(anchor)).kind : world.env(Weather)?.kind;
+      if (kind !== WeatherKind.Rain && kind !== WeatherKind.Storm) continue;
+    }
     b.volume = Math.min(full, b.volume + TERRAIN.basinDryUnits / 2);
     refreshBasinLevel(st, id, b);
   }

@@ -27,6 +27,7 @@ import { TerrainRes } from "../world.js";
 import { batteryLossPerDay, POWER, POWER_WHY, powerHeatOf, powerSpecFor, type PowerSpec } from "./data.js";
 export { addPowerState } from "./state.js";
 import { PowerToggleCmd } from "./commands.js";
+import { cellCoordsAt, regionsOf, weatherAt } from "../weather_field.js"; // ADR-868: per-cell weather for sources
 
 const DT = POWER.everyTicks / DEFAULT_TICK_HZ; // seconds of sim time per solve
 const WH = DT / 3600; // watt -> watt-hours per solve
@@ -91,7 +92,9 @@ function buildTopology(world: World, defs: GameDefs, list: Entity[], sig: string
 }
 
 /** Per-solve globals: solar factor (sun elevation x season x weather), wind speed, the reasons behind them, and the freeze. */
-interface Env { solar: number; wind: number; sun: number; kind: number; weatherMul: number; frozen: boolean; outside: (x: number, y: number) => number; trees: { x: number; y: number }[] }
+/** ADR-868: solar / wind are sampled per position (cached per weather cell per solve) —
+ *  a panel under a storm cell and a turbine in the clear cell beside it solve differently. */
+interface Env { solarAt: (x: number, y: number) => { solar: number; kind: number; weatherMul: number }; windAt: (x: number, y: number) => number; sun: number; frozen: boolean; outside: (x: number, y: number) => number; trees: { x: number; y: number }[] }
 /** ADR-698: tree resource kinds (def key "tree" or "*_tree"; a stump is not a tree), resolved once per world. */
 const treeKindsByWorld = new WeakMap<World, Set<number>>();
 function treeKinds(world: World): Set<number> {
@@ -110,7 +113,7 @@ function treesNear(env: Env, x: number, y: number, r: number): number {
   return n;
 }
 function environment(world: World): Env {
-  let sun = 1, wind = 0, kind = 0, weatherMul = 1;
+  let sun = 1;
   const tod = timeOfDay(world);
   if (tod.dayLengthTicks > 0 && tod.sun) {
     const { sunrise, sunset } = tod.sun; const h = tod.hours;
@@ -118,10 +121,24 @@ function environment(world: World): Env {
   }
   const w = seasonAt(world).weights; const sm = POWER.solar.seasonMul;
   const season = (w[0] ?? 1) * (sm.summer ?? 1) + (w[1] ?? 0) * (sm.fall ?? 1) + (w[2] ?? 0) * (sm.winter ?? 1) + (w[3] ?? 0) * (sm.spring ?? 1);
-  try {
-    const wx = world.env(Weather); const m = POWER.solar.weatherMul[String(wx.kind)] ?? 1;
-    kind = wx.kind; weatherMul = 1 + (m - 1) * Math.min(1, Math.max(0.5, wx.intensity || 1)); wind = wx.windSpeed;
-  } catch { /* no weather env: clear, calm */ }
+  // ADR-868: per-position weather for sources, cached per weather cell for the solve.
+  const cellSamples = new Map<string, { solar: number; wind: number; kind: number; weatherMul: number }>();
+  const sampleAt = (x: number, y: number): { solar: number; wind: number; kind: number; weatherMul: number } => {
+    let regions; try { regions = regionsOf(world); } catch { regions = undefined; }
+    const { cx, cy } = regions ? cellCoordsAt(regions, x, y) : { cx: 0, cy: 0 };
+    const k = `${cx},${cy}`; let v = cellSamples.get(k);
+    if (v === undefined) {
+      try {
+        const wx = weatherAt(world, x, y, regions); const m = POWER.solar.weatherMul[String(wx.kind)] ?? 1;
+        const weatherMul = 1 + (m - 1) * Math.min(1, Math.max(0.5, wx.intensity || 1));
+        v = { solar: Math.max(0, sun * season * weatherMul), wind: wx.windSpeed, kind: wx.kind, weatherMul };
+      } catch { v = { solar: Math.max(0, sun * season), wind: 0, kind: 0, weatherMul: 1 }; /* no weather field: clear, calm */ }
+      cellSamples.set(k, v);
+    }
+    return v;
+  };
+  const solarAt = (x: number, y: number) => sampleAt(x, y);
+  const windAt = (x: number, y: number) => sampleAt(x, y).wind;
   let frozen = false; try { frozen = isWaterFrozen(world); } catch { frozen = false; }
   const cells = new Map<string, number>(); // outdoor air per 8-tile cell, sampled lazily once per solve (powered-tier rooms)
   const outside = (x: number, y: number): number => { const k = `${Math.floor(x / 8)},${Math.floor(y / 8)}`; let v = cells.get(k); if (v === undefined) { try { v = ambientTemperature(world, x, y); } catch { v = POWER.poweredTier.holdC; } cells.set(k, v); } return v; };
@@ -131,7 +148,7 @@ function environment(world: World): Env {
     if (!kinds.has(world.getField(e, ResourceNode, "kind") ?? -1)) continue;
     const t = world.get(e, Transform); if (t) trees.push({ x: t.x, y: t.y });
   }
-  return { solar: Math.max(0, sun * season * weatherMul), wind, sun: sun * season, kind, weatherMul, frozen, outside, trees };
+  return { solarAt, windAt, sun: sun * season, frozen, outside, trees };
 }
 /** Wind turbine output fraction for a hub wind speed (tiles/s): cubic-ish ramp from cutIn to rated, 0 above cutOut. */
 export function windFraction(speed: number): number {
@@ -149,15 +166,17 @@ function sourceOutput(world: World, n: Node, env: Env): { w: number; why: number
       if (isUnderground(world, n.x, n.y)) return { w: 0, why: POWER_WHY.underground };
       // ADR-698: canopy shade — trees close to a panel cut its light.
       const shade = Math.min(POWER.solar.shadeMax, treesNear(env, n.x, n.y, POWER.solar.shadeRadius) * POWER.solar.shadePerTree);
-      const w = p * env.solar * (1 - shade);
-      const why = env.sun <= 0 ? POWER_WHY.night : shade >= 0.35 ? POWER_WHY.shaded : env.weatherMul < 0.9 ? POWER_WHY.weather + env.kind : env.sun < 0.5 ? POWER_WHY.lowSun : POWER_WHY.sunny;
+      const sol = env.solarAt(n.x, n.y); // ADR-868: the panel's own cell
+      const w = p * sol.solar * (1 - shade);
+      const why = env.sun <= 0 ? POWER_WHY.night : shade >= 0.35 ? POWER_WHY.shaded : sol.weatherMul < 0.9 ? POWER_WHY.weather + sol.kind : env.sun < 0.5 ? POWER_WHY.lowSun : POWER_WHY.sunny;
       return { w, why };
     }
     case "wind": {
       // ADR-698: shelter — trees close to a turbine bleed off the wind before it reaches the hub.
       const shelter = Math.min(POWER.wind.shelterMax, treesNear(env, n.x, n.y, POWER.wind.shelterRadius) * POWER.wind.shelterPerTree);
-      const v = env.wind * (n.spec.reach >= 10 ? POWER.wind.largeHubMul : 1) * (1 - shelter); const f = windFraction(v);
-      const why = v >= POWER.wind.cutOut ? POWER_WHY.tooWindy : f <= 0 && shelter >= 0.3 && env.wind >= POWER.wind.cutIn ? POWER_WHY.sheltered : f <= 0 ? POWER_WHY.calm : f < 0.5 ? POWER_WHY.lightWind : POWER_WHY.strongWind;
+      const localWind = env.windAt(n.x, n.y); // ADR-868: the turbine's own cell
+      const v = localWind * (n.spec.reach >= 10 ? POWER.wind.largeHubMul : 1) * (1 - shelter); const f = windFraction(v);
+      const why = v >= POWER.wind.cutOut ? POWER_WHY.tooWindy : f <= 0 && shelter >= 0.3 && localWind >= POWER.wind.cutIn ? POWER_WHY.sheltered : f <= 0 ? POWER_WHY.calm : f < 0.5 ? POWER_WHY.lightWind : POWER_WHY.strongWind;
       return { w: p * f, why };
     }
     case "water": {

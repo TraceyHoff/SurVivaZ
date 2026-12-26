@@ -9,6 +9,7 @@ const _popSteer: SteerScratch = { dx: 0, dy: 0, facing: 0 };
 import { LootSource, tagLootSource } from "./loot_labels.js";
 import { lootBagInit } from "./loot_despawn.js";
 import { Mount, Pet } from "./components.js";
+import { weatherAt } from "./weather_field.js"; // ADR-868
 import { luresMount, mountSpeciesOfAnimal } from "./mount_defs.js";
 import { isTameableAnimalKey } from "./tameable_defs.js";
 import { DEFAULT_TICK_HZ, Permissions, Season, SeasonId, Transform, Weather, defineResource, entityIndex, seasonAt, timeOfDay, type Entity, type World } from "@engine/core";
@@ -794,7 +795,7 @@ export function findDrinkShore(world: World, x: number, y: number, radius: numbe
  * is `rain < 1`, heat shade is `sun < 1`.
  */
 export function shadeLingerAt(world: World, x: number, y: number): boolean {
-  const w = world.env(Weather);
+  const w = weatherAt(world, x, y); // ADR-868: the animal's own sky
   if (!isRaining(w.kind) && w.kind !== WeatherKind.Heat) return false;
   const sh = shelterAt(world, x, y, 0, w.windDir);
   return isRaining(w.kind) ? sh.rain < 1 : sh.sun < 1;
@@ -1519,7 +1520,7 @@ export function animalAISystem(world: World, dt: number): void {
           // sends it to tree-canopy cover to wait the storm out (the directed search
           // findCoverTile; an animal already under canopy or a roof stays put). Lookups run
           // only here, on the think tick, over the same bounded radii as the drink search.
-          const wkind = world.env(Weather).kind;
+          const wkind = weatherAt(world, tx, ty).kind; // ADR-868: the animal's own sky
           if (wkind === WeatherKind.Storm) {
             if (populationTile(world, Math.floor(tx), Math.floor(ty)) === FOREST_TILE || shadeLingerAt(world, tx, ty)) {
               state = AnimalState.Idle; gx = tx; gy = ty; // under cover: wait it out

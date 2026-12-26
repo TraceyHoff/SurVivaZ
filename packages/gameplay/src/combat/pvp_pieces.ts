@@ -19,7 +19,7 @@ import { secondsToTicks, ToolKind, WeatherKind, type PieceDef } from "../defs.js
 import { emit, Extinguished, Ignited, LightningStruck, RaidAlarm, WeatherChanged } from "../events.js";
 import { depleteNode } from "../systems/gathering.js";
 import { isRaining, setSmellEmitter } from "../realism.js";
-import { weatherSpells } from "../spells.js"; // ADR-798: historical weather for fire catch-up
+import { spellLogAt, weatherAt, weatherFieldPeek } from "../weather_field.js"; // ADR-868: weather at the fire's / strike's position; the burn chunk's own cell log (ADR-798 semantics, per cell)
 import { spawnResourceNode } from "../spawn.js"; // ADR-469: fallen log for a lightning-felled tree
 import { applyDamage } from "./combat.js";
 import { damagePiece, maxHpOf, structureDamageSystem } from "../building/integrity.js";
@@ -150,15 +150,19 @@ export interface BurnWeather { wet: boolean; windDir: number; windSpeed: number 
  * In the resident call every burning entity is in scope; in catch-up only the loading
  * chunk's entities are — neither processing nor spread may cross the scope boundary.
  */
-function burnCheckPass(world: World, bw: BurnWeather, inScope: (e: Entity) => boolean): void {
-  const wet = bw.wet;
-  const w = { windDir: bw.windDir, windSpeed: bw.windSpeed };
+function burnCheckPass(world: World, sample: (x: number, y: number) => BurnWeather, inScope: (e: Entity) => boolean): void {
   const burning = [...world.query([Burning])].filter(inScope).sort((a, b) => a - b);
   // ADR-468: cap concurrent burning vegetation so a dry summer cannot DoS the sim — counted once
   // per check from the snapshot; spread ignitions increment it, so the cap holds within the pass.
   let burningVeg = 0; for (const e of burning) if (world.has(e, ResourceNode) || isCropFire(world, e)) burningVeg++;
   for (const e of burning) {
     const b = world.get(e, Burning)!; if (!b.lit) continue;
+    // ADR-868: the weather at THIS fire — rain quenches and wind fans per position, so a fire
+    // across a cell border burns under its own sky. (Positionless entities read as dry calm.)
+    const ep = pos(world, e);
+    const bw = ep ? sample(ep.x, ep.y) : { wet: false, windDir: 0, windSpeed: 0 };
+    const wet = bw.wet;
+    const w = { windDir: bw.windDir, windSpeed: bw.windSpeed };
     const isPiece = world.has(e, BuildPiece);
     const isNode = !isPiece && world.has(e, ResourceNode); // ADR-468: burning vegetation
     const isCrop = !isPiece && !isNode && isCropFire(world, e); // ADR-786: crops burn as vegetation
@@ -235,8 +239,10 @@ function burnCheckPass(world: World, bw: BurnWeather, inScope: (e: Entity) => bo
 export function burningSystem(world: World, dt: number): void {
   if (!isAuthority(world) || world.isReplaying) return;
   const every = Math.max(1, secondsToTicks(FIRE.checkSeconds, dt)); if (world.tick % every !== 0) return;
-  const w = world.env(Weather);
-  burnCheckPass(world, { wet: w.kind === WeatherKind.Rain || w.kind === WeatherKind.Storm, windDir: w.windDir, windSpeed: w.windSpeed }, () => true);
+  burnCheckPass(world, (x, y) => {
+    const s = weatherAt(world, x, y);
+    return { wet: s.kind === WeatherKind.Rain || s.kind === WeatherKind.Storm, windDir: s.windDir, windSpeed: s.windSpeed };
+  }, () => true);
 }
 
 /**
@@ -359,15 +365,16 @@ export function applyChunkBurnCatchUp(world: World, key: ChunkKey): void {
     const p = pos(world, e);
     return p !== undefined && tileToChunk(Math.floor(p.x)) === cx && tileToChunk(Math.floor(p.y)) === cy;
   };
-  const log = weatherSpells(world);
+  const log = spellLogAt(world, cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2); // ADR-868: the burn chunk's own cell log
   for (let i = 1; i <= checks; i++) {
     let any = false;
     for (const e of world.query([Burning])) if (world.getField(e, Burning, "lit") && inScope(e)) { any = true; break; }
     if (!any) break; // everything burned out / was destroyed: the remaining checks change nothing
     const spell = log.spellAt(rec.tick + i * ticksPerCheck);
-    burnCheckPass(world, spell
+    const historical: BurnWeather = spell
       ? { wet: isRaining(spell.kind), windDir: spell.windDir, windSpeed: spell.windSpeed }
-      : { wet: false, windDir: 0, windSpeed: 0 }, inScope);
+      : { wet: false, windDir: 0, windSpeed: 0 };
+    burnCheckPass(world, () => historical, inScope);
     // damagePiece only queues; the resident tick applies it via structureDamageSystem.
     // Run it per check so a piece whose hp runs out mid-catch-up is destroyed (and stops
     // spreading) at the same point it would have been in resident play.
@@ -487,7 +494,7 @@ export function resolveWorldLightningStrike(world: World, rng: { next(): number;
   if (isResidentAt(world, x, y)) {
     // ADR-866: a live strike is a presentation event too (bolt at the point + distance-delayed
     // thunder on clients). Pending strikes below never emit — on load they are fire / aftermath.
-    emit(world, LightningStruck, { x, y, dry: world.env(Weather).kind === WeatherKind.HeatLightning });
+    emit(world, LightningStruck, { x, y, dry: weatherAt(world, x, y).kind === WeatherKind.HeatLightning }); // ADR-868: the strike point's own cell decides dryness
     return resolveStrikeAtPoint(world, x, y);
   }
   pendingStrikes(world).add(x, y, world.tick);
@@ -554,7 +561,11 @@ const HeatStrikeRes = defineResource<{ nextTick: number }>("gameplay.HeatStrike"
 export function heatLightningSystem(world: World, dt: number): void {
   if (!isAuthority(world) || world.isReplaying) return;
   const st = world.getResource(HeatStrikeRes);
-  if (world.env(Weather).kind !== WeatherKind.HeatLightning) { if (st) st.nextTick = 0; return; }
+  // ADR-868: heat lightning is live while ANY awake cell (the home cell included) runs it —
+  // strikes stay world-wide (ADR-796), so a drought break two cells away still cracks the sky.
+  const anyHeat = world.env(Weather).kind === WeatherKind.HeatLightning
+    || [...(weatherFieldPeek(world)?.cells.values() ?? [])].some((c) => c.live.kind === WeatherKind.HeatLightning);
+  if (!anyHeat) { if (st) st.nextTick = 0; return; }
   if (!st) { world.setResource(HeatStrikeRes, { nextTick: world.tick + 1 }); return; }
   if (st.nextTick === 0) { st.nextTick = world.tick + 1; return; } // first strike lands as the kind settles
   if (world.tick < st.nextTick) return;

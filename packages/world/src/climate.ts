@@ -72,14 +72,24 @@ export const DefaultClimateModel: ClimateModel = {
 };
 export interface ClimateConfig { source: BaseClimateSource; model: ClimateModel }
 export const ClimateRes = defineResource<ClimateConfig>("Climate");
+/** ADR-868: an optional positional weather sampler. When installed (gameplay installs its
+ *  regional weatherAt), climateAt reads the weather AT the sampled position — the cell's kind
+ *  and the blended continuous fields — instead of the single global Weather component. Worlds
+ *  without it (world-package tests, tools) keep the component read verbatim. */
+export type WeatherSampler = (world: World, x: number, y: number) => WeatherState;
+export const WeatherSamplerRes = defineResource<WeatherSampler>("WeatherSampler");
+export function installWeatherSampler(world: World, sampler: WeatherSampler): void { world.setResource(WeatherSamplerRes, sampler); }
 /** Register the base climate source (e.g. ProceduralGenerator) and an optional gameplay ClimateModel. */
 export function installClimate(world: World, source: BaseClimateSource, model: ClimateModel = DefaultClimateModel): void {
   world.setResource(ClimateRes, { source, model });
 }
 export function setClimateModel(world: World, model: ClimateModel): void { world.resource(ClimateRes).model = model; }
-/** Climate at a world position now: base(tile) + model(time of day, environment Weather). */
+/** Climate at a world position now: base(tile) + model(time of day, weather at that position). */
 export function climateAt(world: World, x: number, y: number): ClimateSample {
-  const cfg = world.resource(ClimateRes); const w = world.env(Weather);
+  const cfg = world.resource(ClimateRes);
+  const sampler = world.getResource(WeatherSamplerRes);
+  if (sampler) return cfg.model.sample(cfg.source.baseClimate(Math.floor(x), Math.floor(y)), { time: timeOfDay(world), x, y, weather: sampler(world, x, y) });
+  const w = world.env(Weather);
   return cfg.model.sample(cfg.source.baseClimate(Math.floor(x), Math.floor(y)), {
     time: timeOfDay(world), x, y, weather: { kind: w.kind, intensity: w.intensity, windDir: w.windDir, windSpeed: w.windSpeed, cloud: w.cloud, airWet: w.airWet },
   });

@@ -21,6 +21,7 @@ import { gameplayDefs } from "../config.js";
 import { containerDisplayName, titleCaseKey } from "../container_name.js";
 import { carriedBags } from "../stance.js";
 import type { ItemCount } from "../defs.js";
+import { weatherAt } from "../weather_field.js"; // ADR-868
 import { countItem, hasBrushInHotbar, listSlots, readSlots, slotItem, slotsWeight } from "../inventory.js";
 import { QUALITY_NAMES } from "../quality.js";
 import { itemInfo, type NameLookup } from "../economy/provenance.js";
@@ -74,7 +75,7 @@ const nameOf = (c: MenuCtx, playerId: number): string => (playerId ? c.names?.ge
 const withNames = (w: World, l: readonly ItemCount[], who?: Entity) => l.map((i) => ({ item: i.item, name: itemName(w, i.item), count: i.count, have: who !== undefined ? countItem(w, who, i.item) : 0 }));
 
 // ---- inventory --------------------------------------------------------------------------------------
-export interface InventorySlotView { slot: number; item: number; /** manifest icon key (ItemDef.spriteKey: `sprite` override, else item key) */ icon: string; name: string; count: number; durability: number; crafterId: number; crafterName: string; tooltip: string; /** ADR-128: context action for consumables ("eat" | "drink" | "apply"), else undefined */ consume?: "eat" | "drink" | "apply";
+export interface InventorySlotView { slot: number; item: number; /** manifest icon key (ItemDef.spriteKey: `sprite` override, else item key) */ icon: string; name: string; count: number; durability: number; crafterId: number; crafterName: string; tooltip: string; /** ADR-128: context action for consumables ("eat" | "drink" | "apply"), else undefined. ADR-868: "read" for the barometer. */ consume?: "eat" | "drink" | "apply" | "read";
   /** ADR-135: how the slot equips ("hand" = main hand via EquipCmd, "wear" = gear slot via WearCmd) and whether it is equipped now */ equip?: "hand" | "wear"; equipped?: boolean; /** ADR-290: remaining liquid in a fillable container (sips > 0), else undefined */ fill?: LiquidFill }
 /** ADR-290: remaining fill of a liquid container: `sips` left of `max` (ItemDef.sips), `frac` 0..1, and the liquid kind. */
 export interface LiquidFill { sips: number; max: number; frac: number; liquid: "water" | "boiled_water" }
@@ -84,9 +85,12 @@ export function liquidFill(w: World, item: number, durability: number): LiquidFi
   const d = gameplayDefs(w).items.get(item); const max = d?.sips ?? 0; if (!d || max <= 0) return undefined;
   const sips = Math.max(0, Math.min(max, Math.floor(durability))); return { sips, max, frac: sips / max, liquid: d.boiled ? "boiled_water" : "water" };
 }
-/** ADR-128: "eat" / "drink" for consumables (liquid containers and thirst-only food drink), undefined otherwise. */
-export function consumeKind(w: World, item: number): "eat" | "drink" | "apply" | undefined {
-  const d = gameplayDefs(w).items.get(item); if (!d?.food) return undefined;
+/** ADR-128: "eat" / "drink" for consumables (liquid containers and thirst-only food drink), undefined otherwise.
+ *  ADR-868: the barometer is "read" — a Use that shows its forecast instead of consuming anything. */
+export function consumeKind(w: World, item: number): "eat" | "drink" | "apply" | "read" | undefined {
+  const d = gameplayDefs(w).items.get(item); if (!d) return undefined;
+  if (d.tool?.kind === ToolKind.Barometer) return "read";
+  if (!d.food) return undefined;
   if (d.cures.length && !d.food.hunger && !d.food.thirst && !d.food.health) return "apply";
   return d.sips > 0 || (d.food.thirst > 0 && d.food.hunger <= 0) ? "drink" : "eat";
 }
@@ -406,10 +410,11 @@ export function characterSheetView(c: MenuCtx): CharacterSheetView | undefined {
   const wet = w.getField(p, Exposure, "wetness") ?? 0;
   const heat = t ? heatAt(w, t.x, t.y, t.z) : 0;
   const env = gameplayDefs(w).environment;
-  const wdef = weatherDef(env, w.env(Weather).kind as WeatherKind);
+  const ws = t ? weatherAt(w, t.x, t.y) : undefined; // ADR-868: the sheet reads the player's own sky
+  const wdef = weatherDef(env, (ws?.kind ?? w.env(Weather).kind) as WeatherKind);
   const gettingWetter = wdef.wetnessPerSec > 0 && (air?.exposure ?? 1) > 0;
   const sh = t ? shelterAt(w, t.x, t.y, t.z) : undefined;
-  const dryRate = entityDryRate(env, { heat, windExposure: sh?.wind ?? 0, windSpeed: w.env(Weather).windSpeed, humidity: t ? ambientHumidity(w, t.x, t.y) : 0.5, ambientC: ambient, sunLevel: dryingSunCurve(w) * (sh?.sun ?? 0) });
+  const dryRate = entityDryRate(env, { heat, windExposure: sh?.wind ?? 0, windSpeed: ws?.windSpeed ?? w.env(Weather).windSpeed, humidity: t ? ambientHumidity(w, t.x, t.y) : 0.5, ambientC: ambient, sunLevel: (t ? dryingSunCurve(w, t.x, t.y) : dryingSunCurve(w)) * (sh?.sun ?? 0) });
   const care = careStatus(w, p);
   const insClothing = w.getField(p, Exposure, "insulation") ?? 0;
   return {

@@ -5,6 +5,7 @@
  */
 import { thirstyPlantsInFront, waterFromContainer } from "../farming.js";
 import { drawFromWell, drinkWaterChance } from "../wells.js"; // ADR-471: river risk + well draw
+import { weatherAt } from "../weather_field.js"; // ADR-868
 import { temperatureTier } from "../exposure-stages.js";
 import { stanceMode, STANCE } from "../stance.js";
 import { StanceMode } from "../components.js";
@@ -282,7 +283,7 @@ export function vitalsSystem(world: World, dt: number): void {
       // wind is gale-force, body temperature drains coldDrain.mul x faster toward the cold. All three
       // conditions, not any one: cold alone, wet alone or wind alone already have their (weaker) effects.
       // The bite only speeds the arrival at the freezing tier — it adds no second damage channel.
-      const bite = felt < env.coldBuffBelow && ex.data.wetness[ex.slot(idx)]! >= vt.coldDrain.wetMin && world.env(Weather).windSpeed >= vt.coldDrain.windMin ? vt.coldDrain.mul : 1;
+      const bite = felt < env.coldBuffBelow && ex.data.wetness[ex.slot(idx)]! >= vt.coldDrain.wetMin && (t ? weatherAt(world, t.x, t.y).windSpeed : world.env(Weather).windSpeed) >= vt.coldDrain.windMin ? vt.coldDrain.mul : 1; // ADR-868: wind at the body
       if (felt < vt.comfortMin) body -= (vt.comfortMin - felt) * vt.bodyTempChangePerDegreePerSec * bite * dt;
       else if (felt > vt.comfortMax) body += (felt - vt.comfortMax) * vt.bodyTempChangePerDegreePerSec * dt;
       else {

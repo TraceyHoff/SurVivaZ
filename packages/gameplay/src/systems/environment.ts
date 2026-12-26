@@ -27,6 +27,7 @@ import { inDeepWater, inWater } from "./movement.js";
 import { FREEZING_C, isWaterFrozen } from "../frozen.js"; // ADR-450: the constant lives in frozen.ts (cycle-free home)
 import { TerrainRes, ChunkSurfaces, ensureChunkSurface, snowRemainder } from "../world.js"; // ADR-466: snow remainder + chunk-centre water check
 import { spellKeepTicks, weatherSpells } from "../spells.js"; // ADR-798: the spell log applySpell records into
+import { cellRng, emitFrontsFrom, homeCell, mirrorHomeFromComponent, spellLogAt, syncHomeFromComponent, updateCellPressure, weatherAt, weatherField, weatherRegionsOf, type WeatherCell, type WeatherCellLive, type WeatherCellRamp, type WeatherRegions } from "../weather_field.js"; // ADR-868: regional cells + fronts + pressure
 import { isSpringAt } from "../river_current.js"; // ADR-723
 import { isUnderground, TERRAIN } from "../terrain_depth.js";
 import { wellDryCheck } from "../wells.js"; // ADR-471: well dry-drain on dry-day boundaries
@@ -71,10 +72,12 @@ export function weatherAllowed(env: EnvironmentTuning, si: SeasonInfo, kind: num
   return inTable(si.index) || (si.blend > 0 && inTable(si.next));
 }
 
-/** The weather table in force (season table, crossing into the next one with probability = blend). */
-function weatherTable(world: World, env: EnvironmentTuning, si: SeasonInfo): readonly WeatherDef[] {
+/** The weather table in force (season table, crossing into the next one with probability = blend).
+ *  ADR-868: the blend draw comes from `rng` (the home cell keeps world.rng; other cells draw
+ *  from their own stream, so a neighbour's roll can never shift the home sequence). */
+function weatherTable(world: World, env: EnvironmentTuning, si: SeasonInfo, rng: { next(): number } = world.rng): readonly WeatherDef[] {
   const st = env.seasons; if (!st || si.lengthDays <= 0) return env.weather;
-  const i = si.blend > 0 && world.rng.next() < si.blend ? si.next : si.index;
+  const i = si.blend > 0 && rng.next() < si.blend ? si.next : si.index;
   return st.seasons[i]!.weather;
 }
 
@@ -327,6 +330,14 @@ function easeWeather(world: World, dt: number): void {
     r.tCloud = cloudTargetFor(weatherDef(gameplayDefs(world).environment, w.kind as WeatherKind), w.endsAtTick);
     return;
   }
+  easeCellLive(world, w, r, dt);
+}
+
+/** ADR-868: easeCellLive is easeWeather's math over any cell's live + ramp pair (the home cell
+ *  passes the Weather component + WeatherRamp resource, so its arithmetic is bit-identical to
+ *  the pre-868 path). The caller guarantees the ramp manages the live spell (kind + endsAt
+ *  agree); snap-managed pairs (startTick -1) ease plainly with no gust / envelope modulation. */
+function easeCellLive(world: World, w: WeatherCellLive, r: WeatherCellRamp, dt: number): void {
   const env = gameplayDefs(world).environment;
   const ramp = env.weatherRampSeconds ?? 90;
   if (!(ramp > 0) || !(dt > 0)) return;
@@ -400,9 +411,141 @@ function applySpell(world: World, dt: number, def: WeatherDef, fixedTicks?: numb
   emit(world, WeatherChanged, { from, to: def.kind, intensity: tIntensity, ticks });
 }
 
+/** ADR-868: applySpell for a non-home cell — the same draw order (intensity, wind speed, wind
+ *  dir, duration) from the CELL's own hash-seeded stream, the same targets / cloud pick / spell
+ *  log recording (into the cell's own log), and a WeatherChanged carrying the cell coords so
+ *  position-aware consumers (flood seeding, lightning) can place it; home-only consumers
+ *  (wells) ignore coord-carrying events. `cause` "pattern" suppresses front emission: ADR-701
+ *  patterns are climate-scale and land everywhere at once. */
+function applyCellSpell(world: World, cell: WeatherCell, dt: number, def: WeatherDef, fixedTicks: number | undefined, cause: "roll" | "adopt" | "pattern", regions: WeatherRegions): void {
+  const rng = cellRng(world, cell);
+  const live = cell.live;
+  const from = live.kind as WeatherKind;
+  live.kind = def.kind;
+  const tIntensity = rng.range(def.intensity[0], def.intensity[1]);
+  const tWindSpeed = rng.range(def.windSpeed[0], def.windSpeed[1]);
+  const tWindDir = rng.range(-Math.PI, Math.PI);
+  const ticks = fixedTicks ?? secondsToTicks(rng.range(def.durationSeconds[0], def.durationSeconds[1]), dt);
+  live.endsAtTick = world.tick + ticks + 1;
+  cell.ramp = { kind: def.kind, endsAt: live.endsAtTick, tIntensity, tWindSpeed, tWindDir, tCloud: cloudTargetFor(def, world.tick), startTick: world.tick };
+  cell.spellCounter++;
+  cell.log.record(def.kind, tIntensity, tWindSpeed, tWindDir, world.tick, spellKeepTicks(world));
+  emit(world, WeatherChanged, { from, to: def.kind, intensity: tIntensity, ticks, cellX: cell.cx, cellY: cell.cy });
+  if (cause !== "pattern") emitFrontsFrom(world, cell, def.kind, regions);
+}
+
+function weightedIndexRng(rng: { next(): number }, weights: readonly number[]): number {
+  let total = 0; for (const x of weights) total += Math.max(0, x);
+  let r = rng.next() * total;
+  for (let i = 0; i < weights.length; i++) { r -= Math.max(0, weights[i]!); if (r < 0) return i; }
+  return weights.length - 1;
+}
+
+/** ADR-868: a non-home cell's free roll — the legacy roll guards verbatim (day-zero rain gate,
+ *  heat season-age gate, ADR-796 heat-lightning eligibility, Task 23 snow gate, ADR-867 fog
+ *  formation off the CELL's own humidity / wind target, ADR-627 ladder bias), drawn from the
+ *  cell's stream. */
+function rollCellSpell(world: World, cell: WeatherCell, dt: number, env: EnvironmentTuning, si: SeasonInfo, time: TimeOfDayInfo, regions: WeatherRegions): void {
+  const rng = cellRng(world, cell);
+  const table = weatherTable(world, env, si, rng);
+  const atm = weatherAtmosphereOf(env);
+  const fogBoost = fogFormationApplies(atm, Math.min(1, 0.5 + cell.live.airWet), cell.ramp.kind >= 0 ? cell.ramp.tWindSpeed : cell.live.windSpeed, time.t);
+  const firstDay = timeOfDay(world).day === 0;
+  const rollTable = table.map((d) => {
+    if (firstDay && isRaining(d.kind)) return { ...d, weight: 0 };
+    if (d.kind === WeatherKind.Heat && si.lengthDays > 0 && si.into < 1) return { ...d, weight: 0 };
+    if (d.kind === WeatherKind.HeatLightning && !heatLightningEligible(world)) return { ...d, weight: 0 };
+    if (isSnowing(d.kind) && !snowAllowed(env, si, time)) return { ...d, weight: 0 };
+    if (fogBoost && d.kind === WeatherKind.Fog) return { ...d, weight: d.weight * atm.fogWeightMul };
+    return d;
+  });
+  const def = rollTable.some((d) => d.weight > 0) ? rollTable[weightedIndexRng(rng, biasedWeatherWeights(rollTable, cell.live.kind))]! : NEUTRAL;
+  applyCellSpell(world, cell, dt, def, undefined, "roll", regions);
+}
+
+/** ADR-868: advance one non-home cell: ease, pressure, then expiry processing — pattern
+ *  imposition (ADR-701 patterns stay global), front adoption (an arrived front whose spell
+ *  has ended is adopted instead of a free roll, then re-emitted onward), or a free roll. */
+function tickCell(world: World, cell: WeatherCell, dt: number, env: EnvironmentTuning, si: SeasonInfo, time: TimeOfDayInfo, regions: WeatherRegions): void {
+  easeCellLive(world, cell.live, cell.ramp, dt);
+  updateCellPressure(world, cell, dt, regions);
+  if (cell.live.endsAtTick === PINNED) return;
+  const pat = weatherPattern(world);
+  if (pat.pattern !== 0) {
+    const want = patternKind(env, si, time, pat.pattern);
+    if (cell.live.kind === want && world.tick < cell.live.endsAtTick) return;
+    const fixed = pat.endsAtTick - world.tick - 1;
+    if (fixed > 0) applyCellSpell(world, cell, dt, seasonalWeatherDef(env, si, want), fixed, "pattern", regions);
+    return;
+  }
+  const firstDay = timeOfDay(world).day === 0;
+  const rainOk = !firstDay || !isRaining(cell.live.kind);
+  const snowOk = !isSnowing(cell.live.kind) || snowAllowed(env, si, time);
+  if (rainOk && world.tick < cell.live.endsAtTick && weatherAllowed(env, si, cell.live.kind) && snowOk) return;
+  const fr = cell.pendingFront;
+  if (fr && fr.arriveTick <= world.tick) {
+    cell.pendingFront = undefined;
+    applyCellSpell(world, cell, dt, seasonalWeatherDef(env, si, fr.kind as WeatherKind), undefined, "adopt", regions);
+    return;
+  }
+  rollCellSpell(world, cell, dt, env, si, time, regions);
+}
+
+/** ADR-868: the home cell adopts an arrived front whose spell has ended BEFORE the legacy
+ *  body runs, through the legacy applySpell itself — identical draws, log and event to a
+ *  home free roll of that kind; the legacy body then sees a running spell and returns. */
+function adoptHomeFront(world: World, dt: number, env: EnvironmentTuning): void {
+  const regions = weatherRegionsOf(env);
+  const home = homeCell(world, regions);
+  const fr = home.pendingFront;
+  if (!fr || fr.arriveTick > world.tick) return;
+  const w = world.env(Weather);
+  if (w.endsAtTick === PINNED || world.tick < w.endsAtTick) return;
+  if (weatherPattern(world).pattern !== 0) return;
+  home.pendingFront = undefined;
+  const time = timeOfDay(world, world.tick + 1);
+  applySpell(world, dt, seasonalWeatherDef(env, worldSeason(world, env, time), fr.kind as WeatherKind));
+}
+
+/**
+ * ADR-868: the weather system. The legacy machine (below) drives the home cell through the
+ * Weather component exactly as before; around it, the regional field runs: external component
+ * writes are adopted into the field's home mirror, an arrived home front is adopted before
+ * the legacy roll, the component is mirrored back, a home roll emits fronts, pressure is
+ * sampled, and every other AWAKE cell eases / expires / adopts / rolls its own spell. Asleep
+ * cells hold their weather until read again (weather_field.ts has the awake rules).
+ */
 export function weatherSystem(world: World, dt: number): void {
   if (!isAuthority(world) || world.isReplaying) return;
   wellDryCheck(world); // ADR-471: wells drain on dry-day boundaries — a few integer comparisons per tick
+  const env = gameplayDefs(world).environment;
+  const regions = weatherRegionsOf(env);
+  syncHomeFromComponent(world, regions); // admin / test / load writes to the component enter the field here
+  adoptHomeFront(world, dt, env);
+  legacyWeatherSystem(world, dt);
+  mirrorHomeFromComponent(world, regions);
+  const home = homeCell(world, regions);
+  updateCellPressure(world, home, dt, regions);
+  // A home roll this tick (the ramp's start stamp) emits fronts — unless a global pattern
+  // imposed the spell (patterns land everywhere at once and never travel).
+  const rampNow = world.getResource(WeatherRampRes);
+  if (rampNow && rampNow.startTick === world.tick && weatherPattern(world).pattern === 0) emitFrontsFrom(world, home, home.live.kind, regions);
+  const time = timeOfDay(world, world.tick + 1);
+  const si = worldSeason(world, env, time);
+  const sleepTicks = secondsToTicks(regions.sleepAfterSeconds, dt);
+  for (const cell of [...weatherField(world).cells.values()]) {
+    if (cell.cx === 0 && cell.cy === 0) continue;
+    if (!cell.awake) continue;
+    if (world.tick - cell.lastAccessTick > sleepTicks) { cell.awake = false; continue; }
+    tickCell(world, cell, dt, env, si, time, regions);
+  }
+}
+
+/** ADR-868: the pre-868 global machine, unchanged — it now drives the HOME cell only (the
+ *  Weather component is its state surface, weatherSpells(world) its log). weatherSystem wraps
+ *  it with the regional field: component adoption, home front adoption, mirroring, front
+ *  emission, pressure, and every other awake cell's own tick. */
+function legacyWeatherSystem(world: World, dt: number): void {
   const w = world.env(Weather);
   const env = gameplayDefs(world).environment;
   easeWeather(world, dt); // ADR-627: ease toward the current spell's targets (no-op for pinned / unmanaged spells)
@@ -494,10 +637,7 @@ export function weatherSystem(world: World, dt: number): void {
 }
 
 function weightedIndex(world: World, weights: readonly number[]): number {
-  let total = 0; for (const x of weights) total += Math.max(0, x);
-  let r = world.rng.next() * total;
-  for (let i = 0; i < weights.length; i++) { r -= Math.max(0, weights[i]!); if (r < 0) return i; }
-  return weights.length - 1;
+  return weightedIndexRng(world.rng, weights);
 }
 
 /** Smooth per-day noise in [-1, 1] (cosine-interpolated between day centres; same on server and clients). */
@@ -657,8 +797,10 @@ export function humidityDryMul(humidity: number): number { return Math.max(0.25,
 /** ADR-811: how much drying sun the sky offers right now (0..1): clear or heat skies only, peaking
  * at solar noon on the same curve chunkSurfaceSystem dries the ground with. A spot's local sun
  * level is this times its sun exposure (shelterAt().sun — a roof zeroes it). */
-export function dryingSunCurve(world: World): number {
-  const kind = world.env(Weather).kind as WeatherKind;
+export function dryingSunCurve(world: World, x?: number, y?: number): number {
+  // ADR-868: with a position, the kind is that position's home-cell kind; without one, the
+  // home cell's (the Weather component), as before.
+  const kind = x !== undefined && y !== undefined ? weatherAt(world, x, y).kind : world.env(Weather).kind as WeatherKind;
   if (kind !== WeatherKind.Clear && kind !== WeatherKind.Heat) return 0;
   return Math.max(0, -Math.cos(2 * Math.PI * sunFractionOf(timeOfDay(world))));
 }
@@ -771,7 +913,7 @@ export function effectiveInsulation(insulation: number, wetness: number): number
  */
 export function exposureSystem(world: World, dt: number): void {
   const defs = gameplayDefs(world); const env = defs.environment; const vt = defs.vitals;
-  const w = world.env(Weather); const wdef = weatherDef(env, w.kind as WeatherKind);
+  const regions = weatherRegionsOf(env); // ADR-868: weather is read per entity position below
   const tf = world.store(Transform); const ex = world.store(Exposure);
   // Task 29: hoisted per-run invariants. Without a ClimateRes the ambient temperature is the same
   // everywhere (seasonalTemperature ignores position), so compute it once instead of per entity
@@ -779,7 +921,6 @@ export function exposureSystem(world: World, dt: number): void {
   const hasClimate = !!world.getResource(ClimateRes);
   const ambient0 = hasClimate ? undefined : surfaceTemperature(world); // sea-level reference; underground / altitude are applied per entity below
   const terrain0 = hasClimate ? undefined : world.getResource(TerrainRes); // ADR-830: per-entity altitude cooling (position-free base above)
-  const drySun = dryingSunCurve(world); // ADR-811: per-run sky sun for the drying rate (per-entity exposure scales it)
   const hasRoomHeat = world.isRegistered(RoomHeat);
   const emitters = world.getResource(EmitterIndexRes);
   const expires = world.tick + EXPOSURE_EVERY * 2 + 1;
@@ -790,7 +931,13 @@ export function exposureSystem(world: World, dt: number): void {
     // humidity the drying rate reads share it (no extra sample when a ClimateRes is installed).
     const sample = hasClimate ? climateAt(world, x, y) : undefined;
     const heat = emitters?.sampleField(EmitterKind.Heat, x, y, z) ?? 0;
-    const sh = shelterAt(world, x, y, z, w.windDir);
+    // ADR-868: this entity's weather — its cell's kind, the blended wind / intensity at its
+    // position, and its own drying sun (the climate sample above already carries the blended
+    // weather term when a ClimateRes is installed).
+    const ws = weatherAt(world, x, y, regions);
+    const wdef = weatherDef(env, ws.kind);
+    const drySun = dryingSunCurve(world, x, y);
+    const sh = shelterAt(world, x, y, z, ws.windDir);
     // Task 24: inside a fully enclosed room the fire's heat is not instant — the room itself warms over
     // minutes (RoomHeat, eased toward the live fire heat; walls occlude, so only fires in the same room
     // count) and cools back down when the fire goes out. Outdoors the instant heat still applies as before.
@@ -819,7 +966,7 @@ export function exposureSystem(world: World, dt: number): void {
     const spring = inWat && isSpringAt(world, x, y); // ADR-723
     if (inWat) wet += WATER_WET_PER_SEC * dt;
     // ADR-312: rain / snow wets in proportion to rain exposure (a roof overhead blocks most of it).
-    else if (wdef.wetnessPerSec > 0 && sh.rain > 0) wet += wdef.wetnessPerSec * w.intensity * sh.rain * (1 - waterproofOf(world, e)) * dt;
+    else if (wdef.wetnessPerSec > 0 && sh.rain > 0) wet += wdef.wetnessPerSec * ws.intensity * sh.rain * (1 - waterproofOf(world, e)) * dt;
     // ADR-465: wind dries you too when you are unsheltered from it (sh.wind > 0) — same shape as the
     // ground wind-drying in chunkSurfaceSystem (surface.windDryMul), so a windy day dries wet clothes.
     // ADR-488: damp air dries clothes slower (humidityDryMul, floored at 0.25); no ClimateRes reads
@@ -828,7 +975,7 @@ export function exposureSystem(world: World, dt: number): void {
     // windy summer day dries several times faster than in cold overcast calm. Standing in water and
     // being rained on still wet instead of drying (the branches above), so the rate never goes
     // negative and never applies in the water.
-    else wet = dryWetness(wet, dt, entityDryRate(env, { heat, windExposure: sh.wind, windSpeed: w.windSpeed, humidity: sample?.humidity ?? 0.5, ambientC: ambient, sunLevel: drySun * sh.sun }));
+    else wet = dryWetness(wet, dt, entityDryRate(env, { heat, windExposure: sh.wind, windSpeed: ws.windSpeed, humidity: sample?.humidity ?? 0.5, ambientC: ambient, sunLevel: drySun * sh.sun }));
     wet = Math.min(1, Math.max(0, wet));
     // Task 23: clothing insulation pulls felt toward the comfort band — it warms in the cold and shades in the heat
     // (a fur coat no longer cooks its wearer in a heat wave); higher tiers insulate more (items.json).
@@ -840,10 +987,10 @@ export function exposureSystem(world: World, dt: number): void {
     const insWithBuffs = evaluate(world, e, Buffs, Stat.Insulation, ins);
     const insShift = ambient > vt.comfortMax ? -effectiveInsulation(insWithBuffs, wet) : ambient < vt.comfortMin ? effectiveInsulation(insWithBuffs, wet) : 0;
     let felt = ambient + insShift + shelterTempShift(sh, ambient, vt, env.shelterTempBonus)
-      - env.wetChill * wet - env.windChillPerSpeed * Math.sqrt(Math.max(0, w.windSpeed)) * sh.wind // ADR-312: walls block the wind
+      - env.wetChill * wet - env.windChillPerSpeed * Math.sqrt(Math.max(0, ws.windSpeed)) * sh.wind // ADR-312: walls block the wind
       // ADR-472: wet x wind synergy — soaked in a gale loses extra heat on top of the additive wet
       // and wind terms (windWetSynergyMul of the wind term again, scaled by wetness; walls block it too).
-      - env.windChillPerSpeed * Math.sqrt(Math.max(0, w.windSpeed)) * wet * env.windWetSynergyMul * sh.wind
+      - env.windChillPerSpeed * Math.sqrt(Math.max(0, ws.windSpeed)) * wet * env.windWetSynergyMul * sh.wind
       // ADR-708: immersion — water strips heat far faster than air, so standing in it chills felt
       // temperature directly (deep water full immersionChill, wading shallows half). In hot weather
       // the same term is the fastest way to cool down; in winter it makes a swim dangerous in minutes.
@@ -868,7 +1015,7 @@ export function exposureSystem(world: World, dt: number): void {
     // Rain water is untreated, so fillContainer reverts a boiled container to its raw variant.
     // Ground / storage containers are out of scope. Bots fill too — same code path, they carry
     // containers like players.
-    if (isRaining(w.kind) && sh.rain > 0 && world.has(e, Inventory)) {
+    if (isRaining(ws.kind) && sh.rain > 0 && world.has(e, Inventory)) {
       if (world.rngFor("rainfill", e).next() < dt / env.rainFillSecondsPerSip) {
         for (const sl of listSlots(world, e)) {
           const max = defs.items.get(sl.item)?.sips ?? 0;
@@ -934,9 +1081,9 @@ export function surfaceRates(env: EnvironmentTuning, s: SurfaceSample): { wetPer
 /** Per-chunk surface wetness 0..1 (u8) and snow depth 0..255 (u8), authority, every SURFACE_EVERY ticks. */
 export function chunkSurfaceSystem(world: World, dt: number): void {
   if (!isAuthority(world)) return;
-  const env = gameplayDefs(world).environment; const w = world.env(Weather);
+  const env = gameplayDefs(world).environment;
+  const regions = weatherRegionsOf(env); // ADR-868: each chunk reads the weather at its own centre
   const curve = -Math.cos(2 * Math.PI * sunFractionOf(timeOfDay(world)));
-  const sun = w.kind === WeatherKind.Clear || w.kind === WeatherKind.Heat ? Math.max(0, curve) : 0;
   // ADR-466: snow piles up while it snows and melts when the seasonal base temperature is above
   // freezing — frozen ground holds its snow, so there is no melt while the waters are frozen.
   // Snow and melt are mutually exclusive in practice (snow only rolls below freezing), but the
@@ -944,17 +1091,19 @@ export function chunkSurfaceSystem(world: World, dt: number): void {
   // the runtime-only snow remainder (world.ts) and only whole units reach the component.
   const time = timeOfDay(world);
   const melting = seasonalBaseTemp(env, worldSeason(world, env, time), time) > FREEZING_C && !isWaterFrozen(world);
-  const rates = surfaceRates(env, { kind: w.kind, intensity: w.intensity, windSpeed: w.windSpeed, sun, melting });
-  const delta = rates.wetPerSec * dt;
-  const snowRate = rates.snowPerSec * dt;
-  const meltRate = rates.meltPerSec * dt;
-  if (delta === 0 && snowRate === 0 && meltRate === 0) return;
   const st = world.store(ChunkSurface);
   const rem = snowRemainder(world);
   const terrain = world.getResource(TerrainRes);
-  const raining = isRaining(w.kind); // ADR-867 W6: a rain spell's per-chunk precip type is decided below
   for (let k = 0; k < st.size; k++) {
     const e = st.dense[k]!;
+    // ADR-868: this chunk's weather (its cell's kind, blended intensity / wind at its centre).
+    const sample = weatherAt(world, st.data.cx[k]! * CHUNK_SIZE + CHUNK_SIZE / 2, st.data.cy[k]! * CHUNK_SIZE + CHUNK_SIZE / 2, regions);
+    const sun = sample.kind === WeatherKind.Clear || sample.kind === WeatherKind.Heat ? Math.max(0, curve) : 0;
+    const rates = surfaceRates(env, { kind: sample.kind, intensity: sample.intensity, windSpeed: sample.windSpeed, sun, melting });
+    const delta = rates.wetPerSec * dt;
+    const snowRate = rates.snowPerSec * dt;
+    const meltRate = rates.meltPerSec * dt;
+    const raining = isRaining(sample.kind); // ADR-867 W6: a rain spell's per-chunk precip type is decided below
     // --- snow depth (ADR-466) ---
     let wetWhole = 0; // whole wetness units released by meltwater this pass
     let chunkDelta = delta; // ADR-867: this chunk's wetness delta (0 where its rain lands as snow)
@@ -989,7 +1138,7 @@ export function chunkSurfaceSystem(world: World, dt: number): void {
           }
         } else {
           if (snowRate > 0 || hasSnow) chunkMeltRate = 0; // frozen local air holds its snow
-          if (raining) { chunkSnowRate = env.surface.snowPerSec * w.intensity * dt; chunkDelta = 0; } // ADR-867: rain lands as snow here
+          if (raining) { chunkSnowRate = env.surface.snowPerSec * sample.intensity * dt; chunkDelta = 0; } // ADR-867: rain lands as snow here
         }
       }
       if (chunkSnowRate > 0 || chunkMeltRate > 0) {
@@ -1093,7 +1242,9 @@ export const WEATHER_CATCHUP_SLICE_STEPS = 256;
 function beginWeatherCatchUp(world: World, key: ChunkKey): WeatherCatchUpJob | undefined {
   if (!isAuthority(world) || world.isReplaying) return undefined;
   const env = gameplayDefs(world).environment;
-  const log = weatherSpells(world);
+  // ADR-868: a chunk integrates ITS OWN cell's spell log — rain in a far cell never wets it.
+  const { cx, cy } = parseChunkKey(key);
+  const log = spellLogAt(world, cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2, weatherRegionsOf(env));
   if (log.entries.length === 0) return undefined;
   const now = world.tick;
   const from = Math.max(log.entries[0]!.startTick, now - spellKeepTicks(world));
@@ -1122,7 +1273,6 @@ function beginWeatherCatchUp(world: World, key: ChunkKey): WeatherCatchUpJob | u
   const secPerTick = dayTicks > 0 ? env.dayLengthSeconds / dayTicks : 1 / 20;
   // Snow does not accumulate on chunks whose centre is water (the resident rule).
   const terrain = world.getResource(TerrainRes);
-  const { cx, cy } = parseChunkKey(key);
   const centreWater = terrain ? isWaterId(terrain.tileAt(cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2)) : false;
   // ADR-849: the chunk centre's altitude lapse, applied to each historical step's seasonal base
   // temperature for the local snow gate (the resident pass reads the full local temperature via
@@ -1172,7 +1322,9 @@ function finishWeatherCatchUp(world: World, job: WeatherCatchUpJob): void {
  *  verbatim — same rates, same order (snow/melt, wet, meltwater credit), same gates. */
 function stepWeatherCatchUp(world: World, job: WeatherCatchUpJob, maxSteps: number): boolean {
   const env = gameplayDefs(world).environment;
-  const log = weatherSpells(world);
+  // ADR-868: the job's chunk integrates its own cell's log (the same log beginWeatherCatchUp read).
+  const { cx, cy } = parseChunkKey(job.key);
+  const log = spellLogAt(world, cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2, weatherRegionsOf(env));
   let wet = job.wet, snow = job.snow, n = 0;
   while (job.t < job.now && n < maxSteps) {
     const t = job.t; job.t += SURFACE_EVERY; n++;

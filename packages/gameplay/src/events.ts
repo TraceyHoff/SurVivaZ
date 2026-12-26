@@ -86,7 +86,14 @@ export const ConsumeFailed = ev<{ entity: Entity; item: number; reason: ConsumeF
 export const WaterDrunk = ev<{ entity: Entity; item: number; sips: number }>("gameplay.WaterDrunk");
 export const VitalDepleted = ev<{ entity: Entity; vital: Vital }>("gameplay.VitalDepleted");
 export const Died = ev<{ entity: Entity; cause: DamageCause }>("gameplay.Died");
-export const WeatherChanged = ev<{ from: WeatherKind; to: WeatherKind; intensity: number; ticks: number }>("gameplay.WeatherChanged");
+/** ADR-868: cellX / cellY name the weather cell that rolled the spell (absent = the home
+ *  cell, rolled by the legacy machine). Position-aware consumers (flood seeding, lightning)
+ *  read them; home-scoped bookkeeping (wells) ignores coord-carrying events. */
+export const WeatherChanged = ev<{ from: WeatherKind; to: WeatherKind; intensity: number; ticks: number; cellX?: number; cellY?: number }>("gameplay.WeatherChanged");
+/** ADR-868 (W8): a player read their barometer. Codes are barometer.ts's (tendency, front
+ *  kind / direction / span, current spell kind / span) — the server bridges it to the owning
+ *  client, which composes the text with barometerText. */
+export const BarometerRead = ev<{ entity: Entity; tendency: number; frontKind: number; dir: number; span: number; spellKind: number; spellSpan: number }>("gameplay.BarometerRead");
 /** ADR-866: a lightning strike resolved LIVE at a world point (FX only — clients render the bolt
  *  at the point and play thunder delayed by the distance). `dry` = a heat-lightning strike (dry
  *  thunder sample). Strikes recorded for unloaded chunks never emit this: they materialise on

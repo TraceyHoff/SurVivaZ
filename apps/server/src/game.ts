@@ -2,7 +2,7 @@ import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent,
 import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
-import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap, noteKnownChunk, pendingStrikes, applyPendingStrikes, weatherSpells, chunkBurns, fishStock, queueWeatherCatchUp, runAfterWeatherCatchUp, cancelWeatherCatchUp, drainWeatherCatchUps, applyChunkBurnCatchUp, applyRegrowthCatchUp, snapshotChunkBurns, despawnChunkSurface } from "@engine/gameplay";
+import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap, noteKnownChunk, pendingStrikes, applyPendingStrikes, weatherSpells, chunkBurns, fishStock, queueWeatherCatchUp, runAfterWeatherCatchUp, cancelWeatherCatchUp, drainWeatherCatchUps, applyChunkBurnCatchUp, applyRegrowthCatchUp, snapshotChunkBurns, despawnChunkSurface, BarometerRead, encodeWeatherWindow, weatherRegionsOf } from "@engine/gameplay";
 import { applyStanceInput, stanceBlocksActions, GameplayEdgeBits } from "@engine/gameplay"; // ADR-244
 import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSignCommands, installPetCommands, installReadyCommands, installUiShieldCommands, markReady, pendingReady, PlayerReady, PetEvent, setWorldRules, worldRules, type WorldRulesOpts, installAnimalSkillCommands, installWorkerCommands, installDyeCommands, WorkerEvent, installTerrainCommands, installRampCommands, installItemRepairCommands, recordChunkDiscoveries, installPowerCommands } from "@engine/gameplay";
 import { parseChunkKey } from "@engine/world";
@@ -17,7 +17,7 @@ import { AccountAssigned, ClaimAccount, SetName, WorldPersistence, loadChunkBurn
 import { giveRandomAppearance } from "./appearance.js";
 export { botAppearance, giveBotAppearance } from "./appearance.js"; // ADR-252: AI humans' looks
 import { SocialSync } from "./social_sync.js";
-import { Act, applyDemoInput, installDemoWorld, rejectReasonCode, DevBotHello, DevPetKit, DEMO_COMMANDS, DEMO_EVENTS, ExplodedEvt, LightningStruckEvt, GAMEPLAY_NET_COMMANDS, Ping, Pong, ReloadedEvt, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, DeleteMyProgressCmd, DELETE_PROGRESS_CONFIRM, ProgressDeleted } from "./protocol.js";
+import { Act, applyDemoInput, installDemoWorld, rejectReasonCode, DevBotHello, DevPetKit, DEMO_COMMANDS, DEMO_EVENTS, ExplodedEvt, LightningStruckEvt, GAMEPLAY_NET_COMMANDS, Ping, Pong, ReloadedEvt, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, BarometerEvt, WeatherWindowEvt, DeleteMyProgressCmd, DELETE_PROGRESS_CONFIRM, ProgressDeleted } from "./protocol.js";
 import { forgetPlayer, sweepForgottenPlayers, installSkillHandlers, setAiHumanPredicate } from "@engine/gameplay";
 
 /** Pre-ADR-107 worlds started at 0.25 of the day and did not persist the day-clock epoch. */
@@ -483,6 +483,10 @@ export function createGameServer(o: GameServerOptions): GameServer {
   world.events.on(WorkerEvent, (ev: { entity: Entity; worker: Entity; result: number; value: number }) => { // Task 22
     for (const [cid, p] of players) if (p.entity === ev.entity) { net.emitEvent(WorkerEventEvt, { worker: ev.worker, result: ev.result, value: ev.value }, { reliable: true, scope: { owner: cid } }); break; }
   });
+  // ADR-868: a barometer reading goes to the reading player's client only (it composes the text).
+  world.events.on(BarometerRead, (ev: { entity: Entity; tendency: number; frontKind: number; dir: number; span: number; spellKind: number; spellSpan: number }) => {
+    for (const [cid, p] of players) if (p.entity === ev.entity) { net.emitEvent(BarometerEvt, { entity: ev.entity, tendency: ev.tendency, frontKind: ev.frontKind, dir: ev.dir, span: ev.span, spellKind: ev.spellKind, spellSpan: ev.spellSpan }, { reliable: true, scope: { owner: cid } }); break; }
+  });
   world.events.on(VehicleStationOpened, (ev: { entity: Entity; vehicle: Entity; station: number; kind: number }) => {
     for (const [cid, p] of players) if (p.entity === ev.entity) { net.emitEvent(VehicleStationOpenedEvt, { vehicle: ev.vehicle, station: ev.station, kind: ev.kind }, { reliable: true, scope: { owner: cid } }); break; }
   });
@@ -524,6 +528,28 @@ export function createGameServer(o: GameServerOptions): GameServer {
       if (world.tick < at + HARDCORE_FORGET_TICKS) continue;
       log(`hardcore death: client ${cid} — character forgotten, world persists`);
       deleteProgress(cid);
+    }
+  });
+  // ADR-868: regional-weather windows — each connected human gets the 3x3 weather cells
+  // around its player, re-sent only when the packed window changes (q8 values settle, so a
+  // steady sky costs nothing after the first send). The client blends its player-local
+  // weather from the window; the home-cell Weather component keeps replicating as before
+  // for everything else that reads it.
+  const weatherWindowsSent = new Map<number, string>();
+  world.addSystem("postSim", "server.weatherWindows", () => {
+    const regions = weatherRegionsOf(gameplayDefs(world).environment);
+    for (const cid of [...weatherWindowsSent.keys()]) if (!players.has(cid)) weatherWindowsSent.delete(cid);
+    for (const [cid, p] of players) {
+      if (p.bot) continue;
+      const t = world.get(p.entity, Transform); if (!t) continue;
+      const win = encodeWeatherWindow(world, t.x, t.y, regions);
+      const key = `${win.cx},${win.cy}:${win.w.join(",")}`;
+      if (weatherWindowsSent.get(cid) === key) continue;
+      weatherWindowsSent.set(cid, key);
+      const payload = { cx: win.cx, cy: win.cy, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0, w5: 0, w6: 0, w7: 0, w8: 0, w9: 0, w10: 0, w11: 0, w12: 0, w13: 0, w14: 0, w15: 0, w16: 0, w17: 0 };
+      const rec = payload as unknown as Record<string, number>;
+      for (let i = 0; i < 18; i++) rec[`w${i}`] = win.w[i]!;
+      net.emitEvent(WeatherWindowEvt, payload, { reliable: true, scope: { clients: [cid] } });
     }
   });
   // ADR-727: survival chronicle — milestone entries per PlayerId, persisted as a "chronicle"

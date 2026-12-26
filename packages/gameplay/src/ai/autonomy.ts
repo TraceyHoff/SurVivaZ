@@ -28,6 +28,7 @@ import { resolveAttachment } from "../building/links.js";
 import travelData from "../../data/travel.json";
 import { agentWorld, armCraft, goTo, bindAgentWorld, fillPlanSensors, noteTripWanted } from "./base_behaviors.js";
 import { placeScoreAdjust, rememberedWater } from "./places.js";
+import { weatherAt } from "../weather_field.js"; // ADR-868
 import { personalityProfileOf } from "./personalities.js"; // ADR-804: remembered places steer the pick at re-plan time
 import { fishSpotFor, isFishWater, type FishSpot } from "./fishing.js"; // ADR-807: bot fishing spots
 import { BONDS, rivalNear } from "./bonds.js"; // ADR-805: gathering steers out of a remembered rival's space
@@ -156,7 +157,7 @@ function computeGoalSensors(world: World, self: Entity, view: AgentWorldView, a:
   }
   const body = world.getField(self, Survival, "bodyTemp") ?? 37; view.cold = body < COLD_BELOW;
   view.chill = { body, felt: world.getField(self, Exposure, "feltTemp") ?? 20 };
-  { const wv = world.env(Weather); view.weather = { raining: isRaining(wv.kind) || isSnowing(wv.kind), wetness: world.getField(self, Exposure, "wetness") ?? 0, sheltered: (world.getField(self, Exposure, "sheltered") ?? 0) / 100 }; }
+  { const sp = world.get(self, Transform); const wv = sp ? weatherAt(world, sp.x, sp.y) : world.env(Weather); view.weather = { raining: isRaining(wv.kind) || isSnowing(wv.kind), wetness: world.getField(self, Exposure, "wetness") ?? 0, sheltered: (world.getField(self, Exposure, "sheltered") ?? 0) / 100 }; } // ADR-868: weather at the bot
   if (fe !== undefined) { const p = world.get(fe, Transform)!; view.fire = { id: fe, x: p.x, y: p.y, lit: (world.getField(resolveAttachment(world, fe, AttachKind.Fire) ?? fe, Fuel, "lit") ?? 0) > 0 }; } // Fuel lives on the fire attachment
   else view.fireMissing = true;
   fireCost(); // ADR-252: a base bot's planner owns the campfire (fireCost skips it)

@@ -14,6 +14,7 @@
  */
 import { roadVehicleMul } from "./roads.js";
 import { AnimState as Anim, defineCommand, defineResource, fnv1a, NetId, Transform, Weather, type CommandHandlers, type Entity, type World } from "@engine/core";
+import { weatherAt } from "./weather_field.js"; // ADR-868
 import { WaterDepth } from "@engine/world";
 import raw from "../data/vehicles.json";
 import passengersRaw from "../data/vehicle_passengers.json";
@@ -428,7 +429,7 @@ function stepPowered(world: World, v: Entity, d: VehicleDef, dt: number, inputs:
   const boat = isBoatDef(d);
   // ADR-465: wind on boats — following wind lifts the speed target, and any wind pushes the hull
   // leeward while underway (a parked boat does not drift: the early return above already fired).
-  const wv = boat ? world.env(Weather) : undefined;
+  const wv = boat ? weatherAt(world, t.x, t.y) : undefined; // ADR-868: wind at the boat
   const wb = wv ? boatWindBonus(wv.windDir, wv.windSpeed, st.heading, isMotorBoatDef(d)) : undefined;
   // ADR-479: a sailboat's speed target comes from the sail, not the paddle/motor wind bonus — the
   // wind IS the engine. Leeward drift is shared with every boat (boatWindBonus above).

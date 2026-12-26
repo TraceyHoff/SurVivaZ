@@ -7,6 +7,7 @@
 import { Weather, type Entity, type World } from "@engine/core";
 import { Falloff } from "@engine/world";
 import { Emitter } from "./components.js";
+import { weatherAt } from "./weather_field.js"; // ADR-868
 import { StationKind, WeatherKind, type PieceDef, type SmellSpec } from "./defs.js";
 
 /** Emitter kind ids (gameplay-defined, reported to Render/Engine). Append only. */
@@ -49,9 +50,11 @@ export function setSmellEmitter(world: World, e: Entity, spec: SmellSpec | undef
   world.add(e, Emitter, { kind: EmitterKind.Smell, radius: spec.radius, strength: spec.strength, falloff: Falloff.Linear });
 }
 
-/** Wind (tiles/s-ish 0..1 scale). Reads core Weather.windSpeed when present, else a per-kind default. */
+/** Wind (tiles/s-ish 0..1 scale). Reads core Weather.windSpeed when present, else a per-kind default.
+ *  ADR-868: with a position, the blended wind at that position. */
 const WIND_DEFAULT: Record<number, number> = { [WeatherKind.Clear]: 0.2, [WeatherKind.Rain]: 0.4, [WeatherKind.Storm]: 1, [WeatherKind.Snow]: 0.5, [WeatherKind.Fog]: 0.05, [WeatherKind.Overcast]: 0.25, [WeatherKind.Heat]: 0.1, [WeatherKind.Blizzard]: 1, [WeatherKind.Windy]: 0.9, [WeatherKind.ColdSnap]: 0.1 };
-export function windSpeed(world: World): number {
+export function windSpeed(world: World, x?: number, y?: number): number {
+  if (x !== undefined && y !== undefined) return weatherAt(world, x, y).windSpeed;
   const w = world.env(Weather) as unknown as Record<string, number>;
   return typeof w.windSpeed === "number" ? w.windSpeed : (WIND_DEFAULT[w.kind ?? 0] ?? 0.2) * (w.intensity ?? 1);
 }

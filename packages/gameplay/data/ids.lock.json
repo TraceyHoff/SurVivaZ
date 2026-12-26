@@ -679,7 +679,8 @@
     "summer_bass": 677,
     "sunfish": 678,
     "walleye": 679,
-    "whitefish": 680
+    "whitefish": 680,
+    "barometer": 681
   },
   "resources": {
     "fallen_branches": 1,
@@ -1327,7 +1328,8 @@
     "fillet_summer_bass": 546,
     "fillet_sunfish": 547,
     "fillet_walleye": 548,
-    "fillet_whitefish": 549
+    "fillet_whitefish": 549,
+    "barometer": 550
   },
   "pieces": {
     "anvil": 1,

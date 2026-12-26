@@ -14,6 +14,7 @@ import { drainNewlyWet, waterSurfaceAt } from "../terrain.js"; // ADR-757
 import { untkey } from "../terrain_depth.js";
 import { chunkKeyOf, installSpatialIndex, type ChunkKey } from "@engine/world";
 import { ChunkNodes, swapChunkNode } from "../world.js";
+import { weatherAt } from "../weather_field.js"; // ADR-868
 import { populationTile, PopulationTiles } from "../population.js";
 import { TerrainRes } from "../world.js";
 import { gameplayDefs, isAuthority, rangeSlack } from "../config.js";
@@ -330,7 +331,7 @@ export function gatherSystem(world: World, dt: number): void {
     // never as a second roll; dry stored wood is untouched. Rain = Rain + Storm kinds. The skill roll
     // and counts above stay on "wood" (wet wood is still wood gathering); only the item handed over changes.
     // Yields store numeric item ids (resolved at loadDefs), so the comparison is by id, not key.
-    const raining = isRaining(world.env(Weather).kind);
+    const raining = isRaining(weatherAt(world, tf.data.x[b]!, tf.data.y[b]!).kind); // ADR-868: rain at the node being gathered
     const woodId = defs.itemId("wood"), wetWoodId = defs.itemId("wet_wood");
     // ADR-491: wild food follows the seasons — seasonal yields (wild fruit, mushrooms, herbs) give
     // nothing while crops are dormant (last day of Fall + Winter, same rule as isCropDormant). The

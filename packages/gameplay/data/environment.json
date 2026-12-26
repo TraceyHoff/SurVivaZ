@@ -540,5 +540,6 @@
   "weatherRampSeconds": 90,
   "weatherDynamics": { "windLeadTauMul": 0.4, "windLingerTauMul": 1.8, "precipDecayTauMul": 0.5, "gustUp": 0.45, "gustDown": 0.35, "gustVeerRad": 0.35, "stormEnvelopeFloor": 0.55 },
   "weatherAtmosphere": { "cloudLeadTauMul": 0.4, "cloudTempShadeC": 2.5, "cloudTempBlanketC": 1.5, "humidityRiseSeconds": 450, "humidityDecaySeconds": 2700, "fogHumidityMin": 0.85, "fogCalmWindMax": 2, "fogWeightMul": 4 },
+  "weatherRegions": { "cellTiles": 128, "frontCrossMinutes": 15, "windFrontFactor": 0.8, "windDelayMin": 0.6, "windDelayMax": 1.8, "pressureTauSeconds": 1800, "pressureByKind": { "0": 1022, "1": 1006, "2": 992, "3": 1008, "4": 1015, "5": 1012, "6": 1024, "7": 996, "8": 1016, "9": 1020, "10": 1004 }, "risingHpa": 1.5, "fallingHpa": 1.5, "fallingFastHpa": 3, "sleepAfterSeconds": 3600 },
   "patterns": { "droughtChancePerDay": 0.02, "droughtDays": [1, 14], "wetChancePerDay": 0.03, "wetDays": [1, 7], "meltDays": 3, "droughtDryMul": 2, "heatLightningGapSeconds": [900, 2400] }
 }

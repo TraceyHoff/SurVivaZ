@@ -31,6 +31,18 @@ const key20 = chunkKeyOf(80, 16); // a tile inside chunk (2, 0)
 
 const timeAt = (t: number) => ({ t, hours: t * 24, day: 0, tickOfDay: 0, dayLengthTicks: 72000 });
 
+/** ADR-868 (folded-in ADR-867 CI fix, run 51875160788): under exactOptionalPropertyTypes an
+ *  absent tuning knob is expressed by DELETING the key, never by assigning undefined — the
+ *  root `pnpm check` typechecks this file's object literals strictly. Same delete pattern the
+ *  weatherAtmosphere case below already used. */
+const without = (e: G.EnvironmentTuning, ...keys: ("patterns" | "seasons")[]): G.EnvironmentTuning => {
+  const c = { ...e } as G.EnvironmentTuning;
+  for (const k of keys) delete (c as { patterns?: unknown; seasons?: unknown })[k];
+  return c;
+};
+/** WeatherKind is a const enum (no runtime reverse map): kind id -> name, in id order. */
+const KIND_NAME = ["Clear", "Rain", "Storm", "Snow", "Fog", "Overcast", "Heat", "Blizzard", "Windy", "ColdSnap", "HeatLightning"] as const;
+
 describe("ADR-867 W4 data: atmosphere knobs and per-kind cloud ranges", () => {
   it("shipped knobs resolve from environment.json; code defaults match them when the block is absent", () => {
     expect(atm).toEqual({
@@ -49,7 +61,7 @@ describe("ADR-867 W4 data: atmosphere knobs and per-kind cloud ranges", () => {
       ColdSnap: [0.1, 0.3], HeatLightning: [0.2, 0.4],
     };
     for (const def of env.weather) {
-      const name = G.WeatherKind[def.kind] as string;
+      const name = KIND_NAME[def.kind]!;
       expect(def.cloud, name).toEqual(want[name]);
     }
     for (const s of env.seasons!.seasons) for (const def of s.weather) {
@@ -113,7 +125,7 @@ describe("ADR-867 W4 cloud easing", () => {
   });
 
   it("a reloaded / externally-set spell re-derives its cloud target on the snap (no easing yet)", () => {
-    const w = makeWorld({ defs: { ...d, environment: { ...env, patterns: undefined } }, liveWeather: true });
+    const w = makeWorld({ defs: { ...d, environment: without(env, "patterns") }, liveWeather: true });
     setTimeOfDay(w, 12, 1); // day 1: day zero re-rolls rain outright (the first-day guard), which is not what this tests
     Object.assign(w.env(Weather), { kind: G.WeatherKind.Rain, intensity: 0.8, windSpeed: 5, windDir: 0, endsAtTick: 2_000_000_000 });
     G.weatherSystem(w, 1); // first pass snap-manages the spell
@@ -149,7 +161,7 @@ describe("ADR-867 W4 temperature coupling", () => {
       const bare = G.seasonalTemperature(env, si, timeAt(t), { kind: G.WeatherKind.Clear, intensity: 0 });
       const cloudy = G.seasonalTemperature(env, si, timeAt(t), { kind: G.WeatherKind.Clear, intensity: 0, cloud: 1 });
       expect(cloudy - bare).toBeCloseTo(G.cloudTempTermC(env, timeAt(t), 1), 6);
-      const legacy = { ...env, seasons: undefined };
+      const legacy = without(env, "seasons");
       const lb = G.seasonalTemperature(legacy, si, timeAt(t), { kind: G.WeatherKind.Clear, intensity: 0 });
       const lc = G.seasonalTemperature(legacy, si, timeAt(t), { kind: G.WeatherKind.Clear, intensity: 0, cloud: 1 });
       expect(lc - lb).toBeCloseTo(G.cloudTempTermC(env, timeAt(t), 1), 6);
@@ -216,7 +228,7 @@ describe("ADR-867 snow gates under cloud", () => {
 });
 
 describe("ADR-867 W5 humidity with memory", () => {
-  const noPatterns: G.GameDefs = { ...d, environment: { ...env, patterns: undefined } };
+  const noPatterns: G.GameDefs = { ...d, environment: without(env, "patterns") };
 
   function humidityWorld() {
     const w = makeWorld({ defs: noPatterns, liveWeather: true });
@@ -268,7 +280,7 @@ describe("ADR-867 W5 fog formation", () => {
   it("saturated calm nights roll fog far more often than dry ones (weight multiplier at the boundary)", () => {
     const clear = env.weather.find((x) => x.kind === G.WeatherKind.Clear)!;
     const fog = env.weather.find((x) => x.kind === G.WeatherKind.Fog)!;
-    const fogDefs: G.GameDefs = { ...d, environment: { ...env, seasons: undefined, patterns: undefined, weather: [clear, fog] } };
+    const fogDefs: G.GameDefs = { ...d, environment: { ...without(env, "seasons", "patterns"), weather: [clear, fog] } };
     const pickRate = (airWet: number, seeds = 90): number => {
       let n = 0;
       for (let seed = 1; seed <= seeds; seed++) {

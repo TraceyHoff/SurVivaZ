@@ -25,7 +25,8 @@ export const enum WearSlot { Head = 0, Torso = 1, Legs = 2, Feet = 3, Hands = 4,
 /** ADR-135: 8 wear slots (6 clothing/armor + off hand + accessory). Waterproof still averages over the 6 body slots. */
 export const WEAR_SLOTS = 8;
 export const BODY_WEAR_SLOTS = 6;
-export const enum ToolKind { None = 0, Axe = 1, Pickaxe = 2, Shovel = 3, Knife = 4, Brush = 5, Fishing = 6 }
+export const enum ToolKind { None = 0, Axe = 1, Pickaxe = 2, Shovel = 3, Knife = 4, Brush = 5, Fishing = 6,
+  /** ADR-868: the barometer — a readable instrument, not a work tool (no gather / build action). */ Barometer = 7 }
 /** ADR-861: weapon damage types. Resolved ONCE per item in loadDefs from family / tool kind (see
  * FAMILY_DAMAGE_TYPE below) with an optional per-item `damageType` override in items.json; carried on
  * the resolved Weapon/Ranged/Thrown/Ammo/Explosive defs and threaded through applyDamage onto the
@@ -62,7 +63,7 @@ export const enum SocketKind { Edge = 1, Door = 2, Window = 3, Hatch = 4 }
 
 const CATEGORY: Record<string, ItemCategory> = { resource: ItemCategory.Resource, food: ItemCategory.Food, tool: ItemCategory.Tool, placeable: ItemCategory.Placeable, weapon: ItemCategory.Weapon, clothing: ItemCategory.Clothing, armor: ItemCategory.Armor, ammo: ItemCategory.Ammo, explosive: ItemCategory.Explosive };
 const WEAR: Record<string, WearSlot> = { head: WearSlot.Head, torso: WearSlot.Torso, legs: WearSlot.Legs, feet: WearSlot.Feet, hands: WearSlot.Hands, back: WearSlot.Back, offhand: WearSlot.OffHand, accessory: WearSlot.Accessory };
-const TOOL: Record<string, ToolKind> = { none: ToolKind.None, axe: ToolKind.Axe, pickaxe: ToolKind.Pickaxe, shovel: ToolKind.Shovel, knife: ToolKind.Knife, brush: ToolKind.Brush, fishing: ToolKind.Fishing };
+const TOOL: Record<string, ToolKind> = { none: ToolKind.None, axe: ToolKind.Axe, pickaxe: ToolKind.Pickaxe, shovel: ToolKind.Shovel, knife: ToolKind.Knife, brush: ToolKind.Brush, fishing: ToolKind.Fishing, barometer: ToolKind.Barometer };
 const STATION: Record<string, StationKind> = { none: StationKind.None, campfire: StationKind.Campfire, workbench: StationKind.Workbench, furnace: StationKind.Furnace, anvil: StationKind.Anvil, garage: StationKind.Garage, dock: StationKind.Dock, shipyard: StationKind.Shipyard, electrician: StationKind.Electrician, tailor_bench: StationKind.TailorBench };
 const WEATHER: Record<string, WeatherKind> = { clear: WeatherKind.Clear, rain: WeatherKind.Rain, storm: WeatherKind.Storm, snow: WeatherKind.Snow, fog: WeatherKind.Fog, overcast: WeatherKind.Overcast, heat: WeatherKind.Heat, blizzard: WeatherKind.Blizzard, windy: WeatherKind.Windy, coldsnap: WeatherKind.ColdSnap, heatlightning: WeatherKind.HeatLightning };
 export const WEATHER_KEYS: readonly string[] = Object.keys(WEATHER);
@@ -253,6 +254,14 @@ export interface EnvironmentTuning {
    *  + the live contribution) reaches fogHumidityMin, the wind target is at most fogCalmWindMax,
    *  and the day curve is on its falling (night-cooling) half. */
   readonly weatherAtmosphere?: { readonly cloudLeadTauMul?: number; readonly cloudTempShadeC?: number; readonly cloudTempBlanketC?: number; readonly humidityRiseSeconds?: number; readonly humidityDecaySeconds?: number; readonly fogHumidityMin?: number; readonly fogCalmWindMax?: number; readonly fogWeightMul?: number };
+  /** ADR-868: regional weather (W7) + barometer pressure (W8). All knobs optional; absent fields
+   *  take the shipped defaults in weatherRegionsOf (weather_field.ts). The world is divided into
+   *  square cells of cellTiles; each cell runs its own spell machine and fronts cross one cell in
+   *  frontCrossMinutes game minutes, scaled by wind alignment (delay multiplier clamped to
+   *  [windDelayMin, windDelayMax]). pressureByKind maps a WeatherKind id (string key in JSON) to
+   *  its pressure target in hPa; pressure eases toward it with pressureTauSeconds. Tendency
+   *  thresholds are hPa per game hour. A cell with no reads for sleepAfterSeconds stops ticking. */
+  readonly weatherRegions?: { readonly cellTiles?: number; readonly frontCrossMinutes?: number; readonly windFrontFactor?: number; readonly windDelayMin?: number; readonly windDelayMax?: number; readonly pressureTauSeconds?: number; readonly pressureByKind?: Readonly<Record<string, number>>; readonly risingHpa?: number; readonly fallingHpa?: number; readonly fallingFastHpa?: number; readonly sleepAfterSeconds?: number };
   /** ADR-701: multi-day weather patterns, rolled once per day. A drought holds Clear weather (no
    *  precipitation of any kind) for droughtDays; a wet spell holds constant Rain — or Snow when snow
    *  is seasonally allowed — for wetDays. Absent = patterns off. */

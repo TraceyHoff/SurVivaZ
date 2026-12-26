@@ -6,7 +6,8 @@
  * finished batch (never voids it). ADR-604: progress / fuel are saved with the piece (STRC v8), so a reload resumes
  * the current batch instead of restarting it. Powered machines draw full watts only while `Working.on` (use "work").
  */
-import { DEFAULT_TICK_HZ, Transform, Weather, type Entity, type World } from "@engine/core";
+import { DEFAULT_TICK_HZ, Transform, type Entity, type World } from "@engine/core";
+import { weatherAt } from "../weather_field.js"; // ADR-868
 import { AttachKind, BuildPiece, Power, Working } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { isSnowing, type GameDefs } from "../defs.js";
@@ -51,7 +52,7 @@ function applyRule(world: World, defs: GameDefs, v: ScratchSlots, r: CRule): boo
 
 /** Speed factor of an open-air machine right now: 0 when rain / snow reaches it, nightMul after sunset. */
 export function openAirFactor(world: World, x: number, y: number, spec: ProcessorSpec): number {
-  const kind = world.env(Weather).kind;
+  const kind = weatherAt(world, x, y).kind; // ADR-868: the machine's own sky
   if ((isRaining(kind) || isSnowing(kind)) && shelterAt(world, x, y, 0).rain > 0.5) return 0;
   return isSunUp(world) ? 1 : spec.nightMul ?? 1;
 }

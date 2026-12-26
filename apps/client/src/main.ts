@@ -60,11 +60,11 @@ import { structureDumpText, collectStructureDump, type StructureDumpPiece } from
 import { buildingFaceReport } from "./building-diag.js";
 import { InputSystem, AimResolver, DEFAULT_ACTIONS, DEFAULT_CONTEXTS, DEFAULT_PROFILES, DEFAULT_TOUCH_LAYOUTS } from "@engine/input";
 import { attachBrowserInput } from "@engine/input/browser";
-import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, MountEventEvt, ChronicleEvt, LightningStruckEvt, gameplayNet, installDemoWorld, onGameplayRejected } from "@engine/server/protocol";
+import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, MountEventEvt, ChronicleEvt, LightningStruckEvt, WeatherWindowEvt, BarometerEvt, gameplayNet, installDemoWorld, onGameplayRejected } from "@engine/server/protocol";
 import { terrainRejectText } from "./terrain-reject.js";
 import { inventoryOpRejectText } from "./inventory-reject.js";
 import { netIdOf, ChatChannel, type ChatDelivered } from "@engine/net";
-import { WorldRules, worldRules, ROADS, holdsRangedWeapon, hostileNear, TargetMark, Sign, signText, Road, StallHeader, buildView, listItemIntents, setStallOpenIntent, stallView, nearestStall, inventoryView, selectHotbarIntent, equipIntent, useIntent, moveSlotIntent, hotbarConsumes, gameplayDefs, BuildPiece, compassOf } from "@engine/gameplay";
+import { WorldRules, worldRules, ROADS, holdsRangedWeapon, hostileNear, TargetMark, Sign, signText, Road, StallHeader, buildView, listItemIntents, setStallOpenIntent, stallView, nearestStall, inventoryView, selectHotbarIntent, equipIntent, useIntent, moveSlotIntent, hotbarConsumes, gameplayDefs, BuildPiece, compassOf, applyWeatherWindow, barometerText, weatherRegionsOf, type WeatherWindow } from "@engine/gameplay";
 import { replicaTerrain } from "./replica-terrain.js";
 import { SocialDirectory, hasCreatedLook, setAppearanceIntent, interactPanel, petEventText, workerEventText, petRenameIntent, readyIntent, uiShieldIntent, toggleDoorIntent, powerToggleIntent, Power, UseCmd, GatherCmd, FishCmd, farmPrompt, TerrainRes, type MenuCtx, type MenuIntent } from "@engine/gameplay";
 import { ClientSession } from "./session.js";
@@ -376,6 +376,8 @@ function sendIntent(i: MenuIntent): boolean {
   } catch { return false; }
 }
 let chatWired: unknown;
+/** ADR-868: the latest regional-weather window from the server (applied per frame at the player). */
+let weatherWindow: WeatherWindow | undefined;
 /** Hook NetClient.chat (core ChatServer, already run by the server) into the chat panel once per client. */
 function wireChat(): void {
   const c = session.client; if (!c || chatWired === c || !menus) return; chatWired = c; social.reset();
@@ -411,6 +413,13 @@ function wireChat(): void {
     iso?.renderer.strikeLightning(e.x, e.y, strikeFlashScale(dist));
     const cue = thunderCue(dist, e.dry === 1); if (cue) audio.strikeThunder(cue);
   });
+  // ADR-868: regional weather — the server streams the 3x3 cells around the player (on
+  // change only); the frame loop blends the player-local sample from the latest window.
+  c.onEvent(WeatherWindowEvt, (e) => {
+    weatherWindow = { cx: e.cx, cy: e.cy, w: [e.w0, e.w1, e.w2, e.w3, e.w4, e.w5, e.w6, e.w7, e.w8, e.w9, e.w10, e.w11, e.w12, e.w13, e.w14, e.w15, e.w16, e.w17] };
+  });
+  // ADR-868: a barometer reading (owner only) — the composed forecast as a toast.
+  c.onEvent(BarometerEvt, (e) => { farm?.toast(barometerText(e)); });
   // ADR-205 / ADR-264: inventory ops and shovel edits rejected by the server -> specific panel text + toast
   onGameplayRejected(c, (r) => {
     const t = inventoryOpRejectText(r.command, r.reason) ?? terrainRejectText(r.command, r.reason) ?? mountRejectText(r.command.name, r.reason);
@@ -1383,6 +1392,6 @@ function wireUiSounds(a: AudioSystem): void {
     waitObs.observe(document.body, { childList: true, subtree: true });
   }
 }
-function frame(now: number): void { requestAnimationFrame(frame); const dt = Math.min(now - last, 250); last = now; frameNo++; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n, "track"); } if (frameNo % 30 === 0) checkDiscoveries(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
+function frame(now: number): void { requestAnimationFrame(frame); const dt = Math.min(now - last, 250); last = now; frameNo++; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); if (weatherWindow && session.player !== undefined) { const t = world.get(session.player, Transform); if (t) applyWeatherWindow(world, weatherWindow, t.x, t.y, weatherRegionsOf(gameplayDefs(world).environment)); } while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n, "track"); } if (frameNo % 30 === 0) checkDiscoveries(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
 requestAnimationFrame(frame);
 export const buildPreview = () => buildMode.preview;

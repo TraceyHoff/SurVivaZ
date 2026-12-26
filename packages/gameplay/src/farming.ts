@@ -9,6 +9,7 @@ import { DEFAULT_TICK_HZ, SeasonId, timeOfDay, Transform, Weather, entityIndex, 
 import { installSpatialIndex } from "@engine/world";
 import raw from "../data/farming.json";
 import { BuildPiece, Crop, Dead, Equipment, GrownPlant, IntentAction, PlayerIntent, ResourceNode, Silt, WorkerTarget } from "./components.js";
+import { weatherAt } from "./weather_field.js"; // ADR-868: rain at the crop
 import { gameplayDefs, isAuthority } from "./config.js";
 import type { GameDefs } from "./defs.js";
 import { takeSip } from "./food.js";
@@ -226,7 +227,7 @@ export function plantNeed(world: World, e: Entity): PlantNeed | undefined {
   if (hydroTableAt(hydroTables(world), t.x, t.y)?.live) return "growing"; // ADR-592: the table lights and waters it
   const under = isUnderground(world, t.x, t.y);
   if (!under && isCropDormant(world) && !inColdFrame(coldFrames(world), t.x, t.y)) return "dormant"; // ADR-597/598: a cold frame grows through winter
-  if (!(c.waterUntilTick > world.tick || (!under && isRaining(world.env(Weather).kind)) || nearWater(world, t.x, t.y) || wateredReach(world, t.x, t.y) || sprayedAt(world, t.x, t.y))) return "water";
+  if (!(c.waterUntilTick > world.tick || (!under && isRaining(weatherAt(world, t.x, t.y).kind)) || nearWater(world, t.x, t.y) || wateredReach(world, t.x, t.y) || sprayedAt(world, t.x, t.y))) return "water"; // ADR-868: rain at the crop
   if ((under || !isSunUp(world)) && lightAt(world, t.x, t.y, 0) === undefined) return "dark";
   return "growing";
 }
@@ -236,7 +237,7 @@ export function plantNeed(world: World, e: Entity): PlantNeed | undefined {
  * of day and the weather per plant; without it the live reads are used, exactly as before. */
 export function growthMul(world: World, c: { waterUntilTick: number; fertilized: number; soilHealth?: number }, x?: number, y?: number, pre?: { raining: boolean; sunUp: boolean }): number {
   const byWater = x !== undefined && y !== undefined && (nearWater(world, x, y) || wateredReach(world, x, y));
-  const wet = c.waterUntilTick > world.tick || (pre?.raining ?? isRaining(world.env(Weather).kind)) || byWater;
+  const wet = c.waterUntilTick > world.tick || (pre?.raining ?? isRaining(x !== undefined && y !== undefined ? weatherAt(world, x, y).kind : world.env(Weather).kind)) || byWater; // ADR-868: positional when a position is given
   if (!wet) return 0;
   if (!(pre?.sunUp ?? isSunUp(world)) && (x === undefined || y === undefined || lightAt(world, x, y, 0) === undefined)) return 0;
   // ADR-787: riparian soil — within reach of water, soil health counts as at least the floor
@@ -291,7 +292,6 @@ export function cropGrowthSystem(world: World): void {
   const dt = CROP_EVERY / DEFAULT_TICK_HZ;
   // ADR-368: per-pass globals, computed once instead of per plant (growthMul used to re-derive the time
   // of day and the weather for every crop, and droughtTicks re-read the clock per crop too).
-  const raining = isRaining(world.env(Weather).kind);
   const sunUp = isSunUp(world);
   const dormant = isCropDormant(world);
   const drought = droughtTicks(world);
@@ -362,7 +362,8 @@ export function cropGrowthSystem(world: World): void {
       wut = Math.max(wut, Math.min(silt.until, world.tick + Math.round(((FARMING.irrigation?.siltWaterDays ?? 2) * dayTicks(world)) / dryMul)));
       if (!silt.fed) { world.setField(silt.e, Silt, "fed", 1); soilHealth = Math.min(100, soilHealth + (FARMING.irrigation?.siltRestore ?? 30)); }
     }
-    const refreshed = (!under && raining) || nearWater(world, tf.x, tf.y) || wateredReach(world, tf.x, tf.y) || sprayedAt(world, tf.x, tf.y);
+    const rainingHere = !under && isRaining(weatherAt(world, tf.x, tf.y).kind); // ADR-868: rain at this crop, per crop
+    const refreshed = rainingHere || nearWater(world, tf.x, tf.y) || wateredReach(world, tf.x, tf.y) || sprayedAt(world, tf.x, tf.y);
     if (refreshed) wut = Math.max(wut, world.tick + Math.round(FARMING.wateredSeconds * DEFAULT_TICK_HZ));
     else if (wut === 0) wut = dryClock(world);
     // ADR-789: under a drought pattern, stored moisture evaporates at dryMul x the normal rate —
@@ -379,7 +380,7 @@ export function cropGrowthSystem(world: World): void {
     }
     if (dorm && !under) continue;
     const cw = { waterUntilTick: wut, fertilized, soilHealth };
-    const mul = under ? undergroundGrowthMul(world, cw, tf.x, tf.y) : growthMul(world, cw, tf.x, tf.y, { raining, sunUp }); if (!(mul > 0)) continue;
+    const mul = under ? undergroundGrowthMul(world, cw, tf.x, tf.y) : growthMul(world, cw, tf.x, tf.y, { raining: rainingHere, sunUp }); if (!(mul > 0)) continue;
     const growth = Math.min(1, c.growth + (dt / p.growSeconds) * mul);
     if (growth >= 1) { const targetId = world.getField(e, WorkerTarget, "id");
       // ADR-715: tilled-soil crops keep their soil — it reverts to kind 0 carrying its health

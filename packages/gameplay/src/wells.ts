@@ -180,8 +180,13 @@ export function wellDryCheck(world: World): void {
 
 /** Rain recharge: +1 sip per rainSecondsPerSip of rain, capped at capacity, on every rain end. */
 export function installWells(world: World): void {
-  world.events.on(WeatherChanged, (p: { from: WeatherKind; to: WeatherKind; intensity: number; ticks: number }) => {
+  world.events.on(WeatherChanged, (p: { from: WeatherKind; to: WeatherKind; intensity: number; ticks: number; cellX?: number; cellY?: number }) => {
     if (!isAuthority(world) || world.isReplaying) return;
+    // ADR-868: well recharge stays HOME-region bookkeeping — the rain clock tracks the home
+    // cell's spells only, so a far cell's rain neither starts nor ends a recharge here.
+    // (Wells elsewhere still fill by hand / by their own rain catchers; regional well
+    // recharge is a documented limit of this batch.)
+    if (p.cellX !== undefined) return;
     const res = wellWaterRes(world);
     if (isRaining(p.to)) {
       if (res.rainStartTick < 0) res.rainStartTick = world.tick;

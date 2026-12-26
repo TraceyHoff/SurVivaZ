@@ -390,7 +390,7 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
       const bySlot = new Map(v.map((s) => [s.slot, s] as const)); const byC = new Map(boxE.map((s) => [s.slot, s] as const));
       const equipSlot = (s: (typeof v)[number]): void => send(s.equip === "hand" ? equipIntent(s.slot) : wearIntent(s.slot), s.equipped ? `Unequipped ${s.name}.` : `Equipped ${s.name}.`);
       const me = c.world.get(c.player, Transform); const wet = !!me && nearWater(c.world, me.x, me.y);
-      const useVerb = (s: (typeof v)[number]): string => { const empty = s.consume === "drink" && /Empty:/.test(s.tooltip); return empty ? (wet ? "Refill" : "Empty") : s.consume === "apply" ? "Apply" : s.consume === "drink" ? "Drink" : "Eat"; };
+      const useVerb = (s: (typeof v)[number]): string => { const empty = s.consume === "drink" && /Empty:/.test(s.tooltip); return empty ? (wet ? "Refill" : "Empty") : s.consume === "apply" ? "Apply" : s.consume === "read" ? "Read" : s.consume === "drink" ? "Drink" : "Eat"; }; // ADR-868: the barometer's use is "Read"
       const eat = (s: (typeof v)[number]): void => {
         const vb = useVerb(s);
         if (vb === "Apply" && !gameplayDefs(c.world).items.get(s.item)?.cures.some(key => hasDisease(c.world, c.player, key))) return kit.status("No Broken Leg to heal — splint kept.");

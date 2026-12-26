@@ -41,6 +41,7 @@ import { isAuthority } from "./config.js";
 import { secondsToTicks, WeatherKind } from "./defs.js";
 import { WeatherChanged } from "./events.js";
 import { snowmeltActive, worldSeason } from "./systems/environment.js";
+import { cellCoordsAt, regionsOf } from "./weather_field.js"; // ADR-868: cell-scoped storm seeding
 import { noteNewlyWet, terrainTileBlocked, TERRAIN, waterSurfaceAt } from "./terrain.js";
 import { terrainDigAt, tkey, untkey } from "./terrain_depth.js";
 import { ensureChunkSurface, TerrainRes, type Terrain } from "./world.js";
@@ -110,12 +111,26 @@ export function seedFlood(world: World, cx: number, cy: number, radius: number, 
   }
   return n;
 }
-/** Seed around every living survivor (the WeatherChanged / season-change entry point). */
-function seedAroundSurvivors(world: World, kind: number): number {
+/** Seed around every living survivor (the WeatherChanged / season-change entry point).
+ *  ADR-868: a storm event that carries its origin cell (a non-home regional cell's
+ *  WeatherChanged) seeds only survivors standing in that cell — a storm rolling in a
+ *  far cell floods that cell's country, not every survivor's. Home-cell events carry
+ *  no cell (the legacy machine) and seed around every survivor, exactly as before
+ *  ADR-868; the event's own kind/intensity gate above stays the authority on whether
+ *  the spell qualifies (live eased values at delivery time are mid-ramp by ADR-866
+ *  design and must not second-guess the rolled spell). Seasonal melt seeding (a
+ *  regional spring event) is likewise unscoped. */
+function seedAroundSurvivors(world: World, kind: number, onlyCell?: { cx: number; cy: number }): number {
   let n = 0;
+  const regions = onlyCell ? regionsOf(world) : undefined;
   for (const e of [...world.query([Survival, Transform])].sort((a, b) => a - b)) {
     if (!world.isAlive(e) || world.has(e, Dead)) continue;
-    const tr = world.get(e, Transform)!; n += seedFlood(world, tr.x, tr.y, FLOOD.seedRadius, kind);
+    const tr = world.get(e, Transform)!;
+    if (onlyCell && regions) {
+      const c = cellCoordsAt(regions, tr.x, tr.y);
+      if (c.cx !== onlyCell.cx || c.cy !== onlyCell.cy) continue;
+    }
+    n += seedFlood(world, tr.x, tr.y, FLOOD.seedRadius, kind);
   }
   return n;
 }
@@ -269,7 +284,7 @@ export function floodSystem(world: World): void {
  *  deterministic stream (salted by the count of qualifying events, so saves and replays agree);
  *  a miss seeds nothing. A passing roll during an armed spring melt also seeds the seasonal band. */
 export function installFlood(world: World): void {
-  world.events.on(WeatherChanged, (p: { from: WeatherKind; to: WeatherKind; intensity: number; ticks: number }) => {
+  world.events.on(WeatherChanged, (p: { from: WeatherKind; to: WeatherKind; intensity: number; ticks: number; cellX?: number; cellY?: number }) => {
     if (!isAuthority(world) || world.isReplaying) return;
     if (p.to !== WeatherKind.Rain && p.to !== WeatherKind.Storm) return;
     if (p.to === WeatherKind.Rain && p.intensity < FLOOD.rainIntensityMin) return;
@@ -283,7 +298,9 @@ export function installFlood(world: World): void {
       const si = worldSeason(world);
       if (si.lengthDays > 0 && si.index === SeasonId.Spring) { seedAroundSurvivors(world, FLOOD_KIND_SEASONAL); st.meltArmed = false; }
     }
-    seedAroundSurvivors(world, FLOOD_KIND_STORM);
+    // ADR-868: a regional cell's storm seeds only its own cell's survivors; a home
+    // (legacy, cell-less) event seeds as it always did.
+    seedAroundSurvivors(world, FLOOD_KIND_STORM, p.cellX !== undefined && p.cellY !== undefined ? { cx: p.cellX, cy: p.cellY } : undefined);
   });
 }
 /** ADR-787: the silt marker on a tile, if any — { e, until (wash-out tick), fed }. Indexed like

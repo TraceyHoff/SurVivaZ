@@ -11,6 +11,7 @@
 import { Transform, Weather, entityIndex, type Agent, type AgentContext, type Entity, type World } from "@engine/core";
 import { BuildPiece, Burning, Exposure } from "../components.js";
 import { WeatherKind, isSnowing } from "../defs.js";
+import { weatherAt } from "../weather_field.js"; // ADR-868
 const isRaining = (k: number): boolean => k === WeatherKind.Rain || k === WeatherKind.Storm;
 import type { AgentWorldView, GameBehavior } from "../agents.js";
 import { goTo } from "./base_behaviors.js";
@@ -87,8 +88,8 @@ export function fillHazardSensors(world: World, self: Entity, view: AgentWorldVi
   const t = world.get(self, Transform);
   if (!t) return;
 
-  // 1. Weather severity + blizzard flag (O(1) env read)
-  const wv = world.env(Weather);
+  // 1. Weather severity + blizzard flag (ADR-868: the weather at the bot, not the home cell)
+  const wv = weatherAt(world, t.x, t.y);
   view.weatherSeverity = weatherSeverityOf(wv.kind, wv.intensity);
   view.isBlizzard = wv.kind === WeatherKind.Blizzard;
   if (view.weather) {

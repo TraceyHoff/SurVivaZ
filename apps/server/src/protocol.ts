@@ -109,7 +109,15 @@ export const LightningStruckEvt = defineNetEvent("gameplay.lightningStruck", { x
 export const MountEventEvt = defineNetEvent("gameplay.mountEvent", { mount: "u32", result: "u8", value: "u16" }, { entityFields: ["mount"] });
 /** Task 22: AI-human hire feedback (hired / job set / released) to the acting / owning client only. */
 export const WorkerEventEvt = defineNetEvent("gameplay.workerEvent", { worker: "u32", result: "u8", value: "u16" }, { entityFields: ["worker"] });
-export const DEMO_EVENTS = [...SESSION_EVENTS, Pong, /* appended */ ClanRoster, ClanRosterMember, OnlinePlayer, ExplodedEvt, ReloadedEvt, VehicleStationOpenedEvt, ProgressDeleted, /* ADR-145 */ PetEventEvt, /* Task 22 */ WorkerEventEvt, /* ADR-319 */ MountEventEvt, /* ADR-727 */ ChronicleEvt, /* ADR-866 */ LightningStruckEvt] as const;
+/** ADR-868: the regional-weather window for one client — the 3x3 weather cells around its
+ *  player (centre cell cx, cy), each cell packed into two u32 (w0..w17, row-major). Sent
+ *  per-client, on change only (q8-packed values settle), reliable. The client blends its
+ *  player-local weather from it (gameplay applyWeatherWindow). */
+export const WeatherWindowEvt = defineNetEvent("gameplay.weatherWindow", { cx: "i32", cy: "i32", w0: "u32", w1: "u32", w2: "u32", w3: "u32", w4: "u32", w5: "u32", w6: "u32", w7: "u32", w8: "u32", w9: "u32", w10: "u32", w11: "u32", w12: "u32", w13: "u32", w14: "u32", w15: "u32", w16: "u32", w17: "u32" });
+/** ADR-868: a barometer reading for the owning client (gameplay BarometerRead codes; the
+ *  client composes the text with barometerText). */
+export const BarometerEvt = defineNetEvent("gameplay.barometer", { entity: "u32", tendency: "u8", frontKind: "u8", dir: "u8", span: "u8", spellKind: "u8", spellSpan: "u8" }, { entityFields: ["entity"] });
+export const DEMO_EVENTS = [...SESSION_EVENTS, Pong, /* appended */ ClanRoster, ClanRosterMember, OnlinePlayer, ExplodedEvt, ReloadedEvt, VehicleStationOpenedEvt, ProgressDeleted, /* ADR-145 */ PetEventEvt, /* Task 22 */ WorkerEventEvt, /* ADR-319 */ MountEventEvt, /* ADR-727 */ ChronicleEvt, /* ADR-866 */ LightningStruckEvt, /* ADR-868 */ WeatherWindowEvt, BarometerEvt] as const;
 
 /**
  * Wire codes for gameplay command rejections (CommandRejection.reason; the reason string also rides in `detail`).

@@ -17,6 +17,7 @@ import { isCrouched, STANCE } from "../stance.js";
 import { entityIndex, NetId, Transform, Weather, timeOfDay, sunFractionOf, type Entity, type World } from "@engine/core";
 import { installSpatialIndex, EmitterIndexRes } from "@engine/world";
 import { Anim, AnimState, Attacker, BodyTemp, DamageCause, Dead, Exposure, Health, NoiseLevel, Survival, WorldRules, Zombie, ZombieBrain, ZState } from "../components.js";
+import { weatherAt } from "../weather_field.js"; // ADR-868
 import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, WeatherKind, DamageType, type AiTuning, type ZombieDef } from "../defs.js";
 import { DayPhase, emit, ZombieSpawned, ZombieStateChanged } from "../events.js";
@@ -112,8 +113,10 @@ export function moonSightFactor(world: World): number {
   return 1 + gameplayDefs(world).ai.moonSightMul * moonIllumination(timeOfDay(world).day);
 }
 /** ADR-487: fog that blinds — sight-range multiplier from the weather: x ai.sightFogMul.fog in Fog, x ai.sightFogMul.blizzard in Blizzard, x1 otherwise. Hearing is untouched, so fog is stealth-vs-sight only. */
-export function fogSightFactor(world: World): number {
-  const kind = world.env(Weather).kind as WeatherKind;
+export function fogSightFactor(world: World, x?: number, y?: number): number {
+  // ADR-868: with a position, that position's home-cell kind; without one, the home cell's
+  // (population.ts's per-run hoist keeps the global read deliberately — one factor per run).
+  const kind = (x !== undefined && y !== undefined ? weatherAt(world, x, y).kind : world.env(Weather).kind) as WeatherKind;
   if (kind === WeatherKind.Fog) return gameplayDefs(world).ai.sightFogMul.fog;
   if (kind === WeatherKind.Blizzard) return gameplayDefs(world).ai.sightFogMul.blizzard;
   return 1;
@@ -153,7 +156,7 @@ function acquire(world: World, z: Entity, x: number, y: number, def: ZombieDef, 
   // ADR-461: full-moon nights make zombies bolder — sight range grows with moon illumination.
   // ADR-487: fog blinds — sight range shrinks in Fog/Blizzard (hearing untouched).
   const moon = moonSightFactor(world);
-  const fog = fogSightFactor(world);
+  const fog = fogSightFactor(world, x, y); // ADR-868: fog at the zombie
   let best: { e: Entity; seen: boolean; d: number } | undefined;
   for (const p of survivors) {
     if (world.has(p, Dead)) continue;

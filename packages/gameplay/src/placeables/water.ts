@@ -2,7 +2,8 @@
  * ADR-597/598 water: rain barrels / cisterns collect rain into their Well level; sprinklers water crops from a nearby
  * water tile or (draining sips) a store. Authority, 1 Hz.
  */
-import { DEFAULT_TICK_HZ, Transform, Weather, type Entity, type World } from "@engine/core";
+import { DEFAULT_TICK_HZ, Transform, type Entity, type World } from "@engine/core";
+import { weatherAt } from "../weather_field.js"; // ADR-868
 import { BuildPiece, Power } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { shelterAt } from "../building/shelter.js";
@@ -20,11 +21,13 @@ const mapOf = <T>(m: WeakMap<World, Map<Entity, T>>, w: World): Map<Entity, T> =
 
 /** Rain barrels and cisterns fill while rain reaches them (open sky: shelter rain exposure above 0.5). */
 export function rainCatchSystem(world: World): void {
-  if (!isAuthority(world) || world.isReplaying || !isRaining(world.env(Weather).kind)) return;
+  if (!isAuthority(world) || world.isReplaying) return;
   const defs = gameplayDefs(world); const dt = PLACEABLES.everyTicks / DEFAULT_TICK_HZ; const acc = mapOf(rain, world);
   for (const e of piecesWhere(world, "waterstore", (d) => !!d.features.waterStore)) {
     const key = defs.pieces.get(world.getField(e, BuildPiece, "type") ?? 0)!.key; const per = PLACEABLES.water[key]?.rainSecondsPerSip ?? 20;
-    const t = world.get(e, Transform)!; if (shelterAt(world, t.x, t.y, 0).rain <= 0.5) continue;
+    const t = world.get(e, Transform)!;
+    if (!isRaining(weatherAt(world, t.x, t.y).kind)) continue; // ADR-868: rain at the catcher, not the home cell
+    if (shelterAt(world, t.x, t.y, 0).rain <= 0.5) continue;
     const a = acc.get(e) ?? { sec: 0 }; a.sec += dt; acc.set(e, a);
     const sips = Math.floor(a.sec / per); if (sips <= 0) continue;
     a.sec -= sips * per; setWellLevel(world, e, wellLevel(world, e) + sips);

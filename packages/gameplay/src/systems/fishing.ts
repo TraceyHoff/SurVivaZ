@@ -97,6 +97,7 @@ export function rollFishSpecies(tun: FishingTuning, cls: FishWaterClass, season:
   return rows[rows.length - 1]!.item;
 }
 import { emit, FishCaught, InventoryOverflow } from "../events.js";
+import { weatherAt } from "../weather_field.js"; // ADR-868
 import { currentPhaseKey } from "../combat/zombies.js";
 import { plantSpot } from "../farming.js";
 import { addItem } from "../inventory.js";
@@ -291,7 +292,7 @@ export function fishingSystem(world: World, dt: number): void {
     // count below, which is rolled on both peers even on a miss so the streams never diverge).
     const rng = world.rngFor("fishing", e);
     const phase = currentPhaseKey(world);
-    const raining = isRaining(world.env(Weather).kind);
+    const raining = isRaining(weatherAt(world, at.x, at.y).kind); // ADR-868: rain where the line is in
     // ADR-785: the seasonal fish run — in the run season the rivers fill with fish: casts
     // into river water bite more often and land an extra fish. Pure functions of the world
     // seed + calendar, so the predicting client rolls identically.

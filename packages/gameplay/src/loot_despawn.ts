@@ -30,6 +30,7 @@ import type { Entity, World } from "@engine/core";
 import { Transform, Weather } from "@engine/core";
 import raw from "../data/pvp.json";
 import { Container, ContainerViewers, LootBag } from "./components.js";
+import { weatherAt } from "./weather_field.js"; // ADR-868
 import { gameplayDefs, isAuthority } from "./config.js";
 import { secondsToTicks } from "./defs.js";
 import { emit, ev } from "./events.js";
@@ -112,9 +113,9 @@ const isEmpty = (world: World, b: Entity): boolean => world.has(b, Container) &&
  * so a roofed bag stays dry. Held containers are untouched here. */
 function rainFillPlacedBag(world: World, bag: Entity): void {
   if (!world.isRegistered(Weather)) return;
-  const w = world.env(Weather);
-  if (!isRaining(w.kind)) return;
   const t = world.get(bag, Transform); if (!t) return;
+  const w = weatherAt(world, t.x, t.y); // ADR-868: rain at the bag
+  if (!isRaining(w.kind)) return;
   if (shelterAt(world, t.x, t.y, t.z, w.windDir).rain <= 0) return;
   const defs = gameplayDefs(world);
   if (world.rngFor("rainfill", bag).next() >= 1 / defs.environment.rainFillSecondsPerSip) return;

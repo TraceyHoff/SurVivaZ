@@ -8,7 +8,9 @@ import { HUSBANDRY_EVERY, husbandrySystem, husbandryUseSystem } from "./skills/h
 import { creativeStartSystem, installProgression, progressionMigrateSystem, xpTravelSystem } from "./skills/progression.js";
 import { installPets, petSystem } from "./pets.js";
 import { DEFAULT_TICK_HZ, pruneModifiers, Season, setTimeOfDay, wallHoursForSun, worldSunSchedule, StallDisplay, TimeOfDay, Weather, type World } from "@engine/core";
-import { installSpatialIndex, setClimateModel, ClimateRes } from "@engine/world";
+import { installSpatialIndex, installWeatherSampler, setClimateModel, ClimateRes } from "@engine/world";
+import { weatherStateAt } from "./weather_field.js"; // ADR-868: climateAt reads weather at the sampled position
+import { barometerSystem } from "./barometer.js"; // ADR-868: barometer use
 import { HOTBAR_OFFSET, Buffs, Equipment, GAMEPLAY_COMPONENTS, IntentAction, Inventory, NO_SLOT, PlayerIntent } from "./components.js";
 import { GameplayConfig, type GameplayRole } from "./config.js";
 import { defaultDefs } from "./data.js";
@@ -94,6 +96,7 @@ export const GAMEPLAY_SYSTEM_ORDER: readonly (readonly [Phase, string, number?])
   ...COMBAT_SYSTEMS.sim,
   ...BUILDING_SYSTEMS.post,
   ["simulation", "gameplay.consume"],
+  ["simulation", "gameplay.barometer"], // ADR-868: barometer reads (beside consume; intent-driven)
   ["simulation", "gameplay.power", POWER.everyTicks], // ADR-590: power grid solve (1 Hz; after craft so running jobs count as in use, before crops / spoilage)
   ["simulation", "gameplay.placeables", PLACEABLES.everyTicks], // ADR-597/598: unattended processors, rain catch, sprinklers (after power so powered state is current)
   ["simulation", "gameplay.sensors", PLACEABLES.sensor.scanEveryTicks], // ADR-597/598: tripwire / camera alarms
@@ -173,13 +176,16 @@ export function installGameplay(world: World, options: GameplayOptions | number 
   installGameplayContainers(world);
   installVehicleCraft(world);
   if (world.getResource(ClimateRes)) setClimateModel(world, gameplayClimateModel(env, world));
+  // ADR-868: climateAt samples the regional field at the position (installed for every role:
+  // on clients the field is fed by the server's weather windows, so HUD / exposure agree).
+  installWeatherSampler(world, weatherStateAt);
   if (opts.net && role === "server") applyReplication(opts.net);
 
   const sys: Record<string, (w: World, dt: number) => void> = {
     "gameplay.commands": commandIntentSystem, "gameplay.clock": clockSystem, "gameplay.weather": weatherSystem,
     "gameplay.wear": wearSystem, "gameplay.exposure": exposureSystem, "gameplay.fuel": fuelSystem, "gameplay.respawn": respawnSystem, "gameplay.gather": gatherSystem, "gameplay.fish": fishingSystem,
     "gameplay.placeables": (w) => { processorSystem(w); rainCatchSystem(w); sprinklerSystem(w); }, "gameplay.sensors": sensorSystem, "gameplay.autoDoors": autoDoorSystem, "gameplay.poweredGates": poweredGateSystem,
-    "gameplay.craft": craftingSystem, "gameplay.consume": consumeSystem, "gameplay.vitals": vitalsSystem, "gameplay.death": deathSystem, "gameplay.aging": agingSystem, "gameplay.diseases": diseaseSystem, "gameplay.animalBleed": animalBleedSystem,
+    "gameplay.craft": craftingSystem, "gameplay.consume": consumeSystem, "gameplay.barometer": barometerSystem, "gameplay.vitals": vitalsSystem, "gameplay.death": deathSystem, "gameplay.aging": agingSystem, "gameplay.diseases": diseaseSystem, "gameplay.animalBleed": animalBleedSystem,
     "gameplay.spoilage": spoilageSystem, "gameplay.chunkSurface": chunkSurfaceSystem,
     "gameplay.recruitment": recruitmentSystem,
     "gameplay.clearIntents": clearIntentsSystem, "gameplay.equipmentSync": equipmentSyncSystem, "gameplay.noiseDecay": noiseDecaySystem,
