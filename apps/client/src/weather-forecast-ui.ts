@@ -3,6 +3,7 @@
  * Works cleanly on phone touch (Galaxy A16), Xbox Edge gamepad (A/B dismiss), and PC (Esc/E/click).
  * Never opens inventory; no overlapping or clipped text.
  */
+import { formatTemp, loadTempUnit } from "./hud-temp.js";
 import {
   barometerText,
   FORECAST_LABELS,
@@ -157,7 +158,8 @@ export function mountForecastCard(root: HTMLElement): ForecastCardHandle {
 
       const temp = document.createElement("span");
       temp.className = "wf-temp";
-      temp.textContent = `${seg.tempLowF}–${seg.tempHighF}°F`;
+      const unit = loadTempUnit();
+      temp.textContent = `${formatTemp(((seg.tempLowF - 32) * 5) / 9, unit)}–${formatTemp(((seg.tempHighF - 32) * 5) / 9, unit)}`;
 
       const risk = document.createElement("span");
       risk.className = "wf-risk";

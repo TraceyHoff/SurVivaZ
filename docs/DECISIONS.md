@@ -19949,3 +19949,11 @@ ADR-867 went live (Pages run 51875160744, bundle index-tqXROdSf.js) but its CI c
 ### Device checks owed
 
 Stand in a storm cell and watch the front pass into the next cell over ~15 game-minutes; rain at your position while a party member 300+ tiles away reports clear sky; wind at your back brings weather from behind you faster (and a headwind delays it); the barometer's needle falls ahead of an incoming storm and its readout names the direction; cloud build-up (ADR-867) still precedes the rain.
+
+
+## ADR-869 — Weather & Flood integration: 3-tier barometer, sandbag flood barriers, directional wind VFX, and downhill flood slopes (2026-12-26)
+- **3-tier buildable barometer (`windsock`, `barometer_copper`, `barometer_powered` + Pack A):** Adds Tier 1 Wind Sock (8-dir animated sock overlay + wind stage), Tier 2 Copper Barometer (pressure tendency dial loop), and Tier 3 Powered Barometer (powered emissive mask, 8-dir vane overlay, and multi-day weather forecast UI). Bridges `ReadWeatherStationCmd` (`gameplay.readWeatherStation`, `target` entity field) and `WeatherStationEvt` over the wire; replaces placeholder icons with dedicated `items_weather` atlas.
+- **Flood-blocking sandbags (`sandbag`, `sandbag_corner` + Pack B v2):** Cell-snapped Tier 1 levee barriers (`features.floodBarrier`) that block storm/seasonal flood spread, immediately reclaim flooded tiles on placement, and render `68×64` zero-gap wet water-apron art rotated toward adjacent flood water across all 4 seasons (`bld_sandbag_dry`, `bld_sandbag_wet`, `items_sandbag`).
+- **Directional blowing wind & seasonal weather VFX (+ Pack C):** Adds `wind.ts` continuous directional wind projection, Pack C atlases (`fx_weather_wind`, `fx_weather_wind_ribbons`), temperature-gated sleet/rain/snow streaks and seasonal debris across WebGL2, WebGPU, and Canvas2D.
+- **Downhill flood slopes:** Conforming curved and multi-tile downhill flood sheets (`waterSlope.ts`, `drainArt.ts`, `flood.ts`, `terrainTiles.ts`, `tilemap.ts`, `canvas2d.ts`) so storm floodwater flows smoothly down sloped terrain without excluding its own downhill continuation.
+

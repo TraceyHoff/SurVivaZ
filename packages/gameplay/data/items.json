@@ -592,6 +592,6 @@
     {"key":"alloy_bolt","name":"Alloy Bolt","category":"ammo","maxStack":50,"weight":0.06,"tier":5,"family":"bolt","ammo":{"recoverable":true,"damageMul":1.4,"structureMul":1,"armorPierce":0.4}},
     {"key":"barometer","name":"Barometer","category":"tool","maxStack":1,"weight":0.6,"tool":{"kind":"barometer","tier":2},"tier":2,"family":"barometer","durability":0},
     {"key":"sandbag","name":"Sandbag","category":"resource","maxStack":30,"weight":1},
-    {"key":"unit_barometer_powered","name":"Powered Barometer","category":"placeable","maxStack":1,"weight":6,"tier":3,"family":"barometer"}
+    {"key":"unit_barometer_powered","name":"Powered Barometer","category":"placeable","maxStack":1,"weight":6}
   ]
 }
