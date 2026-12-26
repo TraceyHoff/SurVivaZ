@@ -30,6 +30,7 @@ import { holdingTorch, stationInRange } from "../systems/crafting.js";
 import { checkItemRepair, isRepairableSlot, itemRepairCost, itemRepairTier } from "../item_repair.js";
 import { ItemRepairCmd } from "../item_repair_commands.js";
 import { PowerToggleCmd } from "../power/commands.js";
+import { ReadWeatherStationCmd } from "../weather_station_commands.js";
 import { POWER, poweredTierAllowed, poweredTierIndex, powerWhyText } from "../power/data.js";
 import { CancelQueuedCraftCmd, MAX_CRAFT_COUNT, QueueCraftCmd, craftQueueReason, owedOf } from "../systems/craft_queue.js";
 import { pieceCost, pieceGates, zonesAt } from "../building/place.js";
@@ -578,6 +579,8 @@ export type InteractPanel =
   | { panel: "claim"; piece: Entity }
   /** ADR-590: Use on a switchable powered piece (lamp, heater, solar / wind / water source, pylon) flips its switch — never a panel. */
   | { panel: "power"; piece: Entity; on: boolean }
+  /** 3-tier buildable barometer / weather station (Wind Sock, Copper Barometer, Powered Barometer): reads weather/forecast, never opens inventory. */
+  | { panel: "weather"; piece: Entity; tier: 1 | 2 | 3 }
   /** ADR-771: Use on a paintable piece while HOLDING the paint brush opens the Paint panel —
    * holding the brush is a mode: it wins the prompt for the piece it is used on (doors included). */
   | { panel: "paint"; piece: Entity };
@@ -600,6 +603,7 @@ export function interactPanel(c: MenuCtx): InteractPanel | undefined {
   const bag = nearestLootBag(c);
   const storage = nearestStoragePiece(c);
   const power = nearestPowerSwitch(c);
+  const weather = nearestWeatherStation(c);
   type Cand = { d: number; pri: number; pick: InteractPanel };
   const cands: Cand[] = [];
   if (paint && front(paint.entity)) cands.push({ d: paint.d, pri: -1, pick: { panel: "paint", piece: paint.entity } }); // ADR-771: the brush in hand outranks the piece's own Use (door toggle, station, storage) for that piece; distance still decides between different pieces
@@ -610,6 +614,7 @@ export function interactPanel(c: MenuCtx): InteractPanel | undefined {
     cands.push({ d: bag.d, pri: 1, pick: locked ? { panel: "lootLocked", bag: bag.entity } : { panel: "loot", bag: bag.entity } });
   }
   if (storage && front(storage.entity)) cands.push({ d: storage.d, pri: 2, pick: { panel: "storage", piece: storage.entity } });
+  if (weather && front(weather.entity)) cands.push({ d: weather.d, pri: 2.2, pick: { panel: "weather", piece: weather.entity, tier: weather.tier } });
   if (power && front(power.entity)) cands.push({ d: power.d, pri: 2.5, pick: { panel: "power", piece: power.entity, on: (w.getField(power.entity, Power, "on") ?? 1) !== 0 } });
   if (wardrobe && front(wardrobe.entity)) cands.push({ d: wardrobe.d, pri: 3, pick: { panel: "wardrobe" } });
   if (crew && front(crew.entity)) cands.push({ d: crew.d, pri: 3, pick: { panel: "crew" } });
@@ -633,7 +638,7 @@ export function nearestPowerSwitch(c: MenuCtx, r = gameplayDefs(c.world).buildin
   for (const e of w.query([Power, BuildPiece, Transform])) {
     if (w.has(e, Dead)) continue;
     const def = defs.pieces.get(w.getField(e, BuildPiece, "type") ?? 0); const spec = def ? POWER.pieces[def.key] : undefined;
-    if (!def || !spec || def.container > 0 || def.station !== StationKind.None) continue; // ADR-596: batteries switch too
+    if (!def || !spec || def.container > 0 || def.station !== StationKind.None || def.features.weatherStation) continue; // ADR-596: batteries switch too; weather stations read instead of toggling
     const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y);
     if (d <= r && (!best || d < best.d)) best = { entity: e, d };
   }
@@ -641,6 +646,22 @@ export function nearestPowerSwitch(c: MenuCtx, r = gameplayDefs(c.world).buildin
 }
 /** ADR-590: flip a powered piece's switch (PowerToggleCmd; the server checks reach and build privilege). */
 export const powerToggleIntent = (target: Entity, on: boolean): MenuIntent => intent(PowerToggleCmd, { target, on: on ? 1 : 0 }, ["target"]);
+/** Nearest placed 3-tier weather station (Wind Sock, Copper Barometer, Powered Barometer) within interact reach. */
+export function nearestWeatherStation(c: MenuCtx, r = gameplayDefs(c.world).building.containerReach): { entity: Entity; tier: 1 | 2 | 3; d: number } | undefined {
+  const w = c.world; const me = w.get(c.player, Transform); if (!me || !w.isRegistered(BuildPiece)) return undefined;
+  const defs = gameplayDefs(w); let best: { entity: Entity; tier: 1 | 2 | 3; d: number } | undefined;
+  for (const e of w.query([BuildPiece, Transform])) {
+    if (w.has(e, Dead)) continue;
+    const def = defs.pieces.get(w.getField(e, BuildPiece, "type") ?? 0);
+    const tier = def?.features.weatherStation;
+    if (!tier) continue;
+    const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y);
+    if (d <= r && (!best || d < best.d)) best = { entity: e, tier, d };
+  }
+  return best;
+}
+/** Read a placed weather station (ReadWeatherStationCmd; authority replies with WeatherStationRead). */
+export const readWeatherStationIntent = (target: Entity): MenuIntent => intent(ReadWeatherStationCmd, { target }, ["target"]);
 /** ADR-590: one short status line for a powered piece (hint pill / panels): "On · 60 W", "No power", "Off", "Battery 80%". */
 export function powerStatusText(w: World, piece: Entity): string {
   if (!w.isRegistered(Power) || !w.has(piece, Power)) return "";

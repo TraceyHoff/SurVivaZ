@@ -681,7 +681,8 @@
     "walleye": 679,
     "whitefish": 680,
     "barometer": 681,
-    "sandbag": 682
+    "sandbag": 682,
+    "unit_barometer_powered": 683
   },
   "resources": {
     "fallen_branches": 1,
@@ -1332,7 +1333,8 @@
     "fillet_whitefish": 549,
     "barometer": 550,
     "sandbag": 551,
-    "sandbag_from_soil": 552
+    "sandbag_from_soil": 552,
+    "unit_barometer_powered": 553
   },
   "pieces": {
     "anvil": 1,
@@ -1600,7 +1602,9 @@
     "bait_pile": 263,
     "fermentation_barrel": 264,
     "sandbag": 265,
-    "sandbag_corner": 266
+    "sandbag_corner": 266,
+    "barometer_copper": 267,
+    "barometer_powered": 268
   },
   "zombies": {
     "zombie_brute": 1,

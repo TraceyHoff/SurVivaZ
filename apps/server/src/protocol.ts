@@ -117,7 +117,17 @@ export const WeatherWindowEvt = defineNetEvent("gameplay.weatherWindow", { cx: "
 /** ADR-868: a barometer reading for the owning client (gameplay BarometerRead codes; the
  *  client composes the text with barometerText). */
 export const BarometerEvt = defineNetEvent("gameplay.barometer", { entity: "u32", tendency: "u8", frontKind: "u8", dir: "u8", span: "u8", spellKind: "u8", spellSpan: "u8" }, { entityFields: ["entity"] });
-export const DEMO_EVENTS = [...SESSION_EVENTS, Pong, /* appended */ ClanRoster, ClanRosterMember, OnlinePlayer, ExplodedEvt, ReloadedEvt, VehicleStationOpenedEvt, ProgressDeleted, /* ADR-145 */ PetEventEvt, /* Task 22 */ WorkerEventEvt, /* ADR-319 */ MountEventEvt, /* ADR-727 */ ChronicleEvt, /* ADR-866 */ LightningStruckEvt, /* ADR-868 */ WeatherWindowEvt, BarometerEvt] as const;
+/** 3-tier buildable weather station reading (Tier 1 Wind Sock, Tier 2 Copper Barometer, Tier 3 Powered Barometer daily forecast). */
+export const WeatherStationEvt = defineNetEvent("gameplay.weatherStation", {
+  entity: "u32", tier: "u8", powered: "u8", tendency: "u8", pressureHpa: "u16",
+  frontKind: "u8", frontDir: "u8", frontSpan: "u8", spellKind: "u8", spellSpan: "u8",
+  windDir: "u8", windStage: "u8", windSpeedQ4: "u16",
+  s0Kind: "u8", s0LoF: "i16", s0HiF: "i16", s0WindDir: "u8", s0WindStage: "u8", s0Risk: "u8",
+  s1Kind: "u8", s1LoF: "i16", s1HiF: "i16", s1WindDir: "u8", s1WindStage: "u8", s1Risk: "u8",
+  s2Kind: "u8", s2LoF: "i16", s2HiF: "i16", s2WindDir: "u8", s2WindStage: "u8", s2Risk: "u8",
+  s3Kind: "u8", s3LoF: "i16", s3HiF: "i16", s3WindDir: "u8", s3WindStage: "u8", s3Risk: "u8",
+}, { entityFields: ["entity"] });
+export const DEMO_EVENTS = [...SESSION_EVENTS, Pong, /* appended */ ClanRoster, ClanRosterMember, OnlinePlayer, ExplodedEvt, ReloadedEvt, VehicleStationOpenedEvt, ProgressDeleted, /* ADR-145 */ PetEventEvt, /* Task 22 */ WorkerEventEvt, /* ADR-319 */ MountEventEvt, /* ADR-727 */ ChronicleEvt, /* ADR-866 */ LightningStruckEvt, /* ADR-868 */ WeatherWindowEvt, BarometerEvt, WeatherStationEvt] as const;
 
 /**
  * Wire codes for gameplay command rejections (CommandRejection.reason; the reason string also rides in `detail`).

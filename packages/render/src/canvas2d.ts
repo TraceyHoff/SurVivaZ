@@ -17,6 +17,7 @@ import { reportRenderError } from "./report.js";
 import { Transform, PrevTransform, entityIndex, getAppearance, sxResourceStage, SxFamily, sxBaseSeason, sxOverlays, sxOverlayKey, sxWaterState, sxWaterOverlayKey, sxParticleRates, type World, type Entity } from "@engine/core";
 import { GrazedTiles } from "./grazedTiles.js";
 import { fireAnimTime, hearthParticles, pieceFireFrame, isFireAnim, type HearthParticle } from "./fire-anim.js";
+import { BAROMETER_VANE_LIFT_PX, BAROMETER_VANE_SPRITE, WINDSOCK_SOCK_LIFT_PX, WINDSOCK_SOCK_SPRITE, vaneAnim, windArtDir, windsockSockAnim, windsockSockBehindPole } from "./building/weatherStation.js";
 import { previewLayers2D, tintPixels, type PreviewLayer2D } from "./character/preview2d.js";
 import { worldToScreen, toView, fromView, viewRect, DEFAULT_ISO, CHUNK_SIZE, floorToTerrainZ, terrainZToFloor, renderTileHeight, isWaterId, waterShoreTint, VIEW_COS, VIEW_SIN, type TileMap, type Chunk } from "@engine/world";
 import { C2D_GT_Z_CLAMP, c2dClampHeight, c2dCliffShade, c2dGroundGeometry, c2dGtDatum, c2dGtPads, c2dNeighbourLow, c2dTileHeight, drawC2DGroundCell, drawC2DLedgeLips, fillC2DPoly, offsetC2DPoly, type C2DGroundGeom, type C2DSide } from "./canvasGroundHeight.js";
@@ -850,7 +851,7 @@ export class Canvas2DRenderer {
   /** ADR-197: building pieces as painter items: level-major, decks under their floor's uprights, iso order, unique tie-break. */
   gatherPieces(world: World, reg: AssetRegistry, time = this.clock): C2DPiece[] {
     const bpd = this.bindings.buildPiece; if (!bpd || !world.isRegistered(bpd)) return [];
-    const iso = this.camera.iso; const hw = iso.tileW / 2, hh = iso.tileH / 2; const q = (iso.view ?? 0) & 3; const raw: { e: Entity; ax: number; ay: number; fw: number; fh: number; level: number; layer: number; z: number; vis: number; rot: number; dmg: number; ghost: boolean; deck: boolean; top: number | undefined; px: number; py: number; tint: number; lift: number; ordFrac: number ; roof: boolean }[] = [];
+    const iso = this.camera.iso; const hw = iso.tileW / 2, hh = iso.tileH / 2; const q = (iso.view ?? 0) & 3; const raw: { e: Entity; ax: number; ay: number; fw: number; fh: number; level: number; layer: number; z: number; vis: number; rot: number; dmg: number; ghost: boolean; deck: boolean; top: number | undefined; px: number; py: number; tint: number; lift: number; ordFrac: number ; roof: boolean; wxAnim?: string; ws?: import("./building/weatherStation.js").WeatherStationDraw }[] = [];
     this.decks.clear();
     this.updateCutaway(world); // ADR-417: cutaway region from last frame's cover (cache hit when render() already ran it)
     this.coverNext.clear();
@@ -863,10 +864,23 @@ export class Canvas2DRenderer {
       const fx = this.bindings.pieceRoofFx?.(e); const fxOn = fx !== undefined && this.spriteImageReady(reg, fx.vis);
       const vis0 = fxOn ? fx.vis : b.visualId, rot0 = fxOn ? (b.rotation & ~3) | (fx.row & 3) : b.rotation;
       let sd; try { sd = reg.sprite(vis0); } catch { continue; } if (!sd.building) continue;
+      const ws = b.ghost > 0 ? undefined : this.bindings.pieceWeatherStation?.(e); // Pack A
       const rot = rot0 & 3; const fw = rot & 1 ? sd.building.footprint.h : sd.building.footprint.w, fh = rot & 1 ? sd.building.footprint.w : sd.building.footprint.h;
       const roof = (sd.building.piece ?? sd.key).startsWith("roof"); const deck = b.layer === 0 && !roof; const top = deck ? deckTopPx(sd.key) : undefined;
-      const r = { e, ax: Math.floor(t.x), ay: Math.floor(t.y), fw, fh, level: b.level, layer: b.layer, z: floorToTerrainZ(b.level, t.z), vis: vis0, rot: rot0, dmg: b.damageStage, ghost: b.ghost > 0, deck, top, px: t.x, py: t.y, tint: (b as { tint?: number }).tint ?? 0, lift: fxOn ? fx.liftPx : 0, ordFrac: 0, roof };
+      const r: (typeof raw)[number] = { e, ax: Math.floor(t.x), ay: Math.floor(t.y), fw, fh, level: b.level, layer: b.layer, z: floorToTerrainZ(b.level, t.z), vis: vis0, rot: rot0, dmg: b.damageStage, ghost: b.ghost > 0, deck, top, px: t.x, py: t.y, tint: (b as { tint?: number }).tint ?? 0, lift: fxOn ? fx.liftPx : 0, ordFrac: 0, roof };
+      let wsOverlay: typeof r | undefined = undefined;
+      if (ws && ws.tier !== 2) { // Pack A: windsock sock / weather-station vane overlay, lifted to its mount
+        const wd = windArtDir(ws.dir, q); const key = ws.tier === 1 ? WINDSOCK_SOCK_SPRITE : BAROMETER_VANE_SPRITE;
+        const oid = reg.ids.sprites.tryId(key);
+        if (oid !== undefined && this.spriteImageReady(reg, oid)) {
+          const behind = ws.tier === 1 && windsockSockBehindPole(wd);
+          wsOverlay = { ...r, vis: oid, lift: ws.tier === 1 ? WINDSOCK_SOCK_LIFT_PX : BAROMETER_VANE_LIFT_PX, ordFrac: behind ? -0.5 : 0.5, wxAnim: ws.tier === 1 ? windsockSockAnim(ws.stage, wd) : vaneAnim(wd) };
+          if (behind) raw.push(wsOverlay);
+        }
+      }
+      if (ws) r.ws = ws;
       raw.push(r);
+      if (wsOverlay && wsOverlay.ordFrac > 0) raw.push(wsOverlay);
       if (fxOn) for (let oi = 0; oi < fx.overlays.length; oi++) { const o = fx.overlays[oi]!; if (this.spriteImageReady(reg, o.vis)) raw.push({ ...r, vis: o.vis, rot: (b.rotation & ~3) | (o.row & 3), lift: o.liftPx, ordFrac: (oi + 1) / (fx.overlays.length + 2) }); } if (deck && !r.ghost && top !== undefined) this.decks.add(r.ax, r.ay, fw, fh, r.level, top);
       // ADR-211: an L corner = its tier's straight wall on both arm edges (same pivots/flags as an edge wall) + the post art
       const armKey = lCornerArmPiece(sd.building.piece); const arm = armKey ? reg.spriteForPiece(armKey) : undefined;
@@ -882,7 +896,13 @@ export class Canvas2DRenderer {
       const fire = this.bindings.pieceLit?.(r.e); const pst = this.bindings.pieceState?.(r.e) ?? -1;
       const spk = r.ghost ? { sid: r.vis, flags: 0 } : this.seasonPick(reg, r.vis); // ADR-239: <key>_<season> piece art, else procedural
       const ar = (r.rot + q) & 3; // ADR-253: the art row seen from this view
-      let f; try { f = pieceFireFrame(reg, spk.sid, ar, r.dmg, pst, fire, r.ghost, time, entityIndex(r.e)); } catch { try { f = pieceFireFrame(reg, r.vis, ar, r.dmg, pst, fire, r.ghost, time, entityIndex(r.e)); } catch { continue; } } let img: CanvasImageSource | null = this.image(f.atlas.key); if (!img) continue;
+      let f; try {
+        if (r.wxAnim !== undefined) f = reg.animFrame(r.vis, r.wxAnim, 0, time); // Pack A overlay
+        else {
+          f = pieceFireFrame(reg, spk.sid, ar, r.dmg, pst, fire, r.ghost, time, entityIndex(r.e));
+          if (r.ws?.tier === 2 && r.ws.anim && r.dmg === 0 && !r.ghost && reg.sprite(spk.sid).animations.has(r.ws.anim)) f = { ...reg.animFrame(spk.sid, r.ws.anim, ar, time), flipX: !!f.flipX }; // Pack A copper dial
+        }
+      } catch { try { f = pieceFireFrame(reg, r.vis, ar, r.dmg, pst, fire, r.ghost, time, entityIndex(r.e)); } catch { continue; } } let img: CanvasImageSource | null = this.image(f.atlas.key); if (!img) continue;
       // ADR-417: every resolved piece counts as cover for the NEXT frame's cutaway (WebGL: coverNext.add before the cutaway test)
       this.coverNext.add(r.ax, r.ay, r.fw, r.fh, r.level, r.layer === 0, r.roof);
       if (!r.ghost && this.bindings.pieceSwing && r.vis === world.get(r.e, bpd)?.visualId) { // ADR-314: a swinging door draws its swing step once that atlas image is loaded

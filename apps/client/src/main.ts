@@ -35,7 +35,8 @@ import { GameMenus, padMenuAction } from "./game-menus.js";
 import { BuildMode } from "./build-mode.js";
 import { mountBuildHud, onTouchControl } from "./build-hud.js";
 import { mountToolHint, toolIconFrame } from "./tool-hint.js";
-import { CLAIM_HINT_KIND, DOOR_HINT_KIND, PAINT_HINT_KIND, POWER_HINT_KIND, mountStationHint } from "./station-hint.js";
+import { CLAIM_HINT_KIND, DOOR_HINT_KIND, PAINT_HINT_KIND, WEATHER_HINT_KIND, POWER_HINT_KIND, mountStationHint } from "./station-hint.js";
+import { mountForecastCard, type ForecastCardHandle } from "./weather-forecast-ui.js";
 import { ClaimView, mountClaimOverlay } from "./claim-overlay.js";
 import { mountWorldTools, type WorldToolsHandle } from "./world-tools.js";
 import { syncUnderground } from "./underground.js";
@@ -60,11 +61,11 @@ import { structureDumpText, collectStructureDump, type StructureDumpPiece } from
 import { buildingFaceReport } from "./building-diag.js";
 import { InputSystem, AimResolver, DEFAULT_ACTIONS, DEFAULT_CONTEXTS, DEFAULT_PROFILES, DEFAULT_TOUCH_LAYOUTS } from "@engine/input";
 import { attachBrowserInput } from "@engine/input/browser";
-import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, MountEventEvt, ChronicleEvt, LightningStruckEvt, WeatherWindowEvt, BarometerEvt, gameplayNet, installDemoWorld, onGameplayRejected } from "@engine/server/protocol";
+import { ClanRoster, ClanRosterMember, OnlinePlayer, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, MountEventEvt, ChronicleEvt, LightningStruckEvt, WeatherWindowEvt, BarometerEvt, WeatherStationEvt, gameplayNet, installDemoWorld, onGameplayRejected } from "@engine/server/protocol";
 import { terrainRejectText } from "./terrain-reject.js";
 import { inventoryOpRejectText } from "./inventory-reject.js";
 import { netIdOf, ChatChannel, type ChatDelivered } from "@engine/net";
-import { WorldRules, worldRules, ROADS, holdsRangedWeapon, hostileNear, TargetMark, Sign, signText, Road, StallHeader, buildView, listItemIntents, setStallOpenIntent, stallView, nearestStall, inventoryView, selectHotbarIntent, equipIntent, useIntent, moveSlotIntent, hotbarConsumes, gameplayDefs, BuildPiece, compassOf, applyWeatherWindow, barometerText, weatherRegionsOf, type WeatherWindow } from "@engine/gameplay";
+import { WorldRules, worldRules, ROADS, holdsRangedWeapon, hostileNear, TargetMark, Sign, signText, Road, StallHeader, buildView, listItemIntents, setStallOpenIntent, stallView, nearestStall, inventoryView, selectHotbarIntent, equipIntent, useIntent, moveSlotIntent, hotbarConsumes, gameplayDefs, BuildPiece, compassOf, applyWeatherWindow, barometerText, weatherStationEventText, forecastFromEvent, readWeatherStationIntent, weatherRegionsOf, type WeatherWindow } from "@engine/gameplay";
 import { replicaTerrain } from "./replica-terrain.js";
 import { SocialDirectory, hasCreatedLook, setAppearanceIntent, interactPanel, petEventText, workerEventText, petRenameIntent, readyIntent, uiShieldIntent, toggleDoorIntent, powerToggleIntent, Power, UseCmd, GatherCmd, FishCmd, farmPrompt, TerrainRes, type MenuCtx, type MenuIntent } from "@engine/gameplay";
 import { ClientSession } from "./session.js";
@@ -420,6 +421,10 @@ function wireChat(): void {
   });
   // ADR-868: a barometer reading (owner only) — the composed forecast as a toast.
   c.onEvent(BarometerEvt, (e) => { farm?.toast(barometerText(e)); });
+  c.onEvent(WeatherStationEvt, (e) => {
+    if (e.tier === 3 && e.powered) forecastCard?.show(forecastFromEvent(e));
+    else farm?.toast(weatherStationEventText(e));
+  });
   // ADR-205 / ADR-264: inventory ops and shovel edits rejected by the server -> specific panel text + toast
   onGameplayRejected(c, (r) => {
     const t = inventoryOpRejectText(r.command, r.reason) ?? terrainRejectText(r.command, r.reason) ?? mountRejectText(r.command.name, r.reason);
@@ -562,7 +567,7 @@ function onUiFrame(): void {
   if (vehicleCtl?.update()) return; // ADR-170: enter / exit (Interact), engine + headlights while driving
   if (ropeCtl?.update()) return; // ADR-351: attach the rope to a leadable animal in reach (Interact, rope equipped)
   if (mountCtl?.update()) return; // ADR-319: get on / off (Interact), mount panel (Mount.Menu)
-  if (input.pressed("Interact") && !(session.player !== undefined && stanceMode(world, session.player) >= StanceMode.Carry && stanceMode(world, session.player) !== StanceMode.Aim)) { /* ADR-244: carrying → Interact drops; asleep → wakes */ const c = menuCtx(); const t = c && interactPanel(c); if (t?.panel === "trade") menus?.openStall(t.stall); else if (t?.panel === "station") menus?.openStation(t.station, t.kind); else if (t?.panel === "pet") menus?.openPet(t.pet); else if (t?.panel === "worker") menus?.openWorker(t.worker); else if (t?.panel === "crew") menus?.openCrewStation(); else if (t?.panel === "paint") menus?.openPaint(t.piece); else if (t?.panel === "loot") menus?.openLoot(t.bag); else if (t?.panel === "storage") menus?.openStorage(t.piece); else if (t?.panel === "lootLocked") farm?.toast("That death bag belongs to another player for 60 seconds"); else if (t?.panel === "wardrobe") menus?.open("wardrobe"); else if (t?.panel === "door") sendIntent(toggleDoorIntent(t.piece)); else if (t?.panel === "power") sendIntent(powerToggleIntent(t.piece, !t.on)); /* ADR-590: Use flips the switch, never a panel */ else if (t?.panel === "claim") toggleClaimView(t.piece); else if (t) menus?.open("character"); }
+  if (input.pressed("Interact") && !(session.player !== undefined && stanceMode(world, session.player) >= StanceMode.Carry && stanceMode(world, session.player) !== StanceMode.Aim)) { /* ADR-244: carrying → Interact drops; asleep → wakes */ const c = menuCtx(); const t = c && interactPanel(c); if (t?.panel === "trade") menus?.openStall(t.stall); else if (t?.panel === "station") menus?.openStation(t.station, t.kind); else if (t?.panel === "pet") menus?.openPet(t.pet); else if (t?.panel === "worker") menus?.openWorker(t.worker); else if (t?.panel === "crew") menus?.openCrewStation(); else if (t?.panel === "paint") menus?.openPaint(t.piece); else if (t?.panel === "loot") menus?.openLoot(t.bag); else if (t?.panel === "storage") menus?.openStorage(t.piece); else if (t?.panel === "lootLocked") farm?.toast("That death bag belongs to another player for 60 seconds"); else if (t?.panel === "wardrobe") menus?.open("wardrobe"); else if (t?.panel === "door") sendIntent(toggleDoorIntent(t.piece)); else if (t?.panel === "weather") sendIntent(readWeatherStationIntent(t.piece)); else if (t?.panel === "power") sendIntent(powerToggleIntent(t.piece, !t.on)); /* ADR-590: Use flips the switch, never a panel */ else if (t?.panel === "claim") toggleClaimView(t.piece); else if (t) menus?.open("character"); }
 }
 /** ADR-160: a loot bag the server opened for us (primary click / tap fallback) shows in the inventory panel once. */
 let lootShown: number | undefined;
@@ -1325,12 +1330,13 @@ mountLootLabels(root, { world: () => world, player: () => session.player, camera
   device: promptDevice, key: () => controlLabel(input.bindings(promptDevice(), "Gameplay").find((b) => b.binding.action === "Interact")?.binding.control) });
 // ADR-609: powered / unpowered bolt icons over generators and batteries
 mountPowerIcons(root, { world: () => world, player: () => session.player, camera: () => iso?.renderer.camera ?? (ctx ? debugCamera(cam, innerWidth, innerHeight, devicePixelRatio || 1) : undefined), hidden: () => !!menus?.nav.isOpen || buildMode.active || !!vehicleCtl?.driving });
+const forecastCard: ForecastCardHandle = mountForecastCard(root);
 // ADR-212: hand symbol + Interact hint over the station Interact would open (same pick as interactPanel)
 mountStationHint(root, { world: () => world, player: () => session.player, camera: () => iso?.renderer.camera ?? (ctx ? debugCamera(cam, innerWidth, innerHeight, devicePixelRatio || 1) : undefined),
   hidden: () => !!menus?.nav.isOpen || buildMode.active || !!vehicleCtl?.driving, device: promptDevice,
   key: () => controlLabel(input.bindings(promptDevice(), "Gameplay").find((b) => b.binding.action === "Interact")?.binding.control),
-  pick: () => { const c = menuCtx(); const t = c && interactPanel(c); return !t ? undefined : t.panel === "station" ? { station: t.station, kind: t.kind } : t.panel === "door" ? { door: t.piece } : t.panel === "claim" ? { claim: t.piece } : t.panel === "power" ? { power: t.piece } : t.panel === "paint" ? { paint: t.piece } : "other"; },
-  open: (st, kind) => { if (kind === DOOR_HINT_KIND) sendIntent(toggleDoorIntent(st)); else if (kind === CLAIM_HINT_KIND) toggleClaimView(st); else if (kind === POWER_HINT_KIND) sendIntent(powerToggleIntent(st, (world.getField(st, Power, "on") ?? 1) === 0)); else if (kind === PAINT_HINT_KIND) menus?.openPaint(st); else menus?.openStation(st, kind); },
+  pick: () => { const c = menuCtx(); const t = c && interactPanel(c); return !t ? undefined : t.panel === "station" ? { station: t.station, kind: t.kind } : t.panel === "door" ? { door: t.piece } : t.panel === "claim" ? { claim: t.piece } : t.panel === "weather" ? { weather: t.piece } : t.panel === "power" ? { power: t.piece } : t.panel === "paint" ? { paint: t.piece } : "other"; },
+  open: (st, kind) => { if (kind === DOOR_HINT_KIND) sendIntent(toggleDoorIntent(st)); else if (kind === CLAIM_HINT_KIND) toggleClaimView(st); else if (kind === POWER_HINT_KIND) sendIntent(powerToggleIntent(st, (world.getField(st, Power, "on") ?? 1) === 0)); else if (kind === WEATHER_HINT_KIND) sendIntent(readWeatherStationIntent(st)); else if (kind === PAINT_HINT_KIND) menus?.openPaint(st); else menus?.openStation(st, kind); },
   art: () => toolIconFrame(iso?.registry, "hand", Math.min(3, devicePixelRatio || 1) * (promptDevice() === "touch" ? 44 : 34) / 32) });
 // ADR-126: tool-needed symbol over the nearest resource node (Settings toggle, live)
 mountToolHint(root, { world: () => world, player: () => session.player, camera: () => iso?.renderer.camera, hidden: () => !!menus?.nav.isOpen || buildMode.active || !!vehicleCtl?.driving,

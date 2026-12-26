@@ -439,6 +439,23 @@
         }
       ],
       "ktx2": "atlases/items_sandbag.ktx2"
+    },
+    {
+      "key": "items_weather",
+      "image": "atlases/items_weather.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 4,
+      "rows": 1,
+      "residency": "resident",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/items_weather@2x.png",
+          "ktx2": "atlases/items_weather@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/items_weather.ktx2"
     }
   ],
   "sprites": [
@@ -13670,7 +13687,7 @@
     {
       "key": "build_windsock",
       "category": "ui",
-      "atlas": "items_build",
+      "atlas": "items_weather",
       "anchor": {
         "x": 0.5,
         "y": 0.5
@@ -13678,7 +13695,7 @@
       "animations": {
         "idle": {
           "frames": [
-            87
+            1
           ],
           "fps": 1
         }
@@ -21890,6 +21907,57 @@
         "idle": {
           "frames": [
             0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "barometer",
+      "category": "item",
+      "atlas": "items_weather",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_barometer_copper",
+      "category": "ui",
+      "atlas": "items_weather",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_barometer_powered",
+      "category": "ui",
+      "atlas": "items_weather",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
           ],
           "fps": 1
         }

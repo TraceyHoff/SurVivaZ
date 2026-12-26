@@ -2,9 +2,9 @@ import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent,
 import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
-import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap, noteKnownChunk, pendingStrikes, applyPendingStrikes, weatherSpells, chunkBurns, fishStock, queueWeatherCatchUp, runAfterWeatherCatchUp, cancelWeatherCatchUp, drainWeatherCatchUps, applyChunkBurnCatchUp, applyRegrowthCatchUp, snapshotChunkBurns, despawnChunkSurface, BarometerRead, encodeWeatherWindow, weatherRegionsOf } from "@engine/gameplay";
+import { fixLegacyFloorZ, makeLegacyPieceFix, markLegacyAbandonedChunk, markStoredChunk, handLootTarget, Viewing, TerrainRes, terrainFromTileMap, noteKnownChunk, pendingStrikes, applyPendingStrikes, weatherSpells, chunkBurns, fishStock, queueWeatherCatchUp, runAfterWeatherCatchUp, cancelWeatherCatchUp, drainWeatherCatchUps, applyChunkBurnCatchUp, applyRegrowthCatchUp, snapshotChunkBurns, despawnChunkSurface, BarometerRead, WeatherStationRead, type WeatherStationReadEvent, encodeWeatherWindow, weatherRegionsOf } from "@engine/gameplay";
 import { applyStanceInput, stanceBlocksActions, GameplayEdgeBits } from "@engine/gameplay"; // ADR-244
-import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSignCommands, installPetCommands, installReadyCommands, installUiShieldCommands, markReady, pendingReady, PlayerReady, PetEvent, setWorldRules, worldRules, type WorldRulesOpts, installAnimalSkillCommands, installWorkerCommands, installDyeCommands, WorkerEvent, installTerrainCommands, installRampCommands, installItemRepairCommands, recordChunkDiscoveries, installPowerCommands } from "@engine/gameplay";
+import { installInventoryOpCommands, installRoadCommands, NodeRegrow, installSignCommands, installPetCommands, installReadyCommands, installUiShieldCommands, markReady, pendingReady, PlayerReady, PetEvent, setWorldRules, worldRules, type WorldRulesOpts, installAnimalSkillCommands, installWorkerCommands, installDyeCommands, WorkerEvent, installTerrainCommands, installRampCommands, installItemRepairCommands, recordChunkDiscoveries, installPowerCommands, installWeatherStationCommands } from "@engine/gameplay";
 import { parseChunkKey } from "@engine/world";
 /** Authoritative game server: world + gameplay + streaming chunks + persistence + NetServer sessions. */
 import { ChannelRegistry, CommandRejected, DEFAULT_TICK_HZ, FixedLoop, installCommandHandlers, cosmeticsHashes, type CosmeticCatalogLike, Membership, Owner, PlayerId, Season, SEASON_COUNT, TimeOfDay, Transform, World, type Entity, type PermissionsRes } from "@engine/core";
@@ -17,7 +17,7 @@ import { AccountAssigned, ClaimAccount, SetName, WorldPersistence, loadChunkBurn
 import { giveRandomAppearance } from "./appearance.js";
 export { botAppearance, giveBotAppearance } from "./appearance.js"; // ADR-252: AI humans' looks
 import { SocialSync } from "./social_sync.js";
-import { Act, applyDemoInput, installDemoWorld, rejectReasonCode, DevBotHello, DevPetKit, DEMO_COMMANDS, DEMO_EVENTS, ExplodedEvt, LightningStruckEvt, GAMEPLAY_NET_COMMANDS, Ping, Pong, ReloadedEvt, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, BarometerEvt, WeatherWindowEvt, DeleteMyProgressCmd, DELETE_PROGRESS_CONFIRM, ProgressDeleted } from "./protocol.js";
+import { Act, applyDemoInput, installDemoWorld, rejectReasonCode, DevBotHello, DevPetKit, DEMO_COMMANDS, DEMO_EVENTS, ExplodedEvt, LightningStruckEvt, GAMEPLAY_NET_COMMANDS, Ping, Pong, ReloadedEvt, VehicleStationOpenedEvt, PetEventEvt, WorkerEventEvt, BarometerEvt, WeatherStationEvt, WeatherWindowEvt, DeleteMyProgressCmd, DELETE_PROGRESS_CONFIRM, ProgressDeleted } from "./protocol.js";
 import { forgetPlayer, sweepForgottenPlayers, installSkillHandlers, setAiHumanPredicate } from "@engine/gameplay";
 
 /** Pre-ADR-107 worlds started at 0.25 of the day and did not persist the day-clock epoch. */
@@ -409,6 +409,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
   installRopeCommands(world, handlers); // gameplay.ropeLead (ADR-351)
   installItemRepairCommands(world, handlers); // gameplay.itemRepair (ADR-474)
   installPowerCommands(world, handlers); // gameplay.powerToggle (ADR-590)
+  installWeatherStationCommands(world, handlers); // gameplay.readWeatherStation (3-tier barometer)
   installAnimalSkillCommands(world, handlers); // gameplay.animalSkill (Task 15)
   installWorkerCommands(world, handlers); // gameplay.hireWorker / setWorkerJob / dismissWorker (Task 22)
   installDyeCommands(world, handlers); // gameplay.dye — hair / worn / held (Task 25)
@@ -486,6 +487,9 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // ADR-868: a barometer reading goes to the reading player's client only (it composes the text).
   world.events.on(BarometerRead, (ev: { entity: Entity; tendency: number; frontKind: number; dir: number; span: number; spellKind: number; spellSpan: number }) => {
     for (const [cid, p] of players) if (p.entity === ev.entity) { net.emitEvent(BarometerEvt, { entity: ev.entity, tendency: ev.tendency, frontKind: ev.frontKind, dir: ev.dir, span: ev.span, spellKind: ev.spellKind, spellSpan: ev.spellSpan }, { reliable: true, scope: { owner: cid } }); break; }
+  });
+  world.events.on(WeatherStationRead, (ev: WeatherStationReadEvent) => {
+    for (const [cid, p] of players) if (p.entity === ev.entity) { net.emitEvent(WeatherStationEvt, { ...ev }, { reliable: true, scope: { owner: cid } }); break; }
   });
   world.events.on(VehicleStationOpened, (ev: { entity: Entity; vehicle: Entity; station: number; kind: number }) => {
     for (const [cid, p] of players) if (p.entity === ev.entity) { net.emitEvent(VehicleStationOpenedEvt, { vehicle: ev.vehicle, station: ev.station, kind: ev.kind }, { reliable: true, scope: { owner: cid } }); break; }

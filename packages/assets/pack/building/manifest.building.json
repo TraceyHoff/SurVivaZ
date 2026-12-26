@@ -2227,6 +2227,100 @@
         }
       ],
       "ktx2": "atlases/bld_sandbag_wet.ktx2"
+    },
+    {
+      "key": "weather_windsock_pole",
+      "image": "atlases/weather_windsock_pole.png",
+      "frameW": 72,
+      "frameH": 104,
+      "columns": 4,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/weather_windsock_pole@2x.png",
+          "ktx2": "atlases/weather_windsock_pole@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/weather_windsock_pole.ktx2"
+    },
+    {
+      "key": "weather_windsock_sock",
+      "image": "atlases/weather_windsock_sock.png",
+      "frameW": 64,
+      "frameH": 56,
+      "columns": 14,
+      "rows": 8,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/weather_windsock_sock@2x.png",
+          "ktx2": "atlases/weather_windsock_sock@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/weather_windsock_sock.ktx2"
+    },
+    {
+      "key": "weather_baro_copper",
+      "image": "atlases/weather_baro_copper.png",
+      "frameW": 64,
+      "frameH": 88,
+      "columns": 14,
+      "rows": 4,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/weather_baro_copper@2x.png",
+          "ktx2": "atlases/weather_baro_copper@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/weather_baro_copper.ktx2"
+    },
+    {
+      "key": "weather_baro_powered",
+      "image": "atlases/weather_baro_powered.png",
+      "frameW": 72,
+      "frameH": 120,
+      "columns": 5,
+      "rows": 4,
+      "residency": "stream",
+      "masks": {
+        "emissive": "atlases/weather_baro_powered_emissive.png"
+      },
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/weather_baro_powered@2x.png",
+          "ktx2": "atlases/weather_baro_powered@2x.ktx2",
+          "masksKtx2": {
+            "emissive": "atlases/weather_baro_powered_emissive@2x.ktx2"
+          }
+        }
+      ],
+      "ktx2": "atlases/weather_baro_powered.ktx2",
+      "masksKtx2": {
+        "emissive": "atlases/weather_baro_powered_emissive.ktx2"
+      }
+    },
+    {
+      "key": "weather_baro_vane",
+      "image": "atlases/weather_baro_vane.png",
+      "frameW": 32,
+      "frameH": 24,
+      "columns": 8,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/weather_baro_vane@2x.png",
+          "ktx2": "atlases/weather_baro_vane@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/weather_baro_vane.ktx2"
     }
   ],
   "sprites": [
@@ -51434,7 +51528,7 @@
         }
       },
       "building": {
-        "piece": "windsock",
+        "piece": "windsock_legacy",
         "footprint": {
           "w": 1,
           "h": 1
@@ -51469,7 +51563,7 @@
         }
       },
       "building": {
-        "piece": "windsock@plain",
+        "piece": "windsock_legacy@plain",
         "footprint": {
           "w": 1,
           "h": 1
@@ -105003,6 +105097,1063 @@
         "crackOverlay": "bld_crack"
       },
       "rotationArt": "unique4"
+    },
+    {
+      "key": "windsock_pole_summer",
+      "category": "building",
+      "atlas": "weather_windsock_pole",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.86538
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "windsock",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 3,
+        "frames": [
+          [
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "windsock_pole_fall",
+      "category": "building",
+      "atlas": "weather_windsock_pole",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.86538
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "windsock@fall",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 3,
+        "frames": [
+          [
+            1,
+            1,
+            1,
+            1
+          ]
+        ],
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "windsock_pole_winter",
+      "category": "building",
+      "atlas": "weather_windsock_pole",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.86538
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "windsock@winter",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 3,
+        "frames": [
+          [
+            2,
+            2,
+            2,
+            2
+          ]
+        ],
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "windsock_pole_spring",
+      "category": "building",
+      "atlas": "weather_windsock_pole",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.86538
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "windsock@spring",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 3,
+        "frames": [
+          [
+            3,
+            3,
+            3,
+            3
+          ]
+        ],
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "windsock_sock",
+      "category": "building",
+      "atlas": "weather_windsock_sock",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.42857
+      },
+      "animations": {
+        "s0_d0": {
+          "frames": [
+            0,
+            1
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "s1_d0": {
+          "frames": [
+            2,
+            3,
+            4,
+            5
+          ],
+          "fps": 5,
+          "loop": true
+        },
+        "s2_d0": {
+          "frames": [
+            6,
+            7,
+            8,
+            9
+          ],
+          "fps": 8,
+          "loop": true
+        },
+        "s3_d0": {
+          "frames": [
+            10,
+            11,
+            12,
+            13
+          ],
+          "fps": 12,
+          "loop": true
+        },
+        "s0_d1": {
+          "frames": [
+            14,
+            15
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "s1_d1": {
+          "frames": [
+            16,
+            17,
+            18,
+            19
+          ],
+          "fps": 5,
+          "loop": true
+        },
+        "s2_d1": {
+          "frames": [
+            20,
+            21,
+            22,
+            23
+          ],
+          "fps": 8,
+          "loop": true
+        },
+        "s3_d1": {
+          "frames": [
+            24,
+            25,
+            26,
+            27
+          ],
+          "fps": 12,
+          "loop": true
+        },
+        "s0_d2": {
+          "frames": [
+            28,
+            29
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "s1_d2": {
+          "frames": [
+            30,
+            31,
+            32,
+            33
+          ],
+          "fps": 5,
+          "loop": true
+        },
+        "s2_d2": {
+          "frames": [
+            34,
+            35,
+            36,
+            37
+          ],
+          "fps": 8,
+          "loop": true
+        },
+        "s3_d2": {
+          "frames": [
+            38,
+            39,
+            40,
+            41
+          ],
+          "fps": 12,
+          "loop": true
+        },
+        "s0_d3": {
+          "frames": [
+            42,
+            43
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "s1_d3": {
+          "frames": [
+            44,
+            45,
+            46,
+            47
+          ],
+          "fps": 5,
+          "loop": true
+        },
+        "s2_d3": {
+          "frames": [
+            48,
+            49,
+            50,
+            51
+          ],
+          "fps": 8,
+          "loop": true
+        },
+        "s3_d3": {
+          "frames": [
+            52,
+            53,
+            54,
+            55
+          ],
+          "fps": 12,
+          "loop": true
+        },
+        "s0_d4": {
+          "frames": [
+            56,
+            57
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "s1_d4": {
+          "frames": [
+            58,
+            59,
+            60,
+            61
+          ],
+          "fps": 5,
+          "loop": true
+        },
+        "s2_d4": {
+          "frames": [
+            62,
+            63,
+            64,
+            65
+          ],
+          "fps": 8,
+          "loop": true
+        },
+        "s3_d4": {
+          "frames": [
+            66,
+            67,
+            68,
+            69
+          ],
+          "fps": 12,
+          "loop": true
+        },
+        "s0_d5": {
+          "frames": [
+            70,
+            71
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "s1_d5": {
+          "frames": [
+            72,
+            73,
+            74,
+            75
+          ],
+          "fps": 5,
+          "loop": true
+        },
+        "s2_d5": {
+          "frames": [
+            76,
+            77,
+            78,
+            79
+          ],
+          "fps": 8,
+          "loop": true
+        },
+        "s3_d5": {
+          "frames": [
+            80,
+            81,
+            82,
+            83
+          ],
+          "fps": 12,
+          "loop": true
+        },
+        "s0_d6": {
+          "frames": [
+            84,
+            85
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "s1_d6": {
+          "frames": [
+            86,
+            87,
+            88,
+            89
+          ],
+          "fps": 5,
+          "loop": true
+        },
+        "s2_d6": {
+          "frames": [
+            90,
+            91,
+            92,
+            93
+          ],
+          "fps": 8,
+          "loop": true
+        },
+        "s3_d6": {
+          "frames": [
+            94,
+            95,
+            96,
+            97
+          ],
+          "fps": 12,
+          "loop": true
+        },
+        "s0_d7": {
+          "frames": [
+            98,
+            99
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "s1_d7": {
+          "frames": [
+            100,
+            101,
+            102,
+            103
+          ],
+          "fps": 5,
+          "loop": true
+        },
+        "s2_d7": {
+          "frames": [
+            104,
+            105,
+            106,
+            107
+          ],
+          "fps": 8,
+          "loop": true
+        },
+        "s3_d7": {
+          "frames": [
+            108,
+            109,
+            110,
+            111
+          ],
+          "fps": 12,
+          "loop": true
+        }
+      },
+      "meta": {
+        "mountOffsetPx": {
+          "x": 0,
+          "y": -63
+        },
+        "behindPoleDirs": [
+          4,
+          5,
+          6
+        ]
+      }
+    },
+    {
+      "key": "barometer_copper_summer",
+      "category": "building",
+      "atlas": "weather_baro_copper",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85227
+      },
+      "animations": {
+        "rising": {
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "fps": 4,
+          "loop": true
+        },
+        "steady": {
+          "frames": [
+            4,
+            5
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "falling": {
+          "frames": [
+            6,
+            7,
+            8,
+            9
+          ],
+          "fps": 4,
+          "loop": true
+        },
+        "falling_fast": {
+          "frames": [
+            10,
+            11,
+            12,
+            13
+          ],
+          "fps": 10,
+          "loop": true
+        },
+        "idle": {
+          "frames": [
+            4,
+            5
+          ],
+          "fps": 2,
+          "loop": true
+        }
+      },
+      "building": {
+        "piece": "barometer_copper",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 2,
+        "frames": [
+          [
+            4,
+            4,
+            4,
+            4
+          ]
+        ],
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "barometer_copper_fall",
+      "category": "building",
+      "atlas": "weather_baro_copper",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85227
+      },
+      "animations": {
+        "rising": {
+          "frames": [
+            14,
+            15,
+            16,
+            17
+          ],
+          "fps": 4,
+          "loop": true
+        },
+        "steady": {
+          "frames": [
+            18,
+            19
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "falling": {
+          "frames": [
+            20,
+            21,
+            22,
+            23
+          ],
+          "fps": 4,
+          "loop": true
+        },
+        "falling_fast": {
+          "frames": [
+            24,
+            25,
+            26,
+            27
+          ],
+          "fps": 10,
+          "loop": true
+        },
+        "idle": {
+          "frames": [
+            18,
+            19
+          ],
+          "fps": 2,
+          "loop": true
+        }
+      },
+      "building": {
+        "piece": "barometer_copper@fall",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 2,
+        "frames": [
+          [
+            18,
+            18,
+            18,
+            18
+          ]
+        ],
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "barometer_copper_winter",
+      "category": "building",
+      "atlas": "weather_baro_copper",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85227
+      },
+      "animations": {
+        "rising": {
+          "frames": [
+            28,
+            29,
+            30,
+            31
+          ],
+          "fps": 4,
+          "loop": true
+        },
+        "steady": {
+          "frames": [
+            32,
+            33
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "falling": {
+          "frames": [
+            34,
+            35,
+            36,
+            37
+          ],
+          "fps": 4,
+          "loop": true
+        },
+        "falling_fast": {
+          "frames": [
+            38,
+            39,
+            40,
+            41
+          ],
+          "fps": 10,
+          "loop": true
+        },
+        "idle": {
+          "frames": [
+            32,
+            33
+          ],
+          "fps": 2,
+          "loop": true
+        }
+      },
+      "building": {
+        "piece": "barometer_copper@winter",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 2,
+        "frames": [
+          [
+            32,
+            32,
+            32,
+            32
+          ]
+        ],
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "barometer_copper_spring",
+      "category": "building",
+      "atlas": "weather_baro_copper",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85227
+      },
+      "animations": {
+        "rising": {
+          "frames": [
+            42,
+            43,
+            44,
+            45
+          ],
+          "fps": 4,
+          "loop": true
+        },
+        "steady": {
+          "frames": [
+            46,
+            47
+          ],
+          "fps": 2,
+          "loop": true
+        },
+        "falling": {
+          "frames": [
+            48,
+            49,
+            50,
+            51
+          ],
+          "fps": 4,
+          "loop": true
+        },
+        "falling_fast": {
+          "frames": [
+            52,
+            53,
+            54,
+            55
+          ],
+          "fps": 10,
+          "loop": true
+        },
+        "idle": {
+          "frames": [
+            46,
+            47
+          ],
+          "fps": 2,
+          "loop": true
+        }
+      },
+      "building": {
+        "piece": "barometer_copper@spring",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 2,
+        "frames": [
+          [
+            46,
+            46,
+            46,
+            46
+          ]
+        ],
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "barometer_powered_summer",
+      "category": "building",
+      "atlas": "weather_baro_powered",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "unlit": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "idle": {
+          "frames": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "fps": 8,
+          "loop": true
+        }
+      },
+      "building": {
+        "piece": "barometer_powered",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 2,
+        "frames": [
+          [
+            1,
+            1,
+            1,
+            1
+          ]
+        ],
+        "states": {
+          "unlit": [
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "barometer_powered_fall",
+      "category": "building",
+      "atlas": "weather_baro_powered",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "unlit": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        },
+        "idle": {
+          "frames": [
+            6,
+            7,
+            8,
+            9
+          ],
+          "fps": 8,
+          "loop": true
+        }
+      },
+      "building": {
+        "piece": "barometer_powered@fall",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 2,
+        "frames": [
+          [
+            6,
+            6,
+            6,
+            6
+          ]
+        ],
+        "states": {
+          "unlit": [
+            [
+              5,
+              5,
+              5,
+              5
+            ]
+          ]
+        },
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "barometer_powered_winter",
+      "category": "building",
+      "atlas": "weather_baro_powered",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "unlit": {
+          "frames": [
+            10
+          ],
+          "fps": 1
+        },
+        "idle": {
+          "frames": [
+            11,
+            12,
+            13,
+            14
+          ],
+          "fps": 8,
+          "loop": true
+        }
+      },
+      "building": {
+        "piece": "barometer_powered@winter",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 2,
+        "frames": [
+          [
+            11,
+            11,
+            11,
+            11
+          ]
+        ],
+        "states": {
+          "unlit": [
+            [
+              10,
+              10,
+              10,
+              10
+            ]
+          ]
+        },
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "barometer_powered_spring",
+      "category": "building",
+      "atlas": "weather_baro_powered",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "unlit": {
+          "frames": [
+            15
+          ],
+          "fps": 1
+        },
+        "idle": {
+          "frames": [
+            16,
+            17,
+            18,
+            19
+          ],
+          "fps": 8,
+          "loop": true
+        }
+      },
+      "building": {
+        "piece": "barometer_powered@spring",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 2,
+        "frames": [
+          [
+            16,
+            16,
+            16,
+            16
+          ]
+        ],
+        "states": {
+          "unlit": [
+            [
+              15,
+              15,
+              15,
+              15
+            ]
+          ]
+        },
+        "crackOverlay": "bld_crack"
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "barometer_powered_vane",
+      "category": "building",
+      "atlas": "weather_baro_vane",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.625
+      },
+      "animations": {
+        "d0": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "d1": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        },
+        "d2": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        },
+        "d3": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        },
+        "d4": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        },
+        "d5": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        },
+        "d6": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        },
+        "d7": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        },
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      },
+      "meta": {
+        "mountOffsetPx": {
+          "x": 0,
+          "y": -68
+        }
+      }
     }
   ],
   "clanPalettes": [

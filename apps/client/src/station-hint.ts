@@ -10,7 +10,7 @@
  * DOM hook: `#station-hint[data-show][data-kind][data-device]`.
  */
 import { Transform, type Entity, type World } from "@engine/core";
-import { CraftingStation, powerReadout, stationDisplayName, STATION_NAMES, type PowerReadout } from "@engine/gameplay";
+import { BuildPiece, CraftingStation, gameplayDefs, isWeatherStationPowered, powerReadout, stationDisplayName, STATION_NAMES, type PowerReadout } from "@engine/gameplay";
 import { worldToScreen } from "@engine/world";
 import { setAttr, setData } from "./dom-diff.js";
 import { drawToolPlaceholder, type ArtFrame } from "./tool-hint.js";
@@ -29,7 +29,9 @@ export const CLAIM_HINT_KIND = -2;
 export const POWER_HINT_KIND = -3;
 /** ADR-771: the hand over a paintable piece while the paint brush is held (Use opens the Paint panel). */
 export const PAINT_HINT_KIND = -4;
-export type InteractPick = { station: Entity; kind: number } | { door: Entity } | { claim: Entity } | { power: Entity } | { paint: Entity } | "other" | undefined;
+/** 3-tier buildable barometer / weather station (Wind Sock, Copper Barometer, Powered Barometer). */
+export const WEATHER_HINT_KIND = -5;
+export type InteractPick = { station: Entity; kind: number } | { door: Entity } | { claim: Entity } | { power: Entity } | { paint: Entity } | { weather: Entity } | "other" | undefined;
 export interface HintHold { station?: Entity; kind: number; lostAt: number }
 
 /** Pure hysteresis step (tested). `near(e)`: the held target is still within range + exitSlack. */
@@ -39,6 +41,7 @@ export function holdStation(prev: HintHold, pick: InteractPick, near: (e: Entity
   if (pick && "claim" in pick) return { station: pick.claim, kind: CLAIM_HINT_KIND, lostAt: 0 };
   if (pick && "power" in pick) return { station: pick.power, kind: POWER_HINT_KIND, lostAt: 0 };
   if (pick && "paint" in pick) return { station: pick.paint, kind: PAINT_HINT_KIND, lostAt: 0 };
+  if (pick && "weather" in pick) return { station: pick.weather, kind: WEATHER_HINT_KIND, lostAt: 0 };
   if (pick) return { station: pick.station, kind: pick.kind, lostAt: 0 };
   if (prev.station === undefined) return prev;
   if (!near(prev.station)) return { kind: 0, lostAt: 0 };
@@ -107,7 +110,15 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
       const dev = d.device(); const size = dev === "touch" ? 44 : 34; draw(size);
       setData(el, "kind", String(shown.kind)); setData(el, "device", dev);
       const pr = shown.kind === POWER_HINT_KIND ? powerReadout(w, shown.station) : undefined; // ADR-596: readout card + action pill
-      const name = shown.kind === DOOR_HINT_KIND ? "Door" : shown.kind === CLAIM_HINT_KIND ? "Claim border" : shown.kind === PAINT_HINT_KIND ? "Paint" : pr ? pr.name : (stationDisplayName(w, shown.station) ?? STATION_NAMES[shown.kind] ?? "Station");
+      const wsName = shown.kind === WEATHER_HINT_KIND ? (() => {
+        const def = w.isRegistered(BuildPiece) ? gameplayDefs(w).pieces.get(w.getField(shown.station, BuildPiece, "type") ?? 0) : undefined;
+        const tier = def?.features.weatherStation;
+        if (tier === 1) return "Wind Sock · Read wind";
+        if (tier === 2) return "Copper Barometer · Read pressure";
+        if (tier === 3) return isWeatherStationPowered(w, shown.station) ? "Powered Barometer · Today's forecast" : "Powered Barometer · No power";
+        return "Weather Station";
+      })() : undefined;
+      const name = shown.kind === DOOR_HINT_KIND ? "Door" : shown.kind === CLAIM_HINT_KIND ? "Claim border" : shown.kind === PAINT_HINT_KIND ? "Paint" : wsName ? wsName : pr ? pr.name : (stationDisplayName(w, shown.station) ?? STATION_NAMES[shown.kind] ?? "Station");
       const txt = shown.kind === POWER_HINT_KIND ? powerPillText(stationPrompt(dev, d.key()), pr) : stationPrompt(dev, d.key());
       if (pill.textContent !== txt) pill.textContent = txt;
       // ADR-629: the card names what you're at (the specific station — "Wood Stove", not just the
