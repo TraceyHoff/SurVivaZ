@@ -950,7 +950,8 @@
       "hp": 40,
       "ground": true,
       "features": {
-        "windsock": true
+        "windsock": true,
+        "weatherStation": 1
       },
       "cost": [
         {
@@ -961,7 +962,8 @@
           "resource": "cloth",
           "amount": 2
         }
-      ]
+      ],
+      "category": "outdoor"
     },
     {
       "key": "banner_wall",
@@ -5521,6 +5523,8 @@
     {"key": "crew_board", "$comment": "ADR-763 Crew Station: a small (1x1) roster board for the base. Interact opens the crew roster — view every hired AI human and give orders (the game's 40-tile order range still applies, so it belongs in the base where the crew works).", "paintable": true, "placement": "free", "layer": 2, "tier": 1, "hp": 120, "ground": true, "category": "furniture", "footprint": {"w": 1, "h": 1}, "features": {"crewStation": true}, "cost": [{"resource": "planks", "amount": 4}, {"resource": "sticks", "amount": 2}]},
     {"key": "snare_trap", "$comment": "ADR-784 snare: holds the first wild small-game animal that wanders in (alive, MoveSpeed x0) until it dies or the snare is removed.", "placement": "free", "layer": 1, "tier": 1, "hp": 40, "ground": true, "solid": false, "features": {"snare": {"radius": 0.9, "kinds": ["animal_rabbit", "animal_hare", "animal_squirrel", "animal_ferret"]}}, "cost": [{"resource": "sticks", "amount": 6}, {"resource": "rope", "amount": 1}]},
     {"key": "bait_pile", "$comment": "ADR-784 bait pile: wild predators and scavengers within radius walk to it on their think tick and eat it.", "placement": "free", "layer": 1, "tier": 1, "hp": 10, "ground": true, "solid": false, "features": {"bait": {"radius": 18, "kinds": ["animal_wolf", "animal_fox", "animal_bear", "animal_boar", "animal_wolverine", "animal_cougar", "animal_crow"]}}, "cost": [{"resource": "raw_meat", "amount": 2}]},
-    {"key": "fermentation_barrel", "$comment": "ADR-790 fermentation barrel: a passive processor (placeables.json) that brews berries/wheat/apples/cabbage into wine/ale/cider/pickles over minutes. No fuel, no power.", "placement": "free", "layer": 2, "tier": 0, "hp": 120, "ground": true, "category": "furniture", "rotSteps": 4, "container": 8, "accepts": ["berries", "wheat", "apple", "honey"], "cost": [{"resource": "planks", "amount": 6}, {"resource": "rope", "amount": 1}]}
+    {"key": "fermentation_barrel", "$comment": "ADR-790 fermentation barrel: a passive processor (placeables.json) that brews berries/wheat/apples/cabbage into wine/ale/cider/pickles over minutes. No fuel, no power.", "placement": "free", "layer": 2, "tier": 0, "hp": 120, "ground": true, "category": "furniture", "rotSteps": 4, "container": 8, "accepts": ["berries", "wheat", "apple", "honey"], "cost": [{"resource": "planks", "amount": 6}, {"resource": "rope", "amount": 1}]},
+    {"key":"barometer_copper","paintable":true,"placement":"free","layer":3,"tier":2,"hp":80,"ground":true,"category":"outdoor","features":{"weatherStation":2},"cost":[{"resource":"copper_ingot","amount":2},{"resource":"glass","amount":1},{"resource":"wood","amount":2}]},
+    {"key":"barometer_powered","paintable":true,"placement":"free","layer":2,"tier":3,"hp":140,"solid":true,"ground":true,"category":"power","features":{"weatherStation":3},"cost":[{"resource":"unit_barometer_powered","amount":1}]}
   ]
 }

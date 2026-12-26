@@ -94,6 +94,27 @@ export const WeatherChanged = ev<{ from: WeatherKind; to: WeatherKind; intensity
  *  kind / direction / span, current spell kind / span) — the server bridges it to the owning
  *  client, which composes the text with barometerText. */
 export const BarometerRead = ev<{ entity: Entity; tendency: number; frontKind: number; dir: number; span: number; spellKind: number; spellSpan: number }>("gameplay.BarometerRead");
+/** 3-tier buildable weather station reading (Tier 1 Wind Sock, Tier 2 Copper Barometer, Tier 3 Powered Barometer daily forecast). */
+export interface WeatherStationReadEvent {
+  entity: Entity;
+  tier: number;
+  powered: number;
+  tendency: number;
+  pressureHpa: number;
+  frontKind: number;
+  frontDir: number;
+  frontSpan: number;
+  spellKind: number;
+  spellSpan: number;
+  windDir: number;
+  windStage: number;
+  windSpeedQ4: number;
+  s0Kind: number; s0LoF: number; s0HiF: number; s0WindDir: number; s0WindStage: number; s0Risk: number;
+  s1Kind: number; s1LoF: number; s1HiF: number; s1WindDir: number; s1WindStage: number; s1Risk: number;
+  s2Kind: number; s2LoF: number; s2HiF: number; s2WindDir: number; s2WindStage: number; s2Risk: number;
+  s3Kind: number; s3LoF: number; s3HiF: number; s3WindDir: number; s3WindStage: number; s3Risk: number;
+}
+export const WeatherStationRead = ev<WeatherStationReadEvent>("gameplay.WeatherStationRead");
 /** ADR-866: a lightning strike resolved LIVE at a world point (FX only — clients render the bolt
  *  at the point and play thunder delayed by the distance). `dry` = a heat-lightning strike (dry
  *  thunder sample). Strikes recorded for unloaded chunks never emit this: they materialise on

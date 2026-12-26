@@ -30,7 +30,8 @@ export * from "./ai/standing.js"; // ADR-791 standing observer system
 export * from "./world.js";
 export * from "./spells.js"; // ADR-798 weather spell log
 export * from "./weather_field.js"; // ADR-868 regional weather cells, fronts, pressure, replication windows
-export * from "./barometer.js"; // ADR-868 barometer readings + text
+export * from "./barometer.js";
+export * from "./weather_station_commands.js"; // ADR-868 barometer readings + text
 export * from "./worldgen_shared.js"; // ADR-665 the authority generator, shared (no second cold copy)
 export * from "./frozen.js"; // ADR-450 winter ice (frozen-water predicate)
 export * from "./wildCropTopUp.js"; // ADR-429

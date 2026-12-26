@@ -121,6 +121,12 @@
   "$comment": "ADR-596: a powered-tier piece holds its interior at holdC (thermostat: heats in the cold, cools in the heat), easing in over holdTauS while powered; unpowered it drifts toward the outside air over driftTauS (insulated). Enclosed spots within roomRadius of powered-tier pieces on their level read the mean of those pieces (still clamped to the comfort band like any enclosed room). heat 0: the thermostat replaces ADR-593's +5 C wall heat."
  },
  "pieces": {
+  "barometer_powered": {
+   "role": "consumer",
+   "watts": 35,
+   "reach": 0,
+   "use": "always"
+  },
   "electrician_workstation": {
    "role": "consumer",
    "watts": 150,

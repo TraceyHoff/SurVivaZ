@@ -355,7 +355,9 @@ export interface PieceDef extends BuildPieceDef, Visual {
   readonly family: string;
 }
 export interface PieceFeatures {
-  readonly windsock?: boolean; readonly clanTint?: boolean; readonly clanLock?: boolean; readonly breachAt?: number; readonly sightBonus?: number;
+  readonly windsock?: boolean;
+  /** 3-tier buildable barometer / weather station: 1 = Wind Sock, 2 = Copper Barometer, 3 = Powered Barometer. */
+  readonly weatherStation?: 1 | 2 | 3; readonly clanTint?: boolean; readonly clanLock?: boolean; readonly breachAt?: number; readonly sightBonus?: number;
   /** Mirror / wardrobe: players in range may re-edit their look (data/cosmetics.json wardrobeRange). */
   readonly wardrobe?: boolean;
   /** ADR-763: Crew Station — Interact opens the crew roster (manage / give orders to hired AI humans). */

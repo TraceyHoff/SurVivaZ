@@ -1655,6 +1655,22 @@
       "to": [
         "mount_yak"
       ]
+    },
+    "barometer_copper": {
+      "to": [
+        "table_lamp",
+        "sundial",
+        "pillar"
+      ],
+      "tint": "#c87840"
+    },
+    "barometer_powered": {
+      "to": [
+        "electric_floor_lamp",
+        "power_pylon",
+        "pillar"
+      ],
+      "tint": "#58a8d8"
     }
   },
   "stages": {
