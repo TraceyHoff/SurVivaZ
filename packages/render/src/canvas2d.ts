@@ -32,7 +32,7 @@ import { Canvas2DLightmap, lightRadiusPx, type C2DLight } from "./canvasLight.js
 import { floodSpill, LightVisibilityCache, LIGHT_MAX_RADIUS, type LightOcclusionProvider } from "./lightOcclusion.js";
 import { DEFAULT_STYLE } from "./style.js";
 import { SpriteFlag, TileId } from "./ids.js";
-import { GroundArt, groundHash, groundLayers, GroundLayerKind, type GroundLayer } from "./groundArt.js";
+import { GroundArt, groundHash, groundLayers, GroundLayerKind, microBiomeDecalKey, type GroundLayer } from "./groundArt.js";
 import { STATE_ANIMS, type AtlasSource } from "./assets/atlasManager.js";
 import { applySkyEvents, computeDayLighting, dimForWeather, undergroundInto } from "./timeOfDay.js";
 import { precipDrops, visibilityFromWeather, weatherTargetsAt, sleetBlendLevels, type WeatherLevels } from "./weather.js";
@@ -221,7 +221,7 @@ export class Canvas2DRenderer {
   bindGameplay(b: GameplayBindings): void { this.bindings = { ...this.bindings, ...b }; } // merge, like IsoRenderer (ADR-711: the client rebinds single bindings, e.g. appearance after wear shards load)
   /** ADR-256: grazed grass lookup (world tile coords) + revision so gt blocks rebuild. */
   setGrazed(at: ((tx: number, ty: number) => boolean) | undefined, rev = 0): void { this.grazedAt = at; this.grazedRev = rev | 0; this.grazedTiles = undefined; }
-  setMicroBiomeAt(at: ((tx: number, ty: number) => MicroBiomeSample | null) | undefined): void { this.microBiomeAt = at; }
+  setMicroBiomeAt(at: ((tx: number, ty: number) => MicroBiomeSample | null) | undefined): void { this.microBiomeAt = at; this.gBlocks.clear(); }
   /** ADR-505: grazed tiles with per-chunk revisions — a graze re-bakes only the gt blocks over that chunk. */
   setGrazedTiles(g: GrazedTiles): void { this.grazedAt = g.at; this.grazedRev = 0; this.grazedTiles = g; }
   private syncGrazedBinding(world: World): void {
@@ -644,9 +644,13 @@ export class Canvas2DRenderer {
         ? [0, 1, 2, 3].map((i) => cell.geom.top[i]![1] - cell.geom.topFlat[i]![1]) as [number, number, number, number] : undefined;
       const wt = w ?? { x, y }; const isW = isWaterId(at(x, y));
       const ts = sx ? (isW ? Math.max(0, Math.min(3, sv.waterArt ?? season)) : sxBaseSeason(yq, sv.L!, wt.x, wt.y)) : season;
-      groundLayers(at, x, y, ts, tintAt, L, w ? groundHash(w.x, w.y) : undefined, grazed, mbCb);
+      const gh = groundHash(wt.x, wt.y);
+      const mbHere = this.microBiomeAt ? this.microBiomeAt(wt.x, wt.y) : null;
+      groundLayers(at, x, y, ts, tintAt, L, w ? gh : undefined, grazed, mbCb);
       if (!isW && L.length) {
-        const snowKey = this.snowDepth >= 0.08 ? snowAccOverlayKey(tileSnowDepth(this.snowDepth, wt.x, wt.y), wt.x, wt.y) : undefined;
+        const mbDecal = microBiomeDecalKey(mbHere, ts, gh);
+        if (mbDecal) L.push({ key: mbDecal, kind: GroundLayerKind.Leaves });
+        const snowKey = !mbHere?.hotSpringPool && this.snowDepth >= 0.08 ? snowAccOverlayKey(tileSnowDepth(this.snowDepth, wt.x, wt.y), wt.x, wt.y) : undefined;
         if (sx) { const n = sxOverlays(yq, sv.L!, wt.x, wt.y, ts, todq, OV); for (let o = 0; o < n; o++) { const ovk = sxOverlayKey(OV[o]!, wt.x, wt.y); if (snowKey && ovk.startsWith("gt_sx_snow_")) continue; L.push({ key: ovk, kind: GroundLayerKind.Leaves }); } }
         if (snowKey) L.push({ key: snowKey, kind: GroundLayerKind.Leaves });
       } else if (isW && sx && L.length) {

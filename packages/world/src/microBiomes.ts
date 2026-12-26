@@ -218,10 +218,10 @@ export function sampleMicroBiome(
         const dist = Math.hypot(rx, ry);
         if (dist > HS_WARMTH_RADIUS) continue;
 
-        // Verify the basin center is dry land when tileAt is available.
+        // Verify the basin center is dry land when tileAt is available (ignore 0 = unloaded chunk).
         if (tileAt) {
           const ct = tileAt(pocket.px, pocket.py);
-          if (ct === 0 || ct === 1 || ct === 8) continue;
+          if (ct === 1 || ct === 8) continue;
         }
 
         const warmth = HS_WARMTH_MAX_C * Math.max(0, 1 - dist / HS_WARMTH_RADIUS);

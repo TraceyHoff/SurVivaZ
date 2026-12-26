@@ -550,8 +550,9 @@ export class TileTerrain {
             const sa = groundSlopeArt(shape);
             if (sa) { const sk = groundSlopeKey(mat, ts, sa.kind, sa.dir); if (g.id(sk) >= 0) key = sk; }
           }
-          const e = EI(g.id(key)); if (!e) continue; const wl = l.kind === GroundLayerKind.Water;
-          const mode = l.kind === GroundLayerKind.Ice || l.kind === GroundLayerKind.Leaves ? 2 : 1;
+          const e = EI(g.id(key)); if (!e) continue; const hotPool = key.startsWith("gt_hotspring_pool");
+          const wl = l.kind === GroundLayerKind.Water && !hotPool;
+          const mode = hotPool || l.kind === GroundLayerKind.Ice || l.kind === GroundLayerKind.Leaves ? 2 : 1;
           const ice = l.kind === GroundLayerKind.Ice;
           const es = (wl || ice) && surf ? EI(g.id(surf.key)) : null;
           if (es) overlays.put(x + 0.5, y + 0.5, z, es.first, es.count, es.fps, mask, e.ax, e.ay, 0, DRAIN_SURF_MODE, surf!.d[0], surf!.d[1], 0, 0); // ADR-744: flow streaks blended over the water / ice cell (its geometry)

@@ -174,9 +174,9 @@ export function microBiomeDecalKey(mb: MicroBiomeSample | null | undefined, seas
   if (!mb) return undefined;
   const suf = GROUND_SEASON_SUFFIX[season] ?? "";
   if (mb.id === MicroBiomeId.PeatMarsh && mb.bogPuddle) return `decal_bog_puddle${suf}`;
-  if (mb.id === MicroBiomeId.WildflowerMeadow && (hash % 10) < 7) return `decal_meadow_wildflowers_${(hash & 1) ? "a" : "b"}${suf}`;
-  if (mb.id === MicroBiomeId.BirchHollow && (hash % 10) < 7) return `decal_mossy_hollow${suf}`;
-  if (mb.id === MicroBiomeId.HighlandCrag && (hash % 10) < 7) return `decal_highland_scree${suf}`;
+  if (mb.id === MicroBiomeId.WildflowerMeadow && mb.strength > 0.22 && (hash % 10) < 4) return `decal_meadow_wildflowers_${((hash >> 2) & 1) ? "a" : "b"}${suf}`;
+  if (mb.id === MicroBiomeId.BirchHollow && mb.strength > 0.22 && (hash % 10) < 4) return `decal_mossy_hollow${suf}`;
+  if (mb.id === MicroBiomeId.HighlandCrag && mb.strength > 0.20 && (hash % 10) < 5) return `decal_highland_scree${suf}`;
   if (mb.id === MicroBiomeId.HotSprings && mb.travertineRim) return `decal_travertine_rim_${mb.travertineRim === "nw" ? "a" : "b"}${suf}`;
   return undefined;
 }

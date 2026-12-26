@@ -9,7 +9,7 @@
       "frameH": 52,
       "columns": 4,
       "rows": 2,
-      "residency": "stream",
+      "residency": "resident",
       "pages": [
         {
           "scale": 2,
@@ -111,7 +111,7 @@
       "frameH": 52,
       "columns": 4,
       "rows": 2,
-      "residency": "stream",
+      "residency": "resident",
       "pages": [
         {
           "scale": 2,
@@ -239,7 +239,7 @@
       "frameH": 52,
       "columns": 4,
       "rows": 1,
-      "residency": "stream",
+      "residency": "resident",
       "pages": [
         {
           "scale": 2,
@@ -307,7 +307,7 @@
       "frameH": 52,
       "columns": 4,
       "rows": 1,
-      "residency": "stream",
+      "residency": "resident",
       "pages": [
         {
           "scale": 2,
@@ -392,7 +392,7 @@
       "frameH": 52,
       "columns": 4,
       "rows": 4,
-      "residency": "stream",
+      "residency": "resident",
       "pages": [
         {
           "scale": 2,
@@ -409,7 +409,7 @@
       "frameH": 52,
       "columns": 4,
       "rows": 2,
-      "residency": "stream",
+      "residency": "resident",
       "pages": [
         {
           "scale": 2,
