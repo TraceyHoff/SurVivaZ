@@ -21,7 +21,7 @@ import { previewLayers2D, tintPixels, type PreviewLayer2D } from "./character/pr
 import { worldToScreen, toView, fromView, viewRect, DEFAULT_ISO, CHUNK_SIZE, floorToTerrainZ, terrainZToFloor, renderTileHeight, isWaterId, waterShoreTint, VIEW_COS, VIEW_SIN, type TileMap, type Chunk } from "@engine/world";
 import { C2D_GT_Z_CLAMP, c2dClampHeight, c2dCliffShade, c2dGroundGeometry, c2dGtDatum, c2dGtPads, c2dNeighbourLow, c2dTileHeight, drawC2DGroundCell, drawC2DLedgeLips, fillC2DPoly, offsetC2DPoly, type C2DGroundGeom, type C2DSide } from "./canvasGroundHeight.js";
 import { allWaterfallArtKeys, planWaterfallArt, tileSurfaceHeight, WATERFALL_ANIM } from "./waterfallTiles.js";
-import { planDrainArt, drainArtResident, drainFlowAt, drainFloodCoreAt, worldToViewDelta, DRAIN_DECAL_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
+import { planDrainArt, drainArtResident, drainFlowAt, drainFloodCoreAt, drainFloodSlopeEligibleAt, worldToViewDelta, DRAIN_DECAL_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
 import { makeWaterSlope, waterCornerDropsPx } from "./waterSlope.js";
 import type { AssetRegistry } from "@engine/assets";
 import { IsoCamera } from "./camera.js";
@@ -552,6 +552,7 @@ export class Canvas2DRenderer {
       isWater: (vx, vy) => isWaterId(at(vx, vy)),
       level: (vx, vy) => { const w2 = wOf(vx, vy); const h = c2dTileHeight(tm, w2.x, w2.y); return h === undefined ? NaN : h; },
       floodCore: (vx, vy) => { const w2 = wOf(vx, vy); return drainFloodCoreAt(tm, w2.x, w2.y); },
+      canExtend: (vx, vy) => { const w2 = wOf(vx, vy); return drainFloodSlopeEligibleAt(tm, w2.x, w2.y); },
     });
     const wRaw = new Map<string, { zRaw: number; corners: [number, number, number, number] }>();
     // ADR-414: per-cell heights + geometry (view-space neighbours), and the canvas pads.
