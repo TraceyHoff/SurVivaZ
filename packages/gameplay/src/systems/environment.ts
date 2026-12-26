@@ -49,7 +49,7 @@ export function clockSystem(world: World): void {
   if (pa !== dayPhase(sunFractionOf(before))) emit(world, DayPhaseChanged, { phase: pa, day: after.day });
 }
 
-const NEUTRAL: WeatherDef = { kind: WeatherKind.Clear, weight: 0, durationSeconds: [0, 0], intensity: [0, 0], tempOffset: 0, wetnessPerSec: 0, thirstMul: 1, staminaRegenMul: 1, windSpeed: [0, 0] };
+const NEUTRAL: WeatherDef = { kind: WeatherKind.Clear, weight: 0, durationSeconds: [0, 0], intensity: [0, 0], tempOffset: 0, wetnessPerSec: 0, thirstMul: 1, staminaRegenMul: 1, windSpeed: [0, 0], cloud: [0, 0] };
 export function weatherDef(env: EnvironmentTuning, kind: WeatherKind): WeatherDef {
   return env.weather.find((w) => w.kind === kind) ?? NEUTRAL;
 }
@@ -200,19 +200,21 @@ function heatLightningGap(env: EnvironmentTuning): readonly [number, number] {
 }
 
 interface WeatherRamp { kind: number; endsAt: number; tIntensity: number; tWindSpeed: number; tWindDir: number;
+  /** ADR-867: the spell's cloud-cover target (picked inside the kind's cloud range at applySpell). */
+  tCloud: number;
   /** ADR-866: tick the current spell was rolled by applySpell; -1 for a snap-managed spell
    *  (loaded / admin-set / test-set), which is eased plainly with no gust / envelope modulation. */
   startTick: number }
 const WeatherRampRes = defineResource<WeatherRamp>("gameplay.WeatherRamp");
 function weatherRamp(world: World): WeatherRamp {
   let r = world.getResource(WeatherRampRes);
-  if (!r) world.setResource(WeatherRampRes, (r = { kind: -1, endsAt: 0, tIntensity: 0, tWindSpeed: 0, tWindDir: 0, startTick: -1 }));
+  if (!r) world.setResource(WeatherRampRes, (r = { kind: -1, endsAt: 0, tIntensity: 0, tWindSpeed: 0, tWindDir: 0, tCloud: 0, startTick: -1 }));
   return r;
 }
 /** Tests / tools: the managed spell's ease targets (ADR-627), or undefined when no spell is managed. */
-export function weatherRampTargets(world: World): { kind: number; tIntensity: number; tWindSpeed: number; tWindDir: number } | undefined {
+export function weatherRampTargets(world: World): { kind: number; tIntensity: number; tWindSpeed: number; tWindDir: number; tCloud: number } | undefined {
   const r = world.getResource(WeatherRampRes);
-  return r && r.kind >= 0 ? { kind: r.kind, tIntensity: r.tIntensity, tWindSpeed: r.tWindSpeed, tWindDir: r.tWindDir } : undefined;
+  return r && r.kind >= 0 ? { kind: r.kind, tIntensity: r.tIntensity, tWindSpeed: r.tWindSpeed, tWindDir: r.tWindDir, tCloud: r.tCloud } : undefined;
 }
 
 /** ADR-866: the resolved intra-spell dynamics knobs (environment.weatherDynamics, defaults shipped). */
@@ -259,6 +261,47 @@ export function stormEnvelopeAt(progress: number, floor: number): number {
   const p = Math.min(1, Math.max(0, progress));
   return floor + (1 - floor) * Math.pow(Math.sin(Math.PI * p), 0.8);
 }
+
+/** ADR-867: the resolved cloud / humidity knobs (environment.weatherAtmosphere, defaults shipped). */
+export interface WeatherAtmosphere { cloudLeadTauMul: number; cloudTempShadeC: number; cloudTempBlanketC: number; humidityRiseSeconds: number; humidityDecaySeconds: number; fogHumidityMin: number; fogCalmWindMax: number; fogWeightMul: number }
+export function weatherAtmosphereOf(env: EnvironmentTuning): WeatherAtmosphere {
+  const a = env.weatherAtmosphere;
+  const pos = (v: number | undefined, fallback: number): number => (v !== undefined && v > 0 ? v : fallback);
+  return {
+    cloudLeadTauMul: pos(a?.cloudLeadTauMul, 0.4),
+    cloudTempShadeC: Math.max(0, a?.cloudTempShadeC ?? 2.5), cloudTempBlanketC: Math.max(0, a?.cloudTempBlanketC ?? 1.5),
+    humidityRiseSeconds: pos(a?.humidityRiseSeconds, 450), humidityDecaySeconds: pos(a?.humidityDecaySeconds, 2700),
+    fogHumidityMin: Math.min(1, Math.max(0, a?.fogHumidityMin ?? 0.85)), fogCalmWindMax: Math.max(0, a?.fogCalmWindMax ?? 2),
+    fogWeightMul: pos(a?.fogWeightMul, 4),
+  };
+}
+/** ADR-867 W4: a spell's cloud target, picked inside the kind's cloud range. Deliberately NOT an
+ *  rng draw: applySpell's draw order (intensity, wind speed, wind dir, duration) is pinned by
+ *  seeded suites all over the game, and one more draw per spell would re-deal every downstream
+ *  roll. The pick hashes the spell's start tick instead (the gustPhase machinery) — it varies
+ *  spell to spell, is identical on every peer, and consumes no rng. Pure. */
+export function cloudTargetFor(def: WeatherDef, startTick: number): number {
+  const [lo, hi] = def.cloud;
+  if (!(hi > lo)) return lo;
+  return lo + (hi - lo) * (gustPhase(startTick, 31) / (Math.PI * 2));
+}
+/** ADR-867 W5: the reference humidity the fog gate reads — the 0.5 band default (the same
+ *  fallback ambientHumidity uses without a climate field) plus the live eased contribution. */
+export function referenceHumidity(world: World): number {
+  return Math.min(1, 0.5 + world.env(Weather).airWet);
+}
+/** ADR-867 W5: the day curve's falling half — temperature drops from its mid-afternoon peak
+ *  (t = 0.54 on the seasonalBaseTemp curve) to its pre-dawn trough (t = 0.04). */
+export function isNightCooling(t: number): boolean {
+  return t > 0.54 || t < 0.04;
+}
+/** ADR-867 W5: fog formation at a spell boundary — all three must hold: the air is saturated
+ *  (reference humidity at the gate), calm (wind target at most the gate), and cooling through
+ *  the night (the day curve on its falling half). Pure; the roll multiplies Fog's weight by
+ *  fogWeightMul when this holds (the ADR-627 ladder bias still applies on top). */
+export function fogFormationApplies(atm: WeatherAtmosphere, humidityRef: number, windTarget: number, t: number): boolean {
+  return humidityRef >= atm.fogHumidityMin && windTarget <= atm.fogCalmWindMax && isNightCooling(t);
+}
 /** Ease the live Weather toward the managed spell's targets (exponential approach, tau = ramp / 3,
  *  so ~95% of the way in weatherRampSeconds). Pinned or externally-set weather is never eased.
  *  ADR-866: the channels are staggered (W1) — rising wind eases with tau x windLeadTauMul so the
@@ -266,13 +309,23 @@ export function stormEnvelopeAt(progress: number, floor: number): number {
  *  and falling intensity with tau x precipDecayTauMul so precipitation dies first; rising intensity
  *  keeps the ADR-627 tau exactly. For a rolled spell the EFFECTIVE targets also wander (W2 gusts)
  *  and breathe (W2 storm envelope) — pure functions of (spell start, tick) applied to the targets
- *  only, so the recorded spell targets, the spell log and WeatherChanged are untouched. */
+ *  only, so the recorded spell targets, the spell log and WeatherChanged are untouched.
+ *  ADR-867: two more live channels ease here — cloud cover toward the spell's cloud target with
+ *  tau x cloudLeadTauMul (the lead family: cloud arrives ahead of the rain), and the air-humidity
+ *  contribution (Weather.airWet) toward its wet-kind target with an asymmetric tau (rises over
+ *  minutes in wet weather, decays over the better part of an hour after). Both are live values
+ *  only: not persisted, not in the spell log, and WeatherChanged still carries the spell targets. */
 function easeWeather(world: World, dt: number): void {
   const w = world.env(Weather);
   const r = weatherRamp(world);
   if (w.endsAtTick === PINNED) { r.kind = -1; r.startTick = -1; return; }
   if (r.kind !== w.kind || r.endsAt !== w.endsAtTick) { // loaded / admin-set / test-set spell: manage it as-is
-    r.kind = w.kind; r.endsAt = w.endsAtTick; r.tIntensity = w.intensity; r.tWindSpeed = w.windSpeed; r.tWindDir = w.windDir; r.startTick = -1; return;
+    r.kind = w.kind; r.endsAt = w.endsAtTick; r.tIntensity = w.intensity; r.tWindSpeed = w.windSpeed; r.tWindDir = w.windDir; r.startTick = -1;
+    // ADR-867: the cloud target re-derives from the spell being managed (its endsAtTick stands in
+    // for the unknown start tick as the pick's seed), so a reloaded world rebuilds its sky from
+    // the current spell instead of sitting at the component default until the next roll.
+    r.tCloud = cloudTargetFor(weatherDef(gameplayDefs(world).environment, w.kind as WeatherKind), w.endsAtTick);
+    return;
   }
   const env = gameplayDefs(world).environment;
   const ramp = env.weatherRampSeconds ?? 90;
@@ -299,6 +352,22 @@ function easeWeather(world: World, dt: number): void {
     while (dd < -Math.PI) dd += 2 * Math.PI;
     w.windDir += dd * kW;
   }
+  // ADR-867 W4: cloud cover eases toward the spell's cloud target on the lead timing (tau x
+  // cloudLeadTauMul), so the sky builds ahead of the rain and breaks ahead of its end — the same
+  // family as ADR-866's client dim lead, here on the authority so temperature and shadows agree.
+  const atm = weatherAtmosphereOf(env);
+  const kC = 1 - Math.exp(-dt / (tau * atm.cloudLeadTauMul));
+  if (kC > 0) w.cloud = Math.min(1, Math.max(0, w.cloud + (r.tCloud - w.cloud) * kC));
+  // ADR-867 W5: the air-humidity contribution eases toward the wet-kind target (the pre-867
+  // instantaneous bonus, humidityPerIntensity x live intensity while the kind wets, else 0) with
+  // an asymmetric tau — minutes to rise, the better part of an hour to dry out. Every humidity
+  // consumer reads it through the climate model, so drying / spoilage keep their formulas and
+  // gain the memory for free.
+  const wd = weatherDef(env, w.kind as WeatherKind);
+  const wetTarget = wd.wetnessPerSec > 0 ? env.humidityPerIntensity * w.intensity : 0;
+  const tauH = wetTarget > w.airWet ? atm.humidityRiseSeconds : atm.humidityDecaySeconds;
+  const kH = 1 - Math.exp(-dt / tauH);
+  if (kH > 0) w.airWet = Math.min(1, Math.max(0, w.airWet + (wetTarget - w.airWet) * kH));
 }
 
 /**
@@ -321,6 +390,7 @@ function applySpell(world: World, dt: number, def: WeatherDef, fixedTicks?: numb
   w.endsAtTick = world.tick + ticks + 1;
   const r = weatherRamp(world);
   r.kind = def.kind; r.endsAt = w.endsAtTick; r.tIntensity = tIntensity; r.tWindSpeed = tWindSpeed; r.tWindDir = tWindDir;
+  r.tCloud = cloudTargetFor(def, world.tick); // ADR-867: picked in the kind's cloud range, off the start tick (no rng draw — see cloudTargetFor)
   r.startTick = world.tick; // ADR-866: a rolled spell — gusts / the storm envelope key off its start
   // ADR-798: every applied spell enters the world spell log, so chunks that are unloaded
   // while it runs can integrate it on load (and fire catch-up can read the weather that
@@ -397,6 +467,13 @@ export function weatherSystem(world: World, dt: number): void {
   // endsAtTick u32 max = pinned (admin / tests / ?weather=): never re-rolled by the season guard
   if (rainOk && world.tick < w.endsAtTick && (w.endsAtTick === PINNED || (weatherAllowed(env, si, w.kind) && snowOk))) return;
   const table = weatherTable(world, env, si);
+  // ADR-867 W5: fog formation — when the air is saturated, calm and cooling through the night,
+  // fog is what the night does next: its roll weight is multiplied (data knob). Evaluated once
+  // per boundary roll, off the live humidity contribution and the current spell's wind target
+  // (the live wind when no spell is managed); the ADR-627 ladder bias still applies on top.
+  const atm = weatherAtmosphereOf(env);
+  const rampNow = world.getResource(WeatherRampRes);
+  const fogBoost = fogFormationApplies(atm, referenceHumidity(world), rampNow && rampNow.kind >= 0 ? rampNow.tWindSpeed : w.windSpeed, time.t);
   // Heat waves never roll on the first day of a season: a new game starts in summer, and a heat wave on day
   // one kills before anyone can build shelter or stock water. Heat is re-enabled once the season is a day old.
   // Task 23: snow / blizzard never roll while the seasonal base temperature is at or above freezing.
@@ -405,6 +482,7 @@ export function weatherSystem(world: World, dt: number): void {
     if (d.kind === WeatherKind.Heat && si.lengthDays > 0 && si.into < 1) return { ...d, weight: 0 };
     if (d.kind === WeatherKind.HeatLightning && !heatLightningEligible(world)) return { ...d, weight: 0 }; // ADR-796: extended hot dry weather only (drought, or a 3+ day hot streak)
     if (isSnowing(d.kind) && !snowAllowed(env, si, time)) return { ...d, weight: 0 };
+    if (fogBoost && d.kind === WeatherKind.Fog) return { ...d, weight: d.weight * atm.fogWeightMul }; // ADR-867: saturated calm night air breeds fog
     return d;
   });
   // A custom all-rain table still needs a dry fallback on day zero.
@@ -451,14 +529,32 @@ export function seasonalBaseTemp(env: EnvironmentTuning, si: SeasonInfo, time: T
 }
 
 /**
+ * ADR-867 W4: the cloud-cover temperature term (deg C) — the piece of the weather temperature
+ * that follows the LIVE cloud amount instead of the kind's flat offset. Cloud shades the day
+ * (up to -cloudTempShadeC at the day curve's peak) and blankets the night (up to
+ * +cloudTempBlanketC at its trough), on the same -cos curve seasonalBaseTemp runs on, applied
+ * after the seasonal clamp alongside tempOffset. Zero when no cloud is supplied, so every
+ * pre-867 caller (and every test that sets weather by kind + intensity alone) reads exactly
+ * the old temperature.
+ */
+export function cloudTempTermC(env: EnvironmentTuning, time: TimeOfDayInfo, cloud: number | undefined): number {
+  if (!(cloud !== undefined && cloud > 0)) return 0;
+  const atm = weatherAtmosphereOf(env);
+  const curve = -Math.cos(2 * Math.PI * (time.t - 0.04)); // seasonalBaseTemp's curve: +1 early afternoon, -1 pre-dawn
+  const c = Math.min(1, cloud);
+  return c * (-atm.cloudTempShadeC * Math.max(0, curve) + atm.cloudTempBlanketC * Math.max(0, -curve));
+}
+
+/**
  * ADR-239 seasonal air temperature (deg C) from the season weights, time of day, a per-day random swing and the weather.
  * Without seasons: the legacy baseTemp + day/night + weather curve. Task 23: the weather offset applies after the
  * seasonal clamp, so rain cools below the season's range and a heat wave clamps into its own band (summer 89-100F).
  * `bandDelta` = biome band temperature - baseTemp.
+ * ADR-867: `weather.cloud` (the live cloud cover, when the caller has it) adds cloudTempTermC on top.
  */
-export function seasonalTemperature(env: EnvironmentTuning, si: SeasonInfo, time: TimeOfDayInfo, weather: { kind: number; intensity: number }, bandDelta = 0): number {
+export function seasonalTemperature(env: EnvironmentTuning, si: SeasonInfo, time: TimeOfDayInfo, weather: { kind: number; intensity: number; cloud?: number }, bandDelta = 0): number {
   const st = env.seasons;
-  if (!st || si.lengthDays <= 0) return seasonalBaseTemp(env, si, time, bandDelta) + weatherDef(env, weather.kind as WeatherKind).tempOffset * weather.intensity;
+  if (!st || si.lengthDays <= 0) return seasonalBaseTemp(env, si, time, bandDelta) + weatherDef(env, weather.kind as WeatherKind).tempOffset * weather.intensity + cloudTempTermC(env, time, weather.cloud);
   const kind = weather.kind as WeatherKind;
   let t = seasonalBaseTemp(env, si, time, bandDelta) + seasonalWeatherDef(env, si, kind).tempOffset * weather.intensity;
   if (kind === WeatherKind.Heat) {
@@ -469,7 +565,7 @@ export function seasonalTemperature(env: EnvironmentTuning, si: SeasonInfo, time
     }
     if (hw > 0) t = Math.min(hhi / hw, Math.max(hlo / hw, t));
   }
-  return t;
+  return t + cloudTempTermC(env, time, weather.cloud);
 }
 
 /** Task 23: snow / blizzard may fall only while the seasonal base temperature is below freezing. */
@@ -485,7 +581,10 @@ export function gameplayClimateModel(env: EnvironmentTuning, world?: World): Cli
       const si = world ? worldSeason(world, env, ctx.time) : OFF_SEASON;
       return {
         temperature: seasonalTemperature(env, si, ctx.time, ctx.weather, b.temperature - env.baseTemp) + altitudeTempOffsetAtLevel(env, b.altitude),
-        humidity: Math.min(1, b.humidity + env.humidityPerIntensity * (wd.wetnessPerSec > 0 ? ctx.weather.intensity : 0)),
+        // ADR-867 W5: the band base plus the LIVE eased contribution (Weather.airWet, carried on
+        // the context) — humidity now remembers the weather instead of snapping with the kind.
+        // Contexts built without it (hand-made samples) keep the pre-867 instantaneous bonus.
+        humidity: Math.min(1, b.humidity + (ctx.weather.airWet !== undefined ? ctx.weather.airWet : env.humidityPerIntensity * (wd.wetnessPerSec > 0 ? ctx.weather.intensity : 0))),
         altitude: b.altitude, windDir: ctx.weather.windDir, windSpeed: ctx.weather.windSpeed,
         weatherKind: ctx.weather.kind, weatherIntensity: ctx.weather.intensity,
       };
@@ -853,12 +952,14 @@ export function chunkSurfaceSystem(world: World, dt: number): void {
   const st = world.store(ChunkSurface);
   const rem = snowRemainder(world);
   const terrain = world.getResource(TerrainRes);
+  const raining = isRaining(w.kind); // ADR-867 W6: a rain spell's per-chunk precip type is decided below
   for (let k = 0; k < st.size; k++) {
     const e = st.dense[k]!;
     // --- snow depth (ADR-466) ---
     let wetWhole = 0; // whole wetness units released by meltwater this pass
+    let chunkDelta = delta; // ADR-867: this chunk's wetness delta (0 where its rain lands as snow)
     const hasSnow = st.data.snow[k]! > 0 || (rem.get(e)?.snow ?? 0) > 0;
-    if (snowRate > 0 || meltRate > 0 || hasSnow) {
+    if (snowRate > 0 || meltRate > 0 || hasSnow || raining) {
       const r = rem.get(e) ?? { snow: 0, wet: 0 };
       // Snow does not accumulate on chunks whose centre is water (a lake chunk stays a lake);
       // without a terrain there is nothing to check, so snow falls (the test-world case).
@@ -874,13 +975,22 @@ export function chunkSurfaceSystem(world: World, dt: number): void {
       // still below freezing; at or below freezing, standing snow holds even in a world-wide
       // thaw. The temperature is only sampled when snow is falling or standing (the melt of a
       // snowless chunk is a no-op either way).
+      // ADR-867 W6: the same local gate now also decides a RAIN spell's precip type per chunk —
+      // rain falling into at-or-below-freezing local air accumulates as snow at the snow rate
+      // (and adds no rain wetness; snowfall neither wets nor dries the ground) instead of
+      // wetting the chunk. So the temperature is sampled for rain spells too.
       let chunkSnowRate = snowRate, chunkMeltRate = meltRate;
-      if (snowRate > 0 || hasSnow) {
+      if (snowRate > 0 || hasSnow || raining) {
         const localTemp = surfaceTemperature(world, cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2);
         if (localTemp > FREEZING_C) {
-          chunkSnowRate = 0;
-          chunkMeltRate = Math.max(chunkMeltRate, env.surface.meltPerSec * dt);
-        } else chunkMeltRate = 0; // frozen local air holds its snow
+          if (snowRate > 0 || hasSnow) {
+            chunkSnowRate = 0;
+            chunkMeltRate = Math.max(chunkMeltRate, env.surface.meltPerSec * dt);
+          }
+        } else {
+          if (snowRate > 0 || hasSnow) chunkMeltRate = 0; // frozen local air holds its snow
+          if (raining) { chunkSnowRate = env.surface.snowPerSec * w.intensity * dt; chunkDelta = 0; } // ADR-867: rain lands as snow here
+        }
       }
       if (chunkSnowRate > 0 || chunkMeltRate > 0) {
         const before = st.data.snow[k]! + r.snow;
@@ -898,10 +1008,10 @@ export function chunkSurfaceSystem(world: World, dt: number): void {
         if (r.snow > 0 || r.wet > 0) rem.set(e, r); else rem.delete(e);
       }
     }
-    // --- wetness (existing rain/dry) ---
-    const cur = st.data.wetness[k]! / 255; const next = Math.round(Math.min(1, Math.max(0, cur + delta)) * 255);
+    // --- wetness (existing rain/dry; ADR-867: chunkDelta is 0 where this chunk's rain fell as snow) ---
+    const cur = st.data.wetness[k]! / 255; const next = Math.round(Math.min(1, Math.max(0, cur + chunkDelta)) * 255);
     // sub-step accumulation: u8 resolution is 1/255; guarantee progress on slow drying
-    const v = next === st.data.wetness[k] && delta !== 0 ? Math.min(255, Math.max(0, next + Math.sign(delta) * (Math.abs(delta) * 255 >= 0.5 ? 1 : 0))) : next;
+    const v = next === st.data.wetness[k] && chunkDelta !== 0 ? Math.min(255, Math.max(0, next + Math.sign(chunkDelta) * (Math.abs(chunkDelta) * 255 >= 0.5 ? 1 : 0))) : next;
     if (v !== st.data.wetness[k]) { st.data.wetness[k] = v; st.markChanged(entityIndex(e)); }
     // --- meltwater (ADR-466): released wetness units are a separate write, so the same pass's
     // drying cannot eat them — a melted drift leaves the ground damp (spring mud season) ---

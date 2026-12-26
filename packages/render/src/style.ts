@@ -87,7 +87,7 @@ export const DEFAULT_STYLE: StyleConfig = {
     flushStrength: 1, flushTint: [1, 0.6, 0.55], wetDarken: 0.8, wetSheen: 0.35 },
   surface: { wetDarken: 0.75, puddles: 1, skyReflection: [0.55, 0.62, 0.72], wetRate: 0.05, dryRate: 0.008, snowRate: 0.02, meltRate: 0.01 },
   wind: { defaultDir: 0.6, defaultSpeed: 2, refSpeed: 10 },
-  clouds: { alpha: 0, scalePx: 900, overcastBoost: 0.5 },
+  clouds: { alpha: 0.35, scalePx: 900, overcastBoost: 0.5 }, // ADR-867: alpha is now the MAX cloud-shadow strength (live cloud cover scales it); overcastBoost is legacy — the cloud state subsumes it
   lightning: { enabled: true, flash: 0.7, meanIntervalSec: 7, color: [0.8, 0.85, 1] },
   shimmer: { strength: 1, scale: 1, speed: 1 },
 };

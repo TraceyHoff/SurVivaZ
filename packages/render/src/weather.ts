@@ -6,7 +6,7 @@
  */
 import { createProgram, type FrameStats, type Program } from "./gl/util.js";
 
-export interface WeatherLevels { rain: number; snow: number; fog: number; wind: number; storm: number; /** ADR-796: bolt activity without precipitation (heat lightning); absent = 0. */ dryLightning?: number }
+export interface WeatherLevels { rain: number; snow: number; fog: number; wind: number; storm: number; /** ADR-796: bolt activity without precipitation (heat lightning); absent = 0. */ dryLightning?: number; /** ADR-867: live cloud cover 0..1 (from the replicated Weather value, not the kind table); absent = hold. */ cloud?: number }
 
 /** Default kind ids (gameplay WeatherKind: Clear 0, Rain 1, Storm 2, Snow 3, Fog 4; ADR-239 seasonal kinds Overcast 5,
  * Heat 6, Blizzard 7, Windy 8; ColdSnap 9; ADR-796 HeatLightning 10). Gameplay owns the values. */
@@ -39,6 +39,24 @@ export function weatherTargets(kind: number, intensity: number): WeatherLevels {
   const i = Math.max(0, Math.min(1, intensity));
   const v = table[kind] ?? fallback;
   return { rain: v.rain * i, snow: v.snow * i, fog: Math.max(v.fogFloor ?? 0, v.fog * i), wind: v.wind * i, storm: v.storm * i, dryLightning: (v.dryLightning ?? 0) * i };
+}
+
+/**
+ * ADR-867 W6: weatherTargets with the precipitation TYPE following the player's local air
+ * temperature instead of the spell kind alone — a rain spell (Rain / Storm) over ground below
+ * freezing falls as snow, and a snow spell (Snow / Blizzard) over above-freezing ground falls
+ * as rain. Only the rain/snow levels swap (at the spell's own intensity); fog / wind / storm
+ * keep the kind's row. The renderers' independent rain/snow easing cross-fades the swap.
+ * `localTempC` undefined (no player / no temperature wired) = the plain kind targets.
+ * Screen-space particles are keyed to the player's area, so this is the player's temperature,
+ * not a per-tile one — a front crossing the view does not split the precipitation.
+ */
+export function weatherTargetsAt(kind: number, intensity: number, localTempC?: number): WeatherLevels {
+  const t = weatherTargets(kind, intensity);
+  if (localTempC === undefined || !Number.isFinite(localTempC)) return t;
+  if ((kind === WeatherKindId.Rain || kind === WeatherKindId.Storm) && localTempC < 0 && t.rain > 0) { t.snow = t.rain; t.rain = 0; }
+  else if ((kind === WeatherKindId.Snow || kind === WeatherKindId.Blizzard) && localTempC >= 0 && t.snow > 0) { t.rain = t.snow; t.snow = 0; }
+  return t;
 }
 
 /** One Canvas2D precipitation drop (ADR-628): screen-space head position, tail offset (rain), size (snow radius / rain width scale) and alpha. */
@@ -98,6 +116,8 @@ export function visibilityFromWeather(ws: WeatherLevels): { strength: number; ra
 
 export class WeatherState implements WeatherLevels {
   rain = 0; snow = 0; fog = 0; wind = 0; storm = 0; dryLightning = 0;
+  /** ADR-867: live cloud cover 0..1, eased toward the replicated Weather.cloud. */
+  cloud = 0;
   /** Seconds to reach ~63% of the way. */
   timeConstant = 1.5;
   /** ADR-866 W1: the dimming channels (storm / fog / dryLightning — what darkens the sky) ease
@@ -111,6 +131,8 @@ export class WeatherState implements WeatherLevels {
     this.wind += (target.wind - this.wind) * k;
     this.fog += (target.fog - this.fog) * kd; this.storm += (target.storm - this.storm) * kd;
     this.dryLightning += ((target.dryLightning ?? 0) - this.dryLightning) * kd;
+    // ADR-867: cloud rides the dim family (it IS a sky channel); a target without cloud holds.
+    if (target.cloud !== undefined) this.cloud += (target.cloud - this.cloud) * kd;
   }
   snap(target: WeatherLevels): void { Object.assign(this, target); }
 }

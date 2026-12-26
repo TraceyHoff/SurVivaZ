@@ -16,6 +16,17 @@ export function lightKnee(l: readonly [number, number, number]): [number, number
   const m = Math.max(l[0], l[1], l[2]); if (m <= 1) return [l[0], l[1], l[2]]; const k = 1 + (m - 1) / (1 + (m - 1) * 1.6); return [l[0] * k / m, l[1] * k / m, l[2] * k / m];
 }
 
+/**
+ * ADR-867 W4: the composite cloud-shadow strength for a frame — the style's maximum
+ * (clouds.alpha) scaled by the LIVE cloud cover and by daylight (no sun, no shadows).
+ * Zero at cloud 0, exactly the max at cloud 1 in full daylight. This replaces the pre-867
+ * formula (style alpha x daylight x (1 + overcastBoost x rain/storm)): the cloud state
+ * already encodes storm cover, so the boost would double-count and overshoot the max.
+ */
+export function cloudShadowAlpha(maxAlpha: number, cloud: number, daylight: number): number {
+  return maxAlpha * Math.min(1, Math.max(0, cloud)) * Math.min(1, Math.max(0, daylight));
+}
+
 const FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
 in vec2 vUv;

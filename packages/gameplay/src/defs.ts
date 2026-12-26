@@ -170,6 +170,9 @@ export interface WeatherDef {
   readonly tempOffset: number; readonly wetnessPerSec: number; readonly thirstMul: number; readonly staminaRegenMul: number;
   /** Wind speed range (tiles/s) rolled with the weather; direction is uniform. */
   readonly windSpeed: readonly [number, number];
+  /** ADR-867: cloud cover range (0..1) — each spell's cloud target is picked inside it
+   *  (deterministically, off the spell's start tick, so the weather rng stream is untouched). */
+  readonly cloud: readonly [number, number];
 }
 export interface VitalsTuning {
   readonly maxHealth: number; readonly maxStamina: number; readonly hungerDecayPerSec: number; readonly thirstDecayPerSec: number;
@@ -240,6 +243,16 @@ export interface EnvironmentTuning {
    *  that never drops below stormEnvelopeFloor x the rolled target. Live values only — spell
    *  targets, the spell log and WeatherChanged are untouched. */
   readonly weatherDynamics?: { readonly windLeadTauMul?: number; readonly windLingerTauMul?: number; readonly precipDecayTauMul?: number; readonly gustUp?: number; readonly gustDown?: number; readonly gustVeerRad?: number; readonly stormEnvelopeFloor?: number };
+  /** ADR-867: cloud cover + humidity-with-memory tuning (W4 / W5). All knobs optional; absent
+   *  fields take the shipped defaults in weatherAtmosphereOf. Cloud eases toward its per-spell
+   *  target with tau x cloudLeadTauMul (the ADR-866 lead family — cloud arrives ahead of the
+   *  rain) and feeds temperature (shade by day up to cloudTempShadeC, blanket by night up to
+   *  cloudTempBlanketC). The air-humidity contribution eases toward its wet-weather target with
+   *  humidityRiseSeconds in wet weather and humidityDecaySeconds after. Fog's roll weight is
+   *  multiplied by fogWeightMul at spell boundaries when the reference humidity (0.5 band default
+   *  + the live contribution) reaches fogHumidityMin, the wind target is at most fogCalmWindMax,
+   *  and the day curve is on its falling (night-cooling) half. */
+  readonly weatherAtmosphere?: { readonly cloudLeadTauMul?: number; readonly cloudTempShadeC?: number; readonly cloudTempBlanketC?: number; readonly humidityRiseSeconds?: number; readonly humidityDecaySeconds?: number; readonly fogHumidityMin?: number; readonly fogCalmWindMax?: number; readonly fogWeightMul?: number };
   /** ADR-701: multi-day weather patterns, rolled once per day. A drought holds Clear weather (no
    *  precipitation of any kind) for droughtDays; a wet spell holds constant Rain — or Snow when snow
    *  is seasonally allowed — for wetDays. Absent = patterns off. */
@@ -522,8 +535,8 @@ export interface RawRecipe { key: string; station: string; seconds: number; ingr
 /** ADR-806: one raw catch-table row (item key; seasons = per-SeasonId multipliers, default all 1). */
 export interface RawFishSpecies { item: string; weight: number; seasons?: number[]; largeOnly?: boolean }
 export interface RawResource extends RawVisual { key: string; requiredTool: string; minTier: number; capacity: number; respawnSeconds: number; cooldownSeconds: number; staminaCost: number; bonusPerTier: number; yields: { item: string; min: number; max: number; chance: number; seasonal?: boolean }[]; oneShot?: boolean }
-export interface RawWeather { kind: string; weight: number; durationSeconds: number[]; intensity: number[]; tempOffset: number; wetnessPerSec: number; thirstMul: number; staminaRegenMul: number; windSpeed?: number[] }
-export interface RawSeasonWeather { kind: string; weight: number; durationSeconds?: number[]; intensity?: number[]; tempOffset?: number; windSpeed?: number[] }
+export interface RawWeather { kind: string; weight: number; durationSeconds: number[]; intensity: number[]; tempOffset: number; wetnessPerSec: number; thirstMul: number; staminaRegenMul: number; windSpeed?: number[]; /** ADR-867: cloud cover range [lo, hi] 0..1 (absent = the per-kind code default). */ cloud?: number[] }
+export interface RawSeasonWeather { kind: string; weight: number; durationSeconds?: number[]; intensity?: number[]; tempOffset?: number; windSpeed?: number[]; /** ADR-867: cloud range override (absent = the base kind's range). */ cloud?: number[] }
 export interface RawSeason { meanTemp: number; dayNightAmplitude: number; dailyVariation: number; tempRange: number[]; heatWaveRange?: number[]; weather: RawSeasonWeather[] }
 export interface RawSeasons { $comment?: string; lengthDays: number; blendDays: number; startSeason?: string; bandScale?: number; summer: RawSeason; fall: RawSeason; winter: RawSeason; spring: RawSeason }
 export interface RawPiece extends RawVisual {
@@ -580,6 +593,15 @@ export interface LoadDefsOptions {
 }
 
 const KEY = /^[a-z0-9_]+$/;
+
+/** ADR-867: cloud cover ranges per kind, used only when environment data predates the `cloud`
+ *  field (environment.json carries the same values; the adr867 test keeps them in step). */
+export const CLOUD_RANGE_DEFAULTS: Readonly<Record<number, readonly [number, number]>> = {
+  [WeatherKind.Clear]: [0.05, 0.25], [WeatherKind.Rain]: [0.9, 1], [WeatherKind.Storm]: [1, 1],
+  [WeatherKind.Snow]: [0.85, 0.95], [WeatherKind.Fog]: [0.4, 0.6], [WeatherKind.Overcast]: [0.8, 0.9],
+  [WeatherKind.Heat]: [0, 0.1], [WeatherKind.Blizzard]: [0.85, 0.95], [WeatherKind.Windy]: [0.25, 0.45],
+  [WeatherKind.ColdSnap]: [0.1, 0.3], [WeatherKind.HeatLightning]: [0.2, 0.4],
+};
 
 export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
   const issues: string[] = [];
@@ -777,7 +799,11 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
   const weather: WeatherDef[] = env.weather.map((w, i) => {
     const where = `environment.weather[${i}]`;
     const pair = (a: number[], name: string): [number, number] => { if (a.length !== 2 || !(a[0]! <= a[1]!)) err(`${where}.${name} must be [min, max]`); return [a[0] ?? 0, a[1] ?? 0]; };
-    return { kind: enumOf(WEATHER, w.kind, `${where}.kind`), weight: w.weight, durationSeconds: pair(w.durationSeconds, "durationSeconds"), intensity: pair(w.intensity, "intensity"), tempOffset: w.tempOffset, wetnessPerSec: w.wetnessPerSec, thirstMul: w.thirstMul, staminaRegenMul: w.staminaRegenMul, windSpeed: w.windSpeed ? pair(w.windSpeed, "windSpeed") : [0, 0] };
+    const kind = enumOf(WEATHER, w.kind, `${where}.kind`);
+    // ADR-867: cloud range per kind; data carries it, the code default only covers data that predates it.
+    const cloud = w.cloud ? pair(w.cloud, "cloud") : CLOUD_RANGE_DEFAULTS[kind] ?? [0, 0];
+    if (!(cloud[0] >= 0 && cloud[1] <= 1)) err(`${where}.cloud must be inside [0, 1]`);
+    return { kind, weight: w.weight, durationSeconds: pair(w.durationSeconds, "durationSeconds"), intensity: pair(w.intensity, "intensity"), tempOffset: w.tempOffset, wetnessPerSec: w.wetnessPerSec, thirstMul: w.thirstMul, staminaRegenMul: w.staminaRegenMul, windSpeed: w.windSpeed ? pair(w.windSpeed, "windSpeed") : [0, 0], cloud };
   });
   if (!weather.some((w) => w.weight > 0)) err("environment.weather: at least one entry needs weight > 0");
   const SEASON_KEYS = ["summer", "fall", "winter", "spring"] as const;
@@ -800,7 +826,7 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
         if (!base) { err(`${w}.weather[${i}]: kind ${e.kind} has no environment.weather entry`); }
         const b = base ?? weather[0]!;
         const pair = (a: number[] | undefined, d: readonly [number, number]): [number, number] => (a && a.length === 2 && a[0]! <= a[1]! ? [a[0]!, a[1]!] : [d[0], d[1]]);
-        return { ...b, kind, weight: e.weight, durationSeconds: pair(e.durationSeconds, b.durationSeconds), intensity: pair(e.intensity, b.intensity), windSpeed: pair(e.windSpeed, b.windSpeed), tempOffset: e.tempOffset ?? b.tempOffset };
+        return { ...b, kind, weight: e.weight, durationSeconds: pair(e.durationSeconds, b.durationSeconds), intensity: pair(e.intensity, b.intensity), windSpeed: pair(e.windSpeed, b.windSpeed), tempOffset: e.tempOffset ?? b.tempOffset, cloud: pair(e.cloud, b.cloud) };
       });
       if (!table.some((t) => t.weight > 0)) err(`${w}.weather: at least one entry needs weight > 0`);
       if ((key === "summer" || key === "spring") && table.some((t) => t.weight > 0 && isSnowing(t.kind))) err(`${w}.weather: snow is not allowed in ${key}`);

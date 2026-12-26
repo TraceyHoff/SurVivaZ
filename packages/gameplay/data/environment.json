@@ -18,6 +18,7 @@
   "weather": [
     {
       "kind": "clear",
+      "cloud": [0.05, 0.25],
       "weight": 50,
       "durationSeconds": [
         180,
@@ -38,6 +39,7 @@
     },
     {
       "kind": "fog",
+      "cloud": [0.4, 0.6],
       "weight": 15,
       "durationSeconds": [
         90,
@@ -58,6 +60,7 @@
     },
     {
       "kind": "rain",
+      "cloud": [0.9, 1],
       "weight": 22,
       "durationSeconds": [
         120,
@@ -78,6 +81,7 @@
     },
     {
       "kind": "storm",
+      "cloud": [1, 1],
       "weight": 8,
       "durationSeconds": [
         60,
@@ -98,6 +102,7 @@
     },
     {
       "kind": "snow",
+      "cloud": [0.85, 0.95],
       "weight": 5,
       "durationSeconds": [
         120,
@@ -118,6 +123,7 @@
     },
     {
       "kind": "overcast",
+      "cloud": [0.8, 0.9],
       "weight": 0,
       "durationSeconds": [
         150,
@@ -138,6 +144,7 @@
     },
     {
       "kind": "heat",
+      "cloud": [0, 0.1],
       "weight": 0,
       "durationSeconds": [
         120,
@@ -158,6 +165,7 @@
     },
     {
       "kind": "heatlightning",
+      "cloud": [0.2, 0.4],
       "weight": 0,
       "durationSeconds": [
         150,
@@ -178,6 +186,7 @@
     },
     {
       "kind": "blizzard",
+      "cloud": [0.85, 0.95],
       "weight": 0,
       "durationSeconds": [
         90,
@@ -198,6 +207,7 @@
     },
     {
       "kind": "coldsnap",
+      "cloud": [0.1, 0.3],
       "weight": 0,
       "durationSeconds": [
         90,
@@ -218,6 +228,7 @@
     },
     {
       "kind": "windy",
+      "cloud": [0.25, 0.45],
       "weight": 0,
       "durationSeconds": [
         90,
@@ -528,5 +539,6 @@
   },
   "weatherRampSeconds": 90,
   "weatherDynamics": { "windLeadTauMul": 0.4, "windLingerTauMul": 1.8, "precipDecayTauMul": 0.5, "gustUp": 0.45, "gustDown": 0.35, "gustVeerRad": 0.35, "stormEnvelopeFloor": 0.55 },
+  "weatherAtmosphere": { "cloudLeadTauMul": 0.4, "cloudTempShadeC": 2.5, "cloudTempBlanketC": 1.5, "humidityRiseSeconds": 450, "humidityDecaySeconds": 2700, "fogHumidityMin": 0.85, "fogCalmWindMax": 2, "fogWeightMul": 4 },
   "patterns": { "droughtChancePerDay": 0.02, "droughtDays": [1, 14], "wetChancePerDay": 0.03, "wetDays": [1, 7], "meltDays": 3, "droughtDryMul": 2, "heatLightningGapSeconds": [900, 2400] }
 }

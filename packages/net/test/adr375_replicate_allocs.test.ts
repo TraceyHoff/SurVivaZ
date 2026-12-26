@@ -88,14 +88,16 @@ describe("ADR-375 replicate byte-identical output", () => {
     console.log("ADR-375 golden hash:", hash);
     // ADR-743 bumped PROTOCOL_VERSION 8 -> 9 (the u16 in every packet header). With the header at 8 this run still
     // hashes to the pre-742 golden 0e5064c6…586222, so replicate output itself is unchanged.
-    expect(hash).toBe("b5ce4efbcd56b1b4b3d8aa6a441ce08e791365fcace0cde4948d382fe0898acf");
+    // ADR-867: Weather gains cloud + airWet (two f32 fields on the networked env component), so the
+    // env record in every stream carries 2 more quantized bytes and the golden moves with it — replicate logic unchanged.
+    expect(hash).toBe("b57eb34e31d631715295f84ec82e960dcd2beb6f0fe6385099f3a84aa6b8d973");
   });
   it("nearest-first under a tiny budget, tail not starved", () => {
     const w: World = makeWorld(); const rng = new Rng(7);
     const t = new FakeTransport();
     let player: Entity | undefined;
     const server = new NetServer({
-      world: w, transport: t, budgetBytes: 64, interest: false,
+      world: w, transport: t, budgetBytes: 66, interest: false,
       randomToken: () => new Uint8Array(16).fill(3),
       onClientJoin: (s, world) => {
         player = world.create();
@@ -112,7 +114,9 @@ describe("ADR-375 replicate byte-identical output", () => {
     const nearId = server.netIds.netIdOf(near), farId = server.netIds.netIdOf(far);
     t.inject(1, encodeInput({ ackTick: 0, cmds: [] }));
     const session = server.sessions.get(1)!;
-    // First tick: only a prefix of the prioritized order fits the 64-byte budget.
+    // First tick: only a prefix of the prioritized order fits the budget. ADR-867: the budget is 66, not 64 —
+    // the env (Weather) record grew by exactly the two added q8 fields (2 B) and the prefix had under 2 B of
+    // slack at 64, so the nearest entity fell out of the first tick; the ordering guarantee is unchanged.
     expect(nearId).toBeDefined(); expect(farId).toBeDefined();
     expect(server.clientHolds(session, nearId!)).toBe(true);
     expect(server.clientHolds(session, farId!)).toBe(false);

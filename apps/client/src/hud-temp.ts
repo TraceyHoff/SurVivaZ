@@ -3,8 +3,9 @@
  * its tests share one model. The air temperature is the replicated season + time of day + weather + daily-noise model
  * (gameplay seasonalTemperature) evaluated on the client's server-tick day clock, so every peer reads the same number.
  */
-import { seasonAtDays, Weather, type World } from "@engine/core";
+import { seasonAtDays, Transform, Weather, type Entity, type World } from "@engine/core";
 import { altitudeTempOffset, gameplayDefs, poweredRoomTempAt, seasonalTemperature, shelterAt, shelterTempShift } from "@engine/gameplay";
+import { dayCount } from "./day-clock.js";
 
 export type TempUnit = "C" | "F";
 const SETTINGS_KEY = "engine-settings"; // menu.ts Settings (tempUnit)
@@ -48,11 +49,26 @@ export const SEASON_LABEL = ["Summer", "Fall", "Winter", "Spring"] as const;
 
 /** Air temperature (deg C) the server model gives at `days` (continuous, server-tick day count). ADR-830: given `at`
  *  (the player's position) it includes the same altitude cooling the server applies (altitudeTempOffset on the replica
- *  terrain), so walking uphill lowers the gauge smoothly; without it, the sea-level reading. */
+ *  terrain), so walking uphill lowers the gauge smoothly; without it, the sea-level reading.
+ *  ADR-867: the live cloud cover (replicated on Weather) rides along, so the gauge — and everything
+ *  that reads this model — includes the cloud shade / blanket term the server applies. */
 export function hudAirTemp(w: World, days: number, weatherKind?: number, at?: { x: number; y: number }): number {
   const env = gameplayDefs(w).environment; const wx = w.env(Weather);
   const day = Math.floor(days), t = days - day;
-  return (at ? altitudeTempOffset(w, at.x, at.y) : 0) + seasonalTemperature(env, seasonAtDays(w, days), { t, hours: t * 24, day, tickOfDay: 0, dayLengthTicks: 1 }, { kind: weatherKind ?? wx.kind, intensity: weatherKind !== undefined ? 1 : wx.intensity });
+  return (at ? altitudeTempOffset(w, at.x, at.y) : 0) + seasonalTemperature(env, seasonAtDays(w, days), { t, hours: t * 24, day, tickOfDay: 0, dayLengthTicks: 1 }, { kind: weatherKind ?? wx.kind, intensity: weatherKind !== undefined ? 1 : wx.intensity, cloud: wx.cloud });
+}
+
+/**
+ * ADR-867 W6: per frame, write the local player's air temperature onto the renderer
+ * (`precipTempC` on IsoRenderer / Canvas2DRenderer) — the renderers swap precipitation type
+ * (rain <-> snow) on it, so the weather over the player's head follows the player's own air,
+ * exactly the number this HUD gauge shows. No player / no transform: cleared, and the
+ * renderers fall back to the spell kind's own precipitation.
+ */
+export function syncPrecipTemp(renderer: { precipTempC: number | undefined } | undefined, w: World, player: Entity | undefined): void {
+  if (!renderer) return;
+  const tf = player !== undefined && w.isAlive(player) ? w.get(player, Transform) : undefined;
+  renderer.precipTempC = tf ? hudAirTemp(w, dayCount(), undefined, { x: tf.x, y: tf.y }) : undefined;
 }
 
 /**

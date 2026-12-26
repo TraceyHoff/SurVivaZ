@@ -39,6 +39,7 @@ import { CLAIM_HINT_KIND, DOOR_HINT_KIND, PAINT_HINT_KIND, POWER_HINT_KIND, moun
 import { ClaimView, mountClaimOverlay } from "./claim-overlay.js";
 import { mountWorldTools, type WorldToolsHandle } from "./world-tools.js";
 import { syncUnderground } from "./underground.js";
+import { syncPrecipTemp } from "./hud-temp.js";
 import { mountVehicleControls, type VehicleControls } from "./vehicle-controls.js";
 import { mountMountControls, type MountControls } from "./mount-controls.js";
 import { mountRopeControls, type RopeControls } from "./rope-controls.js"; // ADR-351
@@ -594,6 +595,7 @@ function render(w: World, alpha: number): void {
     iso.status = { localServer: spStatus?.state ?? (session.client ? "n/a (remote)" : "idle"), snapshots: session.client?.stats.snapshots ?? 0, ...(spStatus?.error ? { error: spStatus.error } : {}) };
     { const t = performance.now(); const dt = indoorT ? t - indoorT : 0; camZoom?.setIndoor(iso.renderer.indoor, dt); camZoom?.setBuild(buildMode.active, dt); indoorT = t; } // ADR-206: ease in under a roof; building mode zooms in further for precise placement
     try { syncUnderground(iso.renderer as { underground?: number }, w, session.player); } catch { /* never break a frame */ } // ADR-263
+    try { syncPrecipTemp(iso.renderer as { precipTempC: number | undefined }, w, session.player); } catch { /* never break a frame */ } // ADR-867: precipitation type follows the player's local air temperature
     iso.corrections = session.client; fxLayer.pre();
     const before = iso.renderer.completeFrames;
     iso.render(w, session.client?.tiles.tiles, session.player, alpha, dayFrac);

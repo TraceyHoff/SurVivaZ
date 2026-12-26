@@ -44,8 +44,8 @@ import type { LightPassArgs } from "./webgpu/lightPass.js";
 import type { TerrainFrameArgs } from "./webgpu/terrainParity.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
-import { CompositePass } from "./composite.js";
-import { SHEET_LIGHTNING_FLASH, WeatherPass, WeatherState, sheetLightningInterval, visibilityFromWeather, weatherDraws, weatherTargets, type WeatherDraw } from "./weather.js";
+import { CompositePass, cloudShadowAlpha } from "./composite.js";
+import { SHEET_LIGHTNING_FLASH, WeatherPass, WeatherState, sheetLightningInterval, visibilityFromWeather, weatherDraws, weatherTargetsAt, type WeatherDraw } from "./weather.js";
 import type { WeatherFrame } from "./webgpu/postPass.js";
 import { applySkyEvents, computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
 import { isoZDepthFactor } from "./depth.js";
@@ -232,6 +232,10 @@ export class IsoRenderer implements Renderer {
     this.resize(this.lastCss[0], this.lastCss[1], this.lastCss[2]);
   }
   readonly weatherState = new WeatherState();
+  /** ADR-867 W6: the local player's air temperature (deg C), written by the client each frame
+   *  (the same model the HUD gauge reads). Precipitation type follows it — see weatherTargetsAt.
+   *  Undefined = fall back to the spell kind's own precipitation. */
+  precipTempC: number | undefined = undefined;
   readonly vfx = new VfxLayer();
   /** ADR-246: weather sprite spawner (fx_snowflake / fx_blizzard / fx_heat_haze). */
   readonly weatherFx = new WeatherFx();
@@ -679,7 +683,8 @@ export class IsoRenderer implements Renderer {
     const dayFrac = readDayFraction(world);
     const kf = sampleKeyframes(this.gradingKeyframes, dayFrac * 24);
     const wr = readWeather(world);
-    const target = weatherTargets(wr.kind, wr.intensity);
+    const target = weatherTargetsAt(wr.kind, wr.intensity, this.precipTempC); // ADR-867 W6: precip type follows the player's local temperature
+    target.cloud = wr.cloud; // ADR-867 W4: cloud cover is a live replicated value, not a kind-table row
     if (this.firstFrame) { this.weatherState.snap(target); this.firstFrame = false; } else this.weatherState.update(target, dt);
     const ws = this.weatherState;
     // ADR-115: the shared light curve (sun elevation table + moon), then weather dimming; Art's grading keyframes keep
@@ -900,7 +905,7 @@ export class IsoRenderer implements Renderer {
       fogColor: kf ? this.mixFog(kf.fog, day.fog) : day.fog,
       bloom: bloomOn ? this.bloom.output : null, bloomStrength: style.bloom.strength * (1 + (style.bloom.nightBoost - 1) * night),
       lutA, lutB, lutMix, transparent: this.transparent, flash: this.flash * style.lightning.flash,
-      cloudOffset: [this.cloudOff[0]!, this.cloudOff[1]!], cloudAlpha: style.clouds.alpha * day.daylight * (1 + style.clouds.overcastBoost * Math.max(ws.rain, ws.storm)),
+      cloudOffset: [this.cloudOff[0]!, this.cloudOff[1]!], cloudAlpha: cloudShadowAlpha(style.clouds.alpha, ws.cloud, day.daylight), // ADR-867: live cloud cover drives the (previously zeroed) cloud shadows
       heat: this.lights.heat, heatCount: this.lights.heatCount, shimmerTex: this.shimmerTex,
     };
     if (!cp) this.composite.drawSafe(this.sceneTex!, this.emisTex!, this.lights.tex!, this.transparent);

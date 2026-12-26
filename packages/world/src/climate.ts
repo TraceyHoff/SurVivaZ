@@ -3,7 +3,11 @@ import { defineResource, timeOfDay, Weather, type TimeOfDayInfo, type World } fr
 /** Static per-tile climate from world generation. */
 export interface BaseClimate { /** °C baseline */ temperature: number; /** 0..1 */ humidity: number; /** tiles (from tile height) */ altitude: number }
 export interface BaseClimateSource { baseClimate(tx: number, ty: number): BaseClimate }
-export interface WeatherState { kind: number; intensity: number; windDir: number; windSpeed: number }
+export interface WeatherState { kind: number; intensity: number; windDir: number; windSpeed: number;
+  /** ADR-867: live cloud cover 0..1 and the eased air-humidity contribution (Weather component);
+   *  optional so hand-built contexts in tests / tools keep working — models fall back to the
+   *  pre-867 instantaneous derivations when they are absent. */
+  cloud?: number; airWet?: number }
 export interface ClimateContext { time: TimeOfDayInfo; weather: WeatherState; x: number; y: number }
 export interface ClimateSample extends BaseClimate { windDir: number; windSpeed: number; weatherKind: number; weatherIntensity: number }
 /** Gameplay-owned curves combining base climate, time of day and weather. */
@@ -51,7 +55,11 @@ export function isSnowTileAltitude(altitude: number): boolean { return snowTileC
 export const SNOW_TILE_MIN_LEVEL: number = (() => { let a = 0; while (!isSnowTileAltitude(a)) a++; return a; })();
 
 /** Default model: ±6 °C day/night sine (coldest at midnight), altitude lapse (ADR-830, see
- *  altitudeLapseEffect), weather cools by 3 °C × intensity and adds humidity. */
+ *  altitudeLapseEffect), weather cools by 3 °C × intensity and adds humidity.
+ *  ADR-867: this simple reference model (tests + world preview) deliberately keeps its
+ *  intensity-based humidity — the live humidity-with-memory behaviour lives in the gameplay
+ *  model (gameplayClimateModel), which is what real worlds install; the context still carries
+ *  the live cloud / airWet values for models that want them. */
 export const DefaultClimateModel: ClimateModel = {
   sample(b, { time, weather }) {
     const dayCurve = -Math.cos(2 * Math.PI * time.t);
@@ -73,6 +81,6 @@ export function setClimateModel(world: World, model: ClimateModel): void { world
 export function climateAt(world: World, x: number, y: number): ClimateSample {
   const cfg = world.resource(ClimateRes); const w = world.env(Weather);
   return cfg.model.sample(cfg.source.baseClimate(Math.floor(x), Math.floor(y)), {
-    time: timeOfDay(world), x, y, weather: { kind: w.kind, intensity: w.intensity, windDir: w.windDir, windSpeed: w.windSpeed },
+    time: timeOfDay(world), x, y, weather: { kind: w.kind, intensity: w.intensity, windDir: w.windDir, windSpeed: w.windSpeed, cloud: w.cloud, airWet: w.airWet },
   });
 }

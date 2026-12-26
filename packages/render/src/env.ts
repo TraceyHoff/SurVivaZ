@@ -25,11 +25,12 @@ export function readDayNumber(world: World): number {
   return timeOfDay(world).day;
 }
 
-/** Weather kind (gameplay-defined u8) + intensity 0..1; clear when absent. */
-export function readWeather(world: World): { kind: number; intensity: number } {
-  if (!hasEnv(world, Weather)) return { kind: 0, intensity: 0 };
+/** Weather kind (gameplay-defined u8) + intensity 0..1; clear when absent.
+ *  ADR-867: `cloud` is the live cloud cover 0..1 (authority-eased, replicated on Weather). */
+export function readWeather(world: World): { kind: number; intensity: number; cloud: number } {
+  if (!hasEnv(world, Weather)) return { kind: 0, intensity: 0, cloud: 0 };
   const w = world.env(Weather);
-  return { kind: w.kind, intensity: w.intensity };
+  return { kind: w.kind, intensity: w.intensity, cloud: w.cloud ?? 0 };
 }
 
 /** Wind from Weather (dir radians in tile axes, speed tiles/s); speed 0 when absent. */

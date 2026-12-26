@@ -32,6 +32,17 @@ export const Weather = defineComponent("Weather", {
   windDir: { type: "f32", quant: { bits: 8, min: -Math.PI, max: Math.PI } },
   /** Tiles per second, q8 over [0, 32] on the wire. */
   windSpeed: { type: "f32", quant: { bits: 8, min: 0, max: 32 } },
+  /** ADR-867: live cloud cover 0..1, eased on the authority toward each spell's rolled cloud
+   *  target (like intensity / wind, ADR-627). Session state only — never persisted. q8 on the
+   *  wire like windSpeed: 1/255 steps are far below anything shadows or temperature can show,
+   *  and the quantized value settles (stops dirtying the stream) once the ease crawls inside a
+   *  step, where a raw f32 would keep the record dirty for the whole ease. */
+  cloud: { type: "f32", quant: { bits: 8, min: 0, max: 1 } },
+  /** ADR-867: the weather-driven air-humidity contribution 0..1 (the wet-kind bonus, eased with
+   *  memory: fast rise in wet weather, slow decay after). A position's humidity is its biome
+   *  band base + this, in the climate model. Session state only — never persisted. q8 like cloud:
+   *  the 45-minute decay tail would otherwise dirty the Weather record on every tick. */
+  airWet: { type: "f32", quant: { bits: 8, min: 0, max: 1 } },
 }, { networked: true });
 /** Reserved NetId of the environment singleton entity. Server NetId allocation must start above it. */
 export const ENV_NET_ID = 1;
