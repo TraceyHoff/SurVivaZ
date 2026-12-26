@@ -29,7 +29,7 @@ export class ChimneySmoke {
   /** particles spawned last update (diagnostics / tests) */ spawned = 0; chimneys = 0;
   private attach = new Map<number, { x: number; y: number } | null>(); private reg: AssetRegistry | null = null;
   private fx: { def: VfxDef; anim: number } | null | undefined;
-  update(world: World, bpDef: ComponentDef<any> | undefined, atlas: AtlasManager, vfx: VfxLayer, dt: number, iso: { tileW: number; zStep: number; view?: number }): void {
+  update(world: World, bpDef: ComponentDef<any> | undefined, atlas: AtlasManager, vfx: VfxLayer, dt: number, iso: { tileW: number; zStep: number; view?: number }, wind?: { x: number; y: number }): void {
     const reg = atlas.registry; this.spawned = 0; this.chimneys = 0;
     if (!reg || !bpDef || !world.isRegistered(bpDef)) return;
     if (reg !== this.reg) { this.reg = reg; this.attach.clear(); this.fx = undefined; }
@@ -54,7 +54,7 @@ export class ChimneySmoke {
         const sp = pj.speed[0] + (pj.speed[1] - pj.speed[0]) * this.rnd(); const a = this.rnd() * Math.PI * 2; const hs = pj.spread * this.rnd();
         vfx.spawn({ spriteId: fx.def.sprite, anim: fx.anim, x: p.x + (this.rnd() - 0.5) * 0.1, y: p.y + (this.rnd() - 0.5) * 0.1, z: p.z,
           lifetime: fx.def.lifetime * (0.8 + 0.5 * this.rnd()), emissive: fx.def.blend === "additive",
-          vx: Math.cos(a) * hs * sp * 0.5, vy: Math.sin(a) * hs * sp * 0.5, vz: sp * 2, gravity: pj.gravity, fade: pj.fade,
+          vx: Math.cos(a) * hs * sp * 0.5 + (wind ? wind.x * 0.65 : 0), vy: Math.sin(a) * hs * sp * 0.5 + (wind ? wind.y * 0.65 : 0), vz: sp * 2, gravity: pj.gravity, fade: pj.fade,
           scaleCurve: [pj.scaleCurve[0] ?? 1, pj.scaleCurve[pj.scaleCurve.length - 1] ?? 1] });
         this.spawned++;
       }

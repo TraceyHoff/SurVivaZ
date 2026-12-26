@@ -51,6 +51,7 @@ export function packSpriteUniforms(U: SpriteUniforms, targetH: number, f: Float3
   puti(15, U.shadowPass, U.shadowMode, U.occMode, U.silhouette); puti(16, U.poolFirst, 0, 0, 0);
   puti(17, ...U.winE, 0); puti(18, ...U.winS, 0); puti(19, ...U.winW, 0); puti(20, ...U.winT, 0);
   put(21, U.shadowSoft, U.shadowQ, 0, 0); // ADR-664
+  const wd = U.windDir ?? [1, 0, 1, 0]; put(22, wd[0], wd[1], wd[2], wd[3]);
 }
 
 class Stream {

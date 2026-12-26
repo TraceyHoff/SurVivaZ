@@ -27,6 +27,7 @@ export * from "./ghost.js";
 export * from "./lighting.js";
 export * from "./lightOcclusion.js";
 export * from "./weather.js";
+export * from "./wind.js";
 export * from "./snowDepth.js";
 export * from "./composite.js";
 export * from "./timeOfDay.js";

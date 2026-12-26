@@ -1,3 +1,4 @@
+import { defaultSwayForKey, isWindsockKey } from "../wind.js";
 import { reportRenderError } from "../report.js";
 /**
  * AtlasManager: GPU side of the @engine/assets registry.
@@ -981,6 +982,8 @@ export class AtlasManager {
   static readonly IMAGE_KIND = "render:image";
   private swayByKey = new Map<string, SwayParams>();
   private swayById: (Float32Array | undefined)[] = [];
+  private keyById: (string | undefined)[] = [];
+  private windsockById: (boolean | undefined)[] = [];
   /** Stream cosmetics-only atlases through the page pool (false = load everything at rebuild, the old behaviour). */
   streamWearables = true;
   /** ADR-843: character-preview mode — retire all non-character atlases so a 1-character preview never decodes/uploads world art or pollutes resizeCache. */
@@ -1045,11 +1048,22 @@ export class AtlasManager {
   /** Per-sprite wind sway overrides {amp px at frame top, freq Hz, stiffness 0..1 (higher = stiffer)}; SpriteDef.sway is the default source. */
   setSway(table: Record<string, SwayParams>): void { for (const [k, v] of Object.entries(table)) this.swayByKey.set(k, v); this.resolveSway(); }
   swayOf(spriteId: number): Float32Array | undefined { return this.swayById[spriteId]; }
+  /** Sprite key for an id (O(1), cached on registry load). */
+  spriteKey(spriteId: number): string | undefined { return this.keyById[spriteId]; }
+  /** True when the sprite represents a windsock (for directional + inflation-stage rendering). */
+  isWindsock(spriteId: number): boolean { return this.windsockById[spriteId] === true; }
   private resolveSway(): void {
     this.swayById = [];
+    this.keyById = [];
+    this.windsockById = [];
     if (!this.registry) return;
-    // SpriteDef.sway (manifest) is the source; setSway() entries override per key
-    for (const sp of this.registry.allSprites()) if (sp.sway) this.swayById[sp.id] = new Float32Array([sp.sway.amp, sp.sway.freq, sp.sway.stiffness]);
+    // Explicit SpriteDef.sway (manifest) wins; wind-reactive sprites without one get automatic fallback sway; setSway() overrides all.
+    for (const sp of this.registry.allSprites()) {
+      this.keyById[sp.id] = sp.key;
+      if (isWindsockKey(sp.key)) this.windsockById[sp.id] = true;
+      const sw = sp.sway ?? defaultSwayForKey(sp.key);
+      if (sw) this.swayById[sp.id] = new Float32Array([sw.amp, sw.freq, sw.stiffness]);
+    }
     for (const [k, v] of this.swayByKey) { const id = this.registry.ids.sprites.tryId(k); if (id !== undefined) this.swayById[id] = new Float32Array([v.amp, v.freq, v.stiffness]); }
   }
 

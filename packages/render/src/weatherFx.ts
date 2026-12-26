@@ -5,6 +5,7 @@
  * the same instances). Complements the procedural screen-space WeatherPass, never replaces it.
  */
 import { WeatherKindId, type WeatherLevels } from "./weather.js";
+import { resolveDirectionalFxId, windDirName8, type WindSeasonName } from "./wind.js";
 import type { VfxLayer, VfxInstance } from "./vfx.js";
 import { TileId } from "./ids.js";
 import type { SxParticles } from "@engine/core";
@@ -188,6 +189,10 @@ export class WeatherFx {
   scale = 1;
   /** ADR-816: current snow accumulation depth (0..1) for ground-level spindrift. */
   snowDepth = 0;
+  /** View quarter 0..3 for directional VFX sprite lookup & flipX orientation. */
+  viewQuarter = 0;
+  /** Active season suffix for directional/seasonal VFX lookup. */
+  seasonName: WindSeasonName | undefined = undefined;
   /** ADR-750: extra scale on the transition particles only (the renderer sets 0.5 on the phone class: hard cap 11 leaves / 20 flurries). */
   seasonScale = 1;
   /** Live instance counts (diag / tests). */
@@ -201,24 +206,30 @@ export class WeatherFx {
   update(vfx: VfxLayer, idOf: (key: string) => number | undefined, kind: number, ws: Pick<WeatherLevels, "snow" | "wind">, daylight: number,
     wind: { x: number; y: number }, view: WeatherFxView, dt: number, rnd: () => number = Math.random, ambient?: AmbientInput): void {
     this.prune(); const lv = weatherFxLevels(kind, ws, daylight); const area = Math.max(1, view.tiles) / 100;
+    const windMag = Math.hypot(wind.x, wind.y);
+    const windAngle = windMag > 1e-4 ? Math.atan2(wind.y, wind.x) : 0;
+    const dirName = windDirName8(windAngle, this.viewQuarter);
+    const viewAngle = windAngle + (this.viewQuarter & 3) * (Math.PI / 2);
+    const windFlipX = windMag > 1e-4 && (Math.cos(viewAngle) - Math.sin(viewAngle)) < -0.05;
+    const fxId = (key: string): number | undefined => resolveDirectionalFxId(idOf, key, dirName, this.seasonName);
     for (const name of ["snow", "blizzard", "haze"] as const) {
       const k = WEATHER_FX[name]; const level = lv[name]; const live = this.live[name]!;
       if (level <= 0.02) { this.acc[name] = 0; continue; }
-      const id = idOf(k.key); if (id === undefined) continue;
+      const id = name === "haze" ? idOf(k.key) : fxId(k.key); if (id === undefined) continue;
       const cap = Math.round(k.cap * this.scale * level); this.acc[name]! += k.rate * this.scale * level * area * Math.min(0.1, dt);
       while (this.acc[name]! >= 1) {
         this.acc[name]! -= 1; if (live.length >= cap) { this.acc[name] = 0; break; }
         const x = view.x0 + rnd() * (view.x1 - view.x0), y = view.y0 + rnd() * (view.y1 - view.y0);
         if (name === "snow") {
           const r = rnd();
-          const nearId = idOf("fx_snow_near"), midId = idOf("fx_snow_mid"), farId = idOf("fx_snow_far");
+          const nearId = fxId("fx_snow_near"), midId = fxId("fx_snow_mid"), farId = fxId("fx_snow_far");
           if (r < 0.18 && nearId !== undefined) live.push(vfx.spawn({ spriteId: nearId, x, y, z: 6 + rnd() * 5, vz: -(2.3 + rnd() * 0.8), vx: wind.x * (0.85 + rnd() * 0.5), vy: wind.y * (0.85 + rnd() * 0.5), lifetime: 2.2 + rnd() * 1.0, age: rnd(), scale: 0.85 + rnd() * 0.35, emissive: false, fade: true, alpha: 0.95 }));
           else if (r < 0.55 && midId !== undefined) live.push(vfx.spawn({ spriteId: midId, x, y, z: 6 + rnd() * 6, vz: -(1.5 + rnd() * 0.6), vx: wind.x * (0.65 + rnd() * 0.45), vy: wind.y * (0.65 + rnd() * 0.45), lifetime: 3.0 + rnd() * 1.2, age: rnd(), scale: 0.75 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.9 }));
           else if (farId !== undefined) live.push(vfx.spawn({ spriteId: farId, x, y, z: 7 + rnd() * 6, vz: -(0.85 + rnd() * 0.4), vx: wind.x * (0.4 + rnd() * 0.3), vy: wind.y * (0.4 + rnd() * 0.3), lifetime: 4.0 + rnd() * 1.5, age: rnd(), scale: 0.6 + rnd() * 0.25, emissive: false, fade: true, alpha: 0.75 }));
           else live.push(vfx.spawn({ spriteId: id, x, y, z: 6 + rnd() * 6, vz: -(1.6 + rnd()), vx: wind.x * (0.6 + rnd() * 0.6), vy: wind.y * (0.6 + rnd() * 0.6), lifetime: 3 + rnd() * 1.5, age: rnd(), scale: 0.5 + rnd() * 0.5, emissive: false, fade: true, alpha: 0.9 }));
         } else if (name === "blizzard") {
-          const bId = idOf("fx_snow_blizzard") ?? id;
-          live.push(vfx.spawn({ spriteId: bId, x, y, z: 1 + rnd() * 3, vx: wind.x * 3.5, vy: wind.y * 3.5, lifetime: 1.2 + rnd() * 0.7, age: rnd(),
+          const bId = fxId("fx_snow_blizzard") ?? id;
+          live.push(vfx.spawn({ spriteId: bId, x, y, z: 1 + rnd() * 3, vx: wind.x * 3.5, vy: wind.y * 3.5, facing: windAngle, flipX: windFlipX, lifetime: 1.2 + rnd() * 0.7, age: rnd(),
             scale: 1.0 + rnd() * 0.6, emissive: false, fade: true, alpha: 0.7 }));
         }
         else live.push(vfx.spawn({ spriteId: id, x, y, z: 0, vz: 0.15, lifetime: 2.2 + rnd(), age: rnd(), scale: 1.2 + rnd() * 0.6, emissive: false, fade: true, alpha: 0.35 + 0.25 * level }));
@@ -234,13 +245,13 @@ export class WeatherFx {
       for (const [name, level] of [["spindrift", spinLvl], ["gust", gustLvl], ["boughDrop", boughLvl], ["icicleGlint", glintLvl]] as const) {
         const k = SNOW_LAYERS_FX[name]; const live = this.live[name]!;
         if (level <= 0.02) { this.acc[name] = 0; continue; }
-        const id = idOf(k.key); if (id === undefined) continue;
+        const id = (name === "spindrift" || name === "gust") ? fxId(k.key) : idOf(k.key); if (id === undefined) continue;
         const cap = Math.round(k.cap * this.scale * level); this.acc[name]! += k.rate * this.scale * level * area * Math.min(0.1, dt);
         while (this.acc[name]! >= 1) {
           this.acc[name]! -= 1; if (live.length >= cap) { this.acc[name] = 0; break; }
           const x = view.x0 + rnd() * (view.x1 - view.x0), y = view.y0 + rnd() * (view.y1 - view.y0);
-          if (name === "spindrift") live.push(vfx.spawn({ spriteId: id, x, y, z: 0.1 + rnd() * 0.3, vx: wind.x * 2.4, vy: wind.y * 2.4, lifetime: 1.4 + rnd() * 0.8, age: rnd() * 0.4, scale: 0.9 + rnd() * 0.5, emissive: false, fade: true, alpha: 0.72 }));
-          else if (name === "gust") live.push(vfx.spawn({ spriteId: id, x, y, z: 0.8 + rnd() * 1.8, vx: wind.x * 2.0, vy: wind.y * 2.0, lifetime: 1.2 + rnd() * 0.6, age: rnd() * 0.3, scale: 1.0 + rnd() * 0.6, emissive: false, fade: true, alpha: 0.65 }));
+          if (name === "spindrift") live.push(vfx.spawn({ spriteId: id, x, y, z: 0.1 + rnd() * 0.3, vx: wind.x * 2.4, vy: wind.y * 2.4, facing: windAngle, flipX: windFlipX, lifetime: 1.4 + rnd() * 0.8, age: rnd() * 0.4, scale: 0.9 + rnd() * 0.5, emissive: false, fade: true, alpha: 0.72 }));
+          else if (name === "gust") live.push(vfx.spawn({ spriteId: id, x, y, z: 0.8 + rnd() * 1.8, vx: wind.x * 2.0, vy: wind.y * 2.0, facing: windAngle, flipX: windFlipX, lifetime: 1.2 + rnd() * 0.6, age: rnd() * 0.3, scale: 1.0 + rnd() * 0.6, emissive: false, fade: true, alpha: 0.65 }));
           else if (name === "boughDrop") live.push(vfx.spawn({ spriteId: id, x, y, z: 2.0 + rnd() * 1.5, vx: wind.x * 0.3, vy: wind.y * 0.3, vz: -1.4, lifetime: 0.55, scale: 0.85 + rnd() * 0.25, emissive: false, fade: true, alpha: 0.9 }));
           else live.push(vfx.spawn({ spriteId: id, x, y, z: 1.5 + rnd() * 1.3, lifetime: 0.45, scale: 0.8 + rnd() * 0.3, emissive: true, fade: true, alpha: 0.85 }));
         }
@@ -252,7 +263,7 @@ export class WeatherFx {
     for (const name of ["leafTurn", "flurry", "drip", "petal"] as const) {
       const k = SEASON_FX[name]; const level = name === "flurry" ? this.season.flurry * (1 - Math.min(1, ws.snow * 2)) : this.season[name]; const live = this.live[name]!;
       if (level <= 0.02) { this.acc[name] = 0; continue; }
-      const id = idOf(k.key); if (id === undefined) continue;
+      const id = name === "drip" ? idOf(k.key) : fxId(k.key); if (id === undefined) continue;
       const ss = this.scale * this.seasonScale; const cap = Math.round(k.cap * ss * level); this.acc[name]! += k.rate * ss * level * area * Math.min(0.1, dt);
       while (this.acc[name]! >= 1) {
         this.acc[name]! -= 1; if (live.length >= cap) { this.acc[name] = 0; break; }
@@ -271,7 +282,7 @@ export class WeatherFx {
       for (const name of ["firefly", "leafFall", "petal", "dust"] as const) {
         const k = AMBIENT_FX[name]; const level = lv[name]; const live = this.live[buckets[name]]!;
         if (level <= 0.02) { this.acc[buckets[name]] = 0; continue; }
-        const id = idOf(k.key); if (id === undefined) continue;
+        const id = name === "firefly" ? idOf(k.key) : fxId(k.key); if (id === undefined) continue;
         const cap = Math.round(k.cap * this.scale * level); this.acc[buckets[name]]! += k.rate * this.scale * level * area * Math.min(0.1, dt);
         while (this.acc[buckets[name]]! >= 1) {
           this.acc[buckets[name]]! -= 1; if (live.length >= cap) { this.acc[buckets[name]] = 0; break; }
@@ -287,9 +298,9 @@ export class WeatherFx {
             live.push(vfx.spawn({ spriteId: id, x: px, y: py, z: 0.4 + rnd() * 1.2, vx: (rnd() - 0.5) * 0.5, vy: (rnd() - 0.5) * 0.5, vz: 0.02, lifetime: 5 + rnd() * 5, age: rnd() * 2, scale: 0.55 + rnd() * 0.4, emissive: true, fade: true, alpha: 0.85 }));
           } else {
             const x = view.x0 + rnd() * (view.x1 - view.x0), y = view.y0 + rnd() * (view.y1 - view.y0);
-            if (name === "leafFall") live.push(vfx.spawn({ spriteId: id, x, y, z: 3 + rnd() * 3, vz: -(0.6 + rnd() * 0.4), vx: wind.x * (0.4 + rnd() * 0.5), vy: wind.y * (0.4 + rnd() * 0.5), lifetime: 4 + rnd() * 2, age: rnd() * 0.5, scale: 0.7 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.95 }));
-            else if (name === "petal") live.push(vfx.spawn({ spriteId: id, x, y, z: 2.5 + rnd() * 3, vz: -(0.45 + rnd() * 0.35), vx: wind.x * (0.5 + rnd() * 0.5), vy: wind.y * (0.5 + rnd() * 0.5), lifetime: 4 + rnd() * 2, age: rnd() * 0.5, scale: 0.55 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.9 }));
-            else live.push(vfx.spawn({ spriteId: id, x, y, z: 0.2 + rnd() * 0.8, vx: wind.x * (1.2 + rnd() * 0.8), vy: wind.y * (1.2 + rnd() * 0.8), lifetime: 1.6 + rnd(), age: rnd() * 0.5, scale: 0.8 + rnd() * 0.7, emissive: false, fade: true, alpha: 0.3 }));
+            if (name === "leafFall") live.push(vfx.spawn({ spriteId: id, x, y, z: 3 + rnd() * 3, vz: -(0.6 + rnd() * 0.4), vx: wind.x * (0.4 + rnd() * 0.5), vy: wind.y * (0.4 + rnd() * 0.5), facing: windAngle, flipX: windFlipX, lifetime: 4 + rnd() * 2, age: rnd() * 0.5, scale: 0.7 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.95 }));
+            else if (name === "petal") live.push(vfx.spawn({ spriteId: id, x, y, z: 2.5 + rnd() * 3, vz: -(0.45 + rnd() * 0.35), vx: wind.x * (0.5 + rnd() * 0.5), vy: wind.y * (0.5 + rnd() * 0.5), facing: windAngle, flipX: windFlipX, lifetime: 4 + rnd() * 2, age: rnd() * 0.5, scale: 0.55 + rnd() * 0.3, emissive: false, fade: true, alpha: 0.9 }));
+            else live.push(vfx.spawn({ spriteId: id, x, y, z: 0.2 + rnd() * 0.8, vx: wind.x * (1.2 + rnd() * 0.8), vy: wind.y * (1.2 + rnd() * 0.8), facing: windAngle, flipX: windFlipX, lifetime: 1.6 + rnd(), age: rnd() * 0.5, scale: 0.8 + rnd() * 0.7, emissive: false, fade: true, alpha: 0.3 }));
           }
         }
       }

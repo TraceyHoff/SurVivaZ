@@ -58,7 +58,7 @@ export function preparedBatch(gl: WebGL2RenderingContext): SpriteBatch {
     silVbo: null, silVao: null, silInst: sil, silOn: true,
     statics, staticOrder: [], chunkFadeIn: 0.35, staticChunksDrawn: 0, staticInstances: 6,
     frameNo: 5, setupFrame: -1, setupTex: null,
-    season: { ...SUMMER_VISUAL, fall: 0.25, winter: 0.5 }, seasonSnowCap: 0.3, windVec: new Float32Array([0.7, 1.2]), shadowColor: new Float32Array([0.1, 0.2, 0.3]),
+    season: { ...SUMMER_VISUAL, fall: 0.25, winter: 0.5 }, seasonSnowCap: 0.3, windVec: new Float32Array([0.7, 1.2]), windDir: new Float32Array([0.7, 0.7, 1.0, 0.0]), shadowColor: new Float32Array([0.1, 0.2, 0.3]),
     characterOpts: { outline: "union", minorLayerMinZoom: 0.75, outlineWidthPx: 1, outlineColor: [0.08, 0.05, 0.09, 0.72], faceMipBias: -0.75, faceContrast: 1.12, faceUnlit: 0.3 },
     focusScr: [12.5, -40], nightGate: 0.6, palInfoDummyTex: null, palDummyInt: null, palDummyRgba: null,
   }) as unknown as SpriteBatch;
