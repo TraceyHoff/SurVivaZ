@@ -94,12 +94,8 @@ import { releaseSurveyPool } from "./survey-parallel.js";
 import { setPaletteSessionPlaying } from "./palette-parallel.js"; // ADR-846: no palette-worker teardown mid-play
 import { clearSeedHandoff, takeSeedHandoff } from "./seed-handoff.js";
 import { sampleDayClock, sunFraction } from "./day-clock.js";
-import { TUTORIAL_STEPS, TutorialProgress, tutorialKey } from "./tutorial/steps.js";
-import { mountTutorial } from "./tutorial/overlay.js";
-import { TutorialProber, type ProbeSample } from "./tutorial/probe.js";
-import { Health, Zombie, Progression, hasDisease, worldDays } from "@engine/gameplay";
-import { sunFractionOf, timeOfDay } from "@engine/core";
-import { Survival, PlayerIntent, HotbarSelection, heldTool, ResourceNode, toolHint, Animal, LootBag, openContainer } from "@engine/gameplay";
+import { ENTRY_GUIDE_KEY, entryGuideSeen, markEntryGuideSeen, shouldAutoOpenEntryGuide } from "./entry-guide.js"; // ADR-873: the Guide replaces the tutorial
+import { Progression, HotbarSelection, ResourceNode, toolHint, Animal, LootBag, openContainer } from "@engine/gameplay";
 import { AudioSystem } from "./audio/index.js";
 import { strikeFlashScale, thunderCue } from "./audio/thunder.js";
 import { commandAudioKey } from "./audio/events.js";
@@ -315,29 +311,24 @@ const startRosterPlayTracking = (charId: string, mode: "singleplayer" | "multipl
 setInterval(() => { if (enteredWorld) flushRosterPlayTime(); }, 30000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) flushRosterPlayTime(); });
 window.addEventListener("pagehide", flushRosterPlayTime);
-/** ADR-144: the guide. `tutorialNewGame` is set when a NEW character enters (or ?tutorial=1). */
-/** ADR-153: death screen (mounted below, after the tutorial). */
-let deathUi: DeathScreen | undefined;
-let tutorialNewGame = false; let tutProgress: TutorialProgress | undefined; const tutProber = new TutorialProber();
-/** ADR-620: true only once world entry has fully completed (loading overlay lifted, world ready). The tutorial — lessons and the opt-in prompt alike — stays off screen until then. */
+/** ADR-873: true only once world entry has fully completed (loading overlay lifted, world ready). The entry Guide stays off screen until then. */
 let enteredWorld = false;
-let tutorialUi: ReturnType<typeof mountTutorial> | undefined;
-function tutorialProgress(): TutorialProgress {
-  if (!tutProgress) { let store: Storage | undefined; try { store = localStorage; } catch { /* private mode */ }
-    tutProgress = new TutorialProgress(TUTORIAL_STEPS, store, tutorialKey(params.get("player") ?? "1")); }
-  return tutProgress;
-}
-function maybeStartTutorial(): void {
-  const t = tutorialProgress();
-  if (params.get("tutorial") === "1" && !t.active) t.start(true);
-  // ADR-620: no auto-start. A tutorial already accepted (saved status "active") resumes on its own; a new
-  // game with no saved decision is offered the choice by the overlay once the world has finished loading.
-  tutorialUi?.update();
+/** ADR-153: death screen (mounted below). */
+let deathUi: DeathScreen | undefined;
+/** ADR-873: the in-game Guide opens by itself once, the first time this browser enters a world. */
+let entryGuideChecked = false;
+function maybeOpenEntryGuide(): void {
+  if (entryGuideChecked || !enteredWorld || !menus || session.player === undefined || deathUi?.dead) return;
+  if (document.querySelector(".creator:not([hidden]),#boot:not([hidden])")) return; // still behind a loading / creator screen
+  entryGuideChecked = true;
+  let store: Storage | undefined; try { store = localStorage; } catch { /* private mode */ }
+  if (!shouldAutoOpenEntryGuide(store, params.get("guide"))) return;
+  markEntryGuideSeen(store); // once per browser: closing it never brings it back on its own
+  if (!menus.nav.isOpenId("guide")) menus.open("guide"); // opening the Guide raises the full guide shield (ADR-873)
 }
 function startMenus(): void {
   if (menus) return;
-  maybeStartTutorial();
-  menus = new GameMenus({ root, input, tutorial: { active: () => tutorialProgress().active, replay: () => { tutorialProgress().start(true); tutorialUi?.update(); }, next: () => { tutorialProgress().next(); tutorialUi?.update(); }, skip: () => { tutorialProgress().skip(); tutorialUi?.update(); } }, audio: audio.mixer, fx: { get: () => fxLayer.settings(), set: (v) => { saveFx(v); fxLayer.apply(v); }, click: () => audio.ui("ui.click") }, worldRules: () => (world.isRegistered(WorldRules) && world.has(world.environment, WorldRules) ? worldRules(world) : undefined), chronicle: () => chronicleEntries, onQuit: quitToMenu, session: () => sessionInfo?.(), deleteProgress: () => deleteInfo?.(), setQuality: (p) => iso?.renderer.setQualityPreset(p), qualityInfo: () => (iso && "quality" in iso.renderer ? (iso.renderer as { quality: { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } }).quality : undefined), gameplay: { ctx: menuCtx, send: sendIntent, social, clanTint: (t) => iso?.registry.clanPaletteForTint(t)?.primary, clanTint2: (t) => iso?.registry.clanPaletteForTint(t)?.secondary, onBuildSelect: (sel) => buildMode.select(sel), startPlacing: (sel) => buildMode.start(sel, { fromMenu: true }), startDemolish: () => buildMode.startDemolish(), roofForms: () => rfxFormsWithArt(iso?.registry), worldTools: worldToolsApi, renamePet, renameMount },
+  menus = new GameMenus({ root, input, audio: audio.mixer, fx: { get: () => fxLayer.settings(), set: (v) => { saveFx(v); fxLayer.apply(v); }, click: () => audio.ui("ui.click") }, worldRules: () => (world.isRegistered(WorldRules) && world.has(world.environment, WorldRules) ? worldRules(world) : undefined), chronicle: () => chronicleEntries, onQuit: quitToMenu, session: () => sessionInfo?.(), deleteProgress: () => deleteInfo?.(), setQuality: (p) => iso?.renderer.setQualityPreset(p), qualityInfo: () => (iso && "quality" in iso.renderer ? (iso.renderer as { quality: { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } }).quality : undefined), gameplay: { ctx: menuCtx, send: sendIntent, social, clanTint: (t) => iso?.registry.clanPaletteForTint(t)?.primary, clanTint2: (t) => iso?.registry.clanPaletteForTint(t)?.secondary, onBuildSelect: (sel) => buildMode.select(sel), startPlacing: (sel) => buildMode.start(sel, { fromMenu: true }), startDemolish: () => buildMode.startDemolish(), roofForms: () => rfxFormsWithArt(iso?.registry), worldTools: worldToolsApi, renamePet, renameMount },
     onChat: (text, channel, to) => { if (!session.client?.chat.send(channel as ChatChannel, text, to ? { to } : {})) menus?.pushChat("(not connected — message not sent)"); },
     onUiShield: (open) => { sendIntent(uiShieldIntent(open)); },
     mapBody: () => { const m = createWorldMap({ world: () => world, player: () => session.player, tiles: () => session.client?.tiles.tiles, send: sendIntent, seed: () => menuWorldSeed, members: () => { const c = session.client; if (!c) return []; return memberDotsFrom(c.groups.markers, c.groups.groups.values(), (id) => c.names.display(id)); }, hires: () => { const c = session.client; if (!c) return []; return hireDotsFrom(c.groups.hires, (id) => c.names.display(id)); }, claims: () => session.client?.groups.claims ?? EMPTY_CLAIMS }); return [m.el]; } });
@@ -368,7 +359,6 @@ function renameMount(m: Entity, current: string): void {
 /** Panel intent -> bridged gameplay net command; Entity args become NetIds (unbridged commands such as PaintCmd return false). */
 function sendIntent(i: MenuIntent): boolean {
   const c = session.client; if (!c) return false;
-  tutProber.command(i.cmd.name);
   try {
     const def = gameplayNet(i.cmd); const args = intentPayload(i.args as Record<string, number | number[]>, i.entities, (def as unknown as { entityFields: readonly string[] }).entityFields, (e) => netIdOf(world, e as never));
     const ok = args !== undefined && c.sendCommand(def, args as never) !== false;
@@ -530,7 +520,7 @@ const buildTouchLayout = { ...DEFAULT_TOUCH_LAYOUTS.building, elements: DEFAULT_
     if (!warned && (trend.leaking(prof) || m.usedJSHeapSize / 1048576 > prof.jsHeapSoftMB)) { warned = true; console.warn(`[memory] ${prof.name} budget: heap ${(m.usedJSHeapSize / 1048576).toFixed(0)} MB, floor slope ${trend.slopeMBPerMin().toFixed(2)} MB/min`); } }, 5000);
   (window as { __survivazMem?: unknown }).__survivazMem = () => ({ profile: prof.name, budget: prof, usedMB: (pm()?.usedJSHeapSize ?? 0) / 1048576, floorMB: trend.lastFloorMB, slopeMBPerMin: trend.slopeMBPerMin(), windows: trend.windows, leaking: trend.leaking(prof), domNodes: document.getElementsByTagName("*").length });
 }
-if (params.get("dev") === "sandbox") (window as { __qa?: unknown }).__qa = { input, G: () => import("@engine/gameplay"), C: () => import("@engine/core"), R: () => import("@engine/render") /* ADR-656 parity QA */, iso: () => iso, view: () => camRot?.view, setView: (q: number) => camRot?.set(q), tutorial: () => tutProgress, tutProbe: () => tutProber.probe(), petKit: () => session.devPetKit(), session: () => session, buildMode, send: (i: MenuIntent) => sendIntent(i), ctx: () => menuCtx(), gp: { buildView, listItemIntents, setStallOpenIntent, stallView, nearestStall, inventoryView, gameplayDefs }, world: () => world, player: () => session.player, menus: () => menus, stalls: () => world.isRegistered(StallHeader) ? [...world.query([StallHeader])].length : 0, roads: () => world.isRegistered(Road) ? [...world.query([Road])].length : 0, signs: () => world.isRegistered(Sign) ? [...world.query([Sign, Transform])].map((e) => signText(world, e)) : [], nodes: () => world.isRegistered(ResourceNode) ? [...world.query([ResourceNode, Transform])].filter((n) => world.getField(n, ResourceNode, "amount") !== 0).map((n) => { const t = world.get(n, Transform)!; const d = gameplayDefs(world).resources.get(world.getField(n, ResourceNode, "kind")!); return { x: t.x, y: t.y, key: d?.key, tool: d?.requiredTool }; }) : [], hint: () => { const p = session.player; return p !== undefined ? toolHint(world, p) : undefined; }, animals: () => world.isRegistered(Animal) ? [...world.query([Animal, Transform])].map((e) => { const t = world.get(e, Transform)!; return { e, x: t.x, y: t.y, kind: world.getField(e, Animal, "kind") }; }) : [], net: () => session.client ? { ...session.client.stats, pending: (session.client as unknown as { pending?: unknown[] }).pending?.length } : undefined, zoom: () => ({ user: camZoom?.user, indoor: camZoom?.indoor, cam: iso?.renderer.camera.zoom, cut: iso?.renderer.indoor }), pos: () => { const p = session.player; const t = p !== undefined ? world.get(p, Transform) : undefined; return t ? { x: t.x, y: t.y } : undefined; } };
+if (params.get("dev") === "sandbox") (window as { __qa?: unknown }).__qa = { input, G: () => import("@engine/gameplay"), C: () => import("@engine/core"), R: () => import("@engine/render") /* ADR-656 parity QA */, iso: () => iso, view: () => camRot?.view, setView: (q: number) => camRot?.set(q), entryGuide: () => ({ key: ENTRY_GUIDE_KEY, seen: (() => { try { return entryGuideSeen(localStorage); } catch { return false; } })(), checked: entryGuideChecked }), petKit: () => session.devPetKit(), session: () => session, buildMode, send: (i: MenuIntent) => sendIntent(i), ctx: () => menuCtx(), gp: { buildView, listItemIntents, setStallOpenIntent, stallView, nearestStall, inventoryView, gameplayDefs }, world: () => world, player: () => session.player, menus: () => menus, stalls: () => world.isRegistered(StallHeader) ? [...world.query([StallHeader])].length : 0, roads: () => world.isRegistered(Road) ? [...world.query([Road])].length : 0, signs: () => world.isRegistered(Sign) ? [...world.query([Sign, Transform])].map((e) => signText(world, e)) : [], nodes: () => world.isRegistered(ResourceNode) ? [...world.query([ResourceNode, Transform])].filter((n) => world.getField(n, ResourceNode, "amount") !== 0).map((n) => { const t = world.get(n, Transform)!; const d = gameplayDefs(world).resources.get(world.getField(n, ResourceNode, "kind")!); return { x: t.x, y: t.y, key: d?.key, tool: d?.requiredTool }; }) : [], hint: () => { const p = session.player; return p !== undefined ? toolHint(world, p) : undefined; }, animals: () => world.isRegistered(Animal) ? [...world.query([Animal, Transform])].map((e) => { const t = world.get(e, Transform)!; return { e, x: t.x, y: t.y, kind: world.getField(e, Animal, "kind") }; }) : [], net: () => session.client ? { ...session.client.stats, pending: (session.client as unknown as { pending?: unknown[] }).pending?.length } : undefined, zoom: () => ({ user: camZoom?.user, indoor: camZoom?.indoor, cam: iso?.renderer.camera.zoom, cut: iso?.renderer.indoor }), pos: () => { const p = session.player; const t = p !== undefined ? world.get(p, Transform) : undefined; return t ? { x: t.x, y: t.y } : undefined; } };
 /** ADR-179/180: Hotbar1..8 (1-8 keys / D-pad, LB+D-pad) now reach the sim as frame edges; only the
  * pad RB/LB tap cycle (HotbarNext/Prev, which needs the filled-slot list) is sent from here, so nothing fires twice. */
 function hotbarInput(): void {
@@ -545,7 +535,7 @@ function onUiFrame(): void {
   { const t = performance.now(); if (t - hotbarT > 120) { hotbarT = t; hotbar.update(hotbarVisible()); compassHud.update(hotbarVisible()); } } // ADR-179 (rebuilds only on change)
   if (input.pressed("ToggleMap")) menus?.toggle("map");
   if (deathUi?.dead) { buildMode.stop(); return; } // ADR-153: dead: only the death screen takes input
-  tutorialUi?.frame(input, !!menus?.nav.isOpen);
+  maybeOpenEntryGuide(); // ADR-873
   if (promptDevice() === "gamepad") markNavFocus(); // ADR-142: pad users get a visible menu focus ring
   lootAutoOpen(); // ADR-160 (tracks the open bag even while a menu is up, so closing the panel does not reopen it)
   if (menus?.nav.isOpen) { if (menus.nav.top !== "build") buildMode.stop(); return; }
@@ -1122,7 +1112,7 @@ if (creatorShot) {
     startIso(); // ADR-761: a menu choice always starts the build (session paths below await isoReady)
     if (choice.kind === "singleplayer" || choice.kind === "host") menuWorldSeed = choice.seed ?? menuWorldSeed;
     const kind: CharacterSaveKind = choice.kind === "singleplayer" ? "singleplayer" : choice.kind === "host" ? "hosted" : "remote";
-    const before = loadCharacter(kind, SLOT); tutorialNewGame = !before;
+    const before = loadCharacter(kind, SLOT);
     // ADR-851: the character comes from the main-menu roster — the menu gated the choice on a
     // selection, so it is known BEFORE the build and the build's connect carries the name and
     // look exactly as a returning ADR-114 character did. Applying it writes through the per-slot
@@ -1190,7 +1180,7 @@ if (creatorShot) {
         session.connect(choice.url, playerName()).then(useWorld, (e: unknown) => backToMenu(`Couldn't connect to ${choice.url}: ${e instanceof Error ? e.message : String(e)}`, "multiplayer"));
       }
     });
-    enteredWorld = true; tutorialUi?.update(); // ADR-620: entry (and its loading screen) is over — the tutorial may show now
+    enteredWorld = true; // ADR-873: entry (and its loading screen) is over — the entry Guide may open now
     // ADR-853: stamp this entry (mode + world seed) on the roster character and start
     // accumulating its play time. Host/join/remote are all multiplayer; the seed is the
     // menu's chosen seed for local worlds, else the connected world's own seed.
@@ -1204,52 +1194,18 @@ if (creatorShot) {
     if (menuShownMs === undefined) boot?.fail(`Startup failed: ${e instanceof Error ? e.message : String(e)} — reload the page to try again.`);
   });
 } else if (!serverParam && (params.get("offline") === "1" || (params.get("menu") === "0" && import.meta.env["VITE_DEFAULT_OFFLINE"] === "1"))) {
-  startMenus(); startSingleplayer().then(async () => { await signalReady(); enteredWorld = true; tutorialUi?.update(); }).catch((e: unknown) => console.error("local server failed", e));
+  startMenus(); startSingleplayer().then(async () => { await signalReady(); enteredWorld = true; }).catch((e: unknown) => console.error("local server failed", e));
 } else {
   // ?server= / ?menu=0 (tests, QA links): connect straight away, no box over the game (ADR-236); Pause → Session has
   // Reconnect / Disconnect and the tiny indicator shows problems. ?autoconnect=0 = stay idle until Session → Reconnect.
   startMenus(); netStatus ??= mountNetStatus(session, uiRoot());
   const url = serverParam ?? session.savedUrl ?? defaultUrl;
   connectRemote(url);
-  if (params.get("autoconnect") !== "0") { connectTo(url, session.savedName ?? ""); void signalReady().then(() => { enteredWorld = true; tutorialUi?.update(); }); }
+  if (params.get("autoconnect") !== "0") { connectTo(url, session.savedName ?? ""); void signalReady().then(() => { enteredWorld = true; }); }
 }
 
-/** ADR-275 contextual-tip triggers: cheap reads of the local player (each guarded; a missing component just means "not yet"). */
-function tutorialTriggers(p: Entity | undefined, pt: { x: number; y: number } | undefined, sv: { stamina?: number; maxStamina?: number; bodyTemp?: number } | undefined): Partial<ProbeSample> {
-  const out: { -readonly [K in keyof ProbeSample]?: ProbeSample[K] } = { dead: !!deathUi?.dead };
-  if (p === undefined) return out;
-  try { out.nearNode = toolHint(world, p) !== undefined; } catch { /* none */ }
-  try { if (world.has(p, Health)) { const h = world.get(p, Health)!; out.hp = h.hp; out.hpMax = h.max; } } catch { /* none */ }
-  if (sv?.stamina !== undefined) out.stamina = (sv.stamina / Math.max(1, sv.maxStamina ?? 100)) * 100;
-  try { const t = timeOfDay(world); if (t.dayLengthTicks > 0) { out.hours = sunFractionOf(t) * 24; out.day = worldDays(world); } } catch { /* none */ }
-  try { if (pt && world.isRegistered(Zombie)) { let best = Infinity; for (const z of world.query([Zombie, Transform])) { const t = world.get(z, Transform)!; best = Math.min(best, Math.hypot(t.x - pt.x, t.y - pt.y)); } if (best < Infinity) out.zombieDist = best; } } catch { /* none */ }
-  try { out.brokenLeg = hasDisease(world, p, "broken_leg"); } catch { /* none */ }
-  try { out.bleeding = hasDisease(world, p, "bleeding"); out.infected = hasDisease(world, p, "wound_infection"); } catch { /* none */ }
-  if (sv?.bodyTemp !== undefined) out.bodyTemp = sv.bodyTemp;
-  try { if (world.isRegistered(Progression) && world.has(p, Progression)) { const g = world.get(p, Progression) as unknown as { points: number; tpoints?: ArrayLike<number>; nodes?: ArrayLike<number> }; let pts = g.points; for (const v of Array.from(g.tpoints ?? [])) pts += v; let n = 0; for (const w of Array.from(g.nodes ?? [])) { let x = w >>> 0; while (x) { n += x & 1; x >>>= 1; } } out.skillPoints = pts; out.skillNodes = n; } } catch { /* none */ }
-  try { out.nearBed = bedNear(world, p) !== undefined; } catch { /* none */ }
-  try { out.nearBag = liftableNear(world, p) !== undefined; } catch { /* none */ }
-  return out;
-}
 const promptDevice = (): PromptDevice => { const c = input.activeDevice?.deviceClass; return c === "gamepad" || c === "touch" ? c : "keyboardMouse"; };
-tutorialUi = mountTutorial({ root, progress: tutorialProgress(), bindings: input, device: promptDevice,
-  hidden: () => !enteredWorld || session.player === undefined || !!deathUi?.dead || !!document.querySelector(".creator:not([hidden]),#boot:not([hidden])"),
-  prompt: () => enteredWorld && tutorialProgress().shouldPrompt(tutorialNewGame),
-  onPrompt: (accept: boolean) => { const t = tutorialProgress(); if (accept) t.start(); else t.skip(); },
-  probe: () => {
-    const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined; const c = menuCtx();
-    let items: Map<string, number> | undefined; let tk = 0; let pieces: number | undefined; let campfires: number | undefined; let stations: number | undefined; let sv: { hunger: number; thirst: number; stamina?: number; maxStamina?: number; bodyTemp?: number } | undefined;
-    if (c) { try { items = new Map(); for (const v of inventoryView(c)) if (v.item) items.set(v.name, (items.get(v.name) ?? 0) + v.count); } catch { items = undefined; }
-      try { tk = heldTool(world, c.player, gameplayDefs(world)).kind; } catch { tk = 0; }
-      try { if (pt && world.isRegistered(BuildPiece)) { pieces = 0; campfires = 0; stations = 0; const defs = gameplayDefs(world); for (const e of world.query([BuildPiece, Transform])) { const t = world.get(e, Transform)!; if ((t.x - pt.x) ** 2 + (t.y - pt.y) ** 2 < 144) { pieces++; const def = defs.pieces.get(world.getField(e, BuildPiece, "type") ?? -1); if (def?.key === "campfire") campfires++; if (def && def.station !== 0) stations++; /* StationKind.None = 0 */ } } } } catch { pieces = undefined; campfires = undefined; stations = undefined; }
-      try { if (world.has(c.player, Survival)) sv = world.get(c.player, Survival) as { hunger: number; thirst: number; stamina: number; maxStamina: number; bodyTemp: number }; } catch { /* none */ } }
-    const av = input.vector("Aim");
-    tutProber.sample({ pos: pt ? { x: pt.x, y: pt.y } : undefined, sprinting: !!(c?.player !== undefined && world.getField(c.player, PlayerIntent, "sprint") && (sv?.stamina ?? 0) > 0), zoom: iso?.renderer.camera.zoom, aiming: Math.hypot(av[0], av[1]) > 0.3 || input.down("Primary"),
-      items, menuOpen: !!menus?.nav.isOpen, hunger: sv?.hunger, thirst: sv?.thirst, toolKind: tk, buildActive: buildMode.active, buildRot: buildMode.rot, menuTop: menus?.nav.top, pieces, campfires, stations, ...tutorialTriggers(p, pt, sv) });
-    return tutProber.probe();
-  } });
-input.onDeviceChange(() => tutorialUi?.update());
-// ADR-153: death screen + Respawn (mouse / touch / keyboard / gamepad) and the death-bag compass; above the tutorial and menus.
+// ADR-153: death screen + Respawn (mouse / touch / keyboard / gamepad) and the death-bag compass; above the menus.
 deathUi = mountDeathScreen(root, { world: () => world, player: () => session.player,
   respawn: () => { const c = session.client; if (!c?.connected) return false; try { return c.sendCommand(gameplayNet(RespawnCmd), {} as never) !== false; } catch { return false; } },
   onDeath: () => { menus?.nav.closeAll(); buildMode.stop(); }, view: () => input.viewQuarter,

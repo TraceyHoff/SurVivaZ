@@ -153,7 +153,7 @@ export interface GameMenusOptions {
   /** World-map panel body (world-map.ts): built fresh on each open so its canvas loop starts with the panel. */
   mapBody?: () => Node[];
   /** ADR-691: notified when the pause menu, guide, or world map opens or closes (hostiles stand down while open). */
-  onUiShield?: (open: boolean) => void;
+  onUiShield?: (open: boolean | number) => void;
   /**
    * "Delete my progress" in Settings (ADR-099): what deleting means in the current mode (singleplayer save, or your
    * character on this server). `run` returns the message to show; throw to show an error. undefined = no entry.
@@ -166,18 +166,21 @@ export interface GameMenusOptions {
   qualityInfo?: () => { autoLabel(): string; detected?: { name: string; klass: string; remembered: boolean } | undefined } | undefined;
   deleteProgress?: () => { label: string; message: string; settingsOption: boolean; run: (o: { resetSettings: boolean }) => Promise<string> } | undefined;
   showMenuBar?: boolean;
-  /** ADR-144 tutorial controls: "Play the guide again" in Pause + Settings; "Dismiss this tip" / "Turn off tips" while tips are on (ADR-275). */
-  tutorial?: { active(): boolean; replay(): void; next(): void; skip(): void };
   getGamepads?: UINavOptions["getGamepads"];
   pollGamepads?: boolean;
 }
 type UINavOptions = ConstructorParameters<typeof UINav>[0];
 
 export class GameMenus {
-  readonly nav: UINav; readonly bar: HTMLElement | undefined; private chatLog: { text: string; chan: string }[] = []; private chatChannel = 1; private whisperTo = 0; private statusLine = ""; private uiShieldOpen = false;
-  /** ADR-691: pause menu, guide, or world map anywhere on the stack = the player is reading. */
+  readonly nav: UINav; readonly bar: HTMLElement | undefined; private chatLog: { text: string; chan: string }[] = []; private chatChannel = 1; private whisperTo = 0; private statusLine = ""; private uiShieldOpen = 0;
+  /** ADR-691: pause menu, guide, or world map anywhere on the stack = the player is reading.
+   *  ADR-873: the level is reported — 2 while the Guide is open (full shield: hostiles stand down AND
+   *  hunger, thirst and temperature stop worsening), 1 for the pause menu / world map alone (hostiles
+   *  stand down, as before), 0 when none is open. */
   private syncUiShield(): void {
-    const open = this.nav.isOpenId("pause") || this.nav.isOpenId("guide") || this.nav.isOpenId("map") || (this.nav.isOpenId("hub") && this.hubTab === "map");
+    const guide = this.nav.isOpenId("guide");
+    const menu = this.nav.isOpenId("pause") || this.nav.isOpenId("map") || (this.nav.isOpenId("hub") && this.hubTab === "map");
+    const open = guide ? 2 : menu ? 1 : 0;
     if (open === this.uiShieldOpen) return;
     this.uiShieldOpen = open; this.o.onUiShield?.(open);
   }
@@ -222,7 +225,7 @@ export class GameMenus {
     return this.warmCancel;
   }
   private warmCancel: (() => void) | undefined;
-  destroy(): void { this.warmCancel?.(); if (this.uiShieldOpen) { this.uiShieldOpen = false; this.o.onUiShield?.(false); } this.nav.destroy(); this.bar?.remove(); }
+  destroy(): void { this.warmCancel?.(); if (this.uiShieldOpen) { this.uiShieldOpen = 0; this.o.onUiShield?.(0); } this.nav.destroy(); this.bar?.remove(); }
 
   private panel(id: string, title: string, body: Node[], buttons: [string, () => void, (string | undefined)?, (string | undefined)?][] = []): HTMLElement {
     const m = document.createElement("div"); m.className = "gm-modal";
@@ -518,9 +521,6 @@ export class GameMenus {
     const items: [string, () => void, (string | undefined)?, (string | undefined)?][] = [["Resume", () => this.nav.close()]];
     if (this.o.session?.()) items.push(["Session", () => this.open("session")]); // ADR-236: multiplayer status / room code / leave live here, not over the game
     for (const m of GAME_MENUS) if (!CONTEXT_ONLY_MENUS.has(m.id) && !PAUSE_HIDDEN_MENUS.has(m.id)) items.push([m.title, () => this.open(m.id), undefined, m.id === "guide" ? GUIDE_BOOK_ICON_FILE : undefined]); // ADR-762: hub menus + AI Humans live in the game window / at the Crew Station, not in Pause
-    const tut = this.o.tutorial;
-    if (tut?.active()) items.push(["Dismiss this tip", () => { this.nav.closeAll(); tut.next(); }], ["Turn off tips", () => { this.nav.closeAll(); tut.skip(); }, "alt"]);
-    else if (tut) items.push(["Play the guide again", () => { this.nav.closeAll(); tut.replay(); }, undefined, GUIDE_BOOK_ICON_FILE]);
     items.push(["Quit to main menu", () => { this.nav.closeAll(); this.o.onQuit(); }, "alt"]);
     return this.panel("pause", "Paused", [], items);
   }
@@ -551,7 +551,7 @@ export class GameMenus {
     // ADR-535: hordes read as effectively off when zombies are off — the director forces it (see hordes.ts).
     // ADR-539: predator packs run instead of hordes whenever hordes are off (zombies off or hordes off).
     l4.textContent = wr ? `This world: zombies ${wr.zombies ? "ON" : "OFF"} · zombie hordes ${wr.hordes && wr.zombies ? `ON (after ${wr.hordeGraceDays} in-game days)` : "OFF"} · predator packs ${!wr.zombies || !wr.hordes ? "ON" : "OFF"} · AI humans ${wr.aiHumans ? "ON" : "OFF"}${wr.creative ? " · CREATIVE" : ""}${wr.hardcore ? " · HARDCORE" : ""}` : ""; // ADR-580: creative shown when on
-    return this.panel("settings", "Settings", [l7, l1, l2, l5, l6, l8, l9, l3, ...(wr ? [l4] : []), ...(this.o.fx ? [fxSettingsRows(this.o.fx)] : []), ...(this.o.audio ? [audioSettingsRows(this.o.audio)] : [])], [...(this.o.tutorial ? [["Play the guide again", () => { this.nav.closeAll(); this.o.tutorial!.replay(); }, "alt", GUIDE_BOOK_ICON_FILE] as [string, () => void, string, string]] : []), ...(del ? [[del.label, () => this.open("delete-progress"), "alt"] as [string, () => void, string]] : []), ["🐞 Error log", () => this.open("error-log"), "alt"],["Save", () => { saveSettings({ ...loadSettings(), showHud: hud.checked, fullscreen: fs.checked, toolHints: th.checked, nameTags: nt.checked, ledgeWarnings: lw.checked, minimap: mm.checked, ...tu.patch() }); const qp = parsePreset(q.value) ?? DEFAULT_QUALITY_PRESET; savePreset(qp); this.o.setQuality?.(qp); this.nav.close(); }], ["Back", () => this.nav.close(), "alt"]]);
+    return this.panel("settings", "Settings", [l7, l1, l2, l5, l6, l8, l9, l3, ...(wr ? [l4] : []), ...(this.o.fx ? [fxSettingsRows(this.o.fx)] : []), ...(this.o.audio ? [audioSettingsRows(this.o.audio)] : [])], [...(del ? [[del.label, () => this.open("delete-progress"), "alt"] as [string, () => void, string]] : []), ["🐞 Error log", () => this.open("error-log"), "alt"],["Save", () => { saveSettings({ ...loadSettings(), showHud: hud.checked, fullscreen: fs.checked, toolHints: th.checked, nameTags: nt.checked, ledgeWarnings: lw.checked, minimap: mm.checked, ...tu.patch() }); const qp = parsePreset(q.value) ?? DEFAULT_QUALITY_PRESET; savePreset(qp); this.o.setQuality?.(qp); this.nav.close(); }], ["Back", () => this.nav.close(), "alt"]]);
   }
   private deletePanel(): HTMLElement {
     const d = this.o.deleteProgress?.();

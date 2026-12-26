@@ -45,9 +45,8 @@ describe("ADR-393 runtime art urls", () => {
     }
     expect(out.includes("ui/kit/css")).toBe(src.includes("ui/kit/css")); // kit frames stay Vite-bundled
   });
-  it("the tutorial glyph atlas loads from the shipped art/ui copy", () => {
-    const t = readFileSync(join(ROOT, "apps/client/src/tutorial/overlay.ts"), "utf8");
-    expect(t).toContain("art/ui/input/atlas/input_glyphs.png"); expect(t).not.toMatch(/new URL\([^)]*input_glyphs\.png/);
+  it("the input glyph atlas is never bundled through new URL (ADR-873: tutorial overlay removed)", () => {
+    // ADR-873: the tutorial overlay (the only reader of input_glyphs.png) is gone; nothing may bundle it via new URL.
     expect(plan.files.some((f) => f.url === "ui/input/atlas/input_glyphs.png") || !artFile("ui/input/atlas/input_glyphs.png")).toBe(true);
   });
 });

@@ -4,7 +4,6 @@ import { PlayerId, Transform, World } from "@engine/core";
 import { Dead, LootBag } from "@engine/gameplay";
 import { installDemoWorld } from "@engine/server/protocol";
 import { bagBearing, deathUiState, mountDeathScreen, RESPAWN_UNLOCK_S, RESPAWN_RETRY_MS } from "../src/death-screen.js";
-import { TUTORIAL_STEPS, TutorialProgress } from "../src/tutorial/steps.js";
 
 const mem = (): { data: Record<string, string>; getItem(k: string): string | null; setItem(k: string, v: string): void } => ({ data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = v; } });
 function rig() {
@@ -50,10 +49,8 @@ describe("ADR-153 death screen", () => {
     kill(r); revive(r); expect(r.ui.compass.hidden).toBe(false); expect(r.ui.compass.dataset["dist"]).toBe("20");
     r.w.destroy(bag); r.ui.frame(); expect(r.ui.compass.hidden).toBe(true);
   });
-  test("tutorial: dying and respawning keeps the current step (resume), and the death card sits above the tutorial card", () => {
-    const tp = new TutorialProgress(TUTORIAL_STEPS, mem(), "tut-x"); tp.start(true); tp.go(3); const at = tp.index;
+  test("the death card sits above the menus", () => {
     const r = rig(); kill(r); r.adv(RESPAWN_UNLOCK_S); r.ui.press(); revive(r);
-    expect(tp.active).toBe(true); expect(tp.index).toBe(at);
     const z = Number(getComputedStyle(r.ui.el).zIndex || "90"); expect(z).toBeGreaterThan(45);
   });
 });

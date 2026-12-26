@@ -134,8 +134,9 @@ export const placeMapMarkerIntent = (x: number, y: number, visibility: number, l
 };
 export const removeMapMarkerIntent = (marker: Entity): MenuIntent => intent(RemoveMapMarkerCmd, { marker: marker as unknown as number }, ["marker"]);
 /** ADR-691: report the pause menu / guide / world map opening (open=true) or closing, so the
- * server stops zombies and aggressive creatures targeting a player who is reading. */
-export const uiShieldIntent = (open: boolean): MenuIntent => intent(UiShieldCmd, { open: open ? 1 : 0 });
+ * server stops zombies and aggressive creatures targeting a player who is reading.
+ * ADR-873: open=2 reports the Guide itself, which also pauses hunger, thirst and temperature. */
+export const uiShieldIntent = (open: boolean | number): MenuIntent => intent(UiShieldCmd, { open: typeof open === "number" ? Math.max(0, Math.min(2, Math.floor(open))) : open ? 1 : 0 });
 export const wearIntent = (slot: number): MenuIntent => intent(WearCmd, { slot });
 export const EQUIP_SLOT_LABELS = ["Head", "Body", "Legs", "Feet", "Hands", "Back", "Off hand", "Accessory"] as const;
 export interface EquipSlotView { slot: number; label: string; invSlot: number; item: number; name: string; icon: string }

@@ -98,7 +98,7 @@ export const TIPS: readonly string[] = [
   "With the pause menu, Guide or world map open, creatures leave you alone — but fire, falls and deep water still hurt.",
   "Twelve spawn points ring every new world's survey — pick the start that suits your plan, not just the first.",
   "Broad flat plains out in the wilds are prime building land — claim a level bench and foundations go down easy.",
-  "New game? The tutorial is offered when you start — it covers movement, gathering, crafting, building and staying alive.",
+  "New game? The Guide opens when you first enter the world — it covers movement, gathering, crafting, building and staying alive.",
   "Start or join a clan to share map markers and goals — clanmates show on your world map, with their health.",
   "Build a market stall on your claim and price your surplus — shoppers buy from the shelves, and the ledger tracks every sale.",
   "Cold storage slows spoilage to a crawl — keep meat and cooked meals in the coldest storage you have.",

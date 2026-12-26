@@ -19,6 +19,7 @@ import { ambientTemperature } from "./environment.js";
 import { inWater } from "./movement.js";
 import { isSpringAt } from "../river_current.js"; // ADR-723
 import { pendingReady } from "../ready.js";
+import { isGuideShielded } from "../ui_shield.js"; // ADR-873
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -101,6 +102,7 @@ export function diseaseSystem(world: World, dt: number): void {
   const intent = world.store(PlayerIntent);
   for (const e of world.query([Survival, Health, Transform], [Dead])) {
     if (pendingReady(world, e)) continue; // Task 14: no exposure counters or symptom ticks while loading in
+    const guideShield = isGuideShielded(world, e); // ADR-873: the Guide open pauses hunger / thirst drain and cold / heat exposure build-up
     ensureDiseases(world, e);
     const st = world.store(Diseases); const s = st.slot(entityIndex(e)); if (s < 0) continue;
     // expiry (untilTick 0 = no auto-expiry). ADR-492: bleeding reuses untilTick as "staunched until" —
@@ -122,8 +124,8 @@ export function diseaseSystem(world: World, dt: number): void {
       for (const d of actives) {
         const hpDps = (d.key === "wound_infection" && infectionTier(world, e) !== "septic") || (d.key === "bleeding" && isBleedingStaunched(world, e)) ? 0 : d.hpDps;
         if (hpDps > 0) { hpV = Math.max(0, hpV - hpDps * dt); hurt = true; }
-        hunger = Math.max(0, hunger - vt.hungerDecayPerSec * (d.hungerMul - 1) * dt);
-        thirst = Math.max(0, thirst - vt.thirstDecayPerSec * (d.thirstMul - 1) * dt);
+        if (!guideShield) hunger = Math.max(0, hunger - vt.hungerDecayPerSec * (d.hungerMul - 1) * dt);
+        if (!guideShield) thirst = Math.max(0, thirst - vt.thirstDecayPerSec * (d.thirstMul - 1) * dt);
         stamina = Math.max(0, stamina - d.staminaDrainPerSec * dt);
       }
       world.set(e, Survival, { hunger, thirst, stamina: snapStamina(stamina) });
@@ -142,7 +144,8 @@ export function diseaseSystem(world: World, dt: number): void {
     const coldBody = body < vt.hypothermiaBelow;
     const wetExposure = !coldBody && wetnessStage(wet) !== undefined
       && ambientTemperature(world, tf.x, tf.y) < (tun.exposure.warmAmbientC ?? WARM_AMBIENT_C);
-    if (coldBody || wetExposure) {
+    if (guideShield) { /* ADR-873: hold the cold-exposure clock while the Guide is open */ }
+    else if (coldBody || wetExposure) {
       world.setField(e, Diseases, "coldTicks", (world.getField(e, Diseases, "coldTicks") ?? 0) + 1);
       if ((world.getField(e, Diseases, "coldTicks") ?? 0) >= secondsToTicks(tun.exposure.coldSeconds * illnessTimeMul, dt)) {
         world.setField(e, Diseases, "coldTicks", 0);
@@ -162,7 +165,8 @@ export function diseaseSystem(world: World, dt: number): void {
       } else world.setField(e, Diseases, "immersionTicks", it);
     } else if ((world.getField(e, Diseases, "immersionTicks") ?? 0) !== 0) world.setField(e, Diseases, "immersionTicks", 0);
     // Heatstroke retains its original independent timer even while wet.
-    if (body > vt.hyperthermiaAbove) {
+    if (guideShield) { /* ADR-873: hold the heat-exposure clock while the Guide is open */ }
+    else if (body > vt.hyperthermiaAbove) {
       world.setField(e, Diseases, "heatTicks", (world.getField(e, Diseases, "heatTicks") ?? 0) + 1);
       if ((world.getField(e, Diseases, "heatTicks") ?? 0) >= secondsToTicks(tun.exposure.heatSeconds, dt)) {
         world.setField(e, Diseases, "heatTicks", 0);

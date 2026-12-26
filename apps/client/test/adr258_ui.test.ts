@@ -5,7 +5,6 @@ import { World } from "@engine/core";
 import { InputSystem, GamepadDevice, DEFAULT_ACTIONS, DEFAULT_CONTEXTS, DEFAULT_PROFILES } from "@engine/input";
 import { mountHud } from "../src/hud.js";
 import { GameMenus, GAME_MENUS, padMenuAction } from "../src/game-menus.js";
-import { renderTokens, placeCard, playerZone } from "../src/tutorial/overlay.js";
 import { loadSettings, saveSettings, newWorldRules } from "../src/menu.js";
 import { CLIENT_FRAME_MAPPING } from "../src/frame-mapping.js";
 import { Act } from "@engine/server/protocol";
@@ -18,24 +17,6 @@ describe("ADR-258 portrait HUD and tutorial", () => {
     const css = source("../src/gather-fx.ts");
     expect(css).toContain("@media (orientation:portrait){#pickup-toasts,#pickup-toasts[data-device=touch]{bottom:auto;top:calc(var(--hud-bottom,140px) + 8px)");
     expect(css).toContain("left:12px;bottom:96px"); expect(css).toContain("bottom:auto;top:84px;left:8px");
-  });
-  it("keeps the portrait player clear even when the HUD and controls surround the centre", () => {
-    const view = { w: 390, h: 844 }, card = { w: 245, h: 174 };
-    const avoid = [{ x: 4, y: 4, w: 118, h: 160 }, { x: 8, y: 172, w: 120, h: 140 }, { x: 0, y: 630, w: 390, h: 214 }];
-    const p = placeCard(view, card, { x: 140, y: 4, w: 240, h: 50 }, avoid);
-    const z = playerZone(view);
-    expect(p.y + card.h <= z.y || p.y >= z.y + z.h).toBe(true);
-    expect(p.x).toBeGreaterThanOrEqual(8); expect(p.y + card.h).toBeLessThanOrEqual(836);
-    for (const a of avoid) expect(Math.max(0, Math.min(p.x + card.w, a.x + a.w) - Math.max(p.x, a.x)) * Math.max(0, Math.min(p.y + card.h, a.y + a.h) - Math.max(p.y, a.y))).toBe(0);
-  });
-  it("renders PNG prompts as images, not literal filenames, and renders keyboard/pad glyph art", () => {
-    const i = input(); const el = document.createElement("div");
-    el.innerHTML = renderTokens("Use {A:Interact} then {M:inventory}", i, "touch");
-    expect(el.querySelectorAll("img").length).toBeGreaterThanOrEqual(2);
-    expect(el.textContent).not.toContain(".png"); expect(el.querySelector("img")!.getAttribute("src")).toBeTruthy();
-    for (const d of ["gamepad", "keyboardMouse"] as const) {
-      el.innerHTML = renderTokens("{A:Interact}", i, d); expect(el.querySelector(".tut-glyph")).not.toBeNull();
-    }
   });
 });
 describe("ADR-258 contextual menus and character access", () => {

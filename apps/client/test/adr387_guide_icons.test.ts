@@ -158,7 +158,6 @@ describe("ADR-387 the Guide's entry buttons and page headers show the book, not 
       root: document.getElementById("game-root")!,
       onQuit: () => {},
       pollGamepads: false,
-      tutorial: { active: () => false, replay: () => {}, next: () => {}, skip: () => {} },
     });
     return menus;
   };
@@ -175,9 +174,8 @@ describe("ADR-387 the Guide's entry buttons and page headers show the book, not 
     expect(guideBtn).toBeTruthy();
     expect(guideBtn.querySelector("img")?.getAttribute("src")).toBe(TEST_URL);
     expect(guideBtn.textContent).not.toContain("📖");
-    const replayBtn = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-menu=pause] button"))
-      .find((b) => b.textContent === "Play the guide again")!;
-    expect(replayBtn.querySelector("img")?.getAttribute("src")).toBe(TEST_URL);
+    // ADR-873: the tutorial replay button ("Play the guide again") is gone from Pause.
+    expect(Array.from(document.querySelectorAll<HTMLButtonElement>("[data-menu=pause] button")).some((b) => b.textContent === "Play the guide again")).toBe(false);
     guideBtn.click();
     expect(m.nav.top).toBe("guide");
     const h2 = document.querySelector("[data-menu=guide] h2")!;
@@ -186,14 +184,10 @@ describe("ADR-387 the Guide's entry buttons and page headers show the book, not 
     expect(document.querySelector("[data-menu=guide]")?.textContent).not.toContain("📖");
   });
 
-  test("settings replays the guide with the book icon and no 📖", () => {
+  test("settings no longer offers the tutorial replay (ADR-873) and shows no 📖", () => {
     const m = openMenus();
     m.open("settings");
-    const replayBtn = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-menu=settings] button"))
-      .find((b) => b.textContent === "Play the guide again")!;
-    expect(replayBtn).toBeTruthy();
-    expect(replayBtn.querySelector("img")?.getAttribute("src")).toBe(TEST_URL);
-    expect(replayBtn.textContent).not.toContain("📖");
+    expect(Array.from(document.querySelectorAll<HTMLButtonElement>("[data-menu=settings] button")).some((b) => b.textContent === "Play the guide again")).toBe(false);
     expect(document.querySelector("[data-menu=settings]")?.textContent).not.toContain("📖");
   });
 

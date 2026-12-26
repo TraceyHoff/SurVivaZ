@@ -24,6 +24,7 @@ import { isFrozenWaterAt } from "../frozen.js"; // ADR-450: frozen still water i
 import { heatAt } from "./environment.js";
 import { pendingReady } from "../ready.js";
 import { isCreativePlayer } from "../creative.js";
+import { isGuideShielded } from "../ui_shield.js"; // ADR-873
 import { isAiHuman } from "../skills/xp.js";
 import { TerrainRes } from "../world.js";
 
@@ -259,10 +260,13 @@ export function vitalsSystem(world: World, dt: number): void {
 
     // ADR-581: a Creative-world human player never drains and never takes vitals damage (below).
     const creative = isCreativePlayer(world, e);
+    // ADR-873: while the Guide is open the player is reading, so hunger and thirst hold where they
+    // are (and starvation / dehydration damage below does not tick). Pause menu / map keep ADR-691 behaviour.
+    const guideShield = !creative && isGuideShielded(world, e);
     // hunger / thirst
     const hunger0 = sv.data.hunger[s]!, thirst0 = sv.data.thirst[s]!;
-    const hunger = creative ? 100 : Math.max(0, hunger0 - vt.hungerDecayPerSec * hungerMul * dt);
-    const thirst = creative ? 100 : Math.max(0, thirst0 - vt.thirstDecayPerSec * thirstMul * dt);
+    const hunger = creative ? 100 : guideShield ? hunger0 : Math.max(0, hunger0 - vt.hungerDecayPerSec * hungerMul * dt);
+    const thirst = creative ? 100 : guideShield ? thirst0 : Math.max(0, thirst0 - vt.thirstDecayPerSec * thirstMul * dt);
     sv.data.hunger[s] = hunger; sv.data.thirst[s] = thirst;
     if (hunger0 > 0 && hunger === 0) emit(world, VitalDepleted, { entity: e, vital: Vital.Hunger });
     if (thirst0 > 0 && thirst === 0) emit(world, VitalDepleted, { entity: e, vital: Vital.Thirst });
@@ -284,8 +288,12 @@ export function vitalsSystem(world: World, dt: number): void {
       // conditions, not any one: cold alone, wet alone or wind alone already have their (weaker) effects.
       // The bite only speeds the arrival at the freezing tier — it adds no second damage channel.
       const bite = felt < env.coldBuffBelow && ex.data.wetness[ex.slot(idx)]! >= vt.coldDrain.wetMin && (t ? weatherAt(world, t.x, t.y).windSpeed : world.env(Weather).windSpeed) >= vt.coldDrain.windMin ? vt.coldDrain.mul : 1; // ADR-868: wind at the body
-      if (felt < vt.comfortMin) body -= (vt.comfortMin - felt) * vt.bodyTempChangePerDegreePerSec * bite * dt;
-      else if (felt > vt.comfortMax) body += (felt - vt.comfortMax) * vt.bodyTempChangePerDegreePerSec * dt;
+      // ADR-873: the Guide open — body temperature never drifts further from normal (cold / heat stress
+      // paused); drifting back toward normal still happens.
+      if (felt < vt.comfortMin) { if (!guideShield) body -= (vt.comfortMin - felt) * vt.bodyTempChangePerDegreePerSec * bite * dt;
+        else if (body > vt.bodyTempNormal) body = Math.max(vt.bodyTempNormal, body - (vt.comfortMin - felt) * vt.bodyTempChangePerDegreePerSec * bite * dt); }
+      else if (felt > vt.comfortMax) { if (!guideShield) body += (felt - vt.comfortMax) * vt.bodyTempChangePerDegreePerSec * dt;
+        else if (body < vt.bodyTempNormal) body = Math.min(vt.bodyTempNormal, body + (felt - vt.comfortMax) * vt.bodyTempChangePerDegreePerSec * dt); }
       else {
         const step = vt.bodyTempRecoverPerSec * dt; const d = vt.bodyTempNormal - body;
         body += Math.abs(d) <= step ? d : Math.sign(d) * step;
@@ -298,11 +306,11 @@ export function vitalsSystem(world: World, dt: number): void {
     // damage / regen
     let dmg = 0; let cause: DamageCause = DamageCause.None;
     const hurt = (amount: number, c: DamageCause): void => { if (!creative && amount > 0) { dmg += amount; cause = c; } }; // ADR-581: starvation / dehydration / exposure / drowning never land on a creative player
-    if (hunger === 0) hurt(vt.starvationDps * dt, DamageCause.Starvation);
-    if (thirst === 0) hurt(vt.dehydrationDps * dt, DamageCause.Dehydration);
+    if (hunger === 0 && !guideShield) hurt(vt.starvationDps * dt, DamageCause.Starvation);
+    if (thirst === 0 && !guideShield) hurt(vt.dehydrationDps * dt, DamageCause.Dehydration);
     const tier = temperatureTier(body);
-    if (tier === "freezing") hurt(vt.exposureDps * dt, DamageCause.Hypothermia);
-    if (tier === "overheating") hurt(vt.exposureDps * dt, DamageCause.Hyperthermia);
+    if (tier === "freezing" && !guideShield) hurt(vt.exposureDps * dt, DamageCause.Hypothermia);
+    if (tier === "overheating" && !guideShield) hurt(vt.exposureDps * dt, DamageCause.Hyperthermia);
     // ADR-489: an exhausted swimmer drowns — slow drain, only while stamina stays at zero in deep water.
     if (swimming && sv.data.stamina[s]! <= 0) hurt(vt.drownDps * dt, DamageCause.Drowning);
     // ADR-277: one exposure damage channel, only at the final body-temperature tier.
