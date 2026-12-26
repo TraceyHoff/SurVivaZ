@@ -2275,8 +2275,8 @@
           "name": "Bear",
           "category": "Predator",
           "icon": "piece:bear_trap",
-          "summary": "Massive solitary predators with huge health that punish careless melee fights.",
-          "tip": "Keep distance with bows or rifles, or lure them over traps before engaging."
+          "summary": "Massive solitary predators with huge health that punish careless melee fights and claw through twig and wood walls and doors.",
+          "tip": "Keep distance with bows or rifles, or lure them over traps before engaging. Stone and metal walls hold a bear off, but twig falls fast and wood gives way soon after."
         },
         {
           "creature": "animal_cougar",

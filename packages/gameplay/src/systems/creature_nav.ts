@@ -125,6 +125,59 @@ export function biteBlocked(world: World, x0: number, y0: number, x1: number, y1
   return idx.vertexPosts > 0 && postsHit(idx, x0, y0, x1, y1, level, 0);
 }
 
+/** First building piece lying ON the straight line between (x0, y0) and (x1, y1) on level z's deck — the piece a
+ *  `biteBlocked` check refuses the bite through — or 0 when the line is clear or only terrain blocks it. Same centre-ray
+ *  rule as `biteBlocked` (edge walls / closed doors via edgeBlocker, solid cell pieces, corner posts), so solid furniture
+ *  standing BESIDE the line is never picked. Used by bears to claw through a twig / wood piece between them and prey. */
+export function biteBlockerPiece(world: World, x0: number, y0: number, x1: number, y1: number, z: number): Entity | 0 {
+  if (!navNeeded(world, x0, y0, x1, y1)) return 0;
+  const defs = gameplayDefs(world); const level = Math.max(0, Math.round(z / defs.building.levelHeight));
+  const idx = structures(world);
+  const hit = rayBlocker(idx, x0, y0, x1, y1, level);
+  if (hit) return hit;
+  if (idx.vertexPosts > 0) {
+    const pad = 0.6;
+    for (let vy = Math.ceil(Math.min(y0, y1) - pad); vy <= Math.floor(Math.max(y0, y1) + pad); vy++) for (let vx = Math.ceil(Math.min(x0, x1) - pad); vx <= Math.floor(Math.max(x0, x1) + pad); vx++) {
+      const e = idx.cell(vx, vy, level, 3); if (!e) continue; const d = idx.def(e);
+      if (!d || d.snap !== "vertex" || !d.solid || isLCorner(d)) continue;
+      const b = cornerPostBoxes(d, idx.info.get(e)?.slot.rot ?? 0, vx, vy, scratch);
+      for (let i = 0; i < b.length; i += 4) if (segBox(x0, y0, x1, y1, b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!)) return e;
+    }
+  }
+  return 0;
+}
+function solidCellPiece(idx: StructureIndex, tx: number, ty: number, level: number): Entity | 0 {
+  for (let layer = 1; layer <= 3; layer++) {
+    const c = idx.cell(tx, ty, level, layer); if (!c) continue; const d = idx.def(c);
+    if (d?.solid && d.snap !== "vertex" && !(d.door && idx.doorOpen(c))) return c;
+  }
+  return 0;
+}
+/** Like crossOk, but returns the blocking structure piece (0 = no structure on this crossing; terrain is ignored). */
+function crossPiece(idx: StructureIndex, ax: number, ay: number, bx: number, by: number, level: number): Entity | 0 {
+  const edge = bx !== ax ? idx.edgeBlocker(Math.max(ax, bx), ay, level, EdgeSide.West) : idx.edgeBlocker(ax, Math.max(ay, by), level, EdgeSide.North);
+  if (edge) return edge;
+  return solidCellPiece(idx, bx, by, level);
+}
+/** Centre-ray DDA mirroring `ray`, returning the first structure piece crossed (0 when none). */
+function rayBlocker(idx: StructureIndex, x0: number, y0: number, x1: number, y1: number, level: number): Entity | 0 {
+  let tx = Math.floor(x0), ty = Math.floor(y0); const ex = Math.floor(x1), ey = Math.floor(y1);
+  const dx = x1 - x0, dy = y1 - y0; const sx = Math.sign(dx), sy = Math.sign(dy);
+  const tdx = sx ? Math.abs(1 / dx) : Infinity, tdy = sy ? Math.abs(1 / dy) : Infinity;
+  let tmx = sx > 0 ? (tx + 1 - x0) * tdx : sx < 0 ? (x0 - tx) * tdx : Infinity;
+  let tmy = sy > 0 ? (ty + 1 - y0) * tdy : sy < 0 ? (y0 - ty) * tdy : Infinity;
+  for (let guard = 0; guard < 256 && (tx !== ex || ty !== ey); guard++) {
+    if (Math.abs(tmx - tmy) < 1e-9) {
+      if (tmx > 1) break;
+      const a = crossPiece(idx, tx, ty, tx + sx, ty, level) || crossPiece(idx, tx + sx, ty, tx + sx, ty + sy, level) || crossPiece(idx, tx, ty, tx, ty + sy, level) || crossPiece(idx, tx, ty + sy, tx + sx, ty + sy, level);
+      if (a) return a;
+      tx += sx; ty += sy; tmx += tdx; tmy += tdy;
+    } else if (tmx < tmy) { if (tmx > 1) break; const a = crossPiece(idx, tx, ty, tx + sx, ty, level); if (a) return a; tx += sx; tmx += tdx; }
+    else { if (tmy > 1) break; const a = crossPiece(idx, tx, ty, tx, ty + sy, level); if (a) return a; ty += sy; tmy += tdy; }
+  }
+  return 0;
+}
+
 /** Spot near the owner (pet teleport) that is in body-sized straight sight of (ox, oy); legacy offset first, else (ox, oy). */
 export function reachableSpotNear(world: World, ox: number, oy: number, z: number, blocked: TileBlocked, prefer: readonly [number, number][]): { x: number; y: number } {
   const idx = structures(world); const defs = gameplayDefs(world); const r = defs.movement.bodyRadius; const level = Math.max(0, Math.round(z / defs.building.levelHeight));

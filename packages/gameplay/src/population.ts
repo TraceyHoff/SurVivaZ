@@ -33,7 +33,8 @@ import { shelterAt } from "./building/shelter.js";
 import { isRaining, setSmellEmitter } from "./realism.js";
 import { weatherPatternState } from "./systems/environment.js"; // ADR-800: the ADR-701 drought pattern, for animal weather goals
 import { WeatherKind, DamageType } from "./defs.js";
-import { biteBlocked, creatureStep, walledOff, type TileBlocked } from "./systems/creature_nav.js";
+import { biteBlocked, biteBlockerPiece, creatureStep, navReachable, walledOff, type TileBlocked } from "./systems/creature_nav.js";
+import { makeNoise } from "./systems/noise.js";
 import { nearestClaimHostile, tamedOwnerTribe, TERRITORY_BITE, TERRITORY_DEFEND_RANGE } from "./territory.js";
 import { installSpatialIndex } from "@engine/world";
 import { populationData, resolveBehavior, toSpawnEntries, applyZombiesOffPredatorBoost, type ActivityWindow, type AggroMode, type GameMode, type LootEntry } from "./ai/population.js";
@@ -63,7 +64,7 @@ export function isAggressiveSpawnKind(kind: string, category: string, zombiesOff
 /** Animal def resolved from ai.json (kind "animal"); key = art key (animal_*), spawn rows in spawns.json. */
 export interface AnimalDef {
   key: string; spriteKey: string; hp: number; speed: number; fleeSpeed: number; fleeRange: number; fleeHpFrac: number; wanderRadius: number;
-  aggro: { mode: AggroMode; range: number; leashRange: number }; attack: { damage: number; range: number; cooldownSeconds: number } | null;
+  aggro: { mode: AggroMode; range: number; leashRange: number }; attack: { damage: number; range: number; cooldownSeconds: number; structureDamage?: number } | null;
   /** ADR-861: the damage type of this species' attack (bite = Piercing, claws = Slashing,
    * ram/hooves = Blunt) — resolved from ANIMAL_ATTACK_TYPE below, default Piercing (most animal
    * attacks are bites). Rides into applyDamage so a wolf's bite can bleed a survivor and a
@@ -968,6 +969,45 @@ export function populationTile(world: World, tx: number, ty: number): number {
 }
 const animAt = (world: World, e: Entity, anim: Anim): void => { if (world.has(e, AnimState) && world.getField(e, AnimState, "anim") !== Anim.Hurt) setAnim(world, e, anim); };
 
+
+/** Bear structure damage (twig / wood). Highest material tier a bear can claw through: 0 = twig, 1 = wood.
+ *  Stone (2), metal (3), reinforced (4) and powered (5) pieces are never damaged by bears. */
+export const BEAR_STRUCTURE_MAX_TIER = 1;
+/** Twig is flimsy: a bear's claw does this much more to a twig piece than to a wood one. */
+export const BEAR_TWIG_DAMAGE_MUL = 1.5;
+/** Extra reach (tiles) on a structure swing, matching the zombie structure reach slack. */
+const BEAR_STRUCTURE_REACH_SLACK = 0.7;
+
+/**
+ * A wild bear hunting a survivor that a structure blocks from its prey claws the blocking piece when that piece is
+ * twig or wood and the prey cannot be reached by walking around (a sealed wall / closed door). Stone and higher
+ * tiers are left alone, and so is any piece the bear can simply walk around. Pack members (ADR-539) never damage
+ * structures: they watch the doors and give up after the ADR-872 indoor timer. Returns true while the bear is at a
+ * clawable piece (even between swings), so the caller holds position. Uses the bear's own attack cooldown (`thinkAt`).
+ */
+function bearStructureAttack(world: World, e: Entity, def: AnimalDef, tx: number, ty: number, px: number, py: number, pz: number, dt: number, tileBlocked: TileBlocked, thinkAt: number): boolean {
+  if (def.key !== "animal_bear" || !def.attack || world.has(e, PackMember) || world.has(e, Tamed)) return false;
+  const dmg = def.attack.structureDamage ?? 0; if (dmg <= 0) return false;
+  if (!biteBlocked(world, tx, ty, px, py, pz, tileBlocked)) return false;
+  const piece = biteBlockerPiece(world, tx, ty, px, py, pz);
+  if (!piece || !world.isAlive(piece) || !world.has(piece, BuildPiece)) return false;
+  const tier = world.getField(piece, BuildPiece, "tier") ?? 1;
+  if (tier > BEAR_STRUCTURE_MAX_TIER) return false;
+  const pt = world.get(piece, Transform); if (!pt) return false;
+  const reach = def.attack.range + BEAR_STRUCTURE_REACH_SLACK;
+  if (Math.hypot(pt.x - tx, pt.y - ty) > reach) return false;
+  // Walk around when a route exists; only claw when the prey is sealed off from this bear.
+  if (navReachable(world, e, tx, ty, px, py)) return false;
+  if (world.tick >= thinkAt) {
+    const amount = tier === 0 ? dmg * BEAR_TWIG_DAMAGE_MUL : dmg;
+    applyDamage(world, piece, amount, e, DamageCause.Combat, 0, false, DamageType.Slashing);
+    makeNoise(world, e, gameplayDefs(world).noise.structureHit);
+    animAt(world, e, Anim.Attack);
+    world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
+  }
+  return true;
+}
+
 /** ADR-539: a way into a structure — a hung door (open iff its DoorState is open) or a doorway
  * frame with no door hung (an open way in, by definition). */
 export interface PackOpening { x: number; y: number; open: boolean }
@@ -1358,7 +1398,9 @@ export function animalAISystem(world: World, dt: number): void {
         state = AnimalState.Wander; gx = away.x; gy = away.y;
       } else {
         state = AnimalState.Attack; gx = threat.x; gy = threat.y;
-        if (threat.d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && !biteBlocked(world, tx, ty, threat.x, threat.y, tPos?.z ?? 0, tileBlocked)) {
+        if (bearStructureAttack(world, e, def, tx, ty, threat.x, threat.y, tPos?.z ?? 0, dt, tileBlocked, aThinkAt)) {
+          gx = tx; gy = ty; // clawing a twig / wood piece: hold at the wall
+        } else if (threat.d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && !biteBlocked(world, tx, ty, threat.x, threat.y, tPos?.z ?? 0, tileBlocked)) {
           gx = tx; gy = ty;
           if (world.tick >= aThinkAt) {
             applyDamage(world, threat.e, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
@@ -1511,7 +1553,9 @@ export function animalAISystem(world: World, dt: number): void {
               state = AnimalState.Wander; gx = away.x; gy = away.y; hunted = true;
             } else {
               state = AnimalState.Attack; gx = tPos.x; gy = tPos.y; hunted = true;
-              if (def.attack && d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && world.tick >= aThinkAt && (rec.targetAnimal || !biteBlocked(world, tx, ty, tPos.x, tPos.y, tPos.z ?? 0, tileBlocked))) {
+              if (!rec.targetAnimal && bearStructureAttack(world, e, def, tx, ty, tPos.x, tPos.y, tPos.z ?? 0, dt, tileBlocked, aThinkAt)) {
+                gx = tx; gy = ty;
+              } else if (def.attack && d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && world.tick >= aThinkAt && (rec.targetAnimal || !biteBlocked(world, tx, ty, tPos.x, tPos.y, tPos.z ?? 0, tileBlocked))) {
                 applyDamage(world, tgt, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
                 world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
               }
