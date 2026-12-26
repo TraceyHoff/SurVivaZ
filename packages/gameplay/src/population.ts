@@ -201,6 +201,90 @@ export function animalDrinkTuning(): AnimalDrinkTuning {
   return { chance: t?.chance ?? 0.2, radius: t?.radius ?? 12, nearPlayerTiles: t?.nearPlayerTiles ?? 40, drinkSeconds: t?.drinkSeconds ?? [3, 6] };
 }
 
+/** Indoor pack give-up tuning (ai.json tuning.packIndoorGiveUpSeconds / DisengageCooldown / WanderTiles). */
+export interface PackIndoorGiveUpTuning { giveUpSeconds: number; disengageCooldownSeconds: number; wanderTiles: number }
+export function packIndoorGiveUpTuning(): PackIndoorGiveUpTuning {
+  const t = populationData().ai.tuning;
+  return {
+    giveUpSeconds: t?.packIndoorGiveUpSeconds ?? 45,
+    disengageCooldownSeconds: t?.packIndoorDisengageCooldownSeconds ?? 20,
+    wanderTiles: t?.packIndoorWanderTiles ?? 16,
+  };
+}
+interface IndoorHuntEntry { target: Entity; sinceTick: number }
+interface IndoorDisengageEntry { target: Entity; untilTick: number }
+export class IndoorHuntStore {
+  /** Wild predator/pack-hunter -> indoor target & start tick. */
+  readonly hunting = new Map<Entity, IndoorHuntEntry>();
+  /** ADR-539 pack id -> indoor prey & start tick (shared by all members of the pack). */
+  readonly packHunting = new Map<number, IndoorHuntEntry>();
+  /** Animal -> post-give-up cooldown so it wanders away without immediately re-locking. */
+  readonly cooldown = new Map<Entity, IndoorDisengageEntry>();
+}
+const IndoorHuntRes = defineResource<IndoorHuntStore>("gameplay.IndoorHunt");
+export function indoorHuntStore(world: World): IndoorHuntStore {
+  let s = world.getResource(IndoorHuntRes);
+  if (!s) world.setResource(IndoorHuntRes, (s = new IndoorHuntStore()));
+  return s;
+}
+export function isIndoorDisengaged(world: World, animal: Entity, target: Entity): boolean {
+  const store = world.getResource(IndoorHuntRes); if (!store) return false;
+  const c = store.cooldown.get(animal); if (!c) return false;
+  if (world.tick >= c.untilTick) { store.cooldown.delete(animal); return false; }
+  return c.target === target;
+}
+function hasActiveIndoorCooldown(world: World, animal: Entity): boolean {
+  const store = world.getResource(IndoorHuntRes); if (!store) return false;
+  const c = store.cooldown.get(animal); if (!c) return false;
+  if (world.tick >= c.untilTick) { store.cooldown.delete(animal); return false; }
+  return true;
+}
+/** Compute a wander-away goal `wanderTiles` away from (px, py) starting at (tx, ty). */
+function wanderAwayGoal(tx: number, ty: number, px: number, py: number, homeX: number, homeY: number, wanderTiles: number): { x: number; y: number } {
+  const dx = tx - px, dy = ty - py, d = Math.hypot(dx, dy);
+  if (d > 0.05) return { x: tx + (dx / d) * wanderTiles, y: ty + (dy / d) * wanderTiles };
+  const hdx = homeX - px, hdy = homeY - py, hd = Math.hypot(hdx, hdy);
+  if (hd > 0.05) return { x: tx + (hdx / hd) * wanderTiles, y: ty + (hdy / hd) * wanderTiles };
+  return { x: tx + wanderTiles, y: ty };
+}
+/** Advance an animal's indoor-hunt timer; returns true once `giveUpSeconds` has elapsed while `target` stays indoors. */
+function stepIndoorHuntTimer(world: World, e: Entity, target: Entity, targetIndoors: boolean, giveUpTicks: number): boolean {
+  const store = indoorHuntStore(world);
+  if (!targetIndoors) { store.hunting.delete(e); return false; }
+  const cur = store.hunting.get(e);
+  if (!cur || cur.target !== target) { store.hunting.set(e, { target, sinceTick: world.tick }); return false; }
+  return world.tick - cur.sinceTick >= giveUpTicks;
+}
+/** Give up on an indoor target: set cooldown, clear hunt trackers, and return a wander-away goal. */
+function triggerIndoorGiveUp(world: World, e: Entity, target: Entity, tx: number, ty: number, px: number, py: number, homeX: number, homeY: number, cfg: PackIndoorGiveUpTuning, cooldownTicks: number): { x: number; y: number } {
+  const store = indoorHuntStore(world);
+  store.hunting.delete(e);
+  clearHuntRecord(world, e);
+  store.cooldown.set(e, { target, untilTick: world.tick + cooldownTicks });
+  const away = wanderAwayGoal(tx, ty, px, py, homeX, homeY, cfg.wanderTiles);
+  world.setField(e, Animal, "state", AnimalState.Wander);
+  world.setField(e, Animal, "goalX", away.x);
+  world.setField(e, Animal, "goalY", away.y);
+  world.setField(e, Animal, "thinkAt", world.tick + cooldownTicks);
+  return away;
+}
+/** Disband nearby wild packmates (e.g. wolves) sharing a hunt on the same indoor target so the whole pack wanders off together. */
+function disengageIndoorPackMates(world: World, self: Entity, kind: number, target: Entity, px: number, py: number, animals: readonly Entity[], cfg: PackIndoorGiveUpTuning, cooldownTicks: number): void {
+  const aStore = world.store(Animal), tfStore = world.store(Transform);
+  const r2 = 24 * 24;
+  for (const o of animals) {
+    if (o === self) continue;
+    const os = aStore.slot(entityIndex(o)); if (os < 0 || aStore.data.kind[os] !== kind) continue;
+    if (aStore.data.state[os] !== AnimalState.Attack) continue;
+    const gx = aStore.data.goalX[os]!, gy = aStore.data.goalY[os]!;
+    if ((gx - px) * (gx - px) + (gy - py) * (gy - py) > 9) continue; // not hunting this indoor target
+    const ots = tfStore.slot(entityIndex(o)); if (ots < 0) continue;
+    const ox = tfStore.data.x[ots]!, oy = tfStore.data.y[ots]!;
+    if ((ox - px) * (ox - px) + (oy - py) * (oy - py) > r2) continue;
+    triggerIndoorGiveUp(world, o, target, ox, oy, px, py, aStore.data.homeX[os]!, aStore.data.homeY[os]!, cfg, cooldownTicks);
+  }
+}
+
 /** ADR-496: rare old animals (ai.json tuning.old; defaults when absent). `chance` is per spawn, not
  * per standing animal — how often a player meets one depends on spawn turnover, so the knob may
  * need tuning after play-testing. `eligible` is the only species list: real-art species only
@@ -933,7 +1017,9 @@ function packMemberTick(world: World, e: Entity, def: AnimalDef, tx: number, ty:
   const pm = world.get(e, PackMember)!;
   const a = world.get(e, Animal)!;
   const prey = pm.prey as Entity;
+  const store = indoorHuntStore(world);
   if (!world.isAlive(prey) || world.has(prey, Dead) || isCreativePlayer(world, prey) || isUiShielded(world, prey)) {
+    store.packHunting.delete(pm.pack);
     world.remove(e, PackMember);
     world.setField(e, Animal, "state", AnimalState.Wander);
     world.setField(e, Animal, "goalX", a.homeX); world.setField(e, Animal, "goalY", a.homeY);
@@ -941,6 +1027,31 @@ function packMemberTick(world: World, e: Entity, def: AnimalDef, tx: number, ty:
   }
   const pt = world.get(prey, Transform)!;
   const preyIndoors = shelterAt(world, pt.x, pt.y, pt.z ?? 0).enclosed;
+  // Indoor give-up rule: when a pack hunts a player inside an enclosed building for 45 s
+  // (ai.json tuning.packIndoorGiveUpSeconds), the pack gives up, disbands, and wanders away
+  // with a disengage cooldown so members do not immediately re-lock. Stepping outside resets it.
+  if (preyIndoors) {
+    const cfg = packIndoorGiveUpTuning();
+    const giveUpTicks = Math.max(1, Math.round(cfg.giveUpSeconds / dt));
+    const entry = store.packHunting.get(pm.pack);
+    if (!entry || entry.target !== prey) {
+      store.packHunting.set(pm.pack, { target: prey, sinceTick: world.tick });
+    } else if (world.tick - entry.sinceTick >= giveUpTicks) {
+      const cdTicks = Math.max(1, Math.round(cfg.disengageCooldownSeconds / dt));
+      const packId = pm.pack;
+      store.packHunting.delete(packId);
+      for (const m of [...world.query([PackMember, Animal, Transform], [Dead])]) {
+        if (world.getField(m, PackMember, "pack") !== packId) continue;
+        const mt = world.get(m, Transform)!;
+        const ma = world.get(m, Animal)!;
+        world.remove(m, PackMember);
+        triggerIndoorGiveUp(world, m, prey, mt.x, mt.y, pt.x, pt.y, ma.homeX, ma.homeY, cfg, cdTicks);
+      }
+      return;
+    }
+  } else {
+    store.packHunting.delete(pm.pack);
+  }
   const blocked = walledOff(world, tx, ty, pt.x, pt.y, pt.z ?? 0, tileBlocked);
   const sheltered = preyIndoors || blocked;
   let state = a.state, gx = a.goalX, gy = a.goalY;
@@ -1210,7 +1321,8 @@ export function animalAISystem(world: World, dt: number): void {
     // defensive-when-hurt) only apply to non-tameables. An engaged or retaliating tameable still presses
     // its actual attacker (the branch above), so self-defence is unchanged.
     const safeTarget = threat !== undefined && !retaliating && inSpawnSafeRadius(world, threat.x, threat.y);
-    const wants = aggressive && threat && !safeTarget && !isCreativePlayer(world, threat.e) && !isUiShielded(world, threat.e) && ((engaged || retaliating) ? threat.d2 <= leash2 && homeD2 <= pressHome2
+    const indoorCooled = threat !== undefined && !retaliating && isIndoorDisengaged(world, e, threat.e);
+    const wants = aggressive && threat && !safeTarget && !indoorCooled && !isCreativePlayer(world, threat.e) && !isUiShielded(world, threat.e) && ((engaged || retaliating) ? threat.d2 <= leash2 && homeD2 <= pressHome2
       : !isTameableAnimalKey(def.key) && threat.d2 <= (def.aggro.range * fog * aggroActivity) * (def.aggro.range * fog * aggroActivity) && (def.aggro.mode === "hostile" || (def.aggro.mode === "territorial" && homeD2 <= leash2) || (def.aggro.mode === "defensive" && hurt)));
     // Task 14: tame animals defend their owner's claim. Passive farm animals have no species attack, so they
     // get a generic bite; goat/cow reuse their own attack. Movement still goes through creatureStep, so a
@@ -1235,12 +1347,23 @@ export function animalAISystem(world: World, dt: number): void {
         }
       }
     } else if (wants && threat && def.attack) {
-      state = AnimalState.Attack; gx = threat.x; gy = threat.y;
-      if (threat.d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4)) {
-        gx = tx; gy = ty;
-        if (world.tick >= aThinkAt) {
-          applyDamage(world, threat.e, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
-          world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
+      const tPos = world.get(threat.e, Transform);
+      const targetIndoors = !!tPos && shelterAt(world, tPos.x, tPos.y, tPos.z ?? 0).enclosed;
+      const indoorCfg = packIndoorGiveUpTuning();
+      const giveUpTicks = Math.max(1, Math.round(indoorCfg.giveUpSeconds / dt));
+      if (stepIndoorHuntTimer(world, e, threat.e, targetIndoors, giveUpTicks)) {
+        const cdTicks = Math.max(1, Math.round(indoorCfg.disengageCooldownSeconds / dt));
+        const away = triggerIndoorGiveUp(world, e, threat.e, tx, ty, threat.x, threat.y, aHomeX, aHomeY, indoorCfg, cdTicks);
+        if (def.pack) disengageIndoorPackMates(world, e, aKind, threat.e, threat.x, threat.y, animals, indoorCfg, cdTicks);
+        state = AnimalState.Wander; gx = away.x; gy = away.y;
+      } else {
+        state = AnimalState.Attack; gx = threat.x; gy = threat.y;
+        if (threat.d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && !walledOff(world, tx, ty, threat.x, threat.y, tPos?.z ?? 0, tileBlocked)) {
+          gx = tx; gy = ty;
+          if (world.tick >= aThinkAt) {
+            applyDamage(world, threat.e, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
+            world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
+          }
         }
       }
     } else if (threat && threat.d2 <= (def.fleeRange * fog) * (def.fleeRange * fog) && (!aggressive || scared || def.aggro.mode === "passive" || !def.attack)) {
@@ -1289,8 +1412,9 @@ export function animalAISystem(world: World, dt: number): void {
       // goal falls through to the drink/wander re-roll below. Per-think cost: one scan of the
       // small survivor list + one bounded smell query, only for hostile-mode animals with no
       // target — no new per-tick scan.
+      const onIndoorCooldown = hasActiveIndoorCooldown(world, e);
       let sensed = false;
-      if (!tame && !wants && !scared && def.aggro.mode === "hostile" && !isTameableAnimalKey(def.key) && state !== AnimalState.Flee && world.tick >= aThinkAt) {
+      if (!tame && !wants && !scared && !onIndoorCooldown && def.aggro.mode === "hostile" && !isTameableAnimalKey(def.key) && state !== AnimalState.Flee && world.tick >= aThinkAt) {
         // Hearing: the nearest heard survivor outside the safe radius (THREATS; the spatial-index
         // fallback covers the capped-list case — radius 40 bounds the loudest noise, an explosion
         // at 27 x the wolf's 1.4 hearingMul = 37.8).
@@ -1375,16 +1499,25 @@ export function animalAISystem(world: World, dt: number): void {
             let drop = false;
             if (rec.mode === "prox") { const adx = tPos.x - rec.anchorX, ady = tPos.y - rec.anchorY; if (adx * adx + ady * ady > pd.proxLeash * pd.proxLeash) drop = true; }
             else if (d2 > (pd.huntRadius * 1.75) * (pd.huntRadius * 1.75) || homeD2 > pressHome2) drop = true;
-            if (drop) clearHuntRecord(world, e);
-            else {
+            const indoorCfg = packIndoorGiveUpTuning();
+            const giveUpTicks = Math.max(1, Math.round(indoorCfg.giveUpSeconds / dt));
+            const predIndoors = !rec.targetAnimal && shelterAt(world, tPos.x, tPos.y, tPos.z ?? 0).enclosed;
+            if (!drop && !rec.targetAnimal && isIndoorDisengaged(world, e, tgt)) drop = true;
+            if (drop) { clearHuntRecord(world, e); indoorHuntStore(world).hunting.delete(e); }
+            else if (!rec.targetAnimal && stepIndoorHuntTimer(world, e, tgt, predIndoors, giveUpTicks)) {
+              const cdTicks = Math.max(1, Math.round(indoorCfg.disengageCooldownSeconds / dt));
+              const away = triggerIndoorGiveUp(world, e, tgt, tx, ty, tPos.x, tPos.y, aHomeX, aHomeY, indoorCfg, cdTicks);
+              if (def.pack) disengageIndoorPackMates(world, e, aKind, tgt, tPos.x, tPos.y, animals, indoorCfg, cdTicks);
+              state = AnimalState.Wander; gx = away.x; gy = away.y; hunted = true;
+            } else {
               state = AnimalState.Attack; gx = tPos.x; gy = tPos.y; hunted = true;
-              if (def.attack && d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && world.tick >= aThinkAt) {
+              if (def.attack && d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && world.tick >= aThinkAt && (rec.targetAnimal || !walledOff(world, tx, ty, tPos.x, tPos.y, tPos.z ?? 0, tileBlocked))) {
                 applyDamage(world, tgt, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
                 world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
               }
             }
           }
-        } else if (world.tick >= aThinkAt) {
+        } else if (world.tick >= aThinkAt && !onIndoorCooldown) {
           const pt = predationTuning();
           const frac = hungerFrac(world, e, def);
           let chosen: { target: Entity; x: number; y: number; maxHp: number; animal: boolean; mode: "prey" | "food" } | undefined;
@@ -1429,7 +1562,7 @@ export function animalAISystem(world: World, dt: number): void {
       // drink/wander re-roll below and gives up. A wolf with its own target never reaches this
       // branch (the attack branch above takes it), so only target-less wolves share.
       let shared = false;
-      if (def.pack && !tame && !wants && !sensed && !hunted && state !== AnimalState.Flee) {
+      if (def.pack && !tame && !wants && !sensed && !hunted && !onIndoorCooldown && state !== AnimalState.Flee) {
         if (world.tick >= aThinkAt) {
           const mate = packShareTarget(world, e, aKind, tx, ty, def.aggro.leashRange, animals);
           if (mate) {
@@ -1569,6 +1702,7 @@ export function animalAISystem(world: World, dt: number): void {
           }
         }
       }
+      if (!wants && !hunted) world.getResource(IndoorHuntRes)?.hunting.delete(e);
       if (!shared && !decided && !sensed && !baited && !denning && !migrated && !hunted) {
         // ADR-475: a wild deer standing on bare ground checks whether the patch is grazed out (the
         // completion check below cannot fire when no graze can start — e.g. a tame herd stripped it).

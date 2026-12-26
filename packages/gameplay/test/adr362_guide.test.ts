@@ -417,7 +417,7 @@ describe("ADR-362 guide content + data", () => {
     expect(resolveGuideFact("seasons.winter.tempRange", "tempRangeF")).toBe("0–35 °F");
     expect(resolveGuideFact("diseases.influenza.durationSeconds", "duration")).toBe("15 min");
     expect(resolveGuideFact("diseases.influenza.cure", "item")).toBe("Honey Tea");
-    expect(resolveGuideFact("diseases.careCureSeconds", "duration")).toBe("4 min");
+    expect(resolveGuideFact("diseases.careCureSeconds", "duration")).toBe("3 min");
     expect(resolveGuideFact("farming.dungFertilizerSeconds", "duration")).toBe("15 min");
     expect(resolveGuideFact("vehicles.chariotGallopCap", "speed")).toBe("11.5 tiles/s");
     expect(resolveGuideFact("vehicles.wagonLargeGallopCap", "speed")).toBe("5 tiles/s");

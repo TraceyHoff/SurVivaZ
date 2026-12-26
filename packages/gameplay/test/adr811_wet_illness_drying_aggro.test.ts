@@ -60,7 +60,7 @@ describe("ADR-811 illness: wet is not a flu risk when warm", () => {
     w.set(p, G.Survival, { bodyTemp: 34.5 }); // below hypothermiaBelow (35)
     w.setField(p, G.Exposure, "wetness", 1);
     G.ensureDiseases(w, p);
-    w.setField(p, G.Diseases, "coldTicks", 306 * SEC - 2); // soaked threshold (360 x 0.85)
+    w.setField(p, G.Diseases, "coldTicks", 357 * SEC - 2); // soaked threshold (420 x 0.85)
     G.diseaseSystem(w, 1 / SEC); expect(has(w, p, "common_cold")).toBe(false);
     G.diseaseSystem(w, 1 / SEC); expect(has(w, p, "common_cold")).toBe(true);
   });
@@ -72,7 +72,7 @@ describe("ADR-811 illness: wet is not a flu risk when warm", () => {
       w.set(p, G.Survival, { bodyTemp: 37 });
       w.setField(p, G.Exposure, "wetness", 1);
       G.ensureDiseases(w, p);
-      w.setField(p, G.Diseases, "coldTicks", 306 * SEC - 2);
+      w.setField(p, G.Diseases, "coldTicks", 357 * SEC - 2);
       G.diseaseSystem(w, 1 / SEC); expect(has(w, p, "common_cold")).toBe(false);
       G.diseaseSystem(w, 1 / SEC); expect(has(w, p, "common_cold")).toBe(true);
     }

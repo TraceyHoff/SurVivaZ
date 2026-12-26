@@ -107,10 +107,10 @@ describe("ADR-472 cold bites: faster body-temperature drain", () => {
     const bite = dropAfter10s(0, 1, 12); // felt 0 (< 10), wet 1 (>= 0.7), wind 12 (>= 8)
     const noWind = dropAfter10s(0, 1, 0);
     const dry = dropAfter10s(0, 0, 12);
-    expect(bite).toBeCloseTo((vt.comfortMin - 0) * vt.bodyTempChangePerDegreePerSec * 1.5 * 10, 2);
+    expect(bite).toBeCloseTo((vt.comfortMin - 0) * vt.bodyTempChangePerDegreePerSec * 1.35 * 10, 2);
     expect(noWind).toBeCloseTo((vt.comfortMin - 0) * vt.bodyTempChangePerDegreePerSec * 10, 2);
     expect(dry).toBeCloseTo(noWind, 2);
-    expect(bite / noWind).toBeCloseTo(1.5, 1);
+    expect(bite / noWind).toBeCloseTo(1.35, 1);
   });
   it("the bite needs all three conditions: warm felt, dry body, or calm air each drain at the base rate", () => {
     expect(dropAfter10s(0, 0.69, 12)).toBeCloseTo(dropAfter10s(0, 1, 0), 2); // just under the wet gate
@@ -126,7 +126,7 @@ describe("ADR-472 cold bites: faster body-temperature drain", () => {
     expect(w.getField(p, G.Health, "hp")).toBe(100); // body 35.8, still above the freezing tier
   });
   it("the tuning lives in vitals.json and the dead coldBuffBelow knob is wired", () => {
-    expect(vt.coldDrain).toEqual({ wetMin: 0.7, windMin: 8, mul: 1.5 });
+    expect(vt.coldDrain).toEqual({ wetMin: 0.7, windMin: 8, mul: 1.35 });
     expect(env.coldBuffBelow).toBe(10);
   });
 });

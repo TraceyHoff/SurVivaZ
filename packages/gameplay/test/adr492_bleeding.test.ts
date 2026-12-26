@@ -29,11 +29,11 @@ describe("ADR-492 bleeding wounds", () => {
   it("bleeding is data: hpDps 0.4, never expires on its own, cured by medicated bandage", () => {
     const w = makeWorld();
     const def = bleed(w);
-    expect(def.hpDps).toBe(0.4);
+    expect(def.hpDps).toBe(0.2);
     expect(def.durationSeconds).toBe(0);
     expect(def.cure).toBe("medicated_bandage");
     const bleedTun = G.gameplayDefs(w).diseaseTuning.bleed;
-    expect(bleedTun.chance).toBe(0.3); // ADR-861: rebalanced for the narrower piercing-only trigger
+    expect(bleedTun.chance).toBe(0.22); // ADR-861: rebalanced for the narrower piercing-only trigger
     expect(bleedTun.minDamage).toBe(10);
     const med = G.defaultDefs().items.get(G.defaultDefs().itemId("medicated_bandage"))!;
     expect(med.cures).toContain("bleeding");
@@ -43,7 +43,7 @@ describe("ADR-492 bleeding wounds", () => {
     const w = makeWorld();
     const p = G.spawnPlayer(w, { x: 0, y: 0 });
     const z = G.spawnZombie(w, "zombie_walker", 1, 0);
-    for (let i = 0; i < 40; i++) hit(w, p, z, 20, DamageCause.Combat);
+    for (let i = 0; i < 40; i++) { w.tick++; hit(w, p, z, 20, DamageCause.Combat); }
     expect(G.hasDisease(w, p, "bleeding")).toBe(true);
   });
 
@@ -89,7 +89,7 @@ describe("ADR-492 bleeding wounds", () => {
     expect(G.contractDisease(w, p, "bleeding")).toBe(true);
     w.set(p, G.Health, { hp: 100 });
     for (let i = 0; i < 100; i++) G.diseaseSystem(w, 0.05);
-    expect(w.getField(p, G.Health, "hp")).toBeCloseTo(98, 2);
+    expect(w.getField(p, G.Health, "hp")).toBeCloseTo(99, 2);
     expect(G.hasDisease(w, p, "bleeding")).toBe(true);
   });
 
@@ -105,7 +105,7 @@ describe("ADR-492 bleeding wounds", () => {
     for (let i = 0; i < 100; i++) G.diseaseSystem(w, 0.05);
     expect(w.getField(p, G.Health, "hp")).toBeCloseTo(100, 4);
     // 61 s later the staunch has worn off and the drain resumes.
-    w.tick += 61 * 20;
+    w.tick += 121 * 20;
     for (let i = 0; i < 100; i++) G.diseaseSystem(w, 0.05);
     expect(G.isBleedingStaunched(w, p)).toBe(false);
     expect(G.hasDisease(w, p, "bleeding")).toBe(true);

@@ -151,7 +151,7 @@ describe("Task 13: diseases", () => {
     const w = makeWorld({ defs: testDefs() }); const p = mk(w, 1);
     const base = G.speedMultiplier(w, p, false);
     G.contractDisease(w, p, "exhaustion"); // moveMul 0.7, stamina drain 4/s, no hp drain
-    expect(G.speedMultiplier(w, p, false)).toBeCloseTo(base * 0.7, 9);
+    expect(G.speedMultiplier(w, p, false)).toBeCloseTo(base * 0.75, 9);
     const hp0 = w.get(p, G.Health)!.hp, th0 = w.get(p, G.Survival)!.thirst;
     G.contractDisease(w, p, "dysentery"); // hpDps 0.3, thirstMul 2
     steps(w, 20);

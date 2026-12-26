@@ -14,14 +14,14 @@ describe("ADR-277 temperature tiers", () => {
       w.set(p, G.Survival, { bodyTemp: body }); w.set(p, G.Exposure, { feltTemp: 20 }); w.set(p, G.Health, { hp: 100 });
       G.vitalsSystem(w, 0.05);
       const dangerous = G.damagingTemperatureTier(G.temperatureTier(body));
-      expect(w.getField(p, G.Health, "hp")).toBeCloseTo(dangerous ? 99.9 : 100, 4);
+      expect(w.getField(p, G.Health, "hp")).toBeCloseTo(dangerous ? 99.9625 : 100, 4);
     }
   });
   it("progresses and recovers in order on both sides", () => {
     for (const [felt, expected] of [[-2, ["chilly", "cold", "freezing"]], [42, ["hot", "sweltering", "overheating"]]] as const) {
       const w = makeWorld(); const p = G.spawnPlayer(w, { x: 0, y: 0 }); w.set(p, G.Exposure, { feltTemp: felt });
       const seen: string[] = [];
-      for (let n = 0; n < 210; n++) { G.vitalsSystem(w, 0.1); const t = G.temperatureTier(w.getField(p, G.Survival, "bodyTemp")!); if (t && seen.at(-1) !== t) seen.push(t); }
+      for (let n = 0; n < 500; n++) { G.vitalsSystem(w, 0.1); const t = G.temperatureTier(w.getField(p, G.Survival, "bodyTemp")!); if (t && seen.at(-1) !== t) seen.push(t); }
       expect(seen).toEqual(expected);
       w.set(p, G.Exposure, { feltTemp: 20 });
       for (let n = 0; n < 500; n++) G.vitalsSystem(w, 0.1);
@@ -80,7 +80,7 @@ describe("ADR-278 wetness worsens illness, never directly damages HP", () => {
     expect(w.getField(p,G.Health,"hp")).toBe(100); // illness-only; final cold-tier HP damage is tested separately
   });
   it.each([false, true])("cold contraction takes dry 360s / Damp 342s / Wet 324s / Soaked 306s (AI human %s)", ai => {
-    for(const [wet,seconds] of [[0,360],[.2,342],[.5,324],[1,306]] as const){
+    for(const [wet,seconds] of [[0,420],[.2,399],[.5,378],[1,357]] as const){
       const w=makeWorld(),p=G.spawnPlayer(w,{x:0,y:0}); if(ai)G.setAiHumanPredicate(w,e=>e===p);
       w.set(p,G.Exposure,{wetness:wet});w.set(p,G.Survival,{bodyTemp:34.5,hunger:50});
       G.ensureDiseases(w,p); w.setField(p,G.Diseases,"coldTicks",seconds!*20-2); G.diseaseSystem(w,0.05);
@@ -91,7 +91,7 @@ describe("ADR-278 wetness worsens illness, never directly damages HP", () => {
   it.each([false, true])("wetness alone also requires several continuous minutes (AI human %s)", ai => {
     // ADR-811: the wet-alone exposure path now requires cold air, so the world is pinned to winter
     // (the default test world is hot summer, where wetness alone no longer accrues — see adr811 tests).
-    for(const [wet,seconds] of [[.2,342],[.5,324],[1,306]] as const){
+    for(const [wet,seconds] of [[.2,399],[.5,378],[1,357]] as const){
       const w=makeWorld();setSeason(w,2);const p=G.spawnPlayer(w,{x:0,y:0});if(ai)G.setAiHumanPredicate(w,e=>e===p);
       w.set(p,G.Exposure,{wetness:wet});G.ensureDiseases(w,p);w.setField(p,G.Diseases,"coldTicks",seconds*20-2);
       G.diseaseSystem(w,0.05);expect(G.hasDisease(w,p,"common_cold")).toBe(false);G.diseaseSystem(w,0.05);expect(G.hasDisease(w,p,"common_cold")).toBe(true);
@@ -101,7 +101,7 @@ describe("ADR-278 wetness worsens illness, never directly damages HP", () => {
     G.diseaseSystem(w,0.05);expect(G.hasDisease(w,p,"common_cold")).toBe(false);expect(w.getField(p,G.Diseases,"coldTicks")).toBe(0);
   });
   it.each([false, true])("untreated cold becomes flu faster when wetter (AI human %s)", ai => {
-    for(const [wet,seconds] of [[0,300],[.2,285],[.5,270],[1,255]] as const){
+    for(const [wet,seconds] of [[0,480],[.2,456],[.5,432],[1,408]] as const){
       const w=makeWorld(),p=G.spawnPlayer(w,{x:0,y:0});if(ai)G.setAiHumanPredicate(w,e=>e===p);
       w.set(p,G.Exposure,{wetness:wet});w.set(p,G.Survival,{bodyTemp:37,hunger:50});G.contractDisease(w,p,"common_cold");
       w.tick=seconds!*20-1;G.diseaseSystem(w,0.05);expect(G.hasDisease(w,p,"influenza")).toBe(false);

@@ -59,7 +59,7 @@ describe("ADR-861 damage types resolve in defs", () => {
     expect(itemByKey(d2, mace.key)?.weapon?.damageType).toBe(G.DamageType.Slashing);
   });
   it("the shipped bleed tuning is the narrowed piercing trigger (0.3 at 10+)", () => {
-    expect(defs.diseaseTuning.bleed).toEqual({ chance: 0.3, minDamage: 10 });
+    expect(defs.diseaseTuning.bleed).toEqual({ chance: 0.22, minDamage: 10 });
     expect(diseaseByKey(defs, "bruising")?.moveMul).toBeCloseTo(0.9);
     expect(diseaseByKey(defs, "bruising")?.cure).toBeNull();
     expect(diseaseByKey(defs, "cut")?.hpDps).toBeLessThan(diseaseByKey(defs, "bleeding")!.hpDps);
@@ -103,7 +103,7 @@ describe("ADR-861 typed injuries", () => {
     expect(G.hasDisease(world, p, "cut")).toBe(true);
     const before = hp(world, p);
     for (let i = 0; i < 100; i++) G.diseaseSystem(world, 0.05); // 5 s of disease ticks only (no vitals regen in the way)
-    expect(before - hp(world, p)).toBeGreaterThan(0.5);
+    expect(before - hp(world, p)).toBeGreaterThan(0.25);
     expect(before - hp(world, p)).toBeLessThan(1.0); // clearly below bleeding's 0.4/s (2.0 over 5 s)
     const bandage = G.gameplayDefs(world).itemId("bandage");
     G.cureDiseasesForItem(world, p, bandage);

@@ -112,9 +112,9 @@ export function diseaseIcon(key: string): string {
 
 /** ADR-280: one wound-infection track, derived from its existing replicated/persisted expiry clock. */
 export type InfectionTier = "infected" | "festering" | "septic";
-export const INFECTION_FESTERING_SECONDS = 180;
-export const INFECTION_SEPTIC_SECONDS = 360;
-export const BANDAGE_INFECTION_RELIEF_SECONDS = 60;
+export const INFECTION_FESTERING_SECONDS = 360;
+export const INFECTION_SEPTIC_SECONDS = 720;
+export const BANDAGE_INFECTION_RELIEF_SECONDS = 120;
 export function infectionTier(world: World, e: Entity): InfectionTier | undefined {
   const defs = gameplayDefs(world), di = defs.diseaseIndex("wound_infection");
   if (di < 0 || !world.has(e, Survival)) return undefined;
@@ -143,7 +143,7 @@ export function treatWoundInfection(world: World, e: Entity): boolean {
  * that field as a "staunched until" tick. diseaseSystem clears the field (and resumes the drain) when
  * the tick passes, instead of expiring the disease — see systems/diseases.ts.
  */
-export const BANDAGE_BLEED_STAUNCH_SECONDS = 60;
+export const BANDAGE_BLEED_STAUNCH_SECONDS = 120;
 export function treatBleeding(world: World, e: Entity): boolean {
   const defs = gameplayDefs(world), di = defs.diseaseIndex("bleeding");
   if (di < 0) return false;
@@ -199,11 +199,11 @@ export function diseasePresentation(world: World, e: Entity, def: DiseaseDef): {
 }
 
 /** Task 31: care cure — staying dry, fed, hydrated and warm for this long cures a cold or the flu. */
-export const CARE_CURE_SECONDS = 240;
+export const CARE_CURE_SECONDS = 180;
 /** Wetness at or below this counts as dry for the care cure (and for the sheet's "dry" state). */
 export const CARE_DRY_MAX = 0.05;
 /** Task 31: seconds of untreated cold before it develops into flu. Care (240s) beats it when started promptly. */
-export const FLU_AFTER_SECONDS = 300;
+export const FLU_AFTER_SECONDS = 480;
 /** ADR-811: 75F in the game's Celsius. At/above this ambient air temperature, wetness alone accrues
  * no cold/flu exposure — illness follows a sustained cold body, not the wet flag (diseases.json
  * exposure.warmAmbientC overrides). */

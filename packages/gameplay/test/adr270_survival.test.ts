@@ -43,7 +43,7 @@ describe("ADR-270: infections are rarer, not removed", () => {
     expect(t.transmission).toMatchObject({ contactSeconds: 60, chance: .05, scanEveryTicks: 20, radiusTiles: 2 });
     // ADR-811: exposure gained warmAmbientC (75F warm gate) + immersionSeconds (prolonged immersion);
     // the four original timings are unchanged.
-    expect(t.exposure).toEqual({ coldSeconds: 360, heatSeconds: 180, sprintSeconds: 90, restSeconds: 30, warmAmbientC: 23.9, immersionSeconds: 600 });
+    expect(t.exposure).toEqual({ coldSeconds: 420, heatSeconds: 240, sprintSeconds: 150, restSeconds: 20, warmAmbientC: 23.9, immersionSeconds: 600 });
   });
   it("a raw meal roll that previously infected no longer does; a lower roll still infects", () => {
     for (const [roll, infected] of [[.04, false], [.02, true]] as const) {
@@ -60,7 +60,7 @@ describe("ADR-270: infections are rarer, not removed", () => {
     G.ensureDiseases(w, p); w.setField(p, G.Survival, "bodyTemp", 34);
     w.setField(p, G.Diseases, "coldTicks", 180 * 20 - 1); diseaseSystem(w, dt);
     expect(G.hasDisease(w, p, "common_cold")).toBe(false);
-    w.setField(p, G.Diseases, "coldTicks", 360 * 20 - 1); diseaseSystem(w, dt);
+    w.setField(p, G.Diseases, "coldTicks", 420 * 20 - 1); diseaseSystem(w, dt);
     expect(G.hasDisease(w, p, "common_cold")).toBe(true);
     w.setField(p, G.Survival, "bodyTemp", 37); diseaseSystem(w, dt);
     expect(w.getField(p, G.Diseases, "coldTicks")).toBe(0);

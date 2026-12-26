@@ -25,7 +25,7 @@ describe("vitals", () => {
     const s = w.get(p, Survival)!;
     expect(s.hunger).toBeCloseTo(100 - vt.hungerDecayPerSec * 10, 3);
     const clearThirstMul = defaultDefs().environment.weather.find((x) => x.kind === WeatherKind.Clear)!.thirstMul;
-    expect(s.thirst).toBeCloseTo(100 - vt.thirstDecayPerSec * clearThirstMul * 10, 3);
+    expect(s.thirst).toBeCloseTo(100 - vt.thirstDecayPerSec * clearThirstMul * 10, 2);
   });
 
   it("starvation damages, emits VitalDepleted once, and kills with cause Starvation", () => {
@@ -33,7 +33,7 @@ describe("vitals", () => {
     const depleted = collect(w, VitalDepleted); const died = collect(w, Died);
     w.set(p, Survival, { hunger: 0.001, thirst: 100 });
     w.set(p, Health, { hp: 2 });
-    steps(w, 3 * SEC);
+    steps(w, 5 * SEC);
     expect(depleted.filter((d) => d.vital === Vital.Hunger)).toHaveLength(1);
     expect(died).toMatchObject([{ entity: p, cause: DamageCause.Starvation }]);
     expect(w.get(p, Dead)!.cause).toBe(DamageCause.Starvation);

@@ -36,7 +36,7 @@ describe("ADR-281 fracture fall infection risk",()=>{
     }
   });
   it("a successful roll cannot stack infection or reset existing progression",()=>{
-    const {w,p}=setup();G.contractDisease(w,p,"wound_infection");w.tick=200*20;forceSuccess(w);G.applyTerrainFall(w,p,.9,.5,1.1,.5);
+    const {w,p}=setup();G.contractDisease(w,p,"wound_infection");w.tick=400*20;forceSuccess(w);G.applyTerrainFall(w,p,.9,.5,1.1,.5);
     expect(G.infectionTier(w,p)).toBe("festering");expect(G.activeDiseases(w,p).filter(d=>d.key==="wound_infection")).toHaveLength(1);
   });
 });

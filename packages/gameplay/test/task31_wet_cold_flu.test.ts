@@ -103,7 +103,7 @@ describe("Task 31: cold, flu and the care cure", () => {
     // rewind the cold's expiry so it was contracted 300s ago, without stepping 6000 ticks
     const slot = G.diseaseSlot(w, p, d.diseaseIndex("common_cold"));
     const until = w.getArray(p, G.Diseases, "untilTick")!;
-    until[slot]! -= 300 * SEC + 1;
+    until[slot]! -= 480 * SEC + 1;
     steps(w, 1); // progression fires on the first tick; the flu's care clock restarts and starts ticking
     expect(has(w, p, "common_cold")).toBe(false);
     expect(has(w, p, "influenza")).toBe(true);
@@ -194,7 +194,7 @@ describe("Task 31: character sheet timers", () => {
     // sick with 120s of care banked: 120s left, nothing missing (dry again after the fire dried us)
     expect(G.contractDisease(w, p, "common_cold")).toBe(true);
     w.setField(p, G.Exposure, "wetness", 0);
-    w.setField(p, G.Diseases, "careTicks", 2400);
+    w.setField(p, G.Diseases, "careTicks", 1200);
     s = sheetFor(w, p);
     expect(s.diseases[0]!.key).toBe("common_cold"); expect(s.diseases[0]!.icon).toBe("st_cold") // ADR-640: dedicated cold status art;
     expect(s.careSecondsLeft).toBeGreaterThanOrEqual(119); expect(s.careSecondsLeft).toBeLessThanOrEqual(121);

@@ -65,7 +65,7 @@ describe("ADR-442 sick bots seek care and rest", () => {
     expect(sc).toBeDefined();
     expect(sc!.fire).toMatchObject({ x: 5, y: 0 }); // the lit campfire, not the carrot patch
     expect(sc!.missing).toEqual([]); // dry, fed, hydrated, warm already hold at summer noon
-    expect(sc!.secondsLeft).toBeGreaterThan(200); // a fresh cold owes (nearly) the full 240 s
+    expect(sc!.secondsLeft).toBeGreaterThan(150); // a fresh cold owes (nearly) the full 180 s
   });
 
   it("a sick hired Farm bot stops working and walks to the fire instead of the harvest target", () => {

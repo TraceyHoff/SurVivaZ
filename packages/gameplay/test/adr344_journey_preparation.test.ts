@@ -125,8 +125,8 @@ describe("ADR-344 trip estimate", () => {
   });
   it("journeyNeeds burns vitals rates times the safety margin", () => {
     const n = J.journeyNeeds(J.estimateJourney(1600, false));
-    expect(n.hunger).toBeCloseTo(735.38 * 0.05 * 1.25, 1);
-    expect(n.thirst).toBeCloseTo(735.38 * 0.08 * 1.25, 1);
+    expect(n.hunger).toBeCloseTo(735.38 * 0.032 * 1.25, 1);
+    expect(n.thirst).toBeCloseTo(735.38 * 0.05 * 1.25, 1);
   });
 });
 
@@ -136,14 +136,14 @@ describe("ADR-344 pack sizing", () => {
     expect(short.food).toEqual([{ item: COOKED_MEAT, count: 1 }]);
     expect(short.water).toEqual([{ item: WATER_FLASK, count: 1 }]);
     expect(short.prepared).toBe(true);
-    const long = J.planJourneyPack(D, J.estimateJourney(1600, false), new Map(), rich(), { freeSlots: 16 });
+    const long = J.planJourneyPack(D, J.estimateJourney(2400, false), new Map(), rich(), { freeSlots: 16 });
     expect(long.food).toEqual([{ item: COOKED_MEAT, count: 2 }]);
-    expect(long.water).toEqual([{ item: WATER_FLASK, count: 3 }]);
+    expect(long.water).toEqual([{ item: WATER_FLASK, count: 2 }]);
     expect(long.prepared).toBe(true);
   });
   it("a mounted trip packs less than the same trip on foot", () => {
-    const foot = J.planJourneyPack(D, J.estimateJourney(1600, false), new Map(), rich(), { freeSlots: 16 });
-    const mounted = J.planJourneyPack(D, J.estimateJourney(1600, true), new Map(), rich(), { freeSlots: 16 });
+    const foot = J.planJourneyPack(D, J.estimateJourney(2400, false), new Map(), rich(), { freeSlots: 16 });
+    const mounted = J.planJourneyPack(D, J.estimateJourney(2400, true), new Map(), rich(), { freeSlots: 16 });
     expect(mounted.food).toEqual([{ item: COOKED_MEAT, count: 1 }]);
     expect(mounted.water).toEqual([{ item: WATER_FLASK, count: 1 }]);
     expect(mounted.hunger).toBeLessThan(foot.hunger);
@@ -168,9 +168,9 @@ describe("ADR-344 never starve the base", () => {
   });
   it("an item the planner still needs (its gather leaves) is never packed", () => {
     const p = J.planJourneyPack(D, J.estimateJourney(1600, false), new Map(), rich(), { leaves: new Set([COOKED_MEAT]), freeSlots: 16 });
-    expect(p.food).toEqual([{ item: BERRIES, count: 4 }]); // 46 hunger / 12 per berry
+    expect(p.food).toEqual([{ item: BERRIES, count: 3 }]); // ~29.4 hunger / 12 per berry
     expect(p.food.some((f) => f.item === COOKED_MEAT)).toBe(false);
-    expect(p.water).toEqual([{ item: WATER_FLASK, count: 2 }]); // berries cover 24 thirst first
+    expect(p.water).toEqual([{ item: WATER_FLASK, count: 1 }]); // berries cover 18 thirst first
   });
   it("the pack fits the bag: a full bag packs nothing it cannot carry", () => {
     const bag = M([["cooked_meat", 20]]); // one full stack: 15 free slots, but no room for a flask stack is not the point — 0 free slots is
@@ -294,7 +294,7 @@ describe("ADR-344 preparation end to end: pack, then leave", () => {
     const c = ctxOf(r);
     expect(c.world.travel?.route).toBeDefined();
     expect(c.world.journeyPrep).toBeDefined();
-    expect(c.world.journeyPrep!.items).toEqual(expect.arrayContaining([{ item: COOKED_MEAT, count: 1 }, { item: WATER_FLASK, count: 2 }]));
+    expect(c.world.journeyPrep!.items).toEqual(expect.arrayContaining([{ item: COOKED_MEAT, count: 1 }, { item: WATER_FLASK, count: 1 }]));
   });
 });
 
@@ -457,7 +457,7 @@ describe("ADR-344 hired workers pack from the employer's storage only", () => {
     expect(c.world.travel?.route).toBeDefined();
     expect(c.world.journeyPrep).toBeDefined();
     expect(c.world.journeyPrep!.box.id).toBe(r.box);
-    expect(c.world.journeyPrep!.items).toEqual(expect.arrayContaining([{ item: COOKED_MEAT, count: 1 }, { item: WATER_FLASK, count: 2 }]));
+    expect(c.world.journeyPrep!.items).toEqual(expect.arrayContaining([{ item: COOKED_MEAT, count: 1 }, { item: WATER_FLASK, count: 1 }]));
   });
   it("a stranger's full box is never touched, even beside an empty employer box", () => {
     const r = workerRig();

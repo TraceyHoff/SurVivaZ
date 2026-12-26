@@ -235,7 +235,7 @@ describe("Task 33: disease data unchanged apart from the rates", () => {
     expect(cold.cure).toBe("honey_tea");
     const flu = d.diseases.find((x) => x.key === "influenza")!;
     expect(flu.durationSeconds).toBe(900);
-    expect(d.diseaseTuning.exposure.coldSeconds).toBe(360);
+    expect(d.diseaseTuning.exposure.coldSeconds).toBe(420);
     expect(d.vitals.hypothermiaBelow).toBe(35);
   });
 });

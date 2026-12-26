@@ -31,7 +31,7 @@ describe("ADR-489 swimming costs stamina; deep water can drown you", () => {
     const w = makeWorld();
     const vt = G.gameplayDefs(w).vitals;
     expect(vt.swimStaminaDrainPerSec).toBe(4);
-    expect(vt.drownDps).toBe(1);
+    expect(vt.drownDps).toBe(0.6);
     expect(G.defaultDefs().movement.exhaustedSwimMul).toBe(0.5);
   });
 
@@ -60,7 +60,7 @@ describe("ADR-489 swimming costs stamina; deep water can drown you", () => {
     const p = G.spawnPlayer(w, { x: 10.5, y: 5.5 });
     w.setField(p, G.Survival, "stamina", 0);
     steps(w, 20); // 1 s
-    expect(hpOf(w, p)).toBeCloseTo(99, 1);
+    expect(hpOf(w, p)).toBeCloseTo(99.4, 1);
     expect(w.getField(p, G.VitalsState, "lastDamageCause")).toBe(G.DamageCause.Drowning);
   });
 
