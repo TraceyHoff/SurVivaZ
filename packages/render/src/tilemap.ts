@@ -6,7 +6,7 @@
  * the camera rect are culled (one draw call per visible chunk).
  */
 import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, viewRect, tileToChunk, tileToLocal, renderTileHeight, waterCornerTint, classifyGroundShape, cliffEdgeSpan, GROUND_SHAPE_SIDE_CORNERS, NEIGHBOUR_EDGE_CORNERS, type TileMap, type Chunk, type IsoConfig, type GroundShape } from "@engine/world";
-import { drainFloodCoreAt } from "./drainArt.js";
+import { drainFloodCoreAt, drainFloodSlopeEligibleAt } from "./drainArt.js";
 import { makeWaterSlope } from "./waterSlope.js";
 import { SEASON_GROUND_GLSL } from "./season.js";
 import { createProgram, GLSL_COMMON, type FrameStats, type Program } from "./gl/util.js";
@@ -296,6 +296,7 @@ export class TilemapRenderer {
       isWater: (a, b) => tileIsWater(map, a, b),
       level: (a, b) => low(a, b),
       floodCore: (a, b) => drainFloodCoreAt(map, a, b),
+      canExtend: (a, b) => drainFloodSlopeEligibleAt(map, a, b),
     });
     for (let ly = 0; ly < CHUNK_SIZE; ly++) { if (ly > 0) yield; for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       const i = ly * CHUNK_SIZE + lx; const id = cTiles[i]!; if (id === 0) continue;

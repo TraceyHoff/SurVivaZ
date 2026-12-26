@@ -35,7 +35,7 @@
  *    A tile a player fills with earth while flooded drops its flood record (the player's edit stands).
  */
 import { DEFAULT_TICK_HZ, defineResource, SeasonId, timeOfDay, Transform, type Entity, type World } from "@engine/core";
-import { chunkKeyOf, isWaterId, WATER_TILE } from "@engine/world";
+import { chunkKeyOf, flowWaterRaw, isFlowWater, isWaterId, renderTileHeight, WATER_TILE } from "@engine/world";
 import { ChunkSurface, Dead, FloodTile, Silt, Survival } from "./components.js";
 import { isAuthority } from "./config.js";
 import { secondsToTicks, WeatherKind } from "./defs.js";
@@ -64,28 +64,42 @@ function floodState(world: World): FloodState { let f = world.getResource(FloodR
 function tileHash(k: number): number { let x = (k ^ 0x9e3779b9) >>> 0; x = Math.imul(x ^ (x >>> 16), 0x21f0aaad); x = Math.imul(x ^ (x >>> 15), 0x735a2d97); return (x ^ (x >>> 15)) >>> 0; }
 /** Sea-level water surface (the flat ADR-182 level). A flood spreads only from water at this surface. */
 const SEA_SURFACE = 0;
-/** True when (tx,ty) is a water tile whose surface is NOT sea level (an elevated lake, its spillway, or a raised dug channel) — the waterfall-rule exclusion. */
-function nonSeaWater(t: Terrain, tx: number, ty: number): boolean { const s = waterSurfaceAt(t, tx, ty); return s !== undefined && s !== SEA_SURFACE; }
+/** True when (tx,ty) is a non-flood water tile whose surface is NOT sea level (an elevated lake, its spillway, or a raised dug channel) — the waterfall-rule exclusion. */
+function nonSeaWater(t: Terrain, tx: number, ty: number, flooded?: ReadonlySet<number>): boolean {
+  if (flooded !== undefined && flooded.has(tkey(tx, ty))) return false; // downhill storm-flood tiles do not exclude their own downhill continuation
+  const s = waterSurfaceAt(t, tx, ty); return s !== undefined && s !== SEA_SURFACE;
+}
 /** True when a tile may be flooded: land, loaded, not dug, nothing standing on it, and no non-sea water beside it. */
-function floodable(world: World, t: Terrain, tx: number, ty: number): boolean {
-  return seedable(world, t, tx, ty) && !terrainTileBlocked(world, tx, ty);
+function floodable(world: World, t: Terrain, tx: number, ty: number, flooded?: ReadonlySet<number>): boolean {
+  return seedable(world, t, tx, ty, flooded) && !terrainTileBlocked(world, tx, ty);
 }
 /** The cheap half of floodable (no spatial-index occupancy query) — the seed scan calls this per tile in a
  *  box, so it must stay O(1) tile lookups; the occupancy check runs only at flood time, on the <=64 tiles
  *  the advance actually processes. A seeded tile that turns out blocked is dropped by the advance. */
-function seedable(world: World, t: Terrain, tx: number, ty: number): boolean {
+function seedable(world: World, t: Terrain, tx: number, ty: number, flooded?: ReadonlySet<number>): boolean {
   if (t.loaded && !t.loaded(tx, ty)) return false;
   const id = t.tileAt(tx, ty); if (id === 0 || isWaterId(id)) return false;
   if (terrainDigAt(world, tx, ty) < 0) return false;
-  for (const [dx, dy] of N4) if (nonSeaWater(t, tx + dx, ty + dy)) return false;
+  for (const [dx, dy] of N4) if (nonSeaWater(t, tx + dx, ty + dy, flooded)) return false;
   return true;
 }
-/** True when (tx,ty) has a 4-neighbour that is sea-level water (a flood source). `fromFlood` also counts flood water (the advancing flood); the seed counts original water only. */
+/** True when (tx,ty) has a 4-neighbour that is original sea-level water (the seed source). */
 function hasSeaSource(t: Terrain, tx: number, ty: number, flooded: ReadonlySet<number> | undefined): boolean {
   for (const [dx, dy] of N4) {
     const nx = tx + dx, ny = ty + dy;
     if (flooded !== undefined && flooded.has(tkey(nx, ny))) continue; // a flood tile is not original water
     if (waterSurfaceAt(t, nx, ny) === SEA_SURFACE) return true;
+  }
+  return false;
+}
+/** True when (tx,ty) at `bed` has a 4-neighbour that is sea-level water or an advancing flood tile at/above `bed` (flat or downhill, never uphill). */
+function hasFloodSource(t: Terrain, tx: number, ty: number, bed: number, flooded: ReadonlySet<number>): boolean {
+  for (const [dx, dy] of N4) {
+    const nx = tx + dx, ny = ty + dy;
+    const s = waterSurfaceAt(t, nx, ny);
+    if (s === undefined) continue;
+    if (s === SEA_SURFACE) return true;
+    if (flooded.has(tkey(nx, ny)) && s >= bed) return true;
   }
   return false;
 }
@@ -103,7 +117,7 @@ export function seedFlood(world: World, cx: number, cy: number, radius: number, 
   for (let y = Math.floor(cy) - r; y <= Math.floor(cy) + r; y++) for (let x = Math.floor(cx) - r; x <= Math.floor(cx) + r; x++) {
     const k = tkey(x, y);
     if (st.seeded.has(k) || flooded.has(k)) continue;
-    if (!seedable(world, t, x, y)) continue;
+    if (!seedable(world, t, x, y, flooded)) continue;
     const bed = t.rawHeightAt ? t.rawHeightAt(x, y) : t.heightAt(x, y);
     if (bed > SEA_SURFACE) continue; // no climbing: flat ground only
     if (!hasSeaSource(t, x, y, flooded)) continue;
@@ -135,11 +149,16 @@ function seedAroundSurvivors(world: World, kind: number, onlyCell?: { cx: number
   return n;
 }
 /** Flood one seeded tile as natural water and record it; returns the tile's distance, or 0 when it did not flood. */
-function floodTile(world: World, t: Terrain, tx: number, ty: number, dist: number, kind: number): number {
+function floodTile(world: World, t: Terrain, tx: number, ty: number, dist: number, kind: number, bed: number): number {
   const setTile = t.setTile; if (!setTile) return 0;
   const origTile = t.tileAt(tx, ty);
-  setTile(tx, ty, WATER_TILE); // natural water: the raw height (the bed) is left alone, so it renders flat at surface 0 and freezes
-  // ADR-863: stamp the FLOW_FLOOD mark so every client's drain planner knows this natural
+  setTile(tx, ty, WATER_TILE);
+  // Downhill storm-flood tiles (bed < SEA_SURFACE) hug the sloping terrain at surface = bed
+  // via flowWaterRaw(bed) so multi-tile & curved downhill slopes ramp smoothly; flat shore
+  // tiles (bed === SEA_SURFACE) stay natural water with raw = 0 (ADR-467/863). Both freeze in
+  // winter (ADR-745) and carry FLOW_FLOOD; floodDrain restores raw = flowLevel(curRaw) = bed.
+  if (bed < SEA_SURFACE && t.setRawHeight) t.setRawHeight(tx, ty, flowWaterRaw(bed));
+  // ADR-863: stamp the FLOW_FLOOD mark so every client's drain planner knows this
   // water tile is flood water (the tile data alone cannot say so — it is identical to lake
   // water). The mark is render-only state in the chunk's flow bytes, streamed with the
   // chunk's next Full section; the drain below clears it, and the maintenance sweep in
@@ -157,6 +176,7 @@ function floodTile(world: World, t: Terrain, tx: number, ty: number, dist: numbe
 function floodAdvance(world: World, t: Terrain): number {
   const st = floodState(world);
   if (!st.seeded.size) return 0;
+  const flooded = floodedKeys(world);
   const keys = [...st.seeded.keys()].sort((a, b) => a - b);
   let n = 0;
   for (const k of keys) {
@@ -164,12 +184,13 @@ function floodAdvance(world: World, t: Terrain): number {
     const seed = st.seeded.get(k); if (!seed) continue;
     const [x, y] = untkey(k);
     // A tile that can never flood drops out of the frontier (a later storm re-seeds it if the block clears).
-    if (!floodable(world, t, x, y)) { st.seeded.delete(k); continue; }
+    if (!floodable(world, t, x, y, flooded)) { st.seeded.delete(k); continue; }
     const bed = t.rawHeightAt ? t.rawHeightAt(x, y) : t.heightAt(x, y);
     if (bed > SEA_SURFACE) { st.seeded.delete(k); continue; } // raised since seeding: it can never flood at this height
-    if (!hasSeaSource(t, x, y, undefined)) continue; // not reached by the water yet — stays seeded
+    if (!hasFloodSource(t, x, y, bed, flooded)) continue; // not reached by the water yet — stays seeded
     st.seeded.delete(k);
-    floodTile(world, t, x, y, seed.dist, seed.kind);
+    floodTile(world, t, x, y, seed.dist, seed.kind, bed);
+    flooded.add(k);
     n++;
     // A storm flood extends one tile further out; the seasonal band is one tile only.
     if (seed.kind === FLOOD_KIND_STORM && seed.dist < FLOOD.maxDistance) {
@@ -203,6 +224,10 @@ function floodDrain(world: World, t: Terrain): number {
     const surf = ensureChunkSurface(world, chunkKeyOf(d.tx, d.ty));
     world.set(surf, ChunkSurface, { wetness: 255 });
     if (isWaterId(t.tileAt(d.tx, d.ty))) {
+      if (t.rawHeightAt && t.setRawHeight) {
+        const curRaw = t.rawHeightAt(d.tx, d.ty);
+        if (isFlowWater(WATER_TILE, curRaw)) t.setRawHeight(d.tx, d.ty, renderTileHeight(WATER_TILE, curRaw));
+      }
       setTile(d.tx, d.ty, f.origTile); n++;
       t.setFloodMark?.(d.tx, d.ty, false); // ADR-863: the flood is gone from this tile — its mark lapses with it
       // ADR-787: the flood also leaves SILT — the record converts in place (FloodTile off, Silt

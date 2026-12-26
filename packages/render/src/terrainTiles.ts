@@ -29,7 +29,7 @@ import type { Rect } from "./camera.js";
 import { TileId, TERRAIN_SPRITES, isWaterTile } from "./ids.js";
 import { GroundArt, GroundLayerKind, groundHash, groundLayers, groundMaterial, groundSideKey, groundSideLevels, groundSlopeKey, type GroundLayer } from "./groundArt.js";
 import type { SurfaceState, SurfaceProvider } from "./tilemap.js";
-import { planDrainArt, drainArtResident, drainFlowAt, drainFloodCoreAt, worldToViewDelta, DRAIN_SURF_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
+import { planDrainArt, drainArtResident, drainFlowAt, drainFloodCoreAt, drainFloodSlopeEligibleAt, worldToViewDelta, DRAIN_SURF_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
 import { makeWaterSlope, waterCornerDropMask, waterCornerQuantised } from "./waterSlope.js";
 import type { DrainDir } from "./drainTiles.js";
 
@@ -477,7 +477,7 @@ export class TileTerrain {
     const drainIn: DrainArtInput | undefined = drainOn ? {
       isWater: (X, Y) => isWaterTile(tileAt(X, Y)),
       level: (X, Y) => hAt(X, Y),
-      flow: (X, Y) => { const f = drainFlowAt(map, wx(X, Y), wy(X, Y)); if (!f) return undefined; const [vx, vy] = worldToViewDelta(f.x, f.y, q); return { x: vx, y: vy, ...(f.flood ? { flood: true as const } : {}) }; },
+      flow: (X, Y) => { const f = drainFlowAt(map, wx(X, Y), wy(X, Y)); if (!f) return undefined; const [vx, vy] = worldToViewDelta(f.x, f.y, q); return { x: vx, y: vy, ...(f.flood ? { flood: true as const } : {}), ...(f.curved ? { curved: true as const } : {}) }; },
       frozen: (X, Y) => this.drainFrozen(map, wx(X, Y), wy(X, Y), sx ? this.sxWater : art - 1), // ADR-747: the global water season (the ice the gt_water layer shows)
       has: (k) => g!.id(k) >= 0,
       waterfallSheet: (X, Y, d) => { if (!wfArt) return false; const [vx, vy] = DRAIN_DIR_DELTA_V[d]; return hAt(X, Y) - hAt(X + vx, Y + vy) <= 2.01 && isWaterfallSheetAt(map, wx(X, Y), wy(X, Y), viewToWorldDir(d)); },
@@ -491,6 +491,7 @@ export class TileTerrain {
       isWater: (X, Y) => isWaterTile(tileAt(X, Y)),
       level: (X, Y) => hAt(X, Y),
       floodCore: (X, Y) => drainFloodCoreAt(map, wx(X, Y), wy(X, Y)),
+      canExtend: (X, Y) => drainFloodSlopeEligibleAt(map, wx(X, Y), wy(X, Y)),
     });
     for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       const i = ly * CHUNK_SIZE + lx; const id = c.tiles[i]!; if (id === 0) continue;

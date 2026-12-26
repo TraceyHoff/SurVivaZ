@@ -47,7 +47,7 @@ export interface DrainArtInput {
   /** View-space downstream vector for flowing water, else undefined. ADR-863: `flood` marks a
    *  direction derived for a dynamic flood sheet (see drainFlowAt) — only flood-derived flow
    *  grows runoff fronts. */
-  flow(x: number, y: number): { x: number; y: number; flood?: boolean } | undefined;
+  flow(x: number, y: number): { x: number; y: number; flood?: boolean; curved?: boolean } | undefined;
   /** Frozen water (ADR-745): ice surfaces / faces. */
   frozen(x: number, y: number): boolean;
   /** Is the key in the pack (ids resolve)? */
@@ -98,7 +98,14 @@ export function planDrainArt(m: DrainArtInput, x: number, y: number, out: DrainA
     else {
       // calm on a wide channel (water on both sides across the flow), riffle on a 1-2 wide stream
       const [sx, sy] = DRAIN_DIR_DELTA[fd]; const wide = m.isWater(x - sy, y + sx) && m.isWater(x + sy, y - sx);
-      const cls = rapid ? "rapid" : wide ? "calm" : "riffle"; const v = DRAIN_SPEED[cls]; const [dx, dy] = SCREEN_DIR[fd];
+      const cls = rapid ? "rapid" : wide ? "calm" : "riffle"; const v = DRAIN_SPEED[cls];
+      // Follow curved / diagonal downhill gradients smoothly in 2:1 iso screen space while keeping cardinal flows byte-identical
+      const rf = m.flow(x, y);
+      let [dx, dy] = SCREEN_DIR[fd];
+      if (rf?.curved && rf.x !== 0 && rf.y !== 0) {
+        const usx = (rf.x - rf.y) * 2, usy = rf.x + rf.y, len = Math.hypot(usx, usy);
+        if (len > 1e-6) { dx = usx / len; dy = usy / len; }
+      }
       put(`gt_drain_flow_${cls}_${axis(fd)}`, x, y, z, DRAIN_SURF_MODE, -1, [dx * v, dy * v, 0, 0]);
     }
   }
@@ -150,8 +157,8 @@ export const DRAIN_FLOOD_SAMPLE_RADIUS = 3;
  *  surface (`atOrBelow`: storm floods sit at the flat sea surface, so shore ground AT the
  *  surface counts as downhill-to; basin sheets use strictly below). First-lowest wins ties
  *  in scan order (deterministic — every peer computes the same direction). */
-function floodLandFlow(map: TileMap, tx: number, ty: number, surface: number, atOrBelow: boolean): { x: number; y: number; flood: true } | undefined {
-  let bx = 0, by = 0, bl = Infinity;
+function floodLandFlow(map: TileMap, tx: number, ty: number, surface: number, atOrBelow: boolean, blendCurved = false): { x: number; y: number; flood: true; curved?: true } | undefined {
+  let bx = 0, by = 0, bl = Infinity, ties = 0, gx = 0, gy = 0;
   const R = DRAIN_FLOOD_SAMPLE_RADIUS;
   for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
     if (dx === 0 && dy === 0) continue;
@@ -159,9 +166,22 @@ function floodLandFlow(map: TileMap, tx: number, ty: number, surface: number, at
     const j = (((ny % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((nx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
     const nid = n.tiles[j]!; if (nid === 0 || isWaterTile(nid)) continue;
     const lh = renderTileHeight(nid, n.height[j]!);
-    if ((atOrBelow ? lh <= surface : lh < surface) && lh < bl) { bl = lh; bx = dx; by = dy; }
+    if (!(atOrBelow ? lh <= surface : lh < surface)) continue;
+    if (lh < bl) {
+      bl = lh; bx = dx; by = dy; ties = 1;
+      const w = 1 / (dx * dx + dy * dy); gx = dx * w; gy = dy * w;
+    } else if (lh === bl) {
+      ties++;
+      const w = 1 / (dx * dx + dy * dy); gx += dx * w; gy += dy * w;
+    }
   }
-  return bl === Infinity ? undefined : { x: bx, y: by, flood: true };
+  if (bl === Infinity) return undefined;
+  // On a sloped flood front (storm flood or foot of a 1-level water ramp), tied lowest targets
+  // on a curved hillside blend into a smooth diagonal gradient instead of snapping in scan order.
+  if (blendCurved && ties > 1 && (Math.abs(gx) > 1e-6 || Math.abs(gy) > 1e-6)) {
+    return Math.abs(gx) > 1e-6 && Math.abs(gy) > 1e-6 ? { x: gx, y: gy, flood: true, curved: true } : { x: gx, y: gy, flood: true };
+  }
+  return { x: bx, y: by, flood: true };
 }
 
 /**
@@ -191,43 +211,85 @@ export function drainFloodCoreAt(map: TileMap, tx: number, ty: number): boolean 
   const c = map.getChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(ty / CHUNK_SIZE)); if (!c) return false;
   const i = (((ty % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((tx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
   const id = c.tiles[i]!; if (!isWaterTile(id)) return false;
+  const v = c.flow?.[i] ?? 0;
+  if ((v & FLOW_DIR_MASK) !== 0) return false; // river channels with ADR-743 flow bytes are never flood core
+  if ((v & FLOW_FLOOD) !== 0) return true; // storm flood (flat natural OR downhill flow-encoded)
   const raw = c.height[i]!;
   if (isFlowWater(id, raw)) return drainFlowAt(map, tx, ty)?.flood === true;
-  return ((c.flow?.[i] ?? 0) & FLOW_FLOOD) !== 0;
+  return false;
 }
 
-export function drainFlowAt(map: TileMap, tx: number, ty: number): { x: number; y: number; flood?: boolean } | undefined {
+/**
+ * Multi-tile downhill flood slope eligibility: true for byte-less flow-encoded water and
+ * FLOW_FLOOD-marked storm tiles. Unmarked lake/sea natural water and byte-carrying ADR-743
+ * river channels return false — they never join a multi-tile flood slope chain.
+ */
+export function drainFloodSlopeEligibleAt(map: TileMap, tx: number, ty: number): boolean {
+  const c = map.getChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(ty / CHUNK_SIZE)); if (!c) return false;
+  const i = (((ty % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((tx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
+  const id = c.tiles[i]!; if (!isWaterTile(id)) return false;
+  const v = c.flow?.[i] ?? 0;
+  if ((v & FLOW_DIR_MASK) !== 0) return false;
+  return (v & FLOW_FLOOD) !== 0 || isFlowWater(id, c.height[i]!);
+}
+
+export function drainFlowAt(map: TileMap, tx: number, ty: number): { x: number; y: number; flood?: boolean; curved?: boolean } | undefined {
   const c = map.getChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(ty / CHUNK_SIZE)); if (!c) return undefined;
   const i = (((ty % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((tx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
   const id = c.tiles[i]!; if (!isWaterTile(id)) return undefined;
   const v = c.flow?.[i] ?? 0; const dir = v & FLOW_DIR_MASK;
   if (dir >= 1 && dir <= 4) { const [x, y] = FLOW_DIR_DELTA[dir]!; return { x, y }; }
   const raw = c.height[i]!;
-  // ADR-863 storm floods (see the header): a FLOW_FLOOD-marked tile is natural water whose
-  // raw height IS its bed — flow toward the lowest-bed natural-water neighbour (the sheet
-  // draining back toward its source water); on a flat bed, toward the lowest shore ground
-  // at/below the surface (the spreading front). Neither in reach = ponded = still.
-  if ((v & FLOW_FLOOD) !== 0 && !isFlowWater(id, raw)) {
-    let fb: [number, number] | undefined, bb = raw;
+  const isStormFlood = (v & FLOW_FLOOD) !== 0;
+  // ADR-863 storm floods (see the header): a FLOW_FLOOD-marked natural tile has raw = bed —
+  // flow toward the lowest-bed natural-water neighbour (or lower downhill flood neighbour);
+  // tied lowest neighbours sum so curved slopes turn smoothly.
+  if (isStormFlood && !isFlowWater(id, raw)) {
+    const mySurf = renderTileHeight(id, raw);
+    let gx = 0, gy = 0, fb: [number, number] | undefined, bb = raw, ties = 0;
     for (const [dx, dy] of FLOW_DIR_DELTA.slice(1)) {
       const nx = tx + dx!, ny = ty + dy!; const n = map.getChunk(Math.floor(nx / CHUNK_SIZE), Math.floor(ny / CHUNK_SIZE)); if (!n) continue;
       const j = (((ny % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((nx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
-      const nid = n.tiles[j]!; if (!isWaterTile(nid) || isFlowWater(nid, n.height[j]!)) continue;
-      if (n.height[j]! < bb) { bb = n.height[j]!; fb = [dx!, dy!]; }
+      const nid = n.tiles[j]!; if (!isWaterTile(nid)) continue;
+      const nraw = n.height[j]!;
+      const nval = isFlowWater(nid, nraw) ? renderTileHeight(nid, nraw) : nraw;
+      if (isFlowWater(nid, nraw) && nval >= mySurf - 0.5) continue;
+      if (nval < bb) { bb = nval; fb = [dx!, dy!]; gx = dx!; gy = dy!; ties = 1; }
+      else if (nval === bb && fb) { gx += dx!; gy += dy!; ties++; }
     }
-    if (fb) return { x: fb[0], y: fb[1], flood: true };
-    return floodLandFlow(map, tx, ty, renderTileHeight(id, raw), true);
+    if (fb) {
+      if (ties > 1 && (gx !== 0 || gy !== 0)) return gx !== 0 && gy !== 0 ? { x: gx, y: gy, flood: true, curved: true } : { x: gx, y: gy, flood: true };
+      return { x: fb[0], y: fb[1], flood: true };
+    }
+    return floodLandFlow(map, tx, ty, mySurf, true, true);
   }
   if (!isFlowWater(id, raw)) return undefined;
-  const h = renderTileHeight(id, raw); let best: [number, number] | undefined, bh = h - 0.5;
+  const h = renderTileHeight(id, raw); let best: [number, number] | undefined, bh = h - 0.5, gx = 0, gy = 0, ties = 0;
   for (const [dx, dy] of FLOW_DIR_DELTA.slice(1)) {
     const nx = tx + dx!, ny = ty + dy!; const n = map.getChunk(Math.floor(nx / CHUNK_SIZE), Math.floor(ny / CHUNK_SIZE)); if (!n) continue;
     const j = (((ny % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((nx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
     if (!isWaterTile(n.tiles[j]!)) continue; const nh = renderTileHeight(n.tiles[j]!, n.height[j]!);
-    if (nh < bh) { bh = nh; best = [dx!, dy!]; }
+    if (nh < bh) { bh = nh; best = [dx!, dy!]; gx = dx!; gy = dy!; ties = 1; }
+    else if (best && Math.abs(nh - bh) < 1e-6) { gx += dx!; gy += dy!; ties++; }
   }
-  if (best) return { x: best[0], y: best[1] };
+  if (best) {
+    const blended = ties > 1 && (gx !== 0 || gy !== 0);
+    const vx = blended ? gx : best[0];
+    const vy = blended ? gy : best[1];
+    const curved = blended && vx !== 0 && vy !== 0;
+    return { x: vx, y: vy, ...(isStormFlood ? { flood: true } : {}), ...(curved ? { curved: true } : {}) };
+  }
+  // Check if this tile sits at the foot of a 1-level water ramp (curved downhill flood sheet)
+  let hasRampAbove = isStormFlood;
+  if (!hasRampAbove) {
+    for (const [dx, dy] of FLOW_DIR_DELTA.slice(1)) {
+      const nx = tx + dx!, ny = ty + dy!; const n = map.getChunk(Math.floor(nx / CHUNK_SIZE), Math.floor(ny / CHUNK_SIZE)); if (!n) continue;
+      const j = (((ny % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE) * CHUNK_SIZE + (((nx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE);
+      if (!isWaterTile(n.tiles[j]!)) continue;
+      if (Math.abs(renderTileHeight(n.tiles[j]!, n.height[j]!) - (h + 1)) < 1e-6) { hasRampAbove = true; break; }
+    }
+  }
   // ADR-863 basin-sheet fallback (see the header): sample dry land in a small radius; the
   // sheet flows toward the lowest ground below its surface.
-  return floodLandFlow(map, tx, ty, h, false);
+  return floodLandFlow(map, tx, ty, h, isStormFlood, hasRampAbove);
 }
