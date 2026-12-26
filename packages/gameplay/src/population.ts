@@ -33,7 +33,7 @@ import { shelterAt } from "./building/shelter.js";
 import { isRaining, setSmellEmitter } from "./realism.js";
 import { weatherPatternState } from "./systems/environment.js"; // ADR-800: the ADR-701 drought pattern, for animal weather goals
 import { WeatherKind, DamageType } from "./defs.js";
-import { creatureStep, walledOff, type TileBlocked } from "./systems/creature_nav.js";
+import { biteBlocked, creatureStep, walledOff, type TileBlocked } from "./systems/creature_nav.js";
 import { nearestClaimHostile, tamedOwnerTribe, TERRITORY_BITE, TERRITORY_DEFEND_RANGE } from "./territory.js";
 import { installSpatialIndex } from "@engine/world";
 import { populationData, resolveBehavior, toSpawnEntries, applyZombiesOffPredatorBoost, type ActivityWindow, type AggroMode, type GameMode, type LootEntry } from "./ai/population.js";
@@ -1074,7 +1074,7 @@ function packMemberTick(world: World, e: Entity, def: AnimalDef, tx: number, ty:
   // from the doorway).
   const preyRoofed = shelterAt(world, pt.x, pt.y, pt.z ?? 0).covered;
   const memberRoofed = shelterAt(world, tx, ty, world.get(e, Transform)?.z ?? 0).covered;
-  if (state === AnimalState.Attack && def.attack && !blocked && (!preyRoofed || memberRoofed)) {
+  if (state === AnimalState.Attack && def.attack && !biteBlocked(world, tx, ty, pt.x, pt.y, pt.z ?? 0, tileBlocked) && (!preyRoofed || memberRoofed)) {
     const ddx = pt.x - tx, ddy = pt.y - ty; const range = def.attack.range + 0.4;
     if (ddx * ddx + ddy * ddy <= range * range) {
       gx = tx; gy = ty;
@@ -1358,7 +1358,7 @@ export function animalAISystem(world: World, dt: number): void {
         state = AnimalState.Wander; gx = away.x; gy = away.y;
       } else {
         state = AnimalState.Attack; gx = threat.x; gy = threat.y;
-        if (threat.d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && !walledOff(world, tx, ty, threat.x, threat.y, tPos?.z ?? 0, tileBlocked)) {
+        if (threat.d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && !biteBlocked(world, tx, ty, threat.x, threat.y, tPos?.z ?? 0, tileBlocked)) {
           gx = tx; gy = ty;
           if (world.tick >= aThinkAt) {
             applyDamage(world, threat.e, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
@@ -1511,7 +1511,7 @@ export function animalAISystem(world: World, dt: number): void {
               state = AnimalState.Wander; gx = away.x; gy = away.y; hunted = true;
             } else {
               state = AnimalState.Attack; gx = tPos.x; gy = tPos.y; hunted = true;
-              if (def.attack && d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && world.tick >= aThinkAt && (rec.targetAnimal || !walledOff(world, tx, ty, tPos.x, tPos.y, tPos.z ?? 0, tileBlocked))) {
+              if (def.attack && d2 <= (def.attack.range + 0.4) * (def.attack.range + 0.4) && world.tick >= aThinkAt && (rec.targetAnimal || !biteBlocked(world, tx, ty, tPos.x, tPos.y, tPos.z ?? 0, tileBlocked))) {
                 applyDamage(world, tgt, def.attack.damage, e, DamageCause.Combat, 0, false, def.attackType); animAt(world, e, Anim.Attack);
                 world.setField(e, Animal, "thinkAt", world.tick + Math.max(1, Math.round(def.attack.cooldownSeconds / dt)));
               }

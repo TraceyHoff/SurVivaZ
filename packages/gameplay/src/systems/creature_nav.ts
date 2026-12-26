@@ -113,6 +113,18 @@ export function walledOff(world: World, x0: number, y0: number, x1: number, y1: 
   return !sight(structures(world), x0, y0, x1, y1, level, defs.movement.bodyRadius, blocked);
 }
 
+/** ADR-872 bite guard: true when a wall, closed door, solid cell piece or blocking terrain lies ON the straight line
+ *  between (x0, y0) and (x1, y1) on level z's deck. Unlike `walledOff` (body-sized sight, used for pathing), the
+ *  body-corner rays are not tested, so solid furniture standing BESIDE the line (a bed next to a survivor, a crate)
+ *  never stops a bite, while anything actually between the attacker and the target still does. */
+export function biteBlocked(world: World, x0: number, y0: number, x1: number, y1: number, z: number, blocked: TileBlocked): boolean {
+  if (!navNeeded(world, x0, y0, x1, y1)) return false;
+  const defs = gameplayDefs(world); const level = Math.max(0, Math.round(z / defs.building.levelHeight));
+  const idx = structures(world);
+  if (!ray(idx, x0, y0, x1, y1, level, blocked)) return true;
+  return idx.vertexPosts > 0 && postsHit(idx, x0, y0, x1, y1, level, 0);
+}
+
 /** Spot near the owner (pet teleport) that is in body-sized straight sight of (ox, oy); legacy offset first, else (ox, oy). */
 export function reachableSpotNear(world: World, ox: number, oy: number, z: number, blocked: TileBlocked, prefer: readonly [number, number][]): { x: number; y: number } {
   const idx = structures(world); const defs = gameplayDefs(world); const r = defs.movement.bodyRadius; const level = Math.max(0, Math.round(z / defs.building.levelHeight));

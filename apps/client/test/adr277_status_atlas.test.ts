@@ -35,7 +35,7 @@ describe("ADR-277/278 dedicated exposure art", () => {
     vi.useFakeTimers(); document.body.innerHTML = '<div id="game-root"></div>';
     const w = new World({ seed:1, maxEntities:4096 }); G.installGameplay(w, {}); const p = G.spawnPlayer(w, {x:0,y:0});
     G.contractDisease(w,p,"wound_infection"); const hud=mountHud(()=>w,()=>p);await Promise.resolve();await Promise.resolve();
-    for(const [seconds,key] of [[0,"infected"],[180,"festering"],[360,"septic"]] as const){
+    for(const [seconds,key] of [[0,"infected"],[G.INFECTION_FESTERING_SECONDS,"festering"],[G.INFECTION_SEPTIC_SECONDS,"septic"]] as const){
       w.tick=seconds*20;vi.advanceTimersByTime(250);await Promise.resolve();
       const chip=document.querySelector(`[data-status="${key}"]`)!;expect(chip).not.toBeNull();expect(chip.getAttribute("data-disease")).toBe("wound_infection");
       expect(atlas.url).toHaveBeenCalledWith(key);expect(chip.querySelector("img")?.src).toBe(`data:image/png;base64,${key}`);
