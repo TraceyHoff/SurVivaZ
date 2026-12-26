@@ -60,6 +60,27 @@ export function weatherTargetsAt(kind: number, intensity: number, localTempC?: n
   return t;
 }
 
+/** Pack C sleet gate: local air temperature within [-2, +2] deg C while it is precipitating (Rain / Storm / Snow).
+ *  weatherTargetsAt turns cold rain into snow below 0 and warm snow into rain at/above 0, so near freezing the
+ *  screen-space pass would show only one phase; sleet shows both as a 50/50 rain + snow blend. */
+export const SLEET_TEMP_RANGE_C: readonly [number, number] = [-2, 2];
+export function isSleetTemp(localTempC: number | undefined): boolean {
+  return localTempC !== undefined && Number.isFinite(localTempC) && localTempC >= SLEET_TEMP_RANGE_C[0] && localTempC <= SLEET_TEMP_RANGE_C[1];
+}
+const sleetScratch = new WeakMap<WeatherLevels, WeatherLevels>();
+/** Levels for the precipitation passes during sleet: rain = snow = half the precipitation. Returns the input
+ *  object itself (no allocation) outside the sleet gate; otherwise a reused copy so the smoothed state is untouched. */
+export function sleetBlendLevels<T extends WeatherLevels>(levels: T, localTempC: number | undefined, kind?: number): T {
+  if (!isSleetTemp(localTempC)) return levels;
+  if (kind !== undefined && kind !== WeatherKindId.Rain && kind !== WeatherKindId.Storm && kind !== WeatherKindId.Snow) return levels;
+  const p = Math.max(levels.rain, levels.snow);
+  if (p <= 0.01) return levels;
+  let out = sleetScratch.get(levels) as T | undefined;
+  if (!out) { out = { ...levels }; sleetScratch.set(levels, out); } else Object.assign(out, levels);
+  out.rain = p * 0.5; out.snow = p * 0.5;
+  return out;
+}
+
 /** One Canvas2D precipitation / wind-streak drop (ADR-628): screen-space head position, tail offset, size, and alpha. */
 export interface PrecipDrop { x: number; y: number; dx: number; dy: number; size: number; alpha: number }
 const frac = (v: number): number => v - Math.floor(v);

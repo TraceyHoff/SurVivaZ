@@ -8,6 +8,77 @@ import { WeatherKindId, type WeatherLevels } from "./weather.js";
 import { resolveDirectionalFxId, windDirName8, type WindSeasonName } from "./wind.js";
 import type { VfxLayer, VfxInstance } from "./vfx.js";
 import { TileId } from "./ids.js";
+
+import { projectWindToScreen, createScreenWind } from "./wind.js";
+
+/** Pack C: directional blowing wind & seasonal weather VFX (fx_weather_wind + fx_weather_wind_ribbons, residency "stream").
+ *  Every directional ribbon / streak is authored along +X, so spawns pass VfxSpawn.rotation = the isometric
+ *  screen-space angle of the live wind (projectWindToScreen), and ground splashes mirror with flipX when the
+ *  screen wind blows left. Rates / caps / speeds follow weather_vfx_params.json. */
+export interface WindVfxSpec { key: string; rate: number; cap: number }
+export const WIND_VFX = {
+  gust: {
+    summer: { key: "fx_ww_gust_summer", minWind: 0.25, rate: 0.9, cap: 10, speedMul: 3.2, scale: [0.9, 1.4], alpha: [0.45, 0.72], lifetime: [0.8, 1.3] },
+    fall: { key: "fx_ww_gust_fall", minWind: 0.22, rate: 1.2, cap: 12, speedMul: 3.6, scale: [0.9, 1.45], alpha: [0.5, 0.78], lifetime: [0.75, 1.2] },
+    winter: { key: "fx_ww_gust_winter", minWind: 0.25, rate: 1.3, cap: 14, speedMul: 4.2, scale: [0.95, 1.5], alpha: [0.55, 0.82], lifetime: [0.65, 1.1] },
+    spring: { key: "fx_ww_gust_spring", minWind: 0.22, rate: 1.0, cap: 10, speedMul: 3.3, scale: [0.85, 1.35], alpha: [0.48, 0.74], lifetime: [0.8, 1.3] },
+  },
+  blizzardSheet: { key: "fx_ww_blizzard_sheet", minWind: 0.55, minSnow: 0.4, rate: 4.5, cap: 24, speedMul: 4.8, scale: [1.1, 1.7], alpha: [0.55, 0.8], lifetime: [0.7, 1.15] },
+  stormSquall: { key: "fx_ww_storm_squall", minWind: 0.65, minRain: 0.4, rate: 3.2, cap: 18, speedMul: 4.5, scale: [1.1, 1.65], alpha: [0.4, 0.68], lifetime: [0.65, 1.1] },
+  rainLight: { key: "fx_ww_rain_light", rate: 4.0, cap: 32, fallVz: -8.5, windMul: 2.4, scale: [0.7, 1.0], alpha: 0.75 },
+  rainHeavy: { key: "fx_ww_rain_heavy", rate: 6.0, cap: 42, fallVz: -11.0, windMul: 3.2, scale: [0.85, 1.2], alpha: 0.85 },
+  rainSplash: { key: "fx_ww_rain_splash", rate: 5.5, cap: 28, z: 0.02, lifetime: 0.28, scale: [0.65, 1.0], alpha: 0.8 },
+  sleetStreak: { key: "fx_ww_sleet_streak", rate: 5.0, cap: 36, fallVz: -9.5, windMul: 2.8, scale: [0.75, 1.05], alpha: 0.9 },
+  sleetBounce: { key: "fx_ww_sleet_bounce", rate: 4.5, cap: 24, z: 0.02, lifetime: 0.3, scale: [0.65, 0.95], alpha: 0.88 },
+  snowSm: { key: "fx_ww_snowflake_sm", rate: 6.0, cap: 40, fallVz: -0.9, windMul: 1.1, scale: [0.65, 0.9], alpha: 0.8 },
+  snowMd: { key: "fx_ww_snowflake_md", rate: 4.5, cap: 32, fallVz: -1.2, windMul: 1.4, scale: [0.75, 1.0], alpha: 0.9 },
+  snowLg: { key: "fx_ww_snowflake_lg", rate: 2.2, cap: 16, fallVz: -1.5, windMul: 1.7, scale: [0.8, 1.15], alpha: 0.95 },
+  blizzardPellet: { key: "fx_ww_blizzard_pellet", rate: 7.0, cap: 38, fallVz: -2.4, windMul: 4.2, scale: [0.85, 1.2], alpha: 0.88 },
+  carried: {
+    fall: [
+      { key: "fx_ww_leaf_maple", rate: 1.4, cap: 20, fallVz: [-0.55, -0.9], windMul: [0.6, 1.3], scale: [0.65, 0.95], alpha: 0.95 },
+      { key: "fx_ww_leaf_oak", rate: 1.2, cap: 18, fallVz: [-0.5, -0.85], windMul: [0.55, 1.2], scale: [0.65, 0.95], alpha: 0.95 },
+    ],
+    spring: [
+      { key: "fx_ww_petal_blossom", rate: 1.6, cap: 24, fallVz: [-0.35, -0.65], windMul: [0.6, 1.25], scale: [0.6, 0.9], alpha: 0.92 },
+      { key: "fx_ww_spring_seed", rate: 0.8, cap: 12, fallVz: [-0.4, -0.7], windMul: [0.5, 1.1], scale: [0.6, 0.85], alpha: 0.92 },
+    ],
+    winter: [
+      { key: "fx_ww_winter_flurry", rate: 1.8, cap: 22, fallVz: [-0.3, -0.6], windMul: [1.0, 2.0], scale: [0.75, 1.15], alpha: 0.85 },
+      { key: "fx_ww_ice_mote", rate: 1.2, cap: 16, fallVz: [-0.15, -0.4], windMul: [0.7, 1.4], scale: [0.55, 0.85], alpha: 0.88, emissive: true },
+    ],
+    summer: [
+      { key: "fx_ww_summer_pollen", rate: 1.3, cap: 18, fallVz: [-0.1, 0.15], windMul: [0.5, 1.1], scale: [0.6, 0.9], alpha: 0.9 },
+      { key: "fx_ww_summer_dust", rate: 1.5, cap: 20, fallVz: [0.0, 0.12], windMul: [1.2, 2.2], scale: [0.75, 1.15], alpha: 0.72, zRange: [0.15, 0.7] },
+    ],
+  },
+} as const;
+
+/** All 23 Pack C sprite keys. */
+export const WIND_VFX_KEYS: readonly string[] = [
+  ...Object.values(WIND_VFX.gust).map((g) => g.key), WIND_VFX.blizzardSheet.key, WIND_VFX.stormSquall.key,
+  WIND_VFX.rainLight.key, WIND_VFX.rainHeavy.key, WIND_VFX.rainSplash.key, WIND_VFX.sleetStreak.key, WIND_VFX.sleetBounce.key,
+  WIND_VFX.snowSm.key, WIND_VFX.snowMd.key, WIND_VFX.snowLg.key, WIND_VFX.blizzardPellet.key,
+  ...Object.values(WIND_VFX.carried).flat().map((c) => c.key),
+];
+
+const windScratch = createScreenWind();
+/** Isometric screen-space wind for a world wind vector (tile/s) at camera quarter-turn viewQ.
+ *  angle: radians of the screen wind (+x right, +y down; matches VfxSpawn.rotation). sx/sy: signed screen
+ *  components proportional to the wind speed (raw projection x speed). */
+export function screenWindOf(wind: { x: number; y: number }, viewQ: number, tileAspect = 0.5): { angle: number; sx: number; sy: number; mag: number } {
+  const mag = Math.hypot(wind.x, wind.y);
+  if (mag < 1e-5) return { angle: 0, sx: 0, sy: 0, mag: 0 };
+  const sw = projectWindToScreen(Math.atan2(wind.y, wind.x), mag, 1, viewQ, tileAspect, windScratch);
+  return { angle: Math.atan2(sw.rawY, sw.rawX), sx: sw.rawX * mag, sy: sw.rawY * mag, mag };
+}
+
+/** Screen rotation for a falling streak authored along +X: vertical (pi/2, straight down) in calm air,
+ *  tilting toward the screen wind as it strengthens. fallSpeed > 0 is the downward speed. */
+export function precipStreakRotation(fallSpeed: number, sx: number, sy: number, windMul: number): number {
+  const vx = sx * windMul;
+  return Math.atan2(Math.abs(fallSpeed) + sy * windMul * 0.55, vx);
+}
 import type { SxParticles } from "@engine/core";
 
 export interface WeatherFxKind { key: string; /** spawns per second per 100 visible tiles at full level */ rate: number; cap: number }
@@ -174,8 +245,8 @@ export function dustDevilLevel(kind: number, a: Pick<AmbientInput, "summer" | "w
 export interface WeatherFxView { /** visible tile-space box */ x0: number; y0: number; x1: number; y1: number; tiles: number }
 
 export class WeatherFx {
-  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], spindrift: [], gust: [], boughDrop: [], icicleGlint: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [], butterfly: [], dragonfly: [], moth: [] };
-  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, spindrift: 0, gust: 0, boughDrop: 0, icicleGlint: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0, butterfly: 0, dragonfly: 0, moth: 0 };
+  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], spindrift: [], gust: [], boughDrop: [], icicleGlint: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [], butterfly: [], dragonfly: [], moth: [], wwGustSummer: [], wwGustFall: [], wwGustWinter: [], wwGustSpring: [], wwBlizSheet: [], wwSquall: [], wwRainL: [], wwRainH: [], wwSplash: [], wwSleet: [], wwSleetB: [], wwSnowSm: [], wwSnowMd: [], wwSnowLg: [], wwPellet: [], wwLeafMaple: [], wwLeafOak: [], wwPetal: [], wwSeed: [], wwFlurry: [], wwIce: [], wwPollen: [], wwDust: [] };
+  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, spindrift: 0, gust: 0, boughDrop: 0, icicleGlint: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0, butterfly: 0, dragonfly: 0, moth: 0, wwGustSummer: 0, wwGustFall: 0, wwGustWinter: 0, wwGustSpring: 0, wwBlizSheet: 0, wwSquall: 0, wwRainL: 0, wwRainH: 0, wwSplash: 0, wwSleet: 0, wwSleetB: 0, wwSnowSm: 0, wwSnowMd: 0, wwSnowLg: 0, wwPellet: 0, wwLeafMaple: 0, wwLeafOak: 0, wwPetal: 0, wwSeed: 0, wwFlurry: 0, wwIce: 0, wwPollen: 0, wwDust: 0 };
   /** ADR-800: the one live dust devil (position in tile space), plus the wait until the next formation attempt. */
   private devil: { x: number; y: number; ox: number; oy: number; age: number; life: number; spin: number } | undefined;
   private devilWait = 0;
@@ -189,6 +260,12 @@ export class WeatherFx {
   scale = 1;
   /** ADR-816: current snow accumulation depth (0..1) for ground-level spindrift. */
   snowDepth = 0;
+  /** Pack C: blended season weights (renderer writes seasonVisual) for seasonal wind-carried particles + gust ribbons. */
+  seasonWeights: { summer: number; fall: number; winter: number; spring: number } = { summer: 1, fall: 0, winter: 0, spring: 0 };
+  /** Pack C: local air temperature (deg C); sleet sprites spawn when it is within [-2, +2] during precipitation. */
+  localTempC: number | undefined = undefined;
+  /** Pack C: live directional wind VFX counts (diag / tests). */
+  windVfxCounts(): Record<string, number> { this.prune(); const o: Record<string, number> = {}; for (const k in this.live) if (k.startsWith("ww")) o[k] = this.live[k]!.length; return o; }
   /** View quarter 0..3 for directional VFX sprite lookup & flipX orientation. */
   viewQuarter = 0;
   /** Active season suffix for directional/seasonal VFX lookup. */
@@ -203,7 +280,7 @@ export class WeatherFx {
   insectCounts(): { butterfly: number; dragonfly: number; moth: number; total: number } { this.prune(); const b = this.live.butterfly!.length, d = this.live.dragonfly!.length, m = this.live.moth!.length; return { butterfly: b, dragonfly: d, moth: m, total: b + d + m }; }
   private prune(): void { for (const k in this.live) { const a = this.live[k]!; let w = 0; for (const v of a) if (!v.dead) a[w++] = v; a.length = w; } }
 
-  update(vfx: VfxLayer, idOf: (key: string) => number | undefined, kind: number, ws: Pick<WeatherLevels, "snow" | "wind">, daylight: number,
+  update(vfx: VfxLayer, idOf: (key: string) => number | undefined, kind: number, ws: Pick<WeatherLevels, "snow" | "wind"> & { rain?: number }, daylight: number,
     wind: { x: number; y: number }, view: WeatherFxView, dt: number, rnd: () => number = Math.random, ambient?: AmbientInput): void {
     this.prune(); const lv = weatherFxLevels(kind, ws, daylight); const area = Math.max(1, view.tiles) / 100;
     const windMag = Math.hypot(wind.x, wind.y);
@@ -391,6 +468,84 @@ export class WeatherFx {
             if (Math.hypot(px - cx, py - cy) >= DUST_DEVIL.minCentreDist) { this.devil = { x: px, y: py, ox: px, oy: py, age: 0, life: DUST_DEVIL.lifeSeconds[0] + rnd() * (DUST_DEVIL.lifeSeconds[1] - DUST_DEVIL.lifeSeconds[0]), spin: rnd() * Math.PI * 2 }; formed = true; }
           }
           if (!formed) this.devilWait = DUST_DEVIL.retrySeconds[0] + rnd() * (DUST_DEVIL.retrySeconds[1] - DUST_DEVIL.retrySeconds[0]);
+        }
+      }
+    }
+  
+    // Pack C: directional blowing wind & seasonal weather sprites (fx_ww_*), rotated to the live screen wind.
+    {
+      const scr = screenWindOf(wind, this.viewQuarter);
+      const outdoors = ambient ? clamp01(ambient.outdoors) : 1;
+      const rain = clamp01(ws.rain ?? (kind === WeatherKindId.Rain || kind === WeatherKindId.Storm ? 1 : 0));
+      const snow = clamp01(ws.snow);
+      const windLvl = clamp01(ws.wind);
+      const sw4 = this.seasonWeights;
+      const tC = this.localTempC;
+      const sleet = tC !== undefined && Number.isFinite(tC) && tC >= -2 && tC <= 2 && (rain > 0.05 || snow > 0.05);
+      const sleetLvl = sleet ? Math.max(rain, snow) : 0;
+      const step = Math.min(0.1, dt);
+      const lerp = (r: readonly number[], t: number): number => r[0]! + (r[1]! - r[0]!) * t;
+      const spawnBucket = (bucket: string, key: string, level: number, rate: number, cap0: number, emit: (x: number, y: number, id: number) => VfxInstance): void => {
+        const live = this.live[bucket]!;
+        if (level <= 0.02 || outdoors <= 0.02) { this.acc[bucket] = 0; return; }
+        const id = idOf(key); if (id === undefined) return;
+        const lv = level * outdoors;
+        const cap = Math.round(cap0 * this.scale * lv); this.acc[bucket]! += rate * this.scale * lv * area * step;
+        while (this.acc[bucket]! >= 1) {
+          this.acc[bucket]! -= 1; if (live.length >= cap) { this.acc[bucket] = 0; break; }
+          live.push(emit(view.x0 + rnd() * (view.x1 - view.x0), view.y0 + rnd() * (view.y1 - view.y0), id));
+        }
+      };
+      type Ribbon = { key: string; speedMul: number; scale: readonly number[]; alpha: readonly number[]; lifetime: readonly number[] };
+      const ribbon = (b: Ribbon, z0: number, z1: number) => (x: number, y: number, id: number): VfxInstance => vfx.spawn({ spriteId: id, x, y, z: z0 + rnd() * (z1 - z0),
+        vx: wind.x * b.speedMul, vy: wind.y * b.speedMul, rotation: scr.angle, lifetime: lerp(b.lifetime, rnd()), age: rnd() * 0.2,
+        scale: lerp(b.scale, rnd()), emissive: false, fade: true, alpha: lerp(b.alpha, rnd()) });
+      const gustBucket = { summer: "wwGustSummer", fall: "wwGustFall", winter: "wwGustWinter", spring: "wwGustSpring" } as const;
+      for (const sn of ["summer", "fall", "winter", "spring"] as const) {
+        const g = WIND_VFX.gust[sn];
+        const lvl = windLvl >= g.minWind ? Math.min(1, sw4[sn]) * Math.min(1, (windLvl - g.minWind) / 0.4 + 0.25) : 0;
+        spawnBucket(gustBucket[sn], g.key, lvl, g.rate, g.cap, ribbon(g, 0.6, 2.4));
+      }
+      const bs = WIND_VFX.blizzardSheet;
+      spawnBucket("wwBlizSheet", bs.key, snow >= bs.minSnow && windLvl >= bs.minWind ? Math.min(1, snow * windLvl * 1.4) : 0, bs.rate, bs.cap, ribbon(bs, 0.3, 2.2));
+      const sq = WIND_VFX.stormSquall;
+      spawnBucket("wwSquall", sq.key, rain >= sq.minRain && windLvl >= sq.minWind ? Math.min(1, rain * windLvl * 1.4) : 0, sq.rate, sq.cap, ribbon(sq, 0.8, 3.0));
+      type Streak = { key: string; fallVz: number; windMul: number; scale: readonly number[]; alpha: number };
+      const streak = (p: Streak, z0: number, z1: number) => (x: number, y: number, id: number): VfxInstance => vfx.spawn({ spriteId: id, x, y, z: z0 + rnd() * (z1 - z0),
+        vx: wind.x * p.windMul, vy: wind.y * p.windMul, vz: p.fallVz, rotation: precipStreakRotation(p.fallVz, scr.sx, scr.sy, p.windMul),
+        lifetime: 0.9 + rnd() * 0.5, age: rnd() * 0.3, scale: lerp(p.scale, rnd()), emissive: false, fade: true, alpha: p.alpha });
+      const flake = (p: Streak) => (x: number, y: number, id: number): VfxInstance => vfx.spawn({ spriteId: id, x, y, z: 5 + rnd() * 6,
+        vx: wind.x * p.windMul, vy: wind.y * p.windMul, vz: p.fallVz, lifetime: 3 + rnd() * 1.5, age: rnd(), scale: lerp(p.scale, rnd()), emissive: false, fade: true, alpha: p.alpha });
+      const impact = (p: { z: number; lifetime: number; scale: readonly number[]; alpha: number }) => (x: number, y: number, id: number): VfxInstance => vfx.spawn({ spriteId: id, x, y, z: p.z,
+        flipX: scr.sx < 0, lifetime: p.lifetime, scale: lerp(p.scale, rnd()), emissive: false, fade: true, alpha: p.alpha });
+      const heavy = kind === WeatherKindId.Storm || rain > 0.7;
+      const rl = WIND_VFX.rainLight, rh = WIND_VFX.rainHeavy;
+      spawnBucket("wwRainL", rl.key, heavy ? 0 : rain, rl.rate, rl.cap, streak(rl, 4, 8));
+      spawnBucket("wwRainH", rh.key, heavy ? rain : 0, rh.rate, rh.cap, streak(rh, 4, 8));
+      const rs = WIND_VFX.rainSplash;
+      spawnBucket("wwSplash", rs.key, rain, rs.rate, rs.cap, impact(rs));
+      const ss = WIND_VFX.sleetStreak, sb = WIND_VFX.sleetBounce;
+      spawnBucket("wwSleet", ss.key, sleetLvl, ss.rate, ss.cap, streak(ss, 4, 8));
+      spawnBucket("wwSleetB", sb.key, sleetLvl, sb.rate, sb.cap, impact(sb));
+      const blizzard = kind === WeatherKindId.Blizzard;
+      const sm = WIND_VFX.snowSm, md = WIND_VFX.snowMd, lg = WIND_VFX.snowLg;
+      spawnBucket("wwSnowSm", sm.key, snow, sm.rate, sm.cap, flake(sm));
+      spawnBucket("wwSnowMd", md.key, snow, md.rate, md.cap, flake(md));
+      spawnBucket("wwSnowLg", lg.key, snow, lg.rate, lg.cap, flake(lg));
+      const bp = WIND_VFX.blizzardPellet;
+      spawnBucket("wwPellet", bp.key, blizzard || (snow > 0.3 && windLvl > 0.55) ? Math.max(snow, blizzard ? 0.35 : 0) : 0, bp.rate, bp.cap, streak(bp, 1, 4));
+      const carry = 0.35 + 0.65 * windLvl;
+      const carriedBuckets: Record<string, string> = { fx_ww_leaf_maple: "wwLeafMaple", fx_ww_leaf_oak: "wwLeafOak", fx_ww_petal_blossom: "wwPetal", fx_ww_spring_seed: "wwSeed",
+        fx_ww_winter_flurry: "wwFlurry", fx_ww_ice_mote: "wwIce", fx_ww_summer_pollen: "wwPollen", fx_ww_summer_dust: "wwDust" };
+      for (const sn of ["summer", "fall", "winter", "spring"] as const) {
+        for (const c of WIND_VFX.carried[sn]) {
+          const zr: readonly number[] | undefined = "zRange" in c ? c.zRange : undefined;
+          const emis: boolean = "emissive" in c ? c.emissive : false;
+          spawnBucket(carriedBuckets[c.key]!, c.key, sw4[sn] * carry, c.rate, c.cap, (x, y, id) => {
+            const m = lerp(c.windMul, rnd());
+            return vfx.spawn({ spriteId: id, x, y, z: zr ? lerp(zr, rnd()) : 2.5 + rnd() * 3.5, vz: lerp(c.fallVz, rnd()), vx: wind.x * m, vy: wind.y * m,
+              lifetime: 3.5 + rnd() * 2, age: rnd() * 0.5, scale: lerp(c.scale, rnd()), emissive: emis, fade: true, alpha: c.alpha });
+          });
         }
       }
     }

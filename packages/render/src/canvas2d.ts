@@ -34,7 +34,7 @@ import { SpriteFlag, TileId } from "./ids.js";
 import { GroundArt, groundHash, groundLayers, GroundLayerKind, type GroundLayer } from "./groundArt.js";
 import { STATE_ANIMS, type AtlasSource } from "./assets/atlasManager.js";
 import { applySkyEvents, computeDayLighting, dimForWeather, undergroundInto } from "./timeOfDay.js";
-import { precipDrops, visibilityFromWeather, weatherTargetsAt, type WeatherLevels } from "./weather.js";
+import { precipDrops, visibilityFromWeather, weatherTargetsAt, sleetBlendLevels, type WeatherLevels } from "./weather.js";
 import { WIND_SEASON_NAMES, createScreenWind, defaultSwayForKey, projectWindToScreen, seasonWindProfile, windGustFactor } from "./wind.js";
 import { SEASON_GROUND, SeasonArt, seasonGroundRgb, seasonSpritePixels, seasonVisual, SUMMER_VISUAL, type SeasonVisual } from "./season.js";
 import { readDayFraction, readDayNumber, readWeather, readWind } from "./env.js";
@@ -758,7 +758,7 @@ export class Canvas2DRenderer {
     const gust = windGustFactor(time, 0, Math.max(wt.wind, sw.strength));
     this.windDirPair[0] = sw.sx; this.windDirPair[1] = sw.sy;
     this.weatherWindStr = Math.max(wt.wind, sw.strength) * gust * sWind.ampMul;
-    this.weatherFx.viewQuarter = this.camera.iso.view ?? 0; this.weatherFx.seasonName = WIND_SEASON_NAMES[this.sv.art];
+    this.weatherFx.viewQuarter = this.camera.iso.view ?? 0; this.weatherFx.seasonName = WIND_SEASON_NAMES[this.sv.art]; this.weatherFx.seasonWeights = this.sv; this.weatherFx.localTempC = this.precipTempC;
     const iso = this.camera.iso, hw = iso.tileW / 2, hh = iso.tileH / 2; const sx0 = -ox / s, sx1 = (this.w - ox) / s, sy0 = -oy / s, sy1 = (this.h - oy) / s;
     const t = (a: number, b: number): [number, number] => { const w = fromView((a / hw + b / hh) / 2, (b / hh - a / hw) / 2, iso.view ?? 0); return [w.x, w.y]; }; const A = t(sx0, sy0), B = t(sx1, sy0), C = t(sx0, sy1), D = t(sx1, sy1);
     this.weatherFx.update(this.wvfx, (k) => reg.ids.sprites.tryId(k), kind, wt, daylight, { x: Math.cos(dir) * wv, y: Math.sin(dir) * wv },
@@ -767,7 +767,13 @@ export class Canvas2DRenderer {
     for (const v of this.wvfx.active) {
       const age = time - v.born; let f; try { f = reg.dirFrame(v.spriteId, "idle", 0, age); } catch { continue; } const img = this.image(f.atlas.key); if (!img) continue;
       const p = worldToScreen(v.x, v.y, v.z, iso); const k = v.scale; g.globalAlpha = Math.max(0, Math.min(1, v.alpha * (v.fade ? 1 - age / v.lifetime : 1)));
-      g.drawImage(img, f.x, f.y, f.w, f.h, p.sx - f.anchorX * k, p.sy - f.anchorY * k, f.w * k, f.h * k); stats.drawCalls++;
+      // Pack C: honour VfxSpawn rotation (screen radians around the anchor) + flipX so directional wind ribbons,
+      // blowing rain / sleet / blizzard streaks and downwind splashes orient exactly like WebGL2 / WebGPU.
+      if (v.rotation || v.flipX) {
+        g.save(); g.translate(p.sx, p.sy); if (v.rotation) g.rotate(v.rotation); if (v.flipX) g.scale(-1, 1);
+        g.drawImage(img, f.x, f.y, f.w, f.h, -f.anchorX * k, -f.anchorY * k, f.w * k, f.h * k); g.restore();
+      } else g.drawImage(img, f.x, f.y, f.w, f.h, p.sx - f.anchorX * k, p.sy - f.anchorY * k, f.w * k, f.h * k);
+      stats.drawCalls++;
     }
     g.globalAlpha = 1;
   }
@@ -1134,7 +1140,7 @@ export class Canvas2DRenderer {
     flushGlass(Infinity);
     // ADR-246: weather sprites (same spawner as WebGL2, half the rate), over the scene and under the lightmap
     if (reg) this.drawWeatherFx(world, reg, wr.kind, wt, day.daylight, time, s, ox, oy, stats);
-    this.drawPrecip(wt, time, stats); // ADR-628: the fallback's own rain / snow / fog (was: no precipitation at all)
+    this.drawPrecip(sleetBlendLevels(wt, this.precipTempC, wr.kind), time, stats); // ADR-628: the fallback's own rain / snow / fog (was: no precipitation at all)
     // ADR-216: real lightmap (ambient + additive iso light ellipses) multiplied onto the scene, like the WebGL LightPass
     g.setTransform(1, 0, 0, 1, 0, 0);
     const a = day.ambient;
