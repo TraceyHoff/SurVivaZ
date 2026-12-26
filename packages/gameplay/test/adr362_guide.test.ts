@@ -43,6 +43,13 @@ import powerRaw from "../data/power.json";
 import floodRawJson from "../data/flood.json";
 import animalSkillsRaw from "../data/animal_skills.json";
 import zombiesRaw from "../data/zombies.json";
+import stanceRaw from "../data/stance.json";
+import roadsRaw from "../data/roads.json";
+import fishingRaw from "../data/fishing.json";
+import movementRaw from "../data/movement.json";
+import { AUTO_SPRINT_SECONDS } from "../src/systems/auto-sprint.js";
+import { QUALITY_DAMAGE_MUL, QUALITY_GEAR_MUL } from "../src/quality.js";
+import { TERRAIN } from "../src/terrain_depth.js";
 import kbmRaw from "../../input/profiles/keyboardMouse.json";
 import { CARE_CURE_SECONDS, FLU_AFTER_SECONDS } from "../src/diseases.js";
 import { temperatureTier, wetnessStage } from "../src/exposure-stages.js";
@@ -61,9 +68,11 @@ const testDir = dirname(fileURLToPath(import.meta.url));
 const menuSrc = readFileSync(join(testDir, "../../../apps/client/src/game-menus.ts"), "utf8");
 
 const SECTION_IDS = [
-  "getting-started", "controls", "icons", "diseases", "temperature", "cooking", "building",
-  "ai-humans", "animals", "mounts-vehicles", "crops-farming", "storage", "electricity", "seasons-weather",
-  "weather-stations", "floods", "skills", "combat-defence", "multiplayer-clans",
+  "getting-started", "controls", "icons", "diseases", "temperature", "cooking",
+  "crafting-gear", "building", "ai-humans", "animals", "fishing-hunting",
+  "mounts-vehicles", "crops-farming", "storage", "electricity", "seasons-weather",
+  "weather-stations", "floods", "world-exploration", "skills", "combat-defence",
+  "bestiary", "multiplayer-clans",
 ] as const;
 
 // ---- independent expectations (recomputed from the raw source files, not from the loader) ------------
@@ -326,6 +335,41 @@ const EXPECTED: Record<string, string> = {
   "skills.pointsPerLevel": String((skillsRaw as unknown as { treeLevels: { pointsPerLevel: number } }).treeLevels.pointsPerLevel),
   "skills.maxLevel": String((skillsRaw as unknown as { treeLevels: { maxLevel: number } }).treeLevels.maxLevel),
   "skills.respecBase": String((skillsRaw as unknown as { respec: { base: number } }).respec.base),
+  // ADR-871: accuracy fixes & complete system coverage
+  "building.ownDemolishRefund": "100%",
+  "building.undergroundDepth": String(TERRAIN.undergroundDepth),
+  "building.undergroundTemp": `${cToF(TERRAIN.undergroundTempC)} °F`,
+  "building.wellCapacity": String((environmentRaw as unknown as { wells: { capacity: number } }).wells.capacity),
+  "building.roadPavedSpeed": `×${(roadsRaw as unknown as { roads: { surfaces: { key: string; speedMul: number }[] } }).roads.surfaces.find((s) => s.key === "paved")!.speedMul}`,
+  "building.roadPavedVehicleSpeed": `×${(roadsRaw as unknown as { roads: { surfaces: { key: string; vehicleMul: number }[] } }).roads.surfaces.find((s) => s.key === "paved")!.vehicleMul}`,
+  "building.tierCount": String((tiersRaw as unknown as { tiers: unknown[] }).tiers.length),
+  "crafting.fineDamageMul": `×${QUALITY_DAMAGE_MUL[1]}`,
+  "crafting.fineGearMul": `×${QUALITY_GEAR_MUL[1]}`,
+  "crafting.masterworkDamageMul": `×${QUALITY_DAMAGE_MUL[2]}`,
+  "crafting.masterworkGearMul": `×${QUALITY_GEAR_MUL[2]}`,
+  "crafting.repairCostFrac": `${Math.round(((tiersRaw as unknown as { tiers: { repairMul: number }[] }).tiers[1]!.repairMul) * 100)}%`,
+  "combat.blockArcDeg": String((stanceRaw as unknown as { blockArcDeg: number }).blockArcDeg),
+  "combat.blockMeleeReduction": `${Math.round((stanceRaw as unknown as { blockMeleeReduction: number }).blockMeleeReduction * 100)}%`,
+  "combat.crouchNoiseMul": `×${(stanceRaw as unknown as { crouchNoiseMul: number }).crouchNoiseMul}`,
+  "combat.crouchSightMul": `×${(stanceRaw as unknown as { crouchSightMul: number }).crouchSightMul}`,
+  "combat.encumberedFrom": `${Math.round((movementRaw as unknown as { encumberedFrom: number }).encumberedFrom * 100)}%`,
+  "combat.encumberedMinMul": `×${(movementRaw as unknown as { encumberedMinMul: number }).encumberedMinMul}`,
+  "combat.snufferMinLevel": String((zombiesRaw as unknown as { zombies: { key: string; minPlayerLevel?: number }[] }).zombies.find((z) => z.key === "zombie_snuffer")!.minPlayerLevel!),
+  "combat.hordeGraceDays": String((roadsRaw as unknown as { hordes: { graceDaysDefault: number } }).hordes.graceDaysDefault),
+  "combat.hordeLowLevelMul": `×${(roadsRaw as unknown as { hordes: { lowLevelGraceMul: number } }).hordes.lowLevelGraceMul}`,
+  "movement.autoSprintSeconds": `${AUTO_SPRINT_SECONDS} s`,
+  "sleep.timeSkipMul": `×${(stanceRaw as unknown as { timeSkipMul: number }).timeSkipMul}`,
+  "sleep.goodHours": String((stanceRaw as unknown as { sleepQuality: { goodHours: number } }).sleepQuality.goodHours),
+  "farming.soilRepeatPenalty": String((farmingRaw as unknown as { soil: { sameKindPenalty: number } }).soil.sameKindPenalty),
+  "farming.soilRotationBonus": String((farmingRaw as unknown as { soil: { rotationBonus: number } }).soil.rotationBonus),
+  "farming.soilFertilizerRestore": String((farmingRaw as unknown as { soil: { fertilizerRestore: number } }).soil.fertilizerRestore),
+  "farming.pollinationRadiusTiles": `${(farmingRaw as unknown as { pollination: { radius: number } }).pollination.radius} tiles`,
+  "farming.pollinationBonus": String((farmingRaw as unknown as { pollination: { bonus: number } }).pollination.bonus),
+  "fishing.speciesCount": String(Object.keys((fishingRaw as unknown as { species: Record<string, unknown> }).species).length),
+  "fishing.filletRecipeCount": String((recipesRaw as unknown as { recipes: { key: string }[] }).recipes.filter((r) => r.key.includes("fillet")).length),
+  "fishing.runSeason": (["Summer", "Fall", "Winter", "Spring"][(fishingRaw as unknown as { runSeason: number }).runSeason] ?? "Fall"),
+  "weather.regionCellTiles": `${(environmentRaw as unknown as { weatherRegions: { cellTiles: number } }).weatherRegions.cellTiles} tiles`,
+  "weather.iceFreezeTemp": `${cToF(FREEZING_C)} °F`,
 };
 
 type GuideItemRaw = { text?: string; fact?: string; format?: string; label?: string; keys?: string[]; action?: string; actions?: string[]; verify?: string; image?: string; caption?: string };

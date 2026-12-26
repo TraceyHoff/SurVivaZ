@@ -37,6 +37,15 @@ import powerRaw from "../data/power.json";
 import floodRaw from "../data/flood.json";
 import recipesRaw from "../data/recipes.json";
 import itemsRaw from "../data/items.json";
+import stanceRaw from "../data/stance.json";
+import roadsRaw from "../data/roads.json";
+import fishingRaw from "../data/fishing.json";
+import movementRaw from "../data/movement.json";
+import aiRaw from "../data/ai.json";
+import zombiesRaw from "../data/zombies.json";
+import { AUTO_SPRINT_SECONDS } from "./systems/auto-sprint.js";
+import { QUALITY_DAMAGE_MUL, QUALITY_GEAR_MUL } from "./quality.js";
+import { TERRAIN } from "./terrain_depth.js";
 import { INVENTORY_SLOTS, PACK_SLOTS } from "./components.js";
 import { defaultDefs } from "./data.js";
 import { StationKind, WeatherKind } from "./defs.js";
@@ -77,7 +86,16 @@ export interface GuideKeysItem {
 /** An action image (ADR-364): `image` is an id in the client's GUIDE_ACTION_IMAGES registry; `caption`
  *  is prose (no digits), shown under the composed picture. */
 export interface GuideImageItem { readonly image: string; readonly caption: string }
-export type GuideItem = GuideTextItem | GuideFactItem | GuideKeysItem | GuideImageItem;
+/** ADR-871: a compact Bestiary creature card backed by live stats from zombies.json / ai.json. */
+export interface GuideCreatureItem {
+  readonly creature: string;
+  readonly name: string;
+  readonly category: "Zombie" | "Predator" | "Defensive" | "Prey";
+  readonly icon: GuideIconRef;
+  readonly summary: string;
+  readonly tip: string;
+}
+export type GuideItem = GuideTextItem | GuideFactItem | GuideKeysItem | GuideImageItem | GuideCreatureItem;
 export interface GuideSection {
   readonly id: string;
   readonly title: string;
@@ -103,8 +121,18 @@ export interface GuideQuickStart {
 export type ResolvedGuideItem =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "fact"; readonly label: string; readonly value: string; readonly icon: GuideRowIcon | undefined }
-  | { readonly kind: "keys"; readonly keys: readonly string[]; readonly label: string }
-  | { readonly kind: "image"; readonly image: string; readonly caption: string };
+  | { readonly kind: "keys"; readonly keys: readonly string[]; readonly label: string; readonly action?: string; readonly actions?: readonly string[]; readonly verify?: "profile" | "client-menu" }
+  | { readonly kind: "image"; readonly image: string; readonly caption: string }
+  | {
+      readonly kind: "creature";
+      readonly key: string;
+      readonly name: string;
+      readonly category: GuideCreatureItem["category"];
+      readonly icon: GuideIconRef;
+      readonly stats: readonly { readonly label: string; readonly value: string }[];
+      readonly summary: string;
+      readonly tip: string;
+    };
 
 /**
  * ADR-387: the icon a fact row shows before its label — the row's subject, never invented art.
@@ -377,6 +405,66 @@ const loveTreats = (speciesKey: string): string[] => {
   return Object.entries(s.treats).filter(([, pref]) => pref === "love").map(([key]) => key);
 };
 
+// ADR-871: live data wrappers for expanded guide facts & bestiary creature cards.
+const stanceData = stanceRaw as unknown as {
+  readonly blockArcDeg: number; readonly blockMeleeReduction: number;
+  readonly crouchNoiseMul: number; readonly crouchSightMul: number;
+  readonly timeSkipMul: number; readonly sleepQuality: { readonly goodHours: number };
+};
+const roadsData = roadsRaw as unknown as {
+  readonly roads: { readonly surfaces: readonly { readonly key: string; readonly speedMul: number; readonly vehicleMul: number }[] };
+  readonly hordes: { readonly graceDaysDefault: number; readonly lowLevelGraceMul: number };
+};
+const fishingData = fishingRaw as unknown as {
+  readonly runSeason: number;
+  readonly species: Readonly<Record<string, unknown>>;
+};
+const movementData = movementRaw as unknown as { readonly encumberedFrom: number; readonly encumberedMinMul: number };
+const zombiesData = zombiesRaw as unknown as {
+  readonly zombies: readonly {
+    readonly key: string; readonly hp: number; readonly speed: number; readonly damage: number;
+    readonly structureDamage: number; readonly sightRange: number; readonly minPlayerLevel?: number;
+    readonly light?: { readonly targetsLights?: boolean };
+  }[];
+};
+const aiArchetypes = (aiRaw as unknown as {
+  readonly archetypes: Readonly<Record<string, { readonly hp?: number; readonly speed?: number; readonly lifespanYears?: number; readonly pack?: boolean; readonly predator?: unknown }>>;
+}).archetypes;
+
+const CREATURE_CATEGORIES = ["Zombie", "Predator", "Defensive", "Prey"] as const;
+
+export function resolveGuideCreature(item: GuideCreatureItem): {
+  readonly key: string;
+  readonly name: string;
+  readonly category: GuideCreatureItem["category"];
+  readonly icon: GuideIconRef;
+  readonly stats: readonly { readonly label: string; readonly value: string }[];
+  readonly summary: string;
+  readonly tip: string;
+} {
+  const z = zombiesData.zombies.find((x) => x.key === item.creature);
+  if (z) {
+    const stats: { label: string; value: string }[] = [
+      { label: "Health", value: String(z.hp) },
+      { label: "Speed", value: formatGuideValue(z.speed, "speed") },
+      { label: "Hit", value: String(z.damage) },
+      { label: "Wall hit", value: String(z.structureDamage) },
+    ];
+    if (z.minPlayerLevel) stats.push({ label: "Appears", value: `Lv ${z.minPlayerLevel}+` });
+    return { key: item.creature, name: item.name, category: item.category, icon: item.icon, stats, summary: item.summary, tip: item.tip };
+  }
+  const a = aiArchetypes[item.creature];
+  if (a) {
+    const stats: { label: string; value: string }[] = [];
+    if (a.hp !== undefined) stats.push({ label: "Health", value: String(a.hp) });
+    if (a.speed !== undefined) stats.push({ label: "Speed", value: formatGuideValue(a.speed, "speed") });
+    if (a.pack) stats.push({ label: "Group", value: "Pack" });
+    if (a.lifespanYears !== undefined) stats.push({ label: "Lifespan", value: `${a.lifespanYears} yr` });
+    return { key: item.creature, name: item.name, category: item.category, icon: item.icon, stats, summary: item.summary, tip: item.tip };
+  }
+  throw new Error(`guide creature: unknown creature ${item.creature}`);
+}
+
 /** Every fact path in guide.json, resolved from the data files / named constants the game reads. */
 export const GUIDE_FACTS: Readonly<Record<string, FactResolver>> = {
 
@@ -574,6 +662,41 @@ export const GUIDE_FACTS: Readonly<Record<string, FactResolver>> = {
   "trade.tillSlots": () => economy.tillSlots,
   "trade.ledgerSize": () => economy.ledgerSize,
   "trade.currency": () => economy.currency,
+  // ADR-871: accuracy fixes & complete system coverage
+  "building.ownDemolishRefund": () => 1,
+  "building.undergroundDepth": () => TERRAIN.undergroundDepth,
+  "building.undergroundTemp": () => TERRAIN.undergroundTempC,
+  "building.wellCapacity": () => defaultDefs().environment.wells?.capacity ?? 12,
+  "building.roadPavedSpeed": () => roadsData.roads.surfaces.find((s) => s.key === "paved")?.speedMul,
+  "building.roadPavedVehicleSpeed": () => roadsData.roads.surfaces.find((s) => s.key === "paved")?.vehicleMul,
+  "building.tierCount": () => defaultDefs().tiers.length,
+  "crafting.fineDamageMul": () => QUALITY_DAMAGE_MUL[1],
+  "crafting.fineGearMul": () => QUALITY_GEAR_MUL[1],
+  "crafting.masterworkDamageMul": () => QUALITY_DAMAGE_MUL[2],
+  "crafting.masterworkGearMul": () => QUALITY_GEAR_MUL[2],
+  "crafting.repairCostFrac": () => defaultDefs().tiers[1]?.repairMul ?? 0.3,
+  "combat.blockArcDeg": () => stanceData.blockArcDeg,
+  "combat.blockMeleeReduction": () => stanceData.blockMeleeReduction,
+  "combat.crouchNoiseMul": () => stanceData.crouchNoiseMul,
+  "combat.crouchSightMul": () => stanceData.crouchSightMul,
+  "combat.encumberedFrom": () => movementData.encumberedFrom,
+  "combat.encumberedMinMul": () => movementData.encumberedMinMul,
+  "combat.snufferMinLevel": () => zombiesData.zombies.find((z) => z.key === "zombie_snuffer")?.minPlayerLevel,
+  "combat.hordeGraceDays": () => roadsData.hordes.graceDaysDefault,
+  "combat.hordeLowLevelMul": () => roadsData.hordes.lowLevelGraceMul,
+  "movement.autoSprintSeconds": () => AUTO_SPRINT_SECONDS,
+  "sleep.timeSkipMul": () => stanceData.timeSkipMul,
+  "sleep.goodHours": () => stanceData.sleepQuality.goodHours,
+  "farming.soilRepeatPenalty": () => (farming as unknown as { soil: { sameKindPenalty: number } }).soil.sameKindPenalty,
+  "farming.soilRotationBonus": () => (farming as unknown as { soil: { rotationBonus: number } }).soil.rotationBonus,
+  "farming.soilFertilizerRestore": () => (farming as unknown as { soil: { fertilizerRestore: number } }).soil.fertilizerRestore,
+  "farming.pollinationRadiusTiles": () => (farming as unknown as { pollination?: { radius: number } }).pollination?.radius ?? 15,
+  "farming.pollinationBonus": () => (farming as unknown as { pollination?: { bonus: number } }).pollination?.bonus ?? 1,
+  "fishing.speciesCount": () => Object.keys(fishingData.species).length,
+  "fishing.filletRecipeCount": () => recipes.filter((r) => r.key.includes("fillet")).length,
+  "fishing.runSeason": () => (["Summer", "Fall", "Winter", "Spring"][fishingData.runSeason] ?? "Fall"),
+  "weather.regionCellTiles": () => defaultDefs().environment.weatherRegions?.cellTiles ?? 128,
+  "weather.iceFreezeTemp": () => FREEZING_C,
   // HUD icons (src/exposure-stages.ts wetness stages; body-temp tiers share the temperature paths)
   "icons.wetnessStages": () => [0.1, 0.5, 0.9].map((w) => wetnessStage(w)).join(", "),
 };
@@ -656,9 +779,22 @@ export function validateGuide(doc: unknown = guideRaw): string[] {
     raw.items.forEach((item, ii) => {
       const iw = `${where}.items[${ii}]`;
       if (!isRecord(item)) { errs.push(`${iw}: not an object`); return; }
-      const kinds = ["text", "fact", "keys", "image"].filter((k) => k in item);
-      if (kinds.length !== 1) { errs.push(`${iw}: needs exactly one of text/fact/keys/image`); return; }
-      if ("image" in item) {
+      const kinds = ["text", "fact", "keys", "image", "creature"].filter((k) => k in item);
+      if (kinds.length !== 1) { errs.push(`${iw}: needs exactly one of text/fact/keys/image/creature`); return; }
+      if ("creature" in item) {
+        if (typeof item.creature !== "string" || item.creature.length === 0) errs.push(`${iw}.creature: needs a creature key`);
+        if (typeof item.name !== "string" || item.name.length === 0) errs.push(`${iw}.name: needs a non-empty name`);
+        else if (DIGIT_RE.test(item.name)) errs.push(`${iw}.name: prose must not contain digits`);
+        if (typeof item.category !== "string" || !(CREATURE_CATEGORIES as readonly string[]).includes(item.category)) errs.push(`${iw}.category: invalid category ${String(item.category)}`);
+        if (typeof item.icon !== "string" || !iconResolves(item.icon)) errs.push(`${iw}.icon: unresolvable icon key ${String(item.icon)}`);
+        if (typeof item.summary !== "string" || item.summary.length === 0) errs.push(`${iw}.summary: needs non-empty prose`);
+        else if (DIGIT_RE.test(item.summary)) errs.push(`${iw}.summary: prose must not contain digits`);
+        if (typeof item.tip !== "string" || item.tip.length === 0) errs.push(`${iw}.tip: needs non-empty prose`);
+        else if (DIGIT_RE.test(item.tip)) errs.push(`${iw}.tip: prose must not contain digits`);
+        if (typeof item.creature === "string" && item.creature.length > 0) {
+          try { resolveGuideCreature(item as unknown as GuideCreatureItem); } catch (e) { errs.push(`${iw}: ${String((e as Error).message)}`); }
+        }
+      } else if ("image" in item) {
         // An image id is a registry key, not a fact path: kebab-case, and the client (ADR-364 tests)
         // pins it to a GUIDE_ACTION_IMAGES entry — gameplay cannot import the client registry.
         if (typeof item.image !== "string" || !ID_RE.test(item.image)) errs.push(`${iw}.image: needs a kebab-case registry id`);
@@ -733,8 +869,9 @@ export function resolvedGuideSection(id: string): ResolvedGuideSection | undefin
     items: s.items.map((item): ResolvedGuideItem => {
       if ("text" in item) return { kind: "text", text: item.text };
       if ("fact" in item) return { kind: "fact", label: item.label, value: resolveGuideFact(item.fact, item.format), icon: guideFactIcon(item.fact, item.format) };
+      if ("creature" in item) return { kind: "creature", ...resolveGuideCreature(item) };
       if ("image" in item) return { kind: "image", image: item.image, caption: item.caption };
-      return { kind: "keys", keys: item.keys, label: item.label };
+      return { kind: "keys", keys: item.keys, label: item.label, ...(item.action ? { action: item.action } : {}), ...(item.actions ? { actions: item.actions } : {}), ...(item.verify ? { verify: item.verify } : {}) };
     }),
   };
 }

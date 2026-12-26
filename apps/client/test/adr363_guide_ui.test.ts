@@ -51,12 +51,12 @@ describe("ADR-363 guideIconKey (the [data-icon] hook; pet:/mount: art landed in 
 });
 
 describe("ADR-363 buildGuidePanel", () => {
-  test("all 19 sections list in order; every section renders title, intro and all its items", () => {
+  test("all 23 sections list in order; every section renders title, intro and all its items", () => {
     document.body.innerHTML = "";
     const el = buildGuidePanel();
     document.body.append(el);
     const sections = getGuideSections();
-    expect(sections).toHaveLength(19);
+    expect(sections).toHaveLength(23);
     const buttons = Array.from(el.querySelectorAll<HTMLButtonElement>("[data-guide-section]"));
     expect(buttons.map((b) => b.dataset["guideSection"])).toEqual(sections.map((s) => s.id));
     expect(buttons.map((b) => b.textContent)).toEqual(sections.map((s) => s.title));
@@ -77,6 +77,10 @@ describe("ADR-363 buildGuidePanel", () => {
           expect(fig, `${s.id}: ${item.image}`).not.toBeNull();
           expect(fig?.querySelector("figcaption")?.textContent).toBe(item.caption);
           expect(fig?.querySelectorAll("[data-role=guide-img-tile]").length).toBeGreaterThan(0);
+        } else if (item.kind === "creature") {
+          const card = detail.querySelector(`[data-role=guide-creature-card][data-creature="${item.key}"]`);
+          expect(card, `${s.id}: ${item.key}`).not.toBeNull();
+          expect(card?.textContent).toContain(item.name);
         } else {
           expect(detailText(el)).toContain(item.label);
           for (const k of item.keys) expect(Array.from(detail.querySelectorAll("kbd")).map((c) => c.textContent)).toContain(k);
@@ -180,7 +184,7 @@ describe("ADR-363 guide on the main menu", () => {
     button("Guide").click();
     const guide = document.querySelector("[data-role=guide]")!;
     expect(guide).not.toBeNull();
-    expect(guide.querySelectorAll("[data-guide-section]")).toHaveLength(19);
+    expect(guide.querySelectorAll("[data-guide-section]")).toHaveLength(23);
     expect(document.activeElement).toBe(sectionButton(document, "getting-started")); // focus starts on the first section
     sectionButton(document, "diseases").click();
     expect(detailText(document)).toContain("Diseases");

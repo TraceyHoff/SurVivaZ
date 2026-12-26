@@ -16,9 +16,13 @@ import { audioSettingsRows, type AudioControls } from "./audio/settings-ui.js";
 import { fxSettingsRows, type FxControls } from "./fx/settings-ui.js";
 import { GAMEPLAY_PANELS, createIconWarmer, gameplayBody, pageContainer, pageSkillCategory, type GameplayPanel, type GameplaySource } from "./gameplay-panels.js";
 import { runWarmQueue, type WarmOptions, type WarmUnit } from "./panel-warm.js"; // ADR-846
-import { buildGuidePanel } from "./guide-panel.js";
+import { buildGuidePanel, type GuideLiveContext } from "./guide-panel.js";
+import { dayCount, dayHours } from "./day-clock.js";
+import { hudAirTemp } from "./hud-temp.js";
+import type { BindingSource, TutDevice } from "./tutorial/labels.js";
 import { iconImg, isIconFile } from "./game-icons.js";
 import { GUIDE_BOOK_ICON_FILE } from "./guide-art.js";
+import { seasonAtDays, Transform, Weather } from "@engine/core";
 import { closeContainerIntent, discoveriesOf, type ChronicleEntry, inventoryPanelTitle, onlineTargets, openContainerIntent, openStallIntent, isPetOwner, Pet, Viewing } from "@engine/gameplay";
 import { DEFAULT_QUALITY_PRESET, loadPreset, parsePreset, savePreset, QUALITY_PRESETS, type QualityPreset } from "@engine/render";
 
@@ -481,7 +485,28 @@ export class GameMenus {
     // and passes no journal, so it keeps the 15 static sections.
     const c = this.o.gameplay?.ctx();
     const journal = c ? discoveriesOf(c.world, c.player) : undefined;
-    const el = this.panel("guide", "Guide", [buildGuidePanel(undefined, journal, this.o.chronicle?.(), c?.world.seed)]);
+    // ADR-871: pass live field-manual context (season, weather, air temp, clock, world rules, active input device).
+    let live: GuideLiveContext | undefined;
+    const rules = this.o.worldRules?.();
+    const rawInp = this.o.input as ({ activeDevice?: { deviceClass?: string }; bindings?: BindingSource["bindings"]; profile?: BindingSource["profile"] } | undefined);
+    const dc = rawInp?.activeDevice?.deviceClass;
+    const device: TutDevice | undefined = dc === "gamepad" || dc === "touch" || dc === "keyboardMouse" ? dc : undefined;
+    const bindings: BindingSource | undefined = rawInp?.bindings ? { bindings: (d, ctx) => rawInp.bindings!(d, ctx), ...(rawInp.profile ? { profile: (d) => rawInp.profile!(d) } : {}) } : undefined;
+    if (c) {
+      let season: number | undefined; let weather: number | undefined; let airTempC: number | undefined; let hours: number | undefined;
+      try {
+        const days = dayCount();
+        hours = dayHours();
+        season = seasonAtDays(c.world, days).index;
+        weather = c.world.env(Weather).kind;
+        const tf = c.world.get(c.player, Transform);
+        airTempC = hudAirTemp(c.world, days, undefined, tf ? { x: tf.x, y: tf.y } : undefined);
+      } catch { /* world without full env singleton in minimal unit tests */ }
+      live = { ...(season !== undefined ? { season } : {}), ...(weather !== undefined ? { weather } : {}), ...(airTempC !== undefined ? { airTempC } : {}), ...(hours !== undefined ? { hours } : {}), ...(rules ? { worldRules: rules } : {}), ...(device ? { device } : {}), ...(bindings ? { bindings } : {}) };
+    } else if (rules || device || bindings) {
+      live = { ...(rules ? { worldRules: rules } : {}), ...(device ? { device } : {}), ...(bindings ? { bindings } : {}) };
+    }
+    const el = this.panel("guide", "Guide", [buildGuidePanel(undefined, journal, this.o.chronicle?.(), c?.world.seed, live)]);
     // ADR-387: the Guide page header shows the book icon (runtime-painted, guide-art.ts) instead of
     // the bare heading — the same icon as the Guide's entry buttons.
     const h2 = el.querySelector("h2");
