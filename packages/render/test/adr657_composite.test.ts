@@ -43,9 +43,10 @@ describe("ADR-657 WebGPU composite pass (fake device)", () => {
     expect([...f.subarray(28, 32)]).toEqual([U.contrast, U.bloomStrength, 16, 32].map(Math.fround));
     expect([...f.subarray(40, 44)]).toEqual([100, 900, 412, -914]);
     expect([...f.subarray(44, 52)]).toEqual([12, -7, 3, 0, 1, 1, 0, 2.6].map(Math.fround)); // ADR-756: slots 50/51 = uVis / uVisRadius (defaults 0 / 2.6)
-    expect([...f.subarray(52, 52 + 64)]).toEqual([...U.heat!].map(Math.fround));
+    expect([...f.subarray(52, 56)]).toEqual([U.sharpen, 0, 0, 0].map(Math.fround));
+    expect([...f.subarray(56, 56 + 64)]).toEqual([...U.heat!].map(Math.fround));
     const m = packCompositeUniforms(compositeUniforms(compositeParams(false)), false);
-    expect(m[49]).toBe(0); expect(m[48]).toBe(0); expect([...m.subarray(52)].every((x) => x === 0)).toBe(true);
+    expect(m[49]).toBe(0); expect(m[48]).toBe(0); expect([...m.subarray(56)].every((x) => x === 0)).toBe(true);
   });
   it("one fullscreen triangle per composite into a cleared target; bind group reused while views are unchanged", () => {
     const { device, log } = fakeDevice(); const p = new WebGpuCompositePass(device);
@@ -60,7 +61,7 @@ describe("ADR-657 WebGPU composite pass (fake device)", () => {
     expect(log.samplers).toEqual(expect.arrayContaining([expect.objectContaining({ magFilter: "nearest" }), expect.objectContaining({ addressModeU: "repeat", magFilter: "linear" })]));
   });
   it("WGSL keeps the GLSL constants (hash, fbm, knee, fog, storm, vignette, LUT slices, shimmer)", () => {
-    for (const k of ["127.1, 311.7", "43758.5453", "2.03 + 7.1", "(m - 1.0) * 1.6", "0.45 + 0.75 * n", "0.92", "0.35 * uStorm", "1.0 - 0.3 * uStorm", "0.25 + 0.5 *", "380.0", "0.04 + 0.12 *", "0.015",
+    for (const k of ["127.1, 311.7", "43758.5453", "2.03 + 7.1", "(m - 1.0) * 1.6", "0.45 + 0.75 * n", "0.92", "0.35 * uStorm", "1.0 - 0.3 * uStorm", "0.16 + 0.54 *", "380.0", "0.04 + 0.12 *", "0.015",
       "vec3f(1.0, 0.6, 0.35)", "0.35 + 0.65 * scene", "smoothstep(0.42, 0.7,", "0.08 * uShimmerScale", "uTime * 3.0 * uShimmerSpeed", "0.125", "6.0 / uWorldSize * vec2f(1.0, -1.0)", "h.z * 0.6", "vec2f(1.0, 0.7)", "light * 0.06", "* 2.0)"]) {
       expect(COMPOSITE_WGSL, k).toContain(k);
     }

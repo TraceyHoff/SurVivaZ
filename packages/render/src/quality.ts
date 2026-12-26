@@ -15,9 +15,9 @@ export interface QualityTier { name: string; resScale: number; lightDownscale: n
   /** ADR-664: sun-cast silhouette shadows: 1 = soft single-tap edge, 2 = 5-tap penumbra (0 would keep the old blob) */ sunShadows: number;
   /** ADR-664: longest sun shadow (m per m of height). Shadow cost is its area, so the phone tier keeps dawn / dusk shadows to 0.7:1 (still leaning, never long). */ sunMaxLen: number }
 export const QUALITY_TIERS: readonly QualityTier[] = [
-  { name: "low", resScale: 0.6, lightDownscale: 4, bloom: false, weather: 0.4, particles: 0.5, clutter: 0.5, maxDetail: false, sunShadows: 1, sunMaxLen: 0.7 },
-  { name: "medium", resScale: 0.75, lightDownscale: 4, bloom: false, weather: 0.6, particles: 0.75, clutter: 0.75, maxDetail: false, sunShadows: 1, sunMaxLen: 1.5 },
-  { name: "high", resScale: 0.9, lightDownscale: 2, bloom: true, weather: 0.85, particles: 1, clutter: 1, maxDetail: true, sunShadows: 2, sunMaxLen: 3 },
+  { name: "low", resScale: 0.75, lightDownscale: 4, bloom: false, weather: 0.4, particles: 0.5, clutter: 0.5, maxDetail: false, sunShadows: 1, sunMaxLen: 0.7 },
+  { name: "medium", resScale: 0.85, lightDownscale: 4, bloom: false, weather: 0.6, particles: 0.75, clutter: 0.75, maxDetail: false, sunShadows: 1, sunMaxLen: 1.5 },
+  { name: "high", resScale: 1, lightDownscale: 2, bloom: true, weather: 0.85, particles: 1, clutter: 1, maxDetail: true, sunShadows: 2, sunMaxLen: 3 },
   // ADR-116 Ultra/Max: native DPR (to 4K / canvas size), full-res lightmap, every effect at full
   { name: "ultra", resScale: 1, lightDownscale: 1, bloom: true, weather: 1, particles: 1.25, clutter: 1.25, maxDetail: true, sunShadows: 2, sunMaxLen: 3 },
 ];

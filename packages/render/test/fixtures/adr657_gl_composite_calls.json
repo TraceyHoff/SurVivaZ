@@ -191,6 +191,11 @@
   ],
   [
    "uniform1f",
+   "u:uSharpen",
+   0.35
+  ],
+  [
+   "uniform1f",
    "u:uBands",
    4
   ],
@@ -501,6 +506,11 @@
    "uniform1f",
    "u:uVisRadius",
    2.6
+  ],
+  [
+   "uniform1f",
+   "u:uSharpen",
+   0.35
   ],
   [
    "uniform1f",

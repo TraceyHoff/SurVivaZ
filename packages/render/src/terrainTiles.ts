@@ -158,7 +158,7 @@ void main() {
   vec2 uv = clamp(crispUv(vec3(vUv.xy, vUv.z), fwidth(vUv.xy)).xy, vRect.xy, vRect.zw);
   vec2 spB = vec2((vView.x - vView.y) * 32.0, (vView.x + vView.y) * 16.0); // ADR-744: derivatives before any discard (WGSL twin)
   vec2 dSpX = dFdx(spB), dSpY = dFdy(spB), dLx = dFdx(vLocal), dLy = dFdy(vLocal);
-  vec4 t = texture(uAtlas, vec3(uv, vUv.z));
+  vec4 t = texture(uAtlas, vec3(uv, vUv.z), -0.5);
   int artEarly = int(vArt.z + 0.5);
   vec4 ovc = vec4(0.0); // ADR-750: folded transition overlays, topmost first (they sit over this row's art)
   if ((int(vInfo.z + 0.5) & 256) != 0) { vec2 fr = clamp(vLocal / vInfo.xy, 0.0, 1.0), dfx = dLx / vInfo.xy, dfy = dLy / vInfo.xy;

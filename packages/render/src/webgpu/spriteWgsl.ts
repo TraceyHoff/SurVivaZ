@@ -394,7 +394,7 @@ fn inverse2(m: mat2x2f) -> mat2x2f { let d = det2(m); return mat2x2f(m[1][1] / d
   }
   if ((vFlags & 1024) != 0) { uv = crispUv(uv, cw); }
   let su = inUv(uv, cw);
-  var t = select(atlasAt(su), atlasAtBias(su, u.m1.w), (vFlags & 512) != 0) * inRect(uv.xy);
+  var t = select(select(atlasAt(su), atlasAtBias(su, -0.5), (vFlags & 1024) != 0), atlasAtBias(su, u.m1.w), (vFlags & 512) != 0) * inRect(uv.xy);
   if (u.i0.w == 1) { // focus drawn through occluders (depth GREATER)
     if (t.a < 0.35) { discard; }
     res.color = u.silColor; res.emissive = vec4f(0.8, 0.0, 0.0, u.silColor.a); return res;

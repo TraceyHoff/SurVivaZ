@@ -11,7 +11,7 @@ describe("quality governor", () => {
   it("steps up only after sustained fast frames, with cooldown", () => {
     const g = new QualityGovernor(0); run(g, 3000, 8); expect(g.level).toBe(0); run(g, 60000, 8); expect(g.level).toBe(QUALITY_TIERS.length - 1);
   });
-  it("tiers are monotonic", () => { for (let i = 1; i < QUALITY_TIERS.length; i++) expect(QUALITY_TIERS[i]!.resScale).toBeGreaterThan(QUALITY_TIERS[i - 1]!.resScale); });
+  it("tiers are monotonic", () => { for (let i = 1; i < QUALITY_TIERS.length; i++) expect(QUALITY_TIERS[i]!.resScale).toBeGreaterThanOrEqual(QUALITY_TIERS[i - 1]!.resScale); expect(QUALITY_TIERS[QUALITY_TIERS.length - 1]!.resScale).toBeGreaterThan(QUALITY_TIERS[0]!.resScale); });
   it("fixed presets ignore the governor", () => {
     const q = new QualityController("medium"); expect(q.tier.name).toBe("medium"); expect(run(q, 20000, 50)).toBe(0); expect(q.tier.name).toBe("medium");
     q.preset = "high"; expect(q.tier.name).toBe("high"); q.preset = "ultra"; expect(q.tier.name).toBe("ultra"); q.preset = "auto"; expect(q.tier.name).toBe("low");

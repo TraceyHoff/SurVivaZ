@@ -35,6 +35,7 @@ uniform vec3 uAmbient, uFogColor, uNightTint, uLift, uGain, uFlashColor;
 uniform float uFog, uHaze, uStorm, uTime, uNight, uWind, uBands, uBandMix, uNightMin, uSat, uContrast;
 uniform float uBloomStrength, uLutSizeA, uLutSizeB, uLutMix, uLutStrength, uFlash, uCloudAlpha, uCloudScale, uShimmer, uShimmerScale, uShimmerSpeed;
 uniform float uVis, uVisRadius; // ADR-756: weather visibility limit (strength, radius in half-heights)
+uniform float uSharpen; // Contrast-Adaptive Sharpening (CAS) strength (0..1)
 uniform vec2 uWorldOrigin, uWorldSize, uWindDir, uCloudOffset;
 uniform vec4 uHeat[${MAX_HEAT}]; uniform int uHeatCount; uniform int uTransparent;
 out vec4 o;
@@ -64,6 +65,20 @@ void main() {
   vec4 scene4 = texture(uScene, uv); vec3 scene = scene4.rgb;
   // transparent canvas: the scene is premultiplied over (0,0,0,0); grade the straight colour, re-premultiply at the end
   float alpha = 1.0; if (uTransparent == 1) { alpha = scene4.a; scene = alpha > 0.0 ? scene / alpha : vec3(0.0); }
+  // 5-tap Contrast-Adaptive Sharpening (CAS) on uScene: lifts micro-contrast without halos or extra FBOs
+  if (uSharpen > 0.0 && uTransparent == 0) {
+    vec2 tx = 1.0 / vec2(textureSize(uScene, 0));
+    vec3 sn = texture(uScene, uv + vec2(0.0, -tx.y)).rgb;
+    vec3 ss = texture(uScene, uv + vec2(0.0,  tx.y)).rgb;
+    vec3 sw = texture(uScene, uv + vec2(-tx.x, 0.0)).rgb;
+    vec3 se = texture(uScene, uv + vec2( tx.x, 0.0)).rgb;
+    vec3 mn = min(scene, min(min(sn, ss), min(sw, se)));
+    vec3 mx = max(scene, max(max(sn, ss), max(sw, se)));
+    vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+    float peak = -1.0 / mix(8.0, 5.0, clamp(uSharpen, 0.0, 1.0));
+    vec3 wt = amp * peak;
+    scene = clamp((scene + (sn + ss + sw + se) * wt) / (1.0 + 4.0 * wt), mn, mx);
+  }
   float emis = clamp(texture(uEmissive, uv).r, 0.0, 1.0);
   vec3 light = lightKnee(texture(uLight, uv).rgb * 2.0);
   float ll = dot(light, vec3(0.299, 0.587, 0.114));
@@ -101,7 +116,7 @@ void main() {
   col = (col - 0.5) * uContrast + 0.5;
   col = col * uGain + uLift;
   vec2 d = vUv - 0.5;
-  col *= 1.0 - dot(d, d) * (0.25 + 0.5 * uNight);
+  col *= 1.0 - dot(d, d) * (0.16 + 0.54 * uNight);
   o = vec4(clamp(col, 0.0, 1.0) * alpha, alpha);
 }`;
 
@@ -174,7 +189,7 @@ export class CompositePass {
     v3("uAmbient", U.ambient); v3("uFogColor", U.fogColor); v3("uNightTint", U.nightTint); v3("uLift", U.lift); v3("uGain", U.gain);
     v3("uFlashColor", U.flashColor);
     f("uFog", U.fog); f("uHaze", U.haze); f("uStorm", U.storm); f("uNight", U.night); f("uWind", U.wind); f("uTime", U.time);
-    f("uVis", U.vis); f("uVisRadius", U.visRadius);
+    f("uVis", U.vis); f("uVisRadius", U.visRadius); f("uSharpen", U.sharpen);
     f("uBands", U.bands); f("uBandMix", U.bandMix); f("uNightMin", U.nightMin);
     f("uSat", U.sat); f("uContrast", U.contrast);
     f("uBloomStrength", U.bloomStrength);
@@ -196,7 +211,7 @@ export interface CompositeUniforms {
   ambient: readonly number[]; fogColor: readonly number[]; nightTint: readonly number[]; lift: readonly number[]; gain: readonly number[]; flashColor: readonly number[];
   fog: number; haze: number; storm: number; night: number; wind: number; time: number; bands: number; bandMix: number; nightMin: number; sat: number; contrast: number;
   bloomStrength: number; lutSizeA: number; lutSizeB: number; lutMix: number; lutStrength: number; flash: number; cloudAlpha: number; cloudScale: number;
-  vis: number; visRadius: number;
+  vis: number; visRadius: number; sharpen: number;
   cloudOffset: [number, number]; shimmer: number; shimmerScale: number; shimmerSpeed: number; heatCount: number; transparent: number; hasShimmerTex: number;
   origin: readonly [number, number]; size: readonly [number, number]; heat: Float32Array | undefined;
 }
@@ -205,7 +220,7 @@ export function compositeUniforms(p: CompositeParams): CompositeUniforms {
   return {
     ambient: p.ambient, fogColor: p.fogColor ?? st.fogColor, nightTint: st.nightTint, lift: st.grading.lift, gain: st.grading.gain, flashColor: st.lightning.color,
     fog: p.fog, haze: p.haze, storm: p.storm, night: p.night, wind: p.wind, time: p.time, bands: st.lightBands, bandMix: st.bandMix, nightMin: st.nightMinBrightness,
-    vis: p.vis ?? 0, visRadius: p.visRadius ?? 2.6,
+    vis: p.vis ?? 0, visRadius: p.visRadius ?? 2.6, sharpen: Math.min(1, Math.max(0, st.sharpen ?? 0)),
     sat: st.grading.saturation, contrast: st.grading.contrast, bloomStrength: p.bloom ? (p.bloomStrength ?? 0) : 0,
     lutSizeA: p.lutA?.size ?? 0, lutSizeB: p.lutB?.size ?? 0, lutMix: p.lutMix ?? 0, lutStrength: p.lutA ? st.gradingLut.strength : 0,
     flash: p.flash ?? 0, cloudAlpha: p.cloudAlpha ?? 0, cloudScale: Math.max(64, st.clouds.scalePx), cloudOffset: [p.cloudOffset?.[0] ?? 0, p.cloudOffset?.[1] ?? 0],

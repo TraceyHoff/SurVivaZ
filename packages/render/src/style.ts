@@ -53,6 +53,8 @@ export interface StyleConfig {
   lightning: { enabled: boolean; flash: number; meanIntervalSec: number; color: [number, number, number] };
   /** Heat shimmer around heat Emitters (strength 0 disables). */
   shimmer: { strength: number; scale: number; speed: number };
+  /** Contrast-adaptive sharpening (CAS) strength on the scene target in the composite pass (0..1; 0 disables). */
+  sharpen: number;
 }
 
 export const STATUS_TINTS = ["wet", "frost", "flush", "exhausted"] as const;
@@ -90,6 +92,7 @@ export const DEFAULT_STYLE: StyleConfig = {
   clouds: { alpha: 0.35, scalePx: 900, overcastBoost: 0.5 }, // ADR-867: alpha is now the MAX cloud-shadow strength (live cloud cover scales it); overcastBoost is legacy — the cloud state subsumes it
   lightning: { enabled: true, flash: 0.7, meanIntervalSec: 7, color: [0.8, 0.85, 1] },
   shimmer: { strength: 1, scale: 1, speed: 1 },
+  sharpen: 0.35,
 };
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : T[K] extends object ? DeepPartial<T[K]> : T[K] };

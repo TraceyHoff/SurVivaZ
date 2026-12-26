@@ -16,7 +16,7 @@
  */
 import { MAX_HEAT } from "../lighting.js";
 
-export const COMPOSITE_UBO_BYTES = (13 + MAX_HEAT) * 16;
+export const COMPOSITE_UBO_BYTES = (14 + MAX_HEAT) * 16;
 
 const KNEE = /* wgsl */ `fn lightKnee(l: vec3f) -> vec3f { let m = max(l.r, max(l.g, l.b)); if (m <= 1.0) { return l; } let k = 1.0 + (m - 1.0) / (1.0 + (m - 1.0) * 1.6); return l * (k / m); }`;
 const VS = /* wgsl */ `
@@ -27,7 +27,7 @@ struct V { @builtin(position) pos: vec4f, @location(0) vUv: vec2f };
 }`;
 
 export const COMPOSITE_WGSL = /* wgsl */ `
-struct CU { a0: vec4f, a1: vec4f, a2: vec4f, a3: vec4f, a4: vec4f, a5: vec4f, b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, w: vec4f, c: vec4f, d: vec4f, heat: array<vec4f, ${MAX_HEAT}> };
+struct CU { a0: vec4f, a1: vec4f, a2: vec4f, a3: vec4f, a4: vec4f, a5: vec4f, b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, w: vec4f, c: vec4f, d: vec4f, e: vec4f, heat: array<vec4f, ${MAX_HEAT}> };
 @group(0) @binding(0) var<uniform> u: CU;
 @group(0) @binding(1) var uScene: texture_2d<f32>;
 @group(0) @binding(2) var uEmissive: texture_2d<f32>;
@@ -78,6 +78,19 @@ fn scr(uv: vec2f) -> vec2f { return select(vec2f(uv.x, 1.0 - uv.y), uv, u.d.y > 
   }
   let scene4 = textureSample(uScene, sNearest, scr(uv)); var scene = scene4.rgb;
   var alpha = 1.0; if (u.c.w > 0.5) { alpha = scene4.a; scene = select(vec3f(0.0), scene / alpha, alpha > 0.0); }
+  if (u.e.x > 0.0 && u.c.w < 0.5) {
+    let tx = 1.0 / vec2f(textureDimensions(uScene));
+    let sn = textureSampleLevel(uScene, sNearest, scr(uv + vec2f(0.0, -tx.y)), 0.0).rgb;
+    let ss = textureSampleLevel(uScene, sNearest, scr(uv + vec2f(0.0,  tx.y)), 0.0).rgb;
+    let sw = textureSampleLevel(uScene, sNearest, scr(uv + vec2f(-tx.x, 0.0)), 0.0).rgb;
+    let se = textureSampleLevel(uScene, sNearest, scr(uv + vec2f( tx.x, 0.0)), 0.0).rgb;
+    let mn = min(scene, min(min(sn, ss), min(sw, se)));
+    let mx = max(scene, max(max(sn, ss), max(sw, se)));
+    let amp = sqrt(clamp(min(mn, vec3f(1.0) - mx) / max(mx, vec3f(1e-4)), vec3f(0.0), vec3f(1.0)));
+    let peak = -1.0 / mix(8.0, 5.0, clamp(u.e.x, 0.0, 1.0));
+    let wt = amp * peak;
+    scene = clamp((scene + (sn + ss + sw + se) * wt) / (vec3f(1.0) + 4.0 * wt), mn, mx);
+  }
   let emis = clamp(textureSample(uEmissive, sNearest, scr(uv)).r, 0.0, 1.0);
   var light = lightKnee(textureSample(uLight, sLinear, scr(uv)).rgb * 2.0);
   let bloomTexel = textureSample(uBloom, sLinear, scr(vUv)).rgb;
@@ -117,7 +130,7 @@ fn scr(uv: vec2f) -> vec2f { return select(vec2f(uv.x, 1.0 - uv.y), uv, u.d.y > 
   col = (col - 0.5) * u.b1.x + 0.5;
   col = col * u.a4.xyz + u.a3.xyz;
   let dv = vUv - 0.5;
-  col *= 1.0 - dot(dv, dv) * (0.25 + 0.5 * u.a4.w);
+  col *= 1.0 - dot(dv, dv) * (0.16 + 0.54 * u.a4.w);
   return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)) * alpha, alpha);
 }`;
 

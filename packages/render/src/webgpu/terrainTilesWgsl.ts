@@ -125,7 +125,7 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f, @builtin(
   let uPuddles = u.rp.z; let uWetDarken = u.rp.w; let uSeason = u.season.xyz; let uIce = u.season.w; let uSkyRefl = u.sky.rgb;
   let vUv = vec3f(v.vUvRaw.xy, f32(v.vLayer)); // flat int array layer
   let uv = clamp(crispUv(vec3f(vUv.xy, vUv.z), fwidth(vUv.xy)).xy, v.vRect.xy, v.vRect.zw);
-  let t = textureSample(uAtlas, sAtlas, uv, v.vLayer);
+  let t = textureSampleBias(uAtlas, sAtlas, uv, v.vLayer, -0.5);
   let spB = vec2f((v.vView.x - v.vView.y) * 32.0, (v.vView.x + v.vView.y) * 16.0); // ADR-744: derivatives taken in uniform control flow (before any discard)
   let dSpX = dpdx(spB); let dSpY = dpdy(spB); let dLx = dpdx(v.vLocal); let dLy = dpdy(v.vLocal);
   let artEarly = i32(v.vArt.z + 0.5);

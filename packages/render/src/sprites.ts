@@ -29,6 +29,8 @@ import { offHandAnchor, offHandBehind } from "./character/offhand.js";
 import { CARRY_SOCKET, SEAT_SOCKET } from "./character/animChain.js";
 /** ADR-244 (c): a sleeper shares the bed's footprint centre (same depth key); this nudge draws it after the bed. */
 export const BED_SORT_EPS = 0.02;
+/** Subtle negative mip LOD bias for crisp world sprites (keeps mip 0 crisp near 1:1 scale without shimmering). */
+export const CRISP_LOD_BIAS = -0.5;
 /** ADR-241: carried sprite ids ride emitHeld's item slot as id + 1 (item 0 = none). */
 const carriedId = (n: number): number => n - 1;
 import type { Rect } from "./camera.js";
@@ -529,7 +531,7 @@ void main() {
     if ((sh.x != 0.0 || sh.y != 0.0) && abs(det) > 1e-12) uv.xy += deckJu * (inverse(deckJd) * sh);
   }
   if ((vFlags & 1024) != 0) uv = crispUv(uv, cw);
-  vec3 su = inUv(uv, cw); vec4 t = ((vFlags & 512) != 0 ? atlasAtBias(su, uFaceBias) : atlasAt(su)) * inRect(uv.xy);
+  vec3 su = inUv(uv, cw); vec4 t = ((vFlags & 512) != 0 ? atlasAtBias(su, uFaceBias) : (vFlags & 1024) != 0 ? atlasAtBias(su, ${CRISP_LOD_BIAS}) : atlasAt(su)) * inRect(uv.xy);
   if (uSilhouette == 1) { // focus drawn through occluders (depth GREATER)
     if (t.a < 0.35) discard;
     oColor = uSilColor; oEmissive = vec4(0.8, 0.0, 0.0, uSilColor.a); return;
