@@ -1,7 +1,7 @@
 import { effectiveLevel, levelFlags } from "./gl-recovery.js";
 import { applyTierSeed, type TierSeedAtlas } from "./tier-seed.js";
 import { pieceFireState } from "./fire-state.js";
-import { WaterDepth, waterDepthAt } from "@engine/world";
+import { WaterDepth, waterDepthAt , sampleMicroBiome, terrainLevel } from "@engine/world";
 /** ADR-181 wading look (tint-free stand-in until wade art exists): sink the body and show wet drips/splash. */
 const WADE_SINK = 0.15, WADE_WET = 160;
 import { isFreeStandingStation, stationFireFrame } from "./station-view.js";
@@ -45,7 +45,7 @@ import { Fishing } from "@engine/gameplay";
 import { FishCaught, fishWaterClass, isRiverAt, isWaterFrozen, rollFishSpecies } from "@engine/gameplay"; // ADR-808: jumping fish (catch event + ambient species sampler)
 import { harnessOverlayKey, idleGrazing, LAYER_KEY, MOUNT_GAIT_ANIM, MOUNT_SHEET_WILD, mountActOf, mountForeKey, mountGait, mountSpriteKeyOf, riderPose, riderStartTick, saddleOverlayKey, screenNeutralShift, swimClipPx, type MountAct } from "./mount-render.js";
 import { AssetRegistry as AssetRegistryClass } from "@engine/assets";
-import { gameplayDefs, rotationSteps, rotParts, animalDefs, animalDrawScale, LootBag, Animal, Health, Survival, Zombie, ResourceNode, CraftingStation, Fuel, AnimState as GAnim, BuildPiece as GPiece, Dead, Wetness, BodyTemp, Emitter, PieceLink, STATION_LIGHT_RADIUS, StationKind, Crop, cropSpriteKey, wildSaplingKind, clutterForChunk, resolveSprite, despawnFadeAlpha, GrazedTile, InShaft, DoorState, AttachKind, resolveAttachment, StoreFill, isStorePieceKey, Power as GPower, Working as GWorking, POWER, type ResolvedSprite } from "@engine/gameplay";
+import { gameplayDefs, rotationSteps, rotParts, animalDefs, animalDrawScale, LootBag, Animal, Health, Survival, Zombie, ResourceNode, CraftingStation, Fuel, AnimState as GAnim, BuildPiece as GPiece, Dead, Wetness, BodyTemp, Emitter, PieceLink, STATION_LIGHT_RADIUS, StationKind, Crop, cropSpriteKey, wildSaplingKind, clutterForChunk, resolveSprite, despawnFadeAlpha, GrazedTile, WorldRules, InShaft, DoorState, AttachKind, resolveAttachment, StoreFill, isStorePieceKey, Power as GPower, Working as GWorking, POWER, type ResolvedSprite } from "@engine/gameplay";
 /** ADR-593: tiered piece keys whose light sibling is the powered tier glow. */
 const POWERED_TIER_KEYS: ReadonlySet<string> = new Set(POWER.poweredTier.pieces);
 
@@ -479,14 +479,27 @@ export class IsoView {
   private bedOf = new Map<number, SleepTuckBedInfo & { fit: { x: number; y: number }; salt: number }>(); private carriedOf = new Map<number, number>(); private carriedNet = new Set<Entity>();
   /** ADR-256: GrazedTile tiles from the net world. ADR-505: per-chunk revisions, so a graze rebuilds one terrain chunk
    *  (WebGL2) / the gt blocks over it (Canvas2D) instead of every chunk; numeric keys, no per-frame Set/string churn. */
-  private readonly grazed = new GrazedTiles(); private grazedBound = false;
+  private readonly grazed = new GrazedTiles(); private grazedBound = false; private microBiomeBound = false; private microBiomeSeed = -1;
 
   /** ADR-256: mirror GrazedTile entities from the net world onto the renderer (view World has no GrazedTile). */
-  private syncGrazed(net: World): void {
+  private syncGrazed(net: World, tiles?: TileMap): void {
     const g = this.grazed; g.begin();
     if (net.isRegistered(GrazedTile)) for (const e of net.query([GrazedTile])) { const t = net.get(e, GrazedTile)!; g.add(t.tx, t.ty); }
     g.commit();
     if (!this.grazedBound) { this.renderer.setGrazedTiles(g); this.grazedBound = true; }
+    // ADR-874: the replicated client world keeps seed 1, so sample micro-biomes with the server seed carried on WorldRules.
+    if (tiles) {
+      const rules = net.isRegistered(WorldRules) ? net.get(net.environment, WorldRules) : undefined;
+      const seed = rules && rules.seedKnown ? rules.seed >>> 0 : undefined;
+      if (seed !== undefined && (!this.microBiomeBound || this.microBiomeSeed !== seed)) {
+        const tm = tiles;
+        this.renderer.setMicroBiomeAt((tx, ty) => { const t = tm.getTile(tx, ty); if (t === 0 || t === 1 || t === 8) return null; const c = tm.getChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(ty / CHUNK_SIZE)); const h = c ? terrainLevel(t, c.getHeight(((tx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE, ((ty % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE)) : 0; return sampleMicroBiome(seed, tx, ty, t, h, (x, y) => tm.getTile(x, y)); });
+        this.microBiomeBound = true;
+        this.microBiomeSeed = seed;
+        const tt = (this.renderer as unknown as { tiles?: { grazedRev: number } }).tiles;
+        if (tt) tt.grazedRev = (tt.grazedRev + 1) | 0;
+      }
+    }
   }
   private syncStance(net: World, e: Entity, ve: Entity): void {
     const s = net.isRegistered(Stance) ? net.get(e, Stance) : undefined;
@@ -1339,7 +1352,7 @@ export class IsoView {
     r.sceneDiag = { entities: this.map.size, playerEid: player, cameraTarget: tgt, localServer: st?.localServer, snapshots: st?.snapshots, lastError: st?.error ?? this.camGuard.error };
     v.runPhase("renderPrep", 0);
     const held0 = r.heldFrames;
-    this.syncGrazed(net); // ADR-256: grazed grass art on the tilemap
+    this.syncGrazed(net, tiles); // ADR-256: grazed grass art on the tilemap
     // ADR-455: footprints in snow and mud (client-side transient decals). Sample mover positions from
     // the net world (replicated Transforms) every 5 ticks and draw the current prints as one-frame VFX
     // overlays (flat ground decals). No sim state, no replication — each client stamps its own. The
@@ -1954,8 +1967,10 @@ export class IsoView {
       const n = net.get(e, ResourceNode)!; const key = defs?.resources.get(n.kind)?.spriteKey;
       const r = this.rs(key); if (!r) return undefined; const s = r.id;
       const tall = key === "tree" || !!key?.startsWith("tree_") || !!key?.endsWith("_tree"); // ADR-110 species: <x>_tree
+      const sways = tall || !!key?.endsWith("_bush") || !!key?.startsWith("plant_");
+      const nightGlow = key === "prop_mush_glowing" ? SpriteFlag.Cutaway : 0; // ADR-874: night-only emissive mask (birch_hollow_props_emissive)
       const scale = (tall ? 1.1 + (h % 50) / 100 : 1) * r.scale;
-      return { sprite: s, ...(r.tint ? { tint: r.tint } : {}), flags: (h & 1 ? SpriteFlag.FlipX : 0) | (tall || !!key?.endsWith("_bush") ? SpriteFlag.Sway : 0), scale, shadow: 0.9, occluder: !!tall, onCreate: scale };
+      return { sprite: s, ...(r.tint ? { tint: r.tint } : {}), flags: (h & 1 ? SpriteFlag.FlipX : 0) | (sways ? SpriteFlag.Sway : 0) | nightGlow, scale, shadow: 0.9, occluder: !!tall, onCreate: scale };
     }
     if (net.has(e, Road)) { // ADR-119: flat road_<surface>_m<mask> autotile -> road_<surface> -> sprite_fallbacks chain
       const r0 = net.get(e, Road)!; const r = this.roadSprite(r0.surface, r0.mask); if (!r) return undefined;

@@ -427,7 +427,7 @@ export const CORE_PIN_RE = /^(resources(_tall|_huge)?|nature_(trees|crops|sprout
  * it — planned at the cold scale. The adr584 guarantee now covers them, and its test censuses every
  * animal sprite's sheet against this regex so the next misnamed sheet fails the suite instead of the
  * player's eyes. */
-export const CREATURE_PIN_RE = /^(animals|pets|nature_critters|pred|critters)(_|$)/;
+export const CREATURE_PIN_RE = /^(animals|animal|pets|nature_critters|pred|critters)(_|$)/;
 /** ADR-605: the character and zombie sheets (the player, AI humans, and every zombie) — the FIDELITY set minus
  * the creatures ADR-584 already guarantees. Measured on the real registry at 256 MB: every one of these planned
  * at 0.25 (the tier-2 pin lost the contest), which is the player reading blurry when zoomed in. */

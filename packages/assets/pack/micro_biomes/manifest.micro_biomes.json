@@ -1,0 +1,3335 @@
+{
+  "$comment": "ADR-874: Micro-Biomes (Peat Marsh, Wildflower Meadow, Mushroom & Birch Hollow, Rocky Highland Crag, Geothermal Hot Springs) — 28 atlases, 136 sprites.",
+  "name": "survivaz-micro-biomes",
+  "atlases": [
+    {
+      "key": "peat_marsh_tiles",
+      "image": "atlases/peat_marsh_tiles.png",
+      "frameW": 68,
+      "frameH": 52,
+      "columns": 4,
+      "rows": 2,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/peat_marsh_tiles@2x.png",
+          "ktx2": "atlases/peat_marsh_tiles@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/peat_marsh_tiles.ktx2"
+    },
+    {
+      "key": "peat_marsh_reeds",
+      "image": "atlases/peat_marsh_reeds.png",
+      "frameW": 48,
+      "frameH": 56,
+      "columns": 4,
+      "rows": 8,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/peat_marsh_reeds@2x.png",
+          "ktx2": "atlases/peat_marsh_reeds@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/peat_marsh_reeds.ktx2"
+    },
+    {
+      "key": "peat_marsh_props",
+      "image": "atlases/peat_marsh_props.png",
+      "frameW": 56,
+      "frameH": 56,
+      "columns": 4,
+      "rows": 2,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/peat_marsh_props@2x.png",
+          "ktx2": "atlases/peat_marsh_props@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/peat_marsh_props.ktx2"
+    },
+    {
+      "key": "animal_marsh_frog",
+      "image": "atlases/animal_marsh_frog.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 8,
+      "rows": 8,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/animal_marsh_frog@2x.png",
+          "ktx2": "atlases/animal_marsh_frog@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/animal_marsh_frog.ktx2"
+    },
+    {
+      "key": "items_peat_marsh",
+      "image": "atlases/items_peat_marsh.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 4,
+      "rows": 1,
+      "residency": "resident",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/items_peat_marsh@2x.png",
+          "ktx2": "atlases/items_peat_marsh@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/items_peat_marsh.ktx2"
+    },
+    {
+      "key": "fx_peat_marsh",
+      "image": "atlases/fx_peat_marsh.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 6,
+      "rows": 2,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/fx_peat_marsh@2x.png",
+          "ktx2": "atlases/fx_peat_marsh@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/fx_peat_marsh.ktx2"
+    },
+    {
+      "key": "decal_wildflower_meadow",
+      "image": "atlases/decal_wildflower_meadow.png",
+      "frameW": 68,
+      "frameH": 52,
+      "columns": 4,
+      "rows": 2,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/decal_wildflower_meadow@2x.png",
+          "ktx2": "atlases/decal_wildflower_meadow@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/decal_wildflower_meadow.ktx2"
+    },
+    {
+      "key": "plants_wildflower_meadow",
+      "image": "atlases/plants_wildflower_meadow.png",
+      "frameW": 40,
+      "frameH": 40,
+      "columns": 4,
+      "rows": 3,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/plants_wildflower_meadow@2x.png",
+          "ktx2": "atlases/plants_wildflower_meadow@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/plants_wildflower_meadow.ktx2"
+    },
+    {
+      "key": "animal_meadow_pheasant",
+      "image": "atlases/animal_meadow_pheasant.png",
+      "frameW": 40,
+      "frameH": 36,
+      "columns": 10,
+      "rows": 8,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/animal_meadow_pheasant@2x.png",
+          "ktx2": "atlases/animal_meadow_pheasant@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/animal_meadow_pheasant.ktx2"
+    },
+    {
+      "key": "items_wildflower_meadow",
+      "image": "atlases/items_wildflower_meadow.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 4,
+      "rows": 1,
+      "residency": "resident",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/items_wildflower_meadow@2x.png",
+          "ktx2": "atlases/items_wildflower_meadow@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/items_wildflower_meadow.ktx2"
+    },
+    {
+      "key": "fx_wildflower_meadow",
+      "image": "atlases/fx_wildflower_meadow.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 6,
+      "rows": 3,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/fx_wildflower_meadow@2x.png",
+          "ktx2": "atlases/fx_wildflower_meadow@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/fx_wildflower_meadow.ktx2"
+    },
+    {
+      "key": "birch_hollow_trees",
+      "image": "atlases/birch_hollow_trees.png",
+      "frameW": 96,
+      "frameH": 136,
+      "columns": 4,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/birch_hollow_trees@2x.png",
+          "ktx2": "atlases/birch_hollow_trees@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/birch_hollow_trees.ktx2"
+    },
+    {
+      "key": "birch_hollow_props",
+      "image": "atlases/birch_hollow_props.png",
+      "frameW": 56,
+      "frameH": 56,
+      "columns": 5,
+      "rows": 4,
+      "residency": "stream",
+      "masks": {
+        "emissive": "atlases/birch_hollow_props_emissive.png"
+      },
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/birch_hollow_props@2x.png",
+          "ktx2": "atlases/birch_hollow_props@2x.ktx2",
+          "masksKtx2": {
+            "emissive": "atlases/birch_hollow_props_emissive@2x.ktx2"
+          }
+        }
+      ],
+      "ktx2": "atlases/birch_hollow_props.ktx2",
+      "masksKtx2": {
+        "emissive": "atlases/birch_hollow_props_emissive.ktx2"
+      }
+    },
+    {
+      "key": "birch_hollow_decals",
+      "image": "atlases/birch_hollow_decals.png",
+      "frameW": 68,
+      "frameH": 52,
+      "columns": 4,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/birch_hollow_decals@2x.png",
+          "ktx2": "atlases/birch_hollow_decals@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/birch_hollow_decals.ktx2"
+    },
+    {
+      "key": "items_birch_hollow",
+      "image": "atlases/items_birch_hollow.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 4,
+      "rows": 1,
+      "residency": "resident",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/items_birch_hollow@2x.png",
+          "ktx2": "atlases/items_birch_hollow@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/items_birch_hollow.ktx2"
+    },
+    {
+      "key": "fx_birch_hollow",
+      "image": "atlases/fx_birch_hollow.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 6,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/fx_birch_hollow@2x.png",
+          "ktx2": "atlases/fx_birch_hollow@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/fx_birch_hollow.ktx2"
+    },
+    {
+      "key": "nature_highland_outcrop",
+      "image": "atlases/nature_highland_outcrop.png",
+      "frameW": 68,
+      "frameH": 72,
+      "columns": 4,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/nature_highland_outcrop@2x.png",
+          "ktx2": "atlases/nature_highland_outcrop@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/nature_highland_outcrop.ktx2"
+    },
+    {
+      "key": "decal_highland_crag",
+      "image": "atlases/decal_highland_crag.png",
+      "frameW": 68,
+      "frameH": 52,
+      "columns": 4,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/decal_highland_crag@2x.png",
+          "ktx2": "atlases/decal_highland_crag@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/decal_highland_crag.ktx2"
+    },
+    {
+      "key": "nature_highland_flora",
+      "image": "atlases/nature_highland_flora.png",
+      "frameW": 40,
+      "frameH": 40,
+      "columns": 4,
+      "rows": 2,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/nature_highland_flora@2x.png",
+          "ktx2": "atlases/nature_highland_flora@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/nature_highland_flora.ktx2"
+    },
+    {
+      "key": "animal_mountain_goat",
+      "image": "atlases/animal_mountain_goat.png",
+      "frameW": 48,
+      "frameH": 48,
+      "columns": 10,
+      "rows": 8,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/animal_mountain_goat@2x.png",
+          "ktx2": "atlases/animal_mountain_goat@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/animal_mountain_goat.ktx2"
+    },
+    {
+      "key": "items_highland_crag",
+      "image": "atlases/items_highland_crag.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 3,
+      "rows": 1,
+      "residency": "resident",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/items_highland_crag@2x.png",
+          "ktx2": "atlases/items_highland_crag@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/items_highland_crag.ktx2"
+    },
+    {
+      "key": "fx_highland_crag",
+      "image": "atlases/fx_highland_crag.png",
+      "frameW": 64,
+      "frameH": 32,
+      "columns": 6,
+      "rows": 2,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/fx_highland_crag@2x.png",
+          "ktx2": "atlases/fx_highland_crag@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/fx_highland_crag.ktx2"
+    },
+    {
+      "key": "gt_hot_springs",
+      "image": "atlases/gt_hot_springs.png",
+      "frameW": 68,
+      "frameH": 52,
+      "columns": 4,
+      "rows": 4,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/gt_hot_springs@2x.png",
+          "ktx2": "atlases/gt_hot_springs@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/gt_hot_springs.ktx2"
+    },
+    {
+      "key": "decal_hot_springs",
+      "image": "atlases/decal_hot_springs.png",
+      "frameW": 68,
+      "frameH": 52,
+      "columns": 4,
+      "rows": 2,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/decal_hot_springs@2x.png",
+          "ktx2": "atlases/decal_hot_springs@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/decal_hot_springs.ktx2"
+    },
+    {
+      "key": "node_hot_springs",
+      "image": "atlases/node_hot_springs.png",
+      "frameW": 64,
+      "frameH": 64,
+      "columns": 4,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/node_hot_springs@2x.png",
+          "ktx2": "atlases/node_hot_springs@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/node_hot_springs.ktx2"
+    },
+    {
+      "key": "fx_hot_springs",
+      "image": "atlases/fx_hot_springs.png",
+      "frameW": 32,
+      "frameH": 48,
+      "columns": 8,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/fx_hot_springs@2x.png",
+          "ktx2": "atlases/fx_hot_springs@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/fx_hot_springs.ktx2"
+    },
+    {
+      "key": "fx_hot_springs_bubbles",
+      "image": "atlases/fx_hot_springs_bubbles.png",
+      "frameW": 24,
+      "frameH": 24,
+      "columns": 6,
+      "rows": 1,
+      "residency": "stream",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/fx_hot_springs_bubbles@2x.png",
+          "ktx2": "atlases/fx_hot_springs_bubbles@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/fx_hot_springs_bubbles.ktx2"
+    },
+    {
+      "key": "items_hot_springs",
+      "image": "atlases/items_hot_springs.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 4,
+      "rows": 1,
+      "residency": "resident",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/items_hot_springs@2x.png",
+          "ktx2": "atlases/items_hot_springs@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/items_hot_springs.ktx2"
+    }
+  ],
+  "sprites": [
+    {
+      "key": "gt_peat_marsh",
+      "category": "tile",
+      "atlas": "peat_marsh_tiles",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "gt_peat_marsh_fall",
+      "category": "tile",
+      "atlas": "peat_marsh_tiles",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "gt_peat_marsh_winter",
+      "category": "tile",
+      "atlas": "peat_marsh_tiles",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "gt_peat_marsh_spring",
+      "category": "tile",
+      "atlas": "peat_marsh_tiles",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_bog_puddle",
+      "category": "tile",
+      "atlas": "peat_marsh_tiles",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_bog_puddle_fall",
+      "category": "tile",
+      "atlas": "peat_marsh_tiles",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_bog_puddle_winter",
+      "category": "tile",
+      "atlas": "peat_marsh_tiles",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_bog_puddle_spring",
+      "category": "tile",
+      "atlas": "peat_marsh_tiles",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "prop_cattails",
+      "category": "resource",
+      "atlas": "peat_marsh_reeds",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8571
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "prop_cattails_fall",
+      "category": "resource",
+      "atlas": "peat_marsh_reeds",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8571
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "prop_cattails_winter",
+      "category": "resource",
+      "atlas": "peat_marsh_reeds",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8571
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            8,
+            9,
+            10,
+            11
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "prop_cattails_spring",
+      "category": "resource",
+      "atlas": "peat_marsh_reeds",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8571
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            12,
+            13,
+            14,
+            15
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "prop_bog_reeds",
+      "category": "resource",
+      "atlas": "peat_marsh_reeds",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8571
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            16,
+            17,
+            18,
+            19
+          ],
+          "fps": 6,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "prop_bog_reeds_fall",
+      "category": "resource",
+      "atlas": "peat_marsh_reeds",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8571
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            20,
+            21,
+            22,
+            23
+          ],
+          "fps": 6,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "prop_bog_reeds_winter",
+      "category": "resource",
+      "atlas": "peat_marsh_reeds",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8571
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            24,
+            25,
+            26,
+            27
+          ],
+          "fps": 6,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "prop_bog_reeds_spring",
+      "category": "resource",
+      "atlas": "peat_marsh_reeds",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8571
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            28,
+            29,
+            30,
+            31
+          ],
+          "fps": 6,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "prop_bog_berry_bush",
+      "category": "resource",
+      "atlas": "peat_marsh_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.6,
+        "freq": 0.45,
+        "stiffness": 0.8
+      }
+    },
+    {
+      "key": "prop_bog_berry_bush_fall",
+      "category": "resource",
+      "atlas": "peat_marsh_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.6,
+        "freq": 0.45,
+        "stiffness": 0.8
+      }
+    },
+    {
+      "key": "prop_bog_berry_bush_winter",
+      "category": "resource",
+      "atlas": "peat_marsh_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.6,
+        "freq": 0.45,
+        "stiffness": 0.8
+      }
+    },
+    {
+      "key": "prop_bog_berry_bush_spring",
+      "category": "resource",
+      "atlas": "peat_marsh_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.6,
+        "freq": 0.45,
+        "stiffness": 0.8
+      }
+    },
+    {
+      "key": "node_peat_mound",
+      "category": "resource",
+      "atlas": "peat_marsh_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_peat_mound_fall",
+      "category": "resource",
+      "atlas": "peat_marsh_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_peat_mound_winter",
+      "category": "resource",
+      "atlas": "peat_marsh_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_peat_mound_spring",
+      "category": "resource",
+      "atlas": "peat_marsh_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "animal_marsh_frog",
+      "category": "critter",
+      "atlas": "animal_marsh_frog",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.875
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "fps": 4,
+          "directions": 8,
+          "dirStride": 8,
+          "loop": true
+        },
+        "walk": {
+          "frames": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "fps": 8,
+          "directions": 8,
+          "dirStride": 8,
+          "loop": true
+        },
+        "hop": {
+          "frames": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "fps": 8,
+          "directions": 8,
+          "dirStride": 8,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "ic_peat_turf",
+      "category": "item",
+      "atlas": "items_peat_marsh",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_bog_berries",
+      "category": "item",
+      "atlas": "items_peat_marsh",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_bog_iron",
+      "category": "item",
+      "atlas": "items_peat_marsh",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_bog_amber",
+      "category": "item",
+      "atlas": "items_peat_marsh",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "fx_marsh_mist",
+      "category": "vfx",
+      "atlas": "fx_peat_marsh",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "fx_marsh_firefly",
+      "category": "vfx",
+      "atlas": "fx_peat_marsh",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "fps": 6,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "decal_meadow_wildflowers_a",
+      "category": "tile",
+      "atlas": "decal_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_meadow_wildflowers_a_fall",
+      "category": "tile",
+      "atlas": "decal_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_meadow_wildflowers_a_winter",
+      "category": "tile",
+      "atlas": "decal_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_meadow_wildflowers_a_spring",
+      "category": "tile",
+      "atlas": "decal_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_meadow_wildflowers_b",
+      "category": "tile",
+      "atlas": "decal_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_meadow_wildflowers_b_fall",
+      "category": "tile",
+      "atlas": "decal_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_meadow_wildflowers_b_winter",
+      "category": "tile",
+      "atlas": "decal_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_meadow_wildflowers_b_spring",
+      "category": "tile",
+      "atlas": "decal_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "plant_clover",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.85,
+        "freq": 0.95,
+        "stiffness": 0.45
+      }
+    },
+    {
+      "key": "plant_clover_fall",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.85,
+        "freq": 0.95,
+        "stiffness": 0.45
+      }
+    },
+    {
+      "key": "plant_clover_winter",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.85,
+        "freq": 0.95,
+        "stiffness": 0.45
+      }
+    },
+    {
+      "key": "plant_clover_spring",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.85,
+        "freq": 0.95,
+        "stiffness": 0.45
+      }
+    },
+    {
+      "key": "plant_lavender",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.35,
+        "freq": 0.85,
+        "stiffness": 0.32
+      }
+    },
+    {
+      "key": "plant_lavender_fall",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.35,
+        "freq": 0.85,
+        "stiffness": 0.32
+      }
+    },
+    {
+      "key": "plant_lavender_winter",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.35,
+        "freq": 0.85,
+        "stiffness": 0.32
+      }
+    },
+    {
+      "key": "plant_lavender_spring",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.35,
+        "freq": 0.85,
+        "stiffness": 0.32
+      }
+    },
+    {
+      "key": "plant_chamomile",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            8
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.15,
+        "freq": 0.92,
+        "stiffness": 0.38
+      }
+    },
+    {
+      "key": "plant_chamomile_fall",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            9
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.15,
+        "freq": 0.92,
+        "stiffness": 0.38
+      }
+    },
+    {
+      "key": "plant_chamomile_winter",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            10
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.15,
+        "freq": 0.92,
+        "stiffness": 0.38
+      }
+    },
+    {
+      "key": "plant_chamomile_spring",
+      "category": "resource",
+      "atlas": "plants_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.85
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            11
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.15,
+        "freq": 0.92,
+        "stiffness": 0.38
+      }
+    },
+    {
+      "key": "animal_meadow_pheasant",
+      "category": "critter",
+      "atlas": "animal_meadow_pheasant",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.833333
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "fps": 4,
+          "directions": 8,
+          "dirStride": 10,
+          "loop": true
+        },
+        "walk": {
+          "frames": [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "fps": 10,
+          "directions": 8,
+          "dirStride": 10,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "ic_wild_herbs",
+      "category": "item",
+      "atlas": "items_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      },
+      "standalone": {
+        "1x": "atlases/icons/ic_wild_herbs.png",
+        "2x": "atlases/icons/ic_wild_herbs@2x.png"
+      }
+    },
+    {
+      "key": "ic_meadow_nectar",
+      "category": "item",
+      "atlas": "items_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      },
+      "standalone": {
+        "1x": "atlases/icons/ic_meadow_nectar.png",
+        "2x": "atlases/icons/ic_meadow_nectar@2x.png"
+      }
+    },
+    {
+      "key": "ic_chamomile",
+      "category": "item",
+      "atlas": "items_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      },
+      "standalone": {
+        "1x": "atlases/icons/ic_chamomile.png",
+        "2x": "atlases/icons/ic_chamomile@2x.png"
+      }
+    },
+    {
+      "key": "ic_lavender",
+      "category": "item",
+      "atlas": "items_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "standalone": {
+        "1x": "atlases/icons/ic_lavender.png",
+        "2x": "atlases/icons/ic_lavender@2x.png"
+      }
+    },
+    {
+      "key": "fx_meadow_bee_swirl",
+      "category": "vfx",
+      "atlas": "fx_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "fps": 8,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "fx_meadow_pollen",
+      "category": "vfx",
+      "atlas": "fx_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "fx_meadow_butterfly",
+      "category": "vfx",
+      "atlas": "fx_wildflower_meadow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "fps": 8,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "tree_birch",
+      "category": "resource",
+      "atlas": "birch_hollow_trees",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8971
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "summer": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "fall": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        },
+        "winter": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        },
+        "spring": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.6,
+        "freq": 0.25,
+        "stiffness": 0.7
+      }
+    },
+    {
+      "key": "tree_birch_fall",
+      "category": "resource",
+      "atlas": "birch_hollow_trees",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8971
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.6,
+        "freq": 0.25,
+        "stiffness": 0.7
+      }
+    },
+    {
+      "key": "tree_birch_winter",
+      "category": "resource",
+      "atlas": "birch_hollow_trees",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8971
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.6,
+        "freq": 0.25,
+        "stiffness": 0.7
+      }
+    },
+    {
+      "key": "tree_birch_spring",
+      "category": "resource",
+      "atlas": "birch_hollow_trees",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8971
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 1.6,
+        "freq": 0.25,
+        "stiffness": 0.7
+      }
+    },
+    {
+      "key": "prop_birch_log_fallen",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "summer": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "fall": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        },
+        "winter": {
+          "frames": [
+            10
+          ],
+          "fps": 1
+        },
+        "spring": {
+          "frames": [
+            15
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "prop_birch_log_fallen_fall",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "prop_birch_log_fallen_winter",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            10
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "prop_birch_log_fallen_spring",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            15
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "prop_mush_chanterelle",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        },
+        "summer": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        },
+        "fall": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        },
+        "winter": {
+          "frames": [
+            11
+          ],
+          "fps": 1
+        },
+        "spring": {
+          "frames": [
+            16
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.35,
+        "freq": 0.45,
+        "stiffness": 0.88
+      }
+    },
+    {
+      "key": "prop_mush_chanterelle_fall",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.35,
+        "freq": 0.45,
+        "stiffness": 0.88
+      }
+    },
+    {
+      "key": "prop_mush_chanterelle_winter",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            11
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.35,
+        "freq": 0.45,
+        "stiffness": 0.88
+      }
+    },
+    {
+      "key": "prop_mush_chanterelle_spring",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            16
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.35,
+        "freq": 0.45,
+        "stiffness": 0.88
+      }
+    },
+    {
+      "key": "prop_mush_morel",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        },
+        "summer": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        },
+        "fall": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        },
+        "winter": {
+          "frames": [
+            12
+          ],
+          "fps": 1
+        },
+        "spring": {
+          "frames": [
+            17
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.35,
+        "freq": 0.45,
+        "stiffness": 0.88
+      }
+    },
+    {
+      "key": "prop_mush_morel_fall",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.35,
+        "freq": 0.45,
+        "stiffness": 0.88
+      }
+    },
+    {
+      "key": "prop_mush_morel_winter",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            12
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.35,
+        "freq": 0.45,
+        "stiffness": 0.88
+      }
+    },
+    {
+      "key": "prop_mush_morel_spring",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            17
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.35,
+        "freq": 0.45,
+        "stiffness": 0.88
+      }
+    },
+    {
+      "key": "prop_mush_shelf",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        },
+        "summer": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        },
+        "fall": {
+          "frames": [
+            8
+          ],
+          "fps": 1
+        },
+        "winter": {
+          "frames": [
+            13
+          ],
+          "fps": 1
+        },
+        "spring": {
+          "frames": [
+            18
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "prop_mush_shelf_fall",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            8
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "prop_mush_shelf_winter",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            13
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "prop_mush_shelf_spring",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            18
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "prop_mush_glowing",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        },
+        "summer": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        },
+        "fall": {
+          "frames": [
+            9
+          ],
+          "fps": 1
+        },
+        "winter": {
+          "frames": [
+            14
+          ],
+          "fps": 1
+        },
+        "spring": {
+          "frames": [
+            19
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.4,
+        "freq": 0.42,
+        "stiffness": 0.88
+      },
+      "emissive": true
+    },
+    {
+      "key": "prop_mush_glowing_fall",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            9
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.4,
+        "freq": 0.42,
+        "stiffness": 0.88
+      },
+      "emissive": true
+    },
+    {
+      "key": "prop_mush_glowing_winter",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            14
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.4,
+        "freq": 0.42,
+        "stiffness": 0.88
+      },
+      "emissive": true
+    },
+    {
+      "key": "prop_mush_glowing_spring",
+      "category": "resource",
+      "atlas": "birch_hollow_props",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7679
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            19
+          ],
+          "fps": 1
+        }
+      },
+      "sway": {
+        "amp": 0.4,
+        "freq": 0.42,
+        "stiffness": 0.88
+      },
+      "emissive": true
+    },
+    {
+      "key": "decal_mossy_hollow",
+      "category": "decal",
+      "atlas": "birch_hollow_decals",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.3654
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "summer": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "fall": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        },
+        "winter": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        },
+        "spring": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_mossy_hollow_fall",
+      "category": "decal",
+      "atlas": "birch_hollow_decals",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.3654
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_mossy_hollow_winter",
+      "category": "decal",
+      "atlas": "birch_hollow_decals",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.3654
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_mossy_hollow_spring",
+      "category": "decal",
+      "atlas": "birch_hollow_decals",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.3654
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_birch_bark",
+      "category": "item",
+      "atlas": "items_birch_hollow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_chanterelle",
+      "category": "item",
+      "atlas": "items_birch_hollow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_morel",
+      "category": "item",
+      "atlas": "items_birch_hollow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_medicinal_fungus",
+      "category": "item",
+      "atlas": "items_birch_hollow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "fx_birch_spores",
+      "category": "vfx",
+      "atlas": "fx_birch_hollow",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "node_highland_outcrop",
+      "category": "resource",
+      "atlas": "nature_highland_outcrop",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7778
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_highland_outcrop_fall",
+      "category": "resource",
+      "atlas": "nature_highland_outcrop",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7778
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_highland_outcrop_winter",
+      "category": "resource",
+      "atlas": "nature_highland_outcrop",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7778
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_highland_outcrop_spring",
+      "category": "resource",
+      "atlas": "nature_highland_outcrop",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.7778
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_highland_scree",
+      "category": "tile",
+      "atlas": "decal_highland_crag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_highland_scree_fall",
+      "category": "tile",
+      "atlas": "decal_highland_crag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_highland_scree_winter",
+      "category": "tile",
+      "atlas": "decal_highland_crag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_highland_scree_spring",
+      "category": "tile",
+      "atlas": "decal_highland_crag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "plant_highland_lichen",
+      "category": "resource",
+      "atlas": "nature_highland_flora",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "plant_highland_lichen_fall",
+      "category": "resource",
+      "atlas": "nature_highland_flora",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "plant_highland_lichen_winter",
+      "category": "resource",
+      "atlas": "nature_highland_flora",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "plant_highland_lichen_spring",
+      "category": "resource",
+      "atlas": "nature_highland_flora",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "plant_edelweiss",
+      "category": "resource",
+      "atlas": "nature_highland_flora",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "plant_edelweiss_fall",
+      "category": "resource",
+      "atlas": "nature_highland_flora",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "plant_edelweiss_winter",
+      "category": "resource",
+      "atlas": "nature_highland_flora",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "plant_edelweiss_spring",
+      "category": "resource",
+      "atlas": "nature_highland_flora",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.8
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "animal_mountain_goat",
+      "category": "critter",
+      "atlas": "animal_mountain_goat",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.875
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "fps": 4,
+          "directions": 8,
+          "dirStride": 10
+        },
+        "walk": {
+          "frames": [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "fps": 8,
+          "directions": 8,
+          "dirStride": 10
+        }
+      }
+    },
+    {
+      "key": "ic_quartzite_shard",
+      "category": "item",
+      "atlas": "items_highland_crag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_highland_lichen",
+      "category": "item",
+      "atlas": "items_highland_crag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_mountain_herb",
+      "category": "item",
+      "atlas": "items_highland_crag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "fx_highland_dust",
+      "category": "vfx",
+      "atlas": "fx_highland_crag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "fps": 6,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "fx_highland_spindrift",
+      "category": "vfx",
+      "atlas": "fx_highland_crag",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "fps": 8,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "gt_hotspring_pool",
+      "category": "tile",
+      "atlas": "gt_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      },
+      "placeholder": "tile_water"
+    },
+    {
+      "key": "gt_hotspring_pool_fall",
+      "category": "tile",
+      "atlas": "gt_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      },
+      "placeholder": "tile_water"
+    },
+    {
+      "key": "gt_hotspring_pool_winter",
+      "category": "tile",
+      "atlas": "gt_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            8,
+            9,
+            10,
+            11
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      },
+      "placeholder": "tile_water"
+    },
+    {
+      "key": "gt_hotspring_pool_spring",
+      "category": "tile",
+      "atlas": "gt_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            12,
+            13,
+            14,
+            15
+          ],
+          "fps": 5,
+          "loop": true
+        }
+      },
+      "placeholder": "tile_water"
+    },
+    {
+      "key": "decal_travertine_rim_a",
+      "category": "tile",
+      "atlas": "decal_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_travertine_rim_a_fall",
+      "category": "tile",
+      "atlas": "decal_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_travertine_rim_a_winter",
+      "category": "tile",
+      "atlas": "decal_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_travertine_rim_a_spring",
+      "category": "tile",
+      "atlas": "decal_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_travertine_rim_b",
+      "category": "tile",
+      "atlas": "decal_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_travertine_rim_b_fall",
+      "category": "tile",
+      "atlas": "decal_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_travertine_rim_b_winter",
+      "category": "tile",
+      "atlas": "decal_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "decal_travertine_rim_b_spring",
+      "category": "tile",
+      "atlas": "decal_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.346154
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_sulfur_crust",
+      "category": "resource",
+      "atlas": "node_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.875
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_sulfur_crust_fall",
+      "category": "resource",
+      "atlas": "node_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.875
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_sulfur_crust_winter",
+      "category": "resource",
+      "atlas": "node_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.875
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "node_sulfur_crust_spring",
+      "category": "resource",
+      "atlas": "node_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.875
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "fx_hotspring_steam_plume",
+      "category": "vfx",
+      "atlas": "fx_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.916667
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "fps": 6,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "fx_hotspring_bubbles",
+      "category": "vfx",
+      "atlas": "fx_hot_springs_bubbles",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "fps": 6,
+          "loop": true
+        }
+      }
+    },
+    {
+      "key": "ic_sulfur_crystal",
+      "category": "item",
+      "atlas": "items_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_mineral_salt",
+      "category": "item",
+      "atlas": "items_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_spring_mud",
+      "category": "item",
+      "atlas": "items_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ic_mineral_water",
+      "category": "item",
+      "atlas": "items_hot_springs",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    }
+  ]
+}

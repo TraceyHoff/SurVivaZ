@@ -3,7 +3,7 @@
  * nodes on load (authority) and despawn them on unload, and the terrain lookup used by building validation.
  */
 import { defineResource, entityIndex, Transform, type Entity, type World } from "@engine/core";
-import { chunkKeyOf, parseChunkKey, terrainLevel, tileToChunk, tileToLocal, type ChunkKey, type ChunkManager, type NodePlacement, type ProceduralOptions, type TileMap } from "@engine/world";
+import { chunkKeyOf, parseChunkKey, terrainLevel, tileToChunk, tileToLocal, type ChunkKey, type ChunkManager, type NodePlacement, type MicroBiomeNodeTable, type ProceduralOptions, type TileMap } from "@engine/world";
 import { ChunkSurface, Crop, ResourceNode } from "./components.js";
 import { gameplayDefs, isAuthority } from "./config.js";
 import type { GameDefs } from "./defs.js";
@@ -17,6 +17,58 @@ import { spawnResourceNode } from "./spawn.js"; // not ./install.js: that edge m
  * stays for the climate itself.) */
 export function worldgenBands(defs: GameDefs): NonNullable<ProceduralOptions["bands"]> {
   return defs.worldgen.bands.map((b) => ({ max: b.max, tile: b.tile, nodeKinds: [...b.nodes], nodeChance: b.nodeChance, temp: b.temp, humidity: b.humidity }));
+}
+
+/** ADR-874: per-micro-biome resource node spawn table for ProceduralGenerator (numeric resource ids). */
+export function worldgenMicroBiomeNodes(defs: GameDefs): MicroBiomeNodeTable {
+  const id = (k: string): number[] => {
+    try { return [defs.resourceId(k)]; } catch { return []; }
+  };
+  const list = (keys: readonly string[]): number[] => keys.flatMap(id);
+  return {
+    peat_marsh: {
+      chance: 0.14,
+      kinds: list([
+        "prop_cattails", "prop_cattails", "prop_cattails",
+        "prop_bog_reeds", "prop_bog_reeds", "prop_bog_reeds",
+        "prop_bog_berry_bush", "prop_bog_berry_bush",
+        "node_peat_mound", "node_peat_mound",
+      ]),
+    },
+    wildflower_meadow: {
+      chance: 0.15,
+      kinds: list([
+        "plant_clover", "plant_clover", "plant_clover",
+        "plant_lavender", "plant_lavender",
+        "plant_chamomile", "plant_chamomile",
+      ]),
+    },
+    birch_hollow: {
+      chance: 0.15,
+      kinds: list([
+        "tree_birch", "tree_birch", "tree_birch",
+        "prop_birch_log_fallen", "prop_birch_log_fallen",
+        "prop_mush_chanterelle", "prop_mush_chanterelle",
+        "prop_mush_morel", "prop_mush_morel",
+        "prop_mush_shelf",
+        "prop_mush_glowing", "prop_mush_glowing",
+      ]),
+    },
+    highland_crag: {
+      chance: 0.13,
+      kinds: list([
+        "node_highland_outcrop", "node_highland_outcrop", "node_highland_outcrop",
+        "plant_highland_lichen", "plant_highland_lichen",
+        "plant_edelweiss", "plant_edelweiss",
+      ]),
+    },
+    hot_springs: {
+      chance: 0,
+      kinds: [],
+      rimChance: 0.35,
+      rimKinds: list(["node_sulfur_crust"]),
+    },
+  };
 }
 
 export interface Terrain { tileAt(tx: number, ty: number): number; heightAt(tx: number, ty: number): number;

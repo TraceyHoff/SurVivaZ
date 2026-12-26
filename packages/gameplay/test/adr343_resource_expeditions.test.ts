@@ -90,7 +90,7 @@ describe("ADR-343 prospecting", () => {
     // iron_ore: iron_vein (1.0) and chromite_vein (0.4) both yield it
     expect(G.resourceKindsFor(D, [IRON_ORE])).toEqual(new Set([IRON_VEIN, D.resourceId("chromite_vein")]));
     // ADR-740: fruit trees yield logs too, so they are wood sources for prospecting.
-    expect(G.resourceKindsFor(D, [WOOD])).toEqual(new Set(["tree", "fallen_branches", "resin_tree", "pine_tree", "birch_tree", "willow_tree", "palm_tree", "fallen_log", "mossy_log", "tree_stump", "apple_tree", "pear_tree", "cherry_tree", "orange_tree", "peach_tree"].map((k) => D.resourceId(k))));
+    expect(G.resourceKindsFor(D, [WOOD])).toEqual(new Set(["tree", "fallen_branches", "resin_tree", "pine_tree", "birch_tree", "tree_birch", "prop_birch_log_fallen", "willow_tree", "palm_tree", "fallen_log", "mossy_log", "tree_stump", "apple_tree", "pear_tree", "cherry_tree", "orange_tree", "peach_tree"].map((k) => D.resourceId(k))));
     expect(G.resourceKindsFor(D, [D.itemId("bronze_ingot")])).toEqual(new Set());
   });
 });

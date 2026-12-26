@@ -122,7 +122,9 @@
       "baked_peach",
       "baked_coconut",
       "maple_syrup",
-      "dried_coconut"
+      "dried_coconut",
+      "bog_berries",
+      "meadow_nectar"
     ],
     "vegetable": [
       "mushroom",
@@ -171,7 +173,10 @@
       "pickled_beet",
       "sauerkraut",
       "pickled_onion",
-      "pickled_pepper"
+      "pickled_pepper",
+      "chanterelle",
+      "morel",
+      "highland_lichen"
     ],
     "grain": [
       "bread",

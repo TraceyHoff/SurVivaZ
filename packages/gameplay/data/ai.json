@@ -1,3039 +1,3211 @@
 {
- "$comment": "Per-archetype behavior data (consumed by an external AgentController / AI; gameplay runs no controller). aggro.mode: hostile|territorial|defensive|passive. Zombies use fromZombies=true: hp/speed/attack/sight come from zombies.json. loot: item keys from items.json; chance 0..1. Animal kinds match art keys (animal_*). The wolf is goofy by day (close aggro, flees early) and bolder at night (ADR-538: wider aggro, never flees).",
- "archetypes": {
-  "zombie_walker": {
-   "kind": "zombie",
-   "fromZombies": true,
-   "aggro": {
-    "mode": "hostile",
-    "range": 10,
-    "leashRange": 24
-   },
-   "flee": {
-    "hpFrac": 0,
-    "range": 0
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     6
-    ]
-   },
-   "loot": [
-    {
-     "item": "cloth",
-     "min": 0,
-     "max": 2,
-     "chance": 0.5
+  "$comment": "Per-archetype behavior data (consumed by an external AgentController / AI; gameplay runs no controller). aggro.mode: hostile|territorial|defensive|passive. Zombies use fromZombies=true: hp/speed/attack/sight come from zombies.json. loot: item keys from items.json; chance 0..1. Animal kinds match art keys (animal_*). The wolf is goofy by day (close aggro, flees early) and bolder at night (ADR-538: wider aggro, never flees).",
+  "archetypes": {
+    "zombie_walker": {
+      "kind": "zombie",
+      "fromZombies": true,
+      "aggro": {
+        "mode": "hostile",
+        "range": 10,
+        "leashRange": 24
+      },
+      "flee": {
+        "hpFrac": 0,
+        "range": 0
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          6
+        ]
+      },
+      "loot": [
+        {
+          "item": "cloth",
+          "min": 0,
+          "max": 2,
+          "chance": 0.5
+        },
+        {
+          "item": "rot",
+          "min": 1,
+          "max": 2,
+          "chance": 0.6
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.3
+        },
+        {
+          "item": "scrap_metal",
+          "min": 0,
+          "max": 1,
+          "chance": 0.25
+        }
+      ]
     },
-    {
-     "item": "rot",
-     "min": 1,
-     "max": 2,
-     "chance": 0.6
+    "zombie_runner": {
+      "kind": "zombie",
+      "fromZombies": true,
+      "aggro": {
+        "mode": "hostile",
+        "range": 14,
+        "leashRange": 30
+      },
+      "flee": {
+        "hpFrac": 0,
+        "range": 0
+      },
+      "wander": {
+        "radius": 10,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "loot": [
+        {
+          "item": "cloth",
+          "min": 0,
+          "max": 1,
+          "chance": 0.4
+        },
+        {
+          "item": "coin",
+          "min": 1,
+          "max": 3,
+          "chance": 0.2
+        },
+        {
+          "item": "scrap_metal",
+          "min": 0,
+          "max": 1,
+          "chance": 0.3
+        },
+        {
+          "item": "thread",
+          "min": 1,
+          "max": 2,
+          "chance": 0.2
+        }
+      ]
     },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.3
+    "zombie_brute": {
+      "kind": "zombie",
+      "fromZombies": true,
+      "aggro": {
+        "mode": "hostile",
+        "range": 8,
+        "leashRange": 20
+      },
+      "flee": {
+        "hpFrac": 0,
+        "range": 0
+      },
+      "wander": {
+        "radius": 5,
+        "idleSeconds": [
+          3,
+          8
+        ]
+      },
+      "loot": [
+        {
+          "item": "iron_ore",
+          "min": 1,
+          "max": 3,
+          "chance": 0.5
+        },
+        {
+          "item": "leather",
+          "min": 1,
+          "max": 2,
+          "chance": 0.5
+        },
+        {
+          "item": "scrap_metal",
+          "min": 1,
+          "max": 3,
+          "chance": 0.7
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 0.5
+        }
+      ]
     },
-    {
-     "item": "scrap_metal",
-     "min": 0,
-     "max": 1,
-     "chance": 0.25
+    "zombie_snuffer": {
+      "kind": "zombie",
+      "fromZombies": true,
+      "aggro": {
+        "mode": "hostile",
+        "range": 12,
+        "leashRange": 24
+      },
+      "flee": {
+        "hpFrac": 0,
+        "range": 0
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "loot": [
+        {
+          "item": "crude_oil",
+          "min": 1,
+          "max": 2,
+          "chance": 0.5
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 0.4
+        }
+      ]
+    },
+    "animal_rabbit": {
+      "kind": "animal",
+      "lifespanYears": 2,
+      "activity": {
+        "night": 0.4,
+        "dawn": 1,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "hp": 10,
+      "speed": 3.2,
+      "perception": {
+        "sightRange": 9,
+        "hearingMul": 1.5,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 7
+      },
+      "wander": {
+        "radius": 6,
+        "idleSeconds": [
+          1,
+          3
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        },
+        {
+          "item": "fur",
+          "min": 1,
+          "max": 1,
+          "chance": 0.7
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_deer": {
+      "kind": "animal",
+      "lifespanYears": 8,
+      "activity": {
+        "night": 0.4,
+        "dawn": 1,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "hp": 50,
+      "speed": 3.6,
+      "perception": {
+        "sightRange": 14,
+        "hearingMul": 1.3,
+        "fovDeg": 280
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 12
+      },
+      "wander": {
+        "radius": 12,
+        "idleSeconds": [
+          2,
+          6
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 2,
+          "chance": 0.9
+        },
+        {
+          "item": "animal_fat",
+          "min": 0,
+          "max": 1,
+          "chance": 0.6
+        }
+      ]
+    },
+    "animal_boar": {
+      "kind": "animal",
+      "lifespanYears": 6,
+      "hp": 90,
+      "speed": 2.4,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1,
+        "fovDeg": 200
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 3,
+        "leashRange": 12
+      },
+      "flee": {
+        "hpFrac": 0.2,
+        "range": 10
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 12,
+        "range": 1.1,
+        "cooldownSeconds": 1.4
+      },
+      "oldLoot": [
+        {
+          "item": "raw_prime_cut",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "fur_pelt",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        }
+      ],
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 2,
+          "chance": 0.8
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 2,
+          "chance": 0.9
+        },
+        {
+          "item": "sinew",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_wolf": {
+      "kind": "animal",
+      "lifespanYears": 7,
+      "pack": true,
+      "predator": {
+        "prey": [
+          "animal_rabbit",
+          "animal_hare",
+          "animal_deer",
+          "animal_red_deer",
+          "animal_stag",
+          "animal_elk",
+          "animal_turkey",
+          "animal_goose",
+          "animal_duck",
+          "animal_chicken"
+        ],
+        "fullHours": 30,
+        "huntRadius": 26,
+        "proxRadius": 3,
+        "proxChance": 0.25,
+        "proxLeash": 8
+      },
+      "activity": {
+        "night": 1,
+        "dawn": 0.4,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "aggroActivity": {
+        "night": 1.5,
+        "dawn": 0.4,
+        "day": 0.25,
+        "dusk": 1
+      },
+      "nightFleeHpFrac": 0,
+      "hp": 70,
+      "speed": 3.4,
+      "perception": {
+        "sightRange": 10,
+        "hearingMul": 1.4,
+        "fovDeg": 220
+      },
+      "aggro": {
+        "mode": "hostile",
+        "range": 1.75,
+        "leashRange": 7
+      },
+      "flee": {
+        "hpFrac": 0.7,
+        "range": 8
+      },
+      "wander": {
+        "radius": 14,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 4,
+        "range": 1,
+        "cooldownSeconds": 1.4
+      },
+      "oldLoot": [
+        {
+          "item": "raw_prime_cut",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "fur_pelt",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        }
+      ],
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "fur",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 0.8
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 1,
+          "chance": 0.7
+        }
+      ]
+    },
+    "animal_cougar": {
+      "kind": "animal",
+      "lifespanYears": 10,
+      "pack": false,
+      "predator": {
+        "prey": [
+          "animal_rabbit",
+          "animal_hare",
+          "animal_deer",
+          "animal_red_deer",
+          "animal_stag",
+          "animal_turkey"
+        ],
+        "fullHours": 40,
+        "huntRadius": 28,
+        "proxRadius": 3.5,
+        "proxChance": 0.3,
+        "proxLeash": 9
+      },
+      "activity": {
+        "night": 1,
+        "dawn": 0.4,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "aggroActivity": {
+        "night": 1.5,
+        "dawn": 0.4,
+        "day": 0.25,
+        "dusk": 1
+      },
+      "nightFleeHpFrac": 0,
+      "hp": 120,
+      "speed": 3.8,
+      "perception": {
+        "sightRange": 12,
+        "hearingMul": 1.5,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "hostile",
+        "range": 2.8,
+        "leashRange": 12
+      },
+      "flee": {
+        "hpFrac": 0.3,
+        "range": 10
+      },
+      "wander": {
+        "radius": 16,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 10,
+        "range": 1.2,
+        "cooldownSeconds": 1.3
+      },
+      "loot": [
+        {
+          "item": "raw_prime_cut",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "fur_pelt",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "fur",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 0.8
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 1,
+          "chance": 0.7
+        }
+      ]
+    },
+    "animal_wolverine": {
+      "kind": "animal",
+      "lifespanYears": 9,
+      "pack": false,
+      "predator": {
+        "prey": [
+          "animal_rabbit",
+          "animal_hare",
+          "animal_squirrel",
+          "animal_turkey",
+          "animal_chicken",
+          "animal_duck"
+        ],
+        "fullHours": 24,
+        "huntRadius": 22,
+        "proxRadius": 2.5,
+        "proxChance": 0.35,
+        "proxLeash": 7
+      },
+      "activity": {
+        "night": 1,
+        "dawn": 0.4,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "aggroActivity": {
+        "night": 1.5,
+        "dawn": 0.4,
+        "day": 0.25,
+        "dusk": 1
+      },
+      "nightFleeHpFrac": 0,
+      "hp": 90,
+      "speed": 3.2,
+      "perception": {
+        "sightRange": 10,
+        "hearingMul": 1.3,
+        "fovDeg": 220
+      },
+      "aggro": {
+        "mode": "hostile",
+        "range": 2.1,
+        "leashRange": 10
+      },
+      "flee": {
+        "hpFrac": 0.2,
+        "range": 8
+      },
+      "wander": {
+        "radius": 12,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 8,
+        "range": 1,
+        "cooldownSeconds": 1.2
+      },
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "fur",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 0.8
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 1,
+          "chance": 0.7
+        }
+      ]
+    },
+    "bot_gatherer": {
+      "kind": "human",
+      "hp": 100,
+      "speed": 2.2,
+      "perception": {
+        "sightRange": 16,
+        "hearingMul": 1,
+        "fovDeg": 140
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 6,
+        "leashRange": 24
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 16
+      },
+      "wander": {
+        "radius": 16,
+        "idleSeconds": [
+          2,
+          8
+        ]
+      },
+      "attack": {
+        "damage": 8,
+        "range": 1.2,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "berries",
+          "min": 1,
+          "max": 4,
+          "chance": 0.8
+        },
+        {
+          "item": "cloth",
+          "min": 0,
+          "max": 2,
+          "chance": 0.5
+        }
+      ]
+    },
+    "bot_builder": {
+      "kind": "human",
+      "hp": 100,
+      "speed": 2.2,
+      "perception": {
+        "sightRange": 16,
+        "hearingMul": 1,
+        "fovDeg": 140
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 6,
+        "leashRange": 24
+      },
+      "flee": {
+        "hpFrac": 0.4,
+        "range": 16
+      },
+      "wander": {
+        "radius": 16,
+        "idleSeconds": [
+          2,
+          8
+        ]
+      },
+      "attack": {
+        "damage": 9,
+        "range": 1.2,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "planks",
+          "min": 1,
+          "max": 4,
+          "chance": 0.8
+        },
+        {
+          "item": "cloth",
+          "min": 0,
+          "max": 2,
+          "chance": 0.5
+        }
+      ]
+    },
+    "bot_trader": {
+      "kind": "human",
+      "hp": 100,
+      "speed": 2.2,
+      "perception": {
+        "sightRange": 16,
+        "hearingMul": 1,
+        "fovDeg": 140
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 6,
+        "leashRange": 24
+      },
+      "flee": {
+        "hpFrac": 0.6,
+        "range": 16
+      },
+      "wander": {
+        "radius": 16,
+        "idleSeconds": [
+          2,
+          8
+        ]
+      },
+      "attack": {
+        "damage": 7,
+        "range": 1.2,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "coin",
+          "min": 1,
+          "max": 4,
+          "chance": 0.8
+        },
+        {
+          "item": "cloth",
+          "min": 0,
+          "max": 2,
+          "chance": 0.5
+        }
+      ]
+    },
+    "bot_raider": {
+      "kind": "human",
+      "hp": 100,
+      "speed": 2.2,
+      "perception": {
+        "sightRange": 16,
+        "hearingMul": 1,
+        "fovDeg": 140
+      },
+      "aggro": {
+        "mode": "hostile",
+        "range": 14,
+        "leashRange": 24
+      },
+      "flee": {
+        "hpFrac": 0.2,
+        "range": 16
+      },
+      "wander": {
+        "radius": 16,
+        "idleSeconds": [
+          2,
+          8
+        ]
+      },
+      "attack": {
+        "damage": 14,
+        "range": 1.2,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "coin",
+          "min": 1,
+          "max": 4,
+          "chance": 0.8
+        },
+        {
+          "item": "cloth",
+          "min": 0,
+          "max": 2,
+          "chance": 0.5
+        }
+      ]
+    },
+    "bot_loner": {
+      "kind": "human",
+      "hp": 100,
+      "speed": 2.2,
+      "perception": {
+        "sightRange": 16,
+        "hearingMul": 1,
+        "fovDeg": 140
+      },
+      "aggro": {
+        "mode": "territorial",
+        "range": 6,
+        "leashRange": 24
+      },
+      "flee": {
+        "hpFrac": 0.35,
+        "range": 16
+      },
+      "wander": {
+        "radius": 16,
+        "idleSeconds": [
+          2,
+          8
+        ]
+      },
+      "attack": {
+        "damage": 11,
+        "range": 1.2,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "cooked_meat",
+          "min": 1,
+          "max": 4,
+          "chance": 0.8
+        },
+        {
+          "item": "cloth",
+          "min": 0,
+          "max": 2,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_chicken": {
+      "kind": "animal",
+      "lifespanYears": 6,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 8,
+      "speed": 2.2,
+      "perception": {
+        "sightRange": 6,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 4
+      },
+      "wander": {
+        "radius": 4,
+        "idleSeconds": [
+          1,
+          3
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "egg",
+          "min": 0,
+          "max": 1,
+          "chance": 0.4
+        },
+        {
+          "item": "feather",
+          "min": 2,
+          "max": 5,
+          "chance": 1
+        }
+      ]
+    },
+    "animal_stag": {
+      "kind": "animal",
+      "lifespanYears": 12,
+      "activity": {
+        "night": 0.4,
+        "dawn": 1,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "hp": 60,
+      "speed": 3.6,
+      "perception": {
+        "sightRange": 11,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 12
+      },
+      "wander": {
+        "radius": 14,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_venison",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "antler",
+          "min": 1,
+          "max": 2,
+          "chance": 0.9
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 1,
+          "chance": 0.7
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_red_deer": {
+      "kind": "animal",
+      "lifespanYears": 12,
+      "activity": {
+        "night": 0.4,
+        "dawn": 1,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "hp": 50,
+      "speed": 3.5,
+      "perception": {
+        "sightRange": 11,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 11
+      },
+      "wander": {
+        "radius": 14,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_venison",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "antler",
+          "min": 1,
+          "max": 1,
+          "chance": 0.4
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 1,
+          "chance": 0.6
+        }
+      ]
+    },
+    "animal_elk": {
+      "kind": "animal",
+      "lifespanYears": 12,
+      "activity": {
+        "night": 0.4,
+        "dawn": 1,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "hp": 140,
+      "speed": 3.2,
+      "perception": {
+        "sightRange": 10,
+        "hearingMul": 1.2,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 3,
+        "leashRange": 10
+      },
+      "flee": {
+        "hpFrac": 0.25,
+        "range": 12
+      },
+      "wander": {
+        "radius": 16,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 14,
+        "range": 1.3,
+        "cooldownSeconds": 1.6
+      },
+      "loot": [
+        {
+          "item": "raw_venison",
+          "min": 3,
+          "max": 5,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 2,
+          "chance": 0.9
+        },
+        {
+          "item": "antler",
+          "min": 1,
+          "max": 2,
+          "chance": 0.9
+        }
+      ]
+    },
+    "animal_moose": {
+      "kind": "animal",
+      "lifespanYears": 14,
+      "activity": {
+        "night": 0.4,
+        "dawn": 1,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "hp": 220,
+      "speed": 2.8,
+      "perception": {
+        "sightRange": 9,
+        "hearingMul": 1.2,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 2,
+        "leashRange": 12
+      },
+      "flee": {
+        "hpFrac": 0.15,
+        "range": 10
+      },
+      "wander": {
+        "radius": 14,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 20,
+        "range": 1.4,
+        "cooldownSeconds": 1.8
+      },
+      "loot": [
+        {
+          "item": "raw_prime_cut",
+          "min": 3,
+          "max": 5,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 2,
+          "chance": 0.9
+        },
+        {
+          "item": "antler",
+          "min": 1,
+          "max": 2,
+          "chance": 0.8
+        },
+        {
+          "item": "raw_venison",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        }
+      ]
+    },
+    "animal_bear": {
+      "kind": "animal",
+      "lifespanYears": 22,
+      "hibernates": true,
+      "predator": {
+        "prey": [
+          "animal_deer",
+          "animal_red_deer",
+          "animal_stag",
+          "animal_rabbit",
+          "animal_hare"
+        ],
+        "fullHours": 60,
+        "huntRadius": 24,
+        "proxRadius": 4,
+        "proxChance": 0.3,
+        "proxLeash": 10
+      },
+      "activity": {
+        "night": 1,
+        "dawn": 0.4,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "aggroActivity": {
+        "night": 1.5,
+        "dawn": 0.4,
+        "day": 0.25,
+        "dusk": 1
+      },
+      "hp": 260,
+      "speed": 3.3,
+      "perception": {
+        "sightRange": 10,
+        "hearingMul": 1.2,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "territorial",
+        "range": 3.5,
+        "leashRange": 14
+      },
+      "zombiesOff": {
+        "$comment": "ADR-536: with zombies off the bear hunts instead of holding territory — hostile mode (anyone close, not just near home), a longer reach, and it never flees. The base territorial values above still apply whenever zombies are on. Applied by animalDefsZombiesOff(); the tameable-initiation guard (ADR-354) and the safe-radius acquisition ban are untouched (a bear is not tameable).",
+        "aggro": {
+          "mode": "hostile",
+          "range": 5.6,
+          "leashRange": 20
+        },
+        "fleeHpFrac": 0
+      },
+      "flee": {
+        "hpFrac": 0.1,
+        "range": 10
+      },
+      "wander": {
+        "radius": 12,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 24,
+        "range": 1.3,
+        "cooldownSeconds": 1.5
+      },
+      "loot": [
+        {
+          "item": "raw_prime_cut",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "fur_pelt",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "fur",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "animal_fat",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        }
+      ]
+    },
+    "animal_fox": {
+      "kind": "animal",
+      "lifespanYears": 4,
+      "activity": {
+        "night": 1,
+        "dawn": 0.4,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "hp": 25,
+      "speed": 4,
+      "perception": {
+        "sightRange": 10,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 10
+      },
+      "wander": {
+        "radius": 12,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "fur",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_hare": {
+      "kind": "animal",
+      "lifespanYears": 4,
+      "activity": {
+        "night": 0.4,
+        "dawn": 1,
+        "day": 0.4,
+        "dusk": 1
+      },
+      "hp": 12,
+      "speed": 4.4,
+      "perception": {
+        "sightRange": 9,
+        "hearingMul": 1.2,
+        "fovDeg": 330
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 10
+      },
+      "wander": {
+        "radius": 10,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "fur",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 1,
+          "chance": 0.4
+        }
+      ]
+    },
+    "animal_squirrel": {
+      "kind": "animal",
+      "lifespanYears": 6,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 5,
+      "speed": 3.8,
+      "perception": {
+        "sightRange": 7,
+        "hearingMul": 1.2,
+        "fovDeg": 330
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 6
+      },
+      "wander": {
+        "radius": 6,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "fur",
+          "min": 1,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_turkey": {
+      "kind": "animal",
+      "lifespanYears": 4,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 18,
+      "speed": 2.6,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 6
+      },
+      "wander": {
+        "radius": 6,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_poultry",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "feather",
+          "min": 2,
+          "max": 5,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 1,
+          "chance": 0.4
+        }
+      ]
+    },
+    "animal_duck": {
+      "kind": "animal",
+      "lifespanYears": 7,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 8,
+      "speed": 2.4,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 6
+      },
+      "wander": {
+        "radius": 6,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_poultry",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "feather",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "egg",
+          "min": 1,
+          "max": 1,
+          "chance": 0.3
+        }
+      ]
+    },
+    "animal_goose": {
+      "kind": "animal",
+      "lifespanYears": 15,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 14,
+      "speed": 2.4,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 2,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.4,
+        "range": 6
+      },
+      "wander": {
+        "radius": 6,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 4,
+        "range": 0.9,
+        "cooldownSeconds": 1.2
+      },
+      "loot": [
+        {
+          "item": "raw_poultry",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "feather",
+          "min": 3,
+          "max": 5,
+          "chance": 1
+        },
+        {
+          "item": "egg",
+          "min": 1,
+          "max": 1,
+          "chance": 0.3
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_goat": {
+      "kind": "animal",
+      "lifespanYears": 12,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 40,
+      "speed": 3,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 2,
+        "leashRange": 6
+      },
+      "flee": {
+        "hpFrac": 0.4,
+        "range": 8
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 6,
+        "range": 1,
+        "cooldownSeconds": 1.4
+      },
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "milk",
+          "min": 1,
+          "max": 1,
+          "chance": 0.5
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_sheep": {
+      "kind": "animal",
+      "lifespanYears": 11,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 35,
+      "speed": 2.4,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 7
+      },
+      "wander": {
+        "radius": 6,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "wool",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 1,
+          "chance": 0.6
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 2,
+          "chance": 0.7
+        }
+      ]
+    },
+    "animal_cow": {
+      "kind": "animal",
+      "lifespanYears": 19,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 120,
+      "speed": 2,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 2,
+        "leashRange": 6
+      },
+      "flee": {
+        "hpFrac": 0.3,
+        "range": 8
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 10,
+        "range": 1.1,
+        "cooldownSeconds": 1.6
+      },
+      "loot": [
+        {
+          "item": "raw_prime_cut",
+          "min": 3,
+          "max": 5,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 2,
+          "chance": 0.9
+        },
+        {
+          "item": "milk",
+          "min": 1,
+          "max": 2,
+          "chance": 0.6
+        }
+      ]
+    },
+    "animal_bison": {
+      "kind": "animal",
+      "lifespanYears": 17,
+      "hp": 240,
+      "speed": 3,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 3,
+        "leashRange": 10
+      },
+      "flee": {
+        "hpFrac": 0.15,
+        "range": 10
+      },
+      "wander": {
+        "radius": 14,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 22,
+        "range": 1.3,
+        "cooldownSeconds": 1.6
+      },
+      "loot": [
+        {
+          "item": "raw_prime_cut",
+          "min": 3,
+          "max": 5,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 2,
+          "chance": 0.9
+        },
+        {
+          "item": "fur",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        }
+      ]
+    },
+    "animal_snake": {
+      "kind": "animal",
+      "lifespanYears": 14,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 15,
+      "speed": 2.2,
+      "perception": {
+        "sightRange": 5,
+        "hearingMul": 1.2,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "territorial",
+        "range": 1.1,
+        "leashRange": 4
+      },
+      "flee": {
+        "hpFrac": 0.3,
+        "range": 5
+      },
+      "wander": {
+        "radius": 4,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 9,
+        "range": 0.9,
+        "cooldownSeconds": 1.2
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "snake_skin",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        }
+      ]
+    },
+    "animal_dog_dachshund": {
+      "kind": "animal",
+      "lifespanYears": 13,
+      "hp": 30,
+      "speed": 3.2,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 0
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 3,
+        "range": 1,
+        "cooldownSeconds": 1.2
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_dog_lab": {
+      "kind": "animal",
+      "lifespanYears": 11,
+      "hp": 55,
+      "speed": 3.6,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 0
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 5,
+        "range": 1,
+        "cooldownSeconds": 1.3
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_dog_husky": {
+      "kind": "animal",
+      "lifespanYears": 13,
+      "hp": 60,
+      "speed": 3.9,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 0
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 5,
+        "range": 1,
+        "cooldownSeconds": 1.3
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_dog_shepherd": {
+      "kind": "animal",
+      "lifespanYears": 11,
+      "hp": 65,
+      "speed": 3.8,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 0
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 6,
+        "range": 1,
+        "cooldownSeconds": 1.3
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_dog_beagle": {
+      "kind": "animal",
+      "lifespanYears": 13,
+      "hp": 40,
+      "speed": 3.5,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 0
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 4,
+        "range": 1,
+        "cooldownSeconds": 1.2
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_cat_tabby": {
+      "kind": "animal",
+      "lifespanYears": 14,
+      "hp": 25,
+      "speed": 3.6,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 3
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 3,
+        "range": 1,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_cat_siamese": {
+      "kind": "animal",
+      "lifespanYears": 15,
+      "hp": 24,
+      "speed": 3.7,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 3
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 3,
+        "range": 1,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_cat_black": {
+      "kind": "animal",
+      "lifespanYears": 14,
+      "hp": 26,
+      "speed": 3.6,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 3
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 3,
+        "range": 1,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_parrot": {
+      "kind": "animal",
+      "lifespanYears": 45,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 14,
+      "speed": 3,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 3
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 2,
+        "range": 1,
+        "cooldownSeconds": 1.1
+      },
+      "loot": [
+        {
+          "item": "raw_poultry",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "feather",
+          "min": 1,
+          "max": 3,
+          "chance": 1
+        }
+      ]
+    },
+    "animal_crow": {
+      "kind": "animal",
+      "lifespanYears": 12,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 14,
+      "speed": 3.2,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 3
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 2,
+        "range": 1,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "raw_poultry",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "feather",
+          "min": 1,
+          "max": 3,
+          "chance": 1
+        }
+      ]
+    },
+    "animal_ferret": {
+      "kind": "animal",
+      "lifespanYears": 8,
+      "hp": 18,
+      "speed": 3.8,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 3
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 3,
+        "range": 1,
+        "cooldownSeconds": 0.9
+      },
+      "loot": [
+        {
+          "item": "raw_small_game",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_owl": {
+      "kind": "animal",
+      "lifespanYears": 12,
+      "activity": {
+        "night": 1,
+        "dawn": 0.4,
+        "day": 0.4,
+        "dusk": 0.4
+      },
+      "hp": 14,
+      "speed": 3.4,
+      "perception": {
+        "sightRange": 12,
+        "hearingMul": 1.5,
+        "fovDeg": 330
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1.5,
+        "leashRange": 5
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 3
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": {
+        "damage": 2,
+        "range": 1,
+        "cooldownSeconds": 1.1
+      },
+      "loot": [
+        {
+          "item": "raw_poultry",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "feather",
+          "min": 1,
+          "max": 3,
+          "chance": 1
+        }
+      ]
+    },
+    "animal_turtle": {
+      "kind": "animal",
+      "lifespanYears": 35,
+      "hibernates": true,
+      "hp": 60,
+      "speed": 1.2,
+      "perception": {
+        "sightRange": 6,
+        "hearingMul": 1,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 0.3,
+        "range": 4
+      },
+      "wander": {
+        "radius": 4,
+        "idleSeconds": [
+          2,
+          6
+        ]
+      },
+      "attack": {
+        "damage": 4,
+        "range": 1,
+        "cooldownSeconds": 1.5
+      },
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 1,
+          "chance": 0.8
+        },
+        {
+          "item": "hide",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_pig": {
+      "kind": "animal",
+      "lifespanYears": 13,
+      "activity": {
+        "night": 0.4,
+        "dawn": 0.4,
+        "day": 1,
+        "dusk": 0.4
+      },
+      "hp": 70,
+      "speed": 2.2,
+      "perception": {
+        "sightRange": 8,
+        "hearingMul": 1,
+        "fovDeg": 220
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 0.6,
+        "range": 8
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 1,
+          "chance": 0.8
+        },
+        {
+          "item": "bone",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        },
+        {
+          "item": "truffle",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_alpaca": {
+      "kind": "animal",
+      "lifespanYears": 18,
+      "hp": 80,
+      "speed": 3,
+      "perception": {
+        "sightRange": 10,
+        "hearingMul": 1.2,
+        "fovDeg": 280
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 10
+      },
+      "wander": {
+        "radius": 10,
+        "idleSeconds": [
+          2,
+          5
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "wool",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 0,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
+    },
+    "animal_bee": {
+      "kind": "animal",
+      "lifespanYears": 0.15,
+      "hp": 4,
+      "speed": 3.6,
+      "perception": {
+        "sightRange": 7,
+        "hearingMul": 1.2,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 1,
+        "leashRange": 4
+      },
+      "flee": {
+        "hpFrac": 0.5,
+        "range": 3
+      },
+      "wander": {
+        "radius": 6,
+        "idleSeconds": [
+          1,
+          3
+        ]
+      },
+      "attack": {
+        "damage": 1,
+        "range": 0.8,
+        "cooldownSeconds": 1
+      },
+      "loot": [
+        {
+          "item": "honey",
+          "min": 0,
+          "max": 1,
+          "chance": 0.4
+        },
+        {
+          "item": "beeswax",
+          "min": 0,
+          "max": 1,
+          "chance": 0.3
+        }
+      ]
+    },
+    "animal_horse": {
+      "kind": "animal",
+      "lifespanYears": 27,
+      "hp": 150,
+      "speed": 4,
+      "perception": {
+        "sightRange": 14,
+        "hearingMul": 1.3,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 14
+      },
+      "wander": {
+        "radius": 16,
+        "idleSeconds": [
+          2,
+          6
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 3,
+          "max": 5,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 2,
+          "chance": 0.9
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 2,
+          "chance": 0.8
+        }
+      ]
+    },
+    "animal_donkey": {
+      "kind": "animal",
+      "lifespanYears": 30,
+      "hp": 120,
+      "speed": 3.4,
+      "perception": {
+        "sightRange": 12,
+        "hearingMul": 1.2,
+        "fovDeg": 280
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 10
+      },
+      "wander": {
+        "radius": 12,
+        "idleSeconds": [
+          2,
+          7
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "sinew",
+          "min": 1,
+          "max": 1,
+          "chance": 0.8
+        }
+      ]
+    },
+    "animal_yak": {
+      "kind": "animal",
+      "lifespanYears": 20,
+      "hp": 200,
+      "speed": 3,
+      "perception": {
+        "sightRange": 9,
+        "hearingMul": 1.1,
+        "fovDeg": 240
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 2,
+        "leashRange": 8
+      },
+      "flee": {
+        "hpFrac": 0.2,
+        "range": 10
+      },
+      "wander": {
+        "radius": 12,
+        "idleSeconds": [
+          2,
+          6
+        ]
+      },
+      "attack": {
+        "damage": 14,
+        "range": 1.3,
+        "cooldownSeconds": 1.8
+      },
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 3,
+          "max": 5,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "fur",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 2,
+          "max": 3,
+          "chance": 1
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        }
+      ]
+    },
+    "animal_marsh_frog": {
+      "kind": "animal",
+      "lifespanYears": 4,
+      "activity": {
+        "night": 1,
+        "dawn": 1,
+        "day": 0.6,
+        "dusk": 1
+      },
+      "hp": 8,
+      "speed": 2.6,
+      "perception": {
+        "sightRange": 7,
+        "hearingMul": 1.4,
+        "fovDeg": 320
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 6
+      },
+      "wander": {
+        "radius": 5,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bog_berries",
+          "min": 1,
+          "max": 1,
+          "chance": 0.3
+        }
+      ]
+    },
+    "animal_meadow_pheasant": {
+      "kind": "animal",
+      "lifespanYears": 5,
+      "activity": {
+        "night": 0.2,
+        "dawn": 1,
+        "day": 1,
+        "dusk": 0.8
+      },
+      "hp": 14,
+      "speed": 3.6,
+      "perception": {
+        "sightRange": 10,
+        "hearingMul": 1.5,
+        "fovDeg": 300
+      },
+      "aggro": {
+        "mode": "passive",
+        "range": 0,
+        "leashRange": 0
+      },
+      "flee": {
+        "hpFrac": 1,
+        "range": 9
+      },
+      "wander": {
+        "radius": 8,
+        "idleSeconds": [
+          1,
+          3
+        ]
+      },
+      "attack": null,
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "feather",
+          "min": 2,
+          "max": 4,
+          "chance": 1
+        },
+        {
+          "item": "egg",
+          "min": 1,
+          "max": 1,
+          "chance": 0.4
+        }
+      ]
+    },
+    "animal_mountain_goat": {
+      "kind": "animal",
+      "lifespanYears": 14,
+      "activity": {
+        "night": 0.3,
+        "dawn": 0.7,
+        "day": 1,
+        "dusk": 0.6
+      },
+      "hp": 48,
+      "speed": 3.3,
+      "perception": {
+        "sightRange": 9,
+        "hearingMul": 1.2,
+        "fovDeg": 250
+      },
+      "aggro": {
+        "mode": "defensive",
+        "range": 2.2,
+        "leashRange": 7
+      },
+      "flee": {
+        "hpFrac": 0.35,
+        "range": 9
+      },
+      "wander": {
+        "radius": 9,
+        "idleSeconds": [
+          1,
+          4
+        ]
+      },
+      "attack": {
+        "damage": 8,
+        "range": 1.1,
+        "cooldownSeconds": 1.3
+      },
+      "loot": [
+        {
+          "item": "raw_meat",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "hide",
+          "min": 1,
+          "max": 1,
+          "chance": 1
+        },
+        {
+          "item": "bone",
+          "min": 1,
+          "max": 2,
+          "chance": 1
+        },
+        {
+          "item": "milk",
+          "min": 1,
+          "max": 1,
+          "chance": 0.5
+        },
+        {
+          "item": "animal_fat",
+          "min": 1,
+          "max": 1,
+          "chance": 0.5
+        }
+      ]
     }
-   ]
   },
-  "zombie_runner": {
-   "kind": "zombie",
-   "fromZombies": true,
-   "aggro": {
-    "mode": "hostile",
-    "range": 14,
-    "leashRange": 30
-   },
-   "flee": {
-    "hpFrac": 0,
-    "range": 0
-   },
-   "wander": {
-    "radius": 10,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "loot": [
-    {
-     "item": "cloth",
-     "min": 0,
-     "max": 1,
-     "chance": 0.4
-    },
-    {
-     "item": "coin",
-     "min": 1,
-     "max": 3,
-     "chance": 0.2
-    },
-    {
-     "item": "scrap_metal",
-     "min": 0,
-     "max": 1,
-     "chance": 0.3
-    },
-    {
-     "item": "thread",
-     "min": 1,
-     "max": 2,
-     "chance": 0.2
-    }
-   ]
-  },
-  "zombie_brute": {
-   "kind": "zombie",
-   "fromZombies": true,
-   "aggro": {
-    "mode": "hostile",
-    "range": 8,
-    "leashRange": 20
-   },
-   "flee": {
-    "hpFrac": 0,
-    "range": 0
-   },
-   "wander": {
-    "radius": 5,
-    "idleSeconds": [
-     3,
-     8
-    ]
-   },
-   "loot": [
-    {
-     "item": "iron_ore",
-     "min": 1,
-     "max": 3,
-     "chance": 0.5
-    },
-    {
-     "item": "leather",
-     "min": 1,
-     "max": 2,
-     "chance": 0.5
-    },
-    {
-     "item": "scrap_metal",
-     "min": 1,
-     "max": 3,
-     "chance": 0.7
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 0.5
-    }
-   ]
-  },
-  "zombie_snuffer": {
-   "kind": "zombie",
-   "fromZombies": true,
-   "aggro": {
-    "mode": "hostile",
-    "range": 12,
-    "leashRange": 24
-   },
-   "flee": {
-    "hpFrac": 0,
-    "range": 0
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "loot": [
-    {
-     "item": "crude_oil",
-     "min": 1,
-     "max": 2,
-     "chance": 0.5
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 0.4
-    }
-   ]
-  },
-  "animal_rabbit": {
-   "kind": "animal",
-   "lifespanYears": 2,
-   "activity": {
-    "night": 0.4,
-    "dawn": 1,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "hp": 10,
-   "speed": 3.2,
-   "perception": {
-    "sightRange": 9,
-    "hearingMul": 1.5,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 7
-   },
-   "wander": {
-    "radius": 6,
-    "idleSeconds": [
-     1,
-     3
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    },
-    {
-     "item": "fur",
-     "min": 1,
-     "max": 1,
-     "chance": 0.7
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_deer": {
-   "kind": "animal",
-   "lifespanYears": 8,
-   "activity": {
-    "night": 0.4,
-    "dawn": 1,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "hp": 50,
-   "speed": 3.6,
-   "perception": {
-    "sightRange": 14,
-    "hearingMul": 1.3,
-    "fovDeg": 280
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 12
-   },
-   "wander": {
-    "radius": 12,
-    "idleSeconds": [
-     2,
-     6
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 2,
-     "chance": 0.9
-    },
-    {
-     "item": "animal_fat",
-     "min": 0,
-     "max": 1,
-     "chance": 0.6
-    }
-   ]
-  },
-  "animal_boar": {
-   "kind": "animal",
-   "lifespanYears": 6,
-   "hp": 90,
-   "speed": 2.4,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1,
-    "fovDeg": 200
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 3,
-    "leashRange": 12
-   },
-   "flee": {
-    "hpFrac": 0.2,
-    "range": 10
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 12,
-    "range": 1.1,
-    "cooldownSeconds": 1.4
-   },
-   "oldLoot": [
-    {
-     "item": "raw_prime_cut",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "fur_pelt",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    }
-   ],
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 2,
-     "chance": 0.8
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 2,
-     "chance": 0.9
-    },
-    {
-     "item": "sinew",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_wolf": {
-   "kind": "animal",
-   "lifespanYears": 7,
-   "pack": true,
-   "predator": {
-    "prey": [
-     "animal_rabbit",
-     "animal_hare",
-     "animal_deer",
-     "animal_red_deer",
-     "animal_stag",
-     "animal_elk",
-     "animal_turkey",
-     "animal_goose",
-     "animal_duck",
-     "animal_chicken"
-    ],
-    "fullHours": 30,
-    "huntRadius": 26,
-    "proxRadius": 3,
-    "proxChance": 0.25,
-    "proxLeash": 8
-   },
-   "activity": {
-    "night": 1,
-    "dawn": 0.4,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "aggroActivity": {
-    "night": 1.5,
-    "dawn": 0.4,
-    "day": 0.25,
-    "dusk": 1
-   },
-   "nightFleeHpFrac": 0,
-   "hp": 70,
-   "speed": 3.4,
-   "perception": {
-    "sightRange": 10,
-    "hearingMul": 1.4,
-    "fovDeg": 220
-   },
-   "aggro": {
-    "mode": "hostile",
-    "range": 1.75,
-    "leashRange": 7
-   },
-   "flee": {
-    "hpFrac": 0.7,
-    "range": 8
-   },
-   "wander": {
-    "radius": 14,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 4,
-    "range": 1,
-    "cooldownSeconds": 1.4
-   },
-   "oldLoot": [
-    {
-     "item": "raw_prime_cut",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "fur_pelt",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    }
-   ],
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "fur",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 0.8
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 1,
-     "chance": 0.7
-    }
-   ]
-  },
-  "animal_cougar": {
-   "kind": "animal",
-   "lifespanYears": 10,
-   "pack": false,
-   "predator": {
-    "prey": [
-     "animal_rabbit",
-     "animal_hare",
-     "animal_deer",
-     "animal_red_deer",
-     "animal_stag",
-     "animal_turkey"
-    ],
-    "fullHours": 40,
-    "huntRadius": 28,
-    "proxRadius": 3.5,
-    "proxChance": 0.3,
-    "proxLeash": 9
-   },
-   "activity": {
-    "night": 1,
-    "dawn": 0.4,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "aggroActivity": {
-    "night": 1.5,
-    "dawn": 0.4,
-    "day": 0.25,
-    "dusk": 1
-   },
-   "nightFleeHpFrac": 0,
-   "hp": 120,
-   "speed": 3.8,
-   "perception": {
-    "sightRange": 12,
-    "hearingMul": 1.5,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "hostile",
-    "range": 2.8,
-    "leashRange": 12
-   },
-   "flee": {
-    "hpFrac": 0.3,
-    "range": 10
-   },
-   "wander": {
-    "radius": 16,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 10,
-    "range": 1.2,
-    "cooldownSeconds": 1.3
-   },
-   "loot": [
-    {
-     "item": "raw_prime_cut",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "fur_pelt",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "fur",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 0.8
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 1,
-     "chance": 0.7
-    }
-   ]
-  },
-  "animal_wolverine": {
-   "kind": "animal",
-   "lifespanYears": 9,
-   "pack": false,
-   "predator": {
-    "prey": [
-     "animal_rabbit",
-     "animal_hare",
-     "animal_squirrel",
-     "animal_turkey",
-     "animal_chicken",
-     "animal_duck"
-    ],
-    "fullHours": 24,
-    "huntRadius": 22,
-    "proxRadius": 2.5,
-    "proxChance": 0.35,
-    "proxLeash": 7
-   },
-   "activity": {
-    "night": 1,
-    "dawn": 0.4,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "aggroActivity": {
-    "night": 1.5,
-    "dawn": 0.4,
-    "day": 0.25,
-    "dusk": 1
-   },
-   "nightFleeHpFrac": 0,
-   "hp": 90,
-   "speed": 3.2,
-   "perception": {
-    "sightRange": 10,
-    "hearingMul": 1.3,
-    "fovDeg": 220
-   },
-   "aggro": {
-    "mode": "hostile",
-    "range": 2.1,
-    "leashRange": 10
-   },
-   "flee": {
-    "hpFrac": 0.2,
-    "range": 8
-   },
-   "wander": {
-    "radius": 12,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 8,
-    "range": 1,
-    "cooldownSeconds": 1.2
-   },
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "fur",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 0.8
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 1,
-     "chance": 0.7
-    }
-   ]
-  },
-  "bot_gatherer": {
-   "kind": "human",
-   "hp": 100,
-   "speed": 2.2,
-   "perception": {
-    "sightRange": 16,
-    "hearingMul": 1,
-    "fovDeg": 140
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 6,
-    "leashRange": 24
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 16
-   },
-   "wander": {
-    "radius": 16,
-    "idleSeconds": [
-     2,
-     8
-    ]
-   },
-   "attack": {
-    "damage": 8,
-    "range": 1.2,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "berries",
-     "min": 1,
-     "max": 4,
-     "chance": 0.8
-    },
-    {
-     "item": "cloth",
-     "min": 0,
-     "max": 2,
-     "chance": 0.5
-    }
-   ]
-  },
-  "bot_builder": {
-   "kind": "human",
-   "hp": 100,
-   "speed": 2.2,
-   "perception": {
-    "sightRange": 16,
-    "hearingMul": 1,
-    "fovDeg": 140
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 6,
-    "leashRange": 24
-   },
-   "flee": {
-    "hpFrac": 0.4,
-    "range": 16
-   },
-   "wander": {
-    "radius": 16,
-    "idleSeconds": [
-     2,
-     8
-    ]
-   },
-   "attack": {
-    "damage": 9,
-    "range": 1.2,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "planks",
-     "min": 1,
-     "max": 4,
-     "chance": 0.8
-    },
-    {
-     "item": "cloth",
-     "min": 0,
-     "max": 2,
-     "chance": 0.5
-    }
-   ]
-  },
-  "bot_trader": {
-   "kind": "human",
-   "hp": 100,
-   "speed": 2.2,
-   "perception": {
-    "sightRange": 16,
-    "hearingMul": 1,
-    "fovDeg": 140
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 6,
-    "leashRange": 24
-   },
-   "flee": {
-    "hpFrac": 0.6,
-    "range": 16
-   },
-   "wander": {
-    "radius": 16,
-    "idleSeconds": [
-     2,
-     8
-    ]
-   },
-   "attack": {
-    "damage": 7,
-    "range": 1.2,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "coin",
-     "min": 1,
-     "max": 4,
-     "chance": 0.8
-    },
-    {
-     "item": "cloth",
-     "min": 0,
-     "max": 2,
-     "chance": 0.5
-    }
-   ]
-  },
-  "bot_raider": {
-   "kind": "human",
-   "hp": 100,
-   "speed": 2.2,
-   "perception": {
-    "sightRange": 16,
-    "hearingMul": 1,
-    "fovDeg": 140
-   },
-   "aggro": {
-    "mode": "hostile",
-    "range": 14,
-    "leashRange": 24
-   },
-   "flee": {
-    "hpFrac": 0.2,
-    "range": 16
-   },
-   "wander": {
-    "radius": 16,
-    "idleSeconds": [
-     2,
-     8
-    ]
-   },
-   "attack": {
-    "damage": 14,
-    "range": 1.2,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "coin",
-     "min": 1,
-     "max": 4,
-     "chance": 0.8
-    },
-    {
-     "item": "cloth",
-     "min": 0,
-     "max": 2,
-     "chance": 0.5
-    }
-   ]
-  },
-  "bot_loner": {
-   "kind": "human",
-   "hp": 100,
-   "speed": 2.2,
-   "perception": {
-    "sightRange": 16,
-    "hearingMul": 1,
-    "fovDeg": 140
-   },
-   "aggro": {
-    "mode": "territorial",
-    "range": 6,
-    "leashRange": 24
-   },
-   "flee": {
-    "hpFrac": 0.35,
-    "range": 16
-   },
-   "wander": {
-    "radius": 16,
-    "idleSeconds": [
-     2,
-     8
-    ]
-   },
-   "attack": {
-    "damage": 11,
-    "range": 1.2,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "cooked_meat",
-     "min": 1,
-     "max": 4,
-     "chance": 0.8
-    },
-    {
-     "item": "cloth",
-     "min": 0,
-     "max": 2,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_chicken": {
-   "kind": "animal",
-   "lifespanYears": 6,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 8,
-   "speed": 2.2,
-   "perception": {
-    "sightRange": 6,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 4
-   },
-   "wander": {
-    "radius": 4,
-    "idleSeconds": [
-     1,
-     3
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "egg",
-     "min": 0,
-     "max": 1,
-     "chance": 0.4
-    },
-    {
-     "item": "feather",
-     "min": 2,
-     "max": 5,
-     "chance": 1
-    }
-   ]
-  },
-  "animal_stag": {
-   "kind": "animal",
-   "lifespanYears": 12,
-   "activity": {
-    "night": 0.4,
-    "dawn": 1,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "hp": 60,
-   "speed": 3.6,
-   "perception": {
-    "sightRange": 11,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 12
-   },
-   "wander": {
-    "radius": 14,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_venison",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "antler",
-     "min": 1,
-     "max": 2,
-     "chance": 0.9
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 1,
-     "chance": 0.7
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_red_deer": {
-   "kind": "animal",
-   "lifespanYears": 12,
-   "activity": {
-    "night": 0.4,
-    "dawn": 1,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "hp": 50,
-   "speed": 3.5,
-   "perception": {
-    "sightRange": 11,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 11
-   },
-   "wander": {
-    "radius": 14,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_venison",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "antler",
-     "min": 1,
-     "max": 1,
-     "chance": 0.4
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 1,
-     "chance": 0.6
-    }
-   ]
-  },
-  "animal_elk": {
-   "kind": "animal",
-   "lifespanYears": 12,
-   "activity": {
-    "night": 0.4,
-    "dawn": 1,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "hp": 140,
-   "speed": 3.2,
-   "perception": {
-    "sightRange": 10,
-    "hearingMul": 1.2,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 3,
-    "leashRange": 10
-   },
-   "flee": {
-    "hpFrac": 0.25,
-    "range": 12
-   },
-   "wander": {
-    "radius": 16,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 14,
-    "range": 1.3,
-    "cooldownSeconds": 1.6
-   },
-   "loot": [
-    {
-     "item": "raw_venison",
-     "min": 3,
-     "max": 5,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 2,
-     "chance": 0.9
-    },
-    {
-     "item": "antler",
-     "min": 1,
-     "max": 2,
-     "chance": 0.9
-    }
-   ]
-  },
-  "animal_moose": {
-   "kind": "animal",
-   "lifespanYears": 14,
-   "activity": {
-    "night": 0.4,
-    "dawn": 1,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "hp": 220,
-   "speed": 2.8,
-   "perception": {
-    "sightRange": 9,
-    "hearingMul": 1.2,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 2,
-    "leashRange": 12
-   },
-   "flee": {
-    "hpFrac": 0.15,
-    "range": 10
-   },
-   "wander": {
-    "radius": 14,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 20,
-    "range": 1.4,
-    "cooldownSeconds": 1.8
-   },
-   "loot": [
-    {
-     "item": "raw_prime_cut",
-     "min": 3,
-     "max": 5,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 2,
-     "chance": 0.9
-    },
-    {
-     "item": "antler",
-     "min": 1,
-     "max": 2,
-     "chance": 0.8
-    },
-    {
-     "item": "raw_venison",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    }
-   ]
-  },
-  "animal_bear": {
-   "kind": "animal",
-   "lifespanYears": 22,
-   "hibernates": true,
-   "predator": {
-    "prey": [
-     "animal_deer",
-     "animal_red_deer",
-     "animal_stag",
-     "animal_rabbit",
-     "animal_hare"
-    ],
-    "fullHours": 60,
-    "huntRadius": 24,
-    "proxRadius": 4,
-    "proxChance": 0.3,
-    "proxLeash": 10
-   },
-   "activity": {
-    "night": 1,
-    "dawn": 0.4,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "aggroActivity": {
-    "night": 1.5,
-    "dawn": 0.4,
-    "day": 0.25,
-    "dusk": 1
-   },
-   "hp": 260,
-   "speed": 3.3,
-   "perception": {
-    "sightRange": 10,
-    "hearingMul": 1.2,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "territorial",
-    "range": 3.5,
-    "leashRange": 14
-   },
-   "zombiesOff": {
-    "$comment": "ADR-536: with zombies off the bear hunts instead of holding territory — hostile mode (anyone close, not just near home), a longer reach, and it never flees. The base territorial values above still apply whenever zombies are on. Applied by animalDefsZombiesOff(); the tameable-initiation guard (ADR-354) and the safe-radius acquisition ban are untouched (a bear is not tameable).",
-    "aggro": {
-     "mode": "hostile",
-     "range": 5.6,
-     "leashRange": 20
-    },
-    "fleeHpFrac": 0
-   },
-   "flee": {
-    "hpFrac": 0.1,
-    "range": 10
-   },
-   "wander": {
-    "radius": 12,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 24,
-    "range": 1.3,
-    "cooldownSeconds": 1.5
-   },
-   "loot": [
-    {
-     "item": "raw_prime_cut",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "fur_pelt",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "fur",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "animal_fat",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    }
-   ]
-  },
-  "animal_fox": {
-   "kind": "animal",
-   "lifespanYears": 4,
-   "activity": {
-    "night": 1,
-    "dawn": 0.4,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "hp": 25,
-   "speed": 4,
-   "perception": {
-    "sightRange": 10,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 10
-   },
-   "wander": {
-    "radius": 12,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "fur",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_hare": {
-   "kind": "animal",
-   "lifespanYears": 4,
-   "activity": {
-    "night": 0.4,
-    "dawn": 1,
-    "day": 0.4,
-    "dusk": 1
-   },
-   "hp": 12,
-   "speed": 4.4,
-   "perception": {
-    "sightRange": 9,
-    "hearingMul": 1.2,
-    "fovDeg": 330
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 10
-   },
-   "wander": {
-    "radius": 10,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "fur",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 1,
-     "chance": 0.4
-    }
-   ]
-  },
-  "animal_squirrel": {
-   "kind": "animal",
-   "lifespanYears": 6,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 5,
-   "speed": 3.8,
-   "perception": {
-    "sightRange": 7,
-    "hearingMul": 1.2,
-    "fovDeg": 330
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 6
-   },
-   "wander": {
-    "radius": 6,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "fur",
-     "min": 1,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_turkey": {
-   "kind": "animal",
-   "lifespanYears": 4,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 18,
-   "speed": 2.6,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 6
-   },
-   "wander": {
-    "radius": 6,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_poultry",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "feather",
-     "min": 2,
-     "max": 5,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 1,
-     "chance": 0.4
-    }
-   ]
-  },
-  "animal_duck": {
-   "kind": "animal",
-   "lifespanYears": 7,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 8,
-   "speed": 2.4,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 6
-   },
-   "wander": {
-    "radius": 6,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_poultry",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "feather",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "egg",
-     "min": 1,
-     "max": 1,
-     "chance": 0.3
-    }
-   ]
-  },
-  "animal_goose": {
-   "kind": "animal",
-   "lifespanYears": 15,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 14,
-   "speed": 2.4,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 2,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.4,
-    "range": 6
-   },
-   "wander": {
-    "radius": 6,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 4,
-    "range": 0.9,
-    "cooldownSeconds": 1.2
-   },
-   "loot": [
-    {
-     "item": "raw_poultry",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "feather",
-     "min": 3,
-     "max": 5,
-     "chance": 1
-    },
-    {
-     "item": "egg",
-     "min": 1,
-     "max": 1,
-     "chance": 0.3
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_goat": {
-   "kind": "animal",
-   "lifespanYears": 12,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 40,
-   "speed": 3,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 2,
-    "leashRange": 6
-   },
-   "flee": {
-    "hpFrac": 0.4,
-    "range": 8
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 6,
-    "range": 1,
-    "cooldownSeconds": 1.4
-   },
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "milk",
-     "min": 1,
-     "max": 1,
-     "chance": 0.5
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_sheep": {
-   "kind": "animal",
-   "lifespanYears": 11,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 35,
-   "speed": 2.4,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 7
-   },
-   "wander": {
-    "radius": 6,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "wool",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 1,
-     "chance": 0.6
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 2,
-     "chance": 0.7
-    }
-   ]
-  },
-  "animal_cow": {
-   "kind": "animal",
-   "lifespanYears": 19,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 120,
-   "speed": 2,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 2,
-    "leashRange": 6
-   },
-   "flee": {
-    "hpFrac": 0.3,
-    "range": 8
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 10,
-    "range": 1.1,
-    "cooldownSeconds": 1.6
-   },
-   "loot": [
-    {
-     "item": "raw_prime_cut",
-     "min": 3,
-     "max": 5,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 2,
-     "chance": 0.9
-    },
-    {
-     "item": "milk",
-     "min": 1,
-     "max": 2,
-     "chance": 0.6
-    }
-   ]
-  },
-  "animal_bison": {
-   "kind": "animal",
-   "lifespanYears": 17,
-   "hp": 240,
-   "speed": 3,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 3,
-    "leashRange": 10
-   },
-   "flee": {
-    "hpFrac": 0.15,
-    "range": 10
-   },
-   "wander": {
-    "radius": 14,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 22,
-    "range": 1.3,
-    "cooldownSeconds": 1.6
-   },
-   "loot": [
-    {
-     "item": "raw_prime_cut",
-     "min": 3,
-     "max": 5,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 2,
-     "chance": 0.9
-    },
-    {
-     "item": "fur",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "raw_meat",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    }
-   ]
-  },
-  "animal_snake": {
-   "kind": "animal",
-   "lifespanYears": 14,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 15,
-   "speed": 2.2,
-   "perception": {
-    "sightRange": 5,
-    "hearingMul": 1.2,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "territorial",
-    "range": 1.1,
-    "leashRange": 4
-   },
-   "flee": {
-    "hpFrac": 0.3,
-    "range": 5
-   },
-   "wander": {
-    "radius": 4,
-    "idleSeconds": [
-     1,
-     4
-    ]
-   },
-   "attack": {
-    "damage": 9,
-    "range": 0.9,
-    "cooldownSeconds": 1.2
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "snake_skin",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    }
-   ]
-  },
-  "animal_dog_dachshund": {
-   "kind": "animal",
-   "lifespanYears": 13,
-   "hp": 30,
-   "speed": 3.2,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 0
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 3,
-    "range": 1,
-    "cooldownSeconds": 1.2
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_dog_lab": {
-   "kind": "animal",
-   "lifespanYears": 11,
-   "hp": 55,
-   "speed": 3.6,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 0
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 5,
-    "range": 1,
-    "cooldownSeconds": 1.3
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_dog_husky": {
-   "kind": "animal",
-   "lifespanYears": 13,
-   "hp": 60,
-   "speed": 3.9,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 0
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 5,
-    "range": 1,
-    "cooldownSeconds": 1.3
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_dog_shepherd": {
-   "kind": "animal",
-   "lifespanYears": 11,
-   "hp": 65,
-   "speed": 3.8,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 0
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 6,
-    "range": 1,
-    "cooldownSeconds": 1.3
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_dog_beagle": {
-   "kind": "animal",
-   "lifespanYears": 13,
-   "hp": 40,
-   "speed": 3.5,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 0
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 4,
-    "range": 1,
-    "cooldownSeconds": 1.2
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_cat_tabby": {
-   "kind": "animal",
-   "lifespanYears": 14,
-   "hp": 25,
-   "speed": 3.6,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 3
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 3,
-    "range": 1,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_cat_siamese": {
-   "kind": "animal",
-   "lifespanYears": 15,
-   "hp": 24,
-   "speed": 3.7,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 3
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 3,
-    "range": 1,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_cat_black": {
-   "kind": "animal",
-   "lifespanYears": 14,
-   "hp": 26,
-   "speed": 3.6,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 3
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 3,
-    "range": 1,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_parrot": {
-   "kind": "animal",
-   "lifespanYears": 45,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 14,
-   "speed": 3,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 3
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 2,
-    "range": 1,
-    "cooldownSeconds": 1.1
-   },
-   "loot": [
-    {
-     "item": "raw_poultry",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "feather",
-     "min": 1,
-     "max": 3,
-     "chance": 1
-    }
-   ]
-  },
-  "animal_crow": {
-   "kind": "animal",
-   "lifespanYears": 12,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 14,
-   "speed": 3.2,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 3
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 2,
-    "range": 1,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "raw_poultry",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "feather",
-     "min": 1,
-     "max": 3,
-     "chance": 1
-    }
-   ]
-  },
-  "animal_ferret": {
-   "kind": "animal",
-   "lifespanYears": 8,
-   "hp": 18,
-   "speed": 3.8,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 3
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 3,
-    "range": 1,
-    "cooldownSeconds": 0.9
-   },
-   "loot": [
-    {
-     "item": "raw_small_game",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_owl": {
-   "kind": "animal",
-   "lifespanYears": 12,
-   "activity": {
-    "night": 1,
-    "dawn": 0.4,
-    "day": 0.4,
-    "dusk": 0.4
-   },
-   "hp": 14,
-   "speed": 3.4,
-   "perception": {
-    "sightRange": 12,
-    "hearingMul": 1.5,
-    "fovDeg": 330
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1.5,
-    "leashRange": 5
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 3
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": {
-    "damage": 2,
-    "range": 1,
-    "cooldownSeconds": 1.1
-   },
-   "loot": [
-    {
-     "item": "raw_poultry",
-     "min": 1,
-     "max": 1,
-     "chance": 1
-    },
-    {
-     "item": "feather",
-     "min": 1,
-     "max": 3,
-     "chance": 1
-    }
-   ]
-  },
-  "animal_turtle": {
-   "kind": "animal",
-   "lifespanYears": 35,
-   "hibernates": true,
-   "hp": 60,
-   "speed": 1.2,
-   "perception": {
-    "sightRange": 6,
-    "hearingMul": 1,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 0.3,
-    "range": 4
-   },
-   "wander": {
-    "radius": 4,
-    "idleSeconds": [
-     2,
-     6
-    ]
-   },
-   "attack": {
-    "damage": 4,
-    "range": 1,
-    "cooldownSeconds": 1.5
-   },
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 1,
-     "max": 1,
-     "chance": 0.8
-    },
-    {
-     "item": "hide",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_pig": {
-   "kind": "animal",
-   "lifespanYears": 13,
-   "activity": {
-    "night": 0.4,
-    "dawn": 0.4,
-    "day": 1,
-    "dusk": 0.4
-   },
-   "hp": 70,
-   "speed": 2.2,
-   "perception": {
-    "sightRange": 8,
-    "hearingMul": 1,
-    "fovDeg": 220
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 0.6,
-    "range": 8
-   },
-   "wander": {
-    "radius": 8,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 1,
-     "chance": 0.8
-    },
-    {
-     "item": "bone",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    },
-    {
-     "item": "truffle",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_alpaca": {
-   "kind": "animal",
-   "lifespanYears": 18,
-   "hp": 80,
-   "speed": 3,
-   "perception": {
-    "sightRange": 10,
-    "hearingMul": 1.2,
-    "fovDeg": 280
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 10
-   },
-   "wander": {
-    "radius": 10,
-    "idleSeconds": [
-     2,
-     5
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "wool",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 0,
-     "max": 1,
-     "chance": 0.5
-    }
-   ]
-  },
-  "animal_bee": {
-   "kind": "animal",
-   "lifespanYears": 0.15,
-   "hp": 4,
-   "speed": 3.6,
-   "perception": {
-    "sightRange": 7,
-    "hearingMul": 1.2,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 1,
-    "leashRange": 4
-   },
-   "flee": {
-    "hpFrac": 0.5,
-    "range": 3
-   },
-   "wander": {
-    "radius": 6,
-    "idleSeconds": [
-     1,
-     3
-    ]
-   },
-   "attack": {
-    "damage": 1,
-    "range": 0.8,
-    "cooldownSeconds": 1
-   },
-   "loot": [
-    {
-     "item": "honey",
-     "min": 0,
-     "max": 1,
-     "chance": 0.4
-    },
-    {
-     "item": "beeswax",
-     "min": 0,
-     "max": 1,
-     "chance": 0.3
-    }
-   ]
-  },
-  "animal_horse": {
-   "kind": "animal",
-   "lifespanYears": 27,
-   "hp": 150,
-   "speed": 4,
-   "perception": {
-    "sightRange": 14,
-    "hearingMul": 1.3,
-    "fovDeg": 300
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 14
-   },
-   "wander": {
-    "radius": 16,
-    "idleSeconds": [
-     2,
-     6
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 3,
-     "max": 5,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 2,
-     "chance": 0.9
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 2,
-     "chance": 0.8
-    }
-   ]
-  },
-  "animal_donkey": {
-   "kind": "animal",
-   "lifespanYears": 30,
-   "hp": 120,
-   "speed": 3.4,
-   "perception": {
-    "sightRange": 12,
-    "hearingMul": 1.2,
-    "fovDeg": 280
-   },
-   "aggro": {
-    "mode": "passive",
-    "range": 0,
-    "leashRange": 0
-   },
-   "flee": {
-    "hpFrac": 1,
-    "range": 10
-   },
-   "wander": {
-    "radius": 12,
-    "idleSeconds": [
-     2,
-     7
-    ]
-   },
-   "attack": null,
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 2,
-     "max": 4,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 1,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "sinew",
-     "min": 1,
-     "max": 1,
-     "chance": 0.8
-    }
-   ]
-  },
-  "animal_yak": {
-   "kind": "animal",
-   "lifespanYears": 20,
-   "hp": 200,
-   "speed": 3,
-   "perception": {
-    "sightRange": 9,
-    "hearingMul": 1.1,
-    "fovDeg": 240
-   },
-   "aggro": {
-    "mode": "defensive",
-    "range": 2,
-    "leashRange": 8
-   },
-   "flee": {
-    "hpFrac": 0.2,
-    "range": 10
-   },
-   "wander": {
-    "radius": 12,
-    "idleSeconds": [
-     2,
-     6
-    ]
-   },
-   "attack": {
-    "damage": 14,
-    "range": 1.3,
-    "cooldownSeconds": 1.8
-   },
-   "loot": [
-    {
-     "item": "raw_meat",
-     "min": 3,
-     "max": 5,
-     "chance": 1
-    },
-    {
-     "item": "hide",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "fur",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "bone",
-     "min": 2,
-     "max": 3,
-     "chance": 1
-    },
-    {
-     "item": "animal_fat",
-     "min": 1,
-     "max": 2,
-     "chance": 1
-    }
-   ]
+  "tuning": {
+    "$comment": "Task 15: max chase distance from a wild animal's home anchor, in tiles. Beyond it an engaged animal gives up and returns to wander/home (territory defenders and guard pets are exempt). ADR-462 animalDrink: wild animals drink (chance per think; radius = shore search) and linger in shade (nearPlayerTiles = only near a survivor); drinkSeconds = how long a drink lasts. ADR-463 carrion: crows circling a fresh kill (crowsPerKill per death, circleRadius tiles out, at most maxSeconds, only near a survivor). ADR-475 herd: wild deer graze grass tiles (same 20 s graze / 180 s regrow as the tamed path) and move on when the patch is bare (bareFrac of grass tiles within bareRadius of the herd centre are grazed); grazeCooldownSeconds caps one graze start per deer per 30 s; moveMinTiles/moveMaxTiles bound the new home, 40-100 tiles in the seasonal direction (winter west, summer east).",
+    "chaseLimitTiles": 18,
+    "animalDrink": {
+      "chance": 0.2,
+      "radius": 12,
+      "nearPlayerTiles": 40,
+      "drinkSeconds": [
+        3,
+        6
+      ]
+    },
+    "carrion": {
+      "crowsPerKill": 2,
+      "circleRadius": 2.5,
+      "maxSeconds": 120,
+      "nearPlayerTiles": 40
+    },
+    "herd": {
+      "grazeCooldownSeconds": 30,
+      "bareRadius": 5,
+      "bareFrac": 0.5,
+      "moveMinTiles": 40,
+      "moveMaxTiles": 100
+    },
+    "old": {
+      "chance": 0.02,
+      "scaleMul": 1.25,
+      "hpMul": 1.5,
+      "eligible": [
+        "animal_boar",
+        "animal_wolf"
+      ]
+    },
+    "ageDecline": {
+      "old": {
+        "speed": 0.9,
+        "damage": 0.9,
+        "produce": 0.75,
+        "fertility": 0.75
+      },
+      "elderly": {
+        "speed": 0.75,
+        "damage": 0.8,
+        "produce": 0.45,
+        "fertility": 0.4
+      }
+    },
+    "predation": {
+      "hungryAt": 0.55,
+      "winterMul": 0.7,
+      "feedSecondsPerHp": 0.3,
+      "floorFrac": 0.18,
+      "recoverFrac": 0.35,
+      "preyBoost": 1.6,
+      "preyTrim": 0.6,
+      "springMul": 1.3,
+      "immigrants": 3
+    },
+    "packIndoorGiveUpSeconds": 45,
+    "packIndoorDisengageCooldownSeconds": 20,
+    "packIndoorWanderTiles": 16
   }
- },
- "tuning": {
-  "$comment": "Task 15: max chase distance from a wild animal's home anchor, in tiles. Beyond it an engaged animal gives up and returns to wander/home (territory defenders and guard pets are exempt). ADR-462 animalDrink: wild animals drink (chance per think; radius = shore search) and linger in shade (nearPlayerTiles = only near a survivor); drinkSeconds = how long a drink lasts. ADR-463 carrion: crows circling a fresh kill (crowsPerKill per death, circleRadius tiles out, at most maxSeconds, only near a survivor). ADR-475 herd: wild deer graze grass tiles (same 20 s graze / 180 s regrow as the tamed path) and move on when the patch is bare (bareFrac of grass tiles within bareRadius of the herd centre are grazed); grazeCooldownSeconds caps one graze start per deer per 30 s; moveMinTiles/moveMaxTiles bound the new home, 40-100 tiles in the seasonal direction (winter west, summer east).",
-  "chaseLimitTiles": 18,
-  "animalDrink": {
-   "chance": 0.2,
-   "radius": 12,
-   "nearPlayerTiles": 40,
-   "drinkSeconds": [
-    3,
-    6
-   ]
-  },
-  "carrion": {
-   "crowsPerKill": 2,
-   "circleRadius": 2.5,
-   "maxSeconds": 120,
-   "nearPlayerTiles": 40
-  },
-  "herd": {
-   "grazeCooldownSeconds": 30,
-   "bareRadius": 5,
-   "bareFrac": 0.5,
-   "moveMinTiles": 40,
-   "moveMaxTiles": 100
-  },
-  "old": {
-   "chance": 0.02,
-   "scaleMul": 1.25,
-   "hpMul": 1.5,
-   "eligible": [
-    "animal_boar",
-    "animal_wolf"
-   ]
-  },
-  "ageDecline": {
-   "old": {
-    "speed": 0.9,
-    "damage": 0.9,
-    "produce": 0.75,
-    "fertility": 0.75
-   },
-   "elderly": {
-    "speed": 0.75,
-    "damage": 0.8,
-    "produce": 0.45,
-    "fertility": 0.4
-   }
-  },
-  "predation": {
-   "hungryAt": 0.55,
-   "winterMul": 0.7,
-   "feedSecondsPerHp": 0.3,
-   "floorFrac": 0.18,
-   "recoverFrac": 0.35,
-   "preyBoost": 1.6,
-   "preyTrim": 0.6,
-   "springMul": 1.3,
-   "immigrants": 3
-  },
-  "packIndoorGiveUpSeconds": 45,
-  "packIndoorDisengageCooldownSeconds": 20,
-  "packIndoorWanderTiles": 16
- }
 }

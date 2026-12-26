@@ -16,7 +16,7 @@ const byKey = new Map(data.resources.map((r) => [r.key, r]));
 
 /** Not plants: minerals, deposits, animal remains, water life, treasure, debris piles. */
 const NON_FLORA = new Set(["loose_rocks", "sand_dune", "clay_deposit", "boulder", "copper_vein", "tin_vein",
-  "iron_vein", "coal_seam", "animal_carcass", "beehive", "salt_flat", "rubble_pile", "saltpeter_deposit",
+  "iron_vein", "coal_seam", "animal_carcass", "beehive", "salt_flat", "node_peat_mound", "node_highland_outcrop", "node_sulfur_crust", "rubble_pile", "saltpeter_deposit",
   "sulfur_vent", "galena_vein", "oil_seep", "chromite_vein", "fish_shoal", "sunken_cache"]);
 const FRUIT_TREES = ["apple_tree", "pear_tree", "cherry_tree", "orange_tree", "peach_tree"];
 

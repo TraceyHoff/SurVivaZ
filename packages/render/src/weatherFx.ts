@@ -8,6 +8,7 @@ import { WeatherKindId, type WeatherLevels } from "./weather.js";
 import { resolveDirectionalFxId, windDirName8, type WindSeasonName } from "./wind.js";
 import type { VfxLayer, VfxInstance } from "./vfx.js";
 import { TileId } from "./ids.js";
+import { MicroBiomeId, type MicroBiomeSample } from "@engine/world";
 
 import { projectWindToScreen, createScreenWind } from "./wind.js";
 
@@ -155,6 +156,8 @@ export interface AmbientInput {
   /** ADR-807: lit points in tile space moths gather around (lamp / torch / campfire
    *  positions the renderer already knows). Sampled only on moth spawn attempts. */
   lightSpots?: () => readonly { x: number; y: number }[];
+  /** ADR-874: world-tile micro-biome lookup for micro-biome ambient FX. */
+  microBiomeAt?: (x: number, y: number) => MicroBiomeSample | null;
 }
 /** Firefly habitat by ground tile id: forest best, open water and grass good, sand/mud
  *  middling, everything else poor. One tile read per spawn attempt — never per frame. */
@@ -245,8 +248,8 @@ export function dustDevilLevel(kind: number, a: Pick<AmbientInput, "summer" | "w
 export interface WeatherFxView { /** visible tile-space box */ x0: number; y0: number; x1: number; y1: number; tiles: number }
 
 export class WeatherFx {
-  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], spindrift: [], gust: [], boughDrop: [], icicleGlint: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [], butterfly: [], dragonfly: [], moth: [], wwGustSummer: [], wwGustFall: [], wwGustWinter: [], wwGustSpring: [], wwBlizSheet: [], wwSquall: [], wwRainL: [], wwRainH: [], wwSplash: [], wwSleet: [], wwSleetB: [], wwSnowSm: [], wwSnowMd: [], wwSnowLg: [], wwPellet: [], wwLeafMaple: [], wwLeafOak: [], wwPetal: [], wwSeed: [], wwFlurry: [], wwIce: [], wwPollen: [], wwDust: [] };
-  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, spindrift: 0, gust: 0, boughDrop: 0, icicleGlint: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0, butterfly: 0, dragonfly: 0, moth: 0, wwGustSummer: 0, wwGustFall: 0, wwGustWinter: 0, wwGustSpring: 0, wwBlizSheet: 0, wwSquall: 0, wwRainL: 0, wwRainH: 0, wwSplash: 0, wwSleet: 0, wwSleetB: 0, wwSnowSm: 0, wwSnowMd: 0, wwSnowLg: 0, wwPellet: 0, wwLeafMaple: 0, wwLeafOak: 0, wwPetal: 0, wwSeed: 0, wwFlurry: 0, wwIce: 0, wwPollen: 0, wwDust: 0 };
+  private live: Record<string, VfxInstance[]> = { snow: [], blizzard: [], haze: [], spindrift: [], gust: [], boughDrop: [], icicleGlint: [], leafTurn: [], flurry: [], drip: [], petal: [], firefly: [], leafFall: [], petalDrift: [], dust: [], devil: [], butterfly: [], dragonfly: [], moth: [], wwGustSummer: [], wwGustFall: [], wwGustWinter: [], wwGustSpring: [], wwBlizSheet: [], wwSquall: [], wwRainL: [], wwRainH: [], wwSplash: [], wwSleet: [], wwSleetB: [], wwSnowSm: [], wwSnowMd: [], wwSnowLg: [], wwPellet: [], wwLeafMaple: [], wwLeafOak: [], wwPetal: [], wwSeed: [], wwFlurry: [], wwIce: [], wwPollen: [], wwDust: [], mbMarshMist: [], mbMarshFirefly: [], mbMeadowBee: [], mbMeadowPollen: [], mbMeadowButterfly: [], mbBirchSpores: [], mbHighlandDust: [], mbHighlandSpindrift: [], mbHotSteam: [], mbHotBubbles: [] };
+  private acc: Record<string, number> = { snow: 0, blizzard: 0, haze: 0, spindrift: 0, gust: 0, boughDrop: 0, icicleGlint: 0, leafTurn: 0, flurry: 0, drip: 0, petal: 0, firefly: 0, leafFall: 0, petalDrift: 0, dust: 0, devil: 0, butterfly: 0, dragonfly: 0, moth: 0, wwGustSummer: 0, wwGustFall: 0, wwGustWinter: 0, wwGustSpring: 0, wwBlizSheet: 0, wwSquall: 0, wwRainL: 0, wwRainH: 0, wwSplash: 0, wwSleet: 0, wwSleetB: 0, wwSnowSm: 0, wwSnowMd: 0, wwSnowLg: 0, wwPellet: 0, wwLeafMaple: 0, wwLeafOak: 0, wwPetal: 0, wwSeed: 0, wwFlurry: 0, wwIce: 0, wwPollen: 0, wwDust: 0, mbMarshMist: 0, mbMarshFirefly: 0, mbMeadowBee: 0, mbMeadowPollen: 0, mbMeadowButterfly: 0, mbBirchSpores: 0, mbHighlandDust: 0, mbHighlandSpindrift: 0, mbHotSteam: 0, mbHotBubbles: 0 };
   /** ADR-800: the one live dust devil (position in tile space), plus the wait until the next formation attempt. */
   private devil: { x: number; y: number; ox: number; oy: number; age: number; life: number; spin: number } | undefined;
   private devilWait = 0;
@@ -276,6 +279,8 @@ export class WeatherFx {
   counts(): { snow: number; blizzard: number; haze: number } { this.prune(); return { snow: this.live.snow!.length, blizzard: this.live.blizzard!.length, haze: this.live.haze!.length }; }
   /** ADR-799: live ambient counts (diag / tests). */
   ambientCounts(): { firefly: number; leafFall: number; petal: number; dust: number } { this.prune(); return { firefly: this.live.firefly!.length, leafFall: this.live.leafFall!.length, petal: this.live.petalDrift!.length, dust: this.live.dust!.length }; }
+  /** ADR-874: live micro-biome FX counts (diag / tests). */
+  microBiomeFxCounts(): Record<string, number> { this.prune(); const o: Record<string, number> = {}; for (const k in this.live) if (k.startsWith("mb")) o[k] = this.live[k]!.length; return o; }
   /** ADR-807: live insect counts (diag / tests); total never exceeds INSECT_FX_CAP x scale. */
   insectCounts(): { butterfly: number; dragonfly: number; moth: number; total: number } { this.prune(); const b = this.live.butterfly!.length, d = this.live.dragonfly!.length, m = this.live.moth!.length; return { butterfly: b, dragonfly: d, moth: m, total: b + d + m }; }
   private prune(): void { for (const k in this.live) { const a = this.live[k]!; let w = 0; for (const v of a) if (!v.dead) a[w++] = v; a.length = w; } }
@@ -547,6 +552,77 @@ export class WeatherFx {
               lifetime: 3.5 + rnd() * 2, age: rnd() * 0.5, scale: lerp(c.scale, rnd()), emissive: emis, fade: true, alpha: c.alpha });
           });
         }
+      }
+    }
+    // ADR-874: Micro-biome ambient VFX (all 10 sprites across the 5 micro-biomes, tight caps for A16 / Xbox Edge).
+    if (ambient?.microBiomeAt) {
+      const outdoors = clamp01(ambient.outdoors);
+      if (outdoors > 0.05) {
+        const mbAt = ambient.microBiomeAt;
+        const scr = screenWindOf(wind, this.viewQuarter);
+        const step = Math.min(0.1, dt);
+        const sw4 = this.seasonWeights;
+        const winterLvl = clamp01(sw4.winter);
+        const warmSeason = clamp01(ambient.summer + ambient.spring);
+        const nightLvl = clamp01(1 - daylight * 1.6);
+        const dayLvl = clamp01((daylight - 0.3) / 0.4);
+        const emitMb = (
+          bucket: string,
+          key: string,
+          targetId: MicroBiomeId,
+          level: number,
+          rate: number,
+          cap0: number,
+          requirePool: boolean,
+          spawnFn: (x: number, y: number, id: number) => VfxInstance,
+        ): void => {
+          const live = this.live[bucket]!;
+          if (level <= 0.02) { this.acc[bucket] = 0; return; }
+          const id = idOf(key);
+          if (id === undefined) return;
+          const cap = Math.max(1, Math.round(cap0 * this.scale * level * outdoors));
+          this.acc[bucket]! += rate * this.scale * level * outdoors * area * step;
+          while (this.acc[bucket]! >= 1) {
+            this.acc[bucket]! -= 1;
+            if (live.length >= cap) { this.acc[bucket] = 0; break; }
+            const x = view.x0 + rnd() * (view.x1 - view.x0);
+            const y = view.y0 + rnd() * (view.y1 - view.y0);
+            const mb = mbAt(x, y);
+            if (!mb || mb.id !== targetId) continue;
+            if (requirePool && !mb.hotSpringPool) continue;
+            live.push(spawnFn(x, y, id));
+          }
+        };
+
+        // 1. Peat Marsh: mist + dusk/night fireflies
+        emitMb("mbMarshMist", "fx_marsh_mist", MicroBiomeId.PeatMarsh, 0.7 + 0.3 * nightLvl, 1.8, 10, false, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.15 + rnd() * 0.35, vx: wind.x * 0.15, vy: wind.y * 0.15, vz: 0.18 + rnd() * 0.12, lifetime: 2.6 + rnd() * 1.4, age: rnd() * 0.5, scale: 0.9 + rnd() * 0.4, emissive: false, fade: true, alpha: 0.55 }));
+        emitMb("mbMarshFirefly", "fx_marsh_firefly", MicroBiomeId.PeatMarsh, nightLvl * Math.max(0.25, warmSeason), 2.2, 12, false, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.4 + rnd() * 1.1, vx: (rnd() - 0.5) * 0.4, vy: (rnd() - 0.5) * 0.4, vz: (rnd() - 0.5) * 0.15, lifetime: 2.4 + rnd() * 1.6, age: rnd() * 0.4, scale: 0.8 + rnd() * 0.3, emissive: true, fade: true, alpha: 0.9 }));
+
+        // 2. Wildflower Meadow: bees, pollen, butterflies
+        emitMb("mbMeadowBee", "fx_meadow_bee_swirl", MicroBiomeId.WildflowerMeadow, dayLvl * Math.max(0.2, warmSeason), 1.6, 8, false, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.35 + rnd() * 0.7, vx: (rnd() - 0.5) * 0.6, vy: (rnd() - 0.5) * 0.6, vz: 0.05, lifetime: 2.0 + rnd() * 1.2, age: rnd() * 0.3, scale: 0.85 + rnd() * 0.25, emissive: false, fade: true, alpha: 0.9 }));
+        emitMb("mbMeadowPollen", "fx_meadow_pollen", MicroBiomeId.WildflowerMeadow, Math.max(0.25, warmSeason) * (0.5 + 0.5 * dayLvl), 2.0, 10, false, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.4 + rnd() * 1.4, vx: wind.x * 0.45 + 0.1, vy: wind.y * 0.45, vz: 0.08, lifetime: 2.8 + rnd() * 1.4, age: rnd() * 0.5, scale: 0.75 + rnd() * 0.35, emissive: false, fade: true, alpha: 0.7 }));
+        emitMb("mbMeadowButterfly", "fx_meadow_butterfly", MicroBiomeId.WildflowerMeadow, dayLvl * Math.max(0.2, warmSeason), 1.5, 8, false, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.5 + rnd() * 1.0, vx: (rnd() - 0.5) * 0.9, vy: (rnd() - 0.5) * 0.9, vz: 0.1, lifetime: 2.6 + rnd() * 1.5, age: rnd() * 0.3, scale: 0.85 + rnd() * 0.25, emissive: false, fade: true, alpha: 0.95 }));
+
+        // 3. Birch Hollow: drifting forest spores (glow softly at night)
+        emitMb("mbBirchSpores", "fx_birch_spores", MicroBiomeId.BirchHollow, 0.55 + 0.45 * nightLvl, 2.0, 12, false, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.3 + rnd() * 1.3, vx: wind.x * 0.12 + (rnd() - 0.5) * 0.2, vy: wind.y * 0.12 + (rnd() - 0.5) * 0.2, vz: 0.14 + rnd() * 0.1, lifetime: 3.0 + rnd() * 1.5, age: rnd() * 0.5, scale: 0.85 + rnd() * 0.3, emissive: nightLvl > 0.3, fade: true, alpha: 0.7 + 0.25 * nightLvl }));
+
+        // 4. Rocky Highland Crag: +X wind-aligned dust (non-winter) & spindrift (winter)
+        emitMb("mbHighlandDust", "fx_highland_dust", MicroBiomeId.HighlandCrag, (1 - winterLvl) * (0.45 + 0.55 * ambient.windLevel), 2.2, 10, false, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.2 + rnd() * 0.8, vx: wind.x * 1.4, vy: wind.y * 1.4, rotation: scr.angle, lifetime: 1.6 + rnd() * 0.8, age: rnd() * 0.3, scale: 0.9 + rnd() * 0.4, emissive: false, fade: true, alpha: 0.65 }));
+        emitMb("mbHighlandSpindrift", "fx_highland_spindrift", MicroBiomeId.HighlandCrag, winterLvl * (0.55 + 0.45 * ambient.windLevel), 2.6, 12, false, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.15 + rnd() * 0.6, vx: wind.x * 1.8, vy: wind.y * 1.8, rotation: scr.angle, lifetime: 1.5 + rnd() * 0.7, age: rnd() * 0.3, scale: 0.95 + rnd() * 0.4, emissive: false, fade: true, alpha: 0.75 }));
+
+        // 5. Geothermal Hot Springs: steam plumes (boosted in Winter!) & surface bubbles
+        emitMb("mbHotSteam", "fx_hotspring_steam_plume", MicroBiomeId.HotSprings, 0.8 + 0.5 * winterLvl, 4.5, 14, true, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.1 + rnd() * 0.2, vx: wind.x * 0.2, vy: wind.y * 0.2, vz: 0.55 + rnd() * 0.25, lifetime: 2.2 + rnd() * 1.0, age: rnd() * 0.6, scale: 0.95 + rnd() * 0.4, emissive: false, fade: true, alpha: 0.65 + 0.2 * winterLvl }));
+        emitMb("mbHotBubbles", "fx_hotspring_bubbles", MicroBiomeId.HotSprings, 1.0, 3.8, 10, true, (x, y, id) =>
+          vfx.spawn({ spriteId: id, x, y, z: 0.05, lifetime: 1.1 + rnd() * 0.5, age: rnd() * 0.3, scale: 0.85 + rnd() * 0.25, emissive: false, fade: true, alpha: 0.85 }));
       }
     }
   }

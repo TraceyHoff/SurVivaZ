@@ -626,6 +626,10 @@
           "fact": "building.undergroundTemp",
           "format": "tempF",
           "label": "Steady underground air temperature"
+        },
+        {
+          "icon": "item:sulfur_crystal",
+          "text": "Geothermal Hot Springs radiate natural local warmth year-round and stay unfrozen even in the depths of winter, offering a welcome refuge from freezing air."
         }
       ],
       "title": "Temperature",
@@ -1493,6 +1497,10 @@
         },
         {
           "text": "Extend your growing season with a cold frame (protects plants from winter dormancy and frost), a powered hydroponic table (grows year-round in range), or lit underground plots dug below the surface."
+        },
+        {
+          "icon": "item:wild_herbs",
+          "text": "Biome-matched farming rewards exploration: crops grow faster in compatible biomes and micro-biomes such as meadows, peat marshes, birch hollows, highland crags and warm spring rims, with no harsh penalty elsewhere."
         }
       ],
       "title": "Crops and farming",
@@ -1948,6 +1956,26 @@
         },
         {
           "text": "You can also toggle zombies, roaming hordes, AI humans and horde grace days to shape the exact survival challenge you want."
+        },
+        {
+          "icon": "item:peat_turf",
+          "text": "Peat Marsh pockets form in damp lowlands with reflective bog puddles, swaying cattails and reeds, bog berry bushes, and peat mounds rich in turf fuel, bog iron and amber."
+        },
+        {
+          "icon": "item:lavender",
+          "text": "Wildflower Meadows brighten temperate grasslands with clover, lavender and chamomile patches, nectar blossoms, bees and drifting butterflies."
+        },
+        {
+          "icon": "item:chanterelle",
+          "text": "Mushroom and Birch Hollows nestle in cool woodlands with pale birch trees, fallen bark logs, chanterelles, morels, medicinal shelf fungus and bioluminescent night mushrooms."
+        },
+        {
+          "icon": "item:quartzite_shard",
+          "text": "Rocky Highland Crags crown elevated ridges with scree slopes, quartzite outcrops, hardy lichen and rare alpine edelweiss swept by mountain winds."
+        },
+        {
+          "icon": "item:mineral_water",
+          "text": "Geothermal Hot Springs bubble inside travertine rims with steaming mineral pools that stay unfrozen in winter, yielding sulfur crystals, mineral salt, spring mud and mineral water."
         }
       ],
       "tip": "Check the Discoveries tab after a scouting trip to review every named lake, waterfall and ruin you found.",
@@ -2289,6 +2317,10 @@
           "icon": "pet:rabbit",
           "summary": "Tiny, nimble small game found in grass and forest bands; great early meat and pelts.",
           "tip": "Set live snares along their paths to catch them cleanly without a chase."
+        },
+        {
+          "icon": "item:bog_berries",
+          "text": "Micro-biome wildlife brings each pocket to life: Marsh Frogs hop beside bog puddles, Meadow Pheasants forage and flush through wildflower clearings, and sure-footed Mountain Goats graze rocky highland crags."
         }
       ],
       "tip": "Crouching cuts both noise and sight range — use it to stalk deer or slip past night patrols.",

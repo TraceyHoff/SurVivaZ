@@ -22,7 +22,7 @@ describe("ADR-613 creature spawn density", () => {
 
   it("every animal is scaled, none removed, per-chunk caps unchanged", () => {
     const a = tables["animals"]!;
-    expect(a).toHaveLength(42);
+    expect(a).toHaveLength(45);
     for (const e of a) {
       expect(e.category).toBe("animal");
       expect(e.density).toBeGreaterThan(0);
@@ -30,7 +30,7 @@ describe("ADR-613 creature spawn density", () => {
       expect(e.perChunkCap).toBeGreaterThanOrEqual(1);
     }
     const total = a.reduce((s, e) => s + e.globalCap, 0);
-    expect(total).toBe(340); // was 453 before ADR-613
+    expect(total).toBe(384); // was 453 before ADR-613
   });
 
   it("zombies keep their pre-ADR-613 numbers; bots keep theirs except the ADR-814 scale-up", () => {

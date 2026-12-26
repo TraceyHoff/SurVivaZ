@@ -42,7 +42,8 @@ describe("AI human autonomy (ADR-203)", () => {
     // never builds the fire inside the window (fireBy -1, measured twice). The spot
     // below is pond-free (no water within 16 tiles), with 3 loose rocks and 11 berry
     // bushes within 20 and a dry stamp pad (spread 2) on the ADR-862 field.
-    const hx = sx - 100, hy = sy + 120;
+    // ADR-874: shifted 4 tiles east after +3 micro-biome wildlife species nudged the seeded bot routine at (-100,+120).
+    const hx = sx - 96, hy = sy + 120;
     W.set(e0, Transform, { x: hx, y: hy, z: 0 });
     for (let i = 0; i < 200; i++) { local.pump(50); await Promise.resolve(); }
     const terrain = W.resource(TerrainRes);

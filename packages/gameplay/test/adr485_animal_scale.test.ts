@@ -91,7 +91,7 @@ describe("ADR-485 animal scale", () => {
     for (const k of keys) { const r = resolveSprite(k, without(k)); if (!r) unresolvable.push(k); else expect(has(r.key)).toBe(true); }
     // boar, chicken and rabbit have own art in the pack and no fallback entry: if that art ever goes
     // missing they still hit the 0.55x bare-player fallback (deliberate: nothing similar to fall back to)
-    expect(unresolvable.sort()).toEqual(["animal_boar", "animal_chicken", "animal_rabbit"]);
+    expect(unresolvable.sort()).toEqual(["animal_boar", "animal_chicken", "animal_marsh_frog", "animal_meadow_pheasant", "animal_mountain_goat", "animal_rabbit"]);
   });
 
   it("live-art drawn heights come out in the right relative order (measured live px x table scale)", () => {

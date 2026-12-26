@@ -12,7 +12,7 @@
  */
 import { poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
 import { addModifier, dayNoise, defineResource, entityIndex, evaluate, ModOp, Season, seasonFromDays, timeOfDay, sunFractionOf, Transform, Weather, type Entity, type SeasonInfo, type TimeOfDayInfo, type World } from "@engine/core";
-import { CHUNK_SIZE, ClimateRes, climateAt, EmitterIndexRes, isWaterId, parseChunkKey, ALTITUDE_LAPSE_COLD_CAP, ALTITUDE_LAPSE_WARM_CAP, altitudeLapseEffect, type BaseClimate, type ChunkKey, type ClimateContext, type ClimateModel, type ClimateSample } from "@engine/world";
+import { CHUNK_SIZE, ClimateRes, climateAt, EmitterIndexRes, isWaterId, parseChunkKey, ALTITUDE_LAPSE_COLD_CAP, ALTITUDE_LAPSE_WARM_CAP, altitudeLapseEffect, type BaseClimate, type ChunkKey, type ClimateContext, type ClimateModel, type ClimateSample , hotSpringWarmthAt } from "@engine/world";
 import { Buffs, ChunkSurface, Exposure, Health, Inventory, RoomHeat, Stat, Wetness } from "../components.js";
 import { fillContainer } from "../food.js";
 import { listSlots } from "../inventory.js";
@@ -777,10 +777,19 @@ export function ambientTemperature(world: World, x?: number, y?: number): number
 /** ADR-263: open-air (surface) temperature at a position, ignoring the underground override (world-wide frost checks).
  * ADR-830: given a position, the altitude lapse applies; without one this is the world's sea-level reference. */
 export function surfaceTemperature(world: World, x?: number, y?: number): number {
-  if (world.getResource(ClimateRes)) return climateAt(world, x ?? 0, y ?? 0).temperature;
-  const env = gameplayDefs(world).environment; const w = world.env(Weather); const time = timeOfDay(world);
-  const t = seasonalTemperature(env, worldSeason(world, env, time), time, w);
-  return x === undefined || y === undefined ? t : t + altitudeTempOffset(world, x, y);
+  let temp: number;
+  if (world.getResource(ClimateRes)) {
+    temp = climateAt(world, x ?? 0, y ?? 0).temperature;
+  } else {
+    const env = gameplayDefs(world).environment; const w = world.env(Weather); const time = timeOfDay(world);
+    const t = seasonalTemperature(env, worldSeason(world, env, time), time, w);
+    temp = x === undefined || y === undefined ? t : t + altitudeTempOffset(world, x, y);
+  }
+  if (x !== undefined && y !== undefined) {
+    const terrain = world.getResource(TerrainRes);
+    temp += hotSpringWarmthAt(world.seed, x, y, terrain ? (tx, ty) => terrain.tileAt(tx, ty) : undefined);
+  }
+  return temp;
 }
 
 /** ADR-488: humidity (0..1) at a position — the band base plus the wet-weather bonus, via the same

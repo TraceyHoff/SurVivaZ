@@ -26,6 +26,7 @@ import { hash2, valueNoise } from "./noise.js";
 import { isForcedWater, forcedFlatWaterDist, waterFeatureAt, waterFeatureLayout, riverPoint, REGION_FEATURE_SCALE, scaleElevatedLakeOptions, elevatedLakeDist, ELEVATED_LAKE_DEFAULTS, GREAT_LAKE_MIN_DIST, GREAT_LAKE_MAX_DIST, islandAt, type ElevatedLakeOptions, type Spillway, type WaterFeatureLayout } from "./waterFeatures.js";
 import { planRiverNetwork, EMPTY_RIVER_NETWORK, type NetTileInfo, type RiverNetwork, type RiverNetworkContext } from "./riverNetwork.js";
 import { flowWaterRaw, isWaterId, waterDepthAt, WaterDepth, WATER_TILE } from "./waterDepth.js";
+import { sampleMicroBiome, type MicroBiomeNodeTable, type MicroBiomeSample } from "./microBiomes.js";
 
 /** ADR-423: the map triples. One region is now 1536x1536 tiles (was 512x512): the guaranteed-feature
  *  repeat period — the distance between one region's lake/river/pond set and the next — is 3x.
@@ -495,6 +496,8 @@ export interface ProceduralOptions {
    *  the server passes it for saves stamped TERRAIN_GEN < 2, so an existing world keeps the
    *  river network it was created with, in every chunk. */
   linkedRivers?: false;
+  /** ADR-874: per-micro-biome resource node placement rules (salted `micro:` stream, zero impact on band RNG). */
+  microBiomeNodes?: MicroBiomeNodeTable;
 }
 /** ADR-742: world-gen drainage version written to the save meta (`drainGen`); a save without it is v1. */
 export const DRAINAGE_GEN = 1;
@@ -2950,6 +2953,8 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // land-node distribution is byte-identical with the pass on or off (same pattern as the cache stream).
     const reedRng = this.opts.sinkReedKind !== undefined ? new Rng(fnv1a(`reed:${cx},${cy}`, seed)) : undefined;
     const reedChance = this.opts.sinkReedChance ?? SINK_REED_CHANCE_DEFAULT;
+    // ADR-874: separate salted micro-biome node stream (zero impact on band/cache/reed RNG).
+    const microRng = this.opts.microBiomeNodes ? new Rng(fnv1a(`micro:${cx},${cy}`, seed)) : undefined;
     const occupied = new Set<number>();
     for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       const tx = cx * CHUNK_SIZE + lx, ty = cy * CHUNK_SIZE + ly;
@@ -2980,6 +2985,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       }
       this.trySunkenCache(cacheRng, cacheChance, tx, ty, tile, i, nodes, occupied);
       this.trySinkReed(reedRng, reedChance, tx, ty, net?.kind === "sinkMud", i, nodes, occupied);
+      this.tryMicroBiomeNode(microRng, tx, ty, tile, terrainH, i, nodes, occupied);
     }
     if (this.opts.guaranteeNodes !== false) this.placeGuaranteedNodes(cx, cy, nodes, occupied);
     c.flow = this.chunkFlow(cx, cy, c); // ADR-743
@@ -3026,6 +3032,48 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    * reads the world without building it (a load() is ~0.75 ms/chunk; this skips the height field and tile storage).
    * The guarantee pass runs identically (placeGuaranteedNodes shares its lazy `guaranteed` list with load()).
    */
+  /** ADR-874: deterministic micro-biome lookup at world tile (tx, ty). */
+  microBiomeAt(tx: number, ty: number, tile?: number, height?: number): MicroBiomeSample | null {
+    const t = tile ?? this.tileAt(tx, ty);
+    if (t === 0 || t === 1 || t === 8) return null;
+    const h = height ?? this.heightAt(tx, ty);
+    return sampleMicroBiome(this.opts.seed >>> 0, tx, ty, t, h, (x, y) => this.tileAt(x, y));
+  }
+
+  /** ADR-874: salted micro-biome node roll, lockstep between load() and nodesInChunk(). */
+  private tryMicroBiomeNode(
+    rng: Rng | undefined,
+    tx: number,
+    ty: number,
+    tile: number,
+    height: number,
+    i: number,
+    nodes: NodePlacement[],
+    occupied: Set<number>,
+  ): void {
+    if (!rng || occupied.has(i) || tile === 0 || tile === 1 || tile === 8) return;
+    const table = this.opts.microBiomeNodes;
+    if (!table) return;
+    const mb = sampleMicroBiome(this.opts.seed >>> 0, tx, ty, tile, height, (x, y) => this.tileAt(x, y));
+    if (!mb) return;
+    const rule = table[mb.key];
+    if (!rule) return;
+    // Keep Hot Springs mineral pool basins clear; place rim nodes on travertine rims.
+    if (mb.hotSpringPool) return;
+    if (mb.travertineRim && rule.rimKinds?.length && rule.rimChance) {
+      if (rng.next() < rule.rimChance) {
+        nodes.push({ tx, ty, kind: rng.pick(rule.rimKinds) });
+        occupied.add(i);
+      }
+      return;
+    }
+    if (!rule.kinds.length || !(rule.chance > 0)) return;
+    if (rng.next() < rule.chance) {
+      nodes.push({ tx, ty, kind: rng.pick(rule.kinds) });
+      occupied.add(i);
+    }
+  }
+
   nodesInChunk(cx: number, cy: number): NodePlacement[] {
     const nodes: NodePlacement[] = []; const seed = this.opts.seed >>> 0;
     const rng = new Rng(fnv1a(`${cx},${cy}`, seed));
@@ -3035,6 +3083,8 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // ADR-533: same separate reed stream as load() — the two loops must agree exactly.
     const reedRng = this.opts.sinkReedKind !== undefined ? new Rng(fnv1a(`reed:${cx},${cy}`, seed)) : undefined;
     const reedChance = this.opts.sinkReedChance ?? SINK_REED_CHANCE_DEFAULT;
+    // ADR-874: separate salted micro-biome node stream (zero impact on band/cache/reed RNG).
+    const microRng = this.opts.microBiomeNodes ? new Rng(fnv1a(`micro:${cx},${cy}`, seed)) : undefined;
     const occupied = new Set<number>();
     for (let ly = 0; ly < CHUNK_SIZE; ly++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       const tx = cx * CHUNK_SIZE + lx, ty = cy * CHUNK_SIZE + ly;
@@ -3053,6 +3103,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       }
       this.trySunkenCache(cacheRng, cacheChance, tx, ty, tile, i, nodes, occupied);
       this.trySinkReed(reedRng, reedChance, tx, ty, tile === 9 && this.riverNetAt(tx, ty)?.kind === "sinkMud", i, nodes, occupied);
+      this.tryMicroBiomeNode(microRng, tx, ty, tile, this.heightAt(tx, ty), i, nodes, occupied);
     }
     if (this.opts.guaranteeNodes !== false) this.placeGuaranteedNodes(cx, cy, nodes, occupied);
     return nodes;

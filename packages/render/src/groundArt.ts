@@ -10,7 +10,7 @@
  * Cell: 68x52 px (64x48 art + 2 px pad), diamond centre at frame px (34, 18) = anchor (0.5, 18/52); @2x pages 136x104.
  */
 import { TileId } from "./ids.js";
-import { SLOPE_VOID } from "@engine/world";
+import { MicroBiomeId, SLOPE_VOID, type MicroBiomeSample } from "@engine/world";
 import { allWaterfallArtKeys } from "./waterfallTiles.js";
 
 /** Land materials, lowest -> highest priority: a higher material's edge overlay is drawn onto a lower neighbour. */
@@ -52,7 +52,7 @@ export const LEAF_NEAR = 0.3, LEAF_FAR = 0.08;
  * (only consulted for fall leaves). Returns [] for empty cells.
  */
 export function groundLayers(tileAt: (x: number, y: number) => number, x: number, y: number, season: number, tint?: (x: number, y: number) => number, out: GroundLayer[] = [],
-  hash?: number, grazed?: (x: number, y: number) => boolean): GroundLayer[] { // ADR-253: `hash` = the world tile's groundHash when (x, y) are view-space cells (variants stay put on rotation)
+  hash?: number, grazed?: (x: number, y: number) => boolean, microBiome?: (x: number, y: number) => MicroBiomeSample | null): GroundLayer[] { // ADR-253: `hash` = the world tile's groundHash when (x, y) are view-space cells (variants stay put on rotation)
   // ADR-256: `grazed` = true for a GrazedTile at the same (x, y) the tileAt callback uses (view space when rotated).
   out.length = 0; const id = tileAt(x, y); const mat = groundMaterial(id); if (!mat) return out;
   const h = hash ?? groundHash(x, y), v = GROUND_VARIANTS[h % 6]!, suf = GROUND_SEASON_SUFFIX[season] ?? "";
@@ -63,9 +63,20 @@ export function groundLayers(tileAt: (x: number, y: number) => number, x: number
       out.push({ key: `gt_water_leaves_${"abc"[(h >> 3) % 3]}`, kind: GroundLayerKind.Leaves }); // after the tint (own instance)
     return out;
   }
-  // ADR-256: grazed grass uses the dedicated short lawn (no _b.._f variants; seasonal twins only).
-  if (mat === "grass" && grazed?.(x, y)) out.push({ key: `gt_grass_grazed${suf}`, kind: GroundLayerKind.Base });
-  else out.push({ key: `gt_${mat}${v}${suf}`, kind: GroundLayerKind.Base });
+  // ADR-874: Micro-biome ground tile overrides (Hot Springs stay unfrozen & animated in Winter; Peat Marsh uses gt_peat_marsh).
+  const mb = microBiome?.(x, y);
+  if (mb?.hotSpringPool) {
+    out.push({ key: `gt_hotspring_pool${suf}`, kind: GroundLayerKind.Water });
+    return out;
+  }
+  if (mb?.id === MicroBiomeId.PeatMarsh) {
+    out.push({ key: `gt_peat_marsh${suf}`, kind: GroundLayerKind.Base });
+  } else if (mat === "grass" && grazed?.(x, y)) {
+    // ADR-256: grazed grass uses the dedicated short lawn (no _b.._f variants; seasonal twins only).
+    out.push({ key: `gt_grass_grazed${suf}`, kind: GroundLayerKind.Base });
+  } else {
+    out.push({ key: `gt_${mat}${v}${suf}`, kind: GroundLayerKind.Base });
+  }
   // neighbour materials once
   const nm: (string | undefined)[] = BLOB_DIRS.map(([dx, dy]) => { const n = tileAt(x + dx, y + dy); return n === 0 ? undefined : groundMaterial(n); });
   const me = PRIO[mat]!;
@@ -106,6 +117,8 @@ export class GroundArt {
       if (s === 2) for (const v of GROUND_VARIANTS) add(`gt_ice${v}`); else { const ws = s === 3 ? "_spring" : ""; add(`gt_water${ws}`); add(`gt_water_shallow${ws}`); }
       if (s === 1) for (const c of "abc") add(`gt_water_leaves_${c}`);
       add(`gt_grass_grazed${GROUND_SEASON_SUFFIX[s]}`); // ADR-256: grazed lawn atlas (gt_grazed)
+      // ADR-874: micro-biome ground and decals live on streamed atlases; retain them with the season ground set.
+      for (const k of ["gt_peat_marsh", "gt_hotspring_pool", "decal_bog_puddle", "decal_meadow_wildflowers_a", "decal_meadow_wildflowers_b", "decal_mossy_hollow", "decal_highland_scree", "decal_travertine_rim_a", "decal_travertine_rim_b"]) add(`${k}${GROUND_SEASON_SUFFIX[s]}`);
       for (const k of allWaterfallArtKeys()) add(k); // ADR-389: stream keep-alive once Art's frames land (no-op until then)
       this.pages[s] = [...by.values()];
     }
@@ -155,3 +168,15 @@ export function groundSideLevels(z: number, hx: number, hy: number, out: { level
 }
 /** Is this layer drawn with the water tint (animated grey water art)? Ice, leaves and shores are not. */
 export const tintedLayer = (k: GroundLayerKind): boolean => k === GroundLayerKind.Water;
+
+/** ADR-874: Ground decal overlay key for a micro-biome tile, or undefined if none. */
+export function microBiomeDecalKey(mb: MicroBiomeSample | null | undefined, season: number, hash: number): string | undefined {
+  if (!mb) return undefined;
+  const suf = GROUND_SEASON_SUFFIX[season] ?? "";
+  if (mb.id === MicroBiomeId.PeatMarsh && mb.bogPuddle) return `decal_bog_puddle${suf}`;
+  if (mb.id === MicroBiomeId.WildflowerMeadow && (hash % 10) < 7) return `decal_meadow_wildflowers_${(hash & 1) ? "a" : "b"}${suf}`;
+  if (mb.id === MicroBiomeId.BirchHollow && (hash % 10) < 7) return `decal_mossy_hollow${suf}`;
+  if (mb.id === MicroBiomeId.HighlandCrag && (hash % 10) < 7) return `decal_highland_scree${suf}`;
+  if (mb.id === MicroBiomeId.HotSprings && mb.travertineRim) return `decal_travertine_rim_${mb.travertineRim === "nw" ? "a" : "b"}${suf}`;
+  return undefined;
+}

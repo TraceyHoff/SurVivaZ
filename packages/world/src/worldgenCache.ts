@@ -48,7 +48,7 @@ export function worldgenSignature(opts: ProceduralOptions): WorldgenSignature {
  */
 export function regionPlanSignature(opts: ProceduralOptions): string {
   const o: Record<string, unknown> = { ...opts };
-  for (const k of ["sunkenCacheKind", "sunkenCacheChance", "sinkReedKind", "sinkReedChance"]) delete o[k];
+  for (const k of ["sunkenCacheKind", "sunkenCacheChance", "sinkReedKind", "sinkReedChance", "microBiomeNodes"]) delete o[k];
   o["bands"] = (opts.bands ?? DEFAULT_BANDS).map((b) => [b.max, b.tile]);
   return stable(o);
 }

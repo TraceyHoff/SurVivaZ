@@ -27,7 +27,8 @@ import { planWaterfallArt, waterfallArtResident, isWaterfallSheetAt, tileSurface
 import type { AtlasManager } from "./assets/atlasManager.js";
 import type { Rect } from "./camera.js";
 import { TileId, TERRAIN_SPRITES, isWaterTile } from "./ids.js";
-import { GroundArt, GroundLayerKind, groundHash, groundLayers, groundMaterial, groundSideKey, groundSideLevels, groundSlopeKey, type GroundLayer } from "./groundArt.js";
+import { GroundArt, GroundLayerKind, groundHash, groundLayers, groundMaterial, groundSideKey, groundSideLevels, groundSlopeKey, microBiomeDecalKey, type GroundLayer } from "./groundArt.js";
+import type { MicroBiomeSample } from "@engine/world";
 import type { SurfaceState, SurfaceProvider } from "./tilemap.js";
 import { planDrainArt, drainArtResident, drainFlowAt, drainFloodCoreAt, drainFloodSlopeEligibleAt, worldToViewDelta, DRAIN_SURF_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
 import { makeWaterSlope, waterCornerDropMask, waterCornerQuantised } from "./waterSlope.js";
@@ -293,6 +294,8 @@ export class TileTerrain {
   groundArt = true;
   /** ADR-256: world-tile grazed lookup (tx, ty); undefined = draw ungrazed grass. */
   grazedAt: ((tx: number, ty: number) => boolean) | undefined;
+  /** ADR-874: world-tile micro-biome lookup for ground overrides & decals. */
+  microBiomeAt: ((tx: number, ty: number) => MicroBiomeSample | null) | undefined;
   /** ADR-256: bumped when the grazed set changes so chunk caches rebuild. */
   grazedRev = 0;
   /** ADR-505: per-chunk grazed revisions (set with IsoRenderer.setGrazedTiles); undefined = legacy global grazedRev only. */
@@ -531,16 +534,19 @@ export class TileTerrain {
       const surf = dIns.length && dIns[0]!.mode === DRAIN_SURF_MODE ? dIns[0] : undefined;
       if (art && g) { // ADR-246: gt_ layers (base, edges by priority, shore/bank | water or ice, leaves)
         const grazed = this.grazedAt ? (X: number, Y: number): boolean => this.grazedAt!(wx(X, Y), wy(X, Y)) : undefined;
+        const mbCb = this.microBiomeAt ? (X: number, Y: number): MicroBiomeSample | null => this.microBiomeAt!(wx(X, Y), wy(X, Y)) : undefined;
+        const mbHere = this.microBiomeAt ? this.microBiomeAt(tx, ty) : null;
         const mat = water ? undefined : groundMaterial(id);
         // ADR-747: land takes its own base season (when its pages are resident); water keeps the global season until
         // the drainage freeze rule lands, so the ice the renderer shows always matches gameplay's frozen predicate.
         let ts = art - 1; if (sx) { const b = water ? this.sxWater : sxBaseSeason(yq, sxL, tx, ty); if (rmask & (1 << b)) ts = b; }
-        groundLayers(tileAt, x, y, ts, tintAt, L, groundHash(tx, ty), grazed); let n = 0, host = -1;
+        const gh = groundHash(tx, ty);
+        groundLayers(tileAt, x, y, ts, tintAt, L, gh, grazed, mbCb); let n = 0, host = -1;
         for (const l of L) {
           let key = l.key;
           // ADR-409: slope art (ADR-410) for the base layer when it ships; until then the flat base
           // stays and the vertex shader tilts it geometrically, so nothing is ever invisible.
-          if (l.kind === GroundLayerKind.Base && shape && mat && mat !== "water") {
+          if (l.kind === GroundLayerKind.Base && shape && mat && mat !== "water" && !key.startsWith("gt_peat_marsh") && !key.startsWith("gt_hotspring_pool")) { // ADR-874: keep micro-biome ground on slopes
             const sa = groundSlopeArt(shape);
             if (sa) { const sk = groundSlopeKey(mat, ts, sa.kind, sa.dir); if (g.id(sk) >= 0) key = sk; }
           }
@@ -561,7 +567,9 @@ export class TileTerrain {
         // row (own entry + two folded); the old one-row-per-overlay stack doubled the ground pass in a window.
         if (n && mat) {
           OE.length = 0;
-          const snowKey = this.snowAccReady && this.snowDepth >= 0.08 ? snowAccOverlayKey(tileSnowDepth(this.snowDepth, tx, ty), tx, ty) : undefined;
+          const mbDecal = microBiomeDecalKey(mbHere, ts, gh);
+          if (mbDecal) { const me = EI(g.id(mbDecal)); if (me) { data.put(x + 0.5, y + 0.5, z, me.first, me.count, me.fps, mask, me.ax, me.ay, 0, 2, 0, 0, 0, 0); n++; } }
+          const snowKey = !mbHere?.hotSpringPool && this.snowAccReady && this.snowDepth >= 0.08 ? snowAccOverlayKey(tileSnowDepth(this.snowDepth, tx, ty), tx, ty) : undefined;
           if (sx && this.sxOvReady) { const k = sxOverlays(yq, sxL, tx, ty, ts, todq, OV);
             for (let o = 0; o < k; o++) { const ovKey = sxOverlayKey(OV[o]!, tx, ty);
               if (snowKey && ovKey.startsWith("gt_sx_snow_")) continue; // ADR-816: gt_snowacc_* supersedes gt_sx_snow_*

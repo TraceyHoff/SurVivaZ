@@ -15,7 +15,7 @@ const defOf = (key: string): G.AnimalDef => G.animalDefs().find((d) => d.key ===
 describe("ADR-777 animal aging", () => {
   it("data: all 42 species carry a real-life lifespan, validated at load", () => {
     const defs = G.animalDefs();
-    expect(defs.length).toBe(42);
+    expect(defs.length).toBe(45);
     for (const d of defs) expect(d.lifespanYears, d.key).toBeGreaterThan(0);
     expect(defOf("animal_rabbit").lifespanYears).toBe(2);
     expect(defOf("animal_wolf").lifespanYears).toBe(7);

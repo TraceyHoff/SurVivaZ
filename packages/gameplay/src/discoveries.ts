@@ -27,16 +27,17 @@
  * save/reconnect; old saves simply lack the component = an empty journal.
  */
 import { entityIndex, type Entity, type World } from "@engine/core";
-import { CHUNK_SIZE, REGION_HALF, REGION_SIZE, waterFeatureAt, type WaterFeatureLayout } from "@engine/world";
+import { CHUNK_SIZE, MicroBiomeId, REGION_HALF, REGION_SIZE, sampleMicroBiome, waterFeatureAt, type WaterFeatureLayout } from "@engine/world";
 import { DISCOVERY_MAX, Discoveries } from "./components.js";
 import { ABANDONED_KIND_KEYS, planAbandonedChunk, settlementSiteInChunk } from "./building/abandoned.js";
 import { layoutForRegion, sitedLayoutForRegion } from "./river_current.js";
 import { DiscoveryMade, emit } from "./events.js";
+import { TerrainRes } from "./world.js";
 
 /** Discovery kinds: 1 = a lake, 2 = a river, 3 + AbandonedKindId = a ruin of that kind.
  *  ADR-806: Waterfall sits at 250 — the store's kind field is u8 and the ruin band
  *  (3..3 + ABANDONED_KIND_KEYS.length, 62 today) must never reach it (a test guards this). */
-export const DiscoveryKind = { Lake: 1, River: 2, RuinBase: 3, Waterfall: 250 } as const;
+export const DiscoveryKind = { Lake: 1, River: 2, RuinBase: 3, Waterfall: 250, PeatMarsh: 251, WildflowerMeadow: 252, BirchHollow: 253, HighlandCrag: 254, HotSprings: 255 } as const;
 export interface Discovery { kind: number; cx: number; cy: number }
 
 /** The journal label for a discovery kind ("Chapel ruins", "Fisher hut ruins", "A lake", "A river"). */
@@ -44,6 +45,11 @@ export function discoveryLabel(kind: number): string {
   if (kind === DiscoveryKind.Lake) return "A lake";
   if (kind === DiscoveryKind.River) return "A river";
   if (kind === DiscoveryKind.Waterfall) return "A waterfall";
+  if (kind === DiscoveryKind.PeatMarsh) return "A peat marsh";
+  if (kind === DiscoveryKind.WildflowerMeadow) return "A wildflower meadow";
+  if (kind === DiscoveryKind.BirchHollow) return "A birch hollow";
+  if (kind === DiscoveryKind.HighlandCrag) return "A highland crag";
+  if (kind === DiscoveryKind.HotSprings) return "Geothermal hot springs";
   const key = ABANDONED_KIND_KEYS[kind - DiscoveryKind.RuinBase];
   if (!key) return "Ruins";
   return `${key.split("_").map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ")} ruins`;
@@ -90,6 +96,28 @@ export function chunkDiscoveries(world: World, cx: number, cy: number): Discover
     const falls = sp.tiles[1]!;
     const wx = falls.x + rx * REGION_SIZE, wy = falls.y + ry * REGION_SIZE;
     if (wx >= x0 && wx <= x1 && wy >= y0 && wy <= y1) out.push({ kind: DiscoveryKind.Waterfall, cx, cy });
+  }
+  // ADR-874: Micro-biome discovery scan (coarse 4-tile grid inside chunk, once per chunk per player).
+  const terrain = world.getResource(TerrainRes);
+  if (terrain) {
+    const foundMb = new Set<number>();
+    const bx = cx * CHUNK_SIZE, by = cy * CHUNK_SIZE;
+    for (let ly = 2; ly < CHUNK_SIZE; ly += 4) for (let lx = 2; lx < CHUNK_SIZE; lx += 4) {
+      const tx = bx + lx, ty = by + ly;
+      const t = terrain.tileAt(tx, ty);
+      if (t === 0 || t === 1 || t === 8) continue;
+      const mb = sampleMicroBiome(world.seed, tx, ty, t, terrain.heightAt(tx, ty), (px, py) => terrain.tileAt(px, py));
+      if (mb && !foundMb.has(mb.id)) {
+        foundMb.add(mb.id);
+        const dk =
+          mb.id === MicroBiomeId.PeatMarsh ? DiscoveryKind.PeatMarsh :
+          mb.id === MicroBiomeId.WildflowerMeadow ? DiscoveryKind.WildflowerMeadow :
+          mb.id === MicroBiomeId.BirchHollow ? DiscoveryKind.BirchHollow :
+          mb.id === MicroBiomeId.HighlandCrag ? DiscoveryKind.HighlandCrag :
+          mb.id === MicroBiomeId.HotSprings ? DiscoveryKind.HotSprings : 0;
+        if (dk) out.push({ kind: dk, cx, cy });
+      }
+    }
   }
   return out;
 }

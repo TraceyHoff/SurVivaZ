@@ -19,7 +19,7 @@ import { GrazedTiles } from "./grazedTiles.js";
 import { fireAnimTime, hearthParticles, pieceFireFrame, isFireAnim, type HearthParticle } from "./fire-anim.js";
 import { BAROMETER_VANE_LIFT_PX, BAROMETER_VANE_SPRITE, WINDSOCK_SOCK_LIFT_PX, WINDSOCK_SOCK_SPRITE, vaneAnim, windArtDir, windsockSockAnim, windsockSockBehindPole } from "./building/weatherStation.js";
 import { previewLayers2D, tintPixels, type PreviewLayer2D } from "./character/preview2d.js";
-import { worldToScreen, toView, fromView, viewRect, DEFAULT_ISO, CHUNK_SIZE, floorToTerrainZ, terrainZToFloor, renderTileHeight, isWaterId, waterShoreTint, VIEW_COS, VIEW_SIN, type TileMap, type Chunk } from "@engine/world";
+import { worldToScreen, toView, fromView, viewRect, DEFAULT_ISO, CHUNK_SIZE, floorToTerrainZ, terrainZToFloor, renderTileHeight, isWaterId, waterShoreTint, VIEW_COS, VIEW_SIN, type TileMap, type Chunk , type MicroBiomeSample } from "@engine/world";
 import { C2D_GT_Z_CLAMP, c2dClampHeight, c2dCliffShade, c2dGroundGeometry, c2dGtDatum, c2dGtPads, c2dNeighbourLow, c2dTileHeight, drawC2DGroundCell, drawC2DLedgeLips, fillC2DPoly, offsetC2DPoly, type C2DGroundGeom, type C2DSide } from "./canvasGroundHeight.js";
 import { allWaterfallArtKeys, planWaterfallArt, tileSurfaceHeight, WATERFALL_ANIM } from "./waterfallTiles.js";
 import { planDrainArt, drainArtResident, drainFlowAt, drainFloodCoreAt, drainFloodSlopeEligibleAt, worldToViewDelta, DRAIN_DECAL_MODE, DRAIN_VTILE_MODE, type DrainArtInstance, type DrainArtInput } from "./drainArt.js";
@@ -221,6 +221,7 @@ export class Canvas2DRenderer {
   bindGameplay(b: GameplayBindings): void { this.bindings = { ...this.bindings, ...b }; } // merge, like IsoRenderer (ADR-711: the client rebinds single bindings, e.g. appearance after wear shards load)
   /** ADR-256: grazed grass lookup (world tile coords) + revision so gt blocks rebuild. */
   setGrazed(at: ((tx: number, ty: number) => boolean) | undefined, rev = 0): void { this.grazedAt = at; this.grazedRev = rev | 0; this.grazedTiles = undefined; }
+  setMicroBiomeAt(at: ((tx: number, ty: number) => MicroBiomeSample | null) | undefined): void { this.microBiomeAt = at; }
   /** ADR-505: grazed tiles with per-chunk revisions — a graze re-bakes only the gt blocks over that chunk. */
   setGrazedTiles(g: GrazedTiles): void { this.grazedAt = g.at; this.grazedRev = 0; this.grazedTiles = g; }
   private syncGrazedBinding(world: World): void {
@@ -522,6 +523,7 @@ export class Canvas2DRenderer {
   private gBlocks = new Map<string, { cv: HTMLCanvasElement; stamp: string; used: number; topPad: number; datum: number }>(); private gFrame = 0;
   /** false = flat legacy diamonds (tests / diag). */ groundArtEnabled = true;
   /** ADR-256: world-tile grazed lookup; undefined = ungrazed. */ grazedAt: ((tx: number, ty: number) => boolean) | undefined;
+  /** ADR-874: world-tile micro-biome lookup. */ microBiomeAt: ((tx: number, ty: number) => MicroBiomeSample | null) | undefined;
   /** ADR-256: bumped when the grazed set changes so gt blocks rebuild. */ grazedRev = 0;
   /** ADR-505: per-chunk grazed revisions folded into each gt block's stamp (undefined = legacy global grazedRev). */ grazedTiles: GrazedTiles | undefined;
   /** gt blocks drawn / built this frame (diag). */ groundStats = { blocks: 0, built: 0, cached: 0 };
@@ -615,6 +617,7 @@ export class Canvas2DRenderer {
       const dx = (lx - (d - lx)) * 32 + GT_OX, dy = d * 16 + GT_OY - (cell?.z ?? wcell?.z ?? 0) * 16 + topPad;
       const w = q === 0 ? null : fromView(x, y, q);
       const grazed = this.grazedAt ? (a: number, b: number): boolean => { const ww = q === 0 ? { x: a, y: b } : fromView(a, b, q); return this.grazedAt!(ww.x, ww.y); } : undefined;
+      const mbCb = this.microBiomeAt ? (a: number, b: number): MicroBiomeSample | null => { const ww = q === 0 ? { x: a, y: b } : fromView(a, b, q); return this.microBiomeAt!(ww.x, ww.y); } : undefined;
       // ALL cliff faces first, in full, under the cell art (the art paints over their overlap, as
       // the mesh depth test does). ADR-572: near (camera-facing) faces used to be filled only
       // below the art skirt (c2dGtFaceBelowSkirt, from z-1 down), on the assumption the skirt
@@ -641,7 +644,7 @@ export class Canvas2DRenderer {
         ? [0, 1, 2, 3].map((i) => cell.geom.top[i]![1] - cell.geom.topFlat[i]![1]) as [number, number, number, number] : undefined;
       const wt = w ?? { x, y }; const isW = isWaterId(at(x, y));
       const ts = sx ? (isW ? Math.max(0, Math.min(3, sv.waterArt ?? season)) : sxBaseSeason(yq, sv.L!, wt.x, wt.y)) : season;
-      groundLayers(at, x, y, ts, tintAt, L, w ? groundHash(w.x, w.y) : undefined, grazed);
+      groundLayers(at, x, y, ts, tintAt, L, w ? groundHash(w.x, w.y) : undefined, grazed, mbCb);
       if (!isW && L.length) {
         const snowKey = this.snowDepth >= 0.08 ? snowAccOverlayKey(tileSnowDepth(this.snowDepth, wt.x, wt.y), wt.x, wt.y) : undefined;
         if (sx) { const n = sxOverlays(yq, sv.L!, wt.x, wt.y, ts, todq, OV); for (let o = 0; o < n; o++) { const ovk = sxOverlayKey(OV[o]!, wt.x, wt.y); if (snowKey && ovk.startsWith("gt_sx_snow_")) continue; L.push({ key: ovk, kind: GroundLayerKind.Leaves }); } }

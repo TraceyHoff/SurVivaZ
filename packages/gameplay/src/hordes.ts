@@ -62,7 +62,7 @@ export function setWorldRules(world: World, r: WorldRulesOpts): void {
   const zombies = r.zombies ?? (cur ? cur.zombies === 1 : true);
   const creative = r.creative ?? (cur ? cur.creative === 1 : false); // ADR-580: opt-in, default off
   const hardcore = r.hardcore ?? (cur ? cur.hardcore === 1 : false); // ADR-720: opt-in, default off
-  const v = { hordes: hordes ? 1 : 0, hordeGraceDays: grace, aiHumans: aiHumans ? 1 : 0, zombies: zombies ? 1 : 0, creative: creative ? 1 : 0, hardcore: hardcore ? 1 : 0 };
+  const v = { hordes: hordes ? 1 : 0, hordeGraceDays: grace, aiHumans: aiHumans ? 1 : 0, zombies: zombies ? 1 : 0, creative: creative ? 1 : 0, hardcore: hardcore ? 1 : 0, seed: world.seed >>> 0, seedKnown: 1 };
   if (cur) world.set(world.environment, WorldRules, v); else world.add(world.environment, WorldRules, v);
 }
 export function worldRules(world: World): { hordes: boolean; hordeGraceDays: number; aiHumans: boolean; zombies: boolean; creative: boolean; hardcore: boolean } {

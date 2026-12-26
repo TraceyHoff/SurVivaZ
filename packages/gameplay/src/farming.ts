@@ -6,7 +6,7 @@
  * Authority-only and RNG-free; Crop is networked + persistent so fields survive restarts and replicate to clients.
  */
 import { DEFAULT_TICK_HZ, SeasonId, timeOfDay, Transform, Weather, entityIndex, seasonAt, type Entity, type World } from "@engine/core";
-import { installSpatialIndex } from "@engine/world";
+import { installSpatialIndex , sampleMicroBiome, MicroBiomeId } from "@engine/world";
 import raw from "../data/farming.json";
 import { BuildPiece, Crop, Dead, Equipment, GrownPlant, IntentAction, PlayerIntent, ResourceNode, Silt, WorkerTarget } from "./components.js";
 import { weatherAt } from "./weather_field.js"; // ADR-868: rain at the crop
@@ -243,7 +243,37 @@ export function growthMul(world: World, c: { waterUntilTick: number; fertilized:
   // ADR-787: riparian soil — within reach of water, soil health counts as at least the floor
   // for growth, so tired shore soil still grows decently (inland soil gets no such mercy).
   const health = byWater && c.soilHealth !== undefined ? Math.max(c.soilHealth, FARMING.irrigation?.riparianSoilFloor ?? 40) : c.soilHealth;
-  return FARMING.wateredMul * (c.fertilized ? FARMING.fertilizerMul : 1) * soilMul(health);
+  const aff = x !== undefined && y !== undefined ? biomeCropAffinityMul(world, (c as { kind?: number }).kind, x, y) : 1;
+  return FARMING.wateredMul * (c.fertilized ? FARMING.fertilizerMul : 1) * soilMul(health) * aff;
+}
+
+const MEADOW_CROPS = new Set(["wheat", "carrot", "lettuce", "cabbage", "strawberry", "yarrow", "hemp", "flax", "cotton", "hay"]);
+const MARSH_CROPS = new Set(["rice", "onion", "garlic", "potato", "beetroot", "berries", "raspberry"]);
+const HOLLOW_CROPS = new Set(["mushroom", "carrot", "onion", "garlic", "beans", "squash", "pumpkin"]);
+const WARM_CROPS = new Set(["tomato", "pepper", "corn", "peach", "orange", "aloe"]);
+const HARDY_CROPS = new Set(["wheat", "potato", "beetroot", "cabbage", "hay"]);
+
+/** ADR-874: Biome and micro-biome crop growth affinity multiplier (>= 1.0, rewarding biome-matched farming with no dead-end penalties). */
+export function biomeCropAffinityMul(world: World, cropKind: number | undefined, x: number, y: number): number {
+  const terrain = world.getResource(TerrainRes);
+  if (!terrain) return 1;
+  const tx = Math.floor(x), ty = Math.floor(y);
+  const tile = terrain.tileAt(tx, ty);
+  if (tile === 0 || tile === 1 || tile === 8) return 1;
+  const key = cropKind !== undefined ? plantableOf(cropKind)?.key : undefined;
+  const mb = sampleMicroBiome(world.seed, tx, ty, tile, terrain.heightAt(tx, ty), (px, py) => terrain.tileAt(px, py));
+  if (mb) {
+    if (mb.id === MicroBiomeId.WildflowerMeadow && (!key || MEADOW_CROPS.has(key))) return 1.25;
+    if (mb.id === MicroBiomeId.PeatMarsh && (!key || MARSH_CROPS.has(key))) return 1.25;
+    if (mb.id === MicroBiomeId.BirchHollow && (!key || HOLLOW_CROPS.has(key))) return 1.2;
+    if (mb.id === MicroBiomeId.HotSprings && (!key || WARM_CROPS.has(key))) return 1.2;
+    if (mb.id === MicroBiomeId.HighlandCrag && (!key || HARDY_CROPS.has(key))) return 1.15;
+  }
+  if (!key) return 1;
+  if (tile === 2 && WARM_CROPS.has(key)) return 1.1;
+  if ((tile === 4 || tile === 7) && HOLLOW_CROPS.has(key)) return 1.1;
+  if (tile === 3 && MEADOW_CROPS.has(key)) return 1.1;
+  return 1;
 }
 /** ADR-715: depleted soil grows slower, down to soil.minMul at zero health. */
 export const soilMul = (soilHealth: number | undefined): number =>

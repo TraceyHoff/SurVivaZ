@@ -27,6 +27,11 @@ export function placeName(seed: number, kind: number, cx: number, cy: number): s
   if (kind === DiscoveryKind.Lake) return `${pick(NAMES.lake, seed, kind, cx, cy)} Lake`;
   if (kind === DiscoveryKind.River) return `${pick(NAMES.river, seed, kind, cx, cy)} River`;
   if (kind === DiscoveryKind.Waterfall) return `${pick(NAMES.waterfall, seed, kind, cx, cy)} Falls`;
+  if (kind === DiscoveryKind.PeatMarsh) return `${pick(NAMES.lake, seed, kind, cx, cy)} Bog`;
+  if (kind === DiscoveryKind.WildflowerMeadow) return `${pick(NAMES.river, seed, kind, cx, cy)} Meadow`;
+  if (kind === DiscoveryKind.BirchHollow) return `${pick(NAMES.river, seed, kind, cx, cy)} Birch Hollow`;
+  if (kind === DiscoveryKind.HighlandCrag) return `${pick(NAMES.waterfall, seed, kind, cx, cy)} Crag`;
+  if (kind === DiscoveryKind.HotSprings) return `${pick(NAMES.lake, seed, kind, cx, cy)} Hot Springs`;
   if (kind >= DiscoveryKind.RuinBase) {
     const key = ABANDONED_KIND_KEYS[kind - DiscoveryKind.RuinBase];
     const words = key ? key.split("_").map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ") : "Ruins";

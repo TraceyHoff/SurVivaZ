@@ -1,1486 +1,1570 @@
 {
- "$comment": "SurVivaZ ambient spawn tables, fed to @engine/world PopulationSpawner by installPopulation (toSpawnEntries: entriesForMode + chunkTarget + capFor). Entry fields are engine SpawnEntry names (kind, category, density, timeWeights, minPlayerDistance, maxPlayerDistance, perChunkCap, globalCap, despawnDistance, group [min,max]) plus gameplay extras: biomeWeights (biome -> weight; 0/absent = never, becomes tiles), groupSpread, modes {sp,mp}, fromZombies (timeWeights from zombies.json). Animal kinds = art keys animal_*.",
- "chunkTiles": 32,
- "phases": [
-  "night",
-  "dawn",
-  "day",
-  "dusk"
- ],
- "biomes": {
-  "water": 1,
-  "sand": 2,
-  "grass": 3,
-  "forest": 4,
-  "stone": 5
- },
- "modes": {
-  "sp": {
-   "densityMul": 1.0,
-   "capMul": 1.0
+  "$comment": "SurVivaZ ambient spawn tables, fed to @engine/world PopulationSpawner by installPopulation (toSpawnEntries: entriesForMode + chunkTarget + capFor). Entry fields are engine SpawnEntry names (kind, category, density, timeWeights, minPlayerDistance, maxPlayerDistance, perChunkCap, globalCap, despawnDistance, group [min,max]) plus gameplay extras: biomeWeights (biome -> weight; 0/absent = never, becomes tiles), groupSpread, modes {sp,mp}, fromZombies (timeWeights from zombies.json). Animal kinds = art keys animal_*.",
+  "chunkTiles": 32,
+  "phases": [
+    "night",
+    "dawn",
+    "day",
+    "dusk"
+  ],
+  "biomes": {
+    "water": 1,
+    "sand": 2,
+    "grass": 3,
+    "forest": 4,
+    "stone": 5
   },
-  "mp": {
-   "densityMul": 0.8,
-   "capMul": 1.5
-  }
- },
- "zombiesOff": {
-  "$comment": "ADR-536: when WorldRules.zombies is off, predators fill the gap left by ~97 ambient zombies. Per-species multipliers on the already-built spawn entries (density + caps, applied after the mode caps; group sizes clamp to the boosted per-chunk cap, same rule as scaleAnimalCaps). Playtest tunables — start x3: wolf globalCap 8 -> 24, bear 3 -> 9 (ADR-613 lowered the bases from 10 / 4). Density is raised with the caps because density is what drives the per-chunk target; raising caps alone would not spawn more. Boar stays unboosted (defensive, not a predator).",
-  "predators": {
-   "animal_wolf": {
-    "densityMul": 3,
-    "capMul": 3
-   },
-   "animal_bear": {
-    "densityMul": 3,
-    "capMul": 3
-   },
-   "animal_cougar": {
-    "densityMul": 3,
-    "capMul": 3
-   },
-   "animal_wolverine": {
-    "densityMul": 3,
-    "capMul": 3
-   }
-  }
- },
- "tables": {
-  "zombies": [
-   {
-    "kind": "zombie_walker",
-    "category": "zombie",
-    "fromZombies": true,
-    "density": 0.6,
-    "biomeWeights": {
-     "sand": 0.6,
-     "grass": 1,
-     "forest": 1,
-     "stone": 0.5
+  "modes": {
+    "sp": {
+      "densityMul": 1,
+      "capMul": 1
     },
-    "minPlayerDistance": 16,
-    "maxPlayerDistance": 40,
-    "perChunkCap": 4,
-    "globalCap": 60,
-    "despawnDistance": 60,
-    "group": [
-     1,
-     3
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
+    "mp": {
+      "densityMul": 0.8,
+      "capMul": 1.5
     }
-   },
-   {
-    "kind": "zombie_runner",
-    "category": "zombie",
-    "fromZombies": true,
-    "density": 0.25,
-    "biomeWeights": {
-     "sand": 0.8,
-     "grass": 1,
-     "forest": 0.6,
-     "stone": 0.4
-    },
-    "minPlayerDistance": 16,
-    "maxPlayerDistance": 40,
-    "perChunkCap": 2,
-    "globalCap": 25,
-    "despawnDistance": 60,
-    "group": [
-     1,
-     2
-    ],
-    "groupSpread": 2,
-    "modes": {
-     "sp": true,
-     "mp": true
+  },
+  "zombiesOff": {
+    "$comment": "ADR-536: when WorldRules.zombies is off, predators fill the gap left by ~97 ambient zombies. Per-species multipliers on the already-built spawn entries (density + caps, applied after the mode caps; group sizes clamp to the boosted per-chunk cap, same rule as scaleAnimalCaps). Playtest tunables — start x3: wolf globalCap 8 -> 24, bear 3 -> 9 (ADR-613 lowered the bases from 10 / 4). Density is raised with the caps because density is what drives the per-chunk target; raising caps alone would not spawn more. Boar stays unboosted (defensive, not a predator).",
+    "predators": {
+      "animal_wolf": {
+        "densityMul": 3,
+        "capMul": 3
+      },
+      "animal_bear": {
+        "densityMul": 3,
+        "capMul": 3
+      },
+      "animal_cougar": {
+        "densityMul": 3,
+        "capMul": 3
+      },
+      "animal_wolverine": {
+        "densityMul": 3,
+        "capMul": 3
+      }
     }
-   },
-   {
-    "kind": "zombie_brute",
-    "category": "zombie",
-    "fromZombies": true,
-    "density": 0.08,
-    "biomeWeights": {
-     "grass": 0.5,
-     "forest": 1,
-     "stone": 1
-    },
-    "minPlayerDistance": 16,
-    "maxPlayerDistance": 40,
-    "perChunkCap": 1,
-    "globalCap": 8,
-    "despawnDistance": 60,
-    "group": [
-     1,
-     1
+  },
+  "tables": {
+    "zombies": [
+      {
+        "kind": "zombie_walker",
+        "category": "zombie",
+        "fromZombies": true,
+        "density": 0.6,
+        "biomeWeights": {
+          "sand": 0.6,
+          "grass": 1,
+          "forest": 1,
+          "stone": 0.5
+        },
+        "minPlayerDistance": 16,
+        "maxPlayerDistance": 40,
+        "perChunkCap": 4,
+        "globalCap": 60,
+        "despawnDistance": 60,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "zombie_runner",
+        "category": "zombie",
+        "fromZombies": true,
+        "density": 0.25,
+        "biomeWeights": {
+          "sand": 0.8,
+          "grass": 1,
+          "forest": 0.6,
+          "stone": 0.4
+        },
+        "minPlayerDistance": 16,
+        "maxPlayerDistance": 40,
+        "perChunkCap": 2,
+        "globalCap": 25,
+        "despawnDistance": 60,
+        "group": [
+          1,
+          2
+        ],
+        "groupSpread": 2,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "zombie_brute",
+        "category": "zombie",
+        "fromZombies": true,
+        "density": 0.08,
+        "biomeWeights": {
+          "grass": 0.5,
+          "forest": 1,
+          "stone": 1
+        },
+        "minPlayerDistance": 16,
+        "maxPlayerDistance": 40,
+        "perChunkCap": 1,
+        "globalCap": 8,
+        "despawnDistance": 60,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 0,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "zombie_snuffer",
+        "category": "zombie",
+        "fromZombies": true,
+        "density": 0.04,
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 1,
+          "stone": 0.5
+        },
+        "minPlayerDistance": 18,
+        "maxPlayerDistance": 40,
+        "perChunkCap": 1,
+        "globalCap": 4,
+        "despawnDistance": 60,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 0,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      }
     ],
-    "groupSpread": 0,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "zombie_snuffer",
-    "category": "zombie",
-    "fromZombies": true,
-    "density": 0.04,
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 1,
-     "stone": 0.5
-    },
-    "minPlayerDistance": 18,
-    "maxPlayerDistance": 40,
-    "perChunkCap": 1,
-    "globalCap": 4,
-    "despawnDistance": 60,
-    "group": [
-     1,
-     1
+    "animals": [
+      {
+        "kind": "animal_rabbit",
+        "category": "animal",
+        "density": 0.84,
+        "timeWeights": {
+          "night": 0.4,
+          "dawn": 1.3,
+          "day": 1,
+          "dusk": 1.3
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6,
+          "sand": 0.2
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 6,
+        "globalCap": 60,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_deer",
+        "category": "animal",
+        "density": 0.35,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1.4,
+          "day": 1,
+          "dusk": 1.4
+        },
+        "biomeWeights": {
+          "grass": 0.8,
+          "forest": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 4,
+        "globalCap": 30,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          4
+        ],
+        "groupSpread": 5,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_boar",
+        "category": "animal",
+        "density": 0.21,
+        "timeWeights": {
+          "night": 0.8,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "grass": 0.4
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 19,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_wolf",
+        "category": "animal",
+        "density": 0.105,
+        "timeWeights": {
+          "night": 1.8,
+          "dawn": 0.8,
+          "day": 0.4,
+          "dusk": 1.2
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "stone": 0.8,
+          "grass": 0.3
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 8,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_chicken",
+        "category": "animal",
+        "density": 0.21,
+        "timeWeights": {
+          "night": 0,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.6
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.5
+        },
+        "minPlayerDistance": 8,
+        "perChunkCap": 3,
+        "globalCap": 9,
+        "despawnDistance": 60,
+        "group": [
+          2,
+          3
+        ],
+        "groupSpread": 2,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_stag",
+        "category": "animal",
+        "density": 0.14,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1.2,
+          "day": 1,
+          "dusk": 1.2
+        },
+        "biomeWeights": {
+          "grass": 0.6,
+          "forest": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 2,
+        "globalCap": 9,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          2
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_red_deer",
+        "category": "animal",
+        "density": 0.175,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1.2,
+          "day": 1,
+          "dusk": 1.2
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.7
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 11,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          3
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_elk",
+        "category": "animal",
+        "density": 0.105,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1.2,
+          "day": 1,
+          "dusk": 1.2
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "stone": 0.4
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 8,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          3
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_moose",
+        "category": "animal",
+        "density": 0.056,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1.2,
+          "day": 1,
+          "dusk": 1.2
+        },
+        "biomeWeights": {
+          "forest": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 4,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_bear",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 1.4,
+          "dawn": 1,
+          "day": 0.4,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "stone": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_cougar",
+        "category": "animal",
+        "density": 0.035,
+        "timeWeights": {
+          "night": 1.6,
+          "dawn": 0.8,
+          "day": 0.3,
+          "dusk": 1.2
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "stone": 0.8,
+          "grass": 0.2
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_wolverine",
+        "category": "animal",
+        "density": 0.056,
+        "timeWeights": {
+          "night": 1.4,
+          "dawn": 0.9,
+          "day": 0.4,
+          "dusk": 1.1
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "stone": 0.8,
+          "grass": 0.5
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 2,
+        "globalCap": 5,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          2
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_fox",
+        "category": "animal",
+        "density": 0.105,
+        "timeWeights": {
+          "night": 1.4,
+          "dawn": 1,
+          "day": 0.4,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 0.8,
+          "forest": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 6,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_hare",
+        "category": "animal",
+        "density": 0.21,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1.2,
+          "day": 1,
+          "dusk": 1.2
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "sand": 0.4,
+          "stone": 0.3
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 2,
+        "globalCap": 11,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          2
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_squirrel",
+        "category": "animal",
+        "density": 0.21,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "forest": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 2,
+        "globalCap": 11,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          2
+        ],
+        "groupSpread": 2,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_turkey",
+        "category": "animal",
+        "density": 0.14,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "grass": 0.6,
+          "forest": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 9,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          4
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_duck",
+        "category": "animal",
+        "density": 0.175,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "sand": 1,
+          "grass": 0.3
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 9,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          4
+        ],
+        "groupSpread": 2,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_goose",
+        "category": "animal",
+        "density": 0.105,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "sand": 1,
+          "grass": 0.4
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 8,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          3
+        ],
+        "groupSpread": 2,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_goat",
+        "category": "animal",
+        "density": 0.105,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "stone": 1,
+          "grass": 0.2
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 8,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          3
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_sheep",
+        "category": "animal",
+        "density": 0.14,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "grass": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 9,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          4
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_cow",
+        "category": "animal",
+        "density": 0.084,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "grass": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 2,
+        "globalCap": 6,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_bison",
+        "category": "animal",
+        "density": 0.056,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "grass": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 6,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          3
+        ],
+        "groupSpread": 5,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_snake",
+        "category": "animal",
+        "density": 0.084,
+        "timeWeights": {
+          "night": 0.3,
+          "dawn": 0.8,
+          "day": 1.2,
+          "dusk": 0.8
+        },
+        "biomeWeights": {
+          "sand": 1,
+          "grass": 0.4,
+          "stone": 0.5
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 6,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_dog_dachshund",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_dog_lab",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_dog_husky",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_dog_shepherd",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_dog_beagle",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_cat_tabby",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_cat_siamese",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_cat_black",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_parrot",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "grass": 0.5
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_crow",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "grass": 0.5
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_ferret",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.6
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_owl",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 1,
+          "dawn": 0.7,
+          "day": 0.2,
+          "dusk": 0.8
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "grass": 0.5
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 3,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_turtle",
+        "category": "animal",
+        "density": 0.056,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 0.8,
+          "day": 1,
+          "dusk": 0.8
+        },
+        "biomeWeights": {
+          "sand": 1,
+          "grass": 0.5
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 1,
+        "globalCap": 5,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          2
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_pig",
+        "category": "animal",
+        "density": 0.105,
+        "timeWeights": {
+          "night": 0.6,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.8
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.4
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 8,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_alpaca",
+        "category": "animal",
+        "density": 0.084,
+        "timeWeights": {
+          "night": 0.6,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.8
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "stone": 0.4
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 2,
+        "globalCap": 6,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          3
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_bee",
+        "category": "animal",
+        "density": 0.14,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 0.8,
+          "day": 1,
+          "dusk": 0.8
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "grass": 0.5
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 9,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          4
+        ],
+        "groupSpread": 2,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_horse",
+        "category": "animal",
+        "density": 0.084,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "grass": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 8,
+        "despawnDistance": 70,
+        "group": [
+          2,
+          4
+        ],
+        "groupSpread": 5,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_donkey",
+        "category": "animal",
+        "density": 0.056,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "grass": 0.6,
+          "sand": 1
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 2,
+        "globalCap": 5,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 5,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_yak",
+        "category": "animal",
+        "density": 0.042,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "stone": 1,
+          "grass": 0.3
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 2,
+        "globalCap": 5,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 5,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_marsh_frog",
+        "category": "animal",
+        "density": 0.25,
+        "timeWeights": {
+          "night": 1.2,
+          "dawn": 1.3,
+          "day": 0.8,
+          "dusk": 1.4
+        },
+        "biomeWeights": {
+          "grass": 0.7,
+          "forest": 0.5
+        },
+        "minPlayerDistance": 8,
+        "perChunkCap": 4,
+        "globalCap": 18,
+        "despawnDistance": 65,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_meadow_pheasant",
+        "category": "animal",
+        "density": 0.22,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1.3,
+          "day": 1.2,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.2
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 16,
+        "despawnDistance": 70,
+        "group": [
+          1,
+          2
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      },
+      {
+        "kind": "animal_mountain_goat",
+        "category": "animal",
+        "density": 0.14,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 1,
+          "day": 1.1,
+          "dusk": 0.8
+        },
+        "biomeWeights": {
+          "stone": 1,
+          "grass": 0.15
+        },
+        "minPlayerDistance": 10,
+        "perChunkCap": 3,
+        "globalCap": 10,
+        "despawnDistance": 75,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": true
+        }
+      }
     ],
-    "groupSpread": 0,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   }
-  ],
-  "animals": [
-   {
-    "kind": "animal_rabbit",
-    "category": "animal",
-    "density": 0.84,
-    "timeWeights": {
-     "night": 0.4,
-     "dawn": 1.3,
-     "day": 1,
-     "dusk": 1.3
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6,
-     "sand": 0.2
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 6,
-    "globalCap": 60,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     3
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_deer",
-    "category": "animal",
-    "density": 0.35,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1.4,
-     "day": 1,
-     "dusk": 1.4
-    },
-    "biomeWeights": {
-     "grass": 0.8,
-     "forest": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 4,
-    "globalCap": 30,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     4
-    ],
-    "groupSpread": 5,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_boar",
-    "category": "animal",
-    "density": 0.21,
-    "timeWeights": {
-     "night": 0.8,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "grass": 0.4
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 19,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     3
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_wolf",
-    "category": "animal",
-    "density": 0.105,
-    "timeWeights": {
-     "night": 1.8,
-     "dawn": 0.8,
-     "day": 0.4,
-     "dusk": 1.2
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "stone": 0.8,
-     "grass": 0.3
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 8,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     3
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_chicken",
-    "category": "animal",
-    "density": 0.21,
-    "timeWeights": {
-     "night": 0,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.6
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.5
-    },
-    "minPlayerDistance": 8,
-    "perChunkCap": 3,
-    "globalCap": 9,
-    "despawnDistance": 60,
-    "group": [
-     2,
-     3
-    ],
-    "groupSpread": 2,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_stag",
-    "category": "animal",
-    "density": 0.14,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1.2,
-     "day": 1,
-     "dusk": 1.2
-    },
-    "biomeWeights": {
-     "grass": 0.6,
-     "forest": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 2,
-    "globalCap": 9,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     2
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_red_deer",
-    "category": "animal",
-    "density": 0.175,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1.2,
-     "day": 1,
-     "dusk": 1.2
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.7
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 11,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     3
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_elk",
-    "category": "animal",
-    "density": 0.105,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1.2,
-     "day": 1,
-     "dusk": 1.2
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "stone": 0.4
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 8,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     3
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_moose",
-    "category": "animal",
-    "density": 0.056,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1.2,
-     "day": 1,
-     "dusk": 1.2
-    },
-    "biomeWeights": {
-     "forest": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 4,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_bear",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 1.4,
-     "dawn": 1,
-     "day": 0.4,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "stone": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_cougar",
-    "category": "animal",
-    "density": 0.035,
-    "timeWeights": {
-     "night": 1.6,
-     "dawn": 0.8,
-     "day": 0.3,
-     "dusk": 1.2
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "stone": 0.8,
-     "grass": 0.2
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_wolverine",
-    "category": "animal",
-    "density": 0.056,
-    "timeWeights": {
-     "night": 1.4,
-     "dawn": 0.9,
-     "day": 0.4,
-     "dusk": 1.1
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "stone": 0.8,
-     "grass": 0.5
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 2,
-    "globalCap": 5,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     2
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_fox",
-    "category": "animal",
-    "density": 0.105,
-    "timeWeights": {
-     "night": 1.4,
-     "dawn": 1,
-     "day": 0.4,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 0.8,
-     "forest": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 6,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_hare",
-    "category": "animal",
-    "density": 0.21,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1.2,
-     "day": 1,
-     "dusk": 1.2
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "sand": 0.4,
-     "stone": 0.3
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 2,
-    "globalCap": 11,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     2
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_squirrel",
-    "category": "animal",
-    "density": 0.21,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "forest": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 2,
-    "globalCap": 11,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     2
-    ],
-    "groupSpread": 2,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_turkey",
-    "category": "animal",
-    "density": 0.14,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "grass": 0.6,
-     "forest": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 9,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     4
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_duck",
-    "category": "animal",
-    "density": 0.175,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "sand": 1,
-     "grass": 0.3
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 9,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     4
-    ],
-    "groupSpread": 2,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_goose",
-    "category": "animal",
-    "density": 0.105,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "sand": 1,
-     "grass": 0.4
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 8,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     3
-    ],
-    "groupSpread": 2,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_goat",
-    "category": "animal",
-    "density": 0.105,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "stone": 1,
-     "grass": 0.2
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 8,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     3
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_sheep",
-    "category": "animal",
-    "density": 0.14,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "grass": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 9,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     4
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_cow",
-    "category": "animal",
-    "density": 0.084,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "grass": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 2,
-    "globalCap": 6,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     3
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_bison",
-    "category": "animal",
-    "density": 0.056,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "grass": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 6,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     3
-    ],
-    "groupSpread": 5,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_snake",
-    "category": "animal",
-    "density": 0.084,
-    "timeWeights": {
-     "night": 0.3,
-     "dawn": 0.8,
-     "day": 1.2,
-     "dusk": 0.8
-    },
-    "biomeWeights": {
-     "sand": 1,
-     "grass": 0.4,
-     "stone": 0.5
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 6,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_dog_dachshund",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_dog_lab",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_dog_husky",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_dog_shepherd",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_dog_beagle",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_cat_tabby",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_cat_siamese",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_cat_black",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_parrot",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "grass": 0.5
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_crow",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "grass": 0.5
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_ferret",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.6
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_owl",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 1,
-     "dawn": 0.7,
-     "day": 0.2,
-     "dusk": 0.8
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "grass": 0.5
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 3,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_turtle",
-    "category": "animal",
-    "density": 0.056,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 0.8,
-     "day": 1,
-     "dusk": 0.8
-    },
-    "biomeWeights": {
-     "sand": 1,
-     "grass": 0.5
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 1,
-    "globalCap": 5,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     2
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_pig",
-    "category": "animal",
-    "density": 0.105,
-    "timeWeights": {
-     "night": 0.6,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.8
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.4
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 8,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     3
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_alpaca",
-    "category": "animal",
-    "density": 0.084,
-    "timeWeights": {
-     "night": 0.6,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.8
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "stone": 0.4
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 2,
-    "globalCap": 6,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     3
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_bee",
-    "category": "animal",
-    "density": 0.14,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 0.8,
-     "day": 1,
-     "dusk": 0.8
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "grass": 0.5
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 9,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     4
-    ],
-    "groupSpread": 2,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_horse",
-    "category": "animal",
-    "density": 0.084,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "grass": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 3,
-    "globalCap": 8,
-    "despawnDistance": 70,
-    "group": [
-     2,
-     4
-    ],
-    "groupSpread": 5,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_donkey",
-    "category": "animal",
-    "density": 0.056,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "grass": 0.6,
-     "sand": 1
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 2,
-    "globalCap": 5,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     3
-    ],
-    "groupSpread": 5,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   },
-   {
-    "kind": "animal_yak",
-    "category": "animal",
-    "density": 0.042,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "stone": 1,
-     "grass": 0.3
-    },
-    "minPlayerDistance": 10,
-    "perChunkCap": 2,
-    "globalCap": 5,
-    "despawnDistance": 70,
-    "group": [
-     1,
-     3
-    ],
-    "groupSpread": 5,
-    "modes": {
-     "sp": true,
-     "mp": true
-    }
-   }
-  ],
-  "humans": [
-   {
-    "kind": "bot_gatherer",
-    "category": "human_bot",
-    "density": 0.05,
-    "timeWeights": {
-     "night": 0.3,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.7
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 1,
-     "stone": 0.6,
-     "sand": 0.4
-    },
-    "minPlayerDistance": 10,
-    "maxPlayerDistance": 40,
-    "perChunkCap": 1,
-    "globalCap": 18,
-    "despawnDistance": 90,
-    "group": [
-     1,
-     2
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": false
-    }
-   },
-   {
-    "kind": "bot_builder",
-    "category": "human_bot",
-    "density": 0.03,
-    "timeWeights": {
-     "night": 0.5,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 0.8
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "forest": 0.8,
-     "stone": 0.5
-    },
-    "minPlayerDistance": 10,
-    "maxPlayerDistance": 40,
-    "perChunkCap": 1,
-    "globalCap": 12,
-    "despawnDistance": 90,
-    "group": [
-     1,
-     3
-    ],
-    "groupSpread": 4,
-    "modes": {
-     "sp": true,
-     "mp": false
-    }
-   },
-   {
-    "kind": "bot_trader",
-    "category": "human_bot",
-    "density": 0.015,
-    "timeWeights": {
-     "night": 0.2,
-     "dawn": 0.8,
-     "day": 1,
-     "dusk": 0.6
-    },
-    "biomeWeights": {
-     "grass": 1,
-     "sand": 0.8
-    },
-    "minPlayerDistance": 10,
-    "maxPlayerDistance": 40,
-    "perChunkCap": 1,
-    "globalCap": 6,
-    "despawnDistance": 90,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 0,
-    "modes": {
-     "sp": true,
-     "mp": false
-    }
-   },
-   {
-    "kind": "bot_raider",
-    "category": "human_bot",
-    "density": 0.02,
-    "timeWeights": {
-     "night": 1.5,
-     "dawn": 0.6,
-     "day": 0.5,
-     "dusk": 1.2
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "stone": 1,
-     "grass": 0.5
-    },
-    "minPlayerDistance": 10,
-    "maxPlayerDistance": 40,
-    "perChunkCap": 4,
-    "globalCap": 24,
-    "despawnDistance": 90,
-    "group": [
-     2,
-     4
-    ],
-    "groupSpread": 3,
-    "modes": {
-     "sp": true,
-     "mp": false
-    }
-   },
-   {
-    "kind": "bot_loner",
-    "category": "human_bot",
-    "density": 0.02,
-    "timeWeights": {
-     "night": 0.6,
-     "dawn": 1,
-     "day": 1,
-     "dusk": 1
-    },
-    "biomeWeights": {
-     "forest": 1,
-     "stone": 0.8,
-     "grass": 0.6,
-     "sand": 0.6
-    },
-    "minPlayerDistance": 10,
-    "maxPlayerDistance": 40,
-    "perChunkCap": 1,
-    "globalCap": 9,
-    "despawnDistance": 90,
-    "group": [
-     1,
-     1
-    ],
-    "groupSpread": 0,
-    "modes": {
-     "sp": true,
-     "mp": false
-    }
-   }
-  ]
- },
- "intervalSeconds": 2
+    "humans": [
+      {
+        "kind": "bot_gatherer",
+        "category": "human_bot",
+        "density": 0.05,
+        "timeWeights": {
+          "night": 0.3,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.7
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 1,
+          "stone": 0.6,
+          "sand": 0.4
+        },
+        "minPlayerDistance": 10,
+        "maxPlayerDistance": 40,
+        "perChunkCap": 1,
+        "globalCap": 18,
+        "despawnDistance": 90,
+        "group": [
+          1,
+          2
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": false
+        }
+      },
+      {
+        "kind": "bot_builder",
+        "category": "human_bot",
+        "density": 0.03,
+        "timeWeights": {
+          "night": 0.5,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 0.8
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "forest": 0.8,
+          "stone": 0.5
+        },
+        "minPlayerDistance": 10,
+        "maxPlayerDistance": 40,
+        "perChunkCap": 1,
+        "globalCap": 12,
+        "despawnDistance": 90,
+        "group": [
+          1,
+          3
+        ],
+        "groupSpread": 4,
+        "modes": {
+          "sp": true,
+          "mp": false
+        }
+      },
+      {
+        "kind": "bot_trader",
+        "category": "human_bot",
+        "density": 0.015,
+        "timeWeights": {
+          "night": 0.2,
+          "dawn": 0.8,
+          "day": 1,
+          "dusk": 0.6
+        },
+        "biomeWeights": {
+          "grass": 1,
+          "sand": 0.8
+        },
+        "minPlayerDistance": 10,
+        "maxPlayerDistance": 40,
+        "perChunkCap": 1,
+        "globalCap": 6,
+        "despawnDistance": 90,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 0,
+        "modes": {
+          "sp": true,
+          "mp": false
+        }
+      },
+      {
+        "kind": "bot_raider",
+        "category": "human_bot",
+        "density": 0.02,
+        "timeWeights": {
+          "night": 1.5,
+          "dawn": 0.6,
+          "day": 0.5,
+          "dusk": 1.2
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "stone": 1,
+          "grass": 0.5
+        },
+        "minPlayerDistance": 10,
+        "maxPlayerDistance": 40,
+        "perChunkCap": 4,
+        "globalCap": 24,
+        "despawnDistance": 90,
+        "group": [
+          2,
+          4
+        ],
+        "groupSpread": 3,
+        "modes": {
+          "sp": true,
+          "mp": false
+        }
+      },
+      {
+        "kind": "bot_loner",
+        "category": "human_bot",
+        "density": 0.02,
+        "timeWeights": {
+          "night": 0.6,
+          "dawn": 1,
+          "day": 1,
+          "dusk": 1
+        },
+        "biomeWeights": {
+          "forest": 1,
+          "stone": 0.8,
+          "grass": 0.6,
+          "sand": 0.6
+        },
+        "minPlayerDistance": 10,
+        "maxPlayerDistance": 40,
+        "perChunkCap": 1,
+        "globalCap": 9,
+        "despawnDistance": 90,
+        "group": [
+          1,
+          1
+        ],
+        "groupSpread": 0,
+        "modes": {
+          "sp": true,
+          "mp": false
+        }
+      }
+    ]
+  },
+  "intervalSeconds": 2
 }

@@ -20,7 +20,7 @@ import { buildSceneTarget, type SceneDepth } from "./gl/sceneTarget.js";
 import { formatSceneDiag, type SceneDiag } from "./sceneDiag.js";
 import { AssetManager, entityIndex, Transform, sxParticleRates, sxChanging, type World } from "@engine/core";
 import { computeSun, newSunState, type SunState } from "./sun.js";
-import { DEFAULT_ISO, screenToWorld, terrainZToFloor, tileToChunk, toView, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig, type TileMap } from "@engine/world";
+import { DEFAULT_ISO, screenToWorld, terrainZToFloor, tileToChunk, toView, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig, type TileMap , type MicroBiomeSample } from "@engine/world";
 import { IsoCamera, type Rect } from "./camera.js";
 import { BloomPass } from "./bloom.js";
 import { lightningStrikeAnim } from "./frame-select.js";
@@ -507,6 +507,9 @@ export class IsoRenderer implements Renderer {
   bindGameplay(b: GameplayBindings): void { this.bindings = { ...this.bindings, ...b }; }
   /** ADR-256: grazed grass lookup (world tile coords) + revision so TileTerrain chunk caches rebuild. */
   setGrazed(at: ((tx: number, ty: number) => boolean) | undefined, rev = 0): void { this.tiles.grazedAt = at; this.tiles.grazedRev = rev | 0; this.tiles.grazedTiles = undefined; }
+  /** ADR-874: bind world-tile micro-biome lookup for ground tiles, decals, and ambient FX. */
+  setMicroBiomeAt(at: ((tx: number, ty: number) => MicroBiomeSample | null) | undefined): void { this.tiles.microBiomeAt = at; this.microBiomeAt = at; }
+  private microBiomeAt: ((tx: number, ty: number) => MicroBiomeSample | null) | undefined;
   /** ADR-505: grazed tiles with per-chunk revisions — a graze rebuilds only the chunk that holds the tile. */
   setGrazedTiles(g: GrazedTiles): void { this.tiles.grazedAt = g.at; this.tiles.grazedRev = 0; this.tiles.grazedTiles = g; }
   private syncGrazedBinding(world: World): void {
@@ -775,6 +778,7 @@ export class IsoRenderer implements Renderer {
             for (let k = 0; k < ls.size && out.length < 24; k++) { if (!(ls.data.intensity[k]! > 0) || !(ls.data.radius[k]! > 0)) continue; const ts = tr.slot(entityIndex(ls.dense[k]!)); if (ts < 0) continue; out.push({ x: tr.data.x[ts]!, y: tr.data.y[ts]! }); } return out; },
           ...(tm ? { habitat: (x: number, y: number) => fireflyHabitat(tm.getTile(Math.floor(x), Math.floor(y))),
             butterflyHabitat: (x: number, y: number) => butterflyHabitat(tm.getTile(Math.floor(x), Math.floor(y))),
+          ...(this.microBiomeAt ? { microBiomeAt: (x: number, y: number) => this.microBiomeAt!(Math.floor(x), Math.floor(y)) } : {}),
             dragonflyHabitat: (x: number, y: number) => dragonflyHabitat(tm.getTile(Math.floor(x), Math.floor(y))) } : {}) }); }
 
     { const up = this.fallback.recover(this.totalFrames); if (up !== null) this.recoverFallback(up); }

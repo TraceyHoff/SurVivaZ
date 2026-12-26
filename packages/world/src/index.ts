@@ -22,3 +22,4 @@ export * from "./slope.js";
 
 export * from "./preview.js";
 export * from "./geography.js";
+export * from "./microBiomes.js";

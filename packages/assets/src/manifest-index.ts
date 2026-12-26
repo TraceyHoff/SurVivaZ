@@ -97,6 +97,8 @@ export const MANIFEST_INDEX: readonly ManifestFragmentRef[] = [
   // + water VFX (fx_swim_ripple / fx_tread_foam / fx_water_entry_splash / 8-way fx_swim_wake). Streamed PNG/KTX2 atlases.
   // Shared by the client and the dedicated server/headless loaders (both go through MANIFEST_INDEX).
   { name: "swim_animals", url: "pack/swim_animals/manifest.swim_animals.json", optional: true },
+  // ADR-874: Micro-Biomes (Peat Marsh, Wildflower Meadow, Birch Hollow, Highland Crag, Hot Springs).
+  { name: "micro_biomes", url: "pack/micro_biomes/manifest.micro_biomes.json", optional: true },
   // ADR-242: Art's PvP/clan drop (raid fx, clan banners/gates, nameplates, loot beams) and the stalls drop (stall art,
   // sale coins). Both repeat keys the building pack already serves; mergeManifests keeps building's (first wins).
   { name: "pvp_clan", url: "pvp_clan/manifest.fragment.json", optional: true, root: "", stream: true, dropClanPalettes: true },

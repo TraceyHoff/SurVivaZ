@@ -1444,6 +1444,50 @@ html[data-nav-focus] .gm-modal .gm-panel button:focus,html[data-nav-focus] .gm-m
 [data-icon="tool_req_hoe"]{--cz-ipos:66.67% 0%}
 [data-icon="tool_req_knife"]{--cz-ipos:83.33% 0%}
 [data-icon="tool_req_sickle"]{--cz-ipos:100% 0%}
+/* ADR-874: Micro-Biomes item icons */
+[data-icon="peat_turf"],[data-icon="ic_peat_turf"],[data-icon="bog_berries"],[data-icon="ic_bog_berries"],[data-icon="bog_iron"],[data-icon="ic_bog_iron"],[data-icon="bog_amber"],[data-icon="ic_bog_amber"]{--cz-icon:image-set(url("../../../packages/assets/pack/micro_biomes/atlases/items_peat_marsh.png") 1x, url("../../../packages/assets/pack/micro_biomes/atlases/items_peat_marsh@2x.png") 2x);--cz-isize:400% 100%}
+[data-icon="peat_turf"]{--cz-ipos:0% 0%}
+[data-icon="ic_peat_turf"]{--cz-ipos:0% 0%}
+[data-icon="bog_berries"]{--cz-ipos:33.33% 0%}
+[data-icon="ic_bog_berries"]{--cz-ipos:33.33% 0%}
+[data-icon="bog_iron"]{--cz-ipos:66.67% 0%}
+[data-icon="ic_bog_iron"]{--cz-ipos:66.67% 0%}
+[data-icon="bog_amber"]{--cz-ipos:100% 0%}
+[data-icon="ic_bog_amber"]{--cz-ipos:100% 0%}
+[data-icon="wild_herbs"],[data-icon="ic_wild_herbs"],[data-icon="meadow_nectar"],[data-icon="ic_meadow_nectar"],[data-icon="chamomile"],[data-icon="ic_chamomile"],[data-icon="lavender"],[data-icon="ic_lavender"]{--cz-icon:image-set(url("../../../packages/assets/pack/micro_biomes/atlases/items_wildflower_meadow.png") 1x, url("../../../packages/assets/pack/micro_biomes/atlases/items_wildflower_meadow@2x.png") 2x);--cz-isize:400% 100%}
+[data-icon="wild_herbs"]{--cz-ipos:0% 0%}
+[data-icon="ic_wild_herbs"]{--cz-ipos:0% 0%}
+[data-icon="meadow_nectar"]{--cz-ipos:33.33% 0%}
+[data-icon="ic_meadow_nectar"]{--cz-ipos:33.33% 0%}
+[data-icon="chamomile"]{--cz-ipos:66.67% 0%}
+[data-icon="ic_chamomile"]{--cz-ipos:66.67% 0%}
+[data-icon="lavender"]{--cz-ipos:100% 0%}
+[data-icon="ic_lavender"]{--cz-ipos:100% 0%}
+[data-icon="birch_bark"],[data-icon="ic_birch_bark"],[data-icon="chanterelle"],[data-icon="ic_chanterelle"],[data-icon="morel"],[data-icon="ic_morel"],[data-icon="medicinal_fungus"],[data-icon="ic_medicinal_fungus"]{--cz-icon:image-set(url("../../../packages/assets/pack/micro_biomes/atlases/items_birch_hollow.png") 1x, url("../../../packages/assets/pack/micro_biomes/atlases/items_birch_hollow@2x.png") 2x);--cz-isize:400% 100%}
+[data-icon="birch_bark"]{--cz-ipos:0% 0%}
+[data-icon="ic_birch_bark"]{--cz-ipos:0% 0%}
+[data-icon="chanterelle"]{--cz-ipos:33.33% 0%}
+[data-icon="ic_chanterelle"]{--cz-ipos:33.33% 0%}
+[data-icon="morel"]{--cz-ipos:66.67% 0%}
+[data-icon="ic_morel"]{--cz-ipos:66.67% 0%}
+[data-icon="medicinal_fungus"]{--cz-ipos:100% 0%}
+[data-icon="ic_medicinal_fungus"]{--cz-ipos:100% 0%}
+[data-icon="quartzite_shard"],[data-icon="ic_quartzite_shard"],[data-icon="highland_lichen"],[data-icon="ic_highland_lichen"],[data-icon="mountain_herb"],[data-icon="ic_mountain_herb"]{--cz-icon:image-set(url("../../../packages/assets/pack/micro_biomes/atlases/items_highland_crag.png") 1x, url("../../../packages/assets/pack/micro_biomes/atlases/items_highland_crag@2x.png") 2x);--cz-isize:300% 100%}
+[data-icon="quartzite_shard"]{--cz-ipos:0% 0%}
+[data-icon="ic_quartzite_shard"]{--cz-ipos:0% 0%}
+[data-icon="highland_lichen"]{--cz-ipos:50% 0%}
+[data-icon="ic_highland_lichen"]{--cz-ipos:50% 0%}
+[data-icon="mountain_herb"]{--cz-ipos:100% 0%}
+[data-icon="ic_mountain_herb"]{--cz-ipos:100% 0%}
+[data-icon="sulfur_crystal"],[data-icon="ic_sulfur_crystal"],[data-icon="mineral_salt"],[data-icon="ic_mineral_salt"],[data-icon="spring_mud"],[data-icon="ic_spring_mud"],[data-icon="mineral_water"],[data-icon="ic_mineral_water"]{--cz-icon:image-set(url("../../../packages/assets/pack/micro_biomes/atlases/items_hot_springs.png") 1x, url("../../../packages/assets/pack/micro_biomes/atlases/items_hot_springs@2x.png") 2x);--cz-isize:400% 100%}
+[data-icon="sulfur_crystal"]{--cz-ipos:0% 0%}
+[data-icon="ic_sulfur_crystal"]{--cz-ipos:0% 0%}
+[data-icon="mineral_salt"]{--cz-ipos:33.33% 0%}
+[data-icon="ic_mineral_salt"]{--cz-ipos:33.33% 0%}
+[data-icon="spring_mud"]{--cz-ipos:66.67% 0%}
+[data-icon="ic_spring_mud"]{--cz-ipos:66.67% 0%}
+[data-icon="mineral_water"]{--cz-ipos:100% 0%}
+[data-icon="ic_mineral_water"]{--cz-ipos:100% 0%}
 /* ICONS:END */
 
 /* secondary (G mask) row: swatch colour comes inline from the catalog (data-swatch) */
