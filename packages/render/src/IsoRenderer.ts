@@ -45,7 +45,8 @@ import type { TerrainFrameArgs } from "./webgpu/terrainParity.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass, cloudShadowAlpha } from "./composite.js";
-import { SHEET_LIGHTNING_FLASH, WeatherPass, WeatherState, sheetLightningInterval, visibilityFromWeather, weatherDraws, weatherTargetsAt, type WeatherDraw } from "./weather.js";
+import { SHEET_LIGHTNING_FLASH, WeatherPass, WeatherState, sheetLightningInterval, visibilityFromWeather, weatherDraws, weatherTargetsAt, sleetBlendLevels, type WeatherDraw } from "./weather.js";
+import { WIND_SEASON_NAMES, createScreenWind, projectWindToScreen, seasonWindProfile, windGustFactor } from "./wind.js";
 import type { WeatherFrame } from "./webgpu/postPass.js";
 import { applySkyEvents, computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
 import { isoZDepthFactor } from "./depth.js";
@@ -239,6 +240,8 @@ export class IsoRenderer implements Renderer {
   readonly vfx = new VfxLayer();
   /** ADR-246: weather sprite spawner (fx_snowflake / fx_blizzard / fx_heat_haze). */
   readonly weatherFx = new WeatherFx();
+  private readonly screenWind = createScreenWind();
+  private readonly windDirPair: [number, number] = [1, 0];
   /** Burning -> fire/ember/smoke VFX (keys in burning.cfg). */
   readonly burning = new BurningFx();
   /** ADR-817: per-tile wildfire ground tracker (feeds gt_ff_ground overlay pass on demand). */
@@ -344,7 +347,7 @@ export class IsoRenderer implements Renderer {
   private firstFrame = true;
   private firstFrame2 = true;
   /** ADR-816 / ADR-842: progressive snow depth scalar (0..1) + on-demand stream retention for snow_weather_fx, nature_lightning, and ff_flames/ff_atmosphere. */
-  snowDepth = 0; private snowFxIds: number[] = []; private lightningFxIds: number[] = []; private wildfireFxIds: number[] = [];
+  snowDepth = 0; private snowFxIds: number[] = []; private windFxIds: number[] = []; private windRibbonIds: number[] = []; private lightningFxIds: number[] = []; private wildfireFxIds: number[] = [];
   /** Frames rendered (diagnostic readbacks on 1 and 60). */
   frameCount = 0;
   /** Safe mode: no float targets, bloom or LUT; direct composite (`?gl=safe`, or auto after an empty-scene readback). */
@@ -677,7 +680,7 @@ export class IsoRenderer implements Renderer {
       }
     }
     if (this.bindings.litPieces || this.bindings.lit) this.hearth.update(world, this.bindings.litPieces?.(), this.bindings.lit, this.bindings.buildPiece, this.atlas, this.vfx, dt * (this.timeScale > 0 ? Math.min(1, this.timeScale) : 1), this.bindings.pieceScale, smokeWind);
-    if (this.chimneySmoke.cfg.rateScale > 0) this.chimneySmoke.update(world, this.bindings.buildPiece, this.atlas, this.vfx, dt, this.iso);
+    if (this.chimneySmoke.cfg.rateScale > 0) this.chimneySmoke.update(world, this.bindings.buildPiece, this.atlas, this.vfx, dt, this.iso, smokeWind);
 
     // --- 0. prep ---------------------------------------------------------------------------
     const dayFrac = readDayFraction(world);
@@ -697,10 +700,9 @@ export class IsoRenderer implements Renderer {
     const wenv = readWind(world);
     const wDir = wenv.speed > 0 ? wenv.dir : style.wind.defaultDir;
     const wSpeed = wenv.speed > 0 ? wenv.speed : style.wind.defaultSpeed * (1 + 3 * ws.wind);
-    const wvd = wDir + ((this.iso.view ?? 0) & 3) * Math.PI / 2; // ADR-253: wind in view space (screen-space sway / clouds)
-    const wsx = Math.cos(wvd) - Math.sin(wvd); // tile-axis direction -> screen x
-    this.sprites.windVec[0] = Math.sign(wsx) * Math.min(1, Math.abs(wsx)); this.sprites.windVec[1] = Math.min(1.5, wSpeed / Math.max(0.1, style.wind.refSpeed));
-    this.cloudOff[0]! -= wsx * wSpeed * 8 * dt; this.cloudOff[1]! -= (Math.cos(wvd) + Math.sin(wvd)) * 0.5 * wSpeed * 8 * dt;
+    const sw = projectWindToScreen(wDir, wSpeed, style.wind.refSpeed, this.iso.view ?? 0, this.iso.tileH / Math.max(1, this.iso.tileW), this.screenWind);
+    this.windDirPair[0] = sw.sx; this.windDirPair[1] = sw.sy;
+    this.cloudOff[0]! -= sw.rawX * wSpeed * 8 * dt; this.cloudOff[1]! -= sw.rawY * wSpeed * 8 * dt;
     // surface wetness / snow cover accumulate from weather (gameplay's per-chunk value overrides via setSurfaceProvider)
     const sf = this.surface, su = style.surface;
     sf.wet = Math.max(0, Math.min(1, sf.wet + (ws.rain > 0.05 ? ws.rain * su.wetRate : -su.dryRate * (0.5 + day.daylight)) * dt));
@@ -721,7 +723,23 @@ export class IsoRenderer implements Renderer {
       if (wantSnowFx) {
         if (!this.snowFxIds.length) { const fid = this.atlas.registry?.ids.sprites.tryId("fx_snow_far"); if (fid !== undefined) { this.atlas.retainSprite(fid); this.snowFxIds = [fid]; } }
       } else if (this.snowFxIds.length) { for (const fid of this.snowFxIds) this.atlas.releaseSprite(fid); this.snowFxIds = []; } }
+    // Pack C: retain the streamed directional wind VFX atlases on demand while outdoors (0 bytes VRAM indoors / idle).
+    { const outdoors = this.underground < 0.5;
+      const wantWindFx = outdoors && (ws.wind > 0.04 || ws.rain > 0.01 || ws.snow > 0.01 || sv.fall > 0.2 || sv.spring > 0.2 || sv.summer > 0.2 || sv.winter > 0.2);
+      if (wantWindFx) {
+        if (!this.windFxIds.length) { const fid = this.atlas.registry?.ids.sprites.tryId("fx_ww_leaf_maple"); if (fid !== undefined) { this.atlas.retainSprite(fid); this.windFxIds = [fid]; } }
+      } else if (this.windFxIds.length) { for (const fid of this.windFxIds) this.atlas.releaseSprite(fid); this.windFxIds = []; }
+      const wantRibbons = outdoors && (ws.wind >= 0.22 || ws.snow >= 0.4 || ws.rain >= 0.4);
+      if (wantRibbons) {
+        if (!this.windRibbonIds.length) { const fid = this.atlas.registry?.ids.sprites.tryId("fx_ww_gust_summer"); if (fid !== undefined) { this.atlas.retainSprite(fid); this.windRibbonIds = [fid]; } }
+      } else if (this.windRibbonIds.length) { for (const fid of this.windRibbonIds) this.atlas.releaseSprite(fid); this.windRibbonIds = []; } }
     this.sprites.season = sv; this.sprites.seasonSnowCap = Math.max(sv.snow * 1.15, sf.snow * 0.9, this.snowDepth);
+    const sWind = seasonWindProfile(sv, ws.storm);
+    const gust = windGustFactor(this.time, ws.storm, Math.max(ws.wind, sw.strength));
+    this.sprites.windVec[0] = sw.sx; this.sprites.windVec[1] = Math.min(1.8, sw.strength * sWind.ampMul * gust);
+    this.sprites.windDir[0] = sw.sx; this.sprites.windDir[1] = sw.sy; this.sprites.windDir[2] = sWind.freqMul; this.sprites.windDir[3] = sWind.stiffBias;
+    this.sprites.windSpeed = wSpeed; this.sprites.windDirName = sw.dirName;
+    this.weatherFx.viewQuarter = this.iso.view ?? 0; this.weatherFx.seasonName = WIND_SEASON_NAMES[sv.art]; this.weatherFx.seasonWeights = sv; this.weatherFx.localTempC = this.precipTempC;
     this.terrain.surfaceStyle = { puddles: su.puddles, wetDarken: su.wetDarken, skyRefl: su.skyReflection };
     // lightning during storms — and during heat lightning (ADR-796: dryLightning carries the
     // bolts with no precipitation; rain/snow levels stay 0 for that kind)
@@ -921,9 +939,11 @@ export class IsoRenderer implements Renderer {
     else if (this._sync) this.watch(stats);
 
     // --- 4. weather particles --------------------------------------------------------------
-    if (this.settings.weather) this.weather.draw(this.w, this.h, this.camera.x * this.camera.scale, this.camera.y * this.camera.scale, this.camera.dpr, ws, this.time, amb, stats, this.quality.tier.weather);
-    if (this.settings.weather && this.sink) this.sink.weather({ w: this.w, h: this.h, camX: this.camera.x * this.camera.scale, camY: this.camera.y * this.camera.scale, scale: this.camera.dpr, time: this.time, wind: ws.wind },
-      weatherDraws(this.w, this.h, ws, amb, this.quality.tier.weather, this.weather));
+    const weatherWindStr = Math.max(ws.wind, sw.strength) * gust;
+    const pws = sleetBlendLevels(ws, this.precipTempC, wr.kind); // Pack C: sleet = 50/50 rain + snow blend near freezing
+    if (this.settings.weather) this.weather.draw(this.w, this.h, this.camera.x * this.camera.scale, this.camera.y * this.camera.scale, this.camera.dpr, pws, this.time, amb, stats, this.quality.tier.weather, this.windDirPair, weatherWindStr);
+    if (this.settings.weather && this.sink) this.sink.weather({ w: this.w, h: this.h, camX: this.camera.x * this.camera.scale, camY: this.camera.y * this.camera.scale, scale: this.camera.dpr, time: this.time, wind: weatherWindStr, windDir: this.windDirPair },
+      weatherDraws(this.w, this.h, pws, amb, this.quality.tier.weather, this.weather));
     const submitted = this.sink ? this.sink.end() : true;
     if (this.settings.weather) pt.split("weather", performance.now()); else pt.zero("weather");
 

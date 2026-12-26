@@ -36,7 +36,7 @@ describe("ADR-655 sprite pass split: GL submission unchanged", () => {
       const f32 = (x: number[]): number[] => [...new Float32Array(x)];
       const want: Record<string, number[]> = {
         View: U.view, Depth: U.depth, ViewPx: U.viewPx, Season: U.season, ZPerPx: [U.zPerPx], HH: [U.hh], HW: [U.hw], Time: [U.time], Wind: [U.wind],
-        WindVec: U.windVec, ShadowColor: U.shadowColor, FrostColor: U.frostColor, FlushTint: U.flushTint, WetDarken: [U.wetDarken], WetSheen: [U.wetSheen],
+        WindVec: U.windVec, WindDir: U.windDir, ShadowColor: U.shadowColor, FrostColor: U.frostColor, FlushTint: U.flushTint, WetDarken: [U.wetDarken], WetSheen: [U.wetSheen],
         ShadowPass: [U.shadowPass], ShadowMode: [U.shadowMode], BlobAspect: [U.blobAspect], ShadowDir: U.shadowDir, ShadowAlpha: [U.shadowAlpha],
         Outline: [U.outline], OutlineColor: U.outlineColor, CharOutline: [U.charOutline], CharOutlineColor: U.charOutlineColor,
         OccMode: [U.occMode], OccAlpha: [U.occAlpha], OccRadius: [U.occRadius], FocusScr: U.focusScr, Silhouette: [U.silhouette], SilColor: U.silColor,

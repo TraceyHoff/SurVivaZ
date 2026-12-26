@@ -24,7 +24,7 @@ import { FLAT_TIE_BREAK, GLASS_QUAD, PAINT_MASK_ONLY, RFX_EDGE, ROOF_CLIP } from
 const f = (n: number): string => { const s = String(n); return /[.e]/.test(s) ? s : s + ".0"; };
 
 /** Byte size of one SpriteUniformBlock (21 x 16 B), and the per-draw slot stride (256 B aligned dynamic offsets). */
-export const SPRITE_UBO_BYTES = 22 * 16; // ADR-664: + sun (softness, quality)
+export const SPRITE_UBO_BYTES = 23 * 16; // ADR-664: + sun; + windDir (sx, sy, freqMul, stiffBias)
 export const SPRITE_UBO_STRIDE = 512;
 
 export const SPRITE_WGSL = /* wgsl */ `
@@ -49,6 +49,7 @@ struct U {
   i1: vec4i,              // uPoolFirst
   winE: vec4i, winS: vec4i, winW: vec4i, winT: vec4i,
   sun: vec4f,             // ADR-664: uShadowSoft, uShadowQ (as float), 0, 0
+  windDir: vec4f,         // normalized screen wind (sx, sy), seasonal freqMul, seasonal stiffBias
 };
 @group(1) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var uFrames: texture_2d<f32>;
@@ -87,8 +88,8 @@ struct V {
   @location(6) @interpolate(flat) miscOcc: vec4f,       // vMisc.xyz, vOcc
   @location(7) @interpolate(flat) tint2: vec4f,         // vTint2
   @location(8) @interpolate(flat) lt: vec4f,            // vLT
-  @location(9) @interpolate(flat) roofLineSway: vec4f,  // vRoofLine.xyz, vSwayPx
-  @location(10) @interpolate(flat) seedGlass: vec2f,    // vSeed, vWinGlass
+  @location(9) @interpolate(flat) roofLineSway: vec4f,  // vRoofLine.xyz, vSwayUv.x
+  @location(10) @interpolate(flat) seedGlass: vec4f,    // vSeed, vWinGlass, vSwayUv.y, 0
   @location(11) @interpolate(flat) palInfo: vec4f,      // vPalInfo
   @location(12) @interpolate(flat) li: vec4i,           // vLayer, vFlags, vFB.xy
   @location(13) @interpolate(flat) deckM: vec2i,        // vDeckM
@@ -104,7 +105,7 @@ fn snapPivot(p: vec2f) -> vec2f {
 @vertex fn vs(a: VIn) -> V {
   let aA = a.aA; let aB = a.aB; let aC = a.aC; let aD = a.aD; let aE = a.aE; let aF = a.aF; let aG = a.aG; let aH = a.aH; let aI = a.aI; let aJ = a.aJ;
   let uZPerPx = u.seasonZ.w; let uHH = u.hhHwTimeWind.x; let uHW = u.hhHwTimeWind.y; let uTime = u.hhHwTimeWind.z; let uWind = u.hhHwTimeWind.w;
-  let uOutline = u.m0.y; let uWindVec = u.windShadowDir.xy; let uShadowDir = u.windShadowDir.zw; let uBlobAspect = u.shadowColBlob.w;
+  let uOutline = u.m0.y; let uWindVec = u.windShadowDir.xy; let uWindDir = u.windDir; let uShadowDir = u.windShadowDir.zw; let uBlobAspect = u.shadowColBlob.w;
   let uShadowPass = u.i0.x; let uShadowMode = u.i0.y;
   var o: V;
   let entry = i32(aB.x + 0.5); let flags = i32(aB.y + 0.5);
@@ -117,7 +118,7 @@ fn snapPivot(p: vec2f) -> vec2f {
   o.fx = select(aF, vec4f(0.0), (flags & ${ROOF_CLIP}) != 0); let fw = i32(dim.w + 0.5);
   var vFB = vec2i(fw & 15, fw >> 4u);
   o.rect = uvr; o.tintAlpha = vec4f(aD.rgb, aB.w); o.miscOcc = vec4f(aE.y, aE.z, f32(fw & 1), aG.w);
-  o.tint2 = aH; var vSwayPx = 0.0; o.lt = aI; var vSeed = aB.z;
+  o.tint2 = aH; var vSwayUv = vec2f(0.0); o.lt = aI; var vSeed = aB.z;
   var vLocal = c * 2.0 - 1.0; var vScr = aA.xy; var vDeck = vec2f(0.0); var vDeckM = vec2i(0); var vRoofClip = vec2f(-1.0, 0.0); var vRoofLine = vec3f(0.0);
   let vWinGlass = select(0.0, 1.0, (flags & 8) == 0 && aJ.w > 0.0); // ADR-522: window top clip (same condition as yTop below)
   var vUvRaw: vec3f; var vLayer: i32;
@@ -135,7 +136,7 @@ fn snapPivot(p: vec2f) -> vec2f {
       vUvRaw = vec3f(0.0, 0.0, dim.z); vLayer = i32(dim.z + 0.5);
     } else { // projected silhouette
       let x = c.x * dim.x; let y = c.y * dim.y; let flip = select(1.0, -1.0, (flags & 1) != 0);
-      let px = (x - aC.x) * s * flip; let hp = (aC.y - y) * s;
+      let px = (x - aC.x) * s * flip; var hp = (aC.y - y) * s;
       iso = aA.xy + vec2f(px, 0.0) + uShadowDir * hp;
       vUvRaw = vec3f(mix(uvr.xy, uvr.zw, vec2f(x / dim.x, y / dim.y)), dim.z); vLayer = i32(dim.z + 0.5);
       key += 1.25 * max(0.0, iso.y - aA.y) / u.hhHwTimeWind.x; // ADR-664 (same as the GLSL)
@@ -157,11 +158,23 @@ fn snapPivot(p: vec2f) -> vec2f {
   var px = (x - aC.x) * s * flip;
   let hp = (aC.y - y) * s;
   if ((flags & ${ROOF_CLIP}) != 0) { vRoofClip = vec2f(hp - aF.x, px); vRoofLine = aF.yzw; } // ADR-404: height over the roof plane at the pivot column, screen px
-  if (maskSway) { vSwayPx = uWindVec.x * uWindVec.y * aG.x * (0.65 + 0.35 * sin(uTime * aG.y * 6.283 + aB.z * 6.283)) * flip * (uvr.z - uvr.x) / dim.x; }
-  else if (aG.x > 0.0) { // wind sway: weight from height above the pivot, global wind + per-instance phase
-    let wgt = pow(clamp(hp / max(1.0, aC.y * s), 0.0, 1.0), 1.0 + 2.0 * clamp(aG.z, 0.0, 1.0)); // stiffness 0..1, higher = stiffer
-    px += uWindVec.x * uWindVec.y * aG.x * s * wgt * (0.65 + 0.35 * sin(uTime * aG.y * 6.283 + aB.z * 6.283));
-  } else if ((flags & 4) != 0) { px += sin(uTime * 1.6 + aB.z * 6.283) * uWind * max(hp, 0.0) * 0.05; }
+  let wFreq = aG.y * uWindDir.z;
+  let wStiff = clamp(aG.z + uWindDir.w, 0.0, 1.0);
+  if (maskSway) {
+    let wave = 0.65 + 0.35 * sin(uTime * wFreq * 6.283 + aB.z * 6.283);
+    vSwayUv = vec2f(uWindDir.x * flip, uWindDir.y * 0.45) * (uWindVec.y * aG.x * wave) * (uvr.zw - uvr.xy) / dim.xy;
+  } else if (aG.x > 0.0) { // directional 2D wind sway: weight from height above pivot, seasonal freq/stiffness + gusts
+    let wgt = pow(clamp(hp / max(1.0, aC.y * s), 0.0, 1.0), 1.0 + 2.0 * wStiff);
+    let wave = 0.65 + 0.35 * sin(uTime * wFreq * 6.283 + aB.z * 6.283);
+    let flutter = 0.16 * sin(uTime * wFreq * 9.425 + aB.z * 11.3);
+    let disp = uWindVec.y * aG.x * s * wgt;
+    px += disp * (uWindDir.x * wave - uWindDir.y * flutter);
+    hp -= disp * (uWindDir.y * 0.42 * wave);
+  } else if ((flags & 4) != 0) {
+    let lWave = 0.4 + 0.6 * sin(uTime * 1.6 * uWindDir.z + aB.z * 6.283);
+    px += uWindDir.x * uWind * max(hp, 0.0) * 0.06 * lWave;
+    hp -= uWindDir.y * uWind * max(hp, 0.0) * 0.025 * lWave;
+  }
   if (aF.z > 0.5 && (flags & ${ROOF_CLIP}) == 0) { px += sin(uTime * 52.0 + aB.z * 40.0) * (0.4 + 1.4 * aF.y) * s; } // shiver (aF is the ADR-404 clip line on ROOF_CLIP pieces)
   vUvRaw = vec3f(mix(uvr.xy, uvr.zw, vec2f(x / dim.x, y / dim.y)), dim.z); vLayer = i32(dim.z + 0.5);
   var off = vec2f(px, -hp);
@@ -177,8 +190,8 @@ fn snapPivot(p: vec2f) -> vec2f {
   else { key = aA.z + 0.02 + max(hpd, 0.0) * uZPerPx + select(0.0, max(-hpd, 0.0) / uHH + 0.6, (flags & 128) != 0); } // Footprint: near walls beat terrain skirts
   let z = keyToNdc(key);
   o.pos = vec4f(isoToClip(iso) * vec2f(1.0, select(1.0, -1.0, u.m2.w > 0.5)), (z + 1.0) * 0.5, 1.0); // m2.w: GL row order (parity harness only)
-  o.uvLocal = vec4f(vUvRaw.xy, vLocal); o.scrDeck = vec4f(vScr, vDeck); o.roofClip = vRoofClip; o.roofLineSway = vec4f(vRoofLine, vSwayPx);
-  o.seedGlass = vec2f(vSeed, vWinGlass); o.li = vec4i(vLayer, flags, vFB); o.deckM = vDeckM;
+  o.uvLocal = vec4f(vUvRaw.xy, vLocal); o.scrDeck = vec4f(vScr, vDeck); o.roofClip = vRoofClip; o.roofLineSway = vec4f(vRoofLine, vSwayUv.x);
+  o.seedGlass = vec4f(vSeed, vWinGlass, vSwayUv.y, 0.0); o.li = vec4i(vLayer, flags, vFB); o.deckM = vDeckM;
   return o;
 }
 
@@ -327,7 +340,7 @@ fn inverse2(m: mat2x2f) -> mat2x2f { let d = det2(m); return mat2x2f(m[1][1] / d
   var res: FOut;
   let vFx = v.fx; let vUvRaw = v.uvLocal.xy; let vLocal = v.uvLocal.zw; let vTint = v.tintAlpha.rgb; let vAlpha = v.tintAlpha.w;
   let vScr = v.scrDeck.xy; let vDeck = v.scrDeck.zw; let vRoofClip = v.roofClip; let vMisc = v.miscOcc.xyz; let vOcc = v.miscOcc.w;
-  let vTint2 = v.tint2; let vLT = v.lt; let vRoofLine = v.roofLineSway.xyz; let vSwayPx = v.roofLineSway.w; let vSeed = v.seedGlass.x; let vWinGlass = v.seedGlass.y;
+  let vTint2 = v.tint2; let vLT = v.lt; let vRoofLine = v.roofLineSway.xyz; let vSwayUv = vec2f(v.roofLineSway.w, v.seedGlass.z); let vSeed = v.seedGlass.x; let vWinGlass = v.seedGlass.y;
   let vFlags = v.li.y; let vDeckM = v.deckM;
   vRect = v.rect; vPalInfo = v.palInfo; vFB = v.li.zw; vLayer = v.li.x;
   let vUv = vec3f(vUvRaw, f32(vLayer)); // flat int array layer (no interpolated layer index)
@@ -368,8 +381,8 @@ fn inverse2(m: mat2x2f) -> mat2x2f { let d = det2(m); return mat2x2f(m[1][1] / d
     return res;
   }
   var uv = vUv;
-  if ((vFB.x & 4) != 0 && vSwayPx != 0.0) { // sway mask (R = weight)
-    let sw = sideUv(vUv, u.winW); let w = textureSample(uSwayM, sSway, sw.xy, L(sw.z)).r; uv.x -= vSwayPx * w;
+  if ((vFB.x & 4) != 0 && (vSwayUv.x != 0.0 || vSwayUv.y != 0.0)) { // sway mask (R = weight)
+    let sw = sideUv(vUv, u.winW); let w = textureSample(uSwayM, sSway, sw.xy, L(sw.z)).r; uv = vec3f(clamp(uv.xy - vSwayUv * w, vRect.xy, vRect.zw), uv.z);
   }
   if (vDeckM.x != 0) { // ADR-210 connected top
     let ia = f32(vDeckM.y & 15) * 0.5 - ${f(DECK_SEAM_BAND)}; let ib = f32((vDeckM.y >> 4u) & 15) * 0.5 - ${f(DECK_SEAM_BAND)};

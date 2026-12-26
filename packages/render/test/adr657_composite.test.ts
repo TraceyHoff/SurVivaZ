@@ -94,7 +94,7 @@ describe("ADR-657 post passes: GL submission unchanged, WebGPU twins", () => {
   it("WGSL keeps the GLSL constants (bloom weights, weather hash / motion)", () => {
     for (const k of ["0.227, 0.194, 0.122, 0.054, 0.016"]) { expect(BLOOM_BLUR_WGSL).toContain(k); expect(BLOOM_GLSL.blur).toContain(k); }
     expect(BLOOM_EXTRACT_WGSL).toContain(".g, 0.0, 1.0)"); expect(BLOOM_GLSL.extract).toContain(".g, 0.0, 1.0)");
-    for (const k of ["0x7feb352du", "0x846ca68bu", "16777216.0", "(1.1 + 0.6 * r2) * uRes.y * 1.1", "uWind * 0.45 + 0.08", "7919u", "104729u", "(0.08 + 0.07 * r2) * uRes.y", "r0 * 40.0) * 18.0 * uScale", "smoothstep(0.65, 0.85, d)", "1.0 - smoothstep(0.3, 1.0, d)", "uRes * 0.1", "(14.0 + 18.0 * r2) * uScale"]) {
+    for (const k of ["0x7feb352du", "0x846ca68bu", "16777216.0", "(1.05 + 0.55 * r2) * uRes.y * 1.05", "(0.65 + 0.45 * r2) * uRes.y * 0.95", "7919u", "104729u", "(0.075 + 0.065 * r2) * uRes.y", "r0 * 40.0)", "smoothstep(0.65, 0.85, d)", "1.0 - smoothstep(0.3, 1.0, d)", "uRes * 0.1", "(14.0 + 18.0 * r2 + wStr * 14.0) * uScale", "(26.0 + 38.0 * r2 + wStr * 24.0) * uScale"]) {
       expect(WEATHER_WGSL, k).toContain(k); expect(WEATHER_GLSL.vs + WEATHER_GLSL.fs, k).toContain(k);
     }
   });

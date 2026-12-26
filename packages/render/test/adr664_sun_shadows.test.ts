@@ -90,7 +90,7 @@ describe("ADR-664 quality + shader parity", () => {
     }
   });
   it("the WGSL uniform block carries softness + quality at slot 21", () => {
-    expect(SPRITE_UBO_BYTES).toBe(22 * 16);
+    expect(SPRITE_UBO_BYTES).toBe(23 * 16);
     const f = new Float32Array(128), i = new Int32Array(f.buffer);
     const U = { view: [0, 0, 0, 0], depth: [0, 0], viewPx: [0, 0], season: [0, 0, 0], zPerPx: 0, hh: 0, hw: 0, time: 0, wind: 0, windVec: [0, 0], shadowColor: [0, 0, 0],
       frostColor: [0, 0, 0], flushTint: [0, 0, 0], wetDarken: 0, wetSheen: 0, shadowPass: 1, shadowMode: 1, blobAspect: 0, shadowDir: [0, 0], shadowAlpha: 0, shadowSoft: 1.7, shadowQ: 2,

@@ -34,7 +34,8 @@ import { SpriteFlag, TileId } from "./ids.js";
 import { GroundArt, groundHash, groundLayers, GroundLayerKind, type GroundLayer } from "./groundArt.js";
 import { STATE_ANIMS, type AtlasSource } from "./assets/atlasManager.js";
 import { applySkyEvents, computeDayLighting, dimForWeather, undergroundInto } from "./timeOfDay.js";
-import { precipDrops, visibilityFromWeather, weatherTargetsAt, type WeatherLevels } from "./weather.js";
+import { precipDrops, visibilityFromWeather, weatherTargetsAt, sleetBlendLevels, type WeatherLevels } from "./weather.js";
+import { WIND_SEASON_NAMES, createScreenWind, defaultSwayForKey, projectWindToScreen, seasonWindProfile, windGustFactor } from "./wind.js";
 import { SEASON_GROUND, SeasonArt, seasonGroundRgb, seasonSpritePixels, seasonVisual, SUMMER_VISUAL, type SeasonVisual } from "./season.js";
 import { readDayFraction, readDayNumber, readWeather, readWind } from "./env.js";
 import { VfxLayer } from "./vfx.js";
@@ -710,8 +711,9 @@ export class Canvas2DRenderer {
       grad.addColorStop(0, "rgba(203,212,220,0)"); grad.addColorStop(1, `rgba(203,212,220,${(vis.strength * 0.97).toFixed(3)})`);
       g.fillStyle = grad; g.fillRect(0, 0, w, h);
     }
+    const wStr = this.weatherWindStr || wt.wind;
     if (wt.rain > 0.01) {
-      const drops = precipDrops("rain", wt.rain, w, h, time, wt.wind, 260);
+      const drops = precipDrops("rain", wt.rain, w, h, time, wStr, 260, this.windDirPair);
       g.strokeStyle = "rgb(174,194,224)"; g.lineWidth = 1;
       for (const a of [0.3, 0.5, 0.7]) {
         g.globalAlpha = a * Math.min(1, wt.rain * 1.5); g.beginPath();
@@ -721,20 +723,43 @@ export class Canvas2DRenderer {
       stats.particles += drops.length; stats.drawCalls++;
     }
     if (wt.snow > 0.01) {
-      const drops = precipDrops("snow", wt.snow, w, h, time, wt.wind, 200);
-      g.fillStyle = "rgb(240,246,252)"; g.globalAlpha = 0.75 * Math.min(1, wt.snow * 1.5);
-      for (const d of drops) g.fillRect(d.x - d.size / 2, d.y - d.size / 2, d.size, d.size);
+      const drops = precipDrops("snow", wt.snow, w, h, time, wStr, 200, this.windDirPair);
+      g.fillStyle = "rgb(240,246,252)"; g.strokeStyle = "rgb(240,246,252)"; g.globalAlpha = 0.75 * Math.min(1, wt.snow * 1.5);
+      g.beginPath();
+      for (const d of drops) {
+        if (d.dx !== 0 || d.dy !== 0) { g.moveTo(d.x, d.y); g.lineTo(d.x + d.dx, d.y + d.dy); }
+        else g.fillRect(d.x - d.size / 2, d.y - d.size / 2, d.size, d.size);
+      }
+      if (wStr > 0.35) { g.lineWidth = 1.4; g.stroke(); }
       stats.particles += drops.length; stats.drawCalls++;
+    }
+    const windLevel = wt.wind >= 0.25 ? Math.min(1, (wt.wind - 0.2) / 0.8) : (wt.fog >= 0.3 && wt.wind >= 0.15 ? Math.min(0.6, wt.wind * 1.5) : 0);
+    if (windLevel > 0.01) {
+      const streaks = precipDrops("wind", windLevel, w, h, time, wStr, 48, this.windDirPair);
+      g.strokeStyle = wt.snow > 0.2 ? "rgb(235,244,255)" : "rgb(215,225,238)"; g.lineWidth = 1.2;
+      g.globalAlpha = 0.28 * Math.min(1, windLevel * 1.5); g.beginPath();
+      for (const d of streaks) { g.moveTo(d.x, d.y); g.lineTo(d.x + d.dx, d.y + d.dy); }
+      g.stroke();
+      stats.particles += streaks.length; stats.drawCalls++;
     }
     g.globalAlpha = 1;
   }
   private wvfx = new VfxLayer(); readonly weatherFx = new WeatherFx(); snowDepth = 0;
+  private readonly screenWind = createScreenWind();
+  private readonly windDirPair: [number, number] = [1, 0];
+  private weatherWindStr = 0;
   private drawWeatherFx(world: World, reg: AssetRegistry, kind: number, wt: { snow: number; wind: number }, daylight: number, time: number, s: number, ox: number, oy: number, stats: FrameStats): void {
     const dt = Math.max(0, Math.min(0.1, time - this.wvfx.now)); this.wvfx.update(time); this.weatherFx.scale = 0.5;
     this.snowDepth = updateSnowDepth(this.snowDepth, this.sv.snow, wt.snow, wt.wind, false, dt);
     this.weatherFx.snowDepth = this.snowDepth;
     sxParticleRates(this.sv.sx ? this.sv.yday! : 0, this.sv.sx ? this.sv.L! : 0, this.weatherFx.season); // ADR-747
-    const w = readWind(world); const wv = Math.min(2, (w.speed > 0 ? w.speed : DEFAULT_STYLE.wind.defaultSpeed * (1 + 3 * wt.wind)) / Math.max(0.1, DEFAULT_STYLE.wind.refSpeed)); const dir = w.speed > 0 ? w.dir : DEFAULT_STYLE.wind.defaultDir;
+    const w = readWind(world); const wSpeed = w.speed > 0 ? w.speed : DEFAULT_STYLE.wind.defaultSpeed * (1 + 3 * wt.wind); const wv = Math.min(2, wSpeed / Math.max(0.1, DEFAULT_STYLE.wind.refSpeed)); const dir = w.speed > 0 ? w.dir : DEFAULT_STYLE.wind.defaultDir;
+    const sw = projectWindToScreen(dir, wSpeed, DEFAULT_STYLE.wind.refSpeed, this.camera.iso.view ?? 0, this.camera.iso.tileH / Math.max(1, this.camera.iso.tileW), this.screenWind);
+    const sWind = seasonWindProfile(this.sv, 0);
+    const gust = windGustFactor(time, 0, Math.max(wt.wind, sw.strength));
+    this.windDirPair[0] = sw.sx; this.windDirPair[1] = sw.sy;
+    this.weatherWindStr = Math.max(wt.wind, sw.strength) * gust * sWind.ampMul;
+    this.weatherFx.viewQuarter = this.camera.iso.view ?? 0; this.weatherFx.seasonName = WIND_SEASON_NAMES[this.sv.art]; this.weatherFx.seasonWeights = this.sv; this.weatherFx.localTempC = this.precipTempC;
     const iso = this.camera.iso, hw = iso.tileW / 2, hh = iso.tileH / 2; const sx0 = -ox / s, sx1 = (this.w - ox) / s, sy0 = -oy / s, sy1 = (this.h - oy) / s;
     const t = (a: number, b: number): [number, number] => { const w = fromView((a / hw + b / hh) / 2, (b / hh - a / hw) / 2, iso.view ?? 0); return [w.x, w.y]; }; const A = t(sx0, sy0), B = t(sx1, sy0), C = t(sx0, sy1), D = t(sx1, sy1);
     this.weatherFx.update(this.wvfx, (k) => reg.ids.sprites.tryId(k), kind, wt, daylight, { x: Math.cos(dir) * wv, y: Math.sin(dir) * wv },
@@ -743,7 +768,13 @@ export class Canvas2DRenderer {
     for (const v of this.wvfx.active) {
       const age = time - v.born; let f; try { f = reg.dirFrame(v.spriteId, "idle", 0, age); } catch { continue; } const img = this.image(f.atlas.key); if (!img) continue;
       const p = worldToScreen(v.x, v.y, v.z, iso); const k = v.scale; g.globalAlpha = Math.max(0, Math.min(1, v.alpha * (v.fade ? 1 - age / v.lifetime : 1)));
-      g.drawImage(img, f.x, f.y, f.w, f.h, p.sx - f.anchorX * k, p.sy - f.anchorY * k, f.w * k, f.h * k); stats.drawCalls++;
+      // Pack C: honour VfxSpawn rotation (screen radians around the anchor) + flipX so directional wind ribbons,
+      // blowing rain / sleet / blizzard streaks and downwind splashes orient exactly like WebGL2 / WebGPU.
+      if (v.rotation || v.flipX) {
+        g.save(); g.translate(p.sx, p.sy); if (v.rotation) g.rotate(v.rotation); if (v.flipX) g.scale(-1, 1);
+        g.drawImage(img, f.x, f.y, f.w, f.h, -f.anchorX * k, -f.anchorY * k, f.w * k, f.h * k); g.restore();
+      } else g.drawImage(img, f.x, f.y, f.w, f.h, p.sx - f.anchorX * k, p.sy - f.anchorY * k, f.w * k, f.h * k);
+      stats.drawCalls++;
     }
     g.globalAlpha = 1;
   }
@@ -951,6 +982,12 @@ export class Canvas2DRenderer {
     if (tm) this.drawWaterfallArt(tm, Math.floor(c.x) - R, Math.floor(c.y) - R, 2 * R + 1, time); // ADR-389: art hook after ground (no-op without frames)
     if (tm) this.drawDrainArt(tm, Math.floor(c.x) - R, Math.floor(c.y) - R, 2 * R + 1, time); // ADR-744
     // sprites: gather, sort by iso depth (screen y of the foot), draw
+    const wEnv = readWind(world); const wSpd = wEnv.speed > 0 ? wEnv.speed : DEFAULT_STYLE.wind.defaultSpeed * (1 + 3 * wt.wind); const wAng = wEnv.speed > 0 ? wEnv.dir : DEFAULT_STYLE.wind.defaultDir;
+    const swFrame = projectWindToScreen(wAng, wSpd, DEFAULT_STYLE.wind.refSpeed, vq, iso.tileH / Math.max(1, iso.tileW), this.screenWind);
+    const sWindFrame = seasonWindProfile(this.sv, wt.storm);
+    const gustFrame = windGustFactor(time, wt.storm, Math.max(wt.wind, swFrame.strength));
+    this.windDirPair[0] = swFrame.sx; this.windDirPair[1] = swFrame.sy;
+    this.weatherWindStr = Math.max(wt.wind, swFrame.strength) * gustFrame;
     const reg = this.registry; const items: { e: Entity; sx: number; sy: number; depth: number; ord: number; front: boolean; pc?: C2DPiece; wx?: number; wy?: number }[] = [];
     this.updateCutaway(world); // ADR-417: indoor cutaway region from last frame's cover (also sets indoor)
     const occ = this.occContext(world, reg, time); // ADR-417: focus occlusion context for this frame
@@ -1074,7 +1111,21 @@ export class Canvas2DRenderer {
       if (sAl !== undefined && sAl <= 0.01) continue;
       // ADR-417: tall static props / explicit Occluders in front of the focus whose rect overlaps it fade (WebGL occlusion)
       const occA = this.occAlpha(world, it.e, occ, it.front, [it.sx - f.anchorX * k, it.sx - f.anchorX * k + dw, it.sy - f.anchorY * k, it.sy], f.anchorY * k, sp.flags, isActor);
-      g.save(); g.translate(snapPx(it.sx, s, ox), snapPx(it.sy, s, oy)); fx(); if (f.flipX) g.scale(-1, 1); if (sAl !== undefined || occA < 1) g.globalAlpha = Math.min(1, sAl ?? 1) * occA;
+      g.save(); g.translate(snapPx(it.sx, s, ox), snapPx(it.sy, s, oy)); fx();
+      if (!flatS && !isActor && !band && f.anchorY > 4) {
+        let spDef; try { spDef = reg!.sprite(sp.spriteId); } catch { spDef = undefined; }
+        const swP = spDef ? (spDef.sway ?? defaultSwayForKey(spDef.key)) : undefined;
+        if (swP || (sp.flags & SpriteFlag.Sway) !== 0) {
+          const amp = swP ? swP.amp : 3.5; const freq = (swP ? swP.freq : 1.0) * sWindFrame.freqMul;
+          const seed = (entityIndex(it.e) * 0.618034) % 1;
+          const wave = 0.65 + 0.35 * Math.sin(time * freq * 6.283 + seed * 6.283);
+          const eff = Math.min(1.8, swFrame.strength * sWindFrame.ampMul * gustFrame);
+          const shearX = -(swFrame.sx * eff * amp * wave) / Math.max(12, f.anchorY);
+          const scaleY = 1 + (swFrame.sy * 0.14 * eff * amp * wave) / Math.max(16, f.anchorY);
+          if (Math.abs(shearX) > 1e-4 || Math.abs(scaleY - 1) > 1e-4) g.transform(1, 0, shearX, scaleY, 0, 0);
+        }
+      }
+      if (f.flipX) g.scale(-1, 1); if (sAl !== undefined || occA < 1) g.globalAlpha = Math.min(1, sAl ?? 1) * occA;
       if (band) { g.beginPath(); g.rect(-RIDER_WINDOW_HALF_W, band.y, RIDER_WINDOW_HALF_W * 2, band.h); g.clip(); } // ADR-522: window band
       g.drawImage(img, f.x, f.y, f.w, f.h, -f.anchorX * k, -f.anchorY * k, dw, dh);
       if (band) { if (rw?.glass) recordGlass(rw.glass, snapPx(it.sx, s, ox), snapPx(it.sy, s, oy), band, k); else drawRiderGlass(g, band, f.w * k / 2 + 2); } // ADR-522: glass over the clipped rider; ADR-525 (c): window glass is merged and drawn once after the loop
@@ -1090,7 +1141,7 @@ export class Canvas2DRenderer {
     flushGlass(Infinity);
     // ADR-246: weather sprites (same spawner as WebGL2, half the rate), over the scene and under the lightmap
     if (reg) this.drawWeatherFx(world, reg, wr.kind, wt, day.daylight, time, s, ox, oy, stats);
-    this.drawPrecip(wt, time, stats); // ADR-628: the fallback's own rain / snow / fog (was: no precipitation at all)
+    this.drawPrecip(sleetBlendLevels(wt, this.precipTempC, wr.kind), time, stats); // ADR-628: the fallback's own rain / snow / fog (was: no precipitation at all)
     // ADR-216: real lightmap (ambient + additive iso light ellipses) multiplied onto the scene, like the WebGL LightPass
     g.setTransform(1, 0, 0, 1, 0, 0);
     const a = day.ambient;

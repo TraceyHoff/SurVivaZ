@@ -1,3 +1,4 @@
+import { WIND_SEASON_NAMES, resolveWindsockSprite, windsockStage, windsockSwayParams, type WindDir8 } from "./wind.js";
 /**
  * Sprite pipeline: gathers drawables from the ECS (Sprite+Transform, BuildPiece+Transform, optional
  * AnimState), resolves frames through the AtlasManager (one texture array -> one draw call),
@@ -296,8 +297,9 @@ uniform highp sampler2D uFrames;
 uniform highp sampler2D uPalInfo; // ADR-647: per-entry palette routing (page origin texels, slot, class; class -1 = none)
 uniform float uZPerPx, uHH, uHW, uTime, uWind, uOutline;
 uniform int uShadowPass, uShadowMode, uShadowQ;
-uniform vec2 uShadowDir; uniform float uBlobAspect; uniform vec2 uWindVec; // screen-x wind direction, strength 0..1
-out vec4 vFx; out vec3 vUvRaw; flat out int vLayer; out float vAlpha; flat out int vFlags; flat out vec4 vRect; out vec3 vTint; flat out vec3 vMisc; out vec2 vLocal; out vec2 vScr; flat out float vOcc; flat out ivec2 vFB; flat out vec4 vTint2; flat out float vSwayPx; flat out vec4 vLT; out vec2 vDeck; flat out ivec2 vDeckM; flat out float vSeed; out vec2 vRoofClip; flat out vec3 vRoofLine; flat out float vWinGlass; // ADR-522: rider seen through a window (aJ.w > 0, not Flat)
+uniform vec2 uShadowDir; uniform float uBlobAspect; uniform vec2 uWindVec; // screen-x wind direction, effective strength
+uniform vec4 uWindDir; // normalized screen wind (sx, sy), seasonal freqMul, seasonal stiffBias
+out vec4 vFx; out vec3 vUvRaw; flat out int vLayer; out float vAlpha; flat out int vFlags; flat out vec4 vRect; out vec3 vTint; flat out vec3 vMisc; out vec2 vLocal; out vec2 vScr; flat out float vOcc; flat out ivec2 vFB; flat out vec4 vTint2; flat out vec2 vSwayUv; flat out vec4 vLT; out vec2 vDeck; flat out ivec2 vDeckM; flat out float vSeed; out vec2 vRoofClip; flat out vec3 vRoofLine; flat out float vWinGlass; // ADR-522: rider seen through a window (aJ.w > 0, not Flat)
 flat out vec4 vPalInfo; // ADR-647: palette routing for this sprite's frame entry
 uniform vec2 uViewPx; // drawing-buffer size (device px): sprite pivots snap to whole device pixels (no shimmer / half-texel blur)
 vec2 snapPivot(vec2 p) {
@@ -314,7 +316,7 @@ void main() {
   vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
   float s = aA.w;
   vFx = (flags & ${ROOF_CLIP}) != 0 ? vec4(0.0) : aF; vFlags = flags; vRect = uvr; vTint = aD.rgb; int fw = int(dim.w + 0.5); vFB = ivec2(fw & 15, fw >> 4); vMisc = vec3(aE.y, aE.z, float(fw & 1)); vAlpha = aB.w;
-  vTint2 = aH; vSwayPx = 0.0; vLT = aI; vSeed = aB.z;
+  vTint2 = aH; vSwayUv = vec2(0.0); vLT = aI; vSeed = aB.z;
   vLocal = c * 2.0 - 1.0; vOcc = aG.w; vScr = aA.xy; vDeck = vec2(0.0); vDeckM = ivec2(0); vRoofClip = vec2(-1.0, 0.0); vRoofLine = vec3(0.0);
   vWinGlass = (flags & 8) == 0 && aJ.w > 0.0 ? 1.0 : 0.0; // ADR-522: window top clip (same condition as yTop below)
   if (uShadowPass == 1) {
@@ -346,11 +348,23 @@ void main() {
   float px = (x - aC.x) * s * flip;
   float hp = (aC.y - y) * s;
   if ((flags & ${ROOF_CLIP}) != 0) { vRoofClip = vec2(hp - aF.x, px); vRoofLine = aF.yzw; } // ADR-404: height over the roof plane at the pivot column, screen px
-  if (maskSway) vSwayPx = uWindVec.x * uWindVec.y * aG.x * (0.65 + 0.35 * sin(uTime * aG.y * 6.283 + aB.z * 6.283)) * flip * (uvr.z - uvr.x) / dim.x;
-  else if (aG.x > 0.0) { // wind sway: weight from height above the pivot, global wind + per-instance phase
-    float wgt = pow(clamp(hp / max(1.0, aC.y * s), 0.0, 1.0), 1.0 + 2.0 * clamp(aG.z, 0.0, 1.0)); // stiffness 0..1, higher = stiffer
-    px += uWindVec.x * uWindVec.y * aG.x * s * wgt * (0.65 + 0.35 * sin(uTime * aG.y * 6.283 + aB.z * 6.283));
-  } else if ((flags & 4) != 0) px += sin(uTime * 1.6 + aB.z * 6.283) * uWind * max(hp, 0.0) * 0.05;
+  float wFreq = aG.y * uWindDir.z;
+  float wStiff = clamp(aG.z + uWindDir.w, 0.0, 1.0);
+  if (maskSway) {
+    float wave = 0.65 + 0.35 * sin(uTime * wFreq * 6.283 + aB.z * 6.283);
+    vSwayUv = vec2(uWindDir.x * flip, uWindDir.y * 0.45) * (uWindVec.y * aG.x * wave) * (uvr.zw - uvr.xy) / dim.xy;
+  } else if (aG.x > 0.0) { // directional 2D wind sway: weight from height above pivot, seasonal freq/stiffness + gusts
+    float wgt = pow(clamp(hp / max(1.0, aC.y * s), 0.0, 1.0), 1.0 + 2.0 * wStiff);
+    float wave = 0.65 + 0.35 * sin(uTime * wFreq * 6.283 + aB.z * 6.283);
+    float flutter = 0.16 * sin(uTime * wFreq * 9.425 + aB.z * 11.3);
+    float disp = uWindVec.y * aG.x * s * wgt;
+    px += disp * (uWindDir.x * wave - uWindDir.y * flutter);
+    hp -= disp * (uWindDir.y * 0.42 * wave);
+  } else if ((flags & 4) != 0) {
+    float lWave = 0.4 + 0.6 * sin(uTime * 1.6 * uWindDir.z + aB.z * 6.283);
+    px += uWindDir.x * uWind * max(hp, 0.0) * 0.06 * lWave;
+    hp -= uWindDir.y * uWind * max(hp, 0.0) * 0.025 * lWave;
+  }
   if (aF.z > 0.5 && (flags & ${ROOF_CLIP}) == 0) px += sin(uTime * 52.0 + aB.z * 40.0) * (0.4 + 1.4 * aF.y) * s; // shiver (aF is the ADR-404 clip line on ROOF_CLIP pieces)
   vUvRaw = vec3(mix(uvr.xy, uvr.zw, vec2(x / dim.x, y / dim.y)), dim.z); vLayer = int(dim.z + 0.5);
   vec2 off = vec2(px, -hp);
@@ -370,7 +384,7 @@ void main() {
 export const PAINT_MASK_ONLY = 9;
 const FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
-in vec4 vFx; in vec3 vUvRaw; flat in int vLayer; in float vAlpha; flat in int vFlags; flat in vec4 vRect; in vec3 vTint; flat in vec3 vMisc; in vec2 vLocal; in vec2 vScr; flat in float vOcc; flat in ivec2 vFB; flat in vec4 vTint2; flat in float vSwayPx; flat in vec4 vLT; in vec2 vDeck; flat in ivec2 vDeckM; flat in float vSeed; in vec2 vRoofClip; flat in vec3 vRoofLine; flat in float vWinGlass; flat in vec4 vPalInfo;
+in vec4 vFx; in vec3 vUvRaw; flat in int vLayer; in float vAlpha; flat in int vFlags; flat in vec4 vRect; in vec3 vTint; flat in vec3 vMisc; in vec2 vLocal; in vec2 vScr; flat in float vOcc; flat in ivec2 vFB; flat in vec4 vTint2; flat in vec2 vSwayUv; flat in vec4 vLT; in vec2 vDeck; flat in ivec2 vDeckM; flat in float vSeed; in vec2 vRoofClip; flat in vec3 vRoofLine; flat in float vWinGlass; flat in vec4 vPalInfo;
 uniform vec3 uSeason; // ADR-239: fall, winter, snow cap
 uniform highp sampler2DArray uAtlas, uPoolTex, uEmis, uSheenM, uSwayM, uTintM; uniform highp sampler2D uTints;
 // ADR-647: palette pools (wear = 8-bit index, body = 16-bit): index + palette + MID per class
@@ -501,8 +515,8 @@ void main() {
     return;
   }
   vec3 uv = vUv;
-  if ((vFB.x & 4) != 0 && vSwayPx != 0.0) { // sway mask (R = weight): sample the source shifted against the wind
-    float w = texture(uSwayM, sideUv(vUv, uWinW)).r; uv.x -= vSwayPx * w; // vSwayPx is in uv units
+  if ((vFB.x & 4) != 0 && (vSwayUv.x != 0.0 || vSwayUv.y != 0.0)) { // sway mask (R = weight): sample shifted against 2D wind
+    float w = texture(uSwayM, sideUv(vUv, uWinW)).r; uv.xy = clamp(uv.xy - vSwayUv * w, vRect.xy, vRect.zw);
   }
   if (vDeckM.x != 0) { // ADR-210 connected top: the border band toward a CLOSED side samples the interior instead
     float ia = float(vDeckM.y & 15) * 0.5 - ${DECK_SEAM_BAND}, ib = float((vDeckM.y >> 4) & 15) * 0.5 - ${DECK_SEAM_BAND};
@@ -618,7 +632,7 @@ interface StaticChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: nu
 /** ADR-655: uniform values of the sprite program (see SpriteBatch.spriteUniforms). */
 export interface SpriteUniforms {
   view: [number, number, number, number]; depth: [number, number]; viewPx: [number, number]; season: [number, number, number];
-  zPerPx: number; hh: number; hw: number; time: number; wind: number; windVec: [number, number]; shadowColor: [number, number, number];
+  zPerPx: number; hh: number; hw: number; time: number; wind: number; windVec: [number, number]; windDir: [number, number, number, number]; shadowColor: [number, number, number];
   frostColor: [number, number, number]; flushTint: [number, number, number]; wetDarken: number; wetSheen: number;
   shadowPass: number; shadowMode: number; blobAspect: number; shadowDir: [number, number]; shadowAlpha: number;
   /** ADR-664: sun-shadow softness (texels; 0 = legacy) and quality (1 single tap, 2 five taps). */ shadowSoft: number; shadowQ: number;
@@ -974,6 +988,12 @@ export class SpriteBatch {
     return t;
   }
   windVec = new Float32Array([1, 0]);
+  /** Normalized screen-space wind (sx, sy), seasonal freqMul, seasonal stiffBias. */
+  windDir = new Float32Array([1, 0, 1, 0]);
+  /** Live world wind speed (tiles/s) for windsock inflation stage 0..3. */
+  windSpeed = 0;
+  /** Live 8-way view-space wind direction suffix for directional windsock/vane art. */
+  windDirName: WindDir8 = "e";
   /** Shadow colour (style.shadowTint or the grading keyframe's). */
   shadowColor = new Float32Array(3);
   private one = new Float32Array(INSTANCE_FLOATS);
@@ -1842,7 +1862,7 @@ export class SpriteBatch {
       const fxState = fx ? (atlas.pageReady(fx.vis, PRIO_NEAR) ? 2 : 1) : 0;
       if (fxState === 2) return false;
       const spk = this.seasonPick(atlas, vis0);
-      const drawVis = pieceDrawSprite(atlas, spk.sid);
+      let drawVis = pieceDrawSprite(atlas, spk.sid);
       if (drawVis < 0) return true; // the full path continues here too: no cover insert, no rows
       const entry = this.pieceCache.get(k * PIECE_PARTS_MAX); if (!entry) return false;
       const fast = this.pieceFast.get(k); if (!fast) return false;
@@ -1966,14 +1986,32 @@ export class SpriteBatch {
           if (fire > 0) { const fa = atlas.fireAnim(drawVis); if (fa >= 0 && atlas.resolve(drawVis, fa, 0, fireAnimTime(cx.now, i), 0, res)) { animated = true; res.flipX = flip; res.hasDamageFrames = hd; } }
           else if (pst < 0) { const ua = atlas.namedAnim(drawVis, "unlit"); if (ua >= 0 && atlas.resolve(drawVis, ua, 0, 0, 0, res)) { res.flipX = flip; res.hasDamageFrames = hd; } }
         } else if (!animated && dmg === 0 && ghost === 0) {
-          // ADR-842: clan banners play their looping "flap" / "flap_r1" wind animation on the render clock
-          const fl = typeof atlas.flapAnim === "function" ? atlas.flapAnim(drawVis, (rot + vq) & 3) : -1;
+          // Directional windsock: snap to Art & Assets <key>[_<season>]_<dir>_s<stage> when present;
+          // otherwise flip to face downwind and modulate flutter by inflation stage 0..3.
+          if (typeof atlas.isWindsock === "function" && atlas.isWindsock(vis) && atlas.registry) {
+            const baseKey = atlas.spriteKey(vis);
+            if (baseKey) {
+              const stage = windsockStage(this.windSpeed);
+              const sName = WIND_SEASON_NAMES[this.season.art];
+              const resolved = resolveWindsockSprite((k: string) => atlas.registry!.ids.sprites.tryId(k), baseKey, this.windDirName, stage, sName);
+              if (resolved && resolved.id !== drawVis && atlas.resolvePiece(resolved.id, 0, (rot + vq) & 3, dmg, res, pst)) {
+                animated = true;
+              } else if (!resolved?.hasDirectionalArt) {
+                res.flipX = this.windDir[0]! < -0.05;
+              }
+            }
+          }
+          // ADR-842: clan banners / flags / weather stations play their looping "flap" / "flap_r1" wind animation scaled by live wind strength
+          const fl = !animated && typeof atlas.flapAnim === "function" ? atlas.flapAnim(drawVis, (rot + vq) & 3) : -1;
           if (fl >= 0) {
             const flip = res.flipX, hd = res.hasDamageFrames;
-            if (atlas.resolve(drawVis, fl, 0, fireAnimTime(cx.now, i), 0, res)) { animated = true; res.flipX = flip; res.hasDamageFrames = hd; }
+            const flapSpeed = 0.55 + 0.9 * Math.min(1.5, this.windVec[1]!);
+            if (atlas.resolve(drawVis, fl, 0, fireAnimTime(cx.now * flapSpeed, i), 0, res)) { animated = true; res.flipX = flip; res.hasDamageFrames = hd; }
           }
         }
-        const info = this.cachedPieceInfo(atlas, vis); const sway = atlas.swayOf(vis);
+        const info = this.cachedPieceInfo(atlas, vis);
+        const wsStageSway = typeof atlas.isWindsock === "function" && atlas.isWindsock(vis) ? windsockSwayParams(windsockStage(this.windSpeed)) : undefined;
+        const sway = wsStageSway ?? atlas.swayOf(vis);
         if (res.atlas >= 0) atlas.markUsedAt(res.atlas); // drawn building art counts as recently used: without this, fitBudget's idle demotion could cold-shrink walls/foundations/ceilings while characters stayed pinned at 1x
         const fw = info ? (rot & 1 ? info.fh : info.fw) : 1, fh = info ? (rot & 1 ? info.fw : info.fh) : 1;
         const ax = Math.floor(part.x), ay = Math.floor(part.y);
@@ -2233,7 +2271,7 @@ export class SpriteBatch {
     return {
       view: [view[0]!, view[1]!, view[2]!, view[3]!], depth: [depth[0]!, depth[1]!], viewPx: [viewPx[0], viewPx[1]],
       season: [this.season.fall, this.season.winter, this.seasonSnowCap], zPerPx: this.zFactor / this.iso.zStep, hh: this.iso.tileH / 2, hw: this.iso.tileW / 2,
-      time, wind, windVec: [this.windVec[0]!, this.windVec[1]!], shadowColor: [this.shadowColor[0]!, this.shadowColor[1]!, this.shadowColor[2]!],
+      time, wind, windVec: [this.windVec[0]!, this.windVec[1]!], windDir: [this.windDir[0]!, this.windDir[1]!, this.windDir[2]!, this.windDir[3]!], shadowColor: [this.shadowColor[0]!, this.shadowColor[1]!, this.shadowColor[2]!],
       frostColor: [...style.fx.frostColor] as [number, number, number], flushTint: [...style.fx.flushTint] as [number, number, number], wetDarken: style.fx.wetDarken, wetSheen: style.fx.wetSheen,
       shadowPass: pass === "shadow" ? 1 : 0, shadowMode: this.shadowModeFor(style), blobAspect: style.blobShadow.aspect, shadowSoft: this.sun ? this.sun.soft : 0, shadowQ: this.sun ? this.sun.q : 0,
       shadowDir: [shadowDir[0], shadowDir[1]], shadowAlpha, outline: style.outline.enabled ? style.outline.widthPx : 0,
@@ -2287,7 +2325,7 @@ export class SpriteBatch {
     gl.uniform3f(u.uSeason ?? null, this.season.fall, this.season.winter, this.seasonSnowCap);
     gl.uniform1f(u.uZPerPx!, this.zFactor / this.iso.zStep); gl.uniform1f(u.uHH!, this.iso.tileH / 2); gl.uniform1f(u.uHW ?? null, this.iso.tileW / 2);
     gl.uniform1f(u.uTime!, time); gl.uniform1f(u.uWind!, wind);
-    gl.uniform2fv(u.uWindVec!, this.windVec); gl.uniform3fv(u.uShadowColor!, this.shadowColor);
+    gl.uniform2fv(u.uWindVec!, this.windVec); gl.uniform4fv(u.uWindDir!, this.windDir); gl.uniform3fv(u.uShadowColor!, this.shadowColor);
     gl.uniform3fv(u.uFrostColor!, style.fx.frostColor); gl.uniform3fv(u.uFlushTint!, style.fx.flushTint);
     gl.uniform1f(u.uWetDarken!, style.fx.wetDarken); gl.uniform1f(u.uWetSheen!, style.fx.wetSheen);
     gl.uniform1i(u.uShadowPass!, pass === "shadow" ? 1 : 0);

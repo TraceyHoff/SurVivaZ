@@ -60,7 +60,7 @@ export class WebGpuBloomPass {
   dispose(): void { for (const t of this.tex) t.destroy(); this.ubo.destroy(); }
 }
 
-export interface WeatherFrame { w: number; h: number; camX: number; camY: number; scale: number; time: number; wind: number }
+export interface WeatherFrame { w: number; h: number; camX: number; camY: number; scale: number; time: number; wind: number; windDir?: readonly [number, number] }
 
 export class WebGpuWeatherPass {
   private pipe: Pipe; private ubo: GpuBufferLike; private bg: unknown;
@@ -68,17 +68,18 @@ export class WebGpuWeatherPass {
   constructor(private device: GpuDeviceLike, format = "rgba8unorm") {
     const module = device.createShaderModule({ label: "weather (ADR-657)", code: WEATHER_WGSL });
     const blend = { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" };
-    const bgl = device.createBindGroupLayout!({ label: "weather uniforms", entries: [{ binding: 0, visibility: SHADER_STAGE.VERTEX | SHADER_STAGE.FRAGMENT, buffer: { type: "uniform", hasDynamicOffset: true, minBindingSize: 48 } }] });
+    const bgl = device.createBindGroupLayout!({ label: "weather uniforms", entries: [{ binding: 0, visibility: SHADER_STAGE.VERTEX | SHADER_STAGE.FRAGMENT, buffer: { type: "uniform", hasDynamicOffset: true, minBindingSize: 64 } }] });
     this.pipe = device.createRenderPipeline({ label: "weather", layout: device.createPipelineLayout!({ label: "weather", bindGroupLayouts: [bgl] }), vertex: { module, entryPoint: "vs", buffers: [] },
       fragment: { module, entryPoint: "fs", targets: [{ format, blend: { color: blend, alpha: blend } }] }, primitive: { topology: "triangle-strip", cullMode: "none" } }) as Pipe;
-    this.ubo = device.createBuffer({ label: "weather uniforms", size: UBO_STRIDE * 3, usage: BUF_USAGE.UNIFORM | BUF_USAGE.COPY_DST });
-    this.bg = device.createBindGroup({ label: "weather", layout: bgl, entries: [{ binding: 0, resource: { buffer: this.ubo, size: 48 } }] });
+    this.ubo = device.createBuffer({ label: "weather uniforms", size: UBO_STRIDE * 4, usage: BUF_USAGE.UNIFORM | BUF_USAGE.COPY_DST });
+    this.bg = device.createBindGroup({ label: "weather", layout: bgl, entries: [{ binding: 0, resource: { buffer: this.ubo, size: 64 } }] });
   }
   /** Precipitation over `target` (loaded, not cleared). No pass is begun when there is nothing to draw. */
   encode(enc: GpuCommandEncoderLike, target: GpuTextureViewLike, f: WeatherFrame, draws: readonly WeatherDraw[]): void {
     this.stats.draws = 0; this.stats.particles = 0; if (!draws.length) return;
-    const u = new Float32Array(UBO_STRIDE * 3 / 4);
-    draws.forEach((dr, i) => { u.set([f.w, f.h, f.camX, f.camY, f.time, f.wind, Math.max(1, f.scale), dr.mode, dr.tint[0], dr.tint[1], dr.tint[2], dr.level], i * UBO_STRIDE / 4); });
+    const u = new Float32Array(UBO_STRIDE * 4 / 4);
+    const wdx = f.windDir?.[0] ?? 1, wdy = f.windDir?.[1] ?? 0;
+    draws.forEach((dr, i) => { if (i >= 4) return; u.set([f.w, f.h, f.camX, f.camY, f.time, f.wind, Math.max(1, f.scale), dr.mode, dr.tint[0], dr.tint[1], dr.tint[2], dr.level, wdx, wdy, 0, 0], i * UBO_STRIDE / 4); });
     this.device.queue.writeBuffer(this.ubo, 0, u);
     const pass = enc.beginRenderPass({ label: "weather", colorAttachments: [{ view: target, loadOp: "load", storeOp: "store" }] });
     pass.setPipeline(this.pipe);
