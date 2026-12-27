@@ -52,7 +52,7 @@ def _material_ramps():
     return palette.RAMPS
 _R = _material_ramps()
 for _m in ("leather", "fur_brown", "reed", "hide", "oilskin", "composite", "slate", "wood_dark", "gold", "bone", "bronze", "iron",
-           "steel", "metal_teal"):
+           "steel", "metal_teal", "rawhide", "hide_trim", "scrap_metal", "scrap_rust", "ghillie_leaf", "ghillie_burlap", "riot_shell", "riot_navy", "lineman_orange", "hazmat_rubber"):
     _c = [_hex(h) for h in _R[_m]]; ROLE[_m] = (_c[0], _c[1], _c[2], _c[3], (0, 0))   # untinted gear materials
 ROLE["L"] = ((150, 140, 162), (70, 58, 80), (52, 42, 62), NEU_INK, (0, 0))   # sunglass lens (untinted, as v1 "ink")
 _c = [_hex(h) for h in _R["cloth_cream"]]; ROLE["cloth_cream"] = (_c[0], _c[1], _c[2], _c[3], (0, 0))   # ADR-269 cloth mask (untinted)
@@ -262,6 +262,11 @@ ACC = {
     "fur_mittens": (HND, "gloves", {"g": ("P", "fur_brown", .3, 1.1, .75, ("mitt",))}),
     "gauntlets": (HND, "gloves", {"g": ("iron", "P", .42, 1.0, .55, ("plates",))}),
     **{f"{t}_gauntlets": (HND, "gloves", {"g": (t, TIER_CUFF[t], .44, 1.2, .65, ("plates", "tier:" + t))}) for t in TIER_CUFF},
+    "hide_gauntlets": (HND, "gloves", {"g": ("rawhide", "hide_trim", .38, .85, .5, ("stitch",))}),
+    "scrap_gauntlets": (HND, "gloves", {"g": ("scrap_metal", "scrap_rust", .44, 1.15, .6, ("plates",))}),
+    "ghillie_gauntlets": (HND, "gloves", {"g": ("ghillie_leaf", "ghillie_burlap", .36, 1.0, .5, ("stitch",))}),
+    "riot_gauntlets": (HND, "gloves", {"g": ("riot_shell", "riot_navy", .44, 1.1, .6, ("plates",))}),
+    "insulated_gloves": (HND, "gloves", {"g": ("lineman_orange", "hazmat_rubber", .46, 1.25, .7, ("plates",))}),
 }
 ORD = {**{l[1]: l[2] for l in LAYERS}, **{k: v[0] for k, v in ACC.items()}}
 

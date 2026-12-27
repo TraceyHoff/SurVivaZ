@@ -456,6 +456,22 @@
         }
       ],
       "ktx2": "atlases/items_weather.ktx2"
+    },
+    {
+      "key": "gear_pair2_icons",
+      "image": "atlases/gear_pair2_icons.png",
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 8,
+      "rows": 5,
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/gear_pair2_icons@2x.png",
+          "ktx2": "atlases/gear_pair2_icons@2x.ktx2"
+        }
+      ],
+      "ktx2": "atlases/gear_pair2_icons.ktx2"
     }
   ],
   "sprites": [
@@ -21958,6 +21974,635 @@
         "idle": {
           "frames": [
             3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_punji_pit",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_caltrops_wood",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_iron_caltrops",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_snare_wire",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_spike_trap_iron",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_tripwire_explosive",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_heavy_bear_trap",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_spike_trap_steel",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_razor_caltrops",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            8
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_shock_mine_trap",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            9
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_tesla_turret",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            10
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "build_alloy_bear_trap",
+      "category": "ui",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            11
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "hide_helmet",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            12
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "hide_cuirass",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            13
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "hide_greaves",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            14
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "hide_boots",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            15
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "hide_gauntlets",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            16
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "scrap_helmet",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            17
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "scrap_cuirass",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            18
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "scrap_greaves",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            19
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "scrap_boots",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            20
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "scrap_gauntlets",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            21
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ghillie_hood",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            22
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ghillie_cloak",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            23
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ghillie_greaves",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            24
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ghillie_boots",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            25
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "ghillie_gauntlets",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            26
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "riot_helmet",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            27
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "riot_vest",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            28
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "riot_greaves",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            29
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "riot_boots",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            30
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "riot_gauntlets",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            31
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "hazmat_hood",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            32
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "hazmat_suit",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            33
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "hazmat_greaves",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            34
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "hazmat_boots",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            35
+          ],
+          "fps": 1
+        }
+      }
+    },
+    {
+      "key": "insulated_gloves",
+      "category": "equipment",
+      "atlas": "gear_pair2_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            36
           ],
           "fps": 1
         }

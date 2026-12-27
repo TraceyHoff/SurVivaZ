@@ -756,7 +756,9 @@ def draw_top(c, spec):
         if tl == 0: return
         e = c.lerp3(a, b, tl)
         cv.part(c.tube(c.off(a, 0, 0, .8), e, sr + .4, sr), S.get("sm", "P"), lw=1.0, shade=.25, hl=.12)
-        if S.get("pauldron"): cv.part(circle(c.p(c.lerp3(a, b, .08)), sr + 1.6, sr + .9, wob=.04), S["pauldron"] if isinstance(S["pauldron"], str) else "iron", lw=.9, shade=.25, hl=.15)
+        if S.get("pauldron"):
+            pr = S["pauldron"][0 if side == -1 else 1] if isinstance(S["pauldron"], (list, tuple)) else (S["pauldron"] if isinstance(S["pauldron"], str) else "iron")
+            cv.part(circle(c.p(c.lerp3(a, b, .08)), sr + 1.6, sr + .9, wob=.04), pr, lw=.9, shade=.25, hl=.15)
         if S.get("cuff"):
             cp = c.lerp3(a, b, tl - .02); q = c.p(cp); cv.part(circle(q, sr * .92, sr * .42, wob=0.0), "S", lw=.72)
         if S.get("sleevehem") and not S.get("cuff"):
@@ -786,6 +788,7 @@ def draw_top(c, spec):
                 p, v = tsurf(c, 0 if fv(c) > -.25 else 180, 1.5, .9); gear_parts.marks(c, S["tier"], p, 3.0, m, vertical=True)
         if S.get("furtrim"):
             cv.part(c.solid([(c.off(K["tc"], 0, -.5, 6.5), B["trx"] * .75 + 1.5), (c.off(K["tc"], 0, -.5, 8.5), B["trx"] * .6 + 1)]), "fur_brown", lw=.9, shade=.2, hl=.1)
+        if S.get("theme"): gear_parts.theme_top(c, m, S, tsurf, fv)
         f = fv(c)
         st = S.get("style")
         if st == "stripes":
@@ -883,6 +886,7 @@ def draw_bottom(c, spec):
             g = cv.part(c.tube(a3, b3, lr + 1.1, lr + .8), t, lw=.95, shade=.25, hl=.16)
             k = c.p(along(c, lp, .5)); cv.part(circle(k, lr + 1.5, lr + 1.1, wob=.04), t, lw=.9, shade=.25, hl=.15)
             gear_parts.marks(c, t, c.p(along(c, lp, .74)), 2.2, g, vertical=True)
+        if S.get("theme"): gear_parts.theme_bottom(c, m, S, lp, lr, L, side, along)
     if not skirt:
         for side in (-1, 1):
             if side in K.get("hide", ()): continue
@@ -954,6 +958,7 @@ def draw_shoes(c, spec):
             if shaft:
                 cv.part(circle(c.p(e), B["leg"] + 2.0, 1.7, wob=.04), t, lw=.8, shade=.22, hl=.15)
                 gear_parts.marks(c, t, c.p(along(c, up, shaft * .5)), 2.0, m, vertical=True)
+        if S.get("theme"): gear_parts.theme_shoes(c, m, S, ft, up if shaft else None, e if shaft else None, shaft, L, W)
         if S.get("scales") and shaft:
             for i, t3 in enumerate((.25, .5, .75)):
                 q = c.p(along(c, up, shaft * t3))
@@ -980,6 +985,13 @@ GLOVES = {   # ADR-135 hands gear: (main ramp, cuff ramp, cuff length t along fo
     "fur_mittens": ("P", "fur_brown", .3, 1.1, .75, ("mitt",)), "gauntlets": ("iron", "P", .42, 1.0, .55, ("plates",)),
 }
 GLOVES.update({f"{t}_gauntlets": (t, "S" if t == "composite" else "P", .44, 1.2, .65, ("plates", "tier:" + t)) for t in gear_parts.TIERS})   # ADR-137 tier gauntlets
+GLOVES.update({
+    "hide_gauntlets": ("rawhide", "hide_trim", .38, .85, .5, ("stitch",)),
+    "scrap_gauntlets": ("scrap_metal", "scrap_rust", .44, 1.15, .6, ("plates",)),
+    "ghillie_gauntlets": ("ghillie_leaf", "ghillie_burlap", .36, 1.0, .5, ("stitch",)),
+    "riot_gauntlets": ("riot_shell", "riot_navy", .44, 1.1, .6, ("plates",)),
+    "insulated_gloves": ("lineman_orange", "hazmat_rubber", .46, 1.25, .7, ("plates",)),
+})
 def draw_gloves(c, st):
     K = c.K; B = K["B"]; cv = c.cv; main, cuff, t, cr, hr, ex = GLOVES[st]
     def glove(side):
