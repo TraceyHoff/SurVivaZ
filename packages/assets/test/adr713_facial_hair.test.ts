@@ -8,7 +8,7 @@ import { loadMergedPackManifest } from "../src/node.js";
  * can therefore never surface them again.
  */
 const REMOVED = ["face_moustache", "face_beard", "face_stubble", "face_goatee", "face_long_beard", "face_chops", "face_bushy"];
-const KEPT = ["face_smile", "face_grin", "face_freckles", "face_cat", "face_tongue", "face_rosy"];
+const KEPT = ["face_smile", "face_grin", "face_freckles", "face_cat", "face_tongue", "face_rosy", "face_smirk", "face_determined", "face_calm", "face_laugh", "face_shy", "face_intense", "face_surprised", "face_playful", "face_serene", "face_curious", "face_weary", "face_relaxed"];
 
 describe("ADR-713 facial hair removed", () => {
   it("the full catalog's face slot is exactly the plain faces", async () => {

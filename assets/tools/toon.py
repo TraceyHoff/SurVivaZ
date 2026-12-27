@@ -164,12 +164,18 @@ class Canvas:
         im = downscale(self.img, (self.w, self.h), sharpen)
         return cel_snap(im, self.pal) if CEL and self.pal else im
 
-def downscale(img, size, sharpen=True):
+def downscale(img, size, sharpen=True, cel=False):
     a = np.asarray(img, np.float32) / 255.0
     pm = a.copy(); pm[..., :3] *= pm[..., 3:4]
-    ch = [np.asarray(Image.fromarray(np.ascontiguousarray(pm[..., i]), "F").resize(size, Image.LANCZOS), np.float32) for i in range(4)]
+    filt = Image.BOX if cel else Image.LANCZOS
+    ch = [np.asarray(Image.fromarray(np.ascontiguousarray(pm[..., i]), "F").resize(size, filt), np.float32) for i in range(4)]
     r = np.stack(ch, -1); r = np.clip(r, 0, 1)
     al = r[..., 3:4]; rgb = np.where(al > 1e-4, r[..., :3] / np.maximum(al, 1e-4), 0)
+    if cel:
+        al = (al >= 0.5).astype(np.float32)
+        rgb = np.where(al > 0.5, rgb, 0.0)
+        out = np.concatenate([np.clip(rgb, 0, 1), al], -1)
+        return Image.fromarray((out * 255 + 0.5).astype(np.uint8), "RGBA")
     if sharpen:  # crispness at 1x (pixel-art adjacent)
         al = smooth(0.06, 0.94, al)
     out = np.concatenate([np.clip(rgb, 0, 1), al], -1)

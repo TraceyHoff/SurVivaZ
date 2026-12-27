@@ -253,10 +253,19 @@ export async function loadWearShard(registry: AssetRegistry, category: string, i
   const indexUrl = new URL(CUSTOMIZATION_INDEX_URL, io.artUrl).href;
   const index = await load(indexUrl);
   if (!isShardIndex(index)) throw new Error(`loadWearShard: ${CUSTOMIZATION_INDEX_URL} is not a shard index`);
-  const ref = index.shards.find((s) => s.category === category);
-  if (!ref) throw new Error(`loadWearShard: no "${category}" shard in ${CUSTOMIZATION_INDEX_URL}`);
-  const shardUrl = new URL(ref.file, indexUrl).href;
-  const raw = await load(shardUrl);
-  if (raw === undefined || raw === null) throw new Error(`manifest shard missing: ${ref.file}`);
-  return mergeWearShard(registry, resolveWearShardPaths(raw as ManifestJson, shardUrl, io.resolveImage), { lock: io.lock, category });
+  const refs = index.shards.filter((s) => s.category === category);
+  if (refs.length === 0) throw new Error(`loadWearShard: no "${category}" shard in ${CUSTOMIZATION_INDEX_URL}`);
+  const shards = await Promise.all(refs.map(async (ref) => {
+    const shardUrl = new URL(ref.file, indexUrl).href;
+    const raw = await load(shardUrl);
+    if (raw === undefined || raw === null) throw new Error(`manifest shard missing: ${ref.file}`);
+    return resolveWearShardPaths(raw as ManifestJson, shardUrl, io.resolveImage);
+  }));
+  const merged: ManifestJson = shards.length === 1 ? shards[0]! : {
+    ...shards[0]!,
+    atlases: shards.flatMap((s) => s.atlases ?? []),
+    sprites: shards.flatMap((s) => s.sprites ?? []),
+    wearables: shards.flatMap((s) => s.wearables ?? []),
+  };
+  return mergeWearShard(registry, merged, { lock: io.lock, category });
 }

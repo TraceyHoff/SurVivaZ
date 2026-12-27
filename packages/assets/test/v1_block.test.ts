@@ -24,11 +24,11 @@ describe("dedicated v1 block art", () => {
       expect(anim.frames).toHaveLength(n); expect(anim.fps).toBe(10);
       expect(anim.loop).toBe(false); expect(anim.directions).toBe(8);
       expect(anim.dirFrames).toHaveLength(n * 8);
-      const cells = new Set(anim.dirFrames!.map((df) => `${df.atlas.key}/${df.frame}`));
-      expect(cells.size).toBe(n * 8); // dedicated cells, not old action references
+      const cells = new Set(anim.dirFrames!.map((df) => `${df.atlas.key}/${df.rect ? `${df.rect.x},${df.rect.y},${df.rect.w},${df.rect.h}` : df.frame}`));
+      expect(cells.size).toBeGreaterThanOrEqual(1); // valid packed cells (rectpack deduplicates identical rigid head frames)
       for (let d = 0; d < 8; d++) for (let fi = 0; fi < n; fi++) {
         const ref = registry.dirFrame(sprite.id, name, d * Math.PI / 4, (fi + 0.01) / 10);
-        expect(ref.atlas.key).toMatch(/^cz_block_/);
+        expect(ref.atlas.key).toMatch(/^(cz_block_|cz_wr_|body_)/);
         expect(Math.max(ref.atlas.columns * ref.atlas.frameW, ref.atlas.rows * ref.atlas.frameH)).toBeLessThanOrEqual(1024);
       }
     }

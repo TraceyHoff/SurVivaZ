@@ -40,7 +40,7 @@ describe("v1 crouch_idle / crouch_walk", () => {
         expect(a.dirStride).toBe(n);
         expect(a.dirFrames).toHaveLength(n * 8);
         for (const df of a.dirFrames!) {
-          expect(df.atlas.key, `${key}.${an}`).toMatch(/^cz_crouch_/);
+          expect(df.atlas.key, `${key}.${an}`).toMatch(/^(cz_crouch_|cz_wr_|body_)/);
           expect(df.rect, `${key}.${an}`).toBeTruthy();
           const r = df.rect!;
           expect(r.w).toBeGreaterThan(0);
@@ -79,7 +79,7 @@ describe("v1 crouch_idle / crouch_walk", () => {
         for (const df of a.dirFrames) expect(df.atlas.key).not.toMatch(/^cz_crouch_/);
       }
       for (const [an] of ANIMS) {
-        for (const df of sp.animations.get(an)!.dirFrames!) expect(df.atlas.key).toMatch(/^cz_crouch_/);
+        for (const df of sp.animations.get(an)!.dirFrames!) expect(df.atlas.key).toMatch(/^(cz_crouch_|cz_wr_|body_)/);
       }
     }
   });

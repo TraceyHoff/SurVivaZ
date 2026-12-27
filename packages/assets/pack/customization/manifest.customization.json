@@ -5,62 +5,68 @@
   {
    "category": "base",
    "file": "manifest.customization.base.json",
-   "bytes": 1080940,
-   "sha": "dafea7b2d98e9f1e6d46ffb43d2a912ffb79f2bcd1420c9bb85436d7f1c6fb46"
+   "bytes": 1120249,
+   "sha": "36fb5d28cb3cdecacc19010d8fb408262f4a92e342e9fbed5ec579a7070f78ba"
   },
   {
    "category": "hair",
-   "file": "manifest.customization.hair.json",
-   "bytes": 12277330,
-   "sha": "ed9dda6a9850779509e95a3838e17c1e485694f75e3b1a38c549ffb5bf1f969c"
+   "file": "manifest.customization.hair.1.json",
+   "bytes": 20607925,
+   "sha": "0d94b8aaa0d4c3ab607e5b9d3271e36aaeec259ec697497140e638be764ba7de"
+  },
+  {
+   "category": "hair",
+   "file": "manifest.customization.hair.2.json",
+   "bytes": 7508758,
+   "sha": "62639d0f255c48dbad28ef0e32a8e2f83ce497445a703e899cbd7747b44e2b1f"
   },
   {
    "category": "hat",
    "file": "manifest.customization.hat.json",
-   "bytes": 8900687,
-   "sha": "8b8fae4c8b233314bca4c9a61543a297eb23e4267bb0eba9d06da41ac0d3bd03"
+   "bytes": 9740781,
+   "sha": "e6ef503c604979ed2c54881c8a7eeb6c5317b6cc074809dadf87bcb32d2eb630"
   },
   {
    "category": "top",
    "file": "manifest.customization.top.json",
-   "bytes": 18776681,
-   "sha": "832ab78490eab708a8dad1aaf73a384897d418a1d3ad788adec7c4871c8d61cb"
+   "bytes": 20395049,
+   "sha": "3ad2ebfd525488b861d3d79e6327917ca0e15cff2ad2eae0bb39c57087984900"
   },
   {
    "category": "bottom",
    "file": "manifest.customization.bottom.json",
-   "bytes": 8307107,
-   "sha": "0bcf34f2ac5f7f7f60361b1db339e1e436ced47b62408cbaf48ef921e9839c1e"
+   "bytes": 8969130,
+   "sha": "2ff49b7c0da0ec51ade18a546c291cb72e41e47b7d48bcfa0b8ce7f35d790938"
   },
   {
    "category": "shoes",
    "file": "manifest.customization.shoes.json",
-   "bytes": 8280465,
-   "sha": "f1b02c46599279d87b36ede9d69cddadc5265b13744319b9f96de25d7eec701d"
+   "bytes": 9001656,
+   "sha": "11673977336ab3e275698d9514b9e2093d91af65fddca6d45074290fc73a17e6"
   },
   {
    "category": "accessory",
    "file": "manifest.customization.accessory.json",
-   "bytes": 5740088,
-   "sha": "386e11906788cface2d2fd0f12fdcb4e0646858d5c6f59c61d8a05c97c1e5713"
+   "bytes": 6172775,
+   "sha": "19f70f1d4e27f77979d38ef73260fe39bbd0d66ef735f2e07b93b06c38d7b94d"
   },
   {
    "category": "face",
    "file": "manifest.customization.face.json",
-   "bytes": 2123992,
-   "sha": "07ed782669837502562cc9bf15bbc708726ff19da17ccfa3690ea7144b1b336a"
+   "bytes": 6835668,
+   "sha": "0b733e5524710ca15283295d0bf708cd143e61478c04ca50d7d0471ad2b52294"
   },
   {
    "category": "eyes",
    "file": "manifest.customization.eyes.json",
-   "bytes": 3183502,
-   "sha": "1dbb22632043df7978571090e7fd6fbb5cff02d0cd7d5d8f1b1514ed7c05204c"
+   "bytes": 6836019,
+   "sha": "eee5f99a09929789c1c261c783bb8ba24dca9d86a875ad658e29707dbe4c677d"
   },
   {
    "category": "hands",
    "file": "manifest.customization.hands.json",
-   "bytes": 4460491,
-   "sha": "c042e6e605a138ecebbe4cfae15d9365b3bd2ab07de36cfdc091be69410fd7a2"
+   "bytes": 4848888,
+   "sha": "7d036d04113d32da0c2974f20cc757aee26f69bbd1ff22a139ea3bc2dffd8c29"
   }
  ]
 }

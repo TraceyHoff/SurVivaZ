@@ -68,11 +68,11 @@ def frame_list(slot=None):
     return out  # index = d*31 + start + fi (+ expression block)
 
 # neutral ramp for tinted regions (engine multiplies by palette colour through the tintmask)
-NEU = [(255, 255, 255), (236, 230, 236), (196, 184, 204), (140, 122, 150)]
-NEU_INK = (80, 57, 76)
+NEU = [(255, 255, 255), (238, 233, 236), (198, 187, 198), (142, 126, 144)]
+NEU_INK = (56, 38, 30)   # crisp warm-dark #38261e cel outline
 BODY = {
-    "male":   dict(shw=8.2, hipw=3.6, trx=8.1, try_=8.6, hr=11.5, arm=2.7, hand=2.9, leg=3.0, waist=1.0),
-    "female": dict(shw=7.2, hipw=3.9, trx=7.5, try_=8.6, hr=11.5, arm=2.35, hand=2.6, leg=2.8, waist=0.92),
+    "male":   dict(shw=7.6, hipw=3.4, trx=7.1, try_=8.3, hr=9.4, arm=2.25, hand=2.15, leg=2.55, waist=0.84, hip_flare=0.88),
+    "female": dict(shw=5.9, hipw=3.0, trx=5.6, try_=7.9, hr=8.9, arm=1.80, hand=1.75, leg=2.25, waist=0.68, hip_flare=1.18),
 }
 
 def pose(bt, d, anim, fi, n):
@@ -133,14 +133,14 @@ def pose(bt, d, anim, fi, n):
     elif anim == "death":
         crouch = [1, 4, 8, 12, 12.5][fi]; back = [-3, -2, -1, -3.5, -4.5][fi]; tilt = [-3, 4, -5, 7, 10][fi]
         ffwd = [0, 1, 3, 6.5, 7][fi]; expr = ["ouch", "dizzy", "dizzy", "dead", "dead"][fi]
-    by = bob - crouch; bz = 19 + by; hipz = 11 + by * 0.5
-    if anim == "death" and fi >= 3: hipz = 4.6
+    by = bob - crouch; bz = 21.6 + by; hipz = 12.6 + by * 0.5
+    if anim == "death" and fi >= 3: hipz = 4.8
     sit = anim == "sit"
-    if sit: by = bob * .6 - 4.0; bz = 19 + by; hipz = 7.4 + bob * .2
+    if sit: by = bob * .6 - 4.0; bz = 21.2 + by; hipz = 8.4 + bob * .2
     ride = anim in RIDE_ANIMS
-    if ride: by = bob * 1.0 - 2.6 - crouch; bz = 19 + by; hipz = 9.0 + bob * .5; sit = True   # seated astride: bent legs, no ground shadow
+    if ride: by = bob * 1.0 - 2.6 - crouch; bz = 21.2 + by; hipz = 10.0 + bob * .5; sit = True   # seated astride: bent legs, no ground shadow
     crouched = anim in CROUCH_ANIMS
-    if crouched: by = bob - 5.4; bz = 19 + by; hipz = 7.2 + bob * 0.35   # standing crouch: hips drop, feet stay planted
+    if crouched: by = bob - 5.4; bz = 21.0 + by; hipz = 8.2 + bob * 0.35   # standing crouch: hips drop, feet stay planted
     rig = Rig(None, DIR_PHI[d], FW / 2, FEET)
     K = dict(ride=ride, sit=sit, crouched=crouched, bt=bt, B=B, d=d, anim=anim, fi=fi, n=n, rig=rig, expr=expr, tilt=tilt, back=back, lean=lean, bob=bob, by=by, bz=bz)
     K["hips"] = {}; K["feet"] = {}; K["knees"] = {}
@@ -215,7 +215,7 @@ def pose(bt, d, anim, fi, n):
             else: hand3 = (side * (shw + 1.0), 2, bz - 3)
         else: hand3 = (side * (shw + 1.2), .5, bz - 3.5 + bob * .3)
         K["sh"][side] = sh3; K["hand"][side] = hand3
-    K["hc"] = (tilt * 0.5, lean + back * 0.6, 37 + by - (1.5 if expr == "dead" else 0))
+    K["hc"] = (tilt * 0.5, lean + back * 0.6, 38.6 + by - (1.5 if expr == "dead" else 0))
     K["hr"] = B["hr"]
     # depth (view) values + front-arm flags
     P = rig.proj
@@ -270,17 +270,23 @@ def hull(pts):
     return lo[:-1] + up[:-1]
 
 def cel_hair_tips(mask):
-    """Keep secondary hair colour as one solid tip band, without watercolor strands.
-    Uses the visible tinted region, so it is invariant under trim/pivot packing.
-    """
-    out = np.asarray(mask).copy(); primary = out[..., 0] >= 128
-    yy = np.nonzero(primary | (out[..., 1] >= 128))[0]
-    if len(yy):
-        split = int(yy.min() + (yy.max() - yy.min() + 1) * .72)
-        tips = primary & (np.arange(out.shape[0])[:, None] >= split)
-        out[tips, 0] = 0; out[tips, 1] = 255
+    """Keep secondary hair colour clean without flat horizontal stripes across short hair:
+    only apply a subtle tip tint to the lower trailing tips of long hair (>18 px tall in 1x)."""
+    g = mask[..., 1] > 127
+    if not g.any(): return mask
+    ys = np.nonzero(g)[0]
+    h_span = int(ys.max() - ys.min()) + 1
+    min_h = 34 if mask.shape[0] > FH else 17   # only long/trailing hair gets tip accent
+    out = mask.copy()
+    if h_span < min_h:
+        out[..., 0] = np.where(g, 255, out[..., 0])
+        out[..., 1] = 0
+        return out
+    cut = int(ys.min() + h_span * 0.80)
+    top = np.arange(mask.shape[0])[:, None] < cut
+    out[..., 0] = np.where(g & top, 255, out[..., 0])
+    out[..., 1] = np.where(g & ~top, 255, 0)
     return out
-
 
 class MCanvas(Canvas):
     """Canvas that also tracks a tint mask (R primary/skin/hair, G secondary) at 4x."""
@@ -315,8 +321,9 @@ class MCanvas(Canvas):
         finally: toon.ImageFilter.GaussianBlur = g
     def part(s, polys, rp, tm=None, **kw):
         if s.cel:
-            # Flat cel bands and clean ink, not seed-dependent watercolor edge noise.
-            s._n1.fill(.5); s._n2.fill(.5)
+            # Flat cel bands and crisp uniform 1 px ink, zero wobble/noise.
+            s._n1.fill(.5); s._n2.fill(.5); s.wobble = 0.0
+            if "lw" in kw: kw["lw"] = min(kw["lw"], 0.92)
             import toon; sm = toon.smooth; toon.smooth = lambda e0, e1, x: (np.asarray(x) >= (e0 + e1) / 2).astype(np.float32)
             try: return s._part(polys, rp, tm, **kw)
             finally: toon.smooth = sm
@@ -420,10 +427,74 @@ class Ctx:
     def facev(s): return s.nv(0, 1)
     def headmask(s, dy=0.0):
         hp = s.p(s.K["hc"]); hp = (hp[0], hp[1] - dy); hr = s.K["hr"]; rot = math.radians(s.K["tilt"] * 2.5)
-        return s.cv.mask_from(circle(hp, hr, hr * 0.96, rot=rot, wob=0.025, seed=11))
+        male = s.K["bt"] == "male"
+        pts = []
+        n = 48
+        for i in range(n):
+            a = i / n * 2 * math.pi
+            ca, sa = math.cos(a), math.sin(a)
+            # sa > 0 is lower face (jaw/chin); sa < 0 is upper cranium
+            if sa > 0:
+                if male:
+                    # Male: slightly broader angular jaw + clean squared chin
+                    rx = hr * (0.98 - 0.14 * (sa ** 1.6))
+                    ry = hr * 0.98
+                else:
+                    # Female: softer gently tapered oval/heart jaw + delicate chin
+                    rx = hr * (0.96 - 0.24 * (sa ** 1.35))
+                    ry = hr * 0.97
+            else:
+                rx = hr * (1.01 if male else 0.99)
+                ry = hr * 0.95
+            x, y = ca * rx, sa * ry
+            pts.append((hp[0] + x * math.cos(rot) - y * math.sin(rot), hp[1] + x * math.sin(rot) + y * math.cos(rot)))
+        return s.cv.mask_from(pts)
     def torso_pts(s, grow=0.0, ky=1.0):
-        tp = s.p(s.K["tc"]); B = s.K["B"]
-        return circle(tp, B["trx"] + grow, (B["try_"] + grow) * ky, wob=0.04, seed=3)
+        """Sculpted 2.5D anatomical torso polygon adapting to body type (male V-taper vs female hourglass) and facing."""
+        K = s.K; B = K["B"]; male = K["bt"] == "male"
+        # side_f = 0 when facing pure front/back (d=0,4), 1 when facing pure side (d=2,6)
+        side_f = abs(s.nv(1, 0))
+        front_f = 1.0 - side_f * 0.34   # narrower profile from the side (no potbelly!)
+        tc = K["tc"]; hipc = K["hipc"]
+        # Z levels from shoulders down to hips
+        sh_z = tc[2] + 5.6 * ky
+        ch_z = tc[2] + 2.2 * ky
+        wa_z = tc[2] - 2.6 * ky
+        hp_z = hipc[2] - 1.4 * ky
+        if male:
+            w_sh = (B["shw"] * 0.96 + grow) * front_f
+            w_ch = (B["trx"] * 0.94 + grow) * front_f
+            w_wa = (B["trx"] * B["waist"] + grow * 0.85) * front_f
+            w_hp = (B["trx"] * B["hip_flare"] + grow * 0.85) * front_f
+            d_sh = (4.6 + grow) * (0.72 + 0.28 * side_f)
+            d_ch = (4.8 + grow) * (0.72 + 0.28 * side_f)
+            d_wa = (4.2 + grow * 0.85) * (0.72 + 0.28 * side_f)
+            d_hp = (4.4 + grow * 0.85) * (0.72 + 0.28 * side_f)
+        else:
+            w_sh = (B["shw"] * 0.92 + grow) * front_f
+            w_ch = (B["trx"] * 0.95 + grow) * front_f
+            w_wa = (B["trx"] * B["waist"] + grow * 0.75) * front_f
+            w_hp = (B["trx"] * B["hip_flare"] + grow * 0.92) * front_f
+            d_sh = (3.8 + grow) * (0.70 + 0.30 * side_f)
+            d_ch = (4.5 + grow) * (0.70 + 0.30 * side_f)
+            d_wa = (3.2 + grow * 0.72) * (0.70 + 0.30 * side_f)
+            d_hp = (4.6 + grow * 0.90) * (0.70 + 0.30 * side_f)
+        # Build smooth left and right contour curves via projected 3D rings so waist cinch is preserved (not convex-hulled away!)
+        rings = [
+            ((tc[0], tc[1], sh_z + 1.0), w_sh * 0.58, d_sh * 0.70),
+            ((tc[0], tc[1], sh_z), w_sh, d_sh),
+            ((tc[0], tc[1] + (0.5 if not male else 0.2), ch_z), w_ch, d_ch),
+            ((tc[0], tc[1] - (0.3 if not male else 0.0), wa_z), w_wa, d_wa),
+            ((hipc[0], hipc[1] - (0.35 if not male else 0.0), hp_z), w_hp, d_hp),
+            ((hipc[0], hipc[1], hp_z - 1.6), w_hp * 0.65, d_hp * 0.75),
+        ]
+        left_pts, right_pts = [], []
+        for c3, rx, ry in rings:
+            # Find leftmost and rightmost projected points on this 3D horizontal ellipse
+            ring2 = [s.p((c3[0] + math.cos(2 * math.pi * i / 24) * rx, c3[1] + math.sin(2 * math.pi * i / 24) * ry, c3[2])) for i in range(24)]
+            left_pts.append(min(ring2, key=lambda q: q[0]))
+            right_pts.append(max(ring2, key=lambda q: q[0]))
+        return left_pts + right_pts[::-1]
     def disc(s, c3, r, n=28, rs=None):
         rs = rs or r; return [s.p((c3[0] + math.cos(2 * math.pi * i / n) * r, c3[1] + math.sin(2 * math.pi * i / n) * rs, c3[2])) for i in range(n)]
     def solid(s, discs):
@@ -458,7 +529,8 @@ class Ctx:
         if extra: extra(s)
     def out(s):
         img = s.cv.img
-        im1 = downscale(img, (FW, FH)); im2 = downscale(img, (FW * 2, FH * 2))
+        im1 = downscale(img, (FW, FH), sharpen=not s.cv.cel, cel=s.cv.cel)
+        im2 = downscale(img, (FW * 2, FH * 2), sharpen=not s.cv.cel, cel=s.cv.cel)
         tm = s.cv.tm * (np.asarray(img, np.float32)[..., 3:4] / 255)
         if s.cv.cel:   # solid cel look: palette-snapped colours, hard alpha, flat (0/1) tint mask per region
             im1, im2 = s.cv.cel_snap(im1), s.cv.cel_snap(im2); tm = np.round(np.clip(tm, 0, 1))

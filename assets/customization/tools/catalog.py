@@ -130,3 +130,22 @@ for k, st, ph, sp in [("fur_cloak", "cape", "acc_cape", {"remap": {"P": "fur_bro
     gear137("acc_gear_" + k, "accessory", dict(sp, style=st), ph, tint=2, layer=30)
 # ADR-269: the cloth mask's own face-worn art (was a bandana stand-in); face-feature layer like the eyepatch, nothing while streaming
 gear137("acc_gear_cloth_mask", "accessory", {"style": "cloth_mask", "remap": {"P": "cloth_cream"}}, None, tint=2, layer=36)
+
+# ---- Character Redesign Expansion (append-only; unlocked for all players, zero facial hair per ADR-713)
+for s in [
+    "textured_crop", "taper_fade", "quiff", "surfer_waves", "slick_back",
+    "undercut", "wolf_cut", "short_curls", "crew_fade", "messy_fringe",
+    "layered_waves", "twin_braids", "messy_bun", "curtain_lob", "side_bob",
+    "half_up", "curly_puffs", "sleek_long", "low_chignon", "french_braid",
+]:
+    add("hair_" + s, "hair", {"style": s}, tint=2, hatHair=True)
+for k in [
+    "smirk", "determined", "calm", "laugh", "shy", "intense",
+    "surprised", "playful", "serene", "curious", "weary", "relaxed",
+]:
+    add("face_" + k, "face", {"style": k}, tint=1)
+for k in [
+    "bold", "sharp", "steady", "rugged",
+    "almond", "doe", "glam", "gentle", "bright",
+]:
+    add("eyes_" + k, "eyes", {"style": k}, tint=2)
