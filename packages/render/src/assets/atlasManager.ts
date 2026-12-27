@@ -537,6 +537,34 @@ export function setResizeYield(y: (() => Promise<void>) | null, clock?: () => nu
 let slicingEnabled = true;
 export function isResizeSlicing(): boolean { return slicingEnabled; }
 export function setResizeSlicing(on: boolean): void { slicingEnabled = on; sliceStart = -1; }
+
+/** EA-85 / new-world startup pauses: synchronous atlas planning (dir-rect indexing, grid trim,
+ *  fit packing) ran as one microtask burst — measured ~3.0 s on the 4x-throttled Galaxy A16
+ *  profile just before the entry overlay lifted, and the entry re-tier that the 10 s settle cap
+ *  leaves running kept resize slicing OFF after entry, so its createImageBitmap resizes landed
+ *  as a ~1.6 s stall a few seconds into play. These bursts are split so the browser can paint
+ *  between slices. Results are unchanged: the same work runs in the same order, only interrupted
+ *  by yields. During live play the yield is the existing frame yield (at most one slice per
+ *  frame); behind the loading screen it is a macrotask yield, so the loading animation keeps
+ *  moving without stretching the load by a frame per slice. */
+export const STARTUP_SLICE_MS = 8;
+let startupSliceStart = -1;
+let livePlaySlicing = false;
+let macrotaskSliceDepth = 0;
+const yieldMacrotask = (): Promise<void> => new Promise<void>((r) => { setTimeout(r, 0); });
+/** Mark live gameplay (entry overlay lifted). Re-enables resize slicing if a capped entry
+ *  re-tier turned it off, and makes later startup slices yield to the next frame. */
+export function markLivePlaySlicing(): void { livePlaySlicing = true; setResizeSlicing(true); }
+export function isLivePlaySlicing(): boolean { return livePlaySlicing; }
+/** Yield when this slice has spent STARTUP_SLICE_MS. Safe to call between independent units. */
+export async function yieldStartupSlice(): Promise<void> {
+  const t = sliceClock();
+  if (startupSliceStart < 0) { startupSliceStart = t; return; }
+  if (t - startupSliceStart < STARTUP_SLICE_MS) return;
+  if (livePlaySlicing && slicingEnabled) await yieldImpl();
+  else await yieldMacrotask();
+  startupSliceStart = sliceClock();
+}
 /** Run `job` serialized behind earlier jobs; yields one frame first once the current slice spent RESIZE_SLICE_MS. */
 export function sliced<T>(job: () => Promise<T> | T): Promise<T> {
   pendingJobs++;
@@ -546,7 +574,10 @@ export function sliced<T>(job: () => Promise<T> | T): Promise<T> {
     const runT0 = now();
     try {
       if (sliceStart < 0) sliceStart = sliceClock();
-      if (slicingEnabled && sliceClock() - sliceStart >= RESIZE_SLICE_MS) { resizeStats.yields++; await yieldImpl(); sliceStart = sliceClock(); }
+      if (sliceClock() - sliceStart >= RESIZE_SLICE_MS) {
+        if (slicingEnabled) { resizeStats.yields++; await yieldImpl(); sliceStart = sliceClock(); }
+        else if (macrotaskSliceDepth > 0) { resizeStats.yields++; await yieldMacrotask(); sliceStart = sliceClock(); }
+      }
       return await job();
     } finally { resizeStats.runMs += now() - runT0; if (--pendingJobs === 0) sliceStart = -1; }
   };
@@ -1334,7 +1365,7 @@ export class AtlasManager {
    *  stays off for one full min-gap window after entry, because settleForEntry only covers the
    *  sheets the entry drain drew — a sheet streaming in just after the overlay lifts otherwise
    *  re-armed the fast path and rebuilt ~5 s into play anyway. */
-  stampRetierClock(frame: number): void { if (frame > this.retierAt) this.retierAt = frame; const g = frame + RETIER_ENTRY_GRACE_FRAMES; if (g > this.retierGraceUntil) this.retierGraceUntil = g; }
+  stampRetierClock(frame: number): void { if (frame > this.retierAt) this.retierAt = frame; const g = frame + RETIER_ENTRY_GRACE_FRAMES; if (g > this.retierGraceUntil) this.retierGraceUntil = g; markLivePlaySlicing(); }
   /** ADR-860: fast-path re-tiers are suppressed until this frame (set by stampRetierClock). */
   private retierGraceUntil = -Infinity;
   /** Rebuild so recently drawn atlases move to the hot (full-res) tier; at most once per `minGap` frames. */
@@ -1396,7 +1427,12 @@ export class AtlasManager {
     // the 6 ms per-frame resize slicer so rebuild resizes finish in ~0.2-1 s instead of 15-30 s
     // of rAF sleeps, and restore the previous slicing mode on exit.
     const prevSlicing = slicingEnabled;
-    setResizeSlicing(false);
+    // Keep the rebuild from running its resizes as one unsliced burst. Behind the loading
+    // screen the slicer yields with a macrotask (animation keeps moving, load stays short);
+    // once live play has started it uses the normal per-frame slice.
+    if (livePlaySlicing) setResizeSlicing(true);
+    else { setResizeSlicing(false); macrotaskSliceDepth++; }
+    let macrotaskArmed = !livePlaySlicing;
     try {
       // a re-tier already running (the in-game check, or a settle started earlier — the build screen kicks one off
       // while the player is in the character creator): wait for it rather than enter mid-rebuild
@@ -1406,7 +1442,10 @@ export class AtlasManager {
       if (r) this.retierStats.entry++;
       return r;
     } finally {
-      setResizeSlicing(prevSlicing);
+      // A capped entry re-tier keeps running after the overlay lifts. Restoring the pre-settle
+      // "slicing off" would let the rest of that rebuild resize unsliced during live play.
+      if (macrotaskArmed) { macrotaskSliceDepth = Math.max(0, macrotaskSliceDepth - 1); macrotaskArmed = false; }
+      setResizeSlicing(livePlaySlicing ? true : prevSlicing);
     }
   }
 
@@ -1659,6 +1698,7 @@ export class AtlasManager {
           for (const m of Object.keys(mk) as MaskName[]) { const f = await fitToPage(mk[m]!, img.width, img.height); if (f) mk[m] = replaced(mk[m]!, f); else { freeImage(mk[m]); delete mk[m]; delete maskUrls[m]; } }
           fitToPageMs += now() - fitT0;
           if (trimEligible) {
+            await yieldStartupSlice();
             const t = trimGridAtlas(img, em, mk as Record<string, ImageLike>, a.columns, a.rows, a.frameW, a.frameH);
             if (t) { img = replaced(img, t.img); em = replaced(em, t.emis); for (const m of Object.keys(mk) as MaskName[]) mk[m] = replaced(mk[m]!, t.masks[m]!); rt.trim = t.plan.frames; }
             p.legacy = true; // a trimmed page is resized by the fit pass if demoted, as today
@@ -1688,6 +1728,7 @@ export class AtlasManager {
       // ADR-512: base building / vehicle grid sheets are column-trimmed losslessly (same texels, same rows), see trimAtlas.ts
       let trim: TrimFrame[] | undefined;
       if (this.trimAtlases && TRIM_ATLAS_RE.test(a.key) && !src.rects && scale === 1 && !masks.sheen && !masks.sway && !dirRectAtlases.has(a.key)) {
+        await yieldStartupSlice();
         const t = trimGridAtlas(img, emis, masks as Record<string, ImageLike>, a.columns, a.rows, a.frameW, a.frameH);
         if (t) { img = t.img; emis = t.emis; for (const m of Object.keys(masks) as MaskName[]) masks[m] = t.masks[m]!; trim = t.plan.frames; }
       }
@@ -1705,7 +1746,7 @@ export class AtlasManager {
     ph.fetchDecodeDecodePeak = Math.max(ph.fetchDecodeDecodePeak, decodeSlotStats.peak); // ADR-559
     const layT0 = now();
     list.sort((a, b) => a.id - b.id); lazyList.sort((a, b) => a.id - b.id);
-    addDirFrameRects(registry, [...list, ...lazyList]);
+    await addDirFrameRectsSliced(registry, [...list, ...lazyList]);
     // ADR-220: the live layout (pools, LRUs, frame entries, fallback caches) stays intact while the new one is planned:
     // fitBudget/halveSide take seconds (image rescales), and clearing `pools` here left the renderer drawing the old
     // arrays with no pool residency for that whole window (undressed bodies, held frames from a dead layout, a stranger's
@@ -1800,7 +1841,7 @@ export class AtlasManager {
         if (pending.length) {
           // ADR-558: search on dims first, decode each demoted image ONCE at its final scale,
           // then the resize pass — which has nothing left to do for preScaled atlases.
-          const plan = this.planFit(list, reserve, keep, keepVis + wearFloor);
+          const plan = await this.planFit(list, reserve, keep, keepVis + wearFloor);
           ph.fitBudgetSearch += plan.search;
           const fdStats1 = { ...imageLoadStats }; const decT0 = now(); let fitToPageMs2 = 0;
           await Promise.all(pending.map(async (p) => {
@@ -2124,7 +2165,7 @@ export class AtlasManager {
    * once at the chosen scale. Records the per-atlas choice on a.fitK and the tier globals
    * (downscale / coldDownscale / pinnedKeys / fitInfo) exactly as the combined fitBudget did.
    */
-  private planFit(list: AtlasRT[], reserveBytes = 0, keepBytes = 0, floorBytes = 0): { search: number } {
+  private async planFit(list: AtlasRT[], reserveBytes = 0, keepBytes = 0, floorBytes = 0): Promise<{ search: number }> {
     const s0 = now(); // ADR-548: trial packings are the search; the final scaleList resizes are timed separately
     const S = this.layerSize; const full = this.textureBudgetMB * 1048576;
     this.classify(list);
@@ -2171,9 +2212,9 @@ export class AtlasManager {
     const pinSet = (): boolean[] | null => pin === 2 ? pinned : pin === 1 ? visCorePin : pin === 5 ? creatureTierPin : pin === 4 ? baseCorePin : pin === 3 ? corePin : null;
     const scaleOf = (i: number, h: number, c: number): number => { const a = list[i]!; const p = (pinSet()?.[i] ?? false) || (creatureGuaranteed && creaturePin[i]!) || (charGuaranteed && charPin[i]!); return Math.min(caps[i]!, a.cold ? c : p ? 1 : h); };
     const dims = (h: number, c: number) => list.map((a, i) => { const k = scaleOf(i, h, c); return { ...a, img: { width: Math.max(1, Math.floor(a.img!.width * k)), height: Math.max(1, Math.floor(a.img!.height * k)) } as ImageLike }; });
-    const fits1 = (h: number, budget: number): number | null => {
+    const fits1 = async (h: number, budget: number): Promise<number | null> => {
       const anyCold = list.some((a) => a.cold);
-      for (let c = h; c >= MIN_ATLAS_DOWNSCALE; c /= 2) { this.pack(dims(h, c)); if (this.planEstimate(list) <= budget) return c; if (!anyCold) break; }
+      for (let c = h; c >= MIN_ATLAS_DOWNSCALE; c /= 2) { await yieldStartupSlice(); this.pack(dims(h, c)); if (this.planEstimate(list) <= budget) return c; if (!anyCold) break; }
       return null;
     };
     /**
@@ -2185,10 +2226,10 @@ export class AtlasManager {
      * still halves the hot tier on a real driver refusal. Only the small core set gets this
      * treatment — the pin=2 / pin=1 sets genuinely do not fit even packed (12 / 7 layers).
      */
-    const fitsPacked = (h: number, budget: number): number | null => {
+    const fitsPacked = async (h: number, budget: number): Promise<number | null> => {
       const anyCold = list.some((a) => a.cold);
       for (let c = h; c >= MIN_ATLAS_DOWNSCALE; c /= 2) {
-        const d = dims(h, c); this.pack(d);
+        const d = dims(h, c); await yieldStartupSlice(); this.pack(d);
         // pack() sets this.layers to the MaxRects count; a stubbed pack (unit tests) leaves it 0 — fall back
         // to the planning estimate there, so the core tier cannot spuriously "fit" without a real packing.
         // ADR-512: charged like upload() allocates since ADR-510 (RGBA8 colour layers + only the side layers whose
@@ -2200,34 +2241,34 @@ export class AtlasManager {
       return null;
     };
     /** One pin tier at hot scale h (null: the tier does not apply or does not fit). */
-    const fitsTier = (tier: number, h: number, budget: number): number | null => {
+    const fitsTier = async (tier: number, h: number, budget: number): Promise<number | null> => {
       if (tier === 2 && !(h < 1 && pinned.some(Boolean))) return null;
       if (tier === 1 && !(h < 1 && visCorePin.some(Boolean) && visCorePin.some((v, i) => v !== pinned[i]))) return null;
       if (tier === 5 && !(h < 1 && creaturePin.some(Boolean))) return null;
       if (tier === 4 && !(h < 1 && basePin.some(Boolean))) return null;
       if (tier === 3 && !(h < 1 && corePin.some(Boolean))) return null;
-      pin = tier; return tier === 3 || tier === 4 || tier === 5 ? fitsPacked(h, budget) : fits1(h, budget);
+      pin = tier; return tier === 3 || tier === 4 || tier === 5 ? await fitsPacked(h, budget) : await fits1(h, budget);
     };
-    const fits = (h: number, budget: number): number | null => {
-      if (h < 1 && pinned.some(Boolean)) { pin = 2; const c = fits1(h, budget); if (c !== null) return c; }
-      if (h < 1 && visCorePin.some(Boolean) && visCorePin.some((v, i) => v !== pinned[i])) { pin = 1; const c = fits1(h, budget); if (c !== null) return c; }
+    const fits = async (h: number, budget: number): Promise<number | null> => {
+      if (h < 1 && pinned.some(Boolean)) { pin = 2; const c = await fits1(h, budget); if (c !== null) return c; }
+      if (h < 1 && visCorePin.some(Boolean) && visCorePin.some((v, i) => v !== pinned[i])) { pin = 1; const c = await fits1(h, budget); if (c !== null) return c; }
       // ADR-573: core + base + creatures, judged on the packed layer count like tiers 3/4 (ADR-438 precedent:
       // the shelf estimate is planning headroom and a small pin set may spend it). Tried before tier 4 so the
       // creature sheets are not left at the halved hot scale when the narrower set fits at the full reserve.
-      if (h < 1 && creaturePin.some(Boolean)) { pin = 5; const c = fitsPacked(h, budget); if (c !== null) return c; }
+      if (h < 1 && creaturePin.some(Boolean)) { pin = 5; const c = await fitsPacked(h, budget); if (c !== null) return c; }
       // ADR-512: judged on the packed layer count like the core tier (the trimmed base sheets are small and pack tightly)
-      if (h < 1 && basePin.some(Boolean)) { pin = 4; const c = fitsPacked(h, budget); if (c !== null) return c; }
-      if (h < 1 && corePin.some(Boolean)) { pin = 3; const c = fitsPacked(h, budget); if (c !== null) return c; }
-      pin = 0; return fits1(h, budget);
+      if (h < 1 && basePin.some(Boolean)) { pin = 4; const c = await fitsPacked(h, budget); if (c !== null) return c; }
+      if (h < 1 && corePin.some(Boolean)) { pin = 3; const c = await fitsPacked(h, budget); if (c !== null) return c; }
+      pin = 0; return await fits1(h, budget);
     };
     // Blur-safe order: visible (hot) art keeps full res. Memory comes from (1) shrinking cold atlases, (2) a smaller
     // streaming-pool reserve (the pools then page more often instead of blurring resident art), (3) demoting hot
     // atlases that were not drawn recently to cold, and only then (4) halving the hot tier.
     let best: [number, number] | null = null; let keptReserve = reserveBytes; let demoted = 0;
-    for (const r of [reserveBytes, keepBytes + (reserveBytes - keepBytes) / 2, keepBytes + (reserveBytes - keepBytes) / 4, keepBytes]) { const c = fits(1, full - r); if (c !== null) { best = [1, c]; keptReserve = r; break; } }
+    for (const r of [reserveBytes, keepBytes + (reserveBytes - keepBytes) / 2, keepBytes + (reserveBytes - keepBytes) / 4, keepBytes]) { const c = await fits(1, full - r); if (c !== null) { best = [1, c]; keptReserve = r; break; } }
     if (!best && this.recentlyUsed.size) {
       const idle = list.filter((a, i) => !a.cold && !visPin[i] && !basePin[i] && !this.recentlyUsed.has(a.key) && !CRISP_ATLAS_RE.test(a.key) && !CORE_PIN_RE.test(a.key)) /* ADR-145: creature sheets stay full res; pinned visible art (ground/furniture/buildings) is never demoted to cold, or its 1x pin would be overridden by the cold scale; ADR-438: the core pin set is never demoted either (a cold atlas cannot be pinned, and the re-tier round-trip would blur a bush/tree/zombie the player walks up to) */.sort((a, b) => (BUILD_ATLAS_RE.test(a.key) ? 1 : 0) - (BUILD_ATLAS_RE.test(b.key) ? 1 : 0) || b.img!.width * b.img!.height - a.img!.width * a.img!.height); // ADR-211: building art last
-      for (const a of idle) { a.cold = true; demoted++; const c = fits(1, full - keepBytes); if (c !== null) { best = [1, c]; keptReserve = keepBytes; break; } }
+      for (const a of idle) { a.cold = true; demoted++; const c = await fits(1, full - keepBytes); if (c !== null) { best = [1, c]; keptReserve = keepBytes; break; } }
     }
     if (!best) {
       // halving the hot tier still keeps the visible pools' floor (vehicles/buildings/bodies at 1x): giving resident art
@@ -2240,13 +2281,13 @@ export class AtlasManager {
       // visible pool's 1x working set + the wear floor), so the resident art never takes the room a roof / stream page needs.
       for (let h = 0.5; h >= MIN_ATLAS_DOWNSCALE && !best; h /= 2) for (const tier of [2, 1, 5, 4, 3, 0]) for (const r of [keepBytes, Math.max(keepBytes / 2, Math.min(keepBytes, floorBytes))]) {
         if (best) break; keptReserve = r; let c: number | null = null;
-        if (tier !== 4) c = fitsTier(tier, h, full - r);
+        if (tier !== 4) c = await fitsTier(tier, h, full - r);
         // the base tier never drops the cold tier below the core tier's scale AND below BASE_PIN_COLD_FLOOR (the ADR-510
         // phone plan's cold scale): a cold tier the core set alone would lift above that floor may go back to it, never below
         else for (const re of BASE_PIN_SUBSETS) {
           baseCorePin = baseSub(re); if (!baseCorePin.some((v, i) => v && !corePin[i])) continue;
-          c = fitsTier(4, h, full - r); if (c === null) continue;
-          const c3 = fitsTier(3, h, full - r); pin = 4; if (c3 !== null && c3 > c && c < BASE_PIN_COLD_FLOOR) { c = null; continue; }
+          c = await fitsTier(4, h, full - r); if (c === null) continue;
+          const c3 = await fitsTier(3, h, full - r); pin = 4; if (c3 !== null && c3 > c && c < BASE_PIN_COLD_FLOOR) { c = null; continue; }
           break;
         }
         if (c !== null) best = [h, c];
@@ -2255,7 +2296,7 @@ export class AtlasManager {
       // share of that floor is still held before resident art takes the whole budget (mobile ended 25 MB over 128)
       for (const r of [keepBytes / 2, keepBytes / 4, 0]) {
         if (best) break; keptReserve = r;
-        for (let h = 0.5; h >= MIN_ATLAS_DOWNSCALE && !best; h /= 2) { const c = fits(h, full - r); if (c !== null) best = [h, c]; }
+        for (let h = 0.5; h >= MIN_ATLAS_DOWNSCALE && !best; h /= 2) { const c = await fits(h, full - r); if (c !== null) best = [h, c]; }
       }
     }
     const [h, c] = best ?? [MIN_ATLAS_DOWNSCALE, MIN_ATLAS_DOWNSCALE];
@@ -2265,7 +2306,7 @@ export class AtlasManager {
     if (creatureGuaranteed) for (let i = 0; i < list.length; i++) if (creaturePin[i]) this.pinnedKeys.add(list[i]!.key); // ADR-584: ?diag=1 and the runtime scaleOf report the guarantee truthfully
     if (charGuaranteed) for (let i = 0; i < list.length; i++) if (charPin[i]) this.pinnedKeys.add(list[i]!.key); // ADR-605: same for the character + zombie guarantee
     this.fitInfo = { reserveMB: Math.round(keptReserve / 1048576), reserveWantedMB: Math.round(reserveBytes / 1048576), demoted, pinned: [...this.pinnedKeys], keepMB: Math.round(keepBytes / 1048576), floorMB: Math.round(floorBytes / 1048576) };
-    this.pack(dims(h, c));
+    await yieldStartupSlice(); this.pack(dims(h, c));
     if (h < 1) {
       const nc = list.filter((a) => a.cold).length;
       console.warn(`[render] atlas arrays over the ${this.textureBudgetMB} MB GPU budget at full res: hot x${h} (${list.length - nc} atlases), cold x${c} (${nc}) (~${Math.round(this.estimate(list) / 1048576)} MB)`);
@@ -2283,7 +2324,7 @@ export class AtlasManager {
   }
   /** Hot/cold budget fit: planFit (search) + the resize pass for atlases not already at final scale. */
   private async fitBudget(list: AtlasRT[], reserveBytes = 0, keepBytes = 0, floorBytes = 0): Promise<{ search: number; resizes: number }> {
-    const plan = this.planFit(list, reserveBytes, keepBytes, floorBytes);
+    const plan = await this.planFit(list, reserveBytes, keepBytes, floorBytes);
     const resizes = await this.applyFitResizes(list);
     return { search: plan.search, resizes };
   }
@@ -3703,6 +3744,23 @@ export function addDirFrameRects(registry: AssetRegistry, atlases: AtlasRT[]): v
     const k = `${d.rect.x},${d.rect.y},${d.rect.w},${d.rect.h}`;
     let i = e.byKey.get(k); if (i === undefined) { i = e.n0 + e.rects.length; e.byKey.set(k, i); e.rects.push(d.rect); }
     e.byRect.set(d.rect, i);
+  }
+  for (const a of atlases) if (a.extra) a.count = a.extra.n0 + a.extra.rects.length;
+}
+/** Same result as addDirFrameRects, yielding between sprite batches once a startup slice is spent. */
+export async function addDirFrameRectsSliced(registry: AssetRegistry, atlases: AtlasRT[]): Promise<void> {
+  const byId = new Map(atlases.map((a) => [a.id, a]));
+  for (const a of atlases) if (a.extra) { a.count = a.extra.n0; delete a.extra; }
+  let n = 0;
+  for (const sp of registry.allSprites()) {
+    for (const an of sp.animList) for (const d of an.dirFrames ?? []) {
+      if (!d.rect) continue; const a = byId.get(d.atlas.id); if (!a) continue;
+      const e = (a.extra ??= { n0: a.count, rects: [], byKey: new Map(), byRect: new Map() }); if (e.byRect.has(d.rect)) continue;
+      const k = `${d.rect.x},${d.rect.y},${d.rect.w},${d.rect.h}`;
+      let i = e.byKey.get(k); if (i === undefined) { i = e.n0 + e.rects.length; e.byKey.set(k, i); e.rects.push(d.rect); }
+      e.byRect.set(d.rect, i);
+    }
+    if ((++n & 31) === 0) await yieldStartupSlice();
   }
   for (const a of atlases) if (a.extra) a.count = a.extra.n0 + a.extra.rects.length;
 }
