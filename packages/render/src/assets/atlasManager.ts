@@ -562,11 +562,90 @@ export function resizeImage(im: ImageLike, w: number, h: number, q: "high" | "pi
 }
 const resizeBy = (im: ImageLike, k: number, q: "high" | "pixelated"): Promise<ImageLike> => resizeImage(im, Math.max(1, Math.floor(im.width * k)), Math.max(1, Math.floor(im.height * k)), q);
 
+/**
+ * Downsample a character/wearable tintmask without letting transparent/outline (0,0,0) pixels
+ * wipe out adjacent tinted silhouette pixels. Nearest-neighbor point sampling at sideShift=1..2
+ * dropped R/G to 0 on 2x2/4x4 rim blocks, leaving bright cel-shaded neutral highlights raw white
+ * (visible as shifting white squares on faces and backs of heads in hair across facing directions).
+ * Takes the per-channel max over each source block and resolves mutually-exclusive R/G seams by
+ * dominant channel sum so two-tone edges never double-tint.
+ */
+export function downsampleTintMaskPixels(src: Uint8ClampedArray, sw: number, sh: number, dw: number, dh: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(dw * dh * 4);
+  for (let dy = 0; dy < dh; dy++) {
+    const y0 = Math.floor((dy * sh) / dh);
+    const y1 = Math.min(sh, Math.max(y0 + 1, Math.floor(((dy + 1) * sh) / dh)));
+    for (let dx = 0; dx < dw; dx++) {
+      const x0 = Math.floor((dx * sw) / dw);
+      const x1 = Math.min(sw, Math.max(x0 + 1, Math.floor(((dx + 1) * sw) / dw)));
+      let rMax = 0, gMax = 0, rSum = 0, gSum = 0, both = false;
+      for (let y = y0; y < y1; y++) {
+        let off = (y * sw + x0) * 4;
+        for (let x = x0; x < x1; x++, off += 4) {
+          const r = src[off]!, g = src[off + 1]!;
+          if (r > rMax) rMax = r;
+          if (g > gMax) gMax = g;
+          rSum += r; gSum += g;
+          if (r > 10 && g > 10) both = true;
+        }
+      }
+      let ro = rMax, go = gMax;
+      if (rMax > 0 && gMax > 0 && !both) {
+        if (gSum > rSum) ro = 0; else go = 0;
+      }
+      const di = (dy * dw + dx) * 4;
+      out[di] = ro; out[di + 1] = go; out[di + 2] = 0; out[di + 3] = 255;
+    }
+  }
+  return out;
+}
+
+let tintScratchCanvas: OffscreenCanvas | HTMLCanvasElement | null = null;
+let tintScratchCtx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null = null;
+function readPixelsForTint(im: ImageLike | ImageData): { data: Uint8ClampedArray; w: number; h: number } | null {
+  if (typeof ImageData !== "undefined" && im instanceof ImageData) return { data: im.data, w: im.width, h: im.height };
+  const w = im.width, h = im.height;
+  if (w <= 0 || h <= 0) return null;
+  if (!tintScratchCanvas) {
+    if (typeof OffscreenCanvas !== "undefined") tintScratchCanvas = new OffscreenCanvas(w, h);
+    else if (typeof document !== "undefined" && typeof document.createElement === "function") tintScratchCanvas = document.createElement("canvas");
+    else return null;
+    tintScratchCtx = tintScratchCanvas.getContext("2d", { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+  }
+  if (!tintScratchCtx) return null;
+  if (tintScratchCanvas.width !== w || tintScratchCanvas.height !== h) { tintScratchCanvas.width = w; tintScratchCanvas.height = h; }
+  tintScratchCtx.clearRect(0, 0, w, h);
+  try { tintScratchCtx.drawImage(im as CanvasImageSource, 0, 0); } catch { return null; }
+  return { data: tintScratchCtx.getImageData(0, 0, w, h).data, w, h };
+}
+
+/** Resize a tintmask image, using non-zero-preserving max/dominant downsampling when shrinking. */
+export async function resizeTintMask(im: ImageLike | ImageData, w: number, h: number): Promise<ImageLike> {
+  const isImageData = typeof ImageData !== "undefined" && im instanceof ImageData;
+  if (!isImageData && im.width === w && im.height === h) return im as ImageLike;
+  if (w < im.width || h < im.height) {
+    return sliced(async () => {
+      const src = readPixelsForTint(im);
+      if (src && typeof ImageData !== "undefined") {
+        const out = downsampleTintMaskPixels(src.data, src.w, src.h, w, h);
+        const imgData = new ImageData(new Uint8ClampedArray(out.buffer as ArrayBuffer, out.byteOffset, out.byteLength), w, h);
+        if (typeof createImageBitmap === "function") {
+          return await createImageBitmap(imgData, { premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions) as ImageLike;
+        }
+        return imgData as unknown as ImageLike;
+      }
+      return await createImageBitmap(im as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: "pixelated", premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions) as ImageLike;
+    });
+  }
+  if (!isImageData) return resizeImage(im as ImageLike, w, h, "pixelated");
+  return sliced(() => createImageBitmap(im as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: "pixelated", premultiplyAlpha: "none", colorSpaceConversion: "none" } as ImageBitmapOptions) as Promise<ImageLike>);
+}
+
 /** Halve emissive + mask images for the half-size side arrays (no-op without createImageBitmap). */
 async function halveSide(list: AtlasRT[], shift: number = SIDE_SHIFT): Promise<boolean> {
   if (typeof createImageBitmap !== "function" || shift === 0) return false;
   const k = 1 / (1 << shift);
-  await Promise.all(list.map(async (a) => { if (a.emis) a.emis = await resizeBy(a.emis, k, "high"); for (const m of Object.keys(a.masks) as MaskName[]) a.masks[m] = await resizeBy(a.masks[m]!, k, "pixelated"); }));
+  await Promise.all(list.map(async (a) => { if (a.emis) a.emis = await resizeBy(a.emis, k, "high"); for (const m of Object.keys(a.masks) as MaskName[]) { const src = a.masks[m]!; a.masks[m] = m === "tintmask" ? await resizeTintMask(src, Math.max(1, Math.floor(src.width * k)), Math.max(1, Math.floor(src.height * k))) : await resizeBy(src, k, "pixelated"); } }));
   return true;
 }
 
@@ -575,7 +654,7 @@ async function scaleList(list: AtlasRT[], k: number): Promise<void> {
   if (typeof createImageBitmap !== "function") return;
   await Promise.all(list.map(async (a) => {
     a.img = await resizeBy(a.img!, k, "high"); if (a.emis) a.emis = await resizeBy(a.emis, k, "high");
-    for (const m of Object.keys(a.masks) as MaskName[]) a.masks[m] = await resizeBy(a.masks[m]!, k, "pixelated");
+    for (const m of Object.keys(a.masks) as MaskName[]) { const src = a.masks[m]!; a.masks[m] = m === "tintmask" ? await resizeTintMask(src, Math.max(1, Math.floor(src.width * k)), Math.max(1, Math.floor(src.height * k))) : await resizeBy(src, k, "pixelated"); }
     a.scale *= k;
   }));
 }
@@ -1632,7 +1711,7 @@ export class AtlasManager {
     // arrays with no pool residency for that whole window (undressed bodies, held frames from a dead layout, a stranger's
     // head at the feet) - the old state is replaced only at the swap below, where `settling` starts
     this.planningRebuild = true;
-    const lowMem = this.textureBudgetMB <= 256; this.sideShift = lowMem ? SIDE_SHIFT_LOWMEM : SIDE_SHIFT;
+    const lowMem = this.textureBudgetMB <= 256; this.sideShift = this.characterOnly ? 0 : (lowMem ? SIDE_SHIFT_LOWMEM : SIDE_SHIFT);
     const groups: { cls: PoolClass; lazy: AtlasRT[]; minSlots: number; cap: boolean; /** wear split: fraction of the 1x working set */ share?: number }[] = [];
     const wear = lazyList.filter((a) => a.lazy!.pool === 0), veh = lazyList.filter((a) => a.lazy!.pool === 1), bld = lazyList.filter((a) => a.lazy!.pool === 2), body = lazyList.filter((a) => a.lazy!.pool === 3); const [strm, strmBig] = splitStreamPages(lazyList.filter((a) => a.lazy!.pool === 4)); const deferredAll = lazyList.filter((a) => a.lazy!.pool === 5); const zombies = deferredAll.filter((a) => ZOMBIE_SHEET_RE.test(a.key)), deferred = deferredAll.filter((a) => !ZOMBIE_SHEET_RE.test(a.key));
     // ADR-220: character pools (bodies, then wearables) come first and stay in the main RGBA8 colour array: their pages are
@@ -2480,6 +2559,12 @@ export class AtlasManager {
       const t = mk(true, win.count);
       for (const a of list) { const im = a.masks[m]; if (im) sub(im, a, win); }
       mip();
+      if (m === "tintmask") {
+        const sideS = Math.max(1, this.layerSize >> this.sideShift);
+        const sideLevels = Math.floor(Math.log2(sideS)) + 1;
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, sideLevels > 1 ? 0x2700 /* NEAREST_MIPMAP_NEAREST */ : gl.NEAREST);
+      }
       return t;
     };
     this.sheenTex = maskArray("sheen"); this.swayTex = maskArray("sway"); this.tintMaskTex = maskArray("tintmask");
@@ -3004,7 +3089,16 @@ export class AtlasManager {
       }
       return out;
     };
-    const [cc, tc, ec] = await Promise.all([chain(img, "high"), tint ? chain(tint, "pixelated") : Promise.resolve(null), emi ? chain(emi, "high") : Promise.resolve(null)]);
+    const tintChain = async (im: ImageLike): Promise<ImageLike[]> => {
+      const out: ImageLike[] = []; let w = W, h = H; let cur = im;
+      const levels = Math.floor(Math.log2(this.layerSize)) + 1;
+      for (let l = 0; l < levels; l++) {
+        if (cur.width !== w || cur.height !== h) cur = await resizeTintMask(cur, w, h);
+        out.push(cur); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
+      }
+      return out;
+    };
+    const [cc, tc, ec] = await Promise.all([chain(img, "high"), tint ? tintChain(tint) : Promise.resolve(null), emi ? chain(emi, "high") : Promise.resolve(null)]);
     if (g !== this.gen) return;
     // ADR-797: the upload turn is taken HERE, in the frame the upload actually happens — it used to be
     // taken before the mip chain above, so up to PAGE_CONCURRENCY page-ins could all pass the gate on
@@ -3092,11 +3186,11 @@ export class AtlasManager {
     const tintP = (async (): Promise<ImageLike[] | null> => {
       if (!p.tint) return null;
       let base: ImageLike | null = null;
-      const k2 = os.scale >= 2 ? (p2 as { masksKtx2?: Partial<Record<MaskName, string>> } | undefined)?.masksKtx2?.tintmask ?? src.masksKtx2?.tintmask : src.masksKtx2?.tintmask; if (k2) { const r = await loadKtx2Rgba(k2); if (r) { base = await bmp(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), sideW, sideH, "pixelated"); this.ktx2Stats.masks++; } }
+      const k2 = os.scale >= 2 ? (p2 as { masksKtx2?: Partial<Record<MaskName, string>> } | undefined)?.masksKtx2?.tintmask ?? src.masksKtx2?.tintmask : src.masksKtx2?.tintmask; if (k2) { const r = await loadKtx2Rgba(k2); if (r) { base = await resizeTintMask(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), sideW, sideH); this.ktx2Stats.masks++; } }
       if (!base) for (const u of tintUrls) { try { base = await this.loader(u); break; } catch { /* next */ } }
       if (!base) return null;
       const out: ImageLike[] = []; let w = sideW, h = sideH, cur = base; const n = Math.floor(Math.log2(Math.max(1, this.layerSize >> this.sideShift))) + 1;
-      for (let l = 0; l < n; l++) { if (cur.width !== w || cur.height !== h) cur = await bmp(cur, w, h, "pixelated"); out.push(cur); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
+      for (let l = 0; l < n; l++) { if (cur.width !== w || cur.height !== h) cur = await resizeTintMask(cur, w, h); out.push(cur); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
       return out;
     })();
     const emisP = (async (): Promise<ImageLike[] | null> => {
@@ -3184,11 +3278,11 @@ export class AtlasManager {
     const tintP = (async (): Promise<ImageLike[] | null> => {
       if (!p.tint) return null;
       let base: ImageLike | null = null;
-      const k2 = ak >= 2 ? (p2 as { masksKtx2?: Partial<Record<MaskName, string>> } | undefined)?.masksKtx2?.tintmask ?? src.masksKtx2?.tintmask : src.masksKtx2?.tintmask; if (k2) { const r = await loadKtx2Rgba(k2); if (r) { base = await bmp(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), sideW, sideH, "pixelated"); this.ktx2Stats.masks++; } }
+      const k2 = ak >= 2 ? (p2 as { masksKtx2?: Partial<Record<MaskName, string>> } | undefined)?.masksKtx2?.tintmask ?? src.masksKtx2?.tintmask : src.masksKtx2?.tintmask; if (k2) { const r = await loadKtx2Rgba(k2); if (r) { base = await resizeTintMask(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), sideW, sideH); this.ktx2Stats.masks++; } }
       if (!base) for (const u of tintUrls) { try { base = await this.loader(u); break; } catch { /* next */ } }
       if (!base) return null;
       const out: ImageLike[] = []; let w = sideW, h = sideH, cur = base; const n = Math.floor(Math.log2(Math.max(1, this.layerSize >> this.sideShift))) + 1;
-      for (let l = 0; l < n; l++) { if (cur.width !== w || cur.height !== h) cur = await bmp(cur, w, h, "pixelated"); out.push(cur); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
+      for (let l = 0; l < n; l++) { if (cur.width !== w || cur.height !== h) cur = await resizeTintMask(cur, w, h); out.push(cur); if (w === 1 && h === 1) break; w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
       return out;
     })();
     const emisP = (async (): Promise<ImageLike[] | null> => {

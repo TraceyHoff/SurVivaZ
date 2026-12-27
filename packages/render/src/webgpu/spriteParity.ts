@@ -35,7 +35,7 @@ export class TeeAtlasGl {
   deleteTexture(t: WebGLTexture | null): void { this.gl.deleteTexture(t); this.storage.deleteTexture(this.s(t)); if (t) this.map.delete(t); }
   bindTexture(target: number, t: WebGLTexture | null): void { this.gl.bindTexture(target, t); this.storage.bindTexture(target, this.s(t)); }
   texParameteri(a: number, b: number, c: number): void {
-    if (this.opts.noMips && b === this.gl.TEXTURE_MIN_FILTER && (c === this.gl.LINEAR_MIPMAP_LINEAR || c === this.gl.LINEAR_MIPMAP_NEAREST || c === this.gl.NEAREST_MIPMAP_LINEAR)) c = this.gl.LINEAR;
+    if (this.opts.noMips && b === this.gl.TEXTURE_MIN_FILTER) { if (c === this.gl.LINEAR_MIPMAP_LINEAR || c === this.gl.LINEAR_MIPMAP_NEAREST || c === this.gl.NEAREST_MIPMAP_LINEAR) c = this.gl.LINEAR; else if (c === 0x2700 /* NEAREST_MIPMAP_NEAREST */) c = this.gl.NEAREST; }
     this.gl.texParameteri(a, b, c); this.storage.texParameteri(a, b, c);
   }
   pixelStorei(a: number, b: number | boolean): void { this.gl.pixelStorei(a, b as number); this.storage.pixelStorei(a, b as number); }
