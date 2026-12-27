@@ -202,12 +202,12 @@ export function visibilityFromWeather(ws: WeatherLevels): { strength: number; ra
   if (s <= 0.02) return { strength: 0, radius: 2.6 };
   const c = Math.min(1, s);
   const radius = 2.6 - 1.85 * c;
-  // Heavy Fog and non-fog weather keep the ADR-756 radius verbatim. Medium Fog widens it by 1.35x,
-  // Light Fog by 2x.
+  // Non-fog weather keeps the ADR-756 radius verbatim. Relative to the original fog radius, Heavy Fog
+  // is 1.18x, Medium Fog 1.35x and Light Fog 2x.
   const tier = fogTierLevel(ws);
   const dens = fogDensityLevel(ws);
-  if (tier <= 0 || dens >= 2) return { strength: c, radius };
-  const scale = dens <= 1 ? 2.0 - 0.65 * dens : 1.35 - 0.35 * (dens - 1);
+  if (tier <= 0) return { strength: c, radius };
+  const scale = dens <= 1 ? 2.0 - 0.65 * dens : 1.35 - 0.17 * (dens - 1);
   return { strength: c, radius: radius * (1 + (scale - 1) * tier) };
 }
 
@@ -223,11 +223,11 @@ export function fogTierLevel(ws: WeatherLevels): number {
   return Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
 }
 
-/** Fog's contribution to weather dimming and shadows: Light and Medium Fog dim the scene less; Heavy Fog is the original. */
+/** Fog's contribution to weather dimming and shadows: Light, Medium and Heavy Fog dim the scene progressively. */
 export function fogLightingLevel(ws: WeatherLevels): number {
   const tier = fogTierLevel(ws), d = fogDensityLevel(ws);
-  if (tier <= 0 || d >= 2) return ws.fog;
-  const scale = d <= 1 ? 0.25 + 0.30 * d : 0.55 + 0.45 * (d - 1);
+  if (tier <= 0) return ws.fog;
+  const scale = d <= 1 ? 0.25 + 0.30 * d : 0.55 + 0.30 * (d - 1);
   return ws.fog * (1 + (scale - 1) * tier);
 }
 
@@ -235,26 +235,26 @@ export function fogLightingLevel(ws: WeatherLevels): number {
  * Three fog densities: Canvas2D fallback parameters mirroring the composite shader's density branch.
  * veil = flat fog veil alpha multiplier; inner = where the radial sight veil starts closing, as a
  * fraction of its radius; cap = max edge blend; roll = strength of the extra drifting mist wisps.
- * Heavy Fog (and non-fog weather) use the original values: 0.32, 0.55, 0.97, 0.
+ * Non-fog weather uses the original values: 0.32, 0.55, 0.97, 0. Heavy Fog uses 0.25, 0.50, 0.80, 0.
  */
 export function canvasFogDensityParams(ws: WeatherLevels): { veil: number; inner: number; cap: number; roll: number; density: number; tier: number } {
   const d = fogDensityLevel(ws), tier = fogTierLevel(ws);
-  if (tier <= 0 || d >= 2) return { veil: 0.32, inner: 0.55, cap: 0.97, roll: 0, density: d, tier };
+  if (tier <= 0) return { veil: 0.32, inner: 0.55, cap: 0.97, roll: 0, density: d, tier };
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
   let v: [number, number, number, number];
   if (d <= 1) v = [lerp(0.08, 0.18, d), lerp(0.40, 0.45, d), lerp(0.36, 0.64, d), lerp(0.05, 0.05, d)];
-  else { const t = d - 1; v = [lerp(0.18, 0.32, t), lerp(0.45, 0.55, t), lerp(0.64, 0.97, t), lerp(0.05, 0, t)]; }
+  else { const t = d - 1; v = [lerp(0.18, 0.25, t), lerp(0.45, 0.50, t), lerp(0.64, 0.80, t), lerp(0.05, 0, t)]; }
   return { veil: lerp(0.32, v[0], tier), inner: lerp(0.55, v[1], tier), cap: lerp(0.97, v[2], tier), roll: v[3] * tier, density: d, tier };
 }
 
-/** Canvas2D outer-layer alpha: for Light / Medium Fog, limit the combined base veil, wisps and outer layer to the tier cap. */
+/** Canvas2D outer-layer alpha: for all fog tiers, limit the combined base veil, wisps and outer layer to the tier cap. */
 export function canvasFogOuterAlpha(ws: WeatherLevels, strength: number): number {
   const p = canvasFogDensityParams(ws);
   const outer = strength * p.cap;
-  if (p.tier <= 0 || p.density >= 2) return outer;
+  if (p.tier <= 0) return outer;
   const d = p.density;
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-  const limit = d <= 1 ? lerp(0.36, 0.64, d) : lerp(0.64, 1, d - 1);
+  const limit = d <= 1 ? lerp(0.36, 0.64, d) : lerp(0.64, 0.80, d - 1);
   const base = ws.fog > 0.02 ? ws.fog * p.veil : 0;
   const wisp = ws.fog > 0.02 ? Math.min(0.6, ws.fog * p.roll * 1.6) : 0;
   const under = 1 - (1 - base) * (1 - wisp);

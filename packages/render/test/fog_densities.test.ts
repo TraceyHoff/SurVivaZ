@@ -1,5 +1,5 @@
 /**
- * Three fog densities (render): Heavy Fog (12) keeps the original fog look verbatim; Medium Fog (11)
+ * Three fog densities (render): Heavy Fog (12) is the densest, still translucent tier; Medium Fog (11)
  * is a translucent haze and Light Fog (4) an airy mist — identically in the WebGL2 composite (GLSL),
  * the WebGPU composite (WGSL + UBO) and the Canvas2D fallback. Non-fog weather keeps its original haze.
  */
@@ -47,7 +47,7 @@ describe("three fog densities: weather table", () => {
     expect([l.fogTier, m.fogTier, h.fogTier]).toEqual([1, 1, 1]);
     expect(fogLightingLevel(l)).toBeCloseTo(0.25, 6);
     expect(fogLightingLevel(m)).toBeCloseTo(0.55, 6);
-    expect(fogLightingLevel(h)).toBe(1);
+    expect(fogLightingLevel(h)).toBeCloseTo(0.85, 6);
   });
   it("WeatherState eases smoothly between tiers and snaps exactly", () => {
     const ws = new WeatherState();
@@ -78,10 +78,13 @@ describe("three fog densities: weather table", () => {
 });
 
 describe("three fog densities: visibility radius", () => {
-  it("Heavy Fog and non-fog weather keep the ADR-756 radius exactly", () => {
+  it("non-fog weather keeps the ADR-756 radius; Heavy Fog widens the original fog radius by 18%", () => {
     expect(visibilityFromWeather(levels({ fog: 1 }))).toEqual({ strength: 1, radius: 0.75 });
-    expect(visibilityFromWeather(tier(2))).toEqual({ strength: 1, radius: 0.75 });
-    expect(visibilityFromWeather(weatherTargets(WeatherKindId.HeavyFog, 0.5))).toEqual({ strength: 0.5, radius: 2.6 - 1.85 * 0.5 });
+    expect(visibilityFromWeather(tier(2)).strength).toBe(1);
+    expect(visibilityFromWeather(tier(2)).radius).toBeCloseTo(0.75 * 1.18, 6);
+    const half = visibilityFromWeather(weatherTargets(WeatherKindId.HeavyFog, 0.5));
+    expect(half.strength).toBe(0.5);
+    expect(half.radius).toBeCloseTo((2.6 - 1.85 * 0.5) * 1.18, 6);
     expect(visibilityFromWeather(levels({ storm: 1 }))).toEqual({ strength: 0.9, radius: 2.6 - 1.85 * 0.9 });
   });
   it("light fog sees farther than medium, medium farther than heavy, with monotonic transitions", () => {
@@ -118,7 +121,7 @@ describe("three fog densities: composite uniforms (WebGL2 + WebGPU)", () => {
     expect(packCompositeUniforms(compositeUniforms(params({})), false)[53]).toBe(0);
     expect(packCompositeUniforms(compositeUniforms(params({})), false)[54]).toBe(0);
   });
-  it("GLSL and WGSL keep the original math for Heavy Fog and only alter Light / Medium Fog", () => {
+  it("GLSL and WGSL keep the original math for non-fog weather and share all three fog tiers", () => {
     const gl = COMPOSITE_GLSL.fs;
     expect(gl).toContain("float fogAmt = clamp(uFog * (0.45 + 0.75 * n), 0.0, 0.92);");
     expect(gl).toContain("uniform float uFogDensity;");
@@ -128,17 +131,20 @@ describe("three fog densities: composite uniforms (WebGL2 + WebGPU)", () => {
     expect(COMPOSITE_WGSL).toContain("clamp(u.e.y, 0.0, 2.0)");
     expect(COMPOSITE_WGSL).toContain("clamp(u.e.z, 0.0, 1.0)");
     expect(COMPOSITE_WGSL).toContain("var visInner = 0.55; var visCap = 0.97;");
-    for (const k of ["if (fogTier > 0.0 && fogDens < 2.0)", "0.05 + 0.16 * smoothstep(0.30, 0.70, roll)", "0.16 + 0.22 * roll", "mix(0.36, 0.64, fogDens)", "mix(0.40, 0.45, fogDens)"]) {
+    for (const k of ["if (fogTier > 0.0)", "0.05 + 0.16 * smoothstep(0.30, 0.70, roll)", "0.16 + 0.22 * roll", "0.28 + 0.32 * roll", "mix(0.36, 0.64, fogDens)", "mix(0.40, 0.45, fogDens)", "mix(0.45, 0.50, fogDens - 1.0)", "mix(0.64, 0.80, fogDens - 1.0)"]) {
       expect(gl).toContain(k); expect(COMPOSITE_WGSL).toContain(k);
     }
   });
 });
 
 describe("three fog densities: Canvas2D fallback parity", () => {
-  it("Heavy Fog and non-fog weather use the original veil 0.32, inner 0.55, cap 0.97 and no extra mist", () => {
-    expect(canvasFogDensityParams(tier(2))).toEqual({ veil: 0.32, inner: 0.55, cap: 0.97, roll: 0, density: 2, tier: 1 });
+  it("Heavy Fog is translucent and non-fog weather keeps the original veil 0.32, inner 0.55 and cap 0.97", () => {
+    expect(canvasFogDensityParams(tier(2))).toEqual({ veil: 0.25, inner: 0.50, cap: 0.80, roll: 0, density: 2, tier: 1 });
     expect(canvasFogDensityParams(levels({ fog: 1 }))).toEqual({ veil: 0.32, inner: 0.55, cap: 0.97, roll: 0, density: 0, tier: 0 });
-    expect(canvasFogOuterAlpha(tier(2), 1)).toBe(0.97);
+    expect(canvasFogOuterAlpha(levels({ fog: 1 }), 1)).toBe(0.97);
+    const heavy = 1 - (1 - 0.25) * (1 - canvasFogOuterAlpha(tier(2), 1));
+    expect(heavy).toBeCloseTo(0.80, 6);
+    expect(canvasFogDensityParams(tier(2)).cap).toBeGreaterThan(canvasFogDensityParams(tier(1)).cap);
   });
   it("light and medium fog use thinner veils, wider views and translucent outer caps", () => {
     const l = canvasFogDensityParams(tier(0)), m = canvasFogDensityParams(tier(1)), h = canvasFogDensityParams(tier(2));

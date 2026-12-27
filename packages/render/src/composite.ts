@@ -99,16 +99,17 @@ void main() {
   float n = fbm(wp + vec2(uTime * (0.04 + 0.12 * uWind), uTime * 0.015));
   float fogAmt = clamp(uFog * (0.45 + 0.75 * n), 0.0, 0.92);
   vec3 fogCol = uFogColor * (0.3 + 0.7 * clamp(dot(uAmbient, vec3(0.33)), 0.0, 1.0)) + light * 0.06;
-  // three fog densities: Heavy Fog (2) and non-fog weather keep the original fog math verbatim;
+  // three fog densities: non-fog weather keeps the original fog math; Heavy Fog (2) is the densest tier;
   // Light Fog is an airy mist with drifting wisps, Medium Fog a translucent haze.
   float fogDens = clamp(uFogDensity, 0.0, 2.0);
   float fogTier = clamp(uFogTier, 0.0, 1.0);
-  if (fogTier > 0.0 && fogDens < 2.0) {
+  if (fogTier > 0.0) {
     float n2 = fbm(wp * 1.85 + vec2(-uTime * 0.035, uTime * (0.022 + 0.06 * uWind)) + vec2(17.0, 9.0));
     float roll = mix(n, n2, 0.6);
     float lit = clamp(uFog * (0.05 + 0.16 * smoothstep(0.30, 0.70, roll)), 0.0, 0.22);
     float med = clamp(uFog * (0.16 + 0.22 * roll), 0.0, 0.40);
-    float tierAmt = fogDens <= 1.0 ? mix(lit, med, fogDens) : mix(med, fogAmt, fogDens - 1.0);
+    float hvy = clamp(uFog * (0.28 + 0.32 * roll), 0.0, 0.60);
+    float tierAmt = fogDens <= 1.0 ? mix(lit, med, fogDens) : mix(med, hvy, fogDens - 1.0);
     fogAmt = mix(fogAmt, tierAmt, fogTier);
   }
   col = mix(col, fogCol, fogAmt);
@@ -116,19 +117,19 @@ void main() {
     vec2 ts = vec2(textureSize(uScene, 0));
     vec2 vd = (vUv - 0.5) * vec2(ts.x / max(1.0, ts.y), 1.0);
     float visInner = 0.55, visCap = 0.97;
-    if (fogTier > 0.0 && fogDens < 2.0) {
-      float tierInner = fogDens <= 1.0 ? mix(0.40, 0.45, fogDens) : mix(0.45, 0.55, fogDens - 1.0);
-      float tierCap = fogDens <= 1.0 ? mix(0.36, 0.64, fogDens) : mix(0.64, 0.97, fogDens - 1.0);
+    if (fogTier > 0.0) {
+      float tierInner = fogDens <= 1.0 ? mix(0.40, 0.45, fogDens) : mix(0.45, 0.50, fogDens - 1.0);
+      float tierCap = fogDens <= 1.0 ? mix(0.36, 0.64, fogDens) : mix(0.64, 0.80, fogDens - 1.0);
       visInner = mix(0.55, tierInner, fogTier);
       visCap = mix(0.97, tierCap, fogTier);
     }
     float visAmt = clamp(uVis * smoothstep(uVisRadius * visInner, uVisRadius, length(vd) * 2.0), 0.0, visCap);
-    if (fogTier > 0.0 && fogDens < 2.0) { // keep the combined Light / Medium veil translucent
-      float limit = fogDens <= 1.0 ? mix(0.36, 0.64, fogDens) : mix(0.64, 1.0, fogDens - 1.0);
+    if (fogTier > 0.0) { // keep the combined fog veil translucent
+      float limit = fogDens <= 1.0 ? mix(0.36, 0.64, fogDens) : mix(0.64, 0.80, fogDens - 1.0);
       float allowed = max(0.0, 1.0 - (1.0 - limit) / max(0.0001, 1.0 - fogAmt));
       // Spread the remaining opacity over the whole fade instead of clipping it into a ring.
       // Drifting noise bends the edge slightly so the Light / Medium mist is not a perfect circle.
-      float soft = clamp(2.0 - fogDens, 0.0, 1.0);
+      float soft = 1.0;
       float mistDist = length(vd) * 2.0 * (1.0 + (n - 0.47) * 0.22 * soft);
       float radial = smoothstep(uVisRadius * visInner, uVisRadius, mistDist);
       float smoothVis = radial * min(min(uVis, visCap), allowed);

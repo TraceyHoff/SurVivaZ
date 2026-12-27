@@ -110,16 +110,17 @@ fn scr(uv: vec2f) -> vec2f { return select(vec2f(uv.x, 1.0 - uv.y), uv, u.d.y > 
   let n = fbm(wp + vec2f(uTime * (0.04 + 0.12 * u.a5.w), uTime * 0.015));
   var fogAmt = clamp(u.a0.w * (0.45 + 0.75 * n), 0.0, 0.92);
   let fogCol = u.a1.xyz * (0.3 + 0.7 * clamp(dot(u.a0.xyz, vec3f(0.33)), 0.0, 1.0)) + light * 0.06;
-  // three fog densities (u.e.y; u.e.z = fog-tier blend): Heavy Fog (2) and non-fog weather keep the
-  // original fog math verbatim; Light Fog is an airy mist with drifting wisps, Medium Fog a translucent haze.
+  // three fog densities (u.e.y; u.e.z = fog-tier blend): non-fog weather keeps the
+  // original fog math; Heavy Fog (2) is the densest tier; Light Fog is an airy mist with drifting wisps, Medium Fog a translucent haze.
   let fogDens = clamp(u.e.y, 0.0, 2.0);
   let fogTier = clamp(u.e.z, 0.0, 1.0);
-  if (fogTier > 0.0 && fogDens < 2.0) {
+  if (fogTier > 0.0) {
     let n2 = fbm(wp * 1.85 + vec2f(-uTime * 0.035, uTime * (0.022 + 0.06 * u.a5.w)) + vec2f(17.0, 9.0));
     let roll = mix(n, n2, 0.6);
     let lit = clamp(u.a0.w * (0.05 + 0.16 * smoothstep(0.30, 0.70, roll)), 0.0, 0.22);
     let med = clamp(u.a0.w * (0.16 + 0.22 * roll), 0.0, 0.40);
-    let tierAmt = select(mix(med, fogAmt, fogDens - 1.0), mix(lit, med, fogDens), fogDens <= 1.0);
+    let hvy = clamp(u.a0.w * (0.28 + 0.32 * roll), 0.0, 0.60);
+    let tierAmt = select(mix(med, hvy, fogDens - 1.0), mix(lit, med, fogDens), fogDens <= 1.0);
     fogAmt = mix(fogAmt, tierAmt, fogTier);
   }
   col = mix(col, fogCol, fogAmt);
@@ -127,19 +128,19 @@ fn scr(uv: vec2f) -> vec2f { return select(vec2f(uv.x, 1.0 - uv.y), uv, u.d.y > 
     let ts = textureDimensions(uScene);
     let vd = (vUv - vec2f(0.5)) * vec2f(f32(ts.x) / max(1.0, f32(ts.y)), 1.0);
     var visInner = 0.55; var visCap = 0.97;
-    if (fogTier > 0.0 && fogDens < 2.0) {
-      let tierInner = select(mix(0.45, 0.55, fogDens - 1.0), mix(0.40, 0.45, fogDens), fogDens <= 1.0);
-      let tierCap = select(mix(0.64, 0.97, fogDens - 1.0), mix(0.36, 0.64, fogDens), fogDens <= 1.0);
+    if (fogTier > 0.0) {
+      let tierInner = select(mix(0.45, 0.50, fogDens - 1.0), mix(0.40, 0.45, fogDens), fogDens <= 1.0);
+      let tierCap = select(mix(0.64, 0.80, fogDens - 1.0), mix(0.36, 0.64, fogDens), fogDens <= 1.0);
       visInner = mix(0.55, tierInner, fogTier);
       visCap = mix(0.97, tierCap, fogTier);
     }
     var visAmt = clamp(u.d.z * smoothstep(u.d.w * visInner, u.d.w, length(vd) * 2.0), 0.0, visCap);
-    if (fogTier > 0.0 && fogDens < 2.0) { // keep the combined Light / Medium veil translucent
-      let limit = select(mix(0.64, 1.0, fogDens - 1.0), mix(0.36, 0.64, fogDens), fogDens <= 1.0);
+    if (fogTier > 0.0) { // keep the combined fog veil translucent
+      let limit = select(mix(0.64, 0.80, fogDens - 1.0), mix(0.36, 0.64, fogDens), fogDens <= 1.0);
       let allowed = max(0.0, 1.0 - (1.0 - limit) / max(0.0001, 1.0 - fogAmt));
       // Spread the remaining opacity over the whole fade instead of clipping it into a ring.
       // Drifting noise bends the edge slightly so the Light / Medium mist is not a perfect circle.
-      let soft = clamp(2.0 - fogDens, 0.0, 1.0);
+      let soft = 1.0;
       let mistDist = length(vd) * 2.0 * (1.0 + (n - 0.47) * 0.22 * soft);
       let radial = smoothstep(u.d.w * visInner, u.d.w, mistDist);
       var smoothVis = radial * min(min(u.d.z, visCap), allowed);

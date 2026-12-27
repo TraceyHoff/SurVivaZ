@@ -709,9 +709,9 @@ export class Canvas2DRenderer {
     const g = this.ctx, w = this.w, h = this.h;
     if (w <= 0 || h <= 0) return;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    const dens = canvasFogDensityParams(wt); // three fog densities (Heavy = the original 0.32 veil)
+    const dens = canvasFogDensityParams(wt); // three fog densities (non-fog weather keeps the original 0.32 veil)
     if (wt.fog > 0.02) { g.fillStyle = `rgba(203,212,220,${(wt.fog * dens.veil).toFixed(3)})`; g.fillRect(0, 0, w, h); }
-    // Three fog densities: Light / Medium add soft drifting mist wisps. Heavy Fog (roll 0) is the original fog.
+    // Three fog densities: Light / Medium add soft drifting mist wisps. Heavy Fog (roll 0) is a denser, translucent veil.
     if (dens.roll > 0 && wt.fog > 0.02) {
       const edge = 0.6;
       for (let i = 0; i < 5; i++) {
@@ -737,8 +737,8 @@ export class Canvas2DRenderer {
       const grad = g.createRadialGradient(w / 2, h / 2, R * dens.inner, w / 2, h / 2, Math.max(R, R * dens.inner + 1));
       const outer = canvasFogOuterAlpha(wt, vis.strength);
       grad.addColorStop(0, "rgba(203,212,220,0)");
-      // Light / Medium Fog: match the shaders' smoothstep so the fade has no visible inner or outer ring.
-      const soft = dens.tier * Math.max(0, Math.min(1, 2 - dens.density));
+      // All fog tiers: match the shaders' smoothstep so the fade has no visible inner or outer ring.
+      const soft = dens.tier;
       if (soft > 0) {
         for (let i = 1; i < 8; i++) {
           const t = i / 8, s = t * t * (3 - 2 * t);
