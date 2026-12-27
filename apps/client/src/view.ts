@@ -45,7 +45,7 @@ import { Fishing } from "@engine/gameplay";
 import { FishCaught, fishWaterClass, isRiverAt, isWaterFrozen, rollFishSpecies } from "@engine/gameplay"; // ADR-808: jumping fish (catch event + ambient species sampler)
 import { harnessOverlayKey, idleGrazing, LAYER_KEY, MOUNT_GAIT_ANIM, MOUNT_SHEET_WILD, mountActOf, mountForeKey, mountGait, mountSpriteKeyOf, riderPose, riderStartTick, saddleOverlayKey, screenNeutralShift, swimClipPx, type MountAct } from "./mount-render.js";
 import { AssetRegistry as AssetRegistryClass } from "@engine/assets";
-import { gameplayDefs, rotationSteps, rotParts, animalDefs, animalDrawScale, LootBag, Animal, Health, Survival, Zombie, ResourceNode, CraftingStation, Fuel, AnimState as GAnim, BuildPiece as GPiece, Dead, Wetness, BodyTemp, Emitter, PieceLink, STATION_LIGHT_RADIUS, StationKind, Crop, cropSpriteKey, wildSaplingKind, clutterForChunk, resolveSprite, despawnFadeAlpha, GrazedTile, WorldRules, InShaft, DoorState, AttachKind, resolveAttachment, StoreFill, isStorePieceKey, Power as GPower, Working as GWorking, POWER, type ResolvedSprite } from "@engine/gameplay";
+import { gameplayDefs, rotationSteps, rotParts, animalDefs, animalDrawScale, LootBag, LiveExplosive, Animal, Health, Survival, Zombie, ResourceNode, CraftingStation, Fuel, AnimState as GAnim, BuildPiece as GPiece, Dead, Wetness, BodyTemp, Emitter, PieceLink, STATION_LIGHT_RADIUS, StationKind, Crop, cropSpriteKey, wildSaplingKind, clutterForChunk, resolveSprite, despawnFadeAlpha, GrazedTile, WorldRules, InShaft, DoorState, AttachKind, resolveAttachment, StoreFill, isStorePieceKey, Power as GPower, Working as GWorking, POWER, type ResolvedSprite } from "@engine/gameplay";
 /** ADR-593: tiered piece keys whose light sibling is the powered tier glow. */
 const POWERED_TIER_KEYS: ReadonlySet<string> = new Set(POWER.poweredTier.pieces);
 
@@ -1960,6 +1960,24 @@ export class IsoView {
     if (net.has(e, LootBag)) { // ADR-166: death bags / zombie+animal loot / supply crates were never given a sprite (label only)
       const r = this.rs(LOOT_BAG_SPRITE); if (!r) return undefined;
       return { sprite: r.id, frame: 0, shadow: 0.6, noOcclude: true, flags: h & 1 ? SpriteFlag.FlipX : 0, ...(r.tint ? { tint: r.tint } : {}), ...(r.scale !== 1 ? { scale: r.scale, onCreate: r.scale } : {}) };
+    }
+    if (net.has(e, LiveExplosive)) {
+      const lx = net.get(e, LiveExplosive)!;
+      const def = defs?.items.get(lx.item);
+      const ex = def?.explosive;
+      const armed = def ? this.rs(`${def.key}_armed`) : undefined;
+      const r = armed ?? (def ? this.rs(def.spriteKey) : undefined) ?? this.rs(LOOT_BAG_SPRITE);
+      if (!r) return undefined;
+      const fam = def?.family ?? "";
+      const isPlaced = ex?.mode === "proximity" || ex?.mode === "remote";
+      const light = isPlaced
+        ? { r: 1.0, g: 0.22, b: 0.16, radius: 1.6, intensity: 0.55, flicker: 0.45 }
+        : fam === "emp"
+          ? { r: 0.35, g: 0.85, b: 1.0, radius: 1.8, intensity: 0.6, flicker: 0.35 }
+          : { r: 1.0, g: 0.62, b: 0.22, radius: 1.8, intensity: 0.65, flicker: 0.4 };
+      const scale = (r.scale !== 1 ? r.scale : 1) * (armed ? 1 : isPlaced ? 0.52 : 0.46);
+      const tint = armed ? r.tint : (r.tint ?? (fam === "emp" ? 0x58d4ff : fam === "smoke" ? 0xa8b0b8 : fam === "flashbang" ? 0xf6f0c8 : fam === "mine" ? 0x808c78 : fam === "charge" ? 0xd88858 : 0xe86838));
+      return { sprite: r.id, frame: 0, animated: !!armed, shadow: 0.4, noOcclude: true, ...(tint ? { tint } : {}), scale, onCreate: scale, light };
     }
     if (net.has(e, NodeRegrow)) { // ADR-134 stump, then the ADR-799 growing stage; resolved per stage by regrowVisual
       const vis = this.regrowVisual(net, e, defs, h); if (!vis) return undefined;

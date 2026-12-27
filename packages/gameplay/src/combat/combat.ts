@@ -29,7 +29,9 @@ import { isCreativePlayer } from "../creative.js";
 import { pendingReady } from "../ready.js";
 import { isUiShielded } from "../ui_shield.js";
 import { Progression } from "../components.js";
-import { armorReduce, igniteTarget, resolveAttack, settleThrownHit, settleThrownMiss, spendRound, throwExplosive } from "./arms.js";
+import { armorReduce, detonateArea, igniteTarget, REMOTE_DETONATOR_RANGE, resolveAttack, settleThrownHit, settleThrownMiss, spendRound, throwExplosive, triggerRemoteDetonator } from "./arms.js";
+import { applyDot, applyShock, smokeSightMul } from "./effects.js";
+import { Tribe } from "../components.js";
 import { settleRangedShot } from "./projectiles.js";
 
 export const FISTS: WeaponDef = { damage: 5, range: 1.0, cooldownSeconds: 0.4, staminaCost: 3, structureMul: 0.2, damageType: DamageType.Blunt };
@@ -272,14 +274,39 @@ export const hitDirRad = (dir: number): number => (dir / 256) * 2 * Math.PI;
 export function combatSystem(world: World, dt: number): void {
   const it = world.store(PlayerIntent); const authority = isAuthority(world); const noise = gameplayDefs(world).noise;
   for (const e of world.query([PlayerIntent, Attacker, Transform], [Dead])) {
-    const s = it.slot(entityIndex(e)); if (it.data.action[s] !== IntentAction.Attack) continue;
-    const target = it.data.target[s]!;
+    const s = it.slot(entityIndex(e));
+    const act = it.data.action[s]!;
+    if (act !== IntentAction.Attack && act !== IntentAction.Use) continue;
     if (world.tick < world.getField(e, Attacker, "cooldownUntilTick")!) continue;
+    // Remote detonator works on Attack or Use with no target required
+    const eqSlot = world.getField(e, Equipment, "mainHandSlot");
+    const heldId = eqSlot !== undefined && eqSlot !== NO_SLOT && world.has(e, Inventory) ? slotItem(world, e, eqSlot).item : 0;
+    const heldItemDef = heldId ? gameplayDefs(world).items.get(heldId) : undefined;
+    if (heldItemDef && (heldItemDef.key === "remote_detonator" || heldItemDef.family === "detonator")) {
+      world.setField(e, Attacker, "cooldownUntilTick", world.tick + secondsToTicks(0.4, dt));
+      if (authority) {
+        const fired = triggerRemoteDetonator(world, e, REMOTE_DETONATOR_RANGE, dt);
+        if (fired > 0) makeNoise(world, e, noise.attack);
+      }
+      continue;
+    }
+    if (act !== IntentAction.Attack) continue;
+    const target = it.data.target[s]!;
+    // Placed explosives (mines / remote C4) can be planted at the player's feet when no target is selected
+    if (heldItemDef?.explosive && (heldItemDef.explosive.mode === "proximity" || heldItemDef.explosive.mode === "remote") && (!world.isAlive(target) || world.has(target, Dead))) {
+      world.setField(e, Attacker, "cooldownUntilTick", world.tick + secondsToTicks(0.5, dt));
+      if (authority && eqSlot !== undefined && eqSlot !== NO_SLOT) {
+        const pos = world.get(e, Transform)!;
+        throwExplosive(world, e, eqSlot, heldId, pos.x, pos.y, dt);
+        makeNoise(world, e, noise.attack * 0.5);
+      }
+      continue;
+    }
     if (!world.isAlive(target) || !(world.has(target, Health) || world.has(target, BuildPiece)) || world.has(target, Dead)) continue;
     const w = heldWeapon(world, e); const slack = rangeSlack(world, e); const piece = world.has(target, BuildPiece);
     const melee = w.range + (piece ? 0.6 : 0.4) + slack; let dist = distance(world, e, target);
     const mode = resolveAttack(world, e, dist, melee, slack, dt);
-    const reach = mode.kind === "melee" ? melee : mode.reach;
+    const reach = mode.kind === "melee" || mode.kind === "detonator" ? melee : mode.reach;
     if (dist > reach) {
       // ADR-755: melee step-in — a target acquired within ATTACK_STEP beyond the swing reach is
       // still hit: the attacker lunges the shortfall. Melee mode only (never a ranged / thrown /
@@ -310,13 +337,23 @@ export function combatSystem(world: World, dt: number): void {
       continue;
     }
     if (mode.kind === "ranged") {
-      applyDamage(world, target, piece ? mode.damage * mode.structureMul : mode.damage, e, DamageCause.Combat, mode.pierce, false, mode.damageType);
+      const aPos = world.get(e, Transform)!, bPos = world.get(target, Transform)!;
+      const smokeMul = smokeSightMul(world, aPos.x, aPos.y, bPos.x, bPos.y) < 1 ? 0.5 : 1;
+      applyDamage(world, target, (piece ? mode.damage * mode.structureMul : mode.damage) * smokeMul, e, DamageCause.Combat, mode.pierce, false, mode.damageType);
       if (mode.ignite) igniteTarget(world, target);
+      if (mode.poisonSeconds > 0 && !piece && !world.has(target, Dead)) applyDot(world, target, e, "poison", mode.poisonSeconds, mode.poisonDps, dt);
+      if (mode.blastRadius > 0) {
+        detonateArea(world, e, world.getField(e, Tribe, "id") ?? 0, ammoItem, bPos.x, bPos.y, {
+          damage: mode.blastDamage, radius: mode.blastRadius, structureDamage: mode.blastStructureDamage,
+          ignite: false, damageType: DamageType.Blast, smokeSeconds: 0, stunSeconds: 0, slowSeconds: 0, bleedSeconds: 0, bleedDps: 0, empSeconds: 0,
+        }, dt);
+      }
       settleRangedShot(world, e, target, ammoItem, true); // ADR-778: the round sticks in a creature / lands at a structure
       makeNoise(world, e, noise.attack * 3); continue;
     }
     if (mode.kind === "thrown") { applyDamage(world, target, piece ? mode.damage * w.structureMul : mode.damage, e, DamageCause.Combat, 0, false, mode.damageType); settleThrownHit(world, e, mode.slot, target); makeNoise(world, e, noise.attack); continue; }
     applyDamage(world, target, (piece ? w.damage * w.structureMul : w.damage) * heldQualityMul(world, e), e, DamageCause.Combat, 0, false, w.damageType); // ADR-714: quality scales melee damage
+    if (w.shockSeconds && w.shockSeconds > 0 && !piece && !world.has(target, Dead)) applyShock(world, target, w.shockSeconds, 0.6, dt);
     // ADR-474: weapon wear — one durability per landed melee hit (creature or structure; attacking a wall with an
     // axe is a melee hit). Ranged / thrown / explosive never reach this line, so they wear nothing. A weapon that
     // reaches 0 here is broken but stays in the bag.

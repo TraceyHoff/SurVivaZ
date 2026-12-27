@@ -28,7 +28,7 @@ describe("ADR-774 weapon expansion", () => {
     for (const k of ["wooden_quarterstaff", "bronze_quarterstaff", "iron_quarterstaff", "steel_quarterstaff", "alloy_quarterstaff"]) expect(item(k).family).toBe("staff");
     for (const k of ["reed_blowgun", "hardwood_blowgun", "iron_blowgun", "steel_blowgun", "alloy_blowgun"]) {
       expect(item(k).family).toBe("blowgun");
-      expect(item(k).ranged!.ammo.map((id) => defs.items.get(id)!.key)).toEqual(["reed_dart", "bone_dart", "iron_dart", "steel_dart", "alloy_dart"]);
+      expect(item(k).ranged!.ammo.map((id) => defs.items.get(id)!.key)).toEqual(["reed_dart", "bone_dart", "iron_dart", "steel_dart", "alloy_dart", "poison_dart"]);
     }
   });
 

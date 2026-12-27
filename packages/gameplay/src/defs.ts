@@ -49,6 +49,7 @@ const FAMILY_DAMAGE_TYPE: Record<string, DamageType> = {
   pistol: DamageType.Piercing, shotgun: DamageType.Piercing, rifle: DamageType.Piercing, autorifle: DamageType.Piercing, bayonet: DamageType.Piercing, war_pick: DamageType.Piercing, pickaxe: DamageType.Piercing,
   arrow: DamageType.Piercing, bolt: DamageType.Piercing, dart: DamageType.Piercing, musket_ball: DamageType.Piercing, pistol_round: DamageType.Piercing, rifle_round: DamageType.Piercing, shotgun_shell: DamageType.Piercing,
   sword: DamageType.Slashing, dagger: DamageType.Slashing, knife: DamageType.Slashing, machete: DamageType.Slashing, sickle: DamageType.Slashing, axe: DamageType.Slashing, tomahawk: DamageType.Slashing, throwing_axe: DamageType.Slashing,
+  throwing_knife: DamageType.Slashing, smg: DamageType.Piercing, flamethrower: DamageType.Fire, shock_baton: DamageType.Blunt, arc_prod: DamageType.Blunt,
 };
 const TOOL_DAMAGE_TYPE: Partial<Record<ToolKind, DamageType>> = { [ToolKind.Axe]: DamageType.Slashing, [ToolKind.Pickaxe]: DamageType.Piercing, [ToolKind.Knife]: DamageType.Slashing, [ToolKind.Shovel]: DamageType.Blunt };
 /** ADR-861: the family/tool resolution shared by every combat def kind on an item. An unmapped
@@ -82,17 +83,18 @@ const OPENING: Record<string, SocketKind> = { door: SocketKind.Door, window: Soc
 
 export interface FoodDef { readonly hunger: number; readonly thirst: number; readonly health: number }
 export interface ToolDef { readonly kind: ToolKind; readonly tier: number }
-export interface WeaponDef { readonly damage: number; readonly range: number; readonly cooldownSeconds: number; readonly staminaCost: number; readonly structureMul: number; /** ADR-861: resolved damage type (family-derived, see damageTypeFor). */ readonly damageType: DamageType }
+export interface WeaponDef { readonly damage: number; readonly range: number; readonly cooldownSeconds: number; readonly staminaCost: number; readonly structureMul: number; /** ADR-861: resolved damage type (family-derived, see damageTypeFor). */ readonly damageType: DamageType; /** Shock melee weapons apply shock slow + brief stun/interrupt on hit (seconds; 0 = none). */ readonly shockSeconds?: number }
 /** Wearable (clothing / armor): insulation in deg C added to felt temperature, waterproof 0..1 (fraction of rain
  * wetting blocked; worn slots average), armor points (combat/explosion damage x 100/(100+armor)), carryBonus kg. */
-export interface WearDef { readonly slot: WearSlot; readonly insulation: number; readonly waterproof: number; readonly armor: number; readonly carryBonus: number }
+export interface WearDef { readonly slot: WearSlot; readonly insulation: number; readonly waterproof: number; readonly armor: number; readonly carryBonus: number; /** Extra melee block reduction (0..1) granted by offhand shields while blocking. */ readonly blockBonus?: number }
 /** Ranged mode: shots need loaded ammo (Reload), chargeSeconds > 0 = draw weapon (Charge hold scales damage minChargeMul..1). */
-export interface RangedDef { readonly ammo: readonly number[]; readonly damage: number; readonly range: number; readonly magazine: number; readonly reloadSeconds: number; readonly cooldownSeconds: number; readonly staminaCost: number; readonly chargeSeconds: number; readonly minChargeMul: number; readonly structureMul: number; /** ADR-861: the weapon's own damage type; the loaded ammo's type overrides it per shot. */ readonly damageType: DamageType }
+export interface RangedDef { readonly ammo: readonly number[]; readonly damage: number; readonly range: number; readonly magazine: number; readonly reloadSeconds: number; readonly cooldownSeconds: number; readonly staminaCost: number; readonly chargeSeconds: number; readonly minChargeMul: number; readonly structureMul: number; /** ADR-861: the weapon's own damage type; the loaded ammo's type overrides it per shot. */ readonly damageType: DamageType; /** True for flamethrowers: ignites living targets and structures on hit. */ readonly ignite?: boolean }
 /** Throwable weapon (spears, axes): Attack beyond melee reach throws it; it lands in a loot bag at the target. */
 export interface ThrownDef { readonly damage: number; readonly range: number; /** ADR-861: resolved damage type of the thrown weapon. */ readonly damageType: DamageType }
-export interface AmmoDef { readonly damageMul: number; readonly structureMul: number; readonly armorPierce: number; readonly ignite: boolean; /** ADR-778: a fired round can be recovered (sticks in creatures / lands on a miss) instead of vanishing — arrows, bolts, darts, sling stones; never gun ammo. */ readonly recoverable: boolean; /** ADR-861: this round's damage type — overrides the firing weapon's (bullets Piercing, sling stones Blunt, ignite rounds Fire). */ readonly damageType: DamageType }
+export interface AmmoDef { readonly damageMul: number; readonly structureMul: number; readonly armorPierce: number; readonly ignite: boolean; /** ADR-778: a fired round can be recovered (sticks in creatures / lands on a miss) instead of vanishing — arrows, bolts, darts, sling stones; never gun ammo. */ readonly recoverable: boolean; /** ADR-861: this round's damage type — overrides the firing weapon's (bullets Piercing, sling stones Blunt, ignite rounds Fire). */ readonly damageType: DamageType; readonly poisonSeconds?: number; readonly poisonDps?: number; readonly blastRadius?: number; readonly blastDamage?: number; readonly blastStructureDamage?: number }
 /** Thrown charge: detonates fuseSeconds after the throw; linear falloff to 25% at radius. */
-export interface ExplosiveDef { readonly damage: number; readonly radius: number; readonly structureDamage: number; readonly fuseSeconds: number; readonly throwRange: number; readonly ignite: boolean; /** ADR-861: Blast, or Fire when the charge ignites. */ readonly damageType: DamageType }
+export type ExplosiveMode = "fuse" | "proximity" | "remote";
+export interface ExplosiveDef { readonly damage: number; readonly radius: number; readonly structureDamage: number; readonly fuseSeconds: number; readonly throwRange: number; readonly ignite: boolean; /** ADR-861: Blast, or Fire when the charge ignites. */ readonly damageType: DamageType; readonly mode: ExplosiveMode; readonly triggerRadius: number; readonly smokeSeconds: number; readonly stunSeconds: number; readonly slowSeconds: number; readonly bleedSeconds: number; readonly bleedDps: number; readonly empSeconds: number }
 export interface Visual { readonly spriteKey: string; readonly visualId: number }
 export interface ItemDef extends Visual {
   readonly id: number; readonly key: string; readonly name: string; readonly category: ItemCategory;
@@ -545,13 +547,13 @@ export interface BareHandsDef { readonly maxMinTier: number; readonly tools: Rea
 
 interface RawVisual { sprite?: string }
 export interface RawItem extends RawVisual { key: string; name: string; category: string; maxStack: number; weight: number; food?: FoodDef; tool?: { kind: string; tier: number }; weapon?: Omit<WeaponDef, "damageType">; fuelSeconds?: number; spoilSeconds?: number; durability?: number; tradeable?: boolean; sips?: number;
-  tier?: number; family?: string; heldLight?: number; wear?: { slot: string; insulation?: number; waterproof?: number; armor?: number; carryBonus?: number };
+  tier?: number; family?: string; heldLight?: number; wear?: { slot: string; insulation?: number; waterproof?: number; armor?: number; carryBonus?: number; blockBonus?: number };
   boiled?: boolean; boilTo?: string; safeWater?: boolean; wellTo?: string; cures?: string[]; rawMeat?: boolean; mask?: boolean;
   /** ADR-861: per-item damage-type override (blunt|piercing|slashing|blast|fire) for items whose
    * family misleads; absent = resolved from family / tool kind (damageTypeFor). */
   damageType?: string;
-  ranged?: Omit<RangedDef, "ammo" | "chargeSeconds" | "minChargeMul" | "staminaCost" | "structureMul" | "damageType"> & { ammo: string[]; chargeSeconds?: number; minChargeMul?: number; staminaCost?: number; structureMul?: number };
-  thrown?: Omit<ThrownDef, "damageType">; ammo?: { damageMul: number; structureMul?: number; armorPierce?: number; ignite?: boolean; recoverable?: boolean }; explosive?: Omit<ExplosiveDef, "ignite" | "damageType"> & { ignite?: boolean } }
+  ranged?: Omit<RangedDef, "ammo" | "chargeSeconds" | "minChargeMul" | "staminaCost" | "structureMul" | "damageType" | "ignite"> & { ammo: string[]; chargeSeconds?: number; minChargeMul?: number; staminaCost?: number; structureMul?: number; ignite?: boolean };
+  thrown?: Omit<ThrownDef, "damageType">; ammo?: { damageMul: number; structureMul?: number; armorPierce?: number; ignite?: boolean; recoverable?: boolean; poisonSeconds?: number; poisonDps?: number; blastRadius?: number; blastDamage?: number; blastStructureDamage?: number }; explosive?: Omit<ExplosiveDef, "ignite" | "damageType" | "mode" | "triggerRadius" | "smokeSeconds" | "stunSeconds" | "slowSeconds" | "bleedSeconds" | "bleedDps" | "empSeconds"> & { ignite?: boolean; mode?: ExplosiveMode; triggerRadius?: number; smokeSeconds?: number; stunSeconds?: number; slowSeconds?: number; bleedSeconds?: number; bleedDps?: number; empSeconds?: number } }
 export interface RawRecipe { key: string; station: string; seconds: number; ingredients: { item: string; count: number }[]; output: { item: string; count: number }; skill?: { key: string; level: number }; torch?: boolean }
 /** ADR-806: one raw catch-table row (item key; seasons = per-SeasonId multipliers, default all 1). */
 export interface RawFishSpecies { item: string; weight: number; seasons?: number[]; largeOnly?: boolean }
@@ -748,17 +750,21 @@ export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
       food: r.food ? { ...r.food } : null, tool: r.tool ? { kind: toolKind, tier: r.tool.tier } : null,
       weapon: r.weapon ? { ...r.weapon, damageType: baseType } : null, fuelSeconds: r.fuelSeconds ?? 0, spoilSeconds: r.spoilSeconds ?? 0, maxDurability: r.durability ?? (r.tool || r.weapon ? 200 : 0), tradeable: r.tradeable ?? true, sips: r.sips ?? 0,
       tier: r.tier ?? 0, family: r.family ?? "",
-      wear: r.wear ? { slot: enumOf(WEAR, r.wear.slot, `${where}.wear.slot`), insulation: r.wear.insulation ?? 0, waterproof: r.wear.waterproof ?? 0, armor: r.wear.armor ?? 0, carryBonus: r.wear.carryBonus ?? 0 } : null,
-      ranged: rg ? { ammo: rg.ammo.map((k, i) => itemRef(k, `${where}.ranged.ammo[${i}]`)), damage: rg.damage, range: rg.range, magazine: rg.magazine, reloadSeconds: rg.reloadSeconds, cooldownSeconds: rg.cooldownSeconds, staminaCost: rg.staminaCost ?? 0, chargeSeconds: rg.chargeSeconds ?? 0, minChargeMul: rg.minChargeMul ?? 1, structureMul: rg.structureMul ?? 0.1, damageType: baseType } : null,
+      wear: r.wear ? { slot: enumOf(WEAR, r.wear.slot, `${where}.wear.slot`), insulation: r.wear.insulation ?? 0, waterproof: r.wear.waterproof ?? 0, armor: r.wear.armor ?? 0, carryBonus: r.wear.carryBonus ?? 0, ...(r.wear.blockBonus ? { blockBonus: r.wear.blockBonus } : {}) } : null,
+      ranged: rg ? { ammo: rg.ammo.map((k, i) => itemRef(k, `${where}.ranged.ammo[${i}]`)), damage: rg.damage, range: rg.range, magazine: rg.magazine, reloadSeconds: rg.reloadSeconds, cooldownSeconds: rg.cooldownSeconds, staminaCost: rg.staminaCost ?? 0, chargeSeconds: rg.chargeSeconds ?? 0, minChargeMul: rg.minChargeMul ?? 1, structureMul: rg.structureMul ?? 0.1, damageType: baseType, ...(rg.ignite ? { ignite: true } : {}) } : null,
       thrown: r.thrown ? { ...r.thrown, damageType: baseType } : null,
-      ammo: r.ammo ? { damageMul: r.ammo.damageMul, structureMul: r.ammo.structureMul ?? 1, armorPierce: r.ammo.armorPierce ?? 0, ignite: r.ammo.ignite ?? false, recoverable: r.ammo.recoverable ?? false, damageType: typeOverride ?? (r.ammo.ignite ? DamageType.Fire : damageTypeFor(r.family ?? "", ToolKind.None)) } : null,
-      explosive: r.explosive ? { ...r.explosive, ignite: r.explosive.ignite ?? false, damageType: typeOverride ?? (r.explosive.ignite ? DamageType.Fire : DamageType.Blast) } : null,
+      ammo: r.ammo ? { damageMul: r.ammo.damageMul, structureMul: r.ammo.structureMul ?? 1, armorPierce: r.ammo.armorPierce ?? 0, ignite: r.ammo.ignite ?? false, recoverable: r.ammo.recoverable ?? false, damageType: typeOverride ?? (r.ammo.ignite ? DamageType.Fire : damageTypeFor(r.family ?? "", ToolKind.None)), ...(r.ammo.poisonSeconds ? { poisonSeconds: r.ammo.poisonSeconds, poisonDps: r.ammo.poisonDps ?? 4 } : {}), ...(r.ammo.blastRadius ? { blastRadius: r.ammo.blastRadius, blastDamage: r.ammo.blastDamage ?? 35, blastStructureDamage: r.ammo.blastStructureDamage ?? 100 } : {}) } : null,
+      explosive: r.explosive ? { ...r.explosive, ignite: r.explosive.ignite ?? false, damageType: typeOverride ?? (r.explosive.ignite ? DamageType.Fire : DamageType.Blast), mode: r.explosive.mode ?? "fuse", triggerRadius: r.explosive.triggerRadius ?? 0, smokeSeconds: r.explosive.smokeSeconds ?? 0, stunSeconds: r.explosive.stunSeconds ?? 0, slowSeconds: r.explosive.slowSeconds ?? 0, bleedSeconds: r.explosive.bleedSeconds ?? 0, bleedDps: r.explosive.bleedDps ?? 0, empSeconds: r.explosive.empSeconds ?? 0 } : null,
       heldLight: r.heldLight ?? 0,
       boiled: r.boiled === true, boilTarget: 0, boilSource: 0, safeWater: r.safeWater === true, wellTarget: 0, wellSource: 0, cures: [...(r.cures ?? [])], rawMeat: r.rawMeat === true, mask: r.mask === true,
     });
   }
 
-  for (const d of items.values()) for (const a of d.ranged?.ammo ?? []) if (a && items.get(a)?.category !== ItemCategory.Ammo) err(`item ${d.key}.ranged.ammo: ${items.get(a)?.key} is not ammo`);
+  const FUEL_AMMO_KEYS = new Set(["lamp_oil", "crude_oil"]);
+  for (const d of items.values()) for (const a of d.ranged?.ammo ?? []) {
+    const ad = a ? items.get(a) : undefined;
+    if (ad && ad.category !== ItemCategory.Ammo && !(d.ranged?.ignite && FUEL_AMMO_KEYS.has(ad.key))) err(`item ${d.key}.ranged.ammo: ${ad.key} is not ammo`);
+  }
   // boil pairs resolve after the full items table exists (boiled variants are listed after their raw form)
   for (const r of raw.items.items) {
     if (!r.boilTo) continue;

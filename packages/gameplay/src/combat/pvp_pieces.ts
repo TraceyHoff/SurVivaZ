@@ -22,6 +22,7 @@ import { isRaining, setSmellEmitter } from "../realism.js";
 import { spellLogAt, weatherAt, weatherFieldPeek } from "../weather_field.js"; // ADR-868: weather at the fire's / strike's position; the burn chunk's own cell log (ADR-798 semantics, per cell)
 import { spawnResourceNode } from "../spawn.js"; // ADR-469: fallen log for a lightning-felled tree
 import { applyDamage } from "./combat.js";
+import { isEmpDisabled } from "./effects.js";
 import { damagePiece, maxHpOf, structureDamageSystem } from "../building/integrity.js";
 import { attachmentsOf } from "../building/links.js";
 import { noteUnlockEvent } from "../customization.js";
@@ -582,7 +583,7 @@ export function contactSystem(world: World, dt: number): void {
   const period = CONTACT_EVERY * dt;
   for (const s of spikes.sort((a, b) => a - b)) {
     const c = defOf(world, s)!.features.contact!; const p = pos(world, s)!; const tribe = world.getField(s, Tribe, "id") ?? 0;
-    if (c.powered && !world.getField(s, Power, "powered")) continue; // ADR-597/598: an electric fence bites only while live
+    if (c.powered && (!world.getField(s, Power, "powered") || isEmpDisabled(world, s))) continue; // ADR-597/598 + EMP disable
     for (const v of nearby(world, p.x, p.y, c.radius, (v) => world.has(v, Health) && !world.has(v, Dead) && !world.has(v, BuildPiece))) {
       if (tribe !== 0 && world.getField(v, Tribe, "id") === tribe) continue;
       applyDamage(world, v, c.dps * period, s, DamageCause.Contact);

@@ -31,6 +31,7 @@ import { structures } from "../building/structure.js";
 import { TerrainRes } from "../world.js";
 import { bodyAxisMove, settleStandZ, swimSpeedMulAt, terrainBlocksWalker } from "../systems/movement.js";
 import { applyDamage, lastAttacker, setAnim } from "./combat.js";
+import { entitySpeedMul, isStunned, smokeSightMul } from "./effects.js";
 import { findPath, pieceHp } from "./path.js";
 import { lightAt, lightGrid, nearestLight, type ActiveLight } from "../systems/lights.js";
 import { snuffFire } from "../systems/fuel.js";
@@ -173,7 +174,7 @@ function acquire(world: World, z: Entity, x: number, y: number, def: ZombieDef, 
     // scope for the safe radius and must still reach its target.
     const recentAttacker = la !== undefined && la.e === p && world.tick - la.tick <= retaliateTicks;
     if (!recentAttacker && !world.has(z, HordeMember) && inSpawnSafeRadius(world, t.x, t.y)) continue;
-    const seen = d <= def.sightRange * moon * fog * (isCrouched(world, p) ? STANCE.crouchSightMul : 1); const heard = d <= (world.getField(p, NoiseLevel, "value") ?? 0) * def.hearingMul;
+    const pt = world.get(p, Transform)!; const seen = d <= def.sightRange * moon * fog * (isCrouched(world, p) ? STANCE.crouchSightMul : 1) * smokeSightMul(world, x, y, pt.x, pt.y); const heard = d <= (world.getField(p, NoiseLevel, "value") ?? 0) * def.hearingMul;
     if (!seen && !heard) continue;
     if (!best || d < best.d || (d === best.d && p < best.e)) best = { e: p, seen, d };
   }
@@ -312,7 +313,7 @@ export function zombieAISystem(world: World, dt: number): void {
         if (world.isAlive(ct2) && !world.has(ct2, Dead) && world.has(ct2, Survival)) {
           const homeD = dist(x, y, br.data.homeX[s]!, br.data.homeY[s]!);
           const ctt = world.get(ct2, Transform);
-          const swingDue = st1 === ZState.AttackPlayer && !!ctt && dist(x, y, ctt.x, ctt.y) <= def.attackRange + 0.3 && world.tick >= br.data.attackAt[s]!;
+          const swingDue = !isStunned(world, z) && st1 === ZState.AttackPlayer && !!ctt && dist(x, y, ctt.x, ctt.y) <= def.attackRange + 0.3 && world.tick >= br.data.attackAt[s]!;
           if (homeD > chaseLimit && !swingDue) {
             setState(world, z, ZState.Wander); br.data.target[s] = 0; br.data.repathAt[s] = 0;
             giveUpsOf(world).set(z, world.tick + secondsToTicks(GIVE_UP_SECONDS, dt));
@@ -365,7 +366,7 @@ export function zombieAISystem(world: World, dt: number): void {
       const tt = world.get(tgt, Transform)!; const reach = def.attackRange + (state === ZState.AttackStructure ? 0.7 : 0.3);
       if (dist(x, y, tt.x, tt.y) > reach) {
         if (state === ZState.AttackPlayer) { setState(world, z, ZState.Chase); continue; }
-        const step0 = def.speed * swimSpeedMulAt(world, x, y) * dt;
+        const zSm = entitySpeedMul(world, z); const step0 = def.speed * zSm * swimSpeedMulAt(world, x, y) * dt;
         const g0 = shyOK ? shyGoal(world, z, x, y, tt.x, tt.y, step0) : undefined;
         moveToward(world, z, g0 ? g0[0] : tt.x, g0 ? g0[1] : tt.y, step0, ts);
         continue;
@@ -373,7 +374,7 @@ export function zombieAISystem(world: World, dt: number): void {
       if (world.tick >= br.data.attackAt[s]!) {
         br.data.attackAt[s] = world.tick + secondsToTicks(def.attackCooldownSeconds, dt); br.markChanged(idx);
         setAnim(world, z, Anim.Attack);
-        if (state === ZState.AttackPlayer) applyDamage(world, tgt, def.damage, z, DamageCause.Combat, 0, false, DamageType.Slashing); // ADR-861: a zombie rakes with its claws
+        if (!isStunned(world, z) && state === ZState.AttackPlayer) applyDamage(world, tgt, def.damage, z, DamageCause.Combat, 0, false, DamageType.Slashing); // ADR-861: a zombie rakes with its claws
         else { applyDamage(world, tgt, def.structureDamage, z, DamageCause.Combat, 0, false, DamageType.Slashing); makeNoise(world, z, defs.noise.structureHit); }
       }
       continue;
@@ -385,7 +386,7 @@ export function zombieAISystem(world: World, dt: number): void {
       // never walk through a blocker: if the next step is blocked, attack it
       const blocked = structures(world).count ? stepBlockerCached(world, cx, cy, px, py) : 0;
       if (blocked) { br.data.blockPiece[s] = blocked; setState(world, z, ZState.AttackStructure); continue; }
-      const step = def.speed * (state === ZState.Wander ? 0.5 : 1) * swimSpeedMulAt(world, x, y) * dt;
+      const step = def.speed * entitySpeedMul(world, z) * (state === ZState.Wander ? 0.5 : 1) * swimSpeedMulAt(world, x, y) * dt;
       const shy = shyOK ? shyGoal(world, z, x, y, gx, gy, step) : undefined;
       if (shy) { moveToward(world, z, shy[0], shy[1], step, ts); setAnim(world, z, Anim.Walk); continue; }
       if (moveToward(world, z, gx, gy, step, ts)) path.i++;

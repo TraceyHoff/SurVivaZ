@@ -268,4 +268,39 @@ export class Fx {
   /** Horde / night start: light flicker, fog roll-in and a red dread vignette. */
   hordeCue(active: boolean): void { this.flickerLeft = 1.4; this.fogHold = active ? 9 : 6; this.fogPeak = active ? 0.55 : 0.4; this.dread = active ? 0.8 : 0.55; if (active) this.shake(0.2); }
   nightFall(): void { this.fogHold = 7; this.fogPeak = 0.3; }
+
+  /** Smoke bomb cloud burst: thick lingering grey/white smoke puffs over `radius`. */
+  smokeCloud(x: number, y: number, gz: number, radius = 4.5): void {
+    const p = this.pool;
+    for (let k = 0, n = this.n(18); k < n; k++) {
+      const a = this.r(0, TAU), dist = this.r(0, radius * 0.7), v = this.r(0.2, 0.7);
+      ((S[0] = x + Math.cos(a) * dist, S[1] = y + Math.sin(a) * dist, S[2] = gz + this.r(0.2, 1.4), S[3] = gz, S[4] = Math.cos(a) * v, S[5] = Math.sin(a) * v, S[6] = this.r(0.3, 0.8), S[7] = this.r(1.6, 2.8), S[8] = 16, S[9] = 34, S[10] = 0.65, S[11] = 1.2, S[12] = -0.3), p.spawnS(Shape.Smoke, C.Smoke, PF.Prio));
+    }
+  }
+  /** Flashbang detonation: bright white flash + expanding shockwave ring. */
+  flashbang(x: number, y: number, gz: number): void {
+    const p = this.pool;
+    ((S[0] = x, S[1] = y, S[2] = gz + 0.6, S[3] = gz, S[4] = 0, S[5] = 0, S[6] = 0, S[7] = 0.35, S[8] = 14, S[9] = 64, S[10] = 0.95, S[11] = 0, S[12] = 0), p.spawnS(Shape.Ring, C.White, PF.Add | PF.Prio | PF.Flat));
+    ((S[0] = x, S[1] = y, S[2] = gz + 0.8, S[3] = gz, S[4] = 0, S[5] = 0, S[6] = 0, S[7] = 0.25, S[8] = 18, S[9] = 36, S[10] = 1, S[11] = 0, S[12] = 0), p.spawnS(Shape.Star, C.White, PF.Add | PF.Prio));
+    this.flash = Math.max(this.flash, 0.35); this.flashColor = C.White;
+    this.shake(0.28);
+  }
+  /** EMP grenade pulse: cyan electric arc sparks + expanding pulse ring. */
+  empPulse(x: number, y: number, gz: number): void {
+    const p = this.pool;
+    ((S[0] = x, S[1] = y, S[2] = gz + 0.3, S[3] = gz, S[4] = 0, S[5] = 0, S[6] = 0, S[7] = 0.45, S[8] = 10, S[9] = 72, S[10] = 0.9, S[11] = 0, S[12] = 0), p.spawnS(Shape.Ring, C.Cold, PF.Add | PF.Prio | PF.Flat));
+    for (let k = 0, n = this.n(14); k < n; k++) {
+      const a = this.r(0, TAU), v = this.r(2.0, 5.5);
+      ((S[0] = x, S[1] = y, S[2] = gz + this.r(0.3, 1.2), S[3] = gz, S[4] = Math.cos(a) * v, S[5] = Math.sin(a) * v, S[6] = this.r(1, 3), S[7] = this.r(0.2, 0.45), S[8] = 3, S[9] = 1, S[10] = 1, S[11] = 0.8, S[12] = 8), p.spawnS(Shape.Spark, C.Cold, PF.Add | PF.Stretch | PF.Prio));
+    }
+    this.shake(0.22);
+  }
+  /** Hand flamethrower stream: directional orange/yellow flame jet. */
+  flameJet(x: number, y: number, gz: number, facing: number): void {
+    const p = this.pool;
+    for (let k = 0, n = this.n(10); k < n; k++) {
+      const a = facing + this.r(-0.22, 0.22), v = this.r(4.5, 8.5);
+      ((S[0] = x + Math.cos(facing) * 0.4, S[1] = y + Math.sin(facing) * 0.4, S[2] = gz + CHEST, S[3] = gz, S[4] = Math.cos(a) * v, S[5] = Math.sin(a) * v, S[6] = this.r(0.2, 1.0), S[7] = this.r(0.25, 0.55), S[8] = 7, S[9] = 18, S[10] = 0.9, S[11] = 1.8, S[12] = -0.8), p.spawnS(Shape.Glow, k % 3 === 0 ? C.Spark : C.Fire, PF.Add | PF.Prio));
+    }
+  }
 }

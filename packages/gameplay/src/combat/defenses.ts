@@ -21,6 +21,7 @@ import { listSlots, removeItem } from "../inventory.js";
 import { attachmentsOf } from "../building/links.js";
 import { partyOf } from "../party.js";
 import { RaidRuleRes } from "./arms.js";
+import { isEmpDisabled, smokeSightMul } from "./effects.js";
 import { applyDamage } from "./combat.js";
 import { ignite } from "./pvp_pieces.js";
 
@@ -101,8 +102,9 @@ export function defenseSystem(world: World, dt: number): void {
     const def = defOf(world, d); if (!def) continue; if (world.tick < (world.getField(d, Defense, "readyTick") ?? 0)) continue;
     const p = world.get(d, Transform)!;
     if (def.features.turret) {
+      if (isEmpDisabled(world, d)) { if (world.getField(d, Defense, "target")) world.setField(d, Defense, "target", 0); continue; }
       const t = def.features.turret; const ammo = turretAmmo(world, d);
-      const targets = ammo ? hostilesNear(world, d, p.x, p.y, t.range) : [];
+      const targets = ammo ? hostilesNear(world, d, p.x, p.y, t.range).filter((v) => { const q = world.get(v, Transform); return !q || smokeSightMul(world, p.x, p.y, q.x, q.y) >= 1; }) : [];
       let best: Entity | undefined; let bd = Infinity;
       for (const v of targets) { const q = world.get(v, Transform)!; const dd = Math.hypot(q.x - p.x, q.y - p.y); if (dd <= t.range && dd < bd) { bd = dd; best = v; } }
       if (best === undefined || !ammo) { if (world.getField(d, Defense, "target")) world.setField(d, Defense, "target", 0); continue; }

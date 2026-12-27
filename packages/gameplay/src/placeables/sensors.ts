@@ -17,6 +17,7 @@ import { tribeOf } from "../building/place.js";
 import { structures } from "../building/structure.js";
 import { DOOR_BREACHED } from "../combat/pvp_pieces.js";
 import { hostilesNear } from "../combat/defenses.js";
+import { isEmpDisabled, smokeSightMul } from "../combat/effects.js";
 import { piecesWhere, PLACEABLES } from "./data.js";
 import { setWorking } from "./processors.js";
 
@@ -27,12 +28,12 @@ export function sensorSystem(world: World): void {
   const cfg = PLACEABLES.sensor; let ring = ringUntil.get(world); if (!ring) ringUntil.set(world, (ring = new Map()));
   for (const e of piecesWhere(world, "sensor", (d) => !!d.features.sensor)) {
     const until = ring.get(e) ?? 0;
-    const powerless = world.has(e, Power) && !world.getField(e, Power, "powered");
+    const powerless = world.has(e, Power) && (!world.getField(e, Power, "powered") || isEmpDisabled(world, e));
     if (powerless) { setWorking(world, e, false); continue; }
     if (world.tick >= until && world.has(e, Defense) && world.tick >= (world.getField(e, Defense, "readyTick") ?? 0)) {
       const t = world.get(e, Transform)!;
       const radius = sensorRadius(world, e);
-      const hit = hostilesNear(world, e, t.x, t.y, radius)[0];
+      const hit = hostilesNear(world, e, t.x, t.y, radius).find((v) => { const q = world.get(v, Transform); return !q || smokeSightMul(world, t.x, t.y, q.x, q.y) >= 1; });
       if (hit !== undefined) {
         world.setField(e, Defense, "readyTick", world.tick + Math.round(cfg.rearmSeconds * DEFAULT_TICK_HZ)); world.setField(e, Defense, "target", hit);
         ring.set(e, world.tick + Math.round(cfg.ringSeconds * DEFAULT_TICK_HZ));

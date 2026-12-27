@@ -10032,6 +10032,933 @@
         "item": "mineral_water",
         "count": 1
       }
+    },
+    {
+      "key": "obsidian_sword",
+      "station": "none",
+      "seconds": 3,
+      "ingredients": [
+        {
+          "item": "flint",
+          "count": 4
+        },
+        {
+          "item": "sticks",
+          "count": 1
+        },
+        {
+          "item": "rope",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "obsidian_sword",
+        "count": 1
+      }
+    },
+    {
+      "key": "reinforced_bat",
+      "station": "workbench",
+      "seconds": 3,
+      "ingredients": [
+        {
+          "item": "planks",
+          "count": 2
+        },
+        {
+          "item": "bronze_ingot",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "reinforced_bat",
+        "count": 1
+      }
+    },
+    {
+      "key": "spiked_steel_bat",
+      "station": "anvil",
+      "seconds": 6,
+      "ingredients": [
+        {
+          "item": "hardwood_planks",
+          "count": 2
+        },
+        {
+          "item": "steel_ingot",
+          "count": 2
+        },
+        {
+          "item": "nails",
+          "count": 16
+        }
+      ],
+      "output": {
+        "item": "spiked_steel_bat",
+        "count": 1
+      }
+    },
+    {
+      "key": "alloy_bat",
+      "station": "anvil",
+      "seconds": 7,
+      "ingredients": [
+        {
+          "item": "alloy_ingot",
+          "count": 3
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "alloy_bat",
+        "count": 1
+      }
+    },
+    {
+      "key": "stone_throwing_axe",
+      "station": "none",
+      "seconds": 2,
+      "ingredients": [
+        {
+          "item": "flint",
+          "count": 2
+        },
+        {
+          "item": "sticks",
+          "count": 1
+        },
+        {
+          "item": "rope",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "stone_throwing_axe",
+        "count": 1
+      }
+    },
+    {
+      "key": "alloy_throwing_axe",
+      "station": "anvil",
+      "seconds": 7,
+      "ingredients": [
+        {
+          "item": "alloy_ingot",
+          "count": 2
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "alloy_throwing_axe",
+        "count": 1
+      }
+    },
+    {
+      "key": "bone_throwing_knife",
+      "station": "none",
+      "seconds": 2,
+      "ingredients": [
+        {
+          "item": "bone",
+          "count": 2
+        },
+        {
+          "item": "rope",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "bone_throwing_knife",
+        "count": 1
+      }
+    },
+    {
+      "key": "bronze_throwing_knife",
+      "station": "workbench",
+      "seconds": 3,
+      "ingredients": [
+        {
+          "item": "bronze_ingot",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "bronze_throwing_knife",
+        "count": 1
+      }
+    },
+    {
+      "key": "iron_throwing_knife",
+      "station": "anvil",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "iron_ingot",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "iron_throwing_knife",
+        "count": 1
+      }
+    },
+    {
+      "key": "steel_throwing_knife",
+      "station": "anvil",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "steel_ingot",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "steel_throwing_knife",
+        "count": 1
+      }
+    },
+    {
+      "key": "alloy_throwing_knife",
+      "station": "anvil",
+      "seconds": 6,
+      "ingredients": [
+        {
+          "item": "alloy_ingot",
+          "count": 1
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "alloy_throwing_knife",
+        "count": 1
+      }
+    },
+    {
+      "key": "staff_sling",
+      "station": "workbench",
+      "seconds": 3,
+      "ingredients": [
+        {
+          "item": "planks",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        },
+        {
+          "item": "rope",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "staff_sling",
+        "count": 1
+      }
+    },
+    {
+      "key": "steel_sling",
+      "station": "anvil",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "iron_ingot",
+          "count": 1
+        },
+        {
+          "item": "steel_ingot",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        },
+        {
+          "item": "spring",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "steel_sling",
+        "count": 1
+      }
+    },
+    {
+      "key": "wood_bolt",
+      "station": "none",
+      "seconds": 1,
+      "ingredients": [
+        {
+          "item": "sticks",
+          "count": 2
+        },
+        {
+          "item": "flint",
+          "count": 1
+        },
+        {
+          "item": "feather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "wood_bolt",
+        "count": 4
+      }
+    },
+    {
+      "key": "hand_crossbow",
+      "station": "none",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "wood",
+          "count": 3
+        },
+        {
+          "item": "sticks",
+          "count": 2
+        },
+        {
+          "item": "rope",
+          "count": 2
+        },
+        {
+          "item": "flint",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "hand_crossbow",
+        "count": 1
+      }
+    },
+    {
+      "key": "scrap_smg",
+      "station": "workbench",
+      "seconds": 8,
+      "ingredients": [
+        {
+          "item": "iron_pipe",
+          "count": 1
+        },
+        {
+          "item": "scrap_metal",
+          "count": 4
+        },
+        {
+          "item": "spring",
+          "count": 2
+        },
+        {
+          "item": "mechanism",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "scrap_smg",
+        "count": 1
+      },
+      "skill": {
+        "key": "gunsmithing",
+        "level": 1
+      }
+    },
+    {
+      "key": "tactical_smg",
+      "station": "anvil",
+      "seconds": 10,
+      "ingredients": [
+        {
+          "item": "gun_barrel",
+          "count": 1
+        },
+        {
+          "item": "steel_ingot",
+          "count": 3
+        },
+        {
+          "item": "mechanism",
+          "count": 1
+        },
+        {
+          "item": "spring",
+          "count": 2
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "tactical_smg",
+        "count": 1
+      },
+      "skill": {
+        "key": "gunsmithing",
+        "level": 2
+      }
+    },
+    {
+      "key": "military_smg",
+      "station": "anvil",
+      "seconds": 12,
+      "ingredients": [
+        {
+          "item": "gun_barrel",
+          "count": 1
+        },
+        {
+          "item": "alloy_ingot",
+          "count": 3
+        },
+        {
+          "item": "mechanism",
+          "count": 2
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "military_smg",
+        "count": 1
+      },
+      "skill": {
+        "key": "gunsmithing",
+        "level": 3
+      }
+    },
+    {
+      "key": "hand_flamethrower",
+      "station": "workbench",
+      "seconds": 10,
+      "ingredients": [
+        {
+          "item": "iron_pipe",
+          "count": 2
+        },
+        {
+          "item": "steel_plate",
+          "count": 2
+        },
+        {
+          "item": "mechanism",
+          "count": 1
+        },
+        {
+          "item": "lamp_oil",
+          "count": 2
+        },
+        {
+          "item": "fuse",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "hand_flamethrower",
+        "count": 1
+      }
+    },
+    {
+      "key": "shock_baton",
+      "station": "electrician",
+      "seconds": 8,
+      "ingredients": [
+        {
+          "item": "steel_ingot",
+          "count": 2
+        },
+        {
+          "item": "circuit_board",
+          "count": 1
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        },
+        {
+          "item": "copper_ingot",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "shock_baton",
+        "count": 1
+      }
+    },
+    {
+      "key": "arc_prod",
+      "station": "electrician",
+      "seconds": 10,
+      "ingredients": [
+        {
+          "item": "alloy_ingot",
+          "count": 2
+        },
+        {
+          "item": "circuit_board",
+          "count": 2
+        },
+        {
+          "item": "electric_motor",
+          "count": 1
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "arc_prod",
+        "count": 1
+      }
+    },
+    {
+      "key": "wooden_shield",
+      "station": "none",
+      "seconds": 3,
+      "ingredients": [
+        {
+          "item": "wood",
+          "count": 4
+        },
+        {
+          "item": "rope",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "wooden_shield",
+        "count": 1
+      }
+    },
+    {
+      "key": "iron_buckler",
+      "station": "workbench",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "planks",
+          "count": 2
+        },
+        {
+          "item": "iron_ingot",
+          "count": 2
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "iron_buckler",
+        "count": 1
+      }
+    },
+    {
+      "key": "scrap_shield",
+      "station": "workbench",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "scrap_metal",
+          "count": 4
+        },
+        {
+          "item": "iron_plate",
+          "count": 2
+        },
+        {
+          "item": "leather",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "scrap_shield",
+        "count": 1
+      }
+    },
+    {
+      "key": "riot_shield",
+      "station": "anvil",
+      "seconds": 7,
+      "ingredients": [
+        {
+          "item": "steel_plate",
+          "count": 2
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 2
+        },
+        {
+          "item": "glass",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "riot_shield",
+        "count": 1
+      }
+    },
+    {
+      "key": "composite_shield",
+      "station": "anvil",
+      "seconds": 9,
+      "ingredients": [
+        {
+          "item": "alloy_plate",
+          "count": 2
+        },
+        {
+          "item": "ceramic_plate",
+          "count": 2
+        },
+        {
+          "item": "aramid_weave",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "composite_shield",
+        "count": 1
+      }
+    },
+    {
+      "key": "poison_dart",
+      "station": "workbench",
+      "seconds": 2,
+      "ingredients": [
+        {
+          "item": "bone_dart",
+          "count": 4
+        },
+        {
+          "item": "wild_herbs",
+          "count": 2
+        },
+        {
+          "item": "herbs",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "poison_dart",
+        "count": 4
+      }
+    },
+    {
+      "key": "explosive_arrow",
+      "station": "workbench",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "steel_arrow",
+          "count": 4
+        },
+        {
+          "item": "gunpowder",
+          "count": 4
+        },
+        {
+          "item": "fuse",
+          "count": 1
+        },
+        {
+          "item": "cloth",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "explosive_arrow",
+        "count": 4
+      }
+    },
+    {
+      "key": "explosive_bolt",
+      "station": "workbench",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "steel_bolt",
+          "count": 4
+        },
+        {
+          "item": "gunpowder",
+          "count": 4
+        },
+        {
+          "item": "fuse",
+          "count": 1
+        },
+        {
+          "item": "cloth",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "explosive_bolt",
+        "count": 4
+      }
+    },
+    {
+      "key": "clay_fire_pot",
+      "station": "none",
+      "seconds": 2,
+      "ingredients": [
+        {
+          "item": "clay",
+          "count": 3
+        },
+        {
+          "item": "resin",
+          "count": 2
+        },
+        {
+          "item": "cloth",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "clay_fire_pot",
+        "count": 1
+      }
+    },
+    {
+      "key": "smoke_bomb",
+      "station": "workbench",
+      "seconds": 3,
+      "ingredients": [
+        {
+          "item": "charcoal",
+          "count": 3
+        },
+        {
+          "item": "sulfur",
+          "count": 2
+        },
+        {
+          "item": "cloth",
+          "count": 1
+        },
+        {
+          "item": "fuse",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "smoke_bomb",
+        "count": 1
+      }
+    },
+    {
+      "key": "flashbang",
+      "station": "workbench",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "tin_can",
+          "count": 1
+        },
+        {
+          "item": "gunpowder",
+          "count": 3
+        },
+        {
+          "item": "sulfur",
+          "count": 2
+        },
+        {
+          "item": "fuse",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "flashbang",
+        "count": 1
+      }
+    },
+    {
+      "key": "proximity_mine",
+      "station": "workbench",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "iron_plate",
+          "count": 1
+        },
+        {
+          "item": "gunpowder",
+          "count": 5
+        },
+        {
+          "item": "spring",
+          "count": 1
+        },
+        {
+          "item": "fuse",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "proximity_mine",
+        "count": 1
+      }
+    },
+    {
+      "key": "shrapnel_mine",
+      "station": "anvil",
+      "seconds": 6,
+      "ingredients": [
+        {
+          "item": "steel_plate",
+          "count": 1
+        },
+        {
+          "item": "gunpowder",
+          "count": 7
+        },
+        {
+          "item": "nails",
+          "count": 16
+        },
+        {
+          "item": "spring",
+          "count": 1
+        },
+        {
+          "item": "fuse",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "shrapnel_mine",
+        "count": 1
+      },
+      "skill": {
+        "key": "demolitions",
+        "level": 1
+      }
+    },
+    {
+      "key": "remote_c4",
+      "station": "workbench",
+      "seconds": 8,
+      "ingredients": [
+        {
+          "item": "polymer_sheet",
+          "count": 2
+        },
+        {
+          "item": "gunpowder",
+          "count": 12
+        },
+        {
+          "item": "circuit_board",
+          "count": 1
+        },
+        {
+          "item": "fuse",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "remote_c4",
+        "count": 1
+      },
+      "skill": {
+        "key": "demolitions",
+        "level": 2
+      }
+    },
+    {
+      "key": "remote_detonator",
+      "station": "electrician",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "circuit_board",
+          "count": 1
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        },
+        {
+          "item": "copper_ingot",
+          "count": 1
+        },
+        {
+          "item": "spring",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "remote_detonator",
+        "count": 1
+      }
+    },
+    {
+      "key": "emp_grenade",
+      "station": "electrician",
+      "seconds": 7,
+      "ingredients": [
+        {
+          "item": "alloy_plate",
+          "count": 1
+        },
+        {
+          "item": "circuit_board",
+          "count": 1
+        },
+        {
+          "item": "electric_motor",
+          "count": 1
+        },
+        {
+          "item": "copper_ingot",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "emp_grenade",
+        "count": 1
+      },
+      "skill": {
+        "key": "demolitions",
+        "level": 2
+      }
     }
   ]
 }

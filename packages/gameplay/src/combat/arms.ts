@@ -12,10 +12,12 @@
 import { refundOrDrop } from "../overflow.js";
 import { LootSource, tagLootSource } from "../loot_labels.js";
 import { lootBagInit } from "../loot_despawn.js";
-import { defineResource, entityIndex, PlayerId, Transform, type Entity, type World } from "@engine/core";
-import { BuildPiece, Container, DamageCause, ContainerViewers, Dead, Equipment, Exposure, Health, ExplosiveOwner, IntentAction, Inventory, LiveExplosive, LootBag, NO_SLOT, PlayerIntent, Tribe, WeaponState, Worn } from "../components.js";
+import { defineResource, entityIndex, Membership, Permissions, PlayerId, Transform, type Entity, type World } from "@engine/core";
+import { BuildPiece, Container, DamageCause, ContainerViewers, Dead, Equipment, Exposure, Health, ExplosiveOwner, IntentAction, Inventory, LiveExplosive, LootBag, NO_SLOT, Pet, PlayerIntent, Tamed, Tribe, WeaponState, Worn, Zombie } from "../components.js";
+import { partyOf } from "../party.js";
+import { applyDot, applyEmpDisable, applyShock, spawnSmokeCloud, tickCombatEffects } from "./effects.js";
 import { gameplayDefs, isAuthority } from "../config.js";
-import { BODY_WEAR_SLOTS, ItemCategory, secondsToTicks, WearSlot, WEAR_SLOTS, type DamageType, type ItemDef } from "../defs.js";
+import { BODY_WEAR_SLOTS, ItemCategory, secondsToTicks, WearSlot, WEAR_SLOTS, type DamageType, type ExplosiveDef, type ItemDef } from "../defs.js";
 import { emit, ev } from "../events.js";
 import { countItem, moveSlotTuples, readSlots, removeItem, slotItem, takeFromSlot } from "../inventory.js";
 import { embedShot, isProjectileCarrier, rollProjectileBreak } from "./projectiles.js";
@@ -47,6 +49,17 @@ export function wornItems(world: World, e: Entity): number[] {
 /** Worn armor plus ADR-320 saddle defense (a saddled mount, or a rider on one). */
 export const armorOf = (world: World, e: Entity): number => (world.getField(e, Worn, "armor") ?? 0) + saddleArmorOf(world, e);
 export const waterproofOf = (world: World, e: Entity): number => world.getField(e, Worn, "waterproof") ?? 0;
+/** Extra melee block mitigation (0..1) from an equipped offhand shield, scaled by slot quality. */
+export function offhandBlockBonus(world: World, e: Entity): number {
+  if (!world.isRegistered(Worn) || !world.has(e, Worn)) return 0;
+  const st = world.store(Worn); const s = st.slot(entityIndex(e)); if (s < 0) return 0;
+  const k = s * WEAR_SLOTS + WearSlot.OffHand;
+  const sl = st.data.slot[k]!; const it = st.data.item[k]!;
+  if (!sl || !it) return 0;
+  const b = itemDef(world, it)?.wear?.blockBonus ?? 0;
+  if (b <= 0) return 0;
+  return b * (QUALITY_GEAR_MUL[slotQuality(world, e, sl - 1)] ?? 1);
+}
 
 /** Toggle-wear the item in inventory `slot` (authority). Returns false if not wearable. */
 export function wearSlot(world: World, e: Entity, slot: number): boolean {
@@ -152,20 +165,31 @@ export function chargeMul(world: World, e: Entity, def: ItemDef, dt: number): nu
 
 export type AttackMode =
   | { kind: "melee" }
-  | { kind: "ranged"; reach: number; damage: number; structureMul: number; pierce: number; ignite: boolean; cooldownSeconds: number; staminaCost: number; /** ADR-861: the loaded round's damage type (the ammo overrides the weapon's). */ damageType: DamageType }
+  | { kind: "ranged"; reach: number; damage: number; structureMul: number; pierce: number; ignite: boolean; cooldownSeconds: number; staminaCost: number; /** ADR-861: the loaded round's damage type (the ammo overrides the weapon's). */ damageType: DamageType; poisonSeconds: number; poisonDps: number; blastRadius: number; blastDamage: number; blastStructureDamage: number }
   | { kind: "thrown"; reach: number; damage: number; slot: number; /** ADR-861: the thrown weapon's damage type. */ damageType: DamageType }
-  | { kind: "explosive"; reach: number; slot: number; item: number };
+  | { kind: "explosive"; reach: number; slot: number; item: number }
+  | { kind: "detonator"; slot: number; item: number };
 
 /** Picks the attack mode for the held item given the target distance and melee reach. */
 export function resolveAttack(world: World, e: Entity, dist: number, meleeReach: number, slack: number, dt: number): AttackMode {
   const h = heldDef(world, e); const d = h.def; if (!d) return { kind: "melee" };
+  if (d.key === "remote_detonator" || d.family === "detonator") return { kind: "detonator", slot: h.slot, item: h.item };
   if (d.category === ItemCategory.Explosive && d.explosive) return { kind: "explosive", reach: d.explosive.throwRange + slack, slot: h.slot, item: h.item };
   const closeEnough = dist <= meleeReach;
   if (d.ranged && !closeEnough) {
     const ws = world.get(e, WeaponState);
     if (ws && ws.slot === h.slot + 1 && ws.loaded > 0 && ws.reloadUntilTick === 0) {
       const a = itemDef(world, ws.ammoItem)?.ammo; const mul = chargeMul(world, e, d, dt) * (a?.damageMul ?? 1);
-      return { kind: "ranged", reach: d.ranged.range + slack, damage: d.ranged.damage * mul * (QUALITY_DAMAGE_MUL[slotQuality(world, e, h.slot)] ?? 1), structureMul: d.ranged.structureMul * (a?.structureMul ?? 1), pierce: a?.armorPierce ?? 0, ignite: a?.ignite ?? false, cooldownSeconds: d.ranged.cooldownSeconds, staminaCost: d.ranged.staminaCost, damageType: a?.damageType ?? d.ranged.damageType };
+      return {
+        kind: "ranged", reach: d.ranged.range + slack,
+        damage: d.ranged.damage * mul * (QUALITY_DAMAGE_MUL[slotQuality(world, e, h.slot)] ?? 1),
+        structureMul: d.ranged.structureMul * (a?.structureMul ?? 1), pierce: a?.armorPierce ?? 0,
+        ignite: (a?.ignite ?? false) || (d.ranged.ignite ?? false),
+        cooldownSeconds: d.ranged.cooldownSeconds, staminaCost: d.ranged.staminaCost,
+        damageType: a?.damageType ?? d.ranged.damageType,
+        poisonSeconds: a?.poisonSeconds ?? 0, poisonDps: a?.poisonDps ?? 0,
+        blastRadius: a?.blastRadius ?? 0, blastDamage: a?.blastDamage ?? 0, blastStructureDamage: a?.blastStructureDamage ?? 0,
+      };
     }
   }
   if (d.thrown && !closeEnough) return { kind: "thrown", reach: d.thrown.range + slack, damage: d.thrown.damage, slot: h.slot, damageType: d.thrown.damageType };
@@ -176,7 +200,7 @@ export function spendRound(world: World, e: Entity): void {
   if (!canMutate(world)) return; const n = world.getField(e, WeaponState, "loaded") ?? 0;
   world.set(e, WeaponState, { loaded: Math.max(0, n - 1), chargeStartTick: 0, ...(n <= 1 && { ammoItem: 0 }) });
 }
-export const igniteTarget = (world: World, target: Entity): boolean => world.has(target, BuildPiece) && ignite(world, target);
+export const igniteTarget = (world: World, target: Entity): boolean => (world.has(target, BuildPiece) || (world.has(target, Health) && !world.has(target, Dead))) && ignite(world, target);
 
 /** Authority: the thrown weapon (1 unit, durability/crafter kept) lands in a loot bag at the target; thrower has the owner-only window. */
 export function landThrown(world: World, e: Entity, slot: number, target: Entity): Entity | undefined {
@@ -231,34 +255,111 @@ export function throwExplosive(world: World, e: Entity, slot: number, item: numb
     .add(live, ExplosiveOwner, { owner: e, ownerTribe: world.getField(e, Tribe, "id") ?? 0 });
   return live;
 }
-export function explosivesSystem(world: World): void {
+/** True when `candidate` is hostile to an explosive owned by `owner` / `ownerTribe` (skips owner, same tribe, party, clan, and owner's pets). */
+export function isHostileToExplosive(world: World, candidate: Entity, owner: Entity, ownerTribe: number): boolean {
+  if (candidate === owner || !world.isAlive(candidate) || !world.has(candidate, Health) || world.has(candidate, Dead) || world.has(candidate, BuildPiece)) return false;
+  if (world.isRegistered(Zombie) && world.has(candidate, Zombie)) return true;
+  if (ownerTribe !== 0 && world.isRegistered(Tribe) && world.getField(candidate, Tribe, "id") === ownerTribe) return false;
+  if (world.isRegistered(Pet) && world.has(candidate, Pet) && world.getField(candidate, Pet, "owner") === owner) return false;
+  if (world.isRegistered(Tamed) && world.has(candidate, Tamed) && world.getField(candidate, Tamed, "owner") === owner) return false;
+  const ownerPid = owner && world.isAlive(owner) && hasPlayerId(world, owner) ? world.getField(owner, PlayerId, "id") ?? 0 : 0;
+  const candPid = hasPlayerId(world, candidate) ? world.getField(candidate, PlayerId, "id") ?? 0 : 0;
+  if (ownerPid && candPid) {
+    if (ownerPid === candPid) return false;
+    const party = world.getResource(Permissions) ? partyOf(world, ownerPid) : 0;
+    if (party && partyOf(world, candPid) === party) return false;
+    if (world.isRegistered(Membership)) {
+      const oc = world.has(owner, Membership) ? world.getField(owner, Membership, "clanId") ?? 0 : 0;
+      if (oc && world.has(candidate, Membership) && (world.getField(candidate, Membership, "clanId") ?? 0) === oc) return false;
+    }
+  }
+  return true;
+}
+
+/** Shared area detonation for thrown explosives, mines, remote C4, and explosive arrows/bolts. */
+export function detonateArea(world: World, owner: Entity, ownerTribe: number, item: number, x: number, y: number, d: Pick<ExplosiveDef, "damage" | "radius" | "structureDamage" | "ignite" | "damageType" | "smokeSeconds" | "stunSeconds" | "slowSeconds" | "bleedSeconds" | "bleedDps" | "empSeconds">, dt: number, entity: Entity = 0 as Entity): void {
   if (!canMutate(world)) return;
   const tf = world.store(Transform); const cfg = PVP.explosives;
-  for (const b of [...world.query([LiveExplosive, Transform])].sort((a, c) => a - c)) {
-    const lx = world.get(b, LiveExplosive)!; if (world.tick < lx.detonateTick) continue;
-    const ow = world.get(b, ExplosiveOwner) ?? { owner: 0, ownerTribe: 0 };
-    const d = itemDef(world, lx.item)?.explosive; const p = world.get(b, Transform)!; world.destroy(b);
-    if (!d) continue;
-    const owner = ow.owner as Entity; const rule = world.getResource(RaidRuleRes)?.fn;
-    const hits: [Entity, number][] = [];
-    for (const t of world.query([Transform])) {
-      if (!(world.has(t, Health) || world.has(t, BuildPiece)) || world.has(t, Dead)) continue;
-      const s = tf.slot(entityIndex(t)); const dist = Math.hypot(tf.data.x[s]! - p.x, tf.data.y[s]! - p.y); if (dist > d.radius) continue;
-      hits.push([t, 1 - (1 - cfg.edgeFalloff) * (dist / d.radius)]);
-    }
-    hits.sort((a, c) => a[0] - c[0]);
-    for (const [t, f] of hits) {
-      if (world.has(t, BuildPiece)) {
-        if (rule && !rule(owner, t)) continue;
-        const own = ow.ownerTribe !== 0 && world.getField(t, Tribe, "id") === ow.ownerTribe;
-        const amt = d.structureDamage * f * (own ? cfg.ownTribeStructureMul : 1);
-        if (amt > 0) applyDamage(world, t, amt, owner, DamageCause.Explosion, 0, false, d.damageType);
-        if (d.ignite && f >= 1 - (1 - cfg.edgeFalloff) * cfg.igniteRadiusFrac) ignite(world, t);
-      } else {
+  const rule = world.getResource(RaidRuleRes)?.fn;
+  const hits: [Entity, number][] = [];
+  for (const t of world.query([Transform])) {
+    if (!(world.has(t, Health) || world.has(t, BuildPiece)) || world.has(t, Dead)) continue;
+    const s = tf.slot(entityIndex(t)); const dist = Math.hypot(tf.data.x[s]! - x, tf.data.y[s]! - y); if (dist > d.radius) continue;
+    hits.push([t, 1 - (1 - cfg.edgeFalloff) * (dist / d.radius)]);
+  }
+  hits.sort((a, c) => a[0] - c[0]);
+  for (const [t, f] of hits) {
+    if (world.has(t, BuildPiece)) {
+      if (rule && !rule(owner, t)) continue;
+      const own = ownerTribe !== 0 && world.getField(t, Tribe, "id") === ownerTribe;
+      const amt = d.structureDamage * f * (own ? cfg.ownTribeStructureMul : 1);
+      if (amt > 0) applyDamage(world, t, amt, owner, DamageCause.Explosion, 0, false, d.damageType);
+      if (d.ignite && f >= 1 - (1 - cfg.edgeFalloff) * cfg.igniteRadiusFrac) ignite(world, t);
+    } else {
+      if (d.damage > 0) {
         const amt = d.damage * f * (hasPlayerId(world, t) ? cfg.playerDamageMul : 1);
         applyDamage(world, t, amt, owner, DamageCause.Explosion, 0, false, d.damageType);
       }
+      if (d.ignite && !world.has(t, Dead) && f >= 1 - (1 - cfg.edgeFalloff) * cfg.igniteRadiusFrac) ignite(world, t);
+      if ((d.stunSeconds > 0 || d.slowSeconds > 0) && t !== owner && !world.has(t, Dead)) {
+        applyShock(world, t, d.slowSeconds, d.stunSeconds, dt);
+      }
+      if (d.bleedSeconds > 0 && d.bleedDps > 0 && !world.has(t, Dead)) {
+        applyDot(world, t, owner, "bleed", d.bleedSeconds, d.bleedDps, dt);
+      }
     }
-    emit(world, Exploded, { entity: b, item: lx.item, owner, x: p.x, y: p.y, radius: d.radius });
+  }
+  if (d.smokeSeconds > 0) spawnSmokeCloud(world, x, y, d.radius, d.smokeSeconds, dt);
+  if (d.empSeconds > 0) applyEmpDisable(world, x, y, d.radius, d.empSeconds, dt);
+  emit(world, Exploded, { entity, item, owner, x, y, radius: d.radius });
+}
+
+export const REMOTE_DETONATOR_RANGE = 32;
+/** Authority: detonate all armed remote_c4 charges owned by `owner` within `range` tiles. Returns count detonated. */
+export function triggerRemoteDetonator(world: World, owner: Entity, range = REMOTE_DETONATOR_RANGE, dt = 1 / 20): number {
+  if (!canMutate(world)) return 0;
+  const ot = world.get(owner, Transform); if (!ot) return 0;
+  let fired = 0;
+  for (const b of [...world.query([LiveExplosive, Transform])].sort((a, c) => a - c)) {
+    const lx = world.get(b, LiveExplosive)!;
+    if (world.tick < lx.detonateTick) continue; // still arming
+    const ow = world.get(b, ExplosiveOwner);
+    if (!ow || (ow.owner as Entity) !== owner) continue;
+    const d = itemDef(world, lx.item)?.explosive;
+    if (!d || d.mode !== "remote") continue;
+    const p = world.get(b, Transform)!;
+    if (Math.hypot(p.x - ot.x, p.y - ot.y) > range) continue;
+    world.destroy(b);
+    detonateArea(world, owner, ow.ownerTribe, lx.item, p.x, p.y, d, dt, b);
+    fired++;
+  }
+  return fired;
+}
+
+export function explosivesSystem(world: World, dt = 1 / 20): void {
+  if (!canMutate(world)) return;
+  tickCombatEffects(world, dt);
+  const tf = world.store(Transform);
+  for (const b of [...world.query([LiveExplosive, Transform])].sort((a, c) => a - c)) {
+    const lx = world.get(b, LiveExplosive)!;
+    if (world.tick < lx.detonateTick) continue; // fuse ticking or still arming
+    const d = itemDef(world, lx.item)?.explosive;
+    if (!d) { world.destroy(b); continue; }
+    if (d.mode === "remote") continue; // stays armed indefinitely until triggerRemoteDetonator()
+    const ow = world.get(b, ExplosiveOwner) ?? { owner: 0, ownerTribe: 0 };
+    const owner = ow.owner as Entity;
+    const p = world.get(b, Transform)!;
+    if (d.mode === "proximity") {
+      const trigR = d.triggerRadius > 0 ? d.triggerRadius : 1.8;
+      let triggered = false;
+      for (const t of world.query([Health, Transform])) {
+        if (!isHostileToExplosive(world, t, owner, ow.ownerTribe)) continue;
+        const s = tf.slot(entityIndex(t));
+        if (Math.hypot(tf.data.x[s]! - p.x, tf.data.y[s]! - p.y) <= trigR) { triggered = true; break; }
+      }
+      if (!triggered) continue;
+    }
+    world.destroy(b);
+    detonateArea(world, owner, ow.ownerTribe, lx.item, p.x, p.y, d, dt, b);
   }
 }

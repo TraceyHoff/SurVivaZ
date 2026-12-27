@@ -163,6 +163,7 @@ export class FxDirector {
     if (k.startsWith("combat.swing.")) { fx.swing(x, y, gz, this.facing(w, s), this.tail(k, 13)); return; }
     if (k.startsWith("zombie.") && k.endsWith(".attack")) { fx.swing(x, y, gz, this.facing(w, s), "claw", true); return; }
     if (k === "animal.attack") { fx.swing(x, y, gz, this.facing(w, s), "fists", true); return; }
+    if (k === "weapon.fire.flamethrower") { fx.flameJet(x, y, gz, this.facing(w, s)); return; }
     if (k.startsWith("weapon.fire.")) { fx.muzzle(x, y, gz, this.facing(w, s), this.tail(k, 12)); return; }
     if (k === "combat.hit.structure") { fx.structureHit(x, y, gz + 1, s?.material ?? "wood"); return; }
     if (k.startsWith("gather.")) {
@@ -175,6 +176,9 @@ export class FxDirector {
     if (k.startsWith("build.place.")) { fx.buildPlace(x, y, gz, this.tail(k, 12)); return; }
     if (k.startsWith("build.break.")) { fx.buildBreak(x, y, gz, this.tail(k, 12)); return; }
     if (k === "explosion" || k === "explosion.fire") { fx.explosion(x, y, gz, k === "explosion.fire"); return; }
+    if (k === "explosion.smoke") { fx.smokeCloud(x, y, gz); return; }
+    if (k === "explosion.flash") { fx.flashbang(x, y, gz); return; }
+    if (k === "explosion.emp") { fx.empPulse(x, y, gz); return; }
     if (k === "craft.complete") { fx.sparkle(x, y, gz, C.TreeBase + 4, true); return; }
     if (k === "cook.complete") { fx.steam(x, y, gz); fx.sparkle(x, y, gz, C.Spark); return; }
     if (k === "fire.ignite") { if ((ev.gain ?? 1) >= 0.5) fx.igniteBurst(x, y, gz); return; }

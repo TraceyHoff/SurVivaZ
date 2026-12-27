@@ -51,7 +51,7 @@ describe("ADR-219 skill descriptions", () => {
     expect(d("forager").rank).toBeUndefined();
   });
   test("skill nodes list the recipes their level unlocks (from recipes.json) or what they lead to", () => {
-    expect(recipesUnlockedAt("gunsmithing", 2).length).toBe(4);
+    expect(recipesUnlockedAt("gunsmithing", 2).length).toBe(5);
     expect(d("gunsmithing_2").effects.join(" ")).toMatch(/Unlocks recipes: .*Revolver/);
     expect(d("smithing_3").effects.join(" ")).toMatch(/Unlocks recipes: .* and \d+ more/);
     expect(d("smithing_1").effects).toContain("Needed for Smithing 2");

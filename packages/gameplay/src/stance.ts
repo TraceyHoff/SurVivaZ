@@ -9,6 +9,7 @@ import { addModifier, DEFAULT_TICK_HZ, ModOp, Transform, setTimeOfDay, sunFracti
 import raw from "../data/stance.json";
 import { Anim, AnimState, Buffs, BuildPiece, Dead, Driver, Equipment, Exposure, Health, LootBag, Stance, StanceMode, Stat, Survival } from "./components.js";
 import { gameplayDefs, isAuthority } from "./config.js";
+import { offhandBlockBonus } from "./combat/arms.js";
 import { netIdEntity } from "./vehicle_net.js";
 import { netIdOf } from "./vehicles.js";
 import { gridRot, rotatedSize } from "./building/structure.js";
@@ -258,10 +259,12 @@ export function blockMul(world: World, target: Entity, source: Entity): number {
     const ang = Math.atan2(st.y - tt.y, st.x - tt.x); let d = Math.abs(ang - (tt.facing ?? 0)); d = Math.min(d, 2 * Math.PI - (d % (2 * Math.PI)));
     if (d > (STANCE.blockArcDeg * Math.PI) / 360) return 1; // hit from behind / the side: no block
   }
-  const stam = world.getField(target, Survival, "stamina") ?? 0; const left = Math.max(0, stam - STANCE.blockStaminaPerHit);
+  const shieldBonus = offhandBlockBonus(world, target);
+  const stamCost = STANCE.blockStaminaPerHit * Math.max(0.4, 1 - shieldBonus * 0.5);
+  const stam = world.getField(target, Survival, "stamina") ?? 0; const left = Math.max(0, stam - stamCost);
   world.setField(target, Survival, "stamina", left);
   if (left <= 0) { brokenOf(world).add(target); setMode(world, target, world.getField(target, Stance, "crouch") ? StanceMode.Crouch : StanceMode.None); }
-  return 1 - STANCE.blockMeleeReduction;
+  return 1 - Math.min(0.92, STANCE.blockMeleeReduction + shieldBonus);
 }
 
 /** True when every live player is asleep (the multiplayer-safe night skip condition). */

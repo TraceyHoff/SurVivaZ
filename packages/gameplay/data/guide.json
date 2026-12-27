@@ -2203,6 +2203,18 @@
         },
         {
           "text": "Fortify your claim with spike traps, bear traps, raid bells, tripwire alarms, security cameras, electric fences, powered gates, automatic door openers and arrow, bolt or flame turrets."
+        },
+        {
+          "text": "Offhand shields (wooden through composite) add passive armor and dramatically increase melee block mitigation while reducing stamina drain on blocked blows."
+        },
+        {
+          "text": "Expanded weapon classes include throwing knives (fast recoverable slashing throws), staff and steel slings, early hand crossbows with wood bolts, rapid-fire SMGs, handheld oil flamethrowers that ignite foes and timber, and electric shock batons and arc prods that stun and slow targets."
+        },
+        {
+          "text": "Specialty ammo adds tactical depth: poison darts inflict damage over time, while explosive arrows and bolts detonate in a blast radius on impact."
+        },
+        {
+          "text": "Tactical and placed explosives: clay fire pots ignite early targets, smoke bombs conceal you from zombies and ranged fire, flashbangs stun and slow hostiles, proximity and shrapnel mines arm on the ground and trigger only on hostiles, remote charges detonate on demand with a remote detonator from a safe distance, and EMP grenades shock hostiles while disabling powered turrets, electric fences, and security cameras."
         }
       ],
       "title": "Combat and defence",

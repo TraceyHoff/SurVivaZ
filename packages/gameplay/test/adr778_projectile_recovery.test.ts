@@ -24,7 +24,7 @@ const embeddedCount = (w: World, victim: Entity, item: number) => G.embeddedShot
 describe("ADR-778 data + break table", () => {
   it("exactly the arrows, bolts, darts and sling stones are recoverable; gun ammo never is", () => {
     const rec = [...d.items.values()].filter((i) => i.ammo?.recoverable).map((i) => i.key).sort();
-    expect(rec).toEqual(["alloy_arrow", "alloy_bolt", "alloy_dart", "bone_arrow", "bone_dart", "bronze_arrow", "fire_arrow", "flint_arrow", "iron_arrow", "iron_bolt", "iron_dart", "reed_dart", "sling_stone", "steel_arrow", "steel_bolt", "steel_dart"]);
+    expect(rec).toEqual(["alloy_arrow", "alloy_bolt", "alloy_dart", "bone_arrow", "bone_dart", "bronze_arrow", "fire_arrow", "flint_arrow", "iron_arrow", "iron_bolt", "iron_dart", "poison_dart", "reed_dart", "sling_stone", "steel_arrow", "steel_bolt", "steel_dart", "wood_bolt"]);
     for (const k of ["musket_ball", "pistol_round", "rifle_round", "ap_rifle_round", "shotgun_shell", "slug_shell", "incendiary_shell"]) expect(def(k).ammo!.recoverable).toBe(false);
   });
   it("break chance falls with tier for both classes (ammo 35->15, thrown 18->6)", () => {
