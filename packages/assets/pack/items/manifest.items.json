@@ -462,8 +462,8 @@
    "image": "atlases/items_gear_p1.png",
    "frameW": 32,
    "frameH": 32,
-   "columns": 6,
-   "rows": 6,
+   "columns": 8,
+   "rows": 5,
    "residency": "resident",
    "pages": [
     {
@@ -22621,6 +22621,23 @@
     "idle": {
      "frames": [
       35
+     ],
+     "fps": 1
+    }
+   }
+  },
+  {
+   "key": "wood_bolt",
+   "category": "item",
+   "atlas": "items_gear_p1",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "animations": {
+    "idle": {
+     "frames": [
+      36
      ],
      "fps": 1
     }

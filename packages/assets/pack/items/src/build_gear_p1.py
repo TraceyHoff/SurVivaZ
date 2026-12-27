@@ -75,11 +75,11 @@ def build_preview(icon_frames, held_data, armed_data):
 
     # Title banner
     draw.rectangle([0, 0, W, 48], fill=(24, 28, 34, 255))
-    draw.text((18, 16), "SurVivaZ Pair 1 Gear Expansion — 36 Icons (3x), 26 Held Sprites (2x SE/E), 7 Armed Explosives (1x & 3x)", fill=(245, 240, 224), font=font)
+    draw.text((18, 16), "SurVivaZ Pair 1 Gear Expansion — 37 Icons (3x), 26 Held Sprites (2x SE/E), 7 Armed Explosives (1x & 3x)", fill=(245, 240, 224), font=font)
 
     # Section 1: Icons
     y0 = 56
-    draw.text((18, y0 + 8), "1. INVENTORY ICONS (36 unique items, shown at 3x on UI slots)", fill=(168, 224, 255), font=font)
+    draw.text((18, y0 + 8), "1. INVENTORY ICONS (37 unique items, shown at 3x on UI slots)", fill=(168, 224, 255), font=font)
     for i, (key, fr) in enumerate(icon_frames):
         col, row = i % s1_cols, i // s1_cols
         x = 24 + col * s1_cw
@@ -119,6 +119,21 @@ def build_preview(icon_frames, held_data, armed_data):
         draw.text((x + 6, y + 138), key[:25], fill=(255, 252, 238), font=font)
 
     canvas.convert("RGB").save(PREVIEW_PATH, optimize=True)
+    # Also save crisp standalone wood_bolt.png preview (1x, 2x, 4x, 6x on UI slot & grass)
+    wb = dict(icon_frames).get("wood_bolt")
+    if wb is not None:
+        pw, ph = 520, 240
+        pc = Image.new("RGBA", (pw, ph), (34, 39, 46, 255))
+        pd = ImageDraw.Draw(pc)
+        pd.text((14, 10), "wood_bolt — T1 Wooden Crossbow Bolt (1x, 2x, 4x, 6x on UI slot & grass)", fill=(245, 240, 224), font=font)
+        pd.rounded_rectangle([14, 34, 254, 226], radius=6, fill=(52, 60, 72, 255), outline=(88, 98, 114, 255))
+        pd.rounded_rectangle([266, 34, 506, 226], radius=6, fill=(104, 150, 96, 255), outline=(68, 102, 62, 255))
+        pc.alpha_composite(wb, (24, 44))
+        pc.alpha_composite(wb.resize((64, 64), Image.NEAREST), (24, 88))
+        pc.alpha_composite(wb.resize((128, 128), Image.NEAREST), (108, 66))
+        pc.alpha_composite(wb.resize((192, 192), Image.NEAREST), (290, 34))
+        pc.convert("RGB").save("/workspace/assets/preview/wood_bolt.png", optimize=True)
+        print("Saved preview: /workspace/assets/preview/wood_bolt.png")
     print(f"Saved preview: {PREVIEW_PATH} ({W}x{H})")
 
 
@@ -131,7 +146,7 @@ def main():
         c = CelCanvas(32, 8)
         fn(c)
         icon_frames.append((key, c.render(outline=True)))
-    icon_rows, _ = save_pair("items_gear_p1", [fr for _, fr in icon_frames], cell=32, cols=6)
+    icon_rows, _ = save_pair("items_gear_p1", [fr for _, fr in icon_frames], cell=32, cols=8)
 
     # 2. Render 26 held sprites x 8 dirs (48x48 @1x)
     held_frames_flat = []
@@ -174,7 +189,7 @@ def main():
             "image": "atlases/items_gear_p1.png",
             "frameW": 32,
             "frameH": 32,
-            "columns": 6,
+            "columns": 8,
             "rows": icon_rows,
             "residency": "resident",
             "pages": [{"scale": 2, "image": "atlases/items_gear_p1@2x.png", "ktx2": "atlases/items_gear_p1@2x.ktx2"}],
