@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { downsampleTintMaskPixels } from "../src/assets/atlasManager.js";
+import { buildTintMaskMipChain, downsampleTintMaskPixels } from "../src/assets/atlasManager.js";
 
 function rgba(pixels: Array<[number, number, number, number]>): Uint8ClampedArray {
   const out = new Uint8ClampedArray(pixels.length * 4);
@@ -107,6 +107,37 @@ describe("downsampleTintMaskPixels — no untinted white squares at character he
         }
       }
       expect(lost).toBe(0);
+    }
+  });
+
+  it("ignores low-level UASTC ringing (< 32) on mutually-exclusive R/G seams so seams never double-tint", () => {
+    const src = rgba([
+      [255, 14, 0, 255], [255, 0, 0, 255],
+      [255, 0, 0, 255], [12, 255, 0, 255],
+    ]);
+    const out = downsampleTintMaskPixels(src, 2, 2, 1, 1);
+    expect(out[0]).toBe(255);
+    expect(out[1]).toBe(0);
+  });
+
+  it("buildTintMaskMipChain preserves full R=255 across all minified mip levels (never box-filters to 64/128)", () => {
+    // 16x16 head crown rim: 3x3 tinted specular highlight in top-right surrounded by (0,0,0) outline/transparent.
+    // GPU gl.generateMipmap (2x2 box filter) would average 255 -> 128 -> 64 -> washed-out white/grey squares.
+    const W = 16, H = 16;
+    const src = new Uint8ClampedArray(W * H * 4);
+    for (let y = 1; y <= 3; y++) {
+      for (let x = 12; x <= 14; x++) {
+        const i = (y * W + x) * 4;
+        src[i] = 255;
+        src[i + 3] = 255;
+      }
+    }
+    const chain = buildTintMaskMipChain(src, W, H, 5);
+    expect(chain.map((m) => [m.w, m.h])).toEqual([[16, 16], [8, 8], [4, 4], [2, 2], [1, 1]]);
+    for (const ml of chain) {
+      let maxR = 0;
+      for (let i = 0; i < ml.data.length; i += 4) if (ml.data[i]! > maxR) maxR = ml.data[i]!;
+      expect(maxR).toBe(255);
     }
   });
 });

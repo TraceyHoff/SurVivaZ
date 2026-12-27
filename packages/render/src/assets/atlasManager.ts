@@ -617,7 +617,7 @@ export function downsampleTintMaskPixels(src: Uint8ClampedArray, sw: number, sh:
           if (r > rMax) rMax = r;
           if (g > gMax) gMax = g;
           rSum += r; gSum += g;
-          if (r > 10 && g > 10) both = true;
+          if (r > 32 && g > 32) both = true;
         }
       }
       let ro = rMax, go = gMax;
@@ -627,6 +627,20 @@ export function downsampleTintMaskPixels(src: Uint8ClampedArray, sw: number, sh:
       const di = (dy * dw + dx) * 4;
       out[di] = ro; out[di + 1] = go; out[di + 2] = 0; out[di + 3] = 255;
     }
+  }
+  return out;
+}
+
+/** Build a non-zero-preserving mip chain for a tintmask (level 0 = src, levels 1..levels-1 via downsampleTintMaskPixels). */
+export function buildTintMaskMipChain(src: Uint8ClampedArray, w: number, h: number, levels: number): Array<{ data: Uint8ClampedArray; w: number; h: number }> {
+  const out: Array<{ data: Uint8ClampedArray; w: number; h: number }> = [{ data: src, w, h }];
+  let cur = src, cw = w, ch = h;
+  for (let l = 1; l < levels; l++) {
+    if (cw === 1 && ch === 1) break;
+    const nw = Math.max(1, cw >> 1), nh = Math.max(1, ch >> 1);
+    cur = downsampleTintMaskPixels(cur, cw, ch, nw, nh);
+    cw = nw; ch = nh;
+    out.push({ data: cur, w: cw, h: ch });
   }
   return out;
 }
@@ -714,11 +728,11 @@ export function releaseAtlasImages(a: { img: ImageLike | null; emis: ImageLike |
 }
 
 /** Resize a mask to the chosen page size (masks share the 1x layout; sampled by the same UVs). null when impossible. */
-async function fitToPage(img: ImageLike, w: number, h: number): Promise<ImageLike | null> {
+async function fitToPage(img: ImageLike, w: number, h: number, isTintMask = false): Promise<ImageLike | null> {
   if (img.width === w && img.height === h) return img;
   if (typeof createImageBitmap !== "function") return null;
   if (Math.abs(img.width / img.height - w / h) > 0.01) return null; // not the same layout
-  return resizeImage(img, w, h, "pixelated");
+  return isTintMask ? resizeTintMask(img, w, h) : resizeImage(img, w, h, "pixelated");
 }
 
 /** ADR-548: fetch vs decode split for the resident atlas load (diag only). defaultImageLoader is the
@@ -1695,7 +1709,7 @@ export class AtlasManager {
           // ADR-752: these are fresh decodes owned by this rebuild: the pre-fit / pre-trim images are freed as soon as
           // their replacement exists (they used to wait for GC, ~1 page of RGBA each through the whole boot)
           if (em) em = replaced(em, await fitToPage(em, img.width, img.height));
-          for (const m of Object.keys(mk) as MaskName[]) { const f = await fitToPage(mk[m]!, img.width, img.height); if (f) mk[m] = replaced(mk[m]!, f); else { freeImage(mk[m]); delete mk[m]; delete maskUrls[m]; } }
+          for (const m of Object.keys(mk) as MaskName[]) { const f = await fitToPage(mk[m]!, img.width, img.height, m === "tintmask"); if (f) mk[m] = replaced(mk[m]!, f); else { freeImage(mk[m]); delete mk[m]; delete maskUrls[m]; } }
           fitToPageMs += now() - fitT0;
           if (trimEligible) {
             await yieldStartupSlice();
@@ -1723,7 +1737,7 @@ export class AtlasManager {
       // ADR-548: fitToPage is decode-side work (createImageBitmap resize) — timed into fetchDecodeDecode.
       const fitT0 = now();
       if (emis) emis = await fitToPage(emis, img.width, img.height);
-      for (const m of Object.keys(masks) as MaskName[]) { const f = await fitToPage(masks[m]!, img.width, img.height); if (f) masks[m] = f; else { delete masks[m]; delete maskUrls[m]; } }
+      for (const m of Object.keys(masks) as MaskName[]) { const f = await fitToPage(masks[m]!, img.width, img.height, m === "tintmask"); if (f) masks[m] = f; else { delete masks[m]; delete maskUrls[m]; } }
       fitToPageMs += now() - fitT0;
       // ADR-512: base building / vehicle grid sheets are column-trimmed losslessly (same texels, same rows), see trimAtlas.ts
       let trim: TrimFrame[] | undefined;
@@ -1861,7 +1875,14 @@ export class AtlasManager {
               if (img) {
                 rt.img = img;
                 rt.emis = p.emis ? await decodeOpt(p.emis, { w: cw, h: ch, q: "high" }) : null;
-                for (const m of Object.keys(p.masks) as MaskName[]) { const im = await decodeOpt(p.masks[m]!, { w: cw, h: ch, q: "pixelated" }); if (im) rt.masks[m] = im; else { delete rt.masks[m]; delete rt.maskUrls[m]; } }
+                for (const m of Object.keys(p.masks) as MaskName[]) {
+                  if (m === "tintmask") {
+                    const full = await decodeOpt(p.masks[m]!);
+                    if (full) { const rz = await resizeTintMask(full, cw, ch); rt.masks[m] = replaced(full, rz); } else { delete rt.masks[m]; delete rt.maskUrls[m]; }
+                  } else {
+                    const im = await decodeOpt(p.masks[m]!, { w: cw, h: ch, q: "pixelated" }); if (im) rt.masks[m] = im; else { delete rt.masks[m]; delete rt.maskUrls[m]; }
+                  }
+                }
                 rt.scale *= k; rt.preScaled = true;
                 return;
               }
@@ -1873,7 +1894,7 @@ export class AtlasManager {
             for (const m of Object.keys(p.masks) as MaskName[]) { const im = await decodeOpt(p.masks[m]!); if (im) rt.masks[m] = im; else { delete rt.masks[m]; delete rt.maskUrls[m]; } }
             const fitT0 = now();
             if (rt.emis) rt.emis = replaced(rt.emis, await fitToPage(rt.emis, img.width, img.height)); // ADR-752: fresh decodes
-            for (const m of Object.keys(rt.masks) as MaskName[]) { const f = await fitToPage(rt.masks[m]!, img.width, img.height); if (f) rt.masks[m] = replaced(rt.masks[m]!, f); else { freeImage(rt.masks[m]); delete rt.masks[m]; delete rt.maskUrls[m]; } }
+            for (const m of Object.keys(rt.masks) as MaskName[]) { const f = await fitToPage(rt.masks[m]!, img.width, img.height, m === "tintmask"); if (f) rt.masks[m] = replaced(rt.masks[m]!, f); else { freeImage(rt.masks[m]); delete rt.masks[m]; delete rt.maskUrls[m]; } }
             fitToPageMs2 += now() - fitT0;
           }));
           ph.fetchDecode += now() - decT0;
@@ -2599,12 +2620,34 @@ export class AtlasManager {
       }
       const t = mk(true, win.count);
       for (const a of list) { const im = a.masks[m]; if (im) sub(im, a, win); }
-      mip();
       if (m === "tintmask") {
         const sideS = Math.max(1, this.layerSize >> this.sideShift);
         const sideLevels = Math.floor(Math.log2(sideS)) + 1;
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, sideLevels > 1 ? 0x2700 /* NEAREST_MIPMAP_NEAREST */ : gl.NEAREST);
+        if (sideLevels > 1) {
+          const m0 = now();
+          let anyUnreadable = false;
+          for (const a of list) {
+            const im = a.masks.tintmask; if (!im) continue;
+            const pxData = readPixelsForTint(im);
+            if (!pxData) { anyUnreadable = true; continue; }
+            const chain = buildTintMaskMipChain(pxData.data, pxData.w, pxData.h, sideLevels);
+            const z = sideIndex(win, a.layer);
+            for (let l = 1; l < chain.length; l++) {
+              const ml = chain[l]!;
+              const ls = Math.max(1, sideS >> l);
+              const mx = a.px >> (l + this.sideShift), my = a.py >> (l + this.sideShift);
+              const mw = Math.min(ml.w, ls - mx), mh = Math.min(ml.h, ls - my);
+              if (mw <= 0 || mh <= 0 || mw !== ml.w || mh !== ml.h) continue;
+              gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, mx, my, z, mw, mh, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(ml.data.buffer, ml.data.byteOffset, ml.data.byteLength));
+            }
+          }
+          mipsMs += now() - m0;
+          if (anyUnreadable) mip();
+        }
+      } else {
+        mip();
       }
       return t;
     };
