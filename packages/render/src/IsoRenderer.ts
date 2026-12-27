@@ -45,7 +45,7 @@ import type { TerrainFrameArgs } from "./webgpu/terrainParity.js";
 import { LightPass } from "./lighting.js";
 import type { LightOcclusionProvider } from "./lightOcclusion.js";
 import { CompositePass, cloudShadowAlpha } from "./composite.js";
-import { SHEET_LIGHTNING_FLASH, WeatherPass, WeatherState, sheetLightningInterval, visibilityFromWeather, fogDensityLevel, weatherDraws, weatherTargetsAt, sleetBlendLevels, type WeatherDraw } from "./weather.js";
+import { SHEET_LIGHTNING_FLASH, WeatherPass, WeatherState, sheetLightningInterval, visibilityFromWeather, fogDensityLevel, fogTierLevel, fogLightingLevel, weatherDraws, weatherTargetsAt, sleetBlendLevels, type WeatherDraw } from "./weather.js";
 import { WIND_SEASON_NAMES, createScreenWind, projectWindToScreen, seasonWindProfile, windGustFactor } from "./wind.js";
 import type { WeatherFrame } from "./webgpu/postPass.js";
 import { applySkyEvents, computeDayLighting, dimWeatherInto, newDayLighting, undergroundInto, type DayLighting } from "./timeOfDay.js";
@@ -695,7 +695,7 @@ export class IsoRenderer implements Renderer {
     const ws = this.weatherState;
     // ADR-115: the shared light curve (sun elevation table + moon), then weather dimming; Art's grading keyframes keep
     // the LUTs/shadow tint and are folded into ambient at GRADING_AMBIENT_MIX so the curve still drives the transitions.
-    const day = this.lighting; computeDayLighting(dayFrac, readDayNumber(world), day); dimWeatherInto(day, Math.max(ws.rain, ws.fog, ws.snow * 0.7), ws.storm, day); applySkyEvents(day, readDayNumber(world) + dayFrac); // ADR-721: aurora wash / meteor flash (in place: no per-frame allocation)
+    const day = this.lighting; computeDayLighting(dayFrac, readDayNumber(world), day); dimWeatherInto(day, Math.max(ws.rain, fogLightingLevel(ws), ws.snow * 0.7), ws.storm, day); applySkyEvents(day, readDayNumber(world) + dayFrac); // ADR-721: aurora wash / meteor flash (in place: no per-frame allocation)
     if (kf) { const m = GRADING_AMBIENT_MIX; for (let k = 0; k < 3; k++) day.ambient[k] = day.ambient[k]! * (1 - m) + (kf.ambient[k]! + kf.sun[k]!) * m; }
     undergroundInto(day, this.underground); // ADR-263: dark underground until local lights (the light pass below) reach it
     this.sprites.shadowColor.set(kf ? kf.shadowTint : style.shadowTint);
@@ -877,11 +877,11 @@ export class IsoRenderer implements Renderer {
     if (this.settings.shadows && style.shadowMode !== "none") {
       gl.depthMask(false); gl.depthFunc(gl.LEQUAL);
       const base = style.shadowMode === "blob" ? style.blobShadow.alpha * (0.45 + 0.55 * day.daylight) : day.shadowAlpha;
-      let sa = base * (1 - 0.6 * Math.max(ws.fog, ws.rain)); let dir: readonly [number, number] = day.shadowDir;
+      let sa = base * (1 - 0.6 * Math.max(fogLightingLevel(ws), ws.rain)); let dir: readonly [number, number] = day.shadowDir;
       // ADR-664: the sun (or a faint moon) casts each sprite's own silhouette, true-north / season / camera-rotation correct
       const q = this.sunShadows ? (this.sunQ ?? (this.quality.sunFallback && !this.sunForce ? 0 : this.quality.tier.sunShadows)) : 0; // ADR-664: blob when Auto misses budget at low
       if (q > 0 && style.shadowMode === "blob") {
-        const sun = computeSun(day.hours, sv, this.iso, { overcast: Math.max(ws.rain, ws.fog, ws.snow * 0.7), storm: ws.storm, underground: this.underground, moon: day.moon.light, maxLen: this.sunMaxLen ?? this.quality.tier.sunMaxLen }, this.sun);
+        const sun = computeSun(day.hours, sv, this.iso, { overcast: Math.max(ws.rain, fogLightingLevel(ws), ws.snow * 0.7), storm: ws.storm, underground: this.underground, moon: day.moon.light, maxLen: this.sunMaxLen ?? this.quality.tier.sunMaxLen }, this.sun);
         this.sprites.sun = { soft: sun.soft, q, interiorAlpha: sa }; sa = sun.alpha; dir = sun.dir;
       } else this.sprites.sun = null;
       this.sprites.draw("shadow", this.viewU, this.depthU, this.atlas, this.time, ws.wind, dir, sa, style, stats);
@@ -923,7 +923,7 @@ export class IsoRenderer implements Renderer {
     const cp: CompositeParams | null = diag.safe ? null : {
       ambient: amb, fog: this.settings.fog ? ws.fog : 0, haze: day.haze, storm: ws.storm, night, wind: ws.wind, time: this.time,
       vis: this.settings.fog ? visNow.strength : 0, visRadius: visNow.radius,
-      fogDensity: this.settings.fog ? fogDensityLevel(ws) : 0, // three fog densities (0 = Light Fog, original look)
+      fogDensity: this.settings.fog ? fogDensityLevel(ws) : 0, fogTier: this.settings.fog ? fogTierLevel(ws) : 0, // three fog densities (2 = Heavy Fog, the original look)
       origin: [rect.x0, rect.y1], size: [rect.x1 - rect.x0, rect.y0 - rect.y1], style,
       fogColor: kf ? this.mixFog(kf.fog, day.fog) : day.fog,
       bloom: bloomOn ? this.bloom.output : null, bloomStrength: style.bloom.strength * (1 + (style.bloom.nightBoost - 1) * night),

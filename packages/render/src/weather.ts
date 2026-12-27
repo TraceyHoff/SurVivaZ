@@ -8,13 +8,15 @@
 import { createProgram, type FrameStats, type Program } from "./gl/util.js";
 
 export interface WeatherLevels { rain: number; snow: number; fog: number; wind: number; storm: number;
-  /** Three fog densities: 0 = Light Fog (the original fog look, and every non-fog kind), 1 = Medium Fog,
-   *  2 = Heavy Fog. Fractional while easing between densities. Absent = 0 (legacy callers unchanged). */
-  fogDensity?: number; /** ADR-796: bolt activity without precipitation (heat lightning); absent = 0. */ dryLightning?: number; /** ADR-867: live cloud cover 0..1 (from the replicated Weather value, not the kind table); absent = hold. */ cloud?: number }
+  /** Three fog densities: 0 = Light Fog, 1 = Medium Fog, 2 = Heavy Fog (the original fog look).
+   *  Fractional while easing between densities. */
+  fogDensity?: number;
+  /** Blend of the fog-tier look: 1 during fog weather, 0 for rain / storm / other weather (original haze). Absent = 0. */
+  fogTier?: number; /** ADR-796: bolt activity without precipitation (heat lightning); absent = 0. */ dryLightning?: number; /** ADR-867: live cloud cover 0..1 (from the replicated Weather value, not the kind table); absent = hold. */ cloud?: number }
 
 /** Default kind ids (gameplay WeatherKind: Clear 0, Rain 1, Storm 2, Snow 3, Fog 4; ADR-239 seasonal kinds Overcast 5,
  * Heat 6, Blizzard 7, Windy 8; ColdSnap 9; ADR-796 HeatLightning 10; fog densities MediumFog 11, HeavyFog 12
- * (Fog 4 = Light Fog, the original fog). Gameplay owns the values. */
+ * (Fog 4 = Light Fog; HeavyFog 12 = the original fog look). Gameplay owns the values. */
 export const enum WeatherKindId { Clear = 0, Rain = 1, Storm = 2, Snow = 3, Fog = 4, Overcast = 5, Heat = 6, Blizzard = 7, Windy = 8, ColdSnap = 9, HeatLightning = 10, MediumFog = 11, HeavyFog = 12 }
 
 /** Three fog densities: density tier of a weather kind (0 light / not fog, 1 medium, 2 heavy). */
@@ -31,11 +33,11 @@ export const DEFAULT_WEATHER_TABLE: Record<number, WeatherVisual> = {
   [WeatherKindId.Rain]: { rain: 1, snow: 0, fog: 0.35, wind: 0.35, storm: 0.15 },
   [WeatherKindId.Storm]: { rain: 1, snow: 0, fog: 0.5, wind: 1, storm: 0.45 },
   [WeatherKindId.Snow]: { rain: 0, snow: 1, fog: 0.3, wind: 0.2, storm: 0 },
-  [WeatherKindId.Fog]: { rain: 0, snow: 0, fog: 1, wind: 0.05, storm: 0, fogFloor: 0.2 },
-  // Three fog densities: Medium / Heavy keep the fog channel at 1 (x intensity, with a higher floor so a
-  // thin spell still reads thicker than light fog) and carry the density tier that thickens the composite.
-  [WeatherKindId.MediumFog]: { rain: 0, snow: 0, fog: 1, wind: 0.04, storm: 0, fogFloor: 0.45, fogDensity: 1 },
-  [WeatherKindId.HeavyFog]: { rain: 0, snow: 0, fog: 1, wind: 0.03, storm: 0, fogFloor: 0.65, fogDensity: 2 },
+  [WeatherKindId.Fog]: { rain: 0, snow: 0, fog: 1, wind: 0.05, storm: 0, fogFloor: 0.2, fogDensity: 0 },
+  // Three fog densities share the fog channel; the density tier sets the veil and sight radius.
+  // Heavy Fog is exactly the original fog.
+  [WeatherKindId.MediumFog]: { rain: 0, snow: 0, fog: 1, wind: 0.05, storm: 0, fogFloor: 0.2, fogDensity: 1 },
+  [WeatherKindId.HeavyFog]: { rain: 0, snow: 0, fog: 1, wind: 0.05, storm: 0, fogFloor: 0.2, fogDensity: 2 },
   [WeatherKindId.Overcast]: { rain: 0, snow: 0, fog: 0.28, wind: 0.2, storm: 0.12 },
   [WeatherKindId.Heat]: { rain: 0, snow: 0, fog: 0, wind: 0, storm: 0 },
   [WeatherKindId.Blizzard]: { rain: 0, snow: 1, fog: 0.65, wind: 1, storm: 0.22, fogFloor: 0.25 },
@@ -52,7 +54,7 @@ export function setWeatherTable(t: Record<number, WeatherVisual>, fb: WeatherVis
 export function weatherTargets(kind: number, intensity: number): WeatherLevels {
   const i = Math.max(0, Math.min(1, intensity));
   const v = table[kind] ?? fallback;
-  return { rain: v.rain * i, snow: v.snow * i, fog: Math.max(v.fogFloor ?? 0, v.fog * i), wind: v.wind * i, storm: v.storm * i, dryLightning: (v.dryLightning ?? 0) * i, fogDensity: v.fogDensity ?? 0 };
+  return { rain: v.rain * i, snow: v.snow * i, fog: Math.max(v.fogFloor ?? 0, v.fog * i), wind: v.wind * i, storm: v.storm * i, dryLightning: (v.dryLightning ?? 0) * i, fogDensity: v.fogDensity ?? 0, fogTier: v.fogDensity !== undefined ? 1 : 0 };
 }
 
 /**
@@ -200,33 +202,64 @@ export function visibilityFromWeather(ws: WeatherLevels): { strength: number; ra
   if (s <= 0.02) return { strength: 0, radius: 2.6 };
   const c = Math.min(1, s);
   const radius = 2.6 - 1.85 * c;
-  // Three fog densities: Light (0 / absent) is the ADR-756 radius verbatim. Medium pulls the edge of
-  // sight in by 22%, Heavy by 42% (never below 0.4 half-heights, so the player and the nearest tiles stay clear).
+  // Heavy Fog and non-fog weather keep the ADR-756 radius verbatim. Medium Fog widens it by 1.35x,
+  // Light Fog by 2x.
+  const tier = fogTierLevel(ws);
   const dens = fogDensityLevel(ws);
-  if (dens <= 0) return { strength: c, radius };
-  const scale = dens <= 1 ? 1 - 0.22 * dens : 0.78 - 0.2 * (dens - 1);
-  return { strength: c, radius: Math.max(0.4, radius * scale) };
+  if (tier <= 0 || dens >= 2) return { strength: c, radius };
+  const scale = dens <= 1 ? 2.0 - 0.65 * dens : 1.35 - 0.35 * (dens - 1);
+  return { strength: c, radius: radius * (1 + (scale - 1) * tier) };
 }
 
-/** Three fog densities: clamped density of a levels object (absent = 0 = Light Fog / original look). */
+/** Three fog densities: clamped density of a levels object (0 light, 1 medium, 2 heavy). */
 export function fogDensityLevel(ws: WeatherLevels): number {
   const d = ws.fogDensity ?? 0;
   return Number.isFinite(d) ? Math.max(0, Math.min(2, d)) : 0;
 }
 
+/** Blend between the original non-fog weather haze (0) and the fog-tier look (1). */
+export function fogTierLevel(ws: WeatherLevels): number {
+  const t = ws.fogTier ?? 0;
+  return Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
+}
+
+/** Fog's contribution to weather dimming and shadows: Light and Medium Fog dim the scene less; Heavy Fog is the original. */
+export function fogLightingLevel(ws: WeatherLevels): number {
+  const tier = fogTierLevel(ws), d = fogDensityLevel(ws);
+  if (tier <= 0 || d >= 2) return ws.fog;
+  const scale = d <= 1 ? 0.25 + 0.30 * d : 0.55 + 0.45 * (d - 1);
+  return ws.fog * (1 + (scale - 1) * tier);
+}
+
 /**
  * Three fog densities: Canvas2D fallback parameters mirroring the composite shader's density branch.
- * veil = flat fog veil alpha multiplier (Light: 0.32, the original); inner = where the radial sight
- * veil starts closing, as a fraction of its radius (Light: 0.55); cap = max edge blend (Light: 0.97);
- * roll = strength of the extra drifting mist banks (Light: 0).
+ * veil = flat fog veil alpha multiplier; inner = where the radial sight veil starts closing, as a
+ * fraction of its radius; cap = max edge blend; roll = strength of the extra drifting mist wisps.
+ * Heavy Fog (and non-fog weather) use the original values: 0.32, 0.55, 0.97, 0.
  */
-export function canvasFogDensityParams(ws: WeatherLevels): { veil: number; inner: number; cap: number; roll: number; density: number } {
-  const d = fogDensityLevel(ws);
-  if (d <= 0) return { veil: 0.32, inner: 0.55, cap: 0.97, roll: 0, density: 0 };
+export function canvasFogDensityParams(ws: WeatherLevels): { veil: number; inner: number; cap: number; roll: number; density: number; tier: number } {
+  const d = fogDensityLevel(ws), tier = fogTierLevel(ws);
+  if (tier <= 0 || d >= 2) return { veil: 0.32, inner: 0.55, cap: 0.97, roll: 0, density: d, tier };
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-  if (d <= 1) return { veil: lerp(0.32, 0.46, d), inner: lerp(0.55, 0.4, d), cap: 0.97, roll: 0.16 * d, density: d };
-  const t = d - 1;
-  return { veil: lerp(0.46, 0.5, t), inner: lerp(0.4, 0.3, t), cap: lerp(0.97, 0.95, t), roll: lerp(0.16, 0.3, t), density: d };
+  let v: [number, number, number, number];
+  if (d <= 1) v = [lerp(0.08, 0.18, d), lerp(0.40, 0.45, d), lerp(0.36, 0.64, d), lerp(0.05, 0.05, d)];
+  else { const t = d - 1; v = [lerp(0.18, 0.32, t), lerp(0.45, 0.55, t), lerp(0.64, 0.97, t), lerp(0.05, 0, t)]; }
+  return { veil: lerp(0.32, v[0], tier), inner: lerp(0.55, v[1], tier), cap: lerp(0.97, v[2], tier), roll: v[3] * tier, density: d, tier };
+}
+
+/** Canvas2D outer-layer alpha: for Light / Medium Fog, limit the combined base veil, wisps and outer layer to the tier cap. */
+export function canvasFogOuterAlpha(ws: WeatherLevels, strength: number): number {
+  const p = canvasFogDensityParams(ws);
+  const outer = strength * p.cap;
+  if (p.tier <= 0 || p.density >= 2) return outer;
+  const d = p.density;
+  const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+  const limit = d <= 1 ? lerp(0.36, 0.64, d) : lerp(0.64, 1, d - 1);
+  const base = ws.fog > 0.02 ? ws.fog * p.veil : 0;
+  const wisp = ws.fog > 0.02 ? Math.min(0.6, ws.fog * p.roll * 1.6) : 0;
+  const under = 1 - (1 - base) * (1 - wisp);
+  const allowed = Math.max(0, 1 - (1 - limit) / Math.max(0.0001, 1 - under));
+  return outer + (Math.min(outer, allowed) - outer) * p.tier;
 }
 
 export class WeatherState implements WeatherLevels {
@@ -235,6 +268,7 @@ export class WeatherState implements WeatherLevels {
   cloud = 0;
   /** Three fog densities: eased fog density tier (0 light, 1 medium, 2 heavy). */
   fogDensity = 0;
+  fogTier = 0;
   /** Seconds to reach ~63% of the way. */
   timeConstant = 1.5;
   /** ADR-866 W1: the dimming channels (storm / fog / dryLightning — what darkens the sky) ease
@@ -244,16 +278,40 @@ export class WeatherState implements WeatherLevels {
   update(target: WeatherLevels, dt: number): void {
     const k = 1 - Math.exp(-dt / this.timeConstant);
     const kd = 1 - Math.exp(-dt / this.dimTimeConstant);
+    const before = Math.max(this.fog, this.storm * 0.9, this.snow * 0.75, this.rain * 0.6);
     this.rain += (target.rain - this.rain) * k; this.snow += (target.snow - this.snow) * k;
     this.wind += (target.wind - this.wind) * k;
     this.fog += (target.fog - this.fog) * kd;
-    this.fogDensity += ((target.fogDensity ?? 0) - this.fogDensity) * kd; // three fog densities ease with the fog channel
+    // Three fog densities ease with the fog channel. Entering fog from other weather fades the new
+    // tier in; leaving fog keeps the outgoing tier while it fades back to the other weather's haze.
+    const targetTier = target.fogTier ?? 0;
+    const targetClear = Math.max(target.fog, target.storm * 0.9, target.snow * 0.75, target.rain * 0.6) <= 0.02;
+    if (targetTier > 0 && before <= 0.02) {
+      // From clear weather, fade the incoming tier itself in; blending through the denser generic
+      // haze would make Light / Medium Fog briefly thicker than their final look.
+      this.fogDensity = target.fogDensity ?? 0;
+      this.fogTier = targetTier;
+    } else if (targetTier === 0 && targetClear && this.fogTier > 0) {
+      // Fade the outgoing tier out to clear with its own look, then reset once it is invisible.
+      const nextStorm = this.storm + (target.storm - this.storm) * kd;
+      const after = Math.max(this.fog, nextStorm * 0.9, this.snow * 0.75, this.rain * 0.6);
+      if (after <= 0.0001) { this.fog = 0; this.fogTier = 0; this.fogDensity = target.fogDensity ?? 0; }
+    } else {
+      if (targetTier > 0) {
+        if (this.fogTier <= 0.001) this.fogDensity = target.fogDensity ?? 0;
+        else this.fogDensity += ((target.fogDensity ?? 0) - this.fogDensity) * kd;
+      } else if (this.fogTier <= 0.001) {
+        this.fogDensity += ((target.fogDensity ?? 0) - this.fogDensity) * kd;
+      }
+      this.fogTier += (targetTier - this.fogTier) * kd;
+      if (targetTier === 0 && this.fogTier < 0.001) { this.fogTier = 0; this.fogDensity = target.fogDensity ?? 0; }
+    }
     this.storm += (target.storm - this.storm) * kd;
     this.dryLightning += ((target.dryLightning ?? 0) - this.dryLightning) * kd;
     // ADR-867: cloud rides the dim family (it IS a sky channel); a target without cloud holds.
     if (target.cloud !== undefined) this.cloud += (target.cloud - this.cloud) * kd;
   }
-  snap(target: WeatherLevels): void { Object.assign(this, target); }
+  snap(target: WeatherLevels): void { Object.assign(this, target); this.fogDensity = target.fogDensity ?? 0; this.fogTier = target.fogTier ?? 0; }
 }
 
 /** ADR-866: sheet lightning — the only ambient lightning left after real strikes took over the

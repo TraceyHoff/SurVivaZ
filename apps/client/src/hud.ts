@@ -16,6 +16,16 @@ import { seasonAtDays } from "@engine/core";
 import { formatBodyTemp, formatTemp, gaugeFrac, TEMP_UNIT_EVENT, GAUGE_GRADIENT, hudAirTemp, hudShelteredTemp, loadTempUnit, SEASON_LABEL, tempBand, type TempUnit } from "./hud-temp.js";
 
 export const WEATHER_LABEL = ["Clear", "Rain", "Storm", "Snow", "Light Fog", "Overcast", "Heat", "Blizzard", "Windy", "Cold snap", "Heat Lightning", "Medium Fog", "Heavy Fog"];
+/** Fog glyphs for the HUD weather label: Light, Medium and Heavy Fog draw two, three and four mist lines. */
+const HUD_FOG_CSS = [
+  "M3 6h8M5 10h8",
+  "M2 4h9M5 8h9M2 12h9",
+  "M2 3h12M1 6.5h14M2 10h12M1 13.5h14",
+].map((d, i) => {
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='" + d + "' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/></svg>";
+  return '#hud [data-hud=weather][data-fog="' + i + '"]{--fog-icon:url("data:image/svg+xml,' + encodeURIComponent(svg) + '")}';
+}).join("\n");
+function hudFogTier(kind: number): number { return kind === 4 ? 0 : kind === 11 ? 1 : kind === 12 ? 2 : -1; }
 const STATS = [
   { key: "hp", color: "#E8475F", icon: "ic_health.png" }, { key: "hunger", color: "#F4A74A", icon: "ic_hunger.png" },
   { key: "thirst", color: "#5CC6DC", icon: "ic_thirst.png" }, { key: "stamina", color: "#FFD45A", icon: "ic_stamina.png" },
@@ -68,6 +78,9 @@ border:2px solid #74432C;border-radius:10px;box-shadow:0 2px 0 #432C24;padding:4
 #hud .lab{display:flex;width:14px;font-size:10px;justify-content:center}
 #hud .fill{height:100%;border-radius:3px;transition:width .2s}#hud .clock{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:3px;margin-bottom:2px;color:#61402E;font-size:10px}
 #hud .clock .l{min-width:0;white-space:nowrap}#hud [data-hud=weather]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto}
+#hud [data-hud=weather][data-fog]::before{content:"";display:inline-block;width:10px;height:10px;margin-right:2px;vertical-align:-1px;background:currentColor;-webkit-mask:var(--fog-icon) center/contain no-repeat;mask:var(--fog-icon) center/contain no-repeat}
+${HUD_FOG_CSS}
+#hud .clock .l > img.ic:not([src]){display:none}
 #hud [data-hud=season]{margin-left:2px;font-size:10px}
 #hud .alt{font-size:10px;color:#FFD94A;text-shadow:0 1px 0 rgba(59,36,51,.6);margin:1px 0 2px;line-height:1.15}
 #hud .row[data-stat=temp] .bar{position:relative;overflow:visible}#hud .row[data-stat=temp] .grad{position:absolute;inset:0;border-radius:3px;background:${GAUGE_GRADIENT}}
@@ -154,8 +167,16 @@ border:2px solid #74432C;border-radius:10px;box-shadow:0 2px 0 #432C24;padding:4
       const wk = ov.weather ?? w.env(Weather).kind;
       setText("clock", clockText, `${formatClock12(h)}${ov.hours !== undefined ? "*" : ""}`); // ADR-284: 12-hour AM/PM world clock
       setText("weather", weatherText, `${WEATHER_LABEL[wk] ?? "?"}${ov.weather !== undefined ? "*" : ""}`);
+      const fogTier = hudFogTier(wk);
+      const fogAttr = fogTier >= 0 ? String(fogTier) : undefined;
+      if (weatherText.dataset["fog"] !== fogAttr) {
+        if (fogAttr === undefined) delete weatherText.dataset["fog"]; else weatherText.dataset["fog"] = fogAttr;
+      }
       setAttr("clockTitle", clock, "title", ov.hours !== undefined || ov.weather !== undefined ? "* view override (?time= / ?weather=)" : "");
-      const sh = sunFractionFor(h / 24, sunScheduleNow(w, undefined, ov.season)) * 24; const night = sh < 6 || sh >= 19; // ADR-283: seasonal sunrise / sunset if (ui) { const u = ui.url(night ? "ic_moon" : "ic_sun"); if (u && clockIcon.dataset["k"] !== String(night)) { clockIcon.src = u; clockIcon.dataset["k"] = String(night); } }
+      const sh = sunFractionFor(h / 24, sunScheduleNow(w, undefined, ov.season)) * 24; const night = sh < 6 || sh >= 19; // ADR-283: seasonal sunrise / sunset
+      // During fog the clock shows a neutral clock glyph, so no sunny icon suggests clear weather.
+      const clockKey = fogTier >= 0 ? "ic_clock" : night ? "ic_moon" : "ic_sun";
+      if (ui) { const u = ui.url(clockKey); if (u && clockIcon.dataset["k"] !== clockKey) { clockIcon.src = u; clockIcon.dataset["k"] = clockKey; } }
     } catch { setText("clock", clockText, ""); setText("weather", weatherText, ""); }
     try { // ADR-674: altitude from the replica terrain height under the player (hidden until both exist)
       const tf = p !== undefined ? w.get(p, Transform) : undefined;

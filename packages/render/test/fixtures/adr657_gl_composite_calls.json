@@ -201,6 +201,11 @@
   ],
   [
    "uniform1f",
+   "u:uFogTier",
+   0
+  ],
+  [
+   "uniform1f",
    "u:uBands",
    4
   ],
@@ -520,6 +525,11 @@
   [
    "uniform1f",
    "u:uFogDensity",
+   0
+  ],
+  [
+   "uniform1f",
+   "u:uFogTier",
    0
   ],
   [

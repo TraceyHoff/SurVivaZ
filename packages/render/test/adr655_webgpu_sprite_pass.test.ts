@@ -124,3 +124,17 @@ describe("ADR-664 WebGpuSpritePass sun shadows (fake device)", () => {
     expect(r.log.draws.map((d) => d.count)).toEqual([2, 1]);
   });
 });
+
+describe("WebGPU sprite shadow shader outputs", () => {
+  it("writes defined sway and glass values of the declared types in every vertex branch", () => {
+    expect(SPRITE_WGSL).not.toContain("vSwayPx");
+    expect(SPRITE_WGSL).toContain("var hp = (aC.y - y) * s;");
+    expect(SPRITE_WGSL).not.toContain("let hp = (aC.y - y) * s;");
+    const roof = SPRITE_WGSL.match(/o\.roofLineSway = [^;]+;/g) ?? [];
+    const glass = SPRITE_WGSL.match(/o\.seedGlass = [^;]+;/g) ?? [];
+    expect(roof).toHaveLength(3);
+    expect(glass).toHaveLength(3);
+    for (const line of roof) expect(line).toBe("o.roofLineSway = vec4f(vRoofLine, vSwayUv.x);");
+    for (const line of glass) expect(line).toBe("o.seedGlass = vec4f(vSeed, vWinGlass, vSwayUv.y, 0.0);");
+  });
+});

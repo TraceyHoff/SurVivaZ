@@ -67,7 +67,7 @@
         240
       ],
       "intensity": [
-        0.55,
+        0.4,
         1
       ],
       "tempOffset": -2.5,
@@ -81,23 +81,23 @@
     },
     {
       "kind": "heavyfog",
-      "cloud": [0.6, 0.8],
+      "cloud": [0.4, 0.6],
       "weight": 2,
       "durationSeconds": [
-        120,
-        300
+        90,
+        240
       ],
       "intensity": [
-        0.7,
+        0.4,
         1
       ],
-      "tempOffset": -3,
-      "wetnessPerSec": 0.004,
+      "tempOffset": -2,
+      "wetnessPerSec": 0.002,
       "thirstMul": 1.0,
       "staminaRegenMul": 1.0,
       "windSpeed": [
         0,
-        1
+        1.5
       ]
     },
     {
@@ -428,17 +428,17 @@
           "weight": 1.5,
           "tempOffset": -1,
           "intensity": [
-            0.3,
-            0.6
+            0.2,
+            0.5
           ]
         },
         {
           "kind": "heavyfog",
           "weight": 0.5,
-          "tempOffset": -1.5,
+          "tempOffset": -1,
           "intensity": [
-            0.4,
-            0.7
+            0.2,
+            0.5
           ]
         }
       ]
@@ -478,7 +478,7 @@
         {
           "kind": "heavyfog",
           "weight": 3,
-          "tempOffset": -2
+          "tempOffset": -1
         },
         {
           "kind": "windy",
@@ -554,17 +554,17 @@
           "weight": 5,
           "tempOffset": -1.5,
           "intensity": [
-            0.4,
-            0.8
+            0.3,
+            0.7
           ]
         },
         {
           "kind": "heavyfog",
           "weight": 2.5,
-          "tempOffset": -2,
+          "tempOffset": -1,
           "intensity": [
-            0.5,
-            0.9
+            0.3,
+            0.7
           ]
         },
         {
@@ -618,17 +618,17 @@
           "weight": 3,
           "tempOffset": -1.5,
           "intensity": [
-            0.3,
-            0.6
+            0.2,
+            0.5
           ]
         },
         {
           "kind": "heavyfog",
           "weight": 1,
-          "tempOffset": -2,
+          "tempOffset": -1,
           "intensity": [
-            0.4,
-            0.7
+            0.2,
+            0.5
           ]
         },
         {

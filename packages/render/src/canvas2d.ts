@@ -35,7 +35,7 @@ import { SpriteFlag, TileId } from "./ids.js";
 import { GroundArt, groundHash, groundLayers, GroundLayerKind, microBiomeDecalKey, type GroundLayer } from "./groundArt.js";
 import { STATE_ANIMS, type AtlasSource } from "./assets/atlasManager.js";
 import { applySkyEvents, computeDayLighting, dimForWeather, undergroundInto } from "./timeOfDay.js";
-import { precipDrops, visibilityFromWeather, canvasFogDensityParams, weatherTargetsAt, sleetBlendLevels, type WeatherLevels } from "./weather.js";
+import { precipDrops, visibilityFromWeather, canvasFogDensityParams, canvasFogOuterAlpha, fogLightingLevel, weatherTargetsAt, sleetBlendLevels, type WeatherLevels } from "./weather.js";
 import { WIND_SEASON_NAMES, createScreenWind, defaultSwayForKey, projectWindToScreen, seasonWindProfile, windGustFactor } from "./wind.js";
 import { SEASON_GROUND, SeasonArt, seasonGroundRgb, seasonSpritePixels, seasonVisual, SUMMER_VISUAL, type SeasonVisual } from "./season.js";
 import { readDayFraction, readDayNumber, readWeather, readWind } from "./env.js";
@@ -709,21 +709,11 @@ export class Canvas2DRenderer {
     const g = this.ctx, w = this.w, h = this.h;
     if (w <= 0 || h <= 0) return;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    const dens = canvasFogDensityParams(wt); // three fog densities (Light = the original 0.32 veil)
+    const dens = canvasFogDensityParams(wt); // three fog densities (Heavy = the original 0.32 veil)
     if (wt.fog > 0.02) { g.fillStyle = `rgba(203,212,220,${(wt.fog * dens.veil).toFixed(3)})`; g.fillRect(0, 0, w, h); }
-    // ADR-756: the same shortened sight as the WebGL2 composite — a radial veil that reaches
-    // full fog at visibilityFromWeather's radius (in half-heights from the screen centre).
-    const vis = visibilityFromWeather(wt);
-    if (vis.strength > 0) {
-      const R = vis.radius * h / 2;
-      const grad = g.createRadialGradient(w / 2, h / 2, R * dens.inner, w / 2, h / 2, Math.max(R, R * dens.inner + 1));
-      grad.addColorStop(0, "rgba(203,212,220,0)"); grad.addColorStop(1, `rgba(203,212,220,${(vis.strength * dens.cap).toFixed(3)})`);
-      g.fillStyle = grad; g.fillRect(0, 0, w, h);
-    }
-    // Three fog densities: Medium / Heavy add slow drifting mist banks, thicker toward the screen edges,
-    // so the fog rolls instead of reading as a flat grey wash. Light Fog (roll 0) draws nothing extra.
+    // Three fog densities: Light / Medium add soft drifting mist wisps. Heavy Fog (roll 0) is the original fog.
     if (dens.roll > 0 && wt.fog > 0.02) {
-      const edge = dens.density > 1 ? 0.6 + 0.4 * (dens.density - 1) : 0.6;
+      const edge = 0.6;
       for (let i = 0; i < 5; i++) {
         const ph = time * (0.05 + 0.015 * i) + i * 1.7;
         const cx = w * (0.5 + 0.55 * Math.sin(ph * 0.7 + i)), cy = h * (0.5 + 0.5 * Math.cos(ph * 0.5 + i * 2.1));
@@ -732,10 +722,31 @@ export class Canvas2DRenderer {
         const a = wt.fog * dens.roll * (0.35 + edge * dist) * (0.7 + 0.3 * Math.sin(ph));
         if (a <= 0.005) continue;
         const bank = g.createRadialGradient(cx, cy, 0, cx, cy, rr);
-        bank.addColorStop(0, `rgba(214,221,228,${Math.min(0.6, a).toFixed(3)})`); bank.addColorStop(1, "rgba(214,221,228,0)");
+        bank.addColorStop(0, `rgba(214,221,228,${Math.min(0.6, a).toFixed(3)})`);
+        for (let j = 1; j < 4; j++) { const t = j / 4; bank.addColorStop(t, `rgba(214,221,228,${(Math.min(0.6, a) * (1 - t * t * (3 - 2 * t))).toFixed(4)})`); }
+        bank.addColorStop(1, "rgba(214,221,228,0)");
         g.fillStyle = bank; g.fillRect(cx - rr, cy - rr, rr * 2, rr * 2);
       }
       stats.drawCalls++;
+    }
+    // ADR-756: the same shortened sight as the WebGL2 composite — a radial veil that reaches
+    // full fog at visibilityFromWeather's radius (in half-heights from the screen centre).
+    const vis = visibilityFromWeather(wt);
+    if (vis.strength > 0) {
+      const R = vis.radius * h / 2;
+      const grad = g.createRadialGradient(w / 2, h / 2, R * dens.inner, w / 2, h / 2, Math.max(R, R * dens.inner + 1));
+      const outer = canvasFogOuterAlpha(wt, vis.strength);
+      grad.addColorStop(0, "rgba(203,212,220,0)");
+      // Light / Medium Fog: match the shaders' smoothstep so the fade has no visible inner or outer ring.
+      const soft = dens.tier * Math.max(0, Math.min(1, 2 - dens.density));
+      if (soft > 0) {
+        for (let i = 1; i < 8; i++) {
+          const t = i / 8, s = t * t * (3 - 2 * t);
+          grad.addColorStop(t, `rgba(203,212,220,${(outer * (t + (s - t) * soft)).toFixed(4)})`);
+        }
+      }
+      grad.addColorStop(1, `rgba(203,212,220,${outer.toFixed(3)})`);
+      g.fillStyle = grad; g.fillRect(0, 0, w, h);
     }
     const wStr = this.weatherWindStr || wt.wind;
     if (wt.rain > 0.01) {
@@ -1009,7 +1020,7 @@ export class Canvas2DRenderer {
   render(world: World, alpha: number): void {
     const g = this.ctx, cam = this.camera, s = cam.scale; const stats = (this.stats = newStats());
     const nowMs = performance.now(); if (this.clockAt >= 0) this.clock += Math.min(0.1, (nowMs - this.clockAt) / 1000) * (this.timeScale > 0 ? Math.min(1, this.timeScale) : 1); this.clockAt = nowMs; const time = this.clock; const wr = readWeather(world), wt = weatherTargetsAt(wr.kind, wr.intensity, this.precipTempC); // ADR-115: same curve + weather dimming as WebGL2 (no smoothing state: cheap); ADR-867: precip type follows the player's local temperature
-    const day = undergroundInto(applySkyEvents(dimForWeather(computeDayLighting(readDayFraction(world), readDayNumber(world)), { overcast: Math.max(wt.rain, wt.fog, wt.snow * 0.7), storm: wt.storm }), readDayNumber(world) + readDayFraction(world)), this.underground); // ADR-263; ADR-721 sky events
+    const day = undergroundInto(applySkyEvents(dimForWeather(computeDayLighting(readDayFraction(world), readDayNumber(world)), { overcast: Math.max(wt.rain, fogLightingLevel(wt), wt.snow * 0.7), storm: wt.storm }), readDayNumber(world) + readDayFraction(world)), this.underground); // ADR-263; ADR-721 sky events
     this.sv = seasonVisual(world); this.seasonBuilds = 0; // ADR-239
     this.syncGrazedBinding(world); // ADR-256
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;

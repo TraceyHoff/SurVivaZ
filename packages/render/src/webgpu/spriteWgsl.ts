@@ -125,8 +125,8 @@ fn snapPivot(p: vec2f) -> vec2f {
   if (uShadowPass == 1) {
     if (aE.x <= 0.0 || (uShadowMode == 1 && u.sun.y > 0.5 && u.sun.y < 1.5 && aE.x < ${SUN_LOW_MIN_CASTER.toFixed(2)})) { // ADR-664: low/medium sun: small props cast none
       o.pos = vec4f(2.0, 2.0, (2.0 + 1.0) * 0.5, 1.0);
-      o.uvLocal = vec4f(0.0, 0.0, vLocal); o.scrDeck = vec4f(vScr, vDeck); o.roofClip = vRoofClip; o.roofLineSway = vec4f(vRoofLine, vSwayPx);
-      o.seedGlass = vec2f(vSeed, vWinGlass); o.li = vec4i(0, flags, vFB); o.deckM = vDeckM; return o;
+      o.uvLocal = vec4f(0.0, 0.0, vLocal); o.scrDeck = vec4f(vScr, vDeck); o.roofClip = vRoofClip; o.roofLineSway = vec4f(vRoofLine, vSwayUv.x);
+      o.seedGlass = vec4f(vSeed, vWinGlass, vSwayUv.y, 0.0); o.li = vec4i(0, flags, vFB); o.deckM = vDeckM; return o;
     }
     o.tintAlpha.w = aE.x;
     var iso: vec2f; var key = aA.z + 0.004;
@@ -143,8 +143,8 @@ fn snapPivot(p: vec2f) -> vec2f {
     }
     let z = keyToNdc(key);
     o.pos = vec4f(isoToClip(iso) * vec2f(1.0, select(1.0, -1.0, u.m2.w > 0.5)), (z + 1.0) * 0.5, 1.0); // m2.w: GL row order (parity harness only)
-    o.uvLocal = vec4f(vUvRaw.xy, vLocal); o.scrDeck = vec4f(vScr, vDeck); o.roofClip = vRoofClip; o.roofLineSway = vec4f(vRoofLine, vSwayPx);
-    o.seedGlass = vec2f(vSeed, vWinGlass); o.li = vec4i(vLayer, flags, vFB); o.deckM = vDeckM;
+    o.uvLocal = vec4f(vUvRaw.xy, vLocal); o.scrDeck = vec4f(vScr, vDeck); o.roofClip = vRoofClip; o.roofLineSway = vec4f(vRoofLine, vSwayUv.x);
+    o.seedGlass = vec4f(vSeed, vWinGlass, vSwayUv.y, 0.0); o.li = vec4i(vLayer, flags, vFB); o.deckM = vDeckM;
     return o;
   }
   let ow = select(uOutline, 0.0, (flags & 16) != 0);
@@ -156,7 +156,7 @@ fn snapPivot(p: vec2f) -> vec2f {
   let x = mix(x0, x1, c.x); let y = mix(yTop, select(dim.y + ow, max(yTop, clamp(aC.y - aJ.x, -ow, dim.y + ow)), aJ.x > 0.0 || aJ.y < 0.0), c.y); // swim: lower body clipped; ADR-322 aJ.y < 0: clip only (rider below the swim waterline), any sign
   let flip = select(1.0, -1.0, (flags & 1) != 0);
   var px = (x - aC.x) * s * flip;
-  let hp = (aC.y - y) * s;
+  var hp = (aC.y - y) * s;
   if ((flags & ${ROOF_CLIP}) != 0) { vRoofClip = vec2f(hp - aF.x, px); vRoofLine = aF.yzw; } // ADR-404: height over the roof plane at the pivot column, screen px
   let wFreq = aG.y * uWindDir.z;
   let wStiff = clamp(aG.z + uWindDir.w, 0.0, 1.0);

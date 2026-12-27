@@ -112,15 +112,16 @@ export function moonIllumination(day: number): number { const p = (((day / LUNAR
 export function moonSightFactor(world: World): number {
   return 1 + gameplayDefs(world).ai.moonSightMul * moonIllumination(timeOfDay(world).day);
 }
-/** ADR-487: fog that blinds — sight-range multiplier from the weather: x ai.sightFogMul.fog in Fog, x ai.sightFogMul.blizzard in Blizzard, x1 otherwise. Hearing is untouched, so fog is stealth-vs-sight only. */
+/** ADR-487: fog that blinds — sight-range multiplier from the weather: x ai.sightFogMul.fog in Heavy Fog (less in Medium / Light Fog), x ai.sightFogMul.blizzard in Blizzard, x1 otherwise. Hearing is untouched, so fog is stealth-vs-sight only. */
 export function fogSightFactor(world: World, x?: number, y?: number): number {
   // ADR-868: with a position, that position's home-cell kind; without one, the home cell's
   // (population.ts's per-run hoist keeps the global read deliberately — one factor per run).
   const kind = (x !== undefined && y !== undefined ? weatherAt(world, x, y).kind : world.env(Weather).kind) as WeatherKind;
-  if (kind === WeatherKind.Fog) return gameplayDefs(world).ai.sightFogMul.fog;
-  // Three fog densities: Medium / Heavy fog blind sight further (scaled off the Light Fog multiplier).
-  if (kind === WeatherKind.MediumFog) return gameplayDefs(world).ai.sightFogMul.fog * 0.75;
-  if (kind === WeatherKind.HeavyFog) return gameplayDefs(world).ai.sightFogMul.fog * 0.55;
+  // Three fog densities: Heavy Fog keeps the original fog sight (0.5); Medium and Light Fog close the
+  // remaining gap toward full sight (0.68 and 0.85 by default).
+  if (kind === WeatherKind.HeavyFog) return gameplayDefs(world).ai.sightFogMul.fog;
+  if (kind === WeatherKind.MediumFog) { const f = gameplayDefs(world).ai.sightFogMul.fog; return f + (1 - f) * 0.36; }
+  if (kind === WeatherKind.Fog) { const f = gameplayDefs(world).ai.sightFogMul.fog; return f + (1 - f) * 0.70; }
   if (kind === WeatherKind.Blizzard) return gameplayDefs(world).ai.sightFogMul.blizzard;
   return 1;
 }

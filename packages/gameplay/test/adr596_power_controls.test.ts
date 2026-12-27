@@ -55,8 +55,11 @@ describe("ADR-596 solar follows weather and time of day", () => {
   };
   it("clear noon = most; cloudy > fog > rain > snow > storm > blizzard; night = 0", () => {
     const clear = outAt(G.WeatherKind.Clear, 12);
-    const seq = [G.WeatherKind.Overcast, G.WeatherKind.Fog, G.WeatherKind.Rain, G.WeatherKind.Snow, G.WeatherKind.Storm, G.WeatherKind.Blizzard].map((k) => outAt(k, 12));
+    const seq = [G.WeatherKind.Overcast, G.WeatherKind.HeavyFog, G.WeatherKind.Rain, G.WeatherKind.Snow, G.WeatherKind.Storm, G.WeatherKind.Blizzard].map((k) => outAt(k, 12));
     expect(clear).toBeGreaterThan(300);
+    // Heavy Fog keeps the original fog's solar output; Light and Medium Fog let more sunlight through.
+    const light = outAt(G.WeatherKind.Fog, 12), medium = outAt(G.WeatherKind.MediumFog, 12);
+    expect(light).toBeLessThan(clear); expect(medium).toBeLessThan(light); expect(seq[1]!).toBeLessThan(medium);
     let prev = clear; for (const v of seq) { expect(v).toBeLessThan(prev); expect(v).toBeGreaterThan(0); prev = v; }
     expect(outAt(G.WeatherKind.Clear, 1)).toBe(0);
   });

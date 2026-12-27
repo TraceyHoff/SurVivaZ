@@ -1757,7 +1757,7 @@
           "label": "Size of each regional weather cell"
         },
         {
-          "text": "Expect fog in three densities — light fog (the usual thin mist), medium fog and heavy fog, with the thickest fog favouring damp, still nights and the cool hours before dawn — plus overcast skies, heat waves, cold snaps, windy spells, blizzards and sleet (when rain falls near freezing). Below freezing, lakes and rivers crust over with walkable winter ice."
+          "text": "Expect fog in three densities — light fog (a soft, airy morning mist), medium fog (a translucent haze that still lets you see the trees and shore) and heavy fog (the rarest, closing in around you and hiding you best from zombies) — with the thickest fog favouring damp, still nights and the cool hours before dawn — plus overcast skies, heat waves, cold snaps, windy spells, blizzards and sleet (when rain falls near freezing). Below freezing, lakes and rivers crust over with walkable winter ice."
         },
         {
           "fact": "weather.iceFreezeTemp",

@@ -29,13 +29,17 @@ const setWeather = (w: ReturnType<typeof makeWorld>, kind: WeatherKind) => {
 };
 
 describe("ADR-487 fog that blinds", () => {
-  it("fogSightFactor is 1 in clear/rain, 0.5 in fog, 0.35 in blizzard", () => {
+  it("fogSightFactor is 1 in clear/rain, 0.85 / 0.68 / 0.5 in light / medium / heavy fog, 0.35 in blizzard", () => {
     const w = makeWorld();
     setWeather(w, WeatherKind.Clear);
     expect(G.fogSightFactor(w)).toBe(1);
     setWeather(w, WeatherKind.Rain);
     expect(G.fogSightFactor(w)).toBe(1);
     setWeather(w, WeatherKind.Fog);
+    expect(G.fogSightFactor(w)).toBeCloseTo(0.85, 6);
+    setWeather(w, WeatherKind.MediumFog);
+    expect(G.fogSightFactor(w)).toBeCloseTo(0.68, 6);
+    setWeather(w, WeatherKind.HeavyFog);
     expect(G.fogSightFactor(w)).toBeCloseTo(0.5, 6);
     setWeather(w, WeatherKind.Blizzard);
     expect(G.fogSightFactor(w)).toBeCloseTo(0.35, 6);
@@ -50,7 +54,7 @@ describe("ADR-487 fog that blinds", () => {
   });
 
   it("fog night: the same walker does not see the player 6 tiles away (sight 5)", () => {
-    const w = makeWorld(); setTimeOfDay(w, 0, 0); setWeather(w, WeatherKind.Fog);
+    const w = makeWorld(); setTimeOfDay(w, 0, 0); setWeather(w, WeatherKind.HeavyFog);
     const p = spawnPlayer(w, { x: 10, y: 10 });
     const z = spawnZombie(w, "zombie_walker", 16, 10);
     steps(w, 20);
@@ -58,7 +62,7 @@ describe("ADR-487 fog that blinds", () => {
   });
 
   it("fog night: the walker still sees a player 4 tiles away (sight 5)", () => {
-    const w = makeWorld(); setTimeOfDay(w, 0, 0); setWeather(w, WeatherKind.Fog);
+    const w = makeWorld(); setTimeOfDay(w, 0, 0); setWeather(w, WeatherKind.HeavyFog);
     const p = spawnPlayer(w, { x: 10, y: 10 });
     const z = spawnZombie(w, "zombie_walker", 14, 10);
     steps(w, 20);
@@ -95,7 +99,7 @@ describe("ADR-487 fog that blinds", () => {
   it("fog: the same wolf does not engage at 2 tiles (aggro 1.25)", () => {
     const w = makeWorld(); w.addSystem("simulation", "gameplay.animalAI", G.animalAISystem);
     setTimeOfDay(w, 0, 0); // night: wolves are fully active (ADR-495 activity 1), so this isolates fog
-    setWeather(w, WeatherKind.Fog);
+    setWeather(w, WeatherKind.HeavyFog);
     const p = spawnPlayer(w, { x: 400, y: 0 });
     const wolf = G.spawnAnimal(w, "animal_wolf", 402, 0);
     steps(w, 5);
@@ -115,7 +119,7 @@ describe("ADR-487 fog that blinds", () => {
 
   it("fog: the same deer does not flee at 8 tiles (flee 6)", () => {
     const w = makeWorld(); w.addSystem("simulation", "gameplay.animalAI", G.animalAISystem);
-    setWeather(w, WeatherKind.Fog);
+    setWeather(w, WeatherKind.HeavyFog);
     const p = spawnPlayer(w, { x: 400, y: 0 });
     const deer = G.spawnAnimal(w, "animal_deer", 408, 0);
     steps(w, 5);

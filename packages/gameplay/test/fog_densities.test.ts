@@ -114,6 +114,22 @@ describe("three fog densities: sight", () => {
     expect(at(WeatherKind.MediumFog)).toBeLessThan(light);
     expect(at(WeatherKind.HeavyFog)).toBeLessThan(at(WeatherKind.MediumFog));
     expect(at(WeatherKind.HeavyFog)).toBeGreaterThan(0);
+    expect(light).toBeCloseTo(0.85, 6);
+    expect(at(WeatherKind.MediumFog)).toBeCloseTo(0.68, 6);
+    expect(at(WeatherKind.HeavyFog)).toBeCloseTo(0.5, 6);
+  });
+  it("solar output: light 0.8, medium 0.6, heavy 0.4 (the original fog)", () => {
+    const power = JSON.parse(readFileSync(fileURLToPath(new URL("../data/power.json", import.meta.url)), "utf8")) as { solar: { weatherMul: Record<string, number> } };
+    expect(power.solar.weatherMul[String(WeatherKind.Fog)]).toBe(0.8);
+    expect(power.solar.weatherMul[String(WeatherKind.MediumFog)]).toBe(0.6);
+    expect(power.solar.weatherMul[String(WeatherKind.HeavyFog)]).toBe(0.4);
+  });
+  it("Heavy Fog keeps the original fog spell values in the base table and every season", () => {
+    for (const table of [env.weather, ...env.seasons!.seasons.map((s) => s.weather)]) {
+      const light = table.find((d) => d.kind === WeatherKind.Fog)!;
+      const heavy = table.find((d) => d.kind === WeatherKind.HeavyFog)!;
+      expect({ ...heavy, kind: light.kind, weight: light.weight }).toEqual(light);
+    }
   });
 });
 

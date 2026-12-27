@@ -16,8 +16,8 @@ export const enum WeatherKind { Clear = 0, Rain = 1, Storm = 2, Snow = 3, Fog = 
   /** ADR-645: a short, much-colder spell (fall/winter only). */ ColdSnap = 9,
   /** ADR-796: heat lightning — lightning with no rain at all (wetnessPerSec 0). Only rolls in
    *  extended hot dry weather (see systems/environment.ts heatLightningEligible). */ HeatLightning = 10,
-  /** Three fog densities: Fog (4) is Light Fog — the original fog, unchanged, so legacy "fog" saves /
-   *  data stay Light Fog. MediumFog and HeavyFog are thicker, appended ids. */ MediumFog = 11, HeavyFog = 12 }
+  /** Three fog densities: Fog (4) is Light Fog, so legacy "fog" saves / data stay Light Fog.
+   *  MediumFog and HeavyFog are thicker, appended ids; HeavyFog has the original fog's density. */ MediumFog = 11, HeavyFog = 12 }
 /** Any of the three fog densities (Light = Fog 4, Medium 11, Heavy 12). */
 export const isFogKind = (kind: number): boolean => kind === WeatherKind.Fog || kind === WeatherKind.MediumFog || kind === WeatherKind.HeavyFog;
 /** Fog density tier: 0 = light (also every non-fog kind), 1 = medium, 2 = heavy. */
@@ -622,7 +622,7 @@ export const CLOUD_RANGE_DEFAULTS: Readonly<Record<number, readonly [number, num
   [WeatherKind.Snow]: [0.85, 0.95], [WeatherKind.Fog]: [0.4, 0.6], [WeatherKind.Overcast]: [0.8, 0.9],
   [WeatherKind.Heat]: [0, 0.1], [WeatherKind.Blizzard]: [0.85, 0.95], [WeatherKind.Windy]: [0.25, 0.45],
   [WeatherKind.ColdSnap]: [0.1, 0.3], [WeatherKind.HeatLightning]: [0.2, 0.4],
-  [WeatherKind.MediumFog]: [0.5, 0.7], [WeatherKind.HeavyFog]: [0.6, 0.8],
+  [WeatherKind.MediumFog]: [0.4, 0.6], [WeatherKind.HeavyFog]: [0.4, 0.6],
 };
 
 export function loadDefs(raw: RawDefs, opts: LoadDefsOptions = {}): GameDefs {
