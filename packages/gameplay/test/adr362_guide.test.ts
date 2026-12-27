@@ -329,6 +329,8 @@ const EXPECTED: Record<string, string> = {
   "power.pylonReachTiles": `${powerPiece("power_pylon").reach} tiles`,
   "power.electricFurnaceWatts": String(powerPiece("electric_furnace").watts),
   "power.poweredRoomHoldC": `${cToF((powerRaw as { poweredTier: { holdC: number } }).poweredTier.holdC)} °F`,
+  "power.electricHeaterRangeC": "65–90 °F",
+  "power.airConditionerRangeC": "0–65 °F",
   "food.jerkySpoilSeconds": fmtDur((itemsRaw as { items: { key: string; spoilSeconds?: number }[] }).items.find((i) => i.key === "jerky")!.spoilSeconds!),
   "skills.categoryCount": String((skillsRaw as unknown as { categories: unknown[] }).categories.length),
   "skills.nodeCount": String((skillsRaw as unknown as { nodes: unknown[] }).nodes.length),

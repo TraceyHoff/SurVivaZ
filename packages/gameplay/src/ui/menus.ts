@@ -29,7 +29,9 @@ import { BuyFromStallCmd, OpenStallCmd, CollectTillCmd, SetListingCmd, SetStallN
 import { holdingTorch, stationInRange } from "../systems/crafting.js";
 import { checkItemRepair, isRepairableSlot, itemRepairCost, itemRepairTier } from "../item_repair.js";
 import { ItemRepairCmd } from "../item_repair_commands.js";
-import { PowerToggleCmd } from "../power/commands.js";
+import { PowerToggleCmd, SetThermostatCmd } from "../power/commands.js";
+import { thermostatSpecOf, thermostatTargetF } from "../power/thermal.js";
+import { structuralRoomOpennessAt } from "../building/shelter.js";
 import { ReadWeatherStationCmd } from "../weather_station_commands.js";
 import { POWER, poweredTierAllowed, poweredTierIndex, powerWhyText } from "../power/data.js";
 import { CancelQueuedCraftCmd, MAX_CRAFT_COUNT, QueueCraftCmd, craftQueueReason, owedOf } from "../systems/craft_queue.js";
@@ -585,7 +587,9 @@ export type InteractPanel =
   | { panel: "weather"; piece: Entity; tier: 1 | 2 | 3 }
   /** ADR-771: Use on a paintable piece while HOLDING the paint brush opens the Paint panel —
    * holding the brush is a mode: it wins the prompt for the piece it is used on (doors included). */
-  | { panel: "paint"; piece: Entity };
+  | { panel: "paint"; piece: Entity }
+  /** Powered heater / air conditioner: opens minimal Thermostat panel (never inventory). */
+  | { panel: "thermostat"; piece: Entity };
 /** What Interact / Use should do: the closest eligible target. Doors compete by distance with storage, loot,
  *  stations, wardrobes, pets and workers so standing at a house door opens the door instead of a chest through
  *  the wall (ADR-303). Use never opens inventory unless that closest target is a container, loot bag, death bag,
@@ -617,7 +621,7 @@ export function interactPanel(c: MenuCtx): InteractPanel | undefined {
   }
   if (storage && front(storage.entity)) cands.push({ d: storage.d, pri: 2, pick: { panel: "storage", piece: storage.entity } });
   if (weather && front(weather.entity)) cands.push({ d: weather.d, pri: 2.2, pick: { panel: "weather", piece: weather.entity, tier: weather.tier } });
-  if (power && front(power.entity)) cands.push({ d: power.d, pri: 2.5, pick: { panel: "power", piece: power.entity, on: (w.getField(power.entity, Power, "on") ?? 1) !== 0 } });
+  if (power && front(power.entity)) cands.push({ d: power.d, pri: 2.5, pick: thermostatSpecOf(w, power.entity) ? { panel: "thermostat", piece: power.entity } : { panel: "power", piece: power.entity, on: (w.getField(power.entity, Power, "on") ?? 1) !== 0 } });
   if (wardrobe && front(wardrobe.entity)) cands.push({ d: wardrobe.d, pri: 3, pick: { panel: "wardrobe" } });
   if (crew && front(crew.entity)) cands.push({ d: crew.d, pri: 3, pick: { panel: "crew" } });
   if (pet && front(pet.entity) && !(nearestOpenable(c, pet.d) < pet.d)) cands.push({ d: pet.d, pri: 4, pick: { panel: "pet", pet: pet.entity } });
@@ -648,6 +652,8 @@ export function nearestPowerSwitch(c: MenuCtx, r = gameplayDefs(c.world).buildin
 }
 /** ADR-590: flip a powered piece's switch (PowerToggleCmd; the server checks reach and build privilege). */
 export const powerToggleIntent = (target: Entity, on: boolean): MenuIntent => intent(PowerToggleCmd, { target, on: on ? 1 : 0 }, ["target"]);
+/** Set a heater (65..90 F) or air conditioner (0..65 F) thermostat target temperature (deg F). */
+export const setThermostatIntent = (target: Entity, targetF: number): MenuIntent => intent(SetThermostatCmd, { target, targetF: Math.round(targetF) }, ["target"]);
 /** Nearest placed 3-tier weather station (Wind Sock, Copper Barometer, Powered Barometer) within interact reach. */
 export function nearestWeatherStation(c: MenuCtx, r = gameplayDefs(c.world).building.containerReach): { entity: Entity; tier: 1 | 2 | 3; d: number } | undefined {
   const w = c.world; const me = w.get(c.player, Transform); if (!me || !w.isRegistered(BuildPiece)) return undefined;
@@ -749,10 +755,54 @@ export function powerReadout(w: World, piece: Entity): PowerReadout | undefined 
     else lines.push("Not relaying");
   } else {
     const watts = spec?.watts ?? 0; const now = p.active ? watts : Math.round(watts * POWER.standbyFraction);
+    if (spec?.thermostat) {
+      const tf = thermostatTargetF(w, piece) ?? spec.thermostat.defaultF;
+      lines.push(`Target ${tf}°F (${spec.thermostat.minF}–${spec.thermostat.maxF}°F)`);
+    }
     if (on && p.powered) lines.push(`Uses ${kwText(Math.round(now / 10))}`);
     else if (on) lines.push("Needs a power source");
   }
   return { piece, name: containerDisplayName(w, piece), on, switchable: !!spec, status, lines };
+}
+export interface ThermostatView {
+  readonly piece: Entity;
+  readonly name: string;
+  readonly key: string;
+  readonly mode: "heat" | "cool";
+  readonly minF: number;
+  readonly maxF: number;
+  readonly targetF: number;
+  readonly on: boolean;
+  readonly powered: boolean;
+  readonly active: boolean;
+  readonly status: string;
+  readonly spaceTempC: number;
+  readonly outsideTempC: number;
+  readonly enclosed: boolean;
+  readonly openness: number;
+  readonly leaking: boolean;
+  readonly lines: string[];
+}
+/** Live view for the minimal Thermostat control panel (electric_heater / air_conditioner). */
+export function thermostatView(w: World, piece: Entity): ThermostatView | undefined {
+  if (!w.isAlive(piece) || !w.isRegistered(Power) || !w.has(piece, Power)) return undefined;
+  const spec = thermostatSpecOf(w, piece); if (!spec) return undefined;
+  const pr = powerReadout(w, piece); if (!pr) return undefined;
+  const p = w.get(piece, Power)!;
+  const def = gameplayDefs(w).pieces.get(w.getField(piece, BuildPiece, "type") ?? 0);
+  const key = def?.key ?? "";
+  const targetF = thermostatTargetF(w, piece) ?? spec.defaultF;
+  const t = w.get(piece, Transform);
+  const x = t?.x ?? 0, y = t?.y ?? 0, z = t?.z ?? 0;
+  const sh = shelteredAirTemp(w, x, y, z);
+  const outsideTempC = ambientTemperature(w, x, y);
+  const openness = structuralRoomOpennessAt(w, x, y, z);
+  const leaking = sh.sheltered && openness > 0.01 && openness < 1;
+  return {
+    piece, name: pr.name, key, mode: spec.mode, minF: spec.minF, maxF: spec.maxF, targetF,
+    on: p.on !== 0, powered: p.powered !== 0, active: p.active !== 0, status: pr.status,
+    spaceTempC: sh.temp, outsideTempC, enclosed: sh.enclosed, openness, leaking, lines: pr.lines,
+  };
 }
 /** ADR-303: nearest door or gate (`def.door`). ADR-607: the pick range is the open reach (containerReach),
  *  not buildReach — the hand prompt and the Use pick must only offer a door the player is close enough to

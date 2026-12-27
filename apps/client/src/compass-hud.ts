@@ -15,7 +15,9 @@ const CSS = `#compass-hud{position:fixed;top:calc(8px + env(safe-area-inset-top)
  * past the centred pill, so the leftmost ("...") button overlapped the pill. Drop the pill below the bar row
  * (bar: top 6px + 44px tall) instead of fighting it for the same strip. Wide landscape keeps the top-centre spot:
  * the bar sits far right there and the pill never reaches it. */
-@media (max-width:700px){#compass-hud{top:calc(56px + env(safe-area-inset-top))}}`;
+@media (max-width:700px){#compass-hud{top:calc(56px + env(safe-area-inset-top))}}
+/* Very narrow portrait screens have no room between the vitals HUD and the minimap. */
+@media (max-width:480px) and (orientation:portrait){#compass-hud{top:calc(148px + env(safe-area-inset-top));left:calc(6px + env(safe-area-inset-left));transform:none}}`;
 /** Facing arrow in game-screen coordinates, not a disconnected top-down compass angle. */
 export function compassScreenAngle(heading: number, view = 0): number {
   const f = compassFacing(heading), p = worldToScreen(Math.cos(f), Math.sin(f), 0, { ...DEFAULT_ISO, view });

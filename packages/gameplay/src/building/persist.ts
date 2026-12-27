@@ -27,7 +27,7 @@
 import { BinaryReader, BinaryWriter, entityIndex, Transform, type Entity, type World } from "@engine/core";
 import { refreshSoldOut, stallName, writeStallName } from "../economy/stall.js";
 import { CHUNK_SIZE, chunkKey, type ChunkKey } from "@engine/world";
-import { AttachKind, BuildPiece, Container, DoorState, Fuel, LEDGER_SIZE, Listings, PieceBuilder, PieceLink, PieceOwner, PieceSlot, PieceStability, Power, PoweredRoom, PowerStore, StallHeader, StallLedger, Tribe, WorkerTarget } from "../components.js";
+import { AttachKind, BuildPiece, Container, DoorState, Fuel, LEDGER_SIZE, Listings, PieceBuilder, PieceLink, PieceOwner, PieceSlot, PieceStability, Power, PoweredRoom, PowerStore, Thermostat, StallHeader, StallLedger, Tribe, WorkerTarget } from "../components.js";
 import { processorRunPeek, restoreProcessorRun } from "../placeables/processor_state.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { Placement, type PieceDef } from "../defs.js";
@@ -80,9 +80,11 @@ export function encodeStructures(world: World, cx: number, cy: number): Uint8Arr
     if (world.has(r.e, Power)) { w.write("u8", world.getField(r.e, Power, "on") ?? 1); w.write("f32", world.getField(r.e, PowerStore, "stored") ?? 0); w.write("f32", world.getField(r.e, PowerStore, "fuel") ?? 0); } // ADR-590 (v7)
     const roomT = world.isRegistered(PoweredRoom) && world.has(r.e, PoweredRoom) ? world.getField(r.e, PoweredRoom, "tempC") : undefined;
     const run = processorRunPeek(world, r.e);
-    w.write("u8", (roomT !== undefined ? 1 : 0) | (run ? 2 : 0)); // ADR-601/604 (v8) extension flags
+    const thermF = world.isRegistered(Thermostat) && world.has(r.e, Thermostat) ? world.getField(r.e, Thermostat, "targetF") : undefined;
+    w.write("u8", (roomT !== undefined ? 1 : 0) | (run ? 2 : 0) | (thermF !== undefined ? 4 : 0)); // ADR-601/604 (v8) extension flags
     if (roomT !== undefined) w.write("f32", roomT);
     if (run) { w.write("f32", run.progress); w.write("f32", run.fuel); w.write("i16", run.rule); }
+    if (thermF !== undefined) w.write("i16", thermF);
   }
   return w.finish();
 }
@@ -183,6 +185,7 @@ export function decodeStructures(world: World, bytes: Uint8Array, opts: { strict
       const ext = r.read("u8");
       if (ext & 1) { const t = r.read("f32"); if (e !== undefined && world.isRegistered(PoweredRoom) && world.has(e, PoweredRoom)) world.setField(e, PoweredRoom, "tempC", t); }
       if (ext & 2) { const progress = r.read("f32"), fuel = r.read("f32"), rule = r.read("i16"); if (e !== undefined) restoreProcessorRun(world, e, { progress, fuel, rule }); }
+      if (ext & 4) { const targetF = r.read("i16"); if (e !== undefined && world.isRegistered(Thermostat)) { if (world.has(e, Thermostat)) world.setField(e, Thermostat, "targetF", targetF); else world.add(e, Thermostat, { targetF }); } }
     }
   }
   if (isAuthority(world)) migrateWallPairsToCorners(world, idx, pieces);

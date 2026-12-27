@@ -1646,7 +1646,20 @@
           "label": "Reach of a power pylon"
         },
         {
-          "text": "Powered machines include electric stoves and furnaces, powered workbenches, fridges and freezers, lights, heaters and sprinklers. A powered fridge or freezer keeps food cold."
+          "text": "Powered machines include electric stoves and furnaces, powered workbenches, fridges and freezers, lights, sprinklers, electric heaters and air conditioners. A powered fridge or freezer keeps food cold."
+        },
+        {
+          "text": "Use an Electric Heater to warm cold spaces or a powered Air Conditioner to cool hot spaces, and open its thermostat to set the target temperature. Keep doors and windows closed so heated or cooled air does not escape."
+        },
+        {
+          "fact": "power.electricHeaterRangeC",
+          "format": "tempRangeF",
+          "label": "Electric Heater thermostat range"
+        },
+        {
+          "fact": "power.airConditionerRangeC",
+          "format": "tempRangeF",
+          "label": "Air Conditioner thermostat range"
         },
         {
           "fact": "power.electricFurnaceWatts",

@@ -162,9 +162,9 @@ describe("ADR-387 guide fact-row icons", () => {
     }
   });
 
-  it("pins the coverage: 209 fact rows, 84 with icons (19 file, 19 condition, 46 guide)", () => { // ADR-492: bleeding adds one cure row (a condition icon); ADR-861: +3 rows, all condition icons (bruising lasts/cure, cut cure)
+  it("pins the coverage: 211 fact rows, 84 with icons (19 file, 19 condition, 46 guide)", () => { // ADR-492: bleeding adds one cure row (a condition icon); ADR-861: +3 rows, all condition icons (bruising lasts/cure, cut cure)
     const rows = allFactRows();
-    expect(rows.length).toBe(209);
+    expect(rows.length).toBe(211);
     const withIcon = rows.filter((r) => r.icon);
     expect(withIcon.length).toBe(84);
     expect(withIcon.filter((r) => r.icon!.kind === "file").length).toBe(19);

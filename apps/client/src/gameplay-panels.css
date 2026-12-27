@@ -1938,3 +1938,25 @@ html[data-slot-dragging] .gm-modal .gm-panel [data-role=inv-layout] button[data-
 /* Smoothness pass: fluid scrolling on panel grids (disabled under reduced-motion). */
 .gm-modal .gm-panel [data-role=inv-grid],.gm-modal .gm-panel [data-role=container-grid],.gm-modal .gm-panel [data-role=recipe-grid],.gm-modal .gm-panel [data-role=piece-grid]{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){.gm-modal .gm-panel [data-role=inv-grid],.gm-modal .gm-panel [data-role=container-grid],.gm-modal .gm-panel [data-role=recipe-grid],.gm-modal .gm-panel [data-role=piece-grid]{scroll-behavior:auto}}
+
+/* Minimal Thermostat control panel (Heater 65..90 F, Air Conditioner 0..65 F) */
+[data-role=thermostat-head]{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+[data-role=thermostat-title]{font:700 17px Fredoka,system-ui,sans-serif;color:#3B2433;margin:0}
+[data-role=thermostat-badge]{font:700 12px Fredoka,system-ui,sans-serif;padding:3px 10px;border-radius:999px;border:2px solid #3B2433;white-space:nowrap}
+[data-role=thermostat-badge][data-state=heat]{background:#D95B32;color:#FFF9F0}
+[data-role=thermostat-badge][data-state=cool]{background:#2F7FA8;color:#FFF9F0}
+[data-role=thermostat-badge][data-state=nopower]{background:#C98A4B;color:#3B2433}
+[data-role=thermostat-badge][data-state=off]{background:#9B8B7E;color:#FFF9F0}
+[data-role=thermostat-readouts]{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+[data-role=thermostat-metric]{background:#EDE0C4;border:2px solid #74432C;border-radius:10px;padding:6px 10px;font:700 14px Fredoka,system-ui,sans-serif;text-align:center}
+[data-role=thermostat-leak]{background:#FFF0CC;border:2px solid #C98A4B;border-radius:8px;padding:5px 10px;font:600 13px Fredoka,system-ui,sans-serif;color:#74432C;text-align:center}
+[data-role=thermostat-dial]{display:flex;flex-direction:column;gap:8px;background:#EDE0C4;border:2px solid #74432C;border-radius:12px;padding:10px 12px}
+[data-role=thermostat-target]{font:700 20px Fredoka,system-ui,sans-serif;color:#3B2433;text-align:center;margin:0}
+[data-role=thermostat-range]{font:600 12px Fredoka,system-ui,sans-serif;color:#61402E;text-align:center;margin:0}
+[data-role=thermostat-slider]{width:100%;min-height:36px;padding:0;border:none;background:transparent;accent-color:#5A9A4A;cursor:pointer;touch-action:pan-x}
+[data-role=thermostat-steps]{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+[data-role=thermostat-steps] button{min-width:0;padding:6px 4px;font-size:15px}
+[data-role=thermostat-actions]{display:flex;gap:8px}
+[data-role=thermostat-actions] button{flex:1}
+/* The thermostat footer already explains closing; a close tooltip would cover the unit status. */
+.gm-modal[data-menu="thermostat"] .gm-panel header [data-role="close"][data-tip]::before{display:none}

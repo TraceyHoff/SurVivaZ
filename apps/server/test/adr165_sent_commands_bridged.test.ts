@@ -16,6 +16,9 @@ describe("ADR-165: every command the client UI sends is bridged", () => {
     expect(names.size).toBeGreaterThan(20);
     expect(missing).toEqual([]);
   });
+  it("SetThermostat and PowerToggle are bridged and map target as an entity", () => {
+    for (const c of [G.SetThermostatCmd, G.PowerToggleCmd]) expect(GAMEPLAY_NET_COMMANDS.find((x) => x.core === c)?.net.entityFields).toEqual(["target"]);
+  });
   it("Gather and ToggleFire map target as an entity", () => {
     for (const c of [G.GatherCmd, G.ToggleFireCmd]) expect(GAMEPLAY_NET_COMMANDS.find((x) => x.core === c)!.net.entityFields).toEqual(["target"]);
   });

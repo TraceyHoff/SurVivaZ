@@ -290,7 +290,8 @@
    "reach": 0,
    "use": "switch",
    "heat": 16,
-   "heatRadius": 4
+   "heatRadius": 4,
+   "thermostat": { "mode": "heat", "minF": 65, "maxF": 90, "defaultF": 72, "radius": 6 }
   },
   "hydroponic_table": {
    "role": "consumer",
@@ -304,7 +305,7 @@
    "water_purifier": {"role": "consumer", "watts": 180, "reach": 0, "use": "work"},
    "electric_grain_mill": {"role": "consumer", "watts": 300, "reach": 0, "use": "work"},
    "sprinkler": {"role": "consumer", "watts": 120, "reach": 0, "use": "work"},
-   "air_conditioner": {"role": "consumer", "watts": 900, "reach": 0, "use": "switch", "heat": -14, "heatRadius": 5},
+   "air_conditioner": {"role": "consumer", "watts": 900, "reach": 0, "use": "switch", "heat": -14, "heatRadius": 5, "thermostat": { "mode": "cool", "minF": 0, "maxF": 65, "defaultF": 60, "radius": 6 } },
    "bed_heated": {"role": "consumer", "watts": 80, "reach": 0, "use": "switch", "heat": 8, "heatRadius": 2},
    "electric_fence": {"role": "consumer", "watts": 40, "reach": 0, "use": "switch"},
    "gate_powered_1": {"role": "consumer", "watts": 25, "reach": 0, "use": "switch"},

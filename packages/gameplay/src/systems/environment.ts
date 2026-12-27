@@ -10,7 +10,7 @@
  * WeatherKind values are stable (renderer contract): 0 Clear, 1 Rain, 2 Storm, 3 Snow, 4 Fog, 5 Overcast, 6 Heat, 7 Blizzard, 8 Windy, 9 ColdSnap, 10 HeatLightning (ADR-796), 11 MediumFog, 12 HeavyFog (Fog 4 = Light Fog).
  *  - seasons (ADR-239): core Season on the environment; season weather tables + seasonal temperature live here.
  */
-import { poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
+import { applyThermostatAt, poweredRoomTempAt } from "../power/thermal.js"; // ADR-596
 import { addModifier, dayNoise, defineResource, entityIndex, evaluate, ModOp, Season, seasonFromDays, timeOfDay, sunFractionOf, Transform, Weather, type Entity, type SeasonInfo, type TimeOfDayInfo, type World } from "@engine/core";
 import { CHUNK_SIZE, ClimateRes, climateAt, EmitterIndexRes, isWaterId, parseChunkKey, ALTITUDE_LAPSE_COLD_CAP, ALTITUDE_LAPSE_WARM_CAP, altitudeLapseEffect, type BaseClimate, type ChunkKey, type ClimateContext, type ClimateModel, type ClimateSample , hotSpringWarmthAt } from "@engine/world";
 import { Buffs, ChunkSurface, Exposure, Health, Inventory, RoomHeat, Stat, Wetness } from "../components.js";
@@ -20,7 +20,7 @@ import { gameplayDefs, isAuthority } from "../config.js";
 import { secondsToTicks, WeatherKind, isSnowing, isFogKind, type EnvironmentTuning, type VitalsTuning, type WeatherDef } from "../defs.js";
 import { DayPhase, DayPhaseChanged, emit, WeatherChanged } from "../events.js";
 import { EmitterKind, isRaining } from "../realism.js";
-import { shelterAt, roomOpennessAt, type Shelter } from "../building/shelter.js";
+import { shelterAt, roomOpennessAt, structuralRoomOpennessAt, roomVentRetention, type Shelter } from "../building/shelter.js";
 import { waterproofOf } from "../combat/arms.js";
 import { dryWetness, temperatureDryMul } from "../exposure-stages.js";
 import { inDeepWater, inWater } from "./movement.js";
@@ -867,16 +867,33 @@ export function shelteredAirTemp(world: World, x: number, y: number, z = 0, wind
   const sh = shelterAt(world, x, y, z, windDir);
   const t = ambient + shelterTempShift(sh, ambient, vt, env.shelterTempBonus);
   const enclosed = sh.exposure === 0;
-  const base = enclosed ? poweredRoomTempAt(world, x, y, z) ?? t : t; // ADR-596: a powered-tier room holds its thermostat temperature
-  return { temp: enclosed ? Math.min(vt.comfortMax, Math.max(vt.comfortMin, base)) + fireHeat : t, sheltered: sh.exposure < 1, enclosed, exposure: sh.exposure };
+  const openness = sh.covered ? structuralRoomOpennessAt(world, x, y, z) : 1;
+  const retention = roomVentRetention(openness);
+  let indoor: number;
+  if (enclosed) {
+    const base = poweredRoomTempAt(world, x, y, z) ?? t; // ADR-596: a powered-tier room holds its thermostat temperature
+    const sealed = Math.min(vt.comfortMax, Math.max(vt.comfortMin, base)) + fireHeat;
+    indoor = openness > 0 ? ambient + (sealed - ambient) * retention : sealed;
+  } else {
+    indoor = t + (sh.covered ? fireHeat * retention : 0);
+  }
+  return { temp: applyThermostatAt(world, x, y, z, indoor), sheltered: sh.exposure < 1, enclosed, exposure: sh.exposure };
 }
 export function threatLevel(world: World): number {
   return dayPhase(sunFractionOf(timeOfDay(world))) === DayPhase.Night ? gameplayDefs(world).environment.nightThreatMul : 1;
 }
 
-/** Heat (deg C) at a position from Heat emitters (lit fires), walls occlude. */
-export function heatAt(world: World, x: number, y: number, z = 0): number {
+/** Raw Heat emitter field (deg C) from lit fires, lamps, stoves, heated beds (excludes thermostat regulation). */
+export function emitterHeatAt(world: World, x: number, y: number, z = 0): number {
   return world.getResource(EmitterIndexRes)?.sampleField(EmitterKind.Heat, x, y, z) ?? 0;
+}
+
+/** Heat (deg C) at a position from Heat emitters plus active thermostat delta (heaters / ACs), walls occlude. */
+export function heatAt(world: World, x: number, y: number, z = 0): number {
+  const raw = emitterHeatAt(world, x, y, z);
+  const base = ambientTemperature(world, x, y);
+  const regulated = applyThermostatAt(world, x, y, z, base);
+  return raw + (regulated - base);
 }
 
 /**
@@ -1019,8 +1036,15 @@ export function exposureSystem(world: World, dt: number): void {
     // band, except for the room's own fire heat on top (a sealed room with a roaring fire can still overheat).
     // ADR-596: inside a powered-tier room the thermostat sets the base (warm in winter, cool in summer); unpowered it
     // drifts toward the outside air, still clamped to the band like any enclosed room.
-    if (enclosed) felt = Math.min(vt.comfortMax, Math.max(vt.comfortMin, poweredRoomTempAt(world, x, y, z) ?? felt)) + roomHeat;
-    else felt += heat;
+    const roomOpen = sh.covered ? structuralRoomOpennessAt(world, x, y, z) : 1;
+    const roomRet = roomVentRetention(roomOpen);
+    if (enclosed) {
+      const sealedBase = Math.min(vt.comfortMax, Math.max(vt.comfortMin, poweredRoomTempAt(world, x, y, z) ?? felt));
+      felt = (roomOpen > 0 ? ambient + (sealedBase - ambient) * roomRet : sealedBase) + roomHeat;
+    } else {
+      felt += sh.covered ? heat * roomRet : heat;
+    }
+    felt = applyThermostatAt(world, x, y, z, felt);
     ex.data.wetness[s] = wet; ex.data.feltTemp[s] = felt; ex.data.sheltered[s] = Math.round(sh.factor * 100); /* ADR-312: shelter percent 0..100 (HUD icon) */ ex.markChanged(idx);
     // ADR-723: bathing in a hot spring slowly mends wounds (hp is authority state)
     if (spring && isAuthority(world) && world.isRegistered(Health) && world.has(e, Health)) {

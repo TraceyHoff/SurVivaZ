@@ -138,6 +138,29 @@ export function roomOpennessAt(world: World, x: number, y: number, z: number): n
 }
 
 /**
+ * Room openness for universal indoor air-leakage (heaters, ACs, fires, powered walls): checks sealed roomBoundary
+ * first, then structuralRoomBoundary so open doors anywhere on a multi-tile room's perimeter vent the whole room
+ * realistically toward outside ambient air.
+ */
+export function structuralRoomOpennessAt(world: World, x: number, y: number, z: number): number {
+  const idx = world.getResource(StructureIndexRes); if (!idx || idx.count === 0) return 1;
+  const level = Math.max(0, Math.round(z / gameplayDefs(world).building.levelHeight));
+  const tx = Math.floor(x), ty = Math.floor(y);
+  if (!idx.grid.isCovered(tx, ty, level)) return 1;
+  const b = idx.roomBoundary(tx, ty, level) ?? idx.structuralRoomBoundary(tx, ty, level);
+  if (b && b.edges.length > 0) {
+    let sum = 0; for (const e of b.edges) sum += edgeVentOf(world, idx, e.piece);
+    return Math.min(1, Math.max(0, sum / b.edges.length));
+  }
+  return shelterPartsAt(world, idx, tx, ty, level).vent;
+}
+
+/** Fraction of indoor heated/cooled air retained against outside air leakage (1 sealed .. 0.25 fully open). */
+export function roomVentRetention(openness: number): number {
+  return 1 / (1 + 3 * Math.min(1, Math.max(0, openness)));
+}
+
+/**
  * Wall ring (0..1) around a tile: in each of the 4 cardinal directions, the nearest edge wall within SHELTER_RING
  * tiles counts its SHELTER_EDGE weight x condition (L-corner arms are edges too; free posts do not count); the 4 are averaged.
  * ADR-440: the same walk also yields the ring's ventilation (mean edgeVentOf; no wall in a direction reads fully open).

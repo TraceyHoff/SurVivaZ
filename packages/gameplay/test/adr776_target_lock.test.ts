@@ -22,9 +22,9 @@ const hold = (w: World, e: Entity, id: (k: string) => number, key: string): void
 
 describe("ADR-776 target lock", () => {
   it("TargetMark is appended at the end of the registry and is networked", () => {
-    // ADR-791: Standing was appended after TargetMark; TargetMark stays the second-to-last entry.
-    expect(G.GAMEPLAY_COMPONENTS.at(-2)).toBe(G.TargetMark);
-    expect(G.GAMEPLAY_COMPONENTS.at(-1)).toBe(G.Standing);
+    // ADR-791: Standing was appended after TargetMark; Thermostat was appended after Standing.
+    expect(G.GAMEPLAY_COMPONENTS.slice(-3)).toEqual([G.TargetMark, G.Standing, G.Thermostat]);
+    expect(G.Thermostat.networked).toBe(true);
     expect(G.TargetMark.networked).toBe(true);
   });
 

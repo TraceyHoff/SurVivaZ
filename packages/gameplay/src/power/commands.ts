@@ -8,5 +8,8 @@ import { defineCommand, type CommandDef } from "@engine/core";
 
 export const PowerToggleCmd = defineCommand("gameplay.powerToggle", { target: "u32", on: "u8" });
 export const POWER_COMMANDS: readonly CommandDef[] = [PowerToggleCmd];
+/** Set a heater (65..90 F) or air conditioner (0..65 F) thermostat target temperature. Append-only command. */
+export const SetThermostatCmd = defineCommand("gameplay.setThermostat", { target: "u32", targetF: "i16" });
+export const THERMOSTAT_COMMANDS: readonly CommandDef[] = [SetThermostatCmd];
 /** Reject reasons (append to the server's COMMAND_REJECT_REASONS; names already listed keep their earlier code). */
-export const POWER_REJECT_REASONS = ["not_powered_piece"] as const;
+export const POWER_REJECT_REASONS = ["not_powered_piece", "not_thermostat_piece"] as const;

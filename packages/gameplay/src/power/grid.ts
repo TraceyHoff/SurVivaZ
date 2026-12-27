@@ -11,22 +11,23 @@
  */
 import { DEFAULT_TICK_HZ, entityIndex, timeOfDay, Transform, Weather, seasonAt, type CommandHandlers, type Entity, type World } from "@engine/core";
 import { installSpatialIndex, waterDepthAt, WaterDepth } from "@engine/world";
-import { AttachKind, BuildPiece, Container, CraftQueue, Crafter, CraftingStation, Crop, Dead, Emitter, PieceLink, Power, PoweredRoom, PowerInfo, PowerStore, ResourceNode, Tribe, Working } from "../components.js";
+import { AttachKind, BuildPiece, Container, CraftQueue, Crafter, CraftingStation, Crop, Dead, Emitter, PieceLink, Power, PoweredRoom, PowerInfo, PowerStore, Thermostat, ResourceNode, Tribe, Working } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
 import { StationKind, type GameDefs, type PieceDef } from "../defs.js";
 import { attachmentsOf, resolveAttachment } from "../building/links.js";
 import { ensurePowerHeat, hasPrivilege } from "../building/place.js";
-import { ambientTemperature, heatAt, shelteredAirTemp } from "../systems/environment.js";
-import { approachTemp } from "./thermal.js";
+import { ambientTemperature, emitterHeatAt, shelteredAirTemp } from "../systems/environment.js";
+import { roomVentRetention, structuralRoomOpennessAt } from "../building/shelter.js";
+import { approachTemp, invalidateThermostats } from "./thermal.js";
 import { readSlots, removeItem } from "../inventory.js";
 import { runningQueueStation } from "../systems/craft_queue.js";
 import { isWaterFrozen } from "../frozen.js";
 import { isFlowingWaterAt } from "./water.js";
 import { isUnderground } from "../terrain_depth.js";
 import { TerrainRes } from "../world.js";
-import { batteryLossPerDay, POWER, POWER_WHY, powerHeatOf, powerSpecFor, type PowerSpec } from "./data.js";
+import { batteryLossPerDay, clampThermostatF, POWER, POWER_WHY, powerHeatOf, powerSpecFor, type PowerSpec } from "./data.js";
 export { addPowerState } from "./state.js";
-import { PowerToggleCmd } from "./commands.js";
+import { PowerToggleCmd, SetThermostatCmd } from "./commands.js";
 import { cellCoordsAt, regionsOf, weatherAt } from "../weather_field.js"; // ADR-868: per-cell weather for sources
 
 const DT = POWER.everyTicks / DEFAULT_TICK_HZ; // seconds of sim time per solve
@@ -70,6 +71,7 @@ function buildTopology(world: World, defs: GameDefs, list: Entity[], sig: string
     const n: Node = { e, spec, def, x: tf.data.x[s]!, y: tf.data.y[s]!, tribe: world.getField(e, Tribe, "id") ?? 0, water: 0 };
     if (spec.kind === "water") n.water = waterSite(world, n);
     if (powerHeatOf(spec).c !== 0) ensurePowerHeat(world, e); // ADR-596: pieces placed before draw heat gain their heat sibling; ADR-598: chillers too
+    if (spec.thermostat && world.isRegistered(Thermostat) && !world.has(e, Thermostat)) world.add(e, Thermostat, { targetF: spec.thermostat.defaultF });
     nodes.push(n);
   }
   // union-find over a spatial hash (cell = LINK_CELL; max reach 16 => neighbours within the 3x3 / 5x5 block)
@@ -254,7 +256,7 @@ function batteryTempC(world: World, n: Node): number {
   let m = BTEMP.get(world); if (!m) BTEMP.set(world, (m = new Map()));
   const c = m.get(n.e); if (c && world.tick - c.at < POWER.everyTicks * POWER.battery.tempEverySolves) return c.t;
   const z = world.getField(n.e, Transform, "z") ?? 0;
-  let t: number; try { t = shelteredAirTemp(world, n.x, n.y, z).temp + Math.min(15, heatAt(world, n.x, n.y, z)); } catch { t = POWER.battery.warmC; }
+  let t: number; try { t = shelteredAirTemp(world, n.x, n.y, z).temp + Math.min(15, emitterHeatAt(world, n.x, n.y, z)); } catch { t = POWER.battery.warmC; }
   m.set(n.e, { at: world.tick, t }); return t;
 }
 /** Exact interior temperatures (server-side; PoweredRoom.tempC is the networked copy, written on a >= 0.1 C move). */
@@ -264,7 +266,14 @@ function roomTemp(world: World, n: Node, powered: boolean, outside: (x: number, 
   const pt = POWER.poweredTier; const out = outside(n.x, n.y);
   let cur = m.get(n.e);
   if (cur === undefined) { const net = world.getField(n.e, PoweredRoom, "tempC"); const vt = gameplayDefs(world).vitals; cur = net !== undefined && !Number.isNaN(net) ? net : Math.min(vt.comfortMax, Math.max(vt.comfortMin, out)); }
-  cur = powered ? approachTemp(cur, pt.holdC, DT, pt.holdTauS) : approachTemp(cur, out, DT, pt.driftTauS);
+  const z = world.getField(n.e, Transform, "z") ?? 0;
+  // Edge walls sit on tile boundaries (e.g. x = 10.0 or y = 10.0); sample both adjacent tiles and take the most-enclosed interior side.
+  let open = structuralRoomOpennessAt(world, n.x, n.y, z);
+  if (Math.abs(n.x - Math.round(n.x)) < 0.05) open = Math.min(structuralRoomOpennessAt(world, n.x - 0.5, n.y, z), structuralRoomOpennessAt(world, n.x + 0.5, n.y, z));
+  else if (Math.abs(n.y - Math.round(n.y)) < 0.05) open = Math.min(structuralRoomOpennessAt(world, n.x, n.y - 0.5, z), structuralRoomOpennessAt(world, n.x, n.y + 0.5, z));
+  const ret = roomVentRetention(open);
+  const holdTarget = out + (pt.holdC - out) * ret;
+  cur = powered ? approachTemp(cur, holdTarget, DT, pt.holdTauS * ret) : approachTemp(cur, out, DT, pt.driftTauS * ret);
   m.set(n.e, cur);
   const prev = world.getField(n.e, PoweredRoom, "tempC");
   if (prev === undefined || Number.isNaN(prev) || Math.abs(prev - cur) >= 0.1) world.setField(n.e, PoweredRoom, "tempC", Math.round(cur * 10) / 10);
@@ -283,7 +292,7 @@ export function setPowerEmitters(world: World, piece: Entity, spec: PowerSpec, a
   for (const a of attachmentsOf(world, piece)) {
     if (!world.has(a, Emitter)) continue;
     const kind = world.getField(a, PieceLink, "kind");
-    const want = kind === AttachKind.Light ? (active ? 1 : 0) : kind === AttachKind.Heat ? (active ? powerHeatOf(spec).c : 0) : undefined; // ADR-596: draw heat
+    const want = kind === AttachKind.Light ? (active ? 1 : 0) : kind === AttachKind.Heat ? (active && !spec.thermostat ? powerHeatOf(spec).c : 0) : undefined; // ADR-596: draw heat (thermostat pieces regulate via applyThermostatAt)
     if (want !== undefined && world.getField(a, Emitter, "strength") !== want) world.setField(a, Emitter, "strength", want);
   }
 }
@@ -364,7 +373,7 @@ function solveNet(world: World, defs: GameDefs, net: Node[], env: Env, ctx: UseC
     const wasActive = (world.getField(e, Power, "active") ?? 0) !== 0;
     write(world, e, "powered", powered ? 1 : 0); write(world, e, "active", active ? 1 : 0);
     write(world, e, "level", level); writeTotal(world, e, "supply", sup10); writeTotal(world, e, "demand", dem10);
-    if (force || wasActive !== active || world.tick < POWER.everyTicks * 2) setPowerEmitters(world, e, n.spec, active);
+    if (force || wasActive !== active || world.tick < POWER.everyTicks * 2) { setPowerEmitters(world, e, n.spec, active); if (n.spec.thermostat) invalidateThermostats(world); }
     let cold = 0;
     if (n.spec.role === "battery") { // ADR-596: self-discharge, faster in the cold (air at the battery, indoors / heated rooms count)
       const t = batteryTempC(world, n); const loss = batteryLossPerDay(t);
@@ -421,10 +430,31 @@ export function checkPowerToggle(world: World, actor: Entity, piece: Entity): st
   if (!hasPrivilege(world, actor, x, y)) return "no_privilege";
   return undefined;
 }
+/** Why a SetThermostatCmd is refused (undefined = ok). */
+export function checkSetThermostat(world: World, actor: Entity, piece: Entity): string | undefined {
+  const err = checkPowerToggle(world, actor, piece);
+  if (err) return err;
+  const key = gameplayDefs(world).pieces.get(world.getField(piece, BuildPiece, "type") ?? 0)?.key;
+  if (!key || !POWER.pieces[key]?.thermostat) return "not_thermostat_piece";
+  return undefined;
+}
 export function installPowerCommands(world: World, handlers: CommandHandlers): void {
   handlers.on(PowerToggleCmd, {
     validate: (v, c) => checkPowerToggle(world, c.actor, v.target as Entity),
-    handle: (v) => { world.setField(v.target as Entity, Power, "on", v.on ? 1 : 0); },
+    handle: (v) => { world.setField(v.target as Entity, Power, "on", v.on ? 1 : 0); invalidateThermostats(world); },
+  });
+  handlers.on(SetThermostatCmd, {
+    validate: (v, c) => checkSetThermostat(world, c.actor, v.target as Entity),
+    handle: (v) => {
+      const target = v.target as Entity;
+      const key = gameplayDefs(world).pieces.get(world.getField(target, BuildPiece, "type") ?? 0)?.key;
+      const spec = key ? POWER.pieces[key]?.thermostat : undefined;
+      if (!spec || !world.isRegistered(Thermostat)) return;
+      const clamped = clampThermostatF(spec, v.targetF);
+      if (world.has(target, Thermostat)) world.setField(target, Thermostat, "targetF", clamped);
+      else world.add(target, Thermostat, { targetF: clamped });
+      invalidateThermostats(world);
+    },
   });
 }
 void Container;

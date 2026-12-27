@@ -267,6 +267,7 @@ export class StructureIndex {
   doorOpen: (door: Entity) => boolean = () => false;
   private encCache = new Map<number, { enclosed: boolean; size: number }>(); private encVersion = -1;
   private bndCache = new Map<number, { edges: RoomBoundaryEdge[]; size: number } | undefined>(); private bndVersion = -1;
+  private structBndCache = new Map<number, { edges: RoomBoundaryEdge[]; size: number } | undefined>(); private structBndVersion = -1;
   /**
    * ADR-440: boundary edges of the flood-filled room containing (tx, ty) at level z — the edge pieces the fill
    * stopped at — or undefined when the region is open (not enclosed). Same flood fill as edgeEnclosure, cached
@@ -292,6 +293,33 @@ export class StructureIndex {
     }
     const r = open ? undefined : { edges, size: seen.size };
     if (!open) for (const k of seen) this.bndCache.set(k, r); else this.bndCache.set(key, r);
+    return r;
+  }
+  /**
+   * Structural room boundary: same flood fill as roomBoundary, except it stops at ANY wall-family edge piece
+   * (including open doors and open doorways). Lets ventilation & HVAC leakage recognize multi-tile rooms even
+   * while one or more doors are left open, without changing movement/enclosure rules. Cached per version.
+   */
+  structuralRoomBoundary(tx: number, ty: number, z: number, maxCells = 256): { edges: RoomBoundaryEdge[]; size: number } | undefined {
+    if (this.structBndVersion !== this.version) { this.structBndCache.clear(); this.structBndVersion = this.version; }
+    const key = edgeKey(tx, ty, z, EdgeSide.North); if (this.structBndCache.has(key)) return this.structBndCache.get(key);
+    const seen = new Set<number>([key]); const stack: [number, number][] = [[tx, ty]]; let open = false;
+    const edges: RoomBoundaryEdge[] = []; const seenEdge = new Set<number>();
+    while (stack.length && !open) {
+      const [x, y] = stack.pop()!;
+      const nb: [number, number, number, number, EdgeSide][] = [[x, y - 1, x, y, EdgeSide.North], [x, y + 1, x, y + 1, EdgeSide.North], [x - 1, y, x, y, EdgeSide.West], [x + 1, y, x + 1, y, EdgeSide.West]];
+      for (const [nx, ny, ex, ey, side] of nb) {
+        const e = this.edge(ex, ey, z, side);
+        if (e) {
+          const ek = edgeKey(ex, ey, z, side); if (!seenEdge.has(ek)) { seenEdge.add(ek); edges.push({ tx: ex, ty: ey, side, piece: e }); }
+          continue;
+        }
+        const k = edgeKey(nx, ny, z, EdgeSide.North); if (seen.has(k)) continue;
+        seen.add(k); if (seen.size > maxCells) { open = true; break; } stack.push([nx, ny]);
+      }
+    }
+    const r = open ? undefined : { edges, size: seen.size };
+    if (!open) for (const k of seen) this.structBndCache.set(k, r); else this.structBndCache.set(key, r);
     return r;
   }
   /** Flood fill over tiles at level z bounded by blocking edge walls / closed doors (thin walls are not grid cells). */

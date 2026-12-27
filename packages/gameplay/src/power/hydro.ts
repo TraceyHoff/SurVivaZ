@@ -10,7 +10,8 @@ import { AttachKind, BuildPiece, Dead, Power } from "../components.js";
 import { gameplayDefs } from "../config.js";
 import { resolveAttachment } from "../building/links.js";
 import { readSlots, removeItem } from "../inventory.js";
-import { heatAt, shelteredAirTemp } from "../systems/environment.js";
+import { emitterHeatAt, shelteredAirTemp } from "../systems/environment.js";
+import { applyThermostatAt } from "./thermal.js";
 import { POWER } from "./data.js";
 
 export const HYDRO = POWER.hydroponics;
@@ -30,7 +31,11 @@ export function hydroTables(world: World): HydroTable[] {
   return out;
 }
 /** Air temperature a hydroponic table's plants feel (C): sheltered air + heat emitters (heaters, powered walls, fires). */
-export function hydroTempC(world: World, x: number, y: number): number { return shelteredAirTemp(world, x, y).temp + heatAt(world, x, y); }
+export function hydroTempC(world: World, x: number, y: number): number {
+  const eh = emitterHeatAt(world, x, y);
+  const s = shelteredAirTemp(world, x, y, 0, undefined, eh);
+  return s.enclosed ? s.temp : applyThermostatAt(world, x, y, 0, s.temp + eh);
+}
 /** The table a crop at x,y sits on (within the planter radius), if any. */
 export function hydroTableAt(tables: readonly HydroTable[], x: number, y: number): HydroTable | undefined {
   for (const t of tables) if (Math.hypot(t.x - x, t.y - y) <= 1.1) return t;

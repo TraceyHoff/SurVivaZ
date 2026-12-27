@@ -31,7 +31,9 @@ export const POWER_HINT_KIND = -3;
 export const PAINT_HINT_KIND = -4;
 /** 3-tier buildable barometer / weather station (Wind Sock, Copper Barometer, Powered Barometer). */
 export const WEATHER_HINT_KIND = -5;
-export type InteractPick = { station: Entity; kind: number } | { door: Entity } | { claim: Entity } | { power: Entity } | { paint: Entity } | { weather: Entity } | "other" | undefined;
+/** Powered heater / air conditioner thermostat (Use opens minimal Thermostat panel). */
+export const THERMOSTAT_HINT_KIND = -6;
+export type InteractPick = { station: Entity; kind: number } | { door: Entity } | { claim: Entity } | { power: Entity } | { paint: Entity } | { weather: Entity } | { thermostat: Entity } | "other" | undefined;
 export interface HintHold { station?: Entity; kind: number; lostAt: number }
 
 /** Pure hysteresis step (tested). `near(e)`: the held target is still within range + exitSlack. */
@@ -42,6 +44,7 @@ export function holdStation(prev: HintHold, pick: InteractPick, near: (e: Entity
   if (pick && "power" in pick) return { station: pick.power, kind: POWER_HINT_KIND, lostAt: 0 };
   if (pick && "paint" in pick) return { station: pick.paint, kind: PAINT_HINT_KIND, lostAt: 0 };
   if (pick && "weather" in pick) return { station: pick.weather, kind: WEATHER_HINT_KIND, lostAt: 0 };
+  if (pick && "thermostat" in pick) return { station: pick.thermostat, kind: THERMOSTAT_HINT_KIND, lostAt: 0 };
   if (pick) return { station: pick.station, kind: pick.kind, lostAt: 0 };
   if (prev.station === undefined) return prev;
   if (!near(prev.station)) return { kind: 0, lostAt: 0 };
@@ -95,6 +98,7 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
     g.fillStyle = "rgba(20,16,12,.78)"; g.strokeStyle = "#F2D27E"; g.lineWidth = 2; g.beginPath(); g.arc(16, 16, 14.5, 0, Math.PI * 2); g.fill(); g.stroke();
     if (img && f) g.drawImage(img, f.sx, f.sy, f.sw, f.sh, 5, 5, 22, 22); else { g.save(); g.translate(4, 4); g.scale(0.75, 0.75); drawToolPlaceholder(g, "hand"); g.restore(); }
   };
+  let hudRects: DOMRect[] = [], hudRectsAt = -Infinity;
   const tick = (now: number): void => {
     raf = requestAnimationFrame(tick);
     try {
@@ -109,7 +113,7 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
       const w = d.world(); const tx = w.getField(shown.station, Transform, "x"), ty = w.getField(shown.station, Transform, "y"); if (tx === undefined || ty === undefined) return;
       const dev = d.device(); const size = dev === "touch" ? 44 : 34; draw(size);
       setData(el, "kind", String(shown.kind)); setData(el, "device", dev);
-      const pr = shown.kind === POWER_HINT_KIND ? powerReadout(w, shown.station) : undefined; // ADR-596: readout card + action pill
+      const pr = shown.kind === POWER_HINT_KIND || shown.kind === THERMOSTAT_HINT_KIND ? powerReadout(w, shown.station) : undefined; // ADR-596: readout card + action pill
       const wsName = shown.kind === WEATHER_HINT_KIND ? (() => {
         const def = w.isRegistered(BuildPiece) ? gameplayDefs(w).pieces.get(w.getField(shown.station, BuildPiece, "type") ?? 0) : undefined;
         const tier = def?.features.weatherStation;
@@ -119,11 +123,11 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
         return "Weather Station";
       })() : undefined;
       const name = shown.kind === DOOR_HINT_KIND ? "Door" : shown.kind === CLAIM_HINT_KIND ? "Claim border" : shown.kind === PAINT_HINT_KIND ? "Paint" : wsName ? wsName : pr ? pr.name : (stationDisplayName(w, shown.station) ?? STATION_NAMES[shown.kind] ?? "Station");
-      const txt = shown.kind === POWER_HINT_KIND ? powerPillText(stationPrompt(dev, d.key()), pr) : stationPrompt(dev, d.key());
+      const txt = shown.kind === POWER_HINT_KIND ? powerPillText(stationPrompt(dev, d.key()), pr) : shown.kind === THERMOSTAT_HINT_KIND ? `${stationPrompt(dev, d.key())} Thermostat` : stationPrompt(dev, d.key());
       if (pill.textContent !== txt) pill.textContent = txt;
       // ADR-629: the card names what you're at (the specific station — "Wood Stove", not just the
       // kind), so interacting always tells you which station it is. Power pieces keep their readout.
-      const ct = pr ? powerCardLines(pr).join("\n") : name;
+      const ct = pr ? (shown.kind === THERMOSTAT_HINT_KIND ? [powerCardLines(pr)[0], ...pr.lines.filter((line) => line.startsWith("Target ")).map((line) => line.split(" (")[0])] : powerCardLines(pr)).join("\n") : name;
       if (card.textContent !== ct) { card.textContent = ct; cardW = ct ? card.offsetWidth : 0; cardH = ct ? card.offsetHeight : 0; }
       setAttr(el, "aria-label", pr ? `${txt}. ${powerCardLines(pr).join(". ")}` : `${txt} ${name}`); setAttr(el, "title", name);
       const s = worldToScreen(tx, ty, w.getField(shown.station, Transform, "z") ?? 0, camIso(cam)); const z = cam.drawZoom;
@@ -132,9 +136,29 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
       const top = Math.round(y - lift - size - (dev === "touch" ? 30 : 22));
       const tf = `translate(${Math.round(x - size / 2)}px,${top}px)`; if (tf !== lastTf) { lastTf = tf; el.style.transform = tf; } // pill sits above the sprite top
       if (cardW) { // ADR-596: keep the card on screen — nudge sideways at the edges, flip below the pill near the top
-        const vw = cam.viewW / cam.dpr; const half = cardW / 2; const dx = Math.round(Math.max(8 + half - x, Math.min(0, vw - 8 - half - x)));
+        const vw = cam.viewW / cam.dpr; const half = cardW / 2; let dx = Math.round(Math.max(8 + half - x, Math.min(0, vw - 8 - half - x)));
+        let below = top - cardH - 4 < 4;
+        if (shown.kind === THERMOSTAT_HINT_KIND && vw <= 600) {
+          if (now - hudRectsAt >= 500) {
+            hudRectsAt = now;
+            hudRects = Array.from(document.querySelectorAll("#hud, #compass-hud, #game-minimap, #game-menubar, #cam-rotate, #world-tool-bar"))
+              .map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+          }
+          const cardTop = below ? top + size + 44 : top - cardH - 4;
+          const hits = (shift: number): DOMRect | undefined => hudRects.find((r) =>
+            x + shift - half < r.right + 4 && x + shift + half > r.left - 4 && cardTop < r.bottom + 4 && cardTop + cardH > r.top - 4);
+          let hit = hits(dx);
+          for (let i = 0; hit && i < hudRects.length; i++) {
+            const left = Math.round(hit.left - 4 - half - x), right = Math.round(hit.right + 4 + half - x);
+            const canLeft = x + left - half >= 8, canRight = x + right + half <= vw - 8;
+            if (canLeft && (!canRight || Math.abs(left - dx) <= Math.abs(right - dx))) dx = left;
+            else if (canRight) dx = right;
+            else { below = !below; break; }
+            hit = hits(dx);
+          }
+        }
         const dxs = `${dx}px`; if (card.style.getPropertyValue("--dx") !== dxs) card.style.setProperty("--dx", dxs);
-        setData(el, "below", String(top - cardH - 4 < 4));
+        setData(el, "below", String(below));
       }
     } catch { el.dataset["show"] = "false"; }
   };

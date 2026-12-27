@@ -26,7 +26,7 @@ import { hasDisease, iconForItem, ROADS, clanTintIndex,
   SKILLS, equipIntent, wearIntent, equipmentView, boilIntent, nearLitCampfire, holdingTorch, itemRepairIntent, itemRepairView,
   mountView, mountRideIntent, mountDismountIntent, mountFeedIntent, mountSaddleIntent, mountUnsaddleIntent, mountRepairIntent, mountHarnessIntent, mountUnharnessIntent, mountHitchIntent, mountUnhitchIntent, MOUNT_SPECIES,
   petView, petsOf, petOfferIntent, petCommandIntent, petGuardIntent, animalSkillIntent, animalSkillView, petStatusLabel, dropItemIntent, placeItemIntent, splitStackIntent, moveSlotIntent, containerToSlotIntent, slotToContainerIntent, defaultSplit, HOTBAR_SIZE, PACK_SLOTS, HOTBAR_OFFSET, PET_HELP, petName, petSpecies, Pet, Animal, BuildPiece, Tamed,
-  ropeLeadIntent, ropeEquipped, powerPieceOf, powerReadout, powerToggleIntent,
+  ropeLeadIntent, ropeEquipped, powerPieceOf, powerReadout, powerToggleIntent, setThermostatIntent, thermostatView, fToC,
   workerView, WORKER_JOBS, WORKER_JOB_LABELS, WORKER_JOB_HELP, WORKER_HELP, hireWorkerIntent, dismissWorkerIntent, Worker, Dead,
   treeShortName, treeIndex, readSlots, SPRITE_FALLBACKS, characterSheetView, dyeView, dyeIntent, wetnessStage,
   recentBuildsView, recentCraftsView,
@@ -36,7 +36,7 @@ import { colorChoices, requestCharacterEdit } from "./character-creator.js";
 import { GroupRole, Membership, PlayerId, SLOT_PALETTE, swatchColor, Transform, type Entity, type WearableSlot } from "@engine/core";
 import { fillBar, fillLabel } from "./fill-bar.js";
 
-export const GAMEPLAY_PANELS = ["inventory", "crafting", "build", "character", /* Task 31 */ "wardrobe", "party", "clan", "trade", "camper", "skills", "station", /* ADR-145 */ "pet", /* Task 22 */ "worker", /* ADR-319 */ "mount", /* ADR-771 */ "paint"] as const;
+export const GAMEPLAY_PANELS = ["inventory", "crafting", "build", "character", /* Task 31 */ "wardrobe", "party", "clan", "trade", "camper", "skills", "station", /* ADR-145 */ "pet", /* Task 22 */ "worker", /* ADR-319 */ "mount", /* ADR-771 */ "paint", "thermostat"] as const;
 export type GameplayPanel = (typeof GAMEPLAY_PANELS)[number];
 /** What the client wires in (main.ts): the local replica + player, and a command sender (NetId mapping + gameplayNet). */
 export interface GameplaySource {
@@ -81,6 +81,8 @@ export interface GameplaySource {
   mount?(): Entity | undefined;
   /** ADR-771: build piece the Paint panel shows (GameMenus.openPaint, from the brush Use prompt). */
   paint?(): Entity | undefined;
+  /** Powered heater / air conditioner the Thermostat panel shows (GameMenus.openThermostat). */
+  thermostat?(): Entity | undefined;
   /** ADR-320: open the saddlebag in the normal container (inventory) panel. */
   openSaddlebag?(m: Entity): void;
   /** ADR-319: mount rename editor. */
@@ -1042,6 +1044,75 @@ export function gameplayBody(id: GameplayPanel, src: GameplaySource, kit: PanelK
     case "pet": return petBody(c, src, kit, btn, send);
     case "worker": return workerBody(c, src, kit, btn, send);
     case "mount": return mountBody(c, src, kit, btn, send);
+    case "thermostat": {
+      const out: Node[] = [];
+      const tgt = src.thermostat?.();
+      const v = tgt !== undefined ? thermostatView(c.world, tgt) : undefined;
+      if (!v || tgt === undefined) { out.push(kit.para("Walk up to a powered Heater or Air Conditioner and press Use to adjust its thermostat.")); return out; }
+      const unit = loadTempUnit();
+      const fmtTarget = (tf: number): string => formatTemp(fToC(tf), unit);
+      const fmtRange = (): string => `${formatTemp(fToC(v.minF), unit)} – ${formatTemp(fToC(v.maxF), unit)}`;
+      const modeVerb = v.mode === "heat" ? "Heating" : "Cooling";
+      const targetC = fToC(v.targetF);
+      const working = v.active && (v.mode === "heat" ? v.spaceTempC < targetC - 0.15 : v.spaceTempC > targetC + 0.15);
+      const liveState = !v.on ? "Off" : !v.powered ? "No Power" : working ? `Powered · ${modeVerb}` : "Powered · At Target";
+
+      const head = el("section", { "data-role": "thermostat-head" });
+      head.append(
+        el("p", { "data-role": "thermostat-title" }, v.name),
+        el("span", { "data-role": "thermostat-badge", "data-state": !v.on ? "off" : !v.powered ? "nopower" : v.mode }, liveState),
+      );
+      out.push(head);
+
+      const readouts = el("section", { "data-role": "thermostat-readouts" });
+      readouts.append(
+        el("div", { "data-role": "thermostat-metric" }, `Space: ${formatTemp(v.spaceTempC, unit)}`),
+        el("div", { "data-role": "thermostat-metric" }, `Outside: ${formatTemp(v.outsideTempC, unit)}`),
+      );
+      out.push(readouts);
+
+      if (v.leaking) {
+        out.push(el("p", { "data-role": "thermostat-leak" }, "Door or window open — air escaping"));
+      }
+
+      const dial = el("section", { "data-role": "thermostat-dial" });
+      const targetLbl = el("p", { "data-role": "thermostat-target" }, `Target: ${fmtTarget(v.targetF)}`);
+      const rangeLbl = el("p", { "data-role": "thermostat-range" }, `Range: ${fmtRange()}`);
+      const slider = el("input", {
+        type: "range", min: String(v.minF), max: String(v.maxF), step: "1", value: String(v.targetF),
+        "data-key": "thermostat-slider", "data-role": "thermostat-slider",
+        "aria-label": `${v.name} target temperature`,
+      }) as HTMLInputElement;
+      slider.addEventListener("input", () => {
+        const nextF = Math.max(v.minF, Math.min(v.maxF, Math.round(Number(slider.value))));
+        targetLbl.textContent = `Target: ${fmtTarget(nextF)}`;
+      });
+      slider.addEventListener("change", () => {
+        const nextF = Math.max(v.minF, Math.min(v.maxF, Math.round(Number(slider.value))));
+        send(setThermostatIntent(tgt, nextF), `Target set to ${fmtTarget(nextF)}.`);
+      });
+      const stepTo = (delta: number): void => {
+        const nextF = Math.max(v.minF, Math.min(v.maxF, v.targetF + delta));
+        if (nextF === v.targetF) return;
+        send(setThermostatIntent(tgt, nextF), `Target set to ${fmtTarget(nextF)}.`);
+      };
+      const stepsRow = el("div", { "data-role": "thermostat-steps" });
+      stepsRow.append(
+        btn("−5°", "therm-m5", () => stepTo(-5), { alt: true, disabled: v.targetF <= v.minF, title: "Lower target by 5 degrees" }),
+        btn("−1°", "therm-m1", () => stepTo(-1), { alt: true, disabled: v.targetF <= v.minF, title: "Lower target by 1 degree" }),
+        btn("+1°", "therm-p1", () => stepTo(1), { alt: true, disabled: v.targetF >= v.maxF, title: "Raise target by 1 degree" }),
+        btn("+5°", "therm-p5", () => stepTo(5), { alt: true, disabled: v.targetF >= v.maxF, title: "Raise target by 5 degrees" }),
+      );
+      dial.append(targetLbl, slider, stepsRow, rangeLbl);
+      out.push(dial);
+
+      const powerRow = el("div", { "data-role": "thermostat-actions" });
+      powerRow.append(
+        btn(v.on ? "Turn off" : "Turn on", "thermostat-power", () => send(powerToggleIntent(tgt, !v.on), v.on ? "Switched off." : "Switched on."), { role: "toggle", pressed: v.on, alt: !v.on, title: v.on ? "Switch unit off" : "Switch unit on" }),
+      );
+      out.push(powerRow);
+      return out;
+    }
     case "paint": {
       // ADR-771: painting lives here, not in the Build window — this panel opens when the player
       // presses Use on a paintable piece with the paint brush in hand (interactPanel's brush

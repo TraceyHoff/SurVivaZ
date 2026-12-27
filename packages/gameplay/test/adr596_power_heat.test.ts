@@ -49,7 +49,7 @@ describe("ADR-596 battery self-discharge in the cold", () => {
 
 describe("ADR-596 every powered item gives off a little heat", () => {
   it("lamp / stove warm their spot only while powered and on; the heater is far stronger", () => {
-    const w = makeWorld(); steps(w, 1);
+    const w = makeWorld(); steps(w, 1); setSeason(w, 2, 1); setTimeOfDay(w, 12, 1); clear(w);
     const gen = put(w, "generator_fuel", 10.5, 10.5); fuel(w, gen);
     const lamp = put(w, "electric_floor_lamp", 20.5, 10.5); put(w, "power_pylon", 16.5, 10.5);
     const heater = put(w, "electric_heater", 20.5, 20.5); put(w, "power_pylon", 16.5, 16.5);

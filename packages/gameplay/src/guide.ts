@@ -353,7 +353,7 @@ export function formatGuideValue(raw: unknown, format: GuideFactFormat): string 
 
 // ADR-870: data for the new chapters, read from the same files the game reads.
 const power = powerRaw as unknown as {
-  readonly pieces: Readonly<Record<string, { readonly watts?: number; readonly produce?: number; readonly store?: number; readonly reach?: number }>>;
+  readonly pieces: Readonly<Record<string, { readonly watts?: number; readonly produce?: number; readonly store?: number; readonly reach?: number; readonly thermostat?: { readonly minF: number; readonly maxF: number } }>>;
   readonly poweredTier: { readonly holdC: number };
 };
 const flood = floodRaw as unknown as { readonly maxDistance: number; readonly rainChance: number; readonly drainAfterSeconds: number; readonly siltDays: number };
@@ -489,6 +489,8 @@ export const GUIDE_FACTS: Readonly<Record<string, FactResolver>> = {
   "power.pylonReachTiles": () => power.pieces["power_pylon"]?.reach,
   "power.electricFurnaceWatts": () => power.pieces["electric_furnace"]?.watts,
   "power.poweredRoomHoldC": () => power.poweredTier.holdC,
+  "power.electricHeaterRangeC": () => { const t = power.pieces["electric_heater"]?.thermostat; return t ? [((t.minF - 32) * 5) / 9, ((t.maxF - 32) * 5) / 9] : undefined; },
+  "power.airConditionerRangeC": () => { const t = power.pieces["air_conditioner"]?.thermostat; return t ? [((t.minF - 32) * 5) / 9, ((t.maxF - 32) * 5) / 9] : undefined; },
   // ADR-870: preserved food
   "food.jerkySpoilSeconds": () => (itemsRaw as unknown as { items: { key: string; spoilSeconds?: number }[] }).items.find((i) => i.key === "jerky")?.spoilSeconds,
   // ADR-870: skills (skills.json)

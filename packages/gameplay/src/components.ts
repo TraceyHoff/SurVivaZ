@@ -644,6 +644,8 @@ export const PowerInfo = defineComponent("PowerInfo", { out: "u16", inW: "u16", 
  * peer plays the piece's `idle` loop; powered machines use Power.active instead. Same pattern as StoreFill.
  */
 export const Working = defineComponent("Working", { on: "u8" }, { networked: true });
+/** Player-settable thermostat target temperature (deg F, integer) for powered heaters (65..90 F) and air conditioners (0..65 F); saved via STRC v8 ext bit 4. */
+export const Thermostat = defineComponent("Thermostat", { targetF: "i16" }, { networked: true });
 
 export const GAMEPLAY_COMPONENTS = [
   Emitter, Buffs,
@@ -719,4 +721,5 @@ export const GAMEPLAY_COMPONENTS = [
   Genetics, // append-only (ADR-719 breeding genetics)
   TargetMark, // append-only (ADR-776 target lock marker)
   Standing, // append-only (ADR-791 standing with AI survivor groups; networked + persistent)
+  Thermostat, // append-only (powered heater / air conditioner target temperature in deg F; networked, saved via STRC v8 ext bit 4)
 ] as const;

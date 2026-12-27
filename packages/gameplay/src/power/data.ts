@@ -8,6 +8,14 @@ export type PowerRole = "source" | "battery" | "consumer" | "pylon";
 export type PowerSourceKind = "fuel" | "solar" | "wind" | "water";
 /** "work" (ADR-597/598): in use only while the piece's Working flag is on (a powered machine mid-batch, a sprinkler spraying, a camera ringing). */
 export type PowerUse = "switch" | "craft" | "food" | "grow" | "always" | "work";
+export type ThermostatMode = "heat" | "cool";
+export interface ThermostatSpec {
+  readonly mode: ThermostatMode;
+  readonly minF: number;
+  readonly maxF: number;
+  readonly defaultF: number;
+  readonly radius: number;
+}
 export interface PowerSpec {
   readonly role: PowerRole; readonly kind?: PowerSourceKind; readonly produce?: number; readonly watts?: number;
   /** battery / solar-generator capacity (Wh of sim time) and max charge / discharge (W) */
@@ -21,6 +29,8 @@ export interface PowerSpec {
   readonly coldC?: number;
   /** ADR-596: powered building tier — holds its interior at poweredTier.holdC while powered */
   readonly room?: boolean;
+  /** Player-settable thermostat climate control (electric_heater 65..90 F, air_conditioner 0..65 F). */
+  readonly thermostat?: ThermostatSpec;
 }
 export interface PowerData {
   everyTicks: number; topologyEveryTicks: number; standbyFraction: number;
@@ -97,4 +107,13 @@ export function batteryLossPerDay(tempC: number): number {
   if (tempC >= b.warmC) return b.warmPerDay;
   if (tempC <= b.coldC) return b.coldPerDay;
   return b.warmPerDay + (b.coldPerDay - b.warmPerDay) * (b.warmC - tempC) / (b.warmC - b.coldC);
+}
+
+/** Exact Fahrenheit <-> Celsius helpers for thermostat climate regulation. */
+export const fToC = (f: number): number => ((f - 32) * 5) / 9;
+export const cToF = (c: number): number => (c * 9) / 5 + 32;
+/** Clamp a requested target temperature (deg F) into a thermostat piece's authoritative integer range. */
+export function clampThermostatF(spec: ThermostatSpec, f: number): number {
+  if (!Number.isFinite(f)) return spec.defaultF;
+  return Math.max(spec.minF, Math.min(spec.maxF, Math.round(f)));
 }

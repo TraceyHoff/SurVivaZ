@@ -400,7 +400,8 @@ export function commandAudioKey(cmdName: string, targetHint?: string): string | 
     case "gameplay.petCommand":
     case "gameplay.petGuard": return "pet.whistle";
     case "gameplay.petOffer": return "pet.tame";
-    case "gameplay.powerToggle": return "power.switch";
+    case "gameplay.powerToggle":
+    case "gameplay.setThermostat": return "power.switch";
     case "gameplay.vehicleHitch":
     case "gameplay.vehicleUnhitch": return "vehicle.hitch";
     case "gameplay.buyFromStall": return "trade.coin";
