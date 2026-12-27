@@ -149,3 +149,43 @@ for k in [
     "almond", "doe", "glam", "gentle", "bright",
 ]:
     add("eyes_" + k, "eyes", {"style": k}, tint=2)
+
+# ---- Pair 2 Combat & Survival Gear Expansion: 5 New Armor Sets (25 wearables, streamed ADR-137 style)
+for k, st, ph in [
+    ("hide_helmet", "hide_helmet", "hat_viking"),
+    ("scrap_helmet", "scrap_helmet", "hat_viking"),
+    ("ghillie_hood", "ghillie_hood", "hat_frog_hood"),
+    ("riot_helmet", "riot_helmet", "hat_viking"),
+    ("hazmat_hood", "hazmat_hood", "hat_frog_hood"),
+]:
+    gear137("hat_gear_" + k, "hat", {"style": st}, ph, tint=2, hides=["hair"], hatHairFlag=False)
+
+for k, ph, sp in [
+    ("hide_cuirass", "top_vest", dict(sleeve="short", pm="rawhide", sm="rawhide", pauldron="rawhide", grow=1.3, theme="hide")),
+    ("scrap_cuirass", "top_vest", dict(sleeve="short", pm="scrap_metal", sm="tire_rubber", pauldron=("tire_rubber", "scrap_metal"), grow=1.5, theme="scrap")),
+    ("ghillie_cloak", "top_hoodie", dict(sleeve="long", pm="ghillie_burlap", sm="ghillie_leaf", pauldron="ghillie_moss", grow=1.7, sleeve_grow=1.5, theme="ghillie")),
+    ("riot_vest", "top_vest", dict(sleeve="short", pm="riot_navy", sm="riot_navy", pauldron="riot_shell", grow=1.5, theme="riot")),
+    ("hazmat_suit", "top_hoodie", dict(sleeve="long", pm="hazmat_yellow", sm="hazmat_yellow", cuff=True, grow=1.4, sleeve_grow=1.3, theme="hazmat", remap={"S": "hazmat_rubber"})),
+]:
+    gear137("top_gear_" + k, "top", sp, ph, tint=2)
+
+for k, ph, sp in [
+    ("hide_greaves", "bottom_cargo", dict(len=.92, waist=True, grow=1.1, theme="hide", remap={"P": "rawhide", "S": "hide_trim"})),
+    ("scrap_greaves", "bottom_cargo", dict(len=.92, waist=True, grow=1.1, theme="scrap", remap={"P": "tire_rubber", "S": "scrap_rust"})),
+    ("ghillie_greaves", "bottom_cargo", dict(len=.92, waist=True, grow=1.2, theme="ghillie", remap={"P": "ghillie_burlap", "S": "ghillie_moss"})),
+    ("riot_greaves", "bottom_cargo", dict(len=.92, waist=True, grow=1.1, theme="riot", remap={"P": "riot_navy", "S": "riot_shell"})),
+    ("hazmat_greaves", "bottom_cargo", dict(len=.94, waist=True, grow=1.2, theme="hazmat", remap={"P": "hazmat_yellow", "S": "hazmat_rubber"})),
+]:
+    gear137("bottom_gear_" + k, "bottom", sp, ph, tint=2)
+
+for k, ph, sp in [
+    ("hide_boots", "shoes_boots", dict(style="boots", shaft=.36, laces=True, soleS=True, theme="hide", remap={"P": "rawhide", "S": "hide_trim"})),
+    ("scrap_boots", "shoes_hiking_boots", dict(style="boots", shaft=.34, w=3.0, soleS=True, theme="scrap", remap={"P": "tire_rubber", "S": "scrap_metal"})),
+    ("ghillie_boots", "shoes_boots", dict(style="boots", shaft=.34, laces=True, soleS=True, theme="ghillie", remap={"P": "ghillie_burlap", "S": "ghillie_leaf"})),
+    ("riot_boots", "shoes_hiking_boots", dict(style="boots", shaft=.38, laces=True, w=3.0, soleS=True, theme="riot", remap={"P": "riot_shell", "S": "riot_navy"})),
+    ("hazmat_boots", "shoes_boots", dict(style="boots", shaft=.40, w=3.0, soleS=True, theme="hazmat", remap={"P": "hazmat_rubber", "S": "hazmat_yellow"})),
+]:
+    gear137("shoes_gear_" + k, "shoes", sp, ph, tint=2)
+
+for k in ["hide_gauntlets", "scrap_gauntlets", "ghillie_gauntlets", "riot_gauntlets", "insulated_gloves"]:
+    gear137("hands_gear_" + k, "hands", {"style": k, "noarmcut": True}, None, tint=2, layer=33, layerByDir=HANDS_BY_DIR)

@@ -1204,7 +1204,8 @@
    "ktx2": "atlases/cz_wr_hat_fur_hat.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_fur_hat.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_hat_gear_bone_helmet",
@@ -1226,7 +1227,8 @@
    "ktx2": "atlases/cz_wr_hat_gear_bone_helmet.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_gear_bone_helmet.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_hat_gear_bronze_helmet",
@@ -1248,7 +1250,8 @@
    "ktx2": "atlases/cz_wr_hat_gear_bronze_helmet.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_gear_bronze_helmet.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_hat_gear_composite_helmet",
@@ -1270,7 +1273,8 @@
    "ktx2": "atlases/cz_wr_hat_gear_composite_helmet.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_gear_composite_helmet.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_hat_gear_fur_hat",
@@ -1292,7 +1296,8 @@
    "ktx2": "atlases/cz_wr_hat_gear_fur_hat.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_gear_fur_hat.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_hat_gear_iron_helmet",
@@ -1314,7 +1319,8 @@
    "ktx2": "atlases/cz_wr_hat_gear_iron_helmet.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_gear_iron_helmet.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_hat_gear_rain_hood",
@@ -1336,7 +1342,8 @@
    "ktx2": "atlases/cz_wr_hat_gear_rain_hood.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_gear_rain_hood.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_hat_gear_steel_helmet",
@@ -1358,7 +1365,8 @@
    "ktx2": "atlases/cz_wr_hat_gear_steel_helmet.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_gear_steel_helmet.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_hat_helmet",
@@ -1380,7 +1388,8 @@
    "ktx2": "atlases/cz_wr_hat_helmet.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_helmet.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_hat_hood",
@@ -1402,7 +1411,8 @@
    "ktx2": "atlases/cz_wr_hat_hood.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_hat_hood.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_top_gear_fur_coat",
@@ -1424,7 +1434,8 @@
    "ktx2": "atlases/cz_wr_top_gear_fur_coat.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_top_gear_fur_coat.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_top_gear_fur_coat_sleeves",
@@ -1446,7 +1457,8 @@
    "ktx2": "atlases/cz_wr_top_gear_fur_coat_sleeves.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_top_gear_fur_coat_sleeves.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_top_gear_oilskin_coat",
@@ -1468,7 +1480,8 @@
    "ktx2": "atlases/cz_wr_top_gear_oilskin_coat.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_top_gear_oilskin_coat.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_top_gear_oilskin_coat_sleeves",
@@ -1490,7 +1503,8 @@
    "ktx2": "atlases/cz_wr_top_gear_oilskin_coat_sleeves.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_top_gear_oilskin_coat_sleeves.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_top_gear_padded_jacket",
@@ -1512,7 +1526,8 @@
    "ktx2": "atlases/cz_wr_top_gear_padded_jacket.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_top_gear_padded_jacket.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_top_gear_raincoat",
@@ -1534,7 +1549,8 @@
    "ktx2": "atlases/cz_wr_top_gear_raincoat.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_top_gear_raincoat.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_top_gear_raincoat_sleeves",
@@ -1556,7 +1572,8 @@
    "ktx2": "atlases/cz_wr_top_gear_raincoat_sleeves.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_top_gear_raincoat_sleeves.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_wr_top_pinafore",
@@ -1710,7 +1727,8 @@
    "ktx2": "atlases/cz_wr_acc_gear_fur_cloak.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_wr_acc_gear_fur_cloak.tintmask.ktx2"
-   }
+   },
+   "residency": "stream"
   },
   {
    "key": "cz_block_accessory_0",
@@ -1766,7 +1784,7 @@
    "key": "cz_block_bottom_0",
    "image": "atlases/cz_block_bottom_0.png",
    "frameW": 1016,
-   "frameH": 1016,
+   "frameH": 1008,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -1791,7 +1809,7 @@
    "key": "cz_block_bottom_1",
    "image": "atlases/cz_block_bottom_1.png",
    "frameW": 1016,
-   "frameH": 64,
+   "frameH": 240,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -1966,7 +1984,7 @@
    "key": "cz_block_hands_0",
    "image": "atlases/cz_block_hands_0.png",
    "frameW": 1016,
-   "frameH": 176,
+   "frameH": 248,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -1991,7 +2009,7 @@
    "key": "cz_block_hat_0",
    "image": "atlases/cz_block_hat_0.png",
    "frameW": 1016,
-   "frameH": 1000,
+   "frameH": 1008,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2016,7 +2034,7 @@
    "key": "cz_block_hat_1",
    "image": "atlases/cz_block_hat_1.png",
    "frameW": 1016,
-   "frameH": 864,
+   "frameH": 1000,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2038,10 +2056,35 @@
    }
   },
   {
+   "key": "cz_block_hat_2",
+   "image": "atlases/cz_block_hat_2.png",
+   "frameW": 1016,
+   "frameH": 208,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_block_hat_2@2x.png",
+     "ktx2": "atlases/cz_block_hat_2@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_block_hat_2.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_block_hat_2.tintmask.png"
+   },
+   "ktx2": "atlases/cz_block_hat_2.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_block_hat_2.tintmask.ktx2"
+   }
+  },
+  {
    "key": "cz_block_shoes_0",
    "image": "atlases/cz_block_shoes_0.png",
    "frameW": 1016,
-   "frameH": 672,
+   "frameH": 792,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2091,7 +2134,7 @@
    "key": "cz_block_top_1",
    "image": "atlases/cz_block_top_1.png",
    "frameW": 1016,
-   "frameH": 736,
+   "frameH": 1000,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2191,7 +2234,7 @@
    "key": "cz_crouch_bottom_1",
    "image": "atlases/cz_crouch_bottom_1.png",
    "frameW": 1016,
-   "frameH": 184,
+   "frameH": 384,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2366,7 +2409,7 @@
    "key": "cz_crouch_hands_0",
    "image": "atlases/cz_crouch_hands_0.png",
    "frameW": 1016,
-   "frameH": 304,
+   "frameH": 440,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2416,7 +2459,7 @@
    "key": "cz_crouch_hat_1",
    "image": "atlases/cz_crouch_hat_1.png",
    "frameW": 1016,
-   "frameH": 1016,
+   "frameH": 1008,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2441,7 +2484,7 @@
    "key": "cz_crouch_hat_2",
    "image": "atlases/cz_crouch_hat_2.png",
    "frameW": 1016,
-   "frameH": 256,
+   "frameH": 688,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2466,7 +2509,7 @@
    "key": "cz_crouch_shoes_0",
    "image": "atlases/cz_crouch_shoes_0.png",
    "frameW": 1016,
-   "frameH": 712,
+   "frameH": 856,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2516,7 +2559,7 @@
    "key": "cz_crouch_top_1",
    "image": "atlases/cz_crouch_top_1.png",
    "frameW": 1016,
-   "frameH": 1008,
+   "frameH": 1016,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2541,7 +2584,7 @@
    "key": "cz_crouch_top_2",
    "image": "atlases/cz_crouch_top_2.png",
    "frameW": 1016,
-   "frameH": 120,
+   "frameH": 432,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2716,7 +2759,7 @@
    "key": "cz_ride_bottom_3",
    "image": "atlases/cz_ride_bottom_3.png",
    "frameW": 1016,
-   "frameH": 448,
+   "frameH": 1008,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -2735,6 +2778,31 @@
    "ktx2": "atlases/cz_ride_bottom_3.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_ride_bottom_3.tintmask.ktx2"
+   }
+  },
+  {
+   "key": "cz_ride_bottom_4",
+   "image": "atlases/cz_ride_bottom_4.png",
+   "frameW": 1016,
+   "frameH": 56,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_ride_bottom_4@2x.png",
+     "ktx2": "atlases/cz_ride_bottom_4@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_ride_bottom_4.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_ride_bottom_4.tintmask.png"
+   },
+   "ktx2": "atlases/cz_ride_bottom_4.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_ride_bottom_4.tintmask.ktx2"
    }
   },
   {
@@ -3066,7 +3134,7 @@
    "key": "cz_ride_hands_0",
    "image": "atlases/cz_ride_hands_0.png",
    "frameW": 1016,
-   "frameH": 640,
+   "frameH": 928,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3141,7 +3209,7 @@
    "key": "cz_ride_hat_2",
    "image": "atlases/cz_ride_hat_2.png",
    "frameW": 1016,
-   "frameH": 1000,
+   "frameH": 1008,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3166,7 +3234,7 @@
    "key": "cz_ride_hat_3",
    "image": "atlases/cz_ride_hat_3.png",
    "frameW": 1016,
-   "frameH": 1008,
+   "frameH": 1000,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3191,7 +3259,7 @@
    "key": "cz_ride_hat_4",
    "image": "atlases/cz_ride_hat_4.png",
    "frameW": 1016,
-   "frameH": 1016,
+   "frameH": 1008,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3216,7 +3284,7 @@
    "key": "cz_ride_hat_5",
    "image": "atlases/cz_ride_hat_5.png",
    "frameW": 1016,
-   "frameH": 1008,
+   "frameH": 1016,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3241,7 +3309,7 @@
    "key": "cz_ride_hat_6",
    "image": "atlases/cz_ride_hat_6.png",
    "frameW": 1016,
-   "frameH": 24,
+   "frameH": 1016,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3260,6 +3328,31 @@
    "ktx2": "atlases/cz_ride_hat_6.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_ride_hat_6.tintmask.ktx2"
+   }
+  },
+  {
+   "key": "cz_ride_hat_7",
+   "image": "atlases/cz_ride_hat_7.png",
+   "frameW": 1016,
+   "frameH": 184,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_ride_hat_7@2x.png",
+     "ktx2": "atlases/cz_ride_hat_7@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_ride_hat_7.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_ride_hat_7.tintmask.png"
+   },
+   "ktx2": "atlases/cz_ride_hat_7.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_ride_hat_7.tintmask.ktx2"
    }
   },
   {
@@ -3291,7 +3384,7 @@
    "key": "cz_ride_shoes_1",
    "image": "atlases/cz_ride_shoes_1.png",
    "frameW": 1016,
-   "frameH": 760,
+   "frameH": 1008,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3310,6 +3403,31 @@
    "ktx2": "atlases/cz_ride_shoes_1.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_ride_shoes_1.tintmask.ktx2"
+   }
+  },
+  {
+   "key": "cz_ride_shoes_2",
+   "image": "atlases/cz_ride_shoes_2.png",
+   "frameW": 1016,
+   "frameH": 80,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_ride_shoes_2@2x.png",
+     "ktx2": "atlases/cz_ride_shoes_2@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_ride_shoes_2.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_ride_shoes_2.tintmask.png"
+   },
+   "ktx2": "atlases/cz_ride_shoes_2.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_ride_shoes_2.tintmask.ktx2"
    }
   },
   {
@@ -3391,7 +3509,7 @@
    "key": "cz_ride_top_3",
    "image": "atlases/cz_ride_top_3.png",
    "frameW": 1016,
-   "frameH": 1000,
+   "frameH": 1008,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3416,7 +3534,7 @@
    "key": "cz_ride_top_4",
    "image": "atlases/cz_ride_top_4.png",
    "frameW": 1016,
-   "frameH": 1000,
+   "frameH": 1016,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3441,7 +3559,7 @@
    "key": "cz_ride_top_5",
    "image": "atlases/cz_ride_top_5.png",
    "frameW": 1016,
-   "frameH": 936,
+   "frameH": 1008,
    "columns": 1,
    "rows": 1,
    "pages": [
@@ -3460,6 +3578,166 @@
    "ktx2": "atlases/cz_ride_top_5.ktx2",
    "masksKtx2": {
     "tintmask": "atlases/cz_ride_top_5.tintmask.ktx2"
+   }
+  },
+  {
+   "key": "cz_ride_top_6",
+   "image": "atlases/cz_ride_top_6.png",
+   "frameW": 1016,
+   "frameH": 840,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_ride_top_6@2x.png",
+     "ktx2": "atlases/cz_ride_top_6@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_ride_top_6.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_ride_top_6.tintmask.png"
+   },
+   "ktx2": "atlases/cz_ride_top_6.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_ride_top_6.tintmask.ktx2"
+   }
+  },
+  {
+   "key": "cz_sleep_acc_ghillie_gauntlets",
+   "image": "atlases/cz_sleep_acc_ghillie_gauntlets.png",
+   "frameW": 92,
+   "frameH": 128,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_sleep_acc_ghillie_gauntlets@2x.png",
+     "ktx2": "atlases/cz_sleep_acc_ghillie_gauntlets@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_sleep_acc_ghillie_gauntlets.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_sleep_acc_ghillie_gauntlets.tintmask.png"
+   },
+   "residency": "stream",
+   "placeholder": null,
+   "ktx2": "atlases/cz_sleep_acc_ghillie_gauntlets.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_sleep_acc_ghillie_gauntlets.tintmask.ktx2"
+   }
+  },
+  {
+   "key": "cz_sleep_acc_hide_gauntlets",
+   "image": "atlases/cz_sleep_acc_hide_gauntlets.png",
+   "frameW": 88,
+   "frameH": 124,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_sleep_acc_hide_gauntlets@2x.png",
+     "ktx2": "atlases/cz_sleep_acc_hide_gauntlets@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_sleep_acc_hide_gauntlets.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_sleep_acc_hide_gauntlets.tintmask.png"
+   },
+   "residency": "stream",
+   "placeholder": null,
+   "ktx2": "atlases/cz_sleep_acc_hide_gauntlets.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_sleep_acc_hide_gauntlets.tintmask.ktx2"
+   }
+  },
+  {
+   "key": "cz_sleep_acc_insulated_gloves",
+   "image": "atlases/cz_sleep_acc_insulated_gloves.png",
+   "frameW": 108,
+   "frameH": 136,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_sleep_acc_insulated_gloves@2x.png",
+     "ktx2": "atlases/cz_sleep_acc_insulated_gloves@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_sleep_acc_insulated_gloves.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_sleep_acc_insulated_gloves.tintmask.png"
+   },
+   "residency": "stream",
+   "placeholder": null,
+   "ktx2": "atlases/cz_sleep_acc_insulated_gloves.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_sleep_acc_insulated_gloves.tintmask.ktx2"
+   }
+  },
+  {
+   "key": "cz_sleep_acc_riot_gauntlets",
+   "image": "atlases/cz_sleep_acc_riot_gauntlets.png",
+   "frameW": 104,
+   "frameH": 132,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_sleep_acc_riot_gauntlets@2x.png",
+     "ktx2": "atlases/cz_sleep_acc_riot_gauntlets@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_sleep_acc_riot_gauntlets.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_sleep_acc_riot_gauntlets.tintmask.png"
+   },
+   "residency": "stream",
+   "placeholder": null,
+   "ktx2": "atlases/cz_sleep_acc_riot_gauntlets.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_sleep_acc_riot_gauntlets.tintmask.ktx2"
+   }
+  },
+  {
+   "key": "cz_sleep_acc_scrap_gauntlets",
+   "image": "atlases/cz_sleep_acc_scrap_gauntlets.png",
+   "frameW": 104,
+   "frameH": 132,
+   "columns": 1,
+   "rows": 1,
+   "pages": [
+    {
+     "scale": 2,
+     "image": "atlases/cz_sleep_acc_scrap_gauntlets@2x.png",
+     "ktx2": "atlases/cz_sleep_acc_scrap_gauntlets@2x.ktx2",
+     "masksKtx2": {
+      "tintmask": "atlases/cz_sleep_acc_scrap_gauntlets.tintmask@2x.ktx2"
+     }
+    }
+   ],
+   "masks": {
+    "tintmask": "atlases/cz_sleep_acc_scrap_gauntlets.tintmask.png"
+   },
+   "residency": "stream",
+   "placeholder": null,
+   "ktx2": "atlases/cz_sleep_acc_scrap_gauntlets.ktx2",
+   "masksKtx2": {
+    "tintmask": "atlases/cz_sleep_acc_scrap_gauntlets.tintmask.ktx2"
    }
   }
  ],
@@ -32570,124 +32848,124 @@
       {
        "atlas": "body_female",
        "rect": {
+        "x": 577,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 821,
+        "y": 349,
+        "w": 25,
+        "h": 54
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.962963
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 673,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 769,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 865,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 875,
+        "y": 349,
+        "w": 25,
+        "h": 54
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.962963
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 961,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 49,
+        "y": 349,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 519,
+        "y": 62,
+        "w": 22,
+        "h": 56
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.946429
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
         "x": 544,
-        "y": 235,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 190,
-        "y": 406,
-        "w": 25,
-        "h": 54
-       },
-       "anchor": {
-        "x": 0.48,
-        "y": 0.962963
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 592,
-        "y": 235,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 640,
-        "y": 235,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 688,
-        "y": 235,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 244,
-        "y": 406,
-        "w": 25,
-        "h": 54
-       },
-       "anchor": {
-        "x": 0.48,
-        "y": 0.962963
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 736,
-        "y": 235,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 784,
-        "y": 235,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 255,
-        "y": 62,
-        "w": 22,
-        "h": 56
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.946429
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 436,
         "y": 120,
         "w": 25,
         "h": 55
@@ -32700,7 +32978,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 279,
+        "x": 543,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32713,7 +32991,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 303,
+        "x": 567,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32726,7 +33004,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 327,
+        "x": 591,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32739,7 +33017,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 463,
+        "x": 571,
         "y": 120,
         "w": 25,
         "h": 55
@@ -32752,7 +33030,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 351,
+        "x": 615,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32765,7 +33043,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 375,
+        "x": 639,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32778,7 +33056,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 399,
+        "x": 663,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32791,7 +33069,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 490,
+        "x": 598,
         "y": 120,
         "w": 25,
         "h": 55
@@ -32804,7 +33082,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 423,
+        "x": 687,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32817,7 +33095,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 447,
+        "x": 711,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32830,7 +33108,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 471,
+        "x": 735,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32843,7 +33121,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 517,
+        "x": 625,
         "y": 120,
         "w": 25,
         "h": 55
@@ -32856,7 +33134,20 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 495,
+        "x": 759,
+        "y": 62,
+        "w": 22,
+        "h": 56
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.946429
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 783,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32882,20 +33173,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 255,
-        "y": 62,
-        "w": 22,
-        "h": 56
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.946429
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 436,
+        "x": 544,
         "y": 120,
         "w": 25,
         "h": 55
@@ -32908,7 +33186,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 279,
+        "x": 543,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32921,7 +33199,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 303,
+        "x": 567,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32934,7 +33212,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 327,
+        "x": 591,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32947,7 +33225,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 463,
+        "x": 571,
         "y": 120,
         "w": 25,
         "h": 55
@@ -32960,7 +33238,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 351,
+        "x": 615,
         "y": 62,
         "w": 22,
         "h": 56
@@ -32973,7 +33251,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 375,
+        "x": 639,
         "y": 62,
         "w": 22,
         "h": 56
@@ -34060,8 +34338,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 832,
-        "y": 235,
+        "x": 145,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -34073,8 +34351,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 298,
-        "y": 406,
+        "x": 929,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -34086,7 +34364,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 887,
+        "x": 959,
         "y": 518,
         "w": 22,
         "h": 53
@@ -34099,7 +34377,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 911,
+        "x": 983,
         "y": 518,
         "w": 22,
         "h": 53
@@ -34112,8 +34390,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 935,
-        "y": 518,
+        "x": 1,
+        "y": 573,
         "w": 22,
         "h": 53
        },
@@ -34125,8 +34403,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 352,
-        "y": 406,
+        "x": 983,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -34138,8 +34416,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 880,
-        "y": 235,
+        "x": 241,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -34151,8 +34429,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 928,
-        "y": 235,
+        "x": 337,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -34164,8 +34442,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 976,
-        "y": 235,
+        "x": 433,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -34177,7 +34455,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 544,
+        "x": 652,
         "y": 120,
         "w": 25,
         "h": 55
@@ -34190,7 +34468,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 543,
+        "x": 807,
         "y": 62,
         "w": 22,
         "h": 56
@@ -34203,8 +34481,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 25,
-        "y": 292,
+        "x": 424,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -34216,8 +34494,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 73,
-        "y": 292,
+        "x": 520,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -34229,7 +34507,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 812,
+        "x": 866,
         "y": 1,
         "w": 25,
         "h": 56
@@ -34255,7 +34533,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 567,
+        "x": 831,
         "y": 62,
         "w": 22,
         "h": 56
@@ -34268,8 +34546,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 121,
-        "y": 292,
+        "x": 616,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -34307,7 +34585,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 591,
+        "x": 855,
         "y": 62,
         "w": 22,
         "h": 56
@@ -34320,8 +34598,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 169,
-        "y": 292,
+        "x": 712,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -34333,7 +34611,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 571,
+        "x": 679,
         "y": 120,
         "w": 25,
         "h": 55
@@ -34346,8 +34624,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 217,
-        "y": 292,
+        "x": 808,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -34359,8 +34637,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 265,
-        "y": 292,
+        "x": 904,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -34372,98 +34650,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 959,
-        "y": 518,
-        "w": 22,
-        "h": 53
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.981132
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 406,
-        "y": 406,
-        "w": 25,
-        "h": 54
-       },
-       "anchor": {
-        "x": 0.48,
-        "y": 0.962963
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 313,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 361,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 409,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 460,
-        "y": 406,
-        "w": 25,
-        "h": 54
-       },
-       "anchor": {
-        "x": 0.48,
-        "y": 0.962963
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 983,
-        "y": 518,
-        "w": 22,
-        "h": 53
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.981132
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 1,
+        "x": 25,
         "y": 573,
         "w": 22,
         "h": 53
@@ -34476,7 +34663,98 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 615,
+        "x": 28,
+        "y": 406,
+        "w": 25,
+        "h": 54
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.962963
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 1,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 97,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 241,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 82,
+        "y": 406,
+        "w": 25,
+        "h": 54
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.962963
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 49,
+        "y": 573,
+        "w": 22,
+        "h": 53
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.981132
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 719,
+        "y": 518,
+        "w": 22,
+        "h": 53
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.981132
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 879,
         "y": 62,
         "w": 22,
         "h": 56
@@ -34489,7 +34767,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 598,
+        "x": 706,
         "y": 120,
         "w": 25,
         "h": 55
@@ -34502,7 +34780,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 457,
+        "x": 385,
         "y": 292,
         "w": 22,
         "h": 55
@@ -34515,7 +34793,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 639,
+        "x": 903,
         "y": 62,
         "w": 22,
         "h": 56
@@ -34541,7 +34819,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 839,
+        "x": 893,
         "y": 1,
         "w": 25,
         "h": 56
@@ -34567,7 +34845,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 553,
+        "x": 601,
         "y": 292,
         "w": 22,
         "h": 55
@@ -34606,32 +34884,6 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 601,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.963636
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 649,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.963636
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
         "x": 697,
         "y": 292,
         "w": 22,
@@ -34645,20 +34897,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 625,
-        "y": 120,
-        "w": 25,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.48,
-        "y": 0.963636
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 745,
+        "x": 793,
         "y": 292,
         "w": 22,
         "h": 55
@@ -34671,7 +34910,46 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 663,
+        "x": 889,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.963636
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 733,
+        "y": 120,
+        "w": 25,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.963636
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 985,
+        "y": 292,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.963636
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 927,
         "y": 62,
         "w": 22,
         "h": 56
@@ -35797,7 +36075,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 697,
+        "x": 747,
         "y": 573,
         "w": 23,
         "h": 52
@@ -35810,8 +36088,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 25,
-        "y": 573,
+        "x": 743,
+        "y": 518,
         "w": 22,
         "h": 53
        },
@@ -35823,7 +36101,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 652,
+        "x": 760,
         "y": 120,
         "w": 25,
         "h": 55
@@ -35836,8 +36114,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 793,
-        "y": 292,
+        "x": 73,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -35862,7 +36140,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 525,
+        "x": 900,
         "y": 178,
         "w": 23,
         "h": 55
@@ -35875,7 +36153,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 487,
+        "x": 109,
         "y": 406,
         "w": 25,
         "h": 54
@@ -36018,7 +36296,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 550,
+        "x": 925,
         "y": 178,
         "w": 23,
         "h": 55
@@ -36122,8 +36400,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 841,
-        "y": 292,
+        "x": 169,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -36135,7 +36413,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 679,
+        "x": 787,
         "y": 120,
         "w": 25,
         "h": 55
@@ -36148,8 +36426,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 49,
-        "y": 573,
+        "x": 767,
+        "y": 518,
         "w": 22,
         "h": 53
        },
@@ -36187,7 +36465,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 514,
+        "x": 136,
         "y": 406,
         "w": 25,
         "h": 54
@@ -36200,7 +36478,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 575,
+        "x": 950,
         "y": 178,
         "w": 23,
         "h": 55
@@ -36343,7 +36621,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 866,
+        "x": 920,
         "y": 1,
         "w": 25,
         "h": 56
@@ -36356,7 +36634,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 600,
+        "x": 975,
         "y": 178,
         "w": 23,
         "h": 55
@@ -37167,8 +37445,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 868,
-        "y": 462,
+        "x": 28,
+        "y": 518,
         "w": 25,
         "h": 53
        },
@@ -37180,7 +37458,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 865,
+        "x": 917,
         "y": 406,
         "w": 24,
         "h": 54
@@ -37193,7 +37471,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 719,
+        "x": 791,
         "y": 518,
         "w": 22,
         "h": 53
@@ -37245,7 +37523,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 722,
+        "x": 772,
         "y": 573,
         "w": 23,
         "h": 52
@@ -37258,7 +37536,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 747,
+        "x": 797,
         "y": 573,
         "w": 23,
         "h": 52
@@ -37336,7 +37614,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 772,
+        "x": 822,
         "y": 573,
         "w": 23,
         "h": 52
@@ -37349,7 +37627,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 797,
+        "x": 847,
         "y": 573,
         "w": 23,
         "h": 52
@@ -37453,7 +37731,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 722,
+        "x": 772,
         "y": 573,
         "w": 23,
         "h": 52
@@ -37466,7 +37744,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 747,
+        "x": 797,
         "y": 573,
         "w": 23,
         "h": 52
@@ -38238,8 +38516,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 889,
-        "y": 292,
+        "x": 265,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -38251,7 +38529,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 541,
+        "x": 163,
         "y": 406,
         "w": 25,
         "h": 54
@@ -38264,8 +38542,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 937,
-        "y": 292,
+        "x": 361,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -38277,99 +38555,164 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 985,
-        "y": 292,
+        "x": 457,
+        "y": 349,
         "w": 22,
         "h": 55
        },
        "anchor": {
         "x": 0.5,
         "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 448,
+        "y": 235,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 190,
+        "y": 406,
+        "w": 25,
+        "h": 54
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.962963
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 544,
+        "y": 235,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 640,
+        "y": 235,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 951,
+        "y": 62,
+        "w": 22,
+        "h": 56
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.946429
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 814,
+        "y": 120,
+        "w": 25,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.963636
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 975,
+        "y": 62,
+        "w": 22,
+        "h": 56
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.946429
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 1,
+        "y": 120,
+        "w": 22,
+        "h": 56
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.946429
        }
       },
       {
        "atlas": "body_female",
        "rect": {
         "x": 25,
-        "y": 349,
+        "y": 120,
         "w": 22,
-        "h": 55
+        "h": 56
        },
        "anchor": {
         "x": 0.5,
-        "y": 0.945455
+        "y": 0.946429
        }
       },
       {
        "atlas": "body_female",
        "rect": {
-        "x": 568,
-        "y": 406,
+        "x": 841,
+        "y": 120,
         "w": 25,
-        "h": 54
+        "h": 55
        },
        "anchor": {
         "x": 0.48,
-        "y": 0.962963
+        "y": 0.963636
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 49,
+        "y": 120,
+        "w": 22,
+        "h": 56
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.946429
        }
       },
       {
        "atlas": "body_female",
        "rect": {
         "x": 73,
-        "y": 349,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 121,
-        "y": 349,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 687,
-        "y": 62,
-        "w": 22,
-        "h": 56
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.946429
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 706,
         "y": 120,
-        "w": 25,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.48,
-        "y": 0.963636
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 711,
-        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -38381,72 +38724,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 735,
-        "y": 62,
-        "w": 22,
-        "h": 56
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.946429
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 759,
-        "y": 62,
-        "w": 22,
-        "h": 56
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.946429
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 733,
-        "y": 120,
-        "w": 25,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.48,
-        "y": 0.963636
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 783,
-        "y": 62,
-        "w": 22,
-        "h": 56
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.946429
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 807,
-        "y": 62,
-        "w": 22,
-        "h": 56
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.946429
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 743,
+        "x": 815,
         "y": 518,
         "w": 22,
         "h": 53
@@ -38472,8 +38750,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 895,
-        "y": 462,
+        "x": 55,
+        "y": 518,
         "w": 25,
         "h": 53
        },
@@ -38498,7 +38776,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 767,
+        "x": 839,
         "y": 518,
         "w": 22,
         "h": 53
@@ -38524,8 +38802,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 922,
-        "y": 462,
+        "x": 82,
+        "y": 518,
         "w": 25,
         "h": 53
        },
@@ -38550,8 +38828,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 169,
-        "y": 349,
+        "x": 736,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -38563,7 +38841,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 595,
+        "x": 217,
         "y": 406,
         "w": 25,
         "h": 54
@@ -38576,8 +38854,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 625,
-        "y": 178,
+        "x": 1,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -38589,8 +38867,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 217,
-        "y": 349,
+        "x": 832,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -38602,8 +38880,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 265,
-        "y": 349,
+        "x": 928,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -38615,7 +38893,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 622,
+        "x": 244,
         "y": 406,
         "w": 25,
         "h": 54
@@ -38628,8 +38906,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 650,
-        "y": 178,
+        "x": 26,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -38641,8 +38919,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 313,
-        "y": 349,
+        "x": 25,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -39223,7 +39501,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 891,
+        "x": 943,
         "y": 406,
         "w": 24,
         "h": 54
@@ -39236,7 +39514,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 791,
+        "x": 863,
         "y": 518,
         "w": 22,
         "h": 53
@@ -39327,7 +39605,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 917,
+        "x": 969,
         "y": 406,
         "w": 24,
         "h": 54
@@ -39379,8 +39657,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 943,
-        "y": 406,
+        "x": 1,
+        "y": 462,
         "w": 24,
         "h": 54
        },
@@ -39392,8 +39670,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 361,
-        "y": 349,
+        "x": 121,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -39431,8 +39709,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 675,
-        "y": 178,
+        "x": 51,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -39444,8 +39722,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 700,
-        "y": 178,
+        "x": 76,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -39483,8 +39761,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 725,
-        "y": 178,
+        "x": 101,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -39496,8 +39774,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 409,
-        "y": 349,
+        "x": 265,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -40385,8 +40663,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 457,
-        "y": 349,
+        "x": 409,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -40398,7 +40676,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 822,
+        "x": 872,
         "y": 573,
         "w": 23,
         "h": 52
@@ -40671,8 +40949,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 945,
-        "y": 682,
+        "x": 211,
+        "y": 734,
         "w": 28,
         "h": 41
        },
@@ -41547,8 +41825,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 949,
-        "y": 462,
+        "x": 109,
+        "y": 518,
         "w": 25,
         "h": 53
        },
@@ -41651,8 +41929,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 976,
-        "y": 462,
+        "x": 136,
+        "y": 518,
         "w": 25,
         "h": 53
        },
@@ -41755,7 +42033,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 649,
+        "x": 298,
         "y": 406,
         "w": 25,
         "h": 54
@@ -41781,7 +42059,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 847,
+        "x": 897,
         "y": 573,
         "w": 23,
         "h": 52
@@ -41833,7 +42111,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 872,
+        "x": 922,
         "y": 573,
         "w": 23,
         "h": 52
@@ -41859,8 +42137,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 976,
-        "y": 462,
+        "x": 136,
+        "y": 518,
         "w": 25,
         "h": 53
        },
@@ -41966,7 +42244,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 572,
+        "x": 752,
         "y": 734,
         "w": 28,
         "h": 40
@@ -41979,7 +42257,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 602,
+        "x": 782,
         "y": 734,
         "w": 28,
         "h": 40
@@ -41992,7 +42270,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 632,
+        "x": 812,
         "y": 734,
         "w": 28,
         "h": 40
@@ -42005,7 +42283,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 662,
+        "x": 842,
         "y": 734,
         "w": 28,
         "h": 40
@@ -42013,6 +42291,32 @@
        "anchor": {
         "x": 0.5,
         "y": 0.925
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 241,
+        "y": 734,
+        "w": 28,
+        "h": 41
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.926829
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 945,
+        "y": 682,
+        "w": 28,
+        "h": 41
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.926829
        }
       },
       {
@@ -42026,6 +42330,58 @@
        "anchor": {
         "x": 0.5,
         "y": 0.926829
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 872,
+        "y": 734,
+        "w": 28,
+        "h": 40
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.925
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 902,
+        "y": 734,
+        "w": 28,
+        "h": 40
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.925
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 932,
+        "y": 734,
+        "w": 28,
+        "h": 40
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.925
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 510,
+        "y": 734,
+        "w": 29,
+        "h": 40
+       },
+       "anchor": {
+        "x": 0.517241,
+        "y": 0.925
        }
       },
       {
@@ -42057,85 +42413,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 692,
-        "y": 734,
-        "w": 28,
-        "h": 40
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.925
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 722,
-        "y": 734,
-        "w": 28,
-        "h": 40
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.925
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 752,
-        "y": 734,
-        "w": 28,
-        "h": 40
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.925
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 510,
-        "y": 734,
-        "w": 29,
-        "h": 40
-       },
-       "anchor": {
-        "x": 0.517241,
-        "y": 0.925
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
         "x": 61,
-        "y": 734,
-        "w": 28,
-        "h": 41
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.926829
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 91,
-        "y": 734,
-        "w": 28,
-        "h": 41
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.926829
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 121,
         "y": 734,
         "w": 28,
         "h": 41
@@ -42161,7 +42439,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 151,
+        "x": 91,
         "y": 734,
         "w": 28,
         "h": 41
@@ -42278,7 +42556,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 782,
+        "x": 962,
         "y": 734,
         "w": 28,
         "h": 40
@@ -42291,8 +42569,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 812,
-        "y": 734,
+        "x": 1,
+        "y": 777,
         "w": 28,
         "h": 40
        },
@@ -42304,8 +42582,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 842,
-        "y": 734,
+        "x": 31,
+        "y": 777,
         "w": 28,
         "h": 40
        },
@@ -42317,14 +42595,40 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 872,
-        "y": 734,
+        "x": 61,
+        "y": 777,
         "w": 28,
         "h": 40
        },
        "anchor": {
         "x": 0.5,
         "y": 0.925
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 121,
+        "y": 734,
+        "w": 28,
+        "h": 41
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.926829
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 151,
+        "y": 734,
+        "w": 28,
+        "h": 41
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.926829
        }
       },
       {
@@ -42343,34 +42647,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 211,
-        "y": 734,
-        "w": 28,
-        "h": 41
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.926829
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 241,
-        "y": 734,
-        "w": 28,
-        "h": 41
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.926829
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 902,
-        "y": 734,
+        "x": 91,
+        "y": 777,
         "w": 28,
         "h": 40
        },
@@ -42421,8 +42699,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 932,
-        "y": 734,
+        "x": 121,
+        "y": 777,
         "w": 28,
         "h": 40
        },
@@ -42447,7 +42725,20 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 962,
+        "x": 151,
+        "y": 777,
+        "w": 28,
+        "h": 40
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.925
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 572,
         "y": 734,
         "w": 28,
         "h": 40
@@ -42460,21 +42751,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 777,
-        "w": 28,
-        "h": 40
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.925
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 31,
-        "y": 777,
+        "x": 602,
+        "y": 734,
         "w": 28,
         "h": 40
        },
@@ -42525,8 +42803,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 61,
-        "y": 777,
+        "x": 632,
+        "y": 734,
         "w": 28,
         "h": 40
        },
@@ -42551,8 +42829,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 91,
-        "y": 777,
+        "x": 662,
+        "y": 734,
         "w": 28,
         "h": 40
        },
@@ -42564,8 +42842,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 121,
-        "y": 777,
+        "x": 692,
+        "y": 734,
         "w": 28,
         "h": 40
        },
@@ -42577,8 +42855,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 151,
-        "y": 777,
+        "x": 722,
+        "y": 734,
         "w": 28,
         "h": 40
        },
@@ -43648,8 +43926,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 750,
-        "y": 178,
+        "x": 126,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -43661,7 +43939,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 676,
+        "x": 352,
         "y": 406,
         "w": 25,
         "h": 54
@@ -43674,8 +43952,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 376,
-        "y": 235,
+        "x": 145,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -43687,8 +43965,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 400,
-        "y": 235,
+        "x": 217,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -43700,8 +43978,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 424,
-        "y": 235,
+        "x": 289,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -43713,7 +43991,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 703,
+        "x": 406,
         "y": 406,
         "w": 25,
         "h": 54
@@ -43726,8 +44004,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 775,
-        "y": 178,
+        "x": 151,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -43739,8 +44017,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 448,
-        "y": 235,
+        "x": 361,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -43752,8 +44030,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 472,
-        "y": 235,
+        "x": 433,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -43765,7 +44043,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 730,
+        "x": 460,
         "y": 406,
         "w": 25,
         "h": 54
@@ -43778,8 +44056,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 800,
-        "y": 178,
+        "x": 176,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -43791,8 +44069,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 825,
-        "y": 178,
+        "x": 201,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -43804,8 +44082,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 850,
-        "y": 178,
+        "x": 226,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -43817,7 +44095,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 757,
+        "x": 514,
         "y": 406,
         "w": 25,
         "h": 54
@@ -43830,8 +44108,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 496,
-        "y": 235,
+        "x": 481,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -43843,8 +44121,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 520,
-        "y": 235,
+        "x": 529,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -43869,8 +44147,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 518,
+        "x": 868,
+        "y": 462,
         "w": 25,
         "h": 53
        },
@@ -43882,7 +44160,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 784,
+        "x": 568,
         "y": 406,
         "w": 25,
         "h": 54
@@ -43908,8 +44186,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 831,
-        "y": 62,
+        "x": 97,
+        "y": 120,
         "w": 22,
         "h": 56
        },
@@ -43921,7 +44199,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 760,
+        "x": 868,
         "y": 120,
         "w": 25,
         "h": 55
@@ -43934,7 +44212,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 893,
+        "x": 947,
         "y": 1,
         "w": 25,
         "h": 56
@@ -43960,8 +44238,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 568,
-        "y": 235,
+        "x": 625,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -43973,7 +44251,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 811,
+        "x": 622,
         "y": 406,
         "w": 25,
         "h": 54
@@ -43999,8 +44277,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 616,
-        "y": 235,
+        "x": 721,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -44025,7 +44303,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 787,
+        "x": 895,
         "y": 120,
         "w": 25,
         "h": 55
@@ -44051,8 +44329,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 664,
-        "y": 235,
+        "x": 817,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -44799,8 +45077,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 28,
-        "y": 518,
+        "x": 895,
+        "y": 462,
         "w": 25,
         "h": 53
        },
@@ -44851,7 +45129,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 838,
+        "x": 676,
         "y": 406,
         "w": 25,
         "h": 54
@@ -44864,8 +45142,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 875,
-        "y": 178,
+        "x": 251,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -44890,7 +45168,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 897,
+        "x": 947,
         "y": 573,
         "w": 23,
         "h": 52
@@ -44929,7 +45207,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 922,
+        "x": 972,
         "y": 573,
         "w": 23,
         "h": 52
@@ -44968,8 +45246,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 55,
-        "y": 518,
+        "x": 922,
+        "y": 462,
         "w": 25,
         "h": 53
        },
@@ -44981,8 +45259,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 947,
-        "y": 573,
+        "x": 1,
+        "y": 628,
         "w": 23,
         "h": 52
        },
@@ -45202,8 +45480,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 972,
-        "y": 573,
+        "x": 26,
+        "y": 628,
         "w": 23,
         "h": 52
        },
@@ -45228,8 +45506,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 628,
+        "x": 697,
+        "y": 573,
         "w": 23,
         "h": 52
        },
@@ -45358,8 +45636,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 969,
-        "y": 406,
+        "x": 27,
+        "y": 462,
         "w": 24,
         "h": 54
        },
@@ -45371,8 +45649,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 82,
-        "y": 518,
+        "x": 949,
+        "y": 462,
         "w": 25,
         "h": 53
        },
@@ -46484,8 +46762,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 712,
-        "y": 235,
+        "x": 913,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -46497,8 +46775,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 632,
-        "y": 349,
+        "x": 271,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -46510,8 +46788,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 900,
-        "y": 178,
+        "x": 276,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -46523,8 +46801,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 760,
-        "y": 235,
+        "x": 1,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -46536,8 +46814,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 925,
-        "y": 178,
+        "x": 301,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -46549,8 +46827,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 659,
-        "y": 349,
+        "x": 325,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -46562,8 +46840,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 808,
-        "y": 235,
+        "x": 97,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -46575,8 +46853,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 950,
-        "y": 178,
+        "x": 326,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -46601,7 +46879,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 814,
+        "x": 922,
         "y": 120,
         "w": 25,
         "h": 55
@@ -46614,8 +46892,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 855,
-        "y": 62,
+        "x": 121,
+        "y": 120,
         "w": 22,
         "h": 56
        },
@@ -46627,8 +46905,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 879,
-        "y": 62,
+        "x": 145,
+        "y": 120,
         "w": 22,
         "h": 56
        },
@@ -46640,8 +46918,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 856,
-        "y": 235,
+        "x": 193,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -46653,8 +46931,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 686,
-        "y": 349,
+        "x": 379,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -46666,8 +46944,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 975,
-        "y": 178,
+        "x": 351,
+        "y": 235,
         "w": 23,
         "h": 55
        },
@@ -46679,8 +46957,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 903,
-        "y": 62,
+        "x": 169,
+        "y": 120,
         "w": 22,
         "h": 56
        },
@@ -46692,8 +46970,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 927,
-        "y": 62,
+        "x": 193,
+        "y": 120,
         "w": 22,
         "h": 56
        },
@@ -46705,7 +46983,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 841,
+        "x": 949,
         "y": 120,
         "w": 25,
         "h": 55
@@ -46718,33 +46996,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 951,
-        "y": 62,
-        "w": 22,
-        "h": 56
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.946429
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 975,
-        "y": 62,
-        "w": 22,
-        "h": 56
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.946429
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 1,
+        "x": 217,
         "y": 120,
         "w": 22,
         "h": 56
@@ -46757,7 +47009,33 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 868,
+        "x": 241,
+        "y": 120,
+        "w": 22,
+        "h": 56
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.946429
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 231,
+        "y": 62,
+        "w": 22,
+        "h": 56
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.946429
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 976,
         "y": 120,
         "w": 25,
         "h": 55
@@ -46770,8 +47048,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 25,
-        "y": 120,
+        "x": 255,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -46783,8 +47061,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 49,
-        "y": 120,
+        "x": 279,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -46796,7 +47074,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 815,
+        "x": 887,
         "y": 518,
         "w": 22,
         "h": 53
@@ -46835,8 +47113,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 713,
-        "y": 349,
+        "x": 433,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -46848,8 +47126,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 904,
-        "y": 235,
+        "x": 289,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -46861,8 +47139,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 740,
-        "y": 349,
+        "x": 487,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -46874,8 +47152,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 235,
+        "x": 525,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -46887,8 +47165,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 462,
+        "x": 865,
+        "y": 406,
         "w": 24,
         "h": 54
        },
@@ -46952,8 +47230,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 26,
-        "y": 235,
+        "x": 550,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -46965,8 +47243,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 767,
-        "y": 349,
+        "x": 541,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -46978,8 +47256,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 952,
-        "y": 235,
+        "x": 385,
+        "y": 349,
         "w": 22,
         "h": 55
        },
@@ -46991,8 +47269,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 27,
-        "y": 462,
+        "x": 891,
+        "y": 406,
         "w": 24,
         "h": 54
        },
@@ -47004,8 +47282,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 292,
+        "x": 376,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -47017,8 +47295,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 794,
-        "y": 349,
+        "x": 595,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -47030,8 +47308,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 51,
-        "y": 235,
+        "x": 575,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -47043,8 +47321,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 49,
-        "y": 292,
+        "x": 472,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -47056,8 +47334,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 76,
-        "y": 235,
+        "x": 600,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -47069,8 +47347,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 821,
-        "y": 349,
+        "x": 649,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -47082,8 +47360,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 97,
-        "y": 292,
+        "x": 568,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -47095,8 +47373,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 145,
-        "y": 292,
+        "x": 664,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -48182,8 +48460,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 193,
-        "y": 292,
+        "x": 760,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -48195,8 +48473,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 848,
-        "y": 349,
+        "x": 703,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -48208,8 +48486,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 101,
-        "y": 235,
+        "x": 625,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -48221,8 +48499,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 126,
-        "y": 235,
+        "x": 650,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -48234,8 +48512,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 151,
-        "y": 235,
+        "x": 675,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -48247,8 +48525,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 875,
-        "y": 349,
+        "x": 730,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -48260,8 +48538,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 241,
-        "y": 292,
+        "x": 856,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -48273,8 +48551,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 289,
-        "y": 292,
+        "x": 952,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -48299,8 +48577,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 895,
-        "y": 120,
+        "x": 1,
+        "y": 178,
         "w": 25,
         "h": 55
        },
@@ -48312,8 +48590,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 73,
-        "y": 120,
+        "x": 303,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -48325,8 +48603,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 97,
-        "y": 120,
+        "x": 327,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -48338,7 +48616,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 337,
+        "x": 49,
         "y": 292,
         "w": 22,
         "h": 55
@@ -48351,8 +48629,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 902,
-        "y": 349,
+        "x": 757,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -48364,8 +48642,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 176,
-        "y": 235,
+        "x": 700,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -48377,8 +48655,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 121,
-        "y": 120,
+        "x": 351,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -48390,8 +48668,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 201,
-        "y": 235,
+        "x": 725,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -48403,8 +48681,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 929,
-        "y": 349,
+        "x": 784,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -48416,7 +48694,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 385,
+        "x": 169,
         "y": 292,
         "w": 22,
         "h": 55
@@ -48429,7 +48707,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 433,
+        "x": 313,
         "y": 292,
         "w": 22,
         "h": 55
@@ -48442,7 +48720,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 481,
+        "x": 457,
         "y": 292,
         "w": 22,
         "h": 55
@@ -48455,8 +48733,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 956,
-        "y": 349,
+        "x": 811,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -48468,8 +48746,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 226,
-        "y": 235,
+        "x": 750,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -48481,7 +48759,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 529,
+        "x": 553,
         "y": 292,
         "w": 22,
         "h": 55
@@ -48520,8 +48798,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 26,
-        "y": 628,
+        "x": 722,
+        "y": 573,
         "w": 23,
         "h": 52
        },
@@ -48559,8 +48837,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 109,
-        "y": 518,
+        "x": 976,
+        "y": 462,
         "w": 25,
         "h": 53
        },
@@ -48598,7 +48876,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 839,
+        "x": 911,
         "y": 518,
         "w": 22,
         "h": 53
@@ -48624,7 +48902,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 863,
+        "x": 935,
         "y": 518,
         "w": 22,
         "h": 53
@@ -48663,8 +48941,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 983,
-        "y": 349,
+        "x": 838,
+        "y": 406,
         "w": 25,
         "h": 54
        },
@@ -48715,7 +48993,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 136,
+        "x": 1,
         "y": 518,
         "w": 25,
         "h": 53
@@ -48741,7 +49019,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 577,
+        "x": 649,
         "y": 292,
         "w": 22,
         "h": 55
@@ -48754,8 +49032,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 251,
-        "y": 235,
+        "x": 775,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -48767,8 +49045,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 406,
+        "x": 632,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -48780,7 +49058,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 625,
+        "x": 745,
         "y": 292,
         "w": 22,
         "h": 55
@@ -48793,7 +49071,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 673,
+        "x": 841,
         "y": 292,
         "w": 22,
         "h": 55
@@ -49879,7 +50157,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 721,
+        "x": 937,
         "y": 292,
         "w": 22,
         "h": 55
@@ -49892,8 +50170,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 28,
-        "y": 406,
+        "x": 659,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -49905,85 +50183,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 769,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 817,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 865,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 55,
-        "y": 406,
-        "w": 25,
-        "h": 54
-       },
-       "anchor": {
-        "x": 0.48,
-        "y": 0.962963
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 913,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 961,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 1,
+        "x": 25,
         "y": 349,
         "w": 22,
         "h": 55
@@ -49996,8 +50196,86 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 82,
-        "y": 406,
+        "x": 121,
+        "y": 349,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 217,
+        "y": 349,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 686,
+        "y": 349,
+        "w": 25,
+        "h": 54
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.962963
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 313,
+        "y": 349,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 409,
+        "y": 349,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 400,
+        "y": 235,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 713,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -50022,8 +50300,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 49,
-        "y": 349,
+        "x": 496,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -50035,8 +50313,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 97,
-        "y": 349,
+        "x": 592,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -50048,8 +50326,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 109,
-        "y": 406,
+        "x": 740,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -50074,8 +50352,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 145,
-        "y": 349,
+        "x": 688,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -50087,8 +50365,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 145,
-        "y": 120,
+        "x": 375,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -50100,8 +50378,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 922,
-        "y": 120,
+        "x": 28,
+        "y": 178,
         "w": 25,
         "h": 55
        },
@@ -50113,7 +50391,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 920,
+        "x": 974,
         "y": 1,
         "w": 25,
         "h": 56
@@ -50139,8 +50417,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 169,
-        "y": 120,
+        "x": 399,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -50152,8 +50430,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 949,
-        "y": 120,
+        "x": 55,
+        "y": 178,
         "w": 25,
         "h": 55
        },
@@ -50165,8 +50443,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 947,
-        "y": 1,
+        "x": 1,
+        "y": 62,
         "w": 25,
         "h": 56
        },
@@ -50191,8 +50469,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 193,
-        "y": 120,
+        "x": 423,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -50204,8 +50482,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 976,
-        "y": 120,
+        "x": 82,
+        "y": 178,
         "w": 25,
         "h": 55
        },
@@ -50243,8 +50521,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 217,
-        "y": 120,
+        "x": 447,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -50256,8 +50534,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 136,
-        "y": 406,
+        "x": 767,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -50269,8 +50547,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 974,
-        "y": 1,
+        "x": 28,
+        "y": 62,
         "w": 25,
         "h": 56
        },
@@ -50295,8 +50573,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 193,
-        "y": 349,
+        "x": 784,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -50308,8 +50586,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 163,
-        "y": 406,
+        "x": 794,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -50334,8 +50612,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 276,
-        "y": 235,
+        "x": 800,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -50347,8 +50625,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 241,
-        "y": 349,
+        "x": 880,
+        "y": 235,
         "w": 22,
         "h": 55
        },
@@ -50360,8 +50638,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 217,
-        "y": 406,
+        "x": 848,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -50386,8 +50664,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 301,
-        "y": 235,
+        "x": 825,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -51296,7 +51574,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 721,
+        "x": 937,
         "y": 292,
         "w": 22,
         "h": 55
@@ -51309,8 +51587,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 28,
-        "y": 406,
+        "x": 659,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -51322,85 +51600,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 769,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 817,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 865,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 55,
-        "y": 406,
-        "w": 25,
-        "h": 54
-       },
-       "anchor": {
-        "x": 0.48,
-        "y": 0.962963
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 913,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 961,
-        "y": 292,
-        "w": 22,
-        "h": 55
-       },
-       "anchor": {
-        "x": 0.5,
-        "y": 0.945455
-       }
-      },
-      {
-       "atlas": "body_female",
-       "rect": {
-        "x": 289,
+        "x": 25,
         "y": 349,
         "w": 22,
         "h": 55
@@ -51413,8 +51613,86 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 271,
-        "y": 406,
+        "x": 121,
+        "y": 349,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 217,
+        "y": 349,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 686,
+        "y": 349,
+        "w": 25,
+        "h": 54
+       },
+       "anchor": {
+        "x": 0.48,
+        "y": 0.962963
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 313,
+        "y": 349,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 409,
+        "y": 349,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 976,
+        "y": 235,
+        "w": 22,
+        "h": 55
+       },
+       "anchor": {
+        "x": 0.5,
+        "y": 0.945455
+       }
+      },
+      {
+       "atlas": "body_female",
+       "rect": {
+        "x": 902,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -51439,8 +51717,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 326,
-        "y": 235,
+        "x": 850,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -51452,8 +51730,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 337,
-        "y": 349,
+        "x": 73,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -51465,8 +51743,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 325,
-        "y": 406,
+        "x": 956,
+        "y": 349,
         "w": 25,
         "h": 54
        },
@@ -51491,8 +51769,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 351,
-        "y": 235,
+        "x": 875,
+        "y": 178,
         "w": 23,
         "h": 55
        },
@@ -51504,8 +51782,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 241,
-        "y": 120,
+        "x": 495,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -51517,8 +51795,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 178,
+        "x": 436,
+        "y": 120,
         "w": 25,
         "h": 55
        },
@@ -51530,8 +51808,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 62,
+        "x": 812,
+        "y": 1,
         "w": 25,
         "h": 56
        },
@@ -51556,7 +51834,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 231,
+        "x": 471,
         "y": 62,
         "w": 22,
         "h": 56
@@ -51569,8 +51847,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 28,
-        "y": 178,
+        "x": 463,
+        "y": 120,
         "w": 25,
         "h": 55
        },
@@ -51582,8 +51860,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 28,
-        "y": 62,
+        "x": 839,
+        "y": 1,
         "w": 25,
         "h": 56
        },
@@ -51608,8 +51886,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 385,
-        "y": 349,
+        "x": 193,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -51621,7 +51899,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 379,
+        "x": 1,
         "y": 406,
         "w": 25,
         "h": 54
@@ -51634,8 +51912,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 55,
-        "y": 178,
+        "x": 490,
+        "y": 120,
         "w": 25,
         "h": 55
        },
@@ -51660,8 +51938,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 433,
-        "y": 349,
+        "x": 337,
+        "y": 292,
         "w": 22,
         "h": 55
        },
@@ -51673,7 +51951,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 433,
+        "x": 55,
         "y": 406,
         "w": 25,
         "h": 54
@@ -51686,8 +51964,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 82,
-        "y": 178,
+        "x": 517,
+        "y": 120,
         "w": 25,
         "h": 55
        },
@@ -51712,8 +51990,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 241,
-        "y": 120,
+        "x": 495,
+        "y": 62,
         "w": 22,
         "h": 56
        },
@@ -51725,8 +52003,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 178,
+        "x": 436,
+        "y": 120,
         "w": 25,
         "h": 55
        },
@@ -51738,8 +52016,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 1,
-        "y": 62,
+        "x": 812,
+        "y": 1,
         "w": 25,
         "h": 56
        },
@@ -51764,7 +52042,7 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 231,
+        "x": 471,
         "y": 62,
         "w": 22,
         "h": 56
@@ -51777,8 +52055,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 28,
-        "y": 178,
+        "x": 463,
+        "y": 120,
         "w": 25,
         "h": 55
        },
@@ -51790,8 +52068,8 @@
       {
        "atlas": "body_female",
        "rect": {
-        "x": 28,
-        "y": 62,
+        "x": 839,
+        "y": 1,
         "w": 25,
         "h": 56
        },

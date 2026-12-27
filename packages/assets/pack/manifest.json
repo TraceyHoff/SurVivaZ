@@ -1590,6 +1590,23 @@
           "ktx2": "atlases/fx_weather_wind_ribbons@2x.ktx2"
         }
       ]
+    },
+    {
+      "key": "gear_pair2_traps",
+      "image": "atlases/gear_pair2_traps.png",
+      "frameW": 128,
+      "frameH": 128,
+      "columns": 6,
+      "rows": 4,
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/gear_pair2_traps@2x.png",
+          "ktx2": "atlases/gear_pair2_traps@2x.ktx2"
+        }
+      ],
+      "residency": "stream",
+      "ktx2": "atlases/gear_pair2_traps.ktx2"
     }
   ],
   "sprites": [
@@ -85687,6 +85704,726 @@
         }
       },
       "atlas": "fx_weather_wind_ribbons"
+    },
+    {
+      "key": "punji_pit",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            0
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            1
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "punji_pit",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "sprung": [
+            [
+              1,
+              1,
+              1,
+              1
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "caltrops_wood",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            2
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            3
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "caltrops_wood",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            2,
+            2,
+            2,
+            2
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              2,
+              2,
+              2,
+              2
+            ]
+          ],
+          "sprung": [
+            [
+              3,
+              3,
+              3,
+              3
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "iron_caltrops",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            4
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            5
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "iron_caltrops",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            4,
+            4,
+            4,
+            4
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              4,
+              4,
+              4,
+              4
+            ]
+          ],
+          "sprung": [
+            [
+              5,
+              5,
+              5,
+              5
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "snare_wire",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            6
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            7
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "snare_wire",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            6,
+            6,
+            6,
+            6
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              6,
+              6,
+              6,
+              6
+            ]
+          ],
+          "sprung": [
+            [
+              7,
+              7,
+              7,
+              7
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "spike_trap_iron",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            8
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            9
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "spike_trap_iron",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            8,
+            8,
+            8,
+            8
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              8,
+              8,
+              8,
+              8
+            ]
+          ],
+          "sprung": [
+            [
+              9,
+              9,
+              9,
+              9
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "tripwire_explosive",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            10
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            11
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "tripwire_explosive",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            10,
+            10,
+            10,
+            10
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              10,
+              10,
+              10,
+              10
+            ]
+          ],
+          "sprung": [
+            [
+              11,
+              11,
+              11,
+              11
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "heavy_bear_trap",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            12
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            13
+          ],
+          "fps": 1
+        },
+        "snap": {
+          "frames": [
+            12,
+            13
+          ],
+          "fps": 12,
+          "loop": false
+        }
+      },
+      "building": {
+        "piece": "heavy_bear_trap",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            12,
+            12,
+            12,
+            12
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              12,
+              12,
+              12,
+              12
+            ]
+          ],
+          "sprung": [
+            [
+              13,
+              13,
+              13,
+              13
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "spike_trap_steel",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            14
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            15
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "spike_trap_steel",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            14,
+            14,
+            14,
+            14
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              14,
+              14,
+              14,
+              14
+            ]
+          ],
+          "sprung": [
+            [
+              15,
+              15,
+              15,
+              15
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "razor_caltrops",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            16
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            17
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "razor_caltrops",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            16,
+            16,
+            16,
+            16
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              16,
+              16,
+              16,
+              16
+            ]
+          ],
+          "sprung": [
+            [
+              17,
+              17,
+              17,
+              17
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "shock_mine_trap",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            18
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            19
+          ],
+          "fps": 1
+        }
+      },
+      "building": {
+        "piece": "shock_mine_trap",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            18,
+            18,
+            18,
+            18
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              18,
+              18,
+              18,
+              18
+            ]
+          ],
+          "sprung": [
+            [
+              19,
+              19,
+              19,
+              19
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "tesla_turret",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            20
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            21
+          ],
+          "fps": 1
+        },
+        "fire": {
+          "frames": [
+            21,
+            20
+          ],
+          "fps": 10,
+          "loop": false
+        }
+      },
+      "building": {
+        "piece": "tesla_turret",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 2,
+        "frames": [
+          [
+            20,
+            20,
+            20,
+            20
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              20,
+              20,
+              20,
+              20
+            ]
+          ],
+          "sprung": [
+            [
+              21,
+              21,
+              21,
+              21
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
+    },
+    {
+      "key": "alloy_bear_trap",
+      "category": "building",
+      "atlas": "gear_pair2_traps",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.75
+      },
+      "animations": {
+        "idle": {
+          "frames": [
+            22
+          ],
+          "fps": 1
+        },
+        "sprung": {
+          "frames": [
+            23
+          ],
+          "fps": 1
+        },
+        "snap": {
+          "frames": [
+            22,
+            23
+          ],
+          "fps": 12,
+          "loop": false
+        }
+      },
+      "building": {
+        "piece": "alloy_bear_trap",
+        "footprint": {
+          "w": 1,
+          "h": 1
+        },
+        "layer": 1,
+        "frames": [
+          [
+            22,
+            22,
+            22,
+            22
+          ]
+        ],
+        "states": {
+          "armed": [
+            [
+              22,
+              22,
+              22,
+              22
+            ]
+          ],
+          "sprung": [
+            [
+              23,
+              23,
+              23,
+              23
+            ]
+          ]
+        }
+      },
+      "rotationArt": "mirror"
     }
   ],
   "sounds": [

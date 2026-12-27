@@ -36,10 +36,12 @@ const base: Obj = { ...header };
 for (const [k, v] of Object.entries(m)) if (!["version", "name", "atlases", "sprites", "wearables"].includes(k)) base[k] = v;
 base.atlases = atlases.filter((a) => atlasCat.get(a.key) === "base");
 base.sprites = sprites.filter((s) => spriteCat.get(s.key) === "base");
-const shard = (ws: Obj[], cat: string): Obj => {
+const shard = (ws: Obj[], cat: string, claimed?: Set<string>): Obj => {
   const sk = new Set<string>(); for (const w of ws) for (const k of spriteRefs(w, new Set())) if (spriteCat.get(k) === cat) sk.add(k);
   const ss = sprites.filter((s) => sk.has(s.key)); const ak = new Set(ss.map((s) => s.atlas));
-  return { ...header, atlases: atlases.filter((a) => atlasCat.get(a.key) === cat && ak.has(a.key)), sprites: ss, wearables: ws };
+  const aa = atlases.filter((a) => atlasCat.get(a.key) === cat && ak.has(a.key) && (!claimed || !claimed.has(a.key)));
+  if (claimed) for (const a of aa) claimed.add(a.key);
+  return { ...header, atlases: aa, sprites: ss, wearables: ws };
 };
 const cats = [...new Set(wearables.map(slotOf))];
 const out: { category: string; file: string; body: string }[] = [];
@@ -54,8 +56,9 @@ for (const cat of cats) {
     const cur = parts[parts.length - 1]!; const trial = ser(shard([...cur, w], cat));
     if (cur.length && Buffer.byteLength(trial) > MANIFEST_SHARD_MAX_BYTES) parts.push([w]); else cur.push(w);
   }
+  const claimed = new Set<string>();
   parts.forEach((p, i) => {
-    const body = ser(shard(p, cat)); if (Buffer.byteLength(body) > MANIFEST_SHARD_MAX_BYTES) throw new Error(`${cat}: single wearable ${p[0]!.key} exceeds the shard limit`);
+    const body = ser(shard(p, cat, claimed)); if (Buffer.byteLength(body) > MANIFEST_SHARD_MAX_BYTES) throw new Error(`${cat}: single wearable ${p[0]!.key} exceeds the shard limit`);
     out.push({ category: cat, file: `${stem}.${cat}.${i + 1}.json`, body });
   });
 }
