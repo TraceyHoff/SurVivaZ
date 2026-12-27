@@ -88,7 +88,7 @@ describe("ADR-584 creature guarantee (real boot registry)", () => {
     const wearRes = Math.max(wearFloor, Math.min(Math.max(keepWear, wantWear), wearCap));
     const keep = keepVis + Math.max(wearFloor, Math.min(keepWear, wantWear, wearCap) / 2), reserve = keepVis + wearRes;
 
-    a.planFit(list, reserve, keep, keepVis + wearFloor);
+    await a.planFit(list, reserve, keep, keepVis + wearFloor);
 
     const creatures = list.filter((x) => CREATURE_PIN_RE.test(x.key));
     expect(creatures.length, "the real registry carries the creature set").toBeGreaterThan(40);

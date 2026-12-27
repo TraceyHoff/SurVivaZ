@@ -101,7 +101,7 @@ async function planAt(budgetMB: number): Promise<{ a: any; list: any[]; lazyList
     const wearRes = Math.max(wearFloor, Math.min(Math.max(keepWear, wantWear), wearCap));
     const keep = keepVis + Math.max(wearFloor, Math.min(keepWear, wantWear, wearCap) / 2), reserve = keepVis + wearRes;
 
-    a.planFit(list, reserve, keep, keepVis + wearFloor);
+    await a.planFit(list, reserve, keep, keepVis + wearFloor);
     // rebuild() runs fitBudget (planFit + the resizes) BEFORE layout(): pack() sees the demoted
     // image dims. Mirror the resizes on the stubs (floor(w*k), as the scaled decode lands them).
     for (const at of list) { const k = at.fitK ?? 1; if (k < 1) at.img = { width: Math.max(1, Math.floor(at.img.width * k)), height: Math.max(1, Math.floor(at.img.height * k)) }; }
