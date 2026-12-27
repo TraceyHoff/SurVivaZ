@@ -486,6 +486,14 @@ export class TileTerrain {
       waterfallSheet: (X, Y, d) => { if (!wfArt) return false; const [vx, vy] = DRAIN_DIR_DELTA_V[d]; return hAt(X, Y) - hAt(X + vx, Y + vy) <= 2.01 && isWaterfallSheetAt(map, wx(X, Y), wy(X, Y), viewToWorldDir(d)); },
     } : undefined;
     const dIns: DrainArtInstance[] = [];
+    // Perf: the grazed / micro-biome view->world callbacks are the same for every tile of the build, so they are
+    // created once per build instead of two closures per tile. groundLayers only asks the micro-biome of the tile
+    // itself, which mbHere already sampled, so the callback answers that tile from mbHere (same value, one fewer
+    // sampleMicroBiome call per land tile) and falls back to the lookup for any other coordinate.
+    const grazedCb = this.grazedAt ? (X: number, Y: number): boolean => this.grazedAt!(wx(X, Y), wy(X, Y)) : undefined;
+    let mbCurX = NaN, mbCurY = NaN, mbCur: MicroBiomeSample | null = null;
+    const mbLookup = this.microBiomeAt;
+    const mbCb = mbLookup ? (X: number, Y: number): MicroBiomeSample | null => (X === mbCurX && Y === mbCurY) ? mbCur : mbLookup(wx(X, Y), wy(X, Y)) : undefined;
     // ADR-864: corner-shared water heights for flood sheets, in view space like the drain
     // input (level = hAt, the inset surface). The instanced pass encodes corners in the
     // ADR-409 whole-level drop bits, so this path quantises (waterCornerQuantised); the
@@ -533,9 +541,9 @@ export class TileTerrain {
       if (drainIn) { planDrainArt(drainIn, x, y, dIns); dIns.sort((a, b) => a.layer - b.layer); } else dIns.length = 0;
       const surf = dIns.length && dIns[0]!.mode === DRAIN_SURF_MODE ? dIns[0] : undefined;
       if (art && g) { // ADR-246: gt_ layers (base, edges by priority, shore/bank | water or ice, leaves)
-        const grazed = this.grazedAt ? (X: number, Y: number): boolean => this.grazedAt!(wx(X, Y), wy(X, Y)) : undefined;
-        const mbCb = this.microBiomeAt ? (X: number, Y: number): MicroBiomeSample | null => this.microBiomeAt!(wx(X, Y), wy(X, Y)) : undefined;
-        const mbHere = this.microBiomeAt ? this.microBiomeAt(tx, ty) : null;
+        const grazed = grazedCb;
+        const mbHere = mbLookup ? mbLookup(tx, ty) : null;
+        mbCurX = x; mbCurY = y; mbCur = mbHere;
         const mat = water ? undefined : groundMaterial(id);
         // ADR-747: land takes its own base season (when its pages are resident); water keeps the global season until
         // the drainage freeze rule lands, so the ice the renderer shows always matches gameplay's frozen predicate.

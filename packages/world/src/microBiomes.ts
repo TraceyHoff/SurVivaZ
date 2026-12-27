@@ -120,7 +120,31 @@ function starterPermutation(seed: number): readonly MicroBiomeId[] {
   return arr;
 }
 
+/** Perf: a cell's pocket is a pure function of (seed, cx, cy), and every micro-biome sample probes the same 3x3
+ *  cells as its neighbours (chunk generation probes it per tile, the terrain bake per ground tile). Memoised per
+ *  seed in a bounded insertion-order cache; callers only read the returned pocket, never mutate it. */
+export const MICRO_POCKET_CACHE_CAP = 16384;
+let pocketCacheSeed = -1;
+let pocketCache = new Map<number, CellPocket | null>();
+const POCKET_KEY_BIAS = 1 << 20;
 function cellPocket(seed: number, cx: number, cy: number): CellPocket | null {
+  const uSeed = seed >>> 0;
+  const cacheable = cx > -POCKET_KEY_BIAS && cx < POCKET_KEY_BIAS && cy > -POCKET_KEY_BIAS && cy < POCKET_KEY_BIAS;
+  const key = (cx + POCKET_KEY_BIAS) * (2 * POCKET_KEY_BIAS) + (cy + POCKET_KEY_BIAS);
+  if (cacheable) {
+    if (uSeed !== pocketCacheSeed) { pocketCacheSeed = uSeed; pocketCache = new Map(); }
+    const hit = pocketCache.get(key);
+    if (hit !== undefined) return hit;
+  }
+  const pocket = computeCellPocket(seed, cx, cy);
+  if (cacheable) {
+    if (pocketCache.size >= MICRO_POCKET_CACHE_CAP) pocketCache.delete(pocketCache.keys().next().value!);
+    pocketCache.set(key, pocket);
+  }
+  return pocket;
+}
+
+function computeCellPocket(seed: number, cx: number, cy: number): CellPocket | null {
   const s = (seed >>> 0) ^ MICRO_SALT;
   let starterIdx = -1;
   for (let i = 0; i < STARTER_CELLS.length; i++) {

@@ -608,6 +608,13 @@ export class Canvas2DRenderer {
     type GtOp = { img: CanvasImageSource; f: { x: number; y: number; w: number; h: number; anchorX: number; anchorY: number }; dx: number; dy: number; br: number | undefined; drops: [number, number, number, number] | undefined }
       | { poly: [number, number][]; style: string }
       | { ltop: [number, number][]; lips: [boolean, boolean, boolean, boolean] };
+    // Perf: grazed / micro-biome callbacks are identical for every cell of the block — built once per block, not per
+    // cell. groundLayers only asks the micro-biome of the cell itself (already sampled as mbHere), so the callback
+    // answers that cell from mbHere and falls back to the lookup for any other coordinate.
+    const grazedAtFn = this.grazedAt, mbAtFn = this.microBiomeAt;
+    const grazedCb = grazedAtFn ? (a: number, b: number): boolean => { if (q === 0) return grazedAtFn(a, b); const ww = fromView(a, b, q); return grazedAtFn(ww.x, ww.y); } : undefined;
+    let mbCurX = NaN, mbCurY = NaN, mbCur: MicroBiomeSample | null = null;
+    const mbCb = mbAtFn ? (a: number, b: number): MicroBiomeSample | null => { if (a === mbCurX && b === mbCurY) return mbCur; if (q === 0) return mbAtFn(a, b); const ww = fromView(a, b, q); return mbAtFn(ww.x, ww.y); } : undefined;
     const ops: GtOp[] = [];
     const zOf = new Map<string, GtCell>(cells.map((c) => [`${c.x},${c.y}`, c]));
     for (let d = 0; d <= 2 * (B - 1); d++) for (let lx = Math.max(0, d - B + 1); lx <= Math.min(B - 1, d); lx++) {
@@ -616,8 +623,7 @@ export class Canvas2DRenderer {
       const wcell = wCells.get(`${x},${y}`); // ADR-864: in-scope flood water bakes at its true height
       const dx = (lx - (d - lx)) * 32 + GT_OX, dy = d * 16 + GT_OY - (cell?.z ?? wcell?.z ?? 0) * 16 + topPad;
       const w = q === 0 ? null : fromView(x, y, q);
-      const grazed = this.grazedAt ? (a: number, b: number): boolean => { const ww = q === 0 ? { x: a, y: b } : fromView(a, b, q); return this.grazedAt!(ww.x, ww.y); } : undefined;
-      const mbCb = this.microBiomeAt ? (a: number, b: number): MicroBiomeSample | null => { const ww = q === 0 ? { x: a, y: b } : fromView(a, b, q); return this.microBiomeAt!(ww.x, ww.y); } : undefined;
+      const grazed = grazedCb;
       // ALL cliff faces first, in full, under the cell art (the art paints over their overlap, as
       // the mesh depth test does). ADR-572: near (camera-facing) faces used to be filled only
       // below the art skirt (c2dGtFaceBelowSkirt, from z-1 down), on the assumption the skirt
@@ -643,9 +649,10 @@ export class Canvas2DRenderer {
       const drops: [number, number, number, number] | undefined = cell && cell.geom.top.some((p, i) => p[1] !== cell.geom.topFlat[i]![1])
         ? [0, 1, 2, 3].map((i) => cell.geom.top[i]![1] - cell.geom.topFlat[i]![1]) as [number, number, number, number] : undefined;
       const wt = w ?? { x, y }; const isW = isWaterId(at(x, y));
+      const mbHere = this.microBiomeAt ? this.microBiomeAt(wt.x, wt.y) : null;
+      mbCurX = x; mbCurY = y; mbCur = mbHere;
       const ts = sx ? (isW ? Math.max(0, Math.min(3, sv.waterArt ?? season)) : sxBaseSeason(yq, sv.L!, wt.x, wt.y)) : season;
       const gh = groundHash(wt.x, wt.y);
-      const mbHere = this.microBiomeAt ? this.microBiomeAt(wt.x, wt.y) : null;
       groundLayers(at, x, y, ts, tintAt, L, w ? gh : undefined, grazed, mbCb);
       if (!isW && L.length) {
         const mbDecal = microBiomeDecalKey(mbHere, ts, gh);
