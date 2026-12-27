@@ -1,3 +1,4 @@
+import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
 /**
  * ADR-315: Claim Flag area overlay. A pointer-events-none 2D canvas (WebGL2 and Canvas2D alike, same CameraLike as the
  * ADR-196 snap overlay) that draws claim borders on the ground:
@@ -78,18 +79,20 @@ export interface ClaimOverlayDeps {
 }
 export function mountClaimOverlay(root: HTMLElement, d: ClaimOverlayDeps): { destroy(): void } {
   const cv = document.createElement("canvas"); cv.id = "claim-overlay"; cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:2"; root.append(cv);
-  let raf = 0, drew = false, sig = "";
+  let raf = 0, drew = false, sig = "", lastRings = "";
   const tick = (now: number): void => {
     raf = requestAnimationFrame(tick);
+    if (isDocumentHidden()) return;
     try {
       const cam = d.camera(); const rings = !cam || d.hidden() ? [] : claimRings(d.world(), d.player(), d.view, d.preview(), now);
-      cv.dataset["rings"] = rings.map((r) => r.kind).join(",");
+      const rs = rings.length ? rings.map((r) => r.kind).join(",") : ""; if (rs !== lastRings) { lastRings = rs; cv.dataset["rings"] = rs; }
       if (!rings.length && !drew) return;
       const polys = cam ? rings.map((r) => ({ r, pts: ringPoints(r, cam, d.ground) })) : [];
       // a still camera with still rings draws the same pixels: skip the clear + strokes (like the ADR-228 snap overlay)
-      let s = `${root.clientWidth}x${root.clientHeight}`; for (const p of polys) s += `|${p.r.kind}${p.r.alpha.toFixed(2)}:${p.pts[0]!.x.toFixed(1)},${p.pts[0]!.y.toFixed(1)},${p.pts[18]!.x.toFixed(1)},${p.pts[18]!.y.toFixed(1)}`;
+      const { w: W, h: H, dpr } = cachedViewportSize(root, 3);
+      let s = `${W}x${H}`; for (const p of polys) s += `|${p.r.kind}${p.r.alpha.toFixed(2)}:${p.pts[0]!.x.toFixed(1)},${p.pts[0]!.y.toFixed(1)},${p.pts[18]!.x.toFixed(1)},${p.pts[18]!.y.toFixed(1)}`;
       if (s === sig) return; sig = s;
-      const dpr = Math.min(3, globalThis.devicePixelRatio || 1); const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+      
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`; }
       const g = cv.getContext("2d"); if (!g) return; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); drew = polys.length > 0;
       g.lineJoin = "round";

@@ -761,8 +761,8 @@ export class BootUI {
         const code = mpInput("room-code", "Room code", "ABC-234"); code.maxLength = 7; code.autocapitalize = "characters"; code.style.textTransform = "uppercase";
         const join = mpButton("Join", "mp-join", () => { const c = code.value.trim(); if (!c) { code.focus(); return; } go({ kind: "join", code: c }); });
         extra.push(mpSection("Join a friend", "", mpRow(code, join)));
-        const url = mpInput("server-url", "Server URL", "wss://your-server:7777"); url.value = localStorage.getItem("engine-server-url") ?? opts.defaultUrl;
-        const connect = mpButton("Connect", "mp-connect", () => { const u = url.value.trim(); if (!u) { url.focus(); return; } localStorage.setItem("engine-server-url", u); go({ kind: "multiplayer", url: u }); });
+        const url = mpInput("server-url", "Server URL", "wss://your-server:7777"); try { url.value = localStorage.getItem("engine-server-url") ?? opts.defaultUrl; } catch { url.value = opts.defaultUrl; }
+        const connect = mpButton("Connect", "mp-connect", () => { const u = url.value.trim(); if (!u) { url.focus(); return; } try { localStorage.setItem("engine-server-url", u); } catch { /* private mode */ } go({ kind: "multiplayer", url: u }); });
         const st = document.createElement("p"); st.dataset["role"] = "server-status"; st.setAttribute("aria-live", "polite"); st.className = "mp-status";
         const help = opts.hostedStatic ? "This web build can't run a server: run <code>pnpm --filter @engine/server start</code> somewhere and enter its <code>wss://</code> address." : "";
         extra.push(mpSection("Dedicated server", help, mpRow(url, connect), st));
@@ -824,7 +824,7 @@ export class BootUI {
         const fxRows = opts.fx ? fxSettingsRows(opts.fx) : undefined;
         const audioRows = opts.audio ? audioSettingsRows(opts.audio) : undefined;
         const manage = document.createElement("button"); manage.className = "alt"; manage.textContent = "Delete progress…"; manage.dataset["action"] = "manage-saves"; manage.addEventListener("click", saves);
-        const save = (): void => { const qp = parsePreset(q.value) ?? DEFAULT_QUALITY_PRESET; savePreset(qp); localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as object), bots: Math.max(0, Math.min(12, Number(bots.value) || 0)), showHud: hud.checked, minimap: mmc.checked, fullscreen: fs.checked, toolHints: th.checked, nameTags: nt.checked, ledgeWarnings: lw.checked, hordes: hz.checked, hordeGraceDays: Math.max(0, Math.min(30, Number(gd.value) || 0)), zombies: zb.checked, creative: cr.checked, hardcore: hc.checked, aiHumans: ah.checked, hostCap: Math.max(2, Math.min(32, Math.round(Number(cap.value)) || 12)), ...tu.patch() })); main(); };
+        const save = (): void => { const qp = parsePreset(q.value) ?? DEFAULT_QUALITY_PRESET; savePreset(qp); try { let prev: object = {}; try { prev = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as object; } catch { prev = {}; } localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...prev, bots: Math.max(0, Math.min(12, Number(bots.value) || 0)), showHud: hud.checked, minimap: mmc.checked, fullscreen: fs.checked, toolHints: th.checked, nameTags: nt.checked, ledgeWarnings: lw.checked, hordes: hz.checked, hordeGraceDays: Math.max(0, Math.min(30, Number(gd.value) || 0)), zombies: zb.checked, creative: cr.checked, hardcore: hc.checked, aiHumans: ah.checked, hostCap: Math.max(2, Math.min(32, Math.round(Number(cap.value)) || 12)), ...tu.patch() })); } catch { /* private mode / quota */ } main(); };
         this.screen([["Save", save], ["Back", main, "alt"]], main, `<h2>Settings</h2>`, l7, l1, l1b, l2, l2b, l3, l4, l5, l6, l6b, l6c, l6d, l8, l9, l10, l11, ...(fxRows ? [fxRows] : []), ...(audioRows ? [audioRows] : []), manage);
       };
       // Delete progress (ADR-099, ADR-436): pick what to delete from this device, then hold to confirm.

@@ -1,3 +1,4 @@
+import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
 /** ADR-306: a downward drop arrow on camera-hidden ledges, colored by fall damage vs current HP. ADR-313: looks ahead along the travel heading (speed x 2 s) so a sprinting player sees the ledge in time to stop. */
 import { DEFAULT_TICK_HZ, PrevTransform, Transform, lerp, type Entity, type World } from "@engine/core";
 import { Dead, Health, StructureIndexRes, TerrainRes, ladderBetween, shaftAwareHeight, terrainFallDamage } from "@engine/gameplay";
@@ -238,8 +239,10 @@ export function mountLedgeWarning(root: HTMLElement, d: LedgeOverlayDeps): { des
   cv.setAttribute("aria-hidden", "true"); cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:4"; root.append(cv);
   let raf = 0, drewLast = false, sig = "";
   const track = new LedgeMotionTracker();
+  const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   const tick = (): void => {
     raf = requestAnimationFrame(tick);
+    if (isDocumentHidden()) return;
     const cam = d.camera();
     const on = !!cam && !d.hidden() && d.enabled();
     const motion = on ? track.sample(d.world(), d.player(), performance.now()) : (track.reset(), undefined);
@@ -248,8 +251,7 @@ export function mountLedgeWarning(root: HTMLElement, d: LedgeOverlayDeps): { des
     const next = hints.map((h) => `${h.drop}:${h.risk}`).join("|");
     if (next !== sig) { sig = next; cv.dataset["drop"] = hint ? String(hint.drop) : ""; cv.dataset["risk"] = hint?.risk ?? ""; cv.dataset["count"] = String(hints.length); }
     if (!hint && !drewLast) return;
-    const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-    const dpr = Math.min(coarse ? 1.5 : 2, devicePixelRatio || 1), W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+    const { w: W, h: H, dpr } = cachedViewportSize(root, coarse ? 1.5 : 2);
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`;
     }

@@ -15,7 +15,9 @@ export const RESTORE_TIMEOUT_MS = 4000;
 interface KV { getItem(k: string): string | null; setItem(k: string, v: string): void }
 const store = (): KV | null => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
-export function savedLevel(s: KV | null = store()): GlLevel { const v = s?.getItem(GL_LEVEL_KEY); return (GL_LEVELS as readonly string[]).includes(v ?? "") ? (v as GlLevel) : "full"; }
+const safeGet = (s: KV | null, k: string): string | null => { try { return s?.getItem(k) ?? null; } catch { return null; } };
+const safeSet = (s: KV | null, k: string, v: string): void => { try { s?.setItem(k, v); } catch { /* private mode / quota */ } };
+export function savedLevel(s: KV | null = store()): GlLevel { const v = safeGet(s, GL_LEVEL_KEY); return (GL_LEVELS as readonly string[]).includes(v ?? "") ? (v as GlLevel) : "full"; }
 export function nextLevel(l: GlLevel): GlLevel { return l === "debug" ? "debug" : GL_LEVELS[Math.min(3, GL_LEVELS.indexOf(l) + 1)]!; }
 export const MAX_RELOADS = 4; export const GL_RELOADS_KEY = "survivaz.glReloads";
 /** The level actually used: the stronger of the URL choice and the saved post-loss level. */
@@ -29,7 +31,7 @@ export function effectiveLevel(search: string, s: KV | null = store()): GlLevel 
 export function levelFlags(l: GlLevel): ("lowend" | "safe" | "high")[] | undefined { return l === "safe" ? ["lowend", "safe"] : l === "lowend" ? ["lowend"] : l === "high" ? ["high"] : undefined; }
 
 /** Record one context loss: persist the next level down and return it. */
-export function stepDownAfterLoss(search: string, s: KV | null = store()): GlLevel { const n = nextLevel(effectiveLevel(search, s)); s?.setItem(GL_LEVEL_KEY, n); markContextLost(); return n; }
+export function stepDownAfterLoss(search: string, s: KV | null = store()): GlLevel { const n = nextLevel(effectiveLevel(search, s)); safeSet(s, GL_LEVEL_KEY, n); markContextLost(); return n; }
 
 /** Wire the canvas: preventDefault on loss (allows restore), step down, rebuild via reload on restore or timeout. */
 export function attachContextRecovery(canvas: HTMLCanvasElement, o: { notify: (title: string, detail: string) => void; reload?: () => void; timeoutMs?: number; search?: string }): () => void {
@@ -37,7 +39,7 @@ export function attachContextRecovery(canvas: HTMLCanvasElement, o: { notify: (t
   let timer: ReturnType<typeof setTimeout> | undefined; let done = false;
   const go = (): void => {
     if (done) return; done = true; if (timer) clearTimeout(timer);
-    const s = store(); const n = Number(s?.getItem(GL_RELOADS_KEY) ?? 0) + 1; s?.setItem(GL_RELOADS_KEY, String(n));
+    const s = store(); const n = (Number(safeGet(s, GL_RELOADS_KEY) ?? 0) || 0) + 1; safeSet(s, GL_RELOADS_KEY, String(n));
     if (n > MAX_RELOADS) { o.notify("WebGL keeps resetting", "The GPU reset repeatedly; reload the page to try again (safe quality is kept for this tab)."); return; }
     reload();
   };

@@ -1,3 +1,4 @@
+import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
 /**
  * ADR-128 client overlays (renderer-agnostic DOM, positioned from the shared camera like ADR-126's tool hint, so WebGL2
  * and the Canvas2D fallback look the same):
@@ -265,8 +266,10 @@ export function mountGatherFx(root: HTMLElement, d: GatherFxDeps): { destroy(): 
   loadArt(ART_URLS.toast.slice(0, 1), () => { box.style.setProperty("--toast-bg", `url("${ART_URLS.toast[0]}")`); box.dataset["art"] = "true"; }); // else the CSS pill stays
   const hits = new NodeHits(); const creatures = new CreatureBars(); const stack = new ToastStack(); let parts: Particle[] = []; let raf = 0; let last = performance.now(); let player: Entity | undefined; let lastInv = 0;
   const label = (item: number): { name: string; icon: string } => { const it = gameplayDefs(d.world()).items.get(item); const key = it?.spriteKey ?? ""; return { name: it?.name ?? `#${item}`, icon: d.icon ? d.icon(item, key) : key }; };
+  const coarsePtr = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   const tick = (now: number): void => {
-    raf = requestAnimationFrame(tick); const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    raf = requestAnimationFrame(tick);
+    if (isDocumentHidden()) return; const dt = Math.min(0.05, (now - last) / 1000); last = now;
     try {
       const w = d.world(); const cam = d.camera(); const p = d.player();
       for (const b of hits.scan(w, now)) for (let i = 0; i < 7; i++) {
@@ -284,8 +287,8 @@ export function mountGatherFx(root: HTMLElement, d: GatherFxDeps): { destroy(): 
       }
       if (p !== undefined && now - lastInv > 100) { lastInv = now; stack.update(inventoryTotals(w, p), now, label); }
       drawToasts(now);
-      const touch = d.device?.() === "touch" || (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
-      const dpr = Math.min(touch ? 1.5 : 2, globalThis.devicePixelRatio || 1); const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+      const touch = d.device?.() === "touch" || coarsePtr;
+      const { w: W, h: H, dpr } = cachedViewportSize(root, touch ? 1.5 : 2);
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`; }
       const g = cv.getContext("2d"); if (!g) return; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       if (!cam || d.hidden()) { parts = []; return; }

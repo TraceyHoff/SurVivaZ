@@ -1,3 +1,4 @@
+import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
 /**
  * ADR-609: a status icon floats over every generator and battery in view — a lightning bolt in the
  * ADR-212 disc (dark disc, gold ring) while the piece is powered, grey with a slash while it is off,
@@ -75,16 +76,16 @@ export interface PowerIconDeps {
 export function mountPowerIcons(root: HTMLElement, d: PowerIconDeps): { destroy(): void } {
   const cv = document.createElement("canvas"); cv.id = "power-icons";
   cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:4"; root.append(cv);
-  let raf = 0; let drewLast = false;
+  let raf = 0; let drewLast = false; let lastCount = -1;
   const tick = (): void => {
     raf = requestAnimationFrame(tick);
+    if (isDocumentHidden()) return;
     try {
       const w = d.world(); const p = d.player(); const cam = d.camera();
       const pts = p === undefined || !cam || d.hidden() ? [] : powerIconPoints(w, p, cam);
-      cv.dataset["count"] = String(pts.length);
+      if (pts.length !== lastCount) { lastCount = pts.length; cv.dataset["count"] = String(pts.length); }
       if (!pts.length && !drewLast) return; // idle: zero canvas work
-      const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
-      const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+      const { w: W, h: H, dpr } = cachedViewportSize(root, 3);
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
       const g = cv.getContext("2d"); if (!g) return;
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);

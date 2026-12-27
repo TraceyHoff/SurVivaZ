@@ -1,3 +1,4 @@
+import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
 /**
  * Task 14: a small floating badge above each pet showing what it is currently doing (guarding, fighting,
  * returning, following, staying, eating). Built like the name tags (ADR-173): one 2D overlay canvas
@@ -59,13 +60,14 @@ export function mountPetStatus(root: HTMLElement, d: PetStatusDeps): { destroy()
   let raf = 0, drewLast = false, lastSig = "";
   const tick = (): void => {
     raf = requestAnimationFrame(tick);
+    if (isDocumentHidden()) return;
     try {
       const w = d.world(), cam = d.camera();
       const pts = !cam || d.hidden() ? [] : petStatusPoints(w, cam, d.alpha());
       const sig = pts.map((q) => `${q.e}:${q.status}`).join(",");
       if (sig !== lastSig) { lastSig = sig; cv.dataset["count"] = String(pts.length); cv.dataset["statuses"] = sig; }
       if (!pts.length && !drewLast) return;
-      const dpr = Math.min(3, globalThis.devicePixelRatio || 1); const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+      const { w: W, h: H, dpr } = cachedViewportSize(root, 3);
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`; }
       const g = cv.getContext("2d"); if (!g) return; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       drewLast = pts.length > 0; if (!drewLast) return;

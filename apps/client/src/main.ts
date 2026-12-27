@@ -1,3 +1,4 @@
+import { FramePacer, clampEaseDt } from "./frame-pacer.js";
 import { rfxFormsWithArt } from "./roof-menu.js";
 import { trackNoteQueue } from "./footprints.js"; // ADR-724
 import { discoveryFeed, discoveryText, siteDistance } from "./discovery.js"; // ADR-731/732
@@ -549,7 +550,7 @@ function onUiFrame(): void {
   if (buildMode.active) { worldTools?.road(0); buildMode.update(); buildHud.update(); return; }
   buildHud.update();
   worldTools?.update(); if (worldTools?.tool.active) return; // ADR-122: the Road context owns A/B/X/Y/RS while laying
-  { const t = performance.now(), dt = padZoomT ? t - padZoomT : 0; padZoomT = t; if (promptDevice() === "gamepad") camZoom?.nudge(input.axis("Camera.Zoom"), dt); } // ADR-177: hold RB + D-pad ↑/↓
+  { const t = performance.now(), dt = padZoomT ? clampEaseDt(t - padZoomT) : 0; padZoomT = t; if (promptDevice() === "gamepad") camZoom?.nudge(input.axis("Camera.Zoom"), dt); } // ADR-177: hold RB + D-pad ↑/↓
   inGameplay = true; hotbarInput(); // ADR-179/180
   if (input.pressed("ToggleBuild") && promptDevice() === "gamepad") { menus?.open("build"); return; } // ADR-136: pad LB+Y (KBM B is a UINav hotkey)
   if (input.pressed("ToggleDemolish")) { buildMode.startDemolish(); return; } // ADR-316: Delete / Backspace / pad LB+B: demolish mode, no hologram
@@ -598,7 +599,7 @@ function render(w: World, alpha: number): void {
   iso?.syncGhost(buildMode.preview, w);
   if (iso) {
     iso.status = { localServer: spStatus?.state ?? (session.client ? "n/a (remote)" : "idle"), snapshots: session.client?.stats.snapshots ?? 0, ...(spStatus?.error ? { error: spStatus.error } : {}) };
-    { const t = performance.now(); const dt = indoorT ? t - indoorT : 0; camZoom?.setIndoor(iso.renderer.indoor, dt); camZoom?.setBuild(buildMode.active, dt); indoorT = t; } // ADR-206: ease in under a roof; building mode zooms in further for precise placement
+    { const t = performance.now(); const dt = indoorT ? clampEaseDt(t - indoorT) : 0; camZoom?.setIndoor(iso.renderer.indoor, dt); camZoom?.setBuild(buildMode.active, dt); indoorT = t; } // ADR-206: ease in under a roof; building mode zooms in further for precise placement
     try { syncUnderground(iso.renderer as { underground?: number }, w, session.player); } catch { /* never break a frame */ } // ADR-263
     try { syncPrecipTemp(iso.renderer as { precipTempC: number | undefined }, w, session.player); } catch { /* never break a frame */ } // ADR-867: precipitation type follows the player's local air temperature
     iso.corrections = session.client; fxLayer.pre();
@@ -774,8 +775,9 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     const srv = local;
     pollServerTelemetry(() => srv.telemetry()); // ADR-860: ?diag=1 only (see pollServerTelemetry)
     let wiped = false; // after "Delete save" nothing may write the slot again
-    addEventListener("pagehide", () => { if (!wiped) void srv.save(); });
-    leaveCurrent = async () => { if (!wiped) await srv.save(); };
+    const onSpPagehide = (): void => { if (!wiped) void srv.save(); };
+    addEventListener("pagehide", onSpPagehide);
+    leaveCurrent = async () => { removeEventListener("pagehide", onSpPagehide); spTelemetryStop?.(); spTelemetryStop = undefined; if (!wiped) await srv.save(); };
     deleteInfo = () => ({ label: "Delete save", settingsOption: true,
       message: `Delete singleplayer save slot ${SLOT}: the world, your character, inventory, bots' memories and appearance. This can't be undone.`,
       run: async ({ resetSettings }) => {
@@ -836,8 +838,11 @@ async function startHost(chosenSeed?: number, spawnIndex?: number): Promise<void
   sessionInfo = () => ({ label: `World seed: ${host.local.game.world.seed} · Hosting${cap.mobile ? " (mobile)" : ""} · keep this tab open. Friends join from Multiplayer → Join a friend.`, leaveLabel: "End session", onLeave: end,
     rows: () => [["Room code", formatRoomCode(host.code)], ["Players", `${host.players().length}/${host.cap}`], ["Status", session.status]],
     players: () => host.players() });
-  addEventListener("beforeunload", () => host.unload());
-  addEventListener("pagehide", () => host.unload());
+  const onHostUnload = (): void => host.unload();
+  addEventListener("beforeunload", onHostUnload);
+  addEventListener("pagehide", onHostUnload);
+  const origLeaveHost = leaveCurrent;
+  leaveCurrent = () => { removeEventListener("beforeunload", onHostUnload); removeEventListener("pagehide", onHostUnload); spTelemetryStop?.(); spTelemetryStop = undefined; return origLeaveHost?.(); };
   useWorld(await session.connect("p2p-host", playerName(), host.hostTransport));
   host.hostClientId = session.client?.clientId;
 }
@@ -1306,7 +1311,11 @@ const replicaTerrainRes = replicaTerrain(() => session.client?.tiles.tiles);
 if (params.get("hud") !== "0") mountMinimap(() => world, () => session.player, () => session.client?.tiles.tiles);
 if (params.get("hud") !== "0" && settings.showHud) mountHud(() => world, () => session.player, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi } : {}), ...seasonOv, heightAt: (x, y) => replicaTerrainRes.heightAt(x, y) }, () => menus?.toggle("character"));
 
-let last = performance.now();
+const framePacer = new FramePacer(performance.now());
+document.addEventListener("visibilitychange", () => {
+  framePacer.onVisibilityChange(document.hidden, performance.now());
+  if (!document.hidden) { padZoomT = 0; indoorT = 0; }
+});
 let frameNo = 0;
 // ADR-731: approaching an abandoned building discovers it — toast naming the type, and
 // the in-game map gains its marker. Checked twice a second from the frame loop; the
@@ -1355,6 +1364,6 @@ function wireUiSounds(a: AudioSystem): void {
     waitObs.observe(document.body, { childList: true, subtree: true });
   }
 }
-function frame(now: number): void { requestAnimationFrame(frame); const dt = Math.min(now - last, 250); last = now; frameNo++; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); if (weatherWindow && session.player !== undefined) { const t = world.get(session.player, Transform); if (t) applyWeatherWindow(world, weatherWindow, t.x, t.y, weatherRegionsOf(gameplayDefs(world).environment)); } while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n, "track"); } if (frameNo % 30 === 0) checkDiscoveries(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
+function frame(now: number): void { requestAnimationFrame(frame); const dt = framePacer.step(now); frameNo++; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); if (weatherWindow && session.player !== undefined) { const t = world.get(session.player, Transform); if (t) applyWeatherWindow(world, weatherWindow, t.x, t.y, weatherRegionsOf(gameplayDefs(world).environment)); } while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n, "track"); } if (frameNo % 30 === 0) checkDiscoveries(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
 requestAnimationFrame(frame);
 export const buildPreview = () => buildMode.preview;

@@ -182,6 +182,18 @@ export class IsoRenderer implements Renderer {
   }
   setQualityPreset(p: QualityPreset): void { this.quality.setPreset(p); this.applyQuality(); }
   private readonly settleHold = new SettleHold();
+  /** Reusable per-frame scratch buffers/objects (zero-alloc render hot path). */
+  private readonly zeroRgba = new Float32Array([0, 0, 0, 0]);
+  private readonly oneDepth = new Float32Array([1]);
+  private readonly drawBufs = [0, 0];
+  private readonly smokeWindScratch = { x: 0, y: 0 };
+  private readonly emitterCtxScratch: { emitter?: GameplayBindings["emitter"]; lit?: GameplayBindings["lit"]; kinds: Record<number, EmitterVisual> } = { kinds: {} };
+  private readonly boundGroundZAt = (x: number, y: number): number => (this.tilemap ? tileHeight(this.tilemap, x, y) : 0);
+  private readonly sunInfoScratch = { soft: 0, q: 0, interiorAlpha: 0 };
+  private readonly shadowArgsScratch: { wind: number; dir: readonly [number, number]; alpha: number } = { wind: 0, dir: [0, 0], alpha: 0 };
+  private readonly compOriginScratch: [number, number] = [0, 0];
+  private readonly compSizeScratch: [number, number] = [0, 0];
+  private readonly compCloudScratch: [number, number] = [0, 0];
   /** ADR-847: true once initial entry finishes (stampRetierClock); mid-play atlas re-tiers must never freeze live gameplay frames. */
   private livePlay = false;
   get isLivePlay(): boolean { return this.livePlay; }
@@ -663,7 +675,7 @@ export class IsoRenderer implements Renderer {
     const wDir465 = wv465.speed > 0 ? wv465.dir : style.wind.defaultDir;
     const wSpd465 = wv465.speed > 0 ? wv465.speed : style.wind.defaultSpeed;
     const wMag465 = Math.min(1.5, wSpd465 / Math.max(0.1, style.wind.refSpeed));
-    const smokeWind = { x: Math.cos(wDir465) * wMag465, y: Math.sin(wDir465) * wMag465 };
+    const smokeWind = this.smokeWindScratch; smokeWind.x = Math.cos(wDir465) * wMag465; smokeWind.y = Math.sin(wDir465) * wMag465;
     if (this.bindings.burning) {
       this.burning.update(world, this.bindings.burning, this.bindings.buildPiece, this.atlas, this.vfx, this.time, dt, smokeWind);
       this.wildfire.update(this.burning.burningVegTiles, this.time);
@@ -818,24 +830,25 @@ export class IsoRenderer implements Renderer {
     // levels share the unclamped convention (a canyon house's floor 0 sits at its terrain).
     let lightFocusLevel = 0;
     if (this.lights.occlusion) {
-      this.lights.groundZAt = this.tilemap ? (x: number, y: number) => tileHeight(this.tilemap!, x, y) : undefined;
+      this.lights.groundZAt = this.tilemap ? this.boundGroundZAt : undefined;
       const fe = this.sprites.focusEntity; const trs = world.store(Transform);
       const ts = fe >= 0 && world.isAlive(fe) ? trs.slot(entityIndex(fe)) : -1;
       if (ts >= 0) lightFocusLevel = terrainZToFloor(trs.data.z[ts]!, this.tilemap ? tileHeight(this.tilemap, Math.floor(trs.data.x[ts]!), Math.floor(trs.data.y[ts]!)) : 0);
     }
-    this.lights.prepare(world, alpha, rect, this.settings.lights, this.transformSource, { emitter: this.bindings.emitter, lit: this.bindings.lit, kinds: this.emitterKinds }, lightFocusLevel);
+    this.emitterCtxScratch.emitter = this.bindings.emitter; this.emitterCtxScratch.lit = this.bindings.lit; this.emitterCtxScratch.kinds = this.emitterKinds;
+    this.lights.prepare(world, alpha, rect, this.settings.lights, this.transformSource, this.emitterCtxScratch, lightFocusLevel);
     pt.split("lightsPrep", performance.now());
 
     // --- 1. scene pass ---------------------------------------------------------------------
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    this.drawBufs[0] = gl.COLOR_ATTACHMENT0; this.drawBufs[1] = gl.COLOR_ATTACHMENT1; gl.drawBuffers(this.drawBufs);
     gl.viewport(0, 0, this.w, this.h);
     gl.depthMask(true);
     { const bg = this.backdrop ?? day.sky; const c = this.clearScratch; if (this.transparent) { c[0] = c[1] = c[2] = c[3] = 0; } else { c[0] = bg[0]; c[1] = bg[1]; c[2] = bg[2]; c[3] = 1; } gl.clearBufferfv(gl.COLOR, 0, c); }
-    gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
+    gl.clearBufferfv(gl.COLOR, 1, this.zeroRgba);
     // depth-only attachment (DEPTH_COMPONENT24/16): clear DEPTH, not DEPTH_STENCIL. Clearing DEPTH_STENCIL with no stencil
     // left depth uncleared on some ANGLE/Mali drivers -> every terrain/sprite fragment failed LESS (only the sky clear showed)
-    gl.clearBufferfv(gl.DEPTH, 0, [1]);
+    gl.clearBufferfv(gl.DEPTH, 0, this.oneDepth);
     this.sink?.sceneBegin(this.clearScratch, this.w, this.h);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
     gl.disable(gl.BLEND);
@@ -882,11 +895,11 @@ export class IsoRenderer implements Renderer {
       const q = this.sunShadows ? (this.sunQ ?? (this.quality.sunFallback && !this.sunForce ? 0 : this.quality.tier.sunShadows)) : 0; // ADR-664: blob when Auto misses budget at low
       if (q > 0 && style.shadowMode === "blob") {
         const sun = computeSun(day.hours, sv, this.iso, { overcast: Math.max(ws.rain, fogLightingLevel(ws), ws.snow * 0.7), storm: ws.storm, underground: this.underground, moon: day.moon.light, maxLen: this.sunMaxLen ?? this.quality.tier.sunMaxLen }, this.sun);
-        this.sprites.sun = { soft: sun.soft, q, interiorAlpha: sa }; sa = sun.alpha; dir = sun.dir;
+        this.sunInfoScratch.soft = sun.soft; this.sunInfoScratch.q = q; this.sunInfoScratch.interiorAlpha = sa; this.sprites.sun = this.sunInfoScratch; sa = sun.alpha; dir = sun.dir;
       } else this.sprites.sun = null;
       this.sprites.draw("shadow", this.viewU, this.depthU, this.atlas, this.time, ws.wind, dir, sa, style, stats);
       gl.depthMask(true); gl.depthFunc(gl.LESS);
-      shadowArgs = { wind: ws.wind, dir, alpha: sa };
+      this.shadowArgsScratch.wind = ws.wind; this.shadowArgsScratch.dir = dir; this.shadowArgsScratch.alpha = sa; shadowArgs = this.shadowArgsScratch;
     } else this.sprites.sun = null;
     this.sprites.draw("sprite", this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, day.shadowDir, 1, style, stats);
     this.sprites.drawSilhouette(this.viewU, this.depthU, this.atlas, this.time, ws.wind + 0.15, style, stats);
@@ -924,11 +937,11 @@ export class IsoRenderer implements Renderer {
       ambient: amb, fog: this.settings.fog ? ws.fog : 0, haze: day.haze, storm: ws.storm, night, wind: ws.wind, time: this.time,
       vis: this.settings.fog ? visNow.strength : 0, visRadius: visNow.radius,
       fogDensity: this.settings.fog ? fogDensityLevel(ws) : 0, fogTier: this.settings.fog ? fogTierLevel(ws) : 0, // three fog densities (2 = Heavy Fog, the original look)
-      origin: [rect.x0, rect.y1], size: [rect.x1 - rect.x0, rect.y0 - rect.y1], style,
+      origin: (this.compOriginScratch[0] = rect.x0, this.compOriginScratch[1] = rect.y1, this.compOriginScratch), size: (this.compSizeScratch[0] = rect.x1 - rect.x0, this.compSizeScratch[1] = rect.y0 - rect.y1, this.compSizeScratch), style,
       fogColor: kf ? this.mixFog(kf.fog, day.fog) : day.fog,
       bloom: bloomOn ? this.bloom.output : null, bloomStrength: style.bloom.strength * (1 + (style.bloom.nightBoost - 1) * night),
       lutA, lutB, lutMix, transparent: this.transparent, flash: this.flash * style.lightning.flash,
-      cloudOffset: [this.cloudOff[0]!, this.cloudOff[1]!], cloudAlpha: cloudShadowAlpha(style.clouds.alpha, ws.cloud, day.daylight), // ADR-867: live cloud cover drives the (previously zeroed) cloud shadows
+      cloudOffset: (this.compCloudScratch[0] = this.cloudOff[0]!, this.compCloudScratch[1] = this.cloudOff[1]!, this.compCloudScratch), cloudAlpha: cloudShadowAlpha(style.clouds.alpha, ws.cloud, day.daylight), // ADR-867: live cloud cover drives the (previously zeroed) cloud shadows
       heat: this.lights.heat, heatCount: this.lights.heatCount, shimmerTex: this.shimmerTex,
     };
     if (!cp) this.composite.drawSafe(this.sceneTex!, this.emisTex!, this.lights.tex!, this.transparent);

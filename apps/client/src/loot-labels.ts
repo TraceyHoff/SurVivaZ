@@ -1,3 +1,4 @@
+import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
 /**
  * ADR-161 floating world labels for loot bags and dropped items. One 2D overlay canvas (#loot-labels, pointer-events
  * none) redrawn per frame only while labels are on screen: no DOM nodes per label, so no layout work at all (ADR-158).
@@ -49,15 +50,16 @@ export function debugCamera(cam: { sx: number; sy: number }, cssW: number, cssH:
 export function mountLootLabels(root: HTMLElement, d: LootLabelDeps): { destroy(): void } {
   const cv = document.createElement("canvas"); cv.id = "loot-labels";
   cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:4"; root.append(cv);
-  let raf = 0; let drewLast = false;
+  let raf = 0; let drewLast = false; let lastCount = -1;
   const tick = (now: number): void => {
     raf = requestAnimationFrame(tick);
+    if (isDocumentHidden()) return;
     try {
       const w = d.world(); const p = d.player(); const cam = d.camera();
       const pts = p === undefined || !cam || d.hidden() ? [] : lootLabelPoints(w, p, cam);
-      cv.dataset["count"] = String(pts.length);
+      if (pts.length !== lastCount) { lastCount = pts.length; cv.dataset["count"] = String(pts.length); }
       if (!pts.length && !drewLast) return; // idle: zero canvas work
-      const dpr = Math.min(3, globalThis.devicePixelRatio || 1); const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+      const { w: W, h: H, dpr } = cachedViewportSize(root, 3);
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`; }
       const g = cv.getContext("2d"); if (!g) return; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       drewLast = pts.length > 0; if (!drewLast || !cam || p === undefined) return;

@@ -42,20 +42,35 @@ export class IsoCamera {
     this.iso.view = k; const after = worldToScreen(p.x, p.y, z, this.iso); this.x = after.sx + dx; this.y = after.sy + dy;
   }
 
-  setViewport(w: number, h: number, dpr: number): void { this.viewW = w; this.viewH = h; this.dpr = dpr; }
+  setViewport(w: number, h: number, dpr: number): void {
+    if (Number.isFinite(w) && w > 0) this.viewW = w;
+    if (Number.isFinite(h) && h > 0) this.viewH = h;
+    if (Number.isFinite(dpr) && dpr > 0) this.dpr = dpr;
+  }
 
   /** Center the camera on a world (tile-unit) position. */
-  lookAt(wx: number, wy: number, wz = 0): void { const s = worldToScreen(wx, wy, wz, this.iso); this.x = s.sx; this.y = s.sy; }
+  lookAt(wx: number, wy: number, wz = 0): void {
+    if (!Number.isFinite(wx) || !Number.isFinite(wy) || !Number.isFinite(wz)) return;
+    const s = worldToScreen(wx, wy, wz, this.iso);
+    if (Number.isFinite(s.sx) && Number.isFinite(s.sy)) { this.x = s.sx; this.y = s.sy; }
+  }
 
   /** Pan by a CSS-pixel delta (e.g. a mouse drag). */
-  panScreen(dxCss: number, dyCss: number): void { const z = this.drawZoom; this.x -= dxCss / z; this.y -= dyCss / z; }
+  panScreen(dxCss: number, dyCss: number): void {
+    if (!Number.isFinite(dxCss) || !Number.isFinite(dyCss)) return;
+    const z = this.drawZoom; if (!Number.isFinite(z) || z <= 0) return;
+    this.x -= dxCss / z; this.y -= dyCss / z;
+  }
 
   /** Zoom by factor keeping the iso point under the given CSS pixel fixed. */
   zoomAt(factor: number, cssX: number, cssY: number): void {
+    if (!Number.isFinite(factor) || factor <= 0 || !Number.isFinite(cssX) || !Number.isFinite(cssY)) return;
     const before = this.cssToIso(cssX, cssY);
     this.zoom = Math.min(this.maxZoom, Math.max(this.minZoom, this.zoom * factor));
     const after = this.cssToIso(cssX, cssY);
-    this.x += before.x - after.x; this.y += before.y - after.y;
+    if (Number.isFinite(before.x - after.x) && Number.isFinite(before.y - after.y)) {
+      this.x += before.x - after.x; this.y += before.y - after.y;
+    }
   }
 
   cssToIso(cssX: number, cssY: number): { x: number; y: number } {
@@ -78,9 +93,13 @@ export class IsoCamera {
 
   /** Uniform for GLSL_COMMON's uView. */
   viewUniform(out: Float32Array): Float32Array {
-    const k = this.scale; let cx = this.x, cy = this.y;
-    if (this.snap && !this.panMoving && k > 0) { cx = Math.round(cx * k) / k + ((this.viewW & 1) ? 0.5 / k : 0); cy = Math.round(cy * k) / k + ((this.viewH & 1) ? 0.5 / k : 0); }
-    out[0] = cx; out[1] = cy; out[2] = (2 * this.scale) / this.viewW; out[3] = (-2 * this.scale) / this.viewH;
+    const k = Number.isFinite(this.scale) && this.scale > 0 ? this.scale : 1;
+    const vw = Number.isFinite(this.viewW) && this.viewW > 0 ? this.viewW : 1;
+    const vh = Number.isFinite(this.viewH) && this.viewH > 0 ? this.viewH : 1;
+    let cx = Number.isFinite(this.x) ? this.x : 0;
+    let cy = Number.isFinite(this.y) ? this.y : 0;
+    if (this.snap && !this.panMoving && k > 0) { cx = Math.round(cx * k) / k + ((vw & 1) ? 0.5 / k : 0); cy = Math.round(cy * k) / k + ((vh & 1) ? 0.5 / k : 0); }
+    out[0] = cx; out[1] = cy; out[2] = (2 * k) / vw; out[3] = (-2 * k) / vh;
     return out;
   }
 }

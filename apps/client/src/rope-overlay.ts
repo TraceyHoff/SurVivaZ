@@ -1,3 +1,4 @@
+import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
 /**
  * ADR-351: visible rope between a holder and the animal they lead. A pointer-events-none 2D canvas (WebGL2
  * and Canvas2D alike, same CameraLike as the ADR-315 claim overlay) that draws one sagging procedural line
@@ -55,18 +56,20 @@ export interface RopeOverlayDeps {
 }
 export function mountRopeOverlay(root: HTMLElement, d: RopeOverlayDeps): { destroy(): void } {
   const cv = document.createElement("canvas"); cv.id = "rope-overlay"; cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:2"; root.append(cv);
-  let raf = 0, drew = false, sig = "";
+  let raf = 0, drew = false, sig = "", lastLeads = -1;
   const tick = (): void => {
     raf = requestAnimationFrame(tick);
+    if (isDocumentHidden()) return;
     try {
       const cam = d.camera(); const segs = !cam || d.hidden() ? [] : ropeSegments(d.world());
-      cv.dataset["leads"] = String(segs.length);
+      if (segs.length !== lastLeads) { lastLeads = segs.length; cv.dataset["leads"] = String(segs.length); }
       if (!segs.length && !drew) return;
       const pts = cam ? segs.map((s) => ropePoints(s, cam, d.ground)) : [];
       // a still camera with still ropes draws the same pixels: skip the clear + strokes (ADR-228 pattern)
-      let s = `${root.clientWidth}x${root.clientHeight}`; for (const p of pts) s += `|${p.hx.toFixed(1)},${p.hy.toFixed(1)},${p.ax.toFixed(1)},${p.ay.toFixed(1)}`;
+      const { w: W, h: H, dpr } = cachedViewportSize(root, 3);
+      let s = `${W}x${H}`; for (const p of pts) s += `|${p.hx.toFixed(1)},${p.hy.toFixed(1)},${p.ax.toFixed(1)},${p.ay.toFixed(1)}`;
       if (s === sig) return; sig = s;
-      const dpr = Math.min(3, globalThis.devicePixelRatio || 1); const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+      
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`; }
       const g = cv.getContext("2d"); if (!g) return; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); drew = pts.length > 0;
       g.lineJoin = "round"; g.lineCap = "round";

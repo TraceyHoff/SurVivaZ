@@ -1,3 +1,4 @@
+import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
 /** ADR-291: a world-space guard cue, including v1 dolls which have no dedicated block frames.
  * This is combat UI, not a substitute action sprite. Read authoritative Stance, never the raw button:
  * exhausted/ranged/carrying/dead characters must not advertise protection they don't have. */
@@ -41,10 +42,11 @@ export function mountGuardOverlay(root: HTMLElement, d: GuardOverlayDeps): { des
   let raf = 0, drewLast = false, count = -1;
   const tick = (): void => {
     raf = requestAnimationFrame(tick);
+    if (isDocumentHidden()) return;
     const cam = d.camera(); const cues = !cam || d.hidden() ? [] : guardCues(d.world(), cam, d.alpha(), d.ground);
     if (count !== cues.length) { count = cues.length; cv.dataset["count"] = String(count); }
     if (!cues.length && !drewLast) return;
-    const dpr = Math.min(3, devicePixelRatio || 1), W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+    const { w: W, h: H, dpr } = cachedViewportSize(root, 3);
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`;
     }

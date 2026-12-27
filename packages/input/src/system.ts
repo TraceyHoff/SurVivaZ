@@ -25,6 +25,7 @@ export interface StorageAdapter { load(): string | null; save(data: string): voi
 export interface Conflict { context: string; action: string; index: number; signature: string }
 
 const EMPTY: Vec2 = [0, 0];
+const EMPTY_VALUE: ActionValue = Object.freeze({ down: false, pressed: false, released: false, value: EMPTY, context: undefined, device: undefined });
 /**
  * Client-only input system: devices -> bindings (per device class profile, with user overrides) -> context stack ->
  * actions. Sampled once per sim tick into core's InputState/InputFrame; never runs inside the simulation.
@@ -39,6 +40,13 @@ export class InputSystem {
   private stack: string[] = [];
   private states = new Map<string, BState>();
   private values = new Map<string, ActionValue>();
+  private prevValues = new Map<string, ActionValue>();
+  private valuePoolA = new Map<string, ActionValue>();
+  private valuePoolB = new Map<string, ActionValue>();
+  private poolFlip = false;
+  private claimedScratch = new Set<string>();
+  private satisfiedScratch: boolean[] = [];
+  private lastPressedAt = new Map<string, number>();
   private listeners = new Map<string, Set<(e: ActionEvent) => void>>();
   private contextHooks: ((stack: readonly string[]) => void)[] = [];
   private deviceHooks: ((d: DeviceClass, prev: DeviceClass | undefined) => void)[] = [];
@@ -144,9 +152,20 @@ export class InputSystem {
   onDeviceChange(fn: (cls: DeviceClass, prev: DeviceClass | undefined) => void): () => void { this.deviceHooks.push(fn); return () => rm(this.deviceHooks, fn); }
   private emit(e: ActionEvent): void { for (const f of this.listeners.get(e.action) ?? []) f(e); for (const f of this.listeners.get("*") ?? []) f(e); }
   // ---------- queries ----------
-  get(action: string): ActionValue { return this.values.get(action) ?? { down: false, pressed: false, released: false, value: EMPTY, context: undefined, device: undefined }; }
+  get(action: string): ActionValue { return this.values.get(action) ?? EMPTY_VALUE; }
   down(action: string): boolean { return this.get(action).down; }
   pressed(action: string): boolean { return this.get(action).pressed; }
+  /** True if the action fired within the last `windowMs` ms (input buffering across frame spikes / cooldown edges). */
+  pressedWithin(action: string, windowMs: number): boolean {
+    const t = this.lastPressedAt.get(action);
+    return t !== undefined && this.clock.now() - t <= windowMs;
+  }
+  /** Consumes a buffered press within `windowMs` ms, returning true once so cooldown-edge taps are never dropped. */
+  consumeBuffered(action: string, windowMs: number): boolean {
+    if (!this.pressedWithin(action, windowMs)) return false;
+    this.lastPressedAt.delete(action);
+    return true;
+  }
   axis(action: string): number { return this.get(action).value[0]; }
   vector(action: string): Vec2 { return this.get(action).value; }
   // ---------- update ----------
@@ -171,21 +190,46 @@ export class InputSystem {
     for (const r of this.autoRules) { const on = r.when(); if (on && !this.stack.includes(r.context)) this.push(r.context); else if (!on && this.stack.includes(r.context)) this.pop(r.context); }
     // activity / active device / capture
     for (const d of this.devices) {
-      const act = [...d.activeControls()]; if (!act.length && !d.moved?.()) continue;
+      let firstAct: string | undefined;
+      for (const c of d.activeControls()) { firstAct = c; break; }
+      if (firstAct === undefined && !d.moved?.()) continue;
       if (this.activeDevice !== d) { const prev = this.lastUsedDeviceClass; this.activeDevice = d; this.lastUsedDeviceClass = d.deviceClass; if (prev !== d.deviceClass) for (const h of this.deviceHooks) h(d.deviceClass, prev); }
-      if (act.length) for (const c of [...this.captures]) if (!c.cls || c.cls === d.deviceClass) {
-        this.captures.splice(this.captures.indexOf(c), 1); c.resolve(c.cancel.includes(act[0]!) ? null : { control: act[0]!, deviceClass: d.deviceClass });
+      if (firstAct !== undefined && this.captures.length) for (const c of [...this.captures]) if (!c.cls || c.cls === d.deviceClass) {
+        this.captures.splice(this.captures.indexOf(c), 1); c.resolve(c.cancel.includes(firstAct) ? null : { control: firstAct, deviceClass: d.deviceClass });
       }
     }
-    const prevValues = this.values; this.values = new Map();
-    const result = (a: string) => { let v = this.values.get(a); if (!v) this.values.set(a, (v = { down: false, pressed: false, released: false, value: [0, 0], context: undefined, device: undefined })); return v; };
+    // Double-buffer values map & reuse pooled ActionValue objects (zero per-tick Map/object churn)
+    const prevValues = this.values; this.values = this.prevValues; this.prevValues = prevValues;
+    this.values.clear();
+    this.poolFlip = !this.poolFlip;
+    const curPool = this.poolFlip ? this.valuePoolA : this.valuePoolB;
+    const result = (a: string): ActionValue => {
+      let v = this.values.get(a);
+      if (!v) {
+        v = curPool.get(a);
+        if (!v) {
+          v = { down: false, pressed: false, released: false, value: [0, 0], context: undefined, device: undefined };
+          curPool.set(a, v);
+        } else {
+          v.down = false; v.pressed = false; v.released = false; v.value = EMPTY; v.context = undefined; v.device = undefined;
+        }
+        this.values.set(a, v);
+      }
+      return v;
+    };
+    const claimed = this.claimedScratch;
+    const satisfied = this.satisfiedScratch;
     for (const cls of DEVICE_CLASSES) {
       if (!this.devices.some((d) => d.deviceClass === cls)) continue;
-      const claimed = new Set<string>(); let blocked = false; let pass: Set<string> | undefined; let keysBlocked = false; let keyPass: Set<string> | undefined;
+      claimed.clear(); let blocked = false; let pass: Set<string> | undefined; let keysBlocked = false; let keyPass: Set<string> | undefined;
       for (const ctx of this.ordered()) {
         const list = this.bindings(cls, ctx.name);
         // modifier shadowing within the context
-        const satisfied = list.map(({ binding }) => Math.hypot(...this.readRaw(cls, binding)) >= (binding.threshold ?? 0.5));
+        satisfied.length = list.length;
+        for (let si = 0; si < list.length; si++) {
+          const rv = this.readRaw(cls, list[si]!.binding);
+          satisfied[si] = Math.hypot(rv[0], rv[1]) >= (list[si]!.binding.threshold ?? 0.5);
+        }
         for (let i = 0; i < list.length; i++) {
           const { binding: b, index } = list[i]!; const ctrls = controlsOf(b);
           const allowedByBlock = !blocked || pass!.has(b.action); const allowedByKeys = !keysBlocked || keyPass!.has(b.action) || !ctrls.some((c) => c.startsWith("key."));
@@ -213,7 +257,7 @@ export class InputSystem {
           }
           if (canceledByDevice) { cancel = true; fire = it.type === "press" ? false : fire; }
           st.active = active;
-          if (fire) { r.pressed = true; r.context = ctx.name; r.device = cls; this.emit({ action: b.action, phase: "performed", context: ctx.name, device: cls, value: raw }); }
+          if (fire) { r.pressed = true; r.context = ctx.name; r.device = cls; this.lastPressedAt.set(b.action, now); this.emit({ action: b.action, phase: "performed", context: ctx.name, device: cls, value: raw }); }
           if (active && !was) this.emit({ action: b.action, phase: "started", context: ctx.name, device: cls, value: raw });
           if (cancel) this.emit({ action: b.action, phase: "canceled", context: ctx.name, device: cls, value: [0, 0] });
           if (down || fire) { r.down = r.down || down || (fire && it.type !== "press"); r.value = [1, 0]; r.context ??= ctx.name; r.device ??= cls; }

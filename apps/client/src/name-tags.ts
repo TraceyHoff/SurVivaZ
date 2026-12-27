@@ -1,3 +1,4 @@
+import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
 /**
  * ADR-173: small name tags over other players. Built like the loot labels (ADR-161): one 2D overlay canvas
  * (#name-tags, pointer-events none), redrawn only while tags are on screen, with no DOM nodes per tag and so no layout
@@ -92,13 +93,14 @@ export function mountNameTags(root: HTMLElement, d: NameTagDeps): { destroy(): v
   let raf = 0, drewLast = false, lastSig = ""; const widths = new Map<string, number>(); // measureText cache (names rarely change)
   const tick = (): void => {
     raf = requestAnimationFrame(tick);
+    if (isDocumentHidden()) return;
     try {
       const w = d.world(), p = d.player(), cam = d.camera(), names = d.names();
       const pts = p === undefined || !cam || !names || d.hidden() || !d.enabled() ? [] : nameTagPoints(w, p, cam, names, d.alpha());
       const sig = pts.map((q) => `${q.name}:${q.kind}`).join(","); // test hooks; only touch the DOM when they change
       if (sig !== lastSig) { lastSig = sig; cv.dataset["count"] = String(pts.length); cv.dataset["names"] = sig; }
       if (!pts.length && !drewLast) return;
-      const dpr = Math.min(3, globalThis.devicePixelRatio || 1); const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
+      const { w: W, h: H, dpr } = cachedViewportSize(root, 3);
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`; }
       const g = cv.getContext("2d"); if (!g) return; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       drewLast = pts.length > 0; if (!drewLast) return;
