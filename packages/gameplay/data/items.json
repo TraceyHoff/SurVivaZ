@@ -8261,7 +8261,7 @@
         "damageMul": 0.85,
         "structureMul": 0.8
       },
-      "sprite": "iron_bolt"
+      "sprite": "wood_bolt"
     },
     {
       "key": "hand_crossbow",
