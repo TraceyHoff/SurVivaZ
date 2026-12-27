@@ -10959,6 +10959,616 @@
         "key": "demolitions",
         "level": 2
       }
+    },
+    {
+      "key": "hide_helmet",
+      "station": "tailor_bench",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "hide",
+          "count": 2
+        },
+        {
+          "item": "hardened_leather",
+          "count": 1
+        },
+        {
+          "item": "sinew",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "hide_helmet",
+        "count": 1
+      }
+    },
+    {
+      "key": "hide_cuirass",
+      "station": "tailor_bench",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "hide",
+          "count": 4
+        },
+        {
+          "item": "hardened_leather",
+          "count": 2
+        },
+        {
+          "item": "sinew",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "hide_cuirass",
+        "count": 1
+      }
+    },
+    {
+      "key": "hide_greaves",
+      "station": "tailor_bench",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "hide",
+          "count": 3
+        },
+        {
+          "item": "hardened_leather",
+          "count": 1
+        },
+        {
+          "item": "sinew",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "hide_greaves",
+        "count": 1
+      }
+    },
+    {
+      "key": "hide_boots",
+      "station": "tailor_bench",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "hide",
+          "count": 2
+        },
+        {
+          "item": "leather",
+          "count": 1
+        },
+        {
+          "item": "sinew",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "hide_boots",
+        "count": 1
+      }
+    },
+    {
+      "key": "hide_gauntlets",
+      "station": "tailor_bench",
+      "seconds": 4,
+      "ingredients": [
+        {
+          "item": "hide",
+          "count": 2
+        },
+        {
+          "item": "leather",
+          "count": 1
+        },
+        {
+          "item": "sinew",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "hide_gauntlets",
+        "count": 1
+      }
+    },
+    {
+      "key": "scrap_helmet",
+      "station": "tailor_bench",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "scrap_metal",
+          "count": 3
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "scrap_helmet",
+        "count": 1
+      }
+    },
+    {
+      "key": "scrap_cuirass",
+      "station": "tailor_bench",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "scrap_metal",
+          "count": 6
+        },
+        {
+          "item": "leather",
+          "count": 2
+        },
+        {
+          "item": "rope",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "scrap_cuirass",
+        "count": 1
+      }
+    },
+    {
+      "key": "scrap_greaves",
+      "station": "tailor_bench",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "scrap_metal",
+          "count": 4
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "scrap_greaves",
+        "count": 1
+      }
+    },
+    {
+      "key": "scrap_boots",
+      "station": "tailor_bench",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "scrap_metal",
+          "count": 2
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "scrap_boots",
+        "count": 1
+      }
+    },
+    {
+      "key": "scrap_gauntlets",
+      "station": "tailor_bench",
+      "seconds": 5,
+      "ingredients": [
+        {
+          "item": "scrap_metal",
+          "count": 2
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "scrap_gauntlets",
+        "count": 1
+      }
+    },
+    {
+      "key": "ghillie_hood",
+      "station": "tailor_bench",
+      "seconds": 6,
+      "ingredients": [
+        {
+          "item": "fiber",
+          "count": 6
+        },
+        {
+          "item": "cloth",
+          "count": 1
+        },
+        {
+          "item": "thread",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "ghillie_hood",
+        "count": 1
+      }
+    },
+    {
+      "key": "ghillie_cloak",
+      "station": "tailor_bench",
+      "seconds": 6,
+      "ingredients": [
+        {
+          "item": "fiber",
+          "count": 10
+        },
+        {
+          "item": "cloth",
+          "count": 2
+        },
+        {
+          "item": "thread",
+          "count": 3
+        },
+        {
+          "item": "rope",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "ghillie_cloak",
+        "count": 1
+      }
+    },
+    {
+      "key": "ghillie_greaves",
+      "station": "tailor_bench",
+      "seconds": 6,
+      "ingredients": [
+        {
+          "item": "fiber",
+          "count": 8
+        },
+        {
+          "item": "cloth",
+          "count": 2
+        },
+        {
+          "item": "thread",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "ghillie_greaves",
+        "count": 1
+      }
+    },
+    {
+      "key": "ghillie_boots",
+      "station": "tailor_bench",
+      "seconds": 6,
+      "ingredients": [
+        {
+          "item": "fiber",
+          "count": 4
+        },
+        {
+          "item": "leather",
+          "count": 1
+        },
+        {
+          "item": "thread",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "ghillie_boots",
+        "count": 1
+      }
+    },
+    {
+      "key": "ghillie_gauntlets",
+      "station": "tailor_bench",
+      "seconds": 6,
+      "ingredients": [
+        {
+          "item": "fiber",
+          "count": 4
+        },
+        {
+          "item": "cloth",
+          "count": 1
+        },
+        {
+          "item": "thread",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "ghillie_gauntlets",
+        "count": 1
+      }
+    },
+    {
+      "key": "riot_helmet",
+      "station": "tailor_bench",
+      "seconds": 7,
+      "ingredients": [
+        {
+          "item": "steel_plate",
+          "count": 1
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        },
+        {
+          "item": "padded_cloth",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "riot_helmet",
+        "count": 1
+      }
+    },
+    {
+      "key": "riot_vest",
+      "station": "tailor_bench",
+      "seconds": 7,
+      "ingredients": [
+        {
+          "item": "steel_plate",
+          "count": 2
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 2
+        },
+        {
+          "item": "padded_cloth",
+          "count": 2
+        }
+      ],
+      "output": {
+        "item": "riot_vest",
+        "count": 1
+      }
+    },
+    {
+      "key": "riot_greaves",
+      "station": "tailor_bench",
+      "seconds": 7,
+      "ingredients": [
+        {
+          "item": "steel_plate",
+          "count": 1
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        },
+        {
+          "item": "padded_cloth",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "riot_greaves",
+        "count": 1
+      }
+    },
+    {
+      "key": "riot_boots",
+      "station": "tailor_bench",
+      "seconds": 7,
+      "ingredients": [
+        {
+          "item": "steel_plate",
+          "count": 1
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "riot_boots",
+        "count": 1
+      }
+    },
+    {
+      "key": "riot_gauntlets",
+      "station": "tailor_bench",
+      "seconds": 7,
+      "ingredients": [
+        {
+          "item": "steel_plate",
+          "count": 1
+        },
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "riot_gauntlets",
+        "count": 1
+      }
+    },
+    {
+      "key": "hazmat_hood",
+      "station": "tailor_bench",
+      "seconds": 8,
+      "ingredients": [
+        {
+          "item": "polymer_sheet",
+          "count": 2
+        },
+        {
+          "item": "aramid_weave",
+          "count": 1
+        },
+        {
+          "item": "glass",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "hazmat_hood",
+        "count": 1
+      },
+      "skill": {
+        "key": "armorsmithing",
+        "level": 3
+      }
+    },
+    {
+      "key": "hazmat_suit",
+      "station": "tailor_bench",
+      "seconds": 8,
+      "ingredients": [
+        {
+          "item": "polymer_sheet",
+          "count": 3
+        },
+        {
+          "item": "aramid_weave",
+          "count": 2
+        },
+        {
+          "item": "alloy_plate",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "hazmat_suit",
+        "count": 1
+      },
+      "skill": {
+        "key": "armorsmithing",
+        "level": 3
+      }
+    },
+    {
+      "key": "hazmat_greaves",
+      "station": "tailor_bench",
+      "seconds": 8,
+      "ingredients": [
+        {
+          "item": "polymer_sheet",
+          "count": 2
+        },
+        {
+          "item": "aramid_weave",
+          "count": 1
+        },
+        {
+          "item": "alloy_plate",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "hazmat_greaves",
+        "count": 1
+      },
+      "skill": {
+        "key": "armorsmithing",
+        "level": 3
+      }
+    },
+    {
+      "key": "hazmat_boots",
+      "station": "tailor_bench",
+      "seconds": 8,
+      "ingredients": [
+        {
+          "item": "polymer_sheet",
+          "count": 2
+        },
+        {
+          "item": "aramid_weave",
+          "count": 1
+        },
+        {
+          "item": "rubber_boots",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "hazmat_boots",
+        "count": 1
+      },
+      "skill": {
+        "key": "armorsmithing",
+        "level": 3
+      }
+    },
+    {
+      "key": "insulated_gloves",
+      "station": "tailor_bench",
+      "seconds": 8,
+      "ingredients": [
+        {
+          "item": "polymer_sheet",
+          "count": 1
+        },
+        {
+          "item": "aramid_weave",
+          "count": 1
+        },
+        {
+          "item": "leather",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "insulated_gloves",
+        "count": 1
+      },
+      "skill": {
+        "key": "armorsmithing",
+        "level": 3
+      }
+    },
+    {
+      "key": "unit_tesla_turret",
+      "station": "electrician",
+      "seconds": 20,
+      "ingredients": [
+        {
+          "item": "circuit_board",
+          "count": 2
+        },
+        {
+          "item": "copper_ingot",
+          "count": 4
+        },
+        {
+          "item": "alloy_plate",
+          "count": 2
+        },
+        {
+          "item": "electric_motor",
+          "count": 1
+        }
+      ],
+      "output": {
+        "item": "unit_tesla_turret",
+        "count": 1
+      }
     }
   ]
 }

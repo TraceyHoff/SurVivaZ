@@ -8,7 +8,8 @@ import { drawFromWell, drinkWaterChance } from "../wells.js"; // ADR-471: river 
 import { weatherAt } from "../weather_field.js"; // ADR-868
 import { temperatureTier } from "../exposure-stages.js";
 import { stanceMode, STANCE } from "../stance.js";
-import { StanceMode } from "../components.js";
+import { StanceMode, Worn } from "../components.js";
+import { setProfile } from "../combat/gear_sets.js";
 import { contractDisease, cureDiseasesForItem, hasDisease } from "../diseases.js";
 import { addModifier, defineResource, entityIndex, evaluate, ModOp, PlayerId, Transform, Weather, type Entity, type World } from "@engine/core";
 import { Anim, AnimState, Animal, BodyTemp, BuildPiece, NO_SLOT, Buffs, DamageCause, Dead, Driver, Exposure, Health, IntentAction, KILLER, PlayerIntent, Riding, Stat, Survival, VitalsState, Zombie, snapStamina } from "../components.js";
@@ -199,7 +200,7 @@ function stepStamina(world: World, e: Entity, idx: number, s: number, hunger: nu
     stamina = Math.max(0, stamina - STANCE.blockStaminaDrainPerSec * dt);
     sv.data.staminaDelayTicks[s] = delayTicks;
   } else if (sprinting && stamina > 0) {
-    stamina = Math.max(0, stamina - vt.sprintStaminaDrainPerSec * dt);
+    stamina = Math.max(0, stamina - vt.sprintStaminaDrainPerSec * (world.isRegistered(Worn) && world.has(e, Worn) ? setProfile(world, e).sprintDrainMul : 1) * dt); // Pair 2: Hardened Hide 5pc sprint efficiency
     sv.data.staminaDelayTicks[s] = delayTicks;
     if (stamina === 0 && events) emit(world, VitalDepleted, { entity: e, vital: Vital.Stamina });
   } else if (swimming) {
@@ -215,7 +216,7 @@ function stepStamina(world: World, e: Entity, idx: number, s: number, hunger: nu
     sv.data.staminaDelayTicks[s] = sv.data.staminaDelayTicks[s]! - 1;
   } else {
     const needsMul = hunger < vt.lowNeedsThreshold || thirst < vt.lowNeedsThreshold ? vt.lowNeedsStaminaRegenMul : 1;
-    const regen = Math.max(0, evaluate(world, e, Buffs, Stat.StaminaRegen, vt.staminaRegenPerSec));
+    const regen = Math.max(0, evaluate(world, e, Buffs, Stat.StaminaRegen, vt.staminaRegenPerSec)) * (world.isRegistered(Worn) && world.has(e, Worn) ? setProfile(world, e).staminaRegenMul : 1); // Pair 2: Hardened Hide set bonus
     stamina = Math.min(max, stamina + regen * needsMul * (mode === StanceMode.Sleep ? STANCE.sleepStaminaRegenMul : 1) * dt);
   }
   sv.data.stamina[s] = snapStamina(stamina);

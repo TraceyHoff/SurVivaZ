@@ -6,6 +6,7 @@
  */
 import { pickSkillNode, treesOf } from "./skills/progression.js";
 import { Progression } from "./components.js";
+import { detectionMul } from "./combat/gear_sets.js";
 import { Agent, AgentController, BehaviorRegistry, ChatTemplates, Rng, botBodyTypeIndex, fnv1a, Transform, canSee, entityIndex, timeOfDay, sunFractionOf, type AgentContext, type AgentIdentity, type AgentSelf, type BehaviorDef, type ScheduleSlot, type World, type Entity, type Imperfections, type PerceptionConfig } from "@engine/core";
 import raw from "../data/agents.json";
 import { Animal, Dead, Health, ResourceNode, Survival, Zombie, WorkerJob } from "./components.js";
@@ -121,7 +122,8 @@ export function buildAgentView(world: World, self: Entity, a: Agent, home: { x: 
     const kind = zStore.has(idx) ? "zombie" : rnStore.has(idx) ? "node" : anStore.has(idx) ? "animal" : hpStore.has(idx) ? "player" : undefined;
     if (!kind) continue; if (kind === "node" && rnStore.read(idx, "amount") === 0) continue;
     const ddx = ox - t.x, ddy = oy - t.y; const d = Math.sqrt(ddx * ddx + ddy * ddy); // ADR-212: Math.hypot allocates its rest-args array per call
-    const visible = canSee(a.perception, t.x, t.y, facing, ox, oy);
+    let visible = canSee(a.perception, t.x, t.y, facing, ox, oy);
+    if (visible && kind === "player") { const dm = detectionMul(world, e); if (dm < 1 && d > a.perception.sightRange * dm) visible = false; } // Pair 2: Ghillie camouflage shrinks AI human sight of the wearer
     if (visible) a.memory.see({ id: e, kind, x: ox, y: oy, tick: world.tick });
     else if (kind === "zombie" && d <= a.perception.hearingRange * 0.5) a.memory.hear({ id: e, kind, x: ox, y: oy, tick: world.tick }, 1);
     if (visible) seen.push({ id: e, kind, x: ox, y: oy });

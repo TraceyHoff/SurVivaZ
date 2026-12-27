@@ -23,6 +23,7 @@ import { currentPhaseKey, fogSightFactor, PopulationZombies, spawnZombie, strong
 import { worldRules } from "./hordes.js"; // ADR-535: zombies-off filters the zombie spawn entries out
 import { zombieKindAllowed } from "./combat/zombie_gate.js";
 import { applyDamage, lastAttacker, setAnim } from "./combat/combat.js";
+import { detectionMul } from "./combat/gear_sets.js";
 import { addItem, readSlots, slotsAdd, writeSlots } from "./inventory.js";
 import { takeEmbeddedShots, type EmbeddedShot } from "./combat/projectiles.js";
 import { structures } from "./building/structure.js";
@@ -1363,7 +1364,7 @@ export function animalAISystem(world: World, dt: number): void {
     const safeTarget = threat !== undefined && !retaliating && inSpawnSafeRadius(world, threat.x, threat.y);
     const indoorCooled = threat !== undefined && !retaliating && isIndoorDisengaged(world, e, threat.e);
     const wants = aggressive && threat && !safeTarget && !indoorCooled && !isCreativePlayer(world, threat.e) && !isUiShielded(world, threat.e) && ((engaged || retaliating) ? threat.d2 <= leash2 && homeD2 <= pressHome2
-      : !isTameableAnimalKey(def.key) && threat.d2 <= (def.aggro.range * fog * aggroActivity) * (def.aggro.range * fog * aggroActivity) && (def.aggro.mode === "hostile" || (def.aggro.mode === "territorial" && homeD2 <= leash2) || (def.aggro.mode === "defensive" && hurt)));
+      : !isTameableAnimalKey(def.key) && threat.d2 <= (def.aggro.range * fog * aggroActivity * detectionMul(world, threat.e)) * (def.aggro.range * fog * aggroActivity * detectionMul(world, threat.e)) /* Pair 2: Ghillie */ && (def.aggro.mode === "hostile" || (def.aggro.mode === "territorial" && homeD2 <= leash2) || (def.aggro.mode === "defensive" && hurt)));
     // Task 14: tame animals defend their owner's claim. Passive farm animals have no species attack, so they
     // get a generic bite; goat/cow reuse their own attack. Movement still goes through creatureStep, so a
     // fenced-in defender strains at the fence instead of teleporting through it.

@@ -10,6 +10,7 @@ import { Attacker, Buffs, BuildPiece, DamageCause, Dead, Defense, Health, Power,
 import { gameplayDefs, isAuthority } from "../config.js";
 import { DamageType, secondsToTicks } from "../defs.js";
 import { applyDamage } from "./combat.js";
+import { poisonMul, shockStunMul } from "./gear_sets.js";
 
 export type DotKind = "poison" | "bleed";
 interface DotEntry {
@@ -41,6 +42,7 @@ const empOf = (w: World): Map<Entity, number> => { let m = empByWorld.get(w); if
 export function applyDot(world: World, target: Entity, source: Entity, kind: DotKind, seconds: number, dps: number, dt: number): void {
   if (!isAuthority(world) || world.isReplaying || seconds <= 0 || dps <= 0) return;
   if (!world.isAlive(target) || !world.has(target, Health) || world.has(target, Dead)) return;
+  if (kind === "poison") { const pm = poisonMul(world, target); seconds *= pm; dps *= pm; if (seconds <= 0.5 || dps <= 0) return; } // Pair 2: Hazmat poison resistance / set bonus (near-immune sets shrug it off entirely)
   const intervalTicks = Math.max(1, secondsToTicks(0.5, dt));
   const expiresAtTick = world.tick + Math.max(1, secondsToTicks(seconds, dt));
   const map = dotsOf(world);
@@ -68,6 +70,7 @@ export function applyShock(world: World, target: Entity, slowSeconds: number, st
   if (!isAuthority(world) || world.isReplaying) return;
   if (!world.isAlive(target) || !world.has(target, Health) || world.has(target, Dead)) return;
   if (!world.has(target, Buffs)) world.add(target, Buffs);
+  { const sm = shockStunMul(world, target); slowSeconds *= sm; stunSeconds *= sm; if (slowSeconds <= 0 && stunSeconds <= 0) return; } // Pair 2: Riot stun resistance, Hazmat shock-stun immunity
   const stunTicks = stunSeconds > 0 ? Math.max(1, secondsToTicks(stunSeconds, dt)) : 0;
   const slowTicks = slowSeconds > 0 ? Math.max(1, secondsToTicks(slowSeconds, dt)) : 0;
   if (stunTicks > 0) {
@@ -151,7 +154,7 @@ export function applyEmpDisable(world: World, x: number, y: number, radius: numb
     if (Math.hypot(tf.data.x[s]! - x, tf.data.y[s]! - y) > radius) continue;
     const def = defs.pieces.get(world.getField(p, BuildPiece, "type") ?? 0);
     if (!def) continue;
-    const isTurret = !!def.features.turret;
+    const isTurret = !!def.features.turret || !!def.features.trap?.powered; // Pair 2: the powered tesla turret
     const isElectricFence = !!def.features.contact?.powered;
     const isCamera = !!def.features.sensor && world.has(p, Power);
     if (!isTurret && !isElectricFence && !isCamera) continue;

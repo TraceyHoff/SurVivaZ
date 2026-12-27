@@ -4,11 +4,11 @@
  * Death is handled by vitals deathSystem (hp <= 0 -> Dead); zombie corpses are removed after corpseSeconds.
  * The owning client may predict the swing (cooldown/stamina/AnimState) but never damage.
  */
-import { blockMul, stanceMode, wake } from "../stance.js";
+import { blockMul, isCrouched, stanceMode, wake } from "../stance.js";
 import { QUALITY_DAMAGE_MUL, slotQuality } from "../quality.js";
 import { StanceMode } from "../components.js";
 import { AimMode, entityIndex, NetId, Transform, type Entity, type World } from "@engine/core";
-import { Anim, AnimState, Attacker, BuildPiece, DamageCause, Dead, Equipment, Health, HitReact, IntentAction, Inventory, NO_SLOT, PlayerIntent, Survival, VitalsState, WeaponState, Zombie } from "../components.js";
+import { Anim, AnimState, Attacker, BuildPiece, DamageCause, Worn, Dead, Equipment, Health, HitReact, IntentAction, Inventory, NO_SLOT, PlayerIntent, Survival, VitalsState, WeaponState, Zombie } from "../components.js";
 import { gameplayDefs, isAuthority, rangeSlack } from "../config.js";
 import { secondsToTicks, DamageType, type WeaponDef } from "../defs.js";
 import { AttackSwing, Damaged, emit } from "../events.js";
@@ -31,6 +31,7 @@ import { isUiShielded } from "../ui_shield.js";
 import { Progression } from "../components.js";
 import { armorReduce, detonateArea, igniteTarget, REMOTE_DETONATOR_RANGE, resolveAttack, settleThrownHit, settleThrownMiss, spendRound, throwExplosive, triggerRemoteDetonator } from "./arms.js";
 import { applyDot, applyShock, smokeSightMul } from "./effects.js";
+import { resistMul, setProfile } from "./gear_sets.js";
 import { Tribe } from "../components.js";
 import { settleRangedShot } from "./projectiles.js";
 
@@ -197,7 +198,7 @@ export function lastAttacker(world: World, e: Entity): { e: Entity; tick: number
 }
 /** ADR-244: blocks only stop melee: the attacker stands within 2.5 tiles. */
 function isMeleeRange(world: World, a: Entity, b: Entity): boolean { const ta = world.get(a, Transform), tb = world.get(b, Transform); return !!ta && !!tb && Math.hypot(ta.x - tb.x, ta.y - tb.y) <= 2.5; }
-export function applyDamage(world: World, target: Entity, amount: number, source: Entity, cause: DamageCause = DamageCause.Combat, pierce = 0, nested = false, damageType: DamageType = DamageType.None): void {
+export function applyDamage(world: World, target: Entity, amount: number, source: Entity, cause: DamageCause = DamageCause.Combat, pierce = 0, nested = false, damageType: DamageType = DamageType.None, shock = false): void {
   if (!isAuthority(world) || world.isReplaying || amount <= 0 || !world.isAlive(target)) return;
   if (cause === DamageCause.Combat && world.has(source, Progression)) { // ADR-113 weapon mastery / berserker
     const eq = world.get(source, Equipment); const held = eq && eq.mainHandSlot !== NO_SLOT ? slotItem(world, source, eq.mainHandSlot) : undefined;
@@ -224,10 +225,24 @@ export function applyDamage(world: World, target: Entity, amount: number, source
     if (m !== undefined && m !== source && !world.has(m, Dead)) { const share = MOUNT_TUNING.riderDamageShare; applyDamage(world, m, amount * (1 - share), source, cause, pierce, true, damageType); amount *= share; }
   }
   if (cause === DamageCause.Combat || cause === DamageCause.Explosion) amount = armorReduce(world, target, amount, pierce);
+  // Pair 2: theme armor typed resistances + set bonuses (scrap melee reduction), and the Ghillie 5pc ambush bonus.
+  if (!world.has(target, BuildPiece)) {
+    amount *= resistMul(world, target, source, cause, damageType, shock);
+    if (cause === DamageCause.Combat && source !== 0 && source !== target && world.isAlive(source) && isCrouched(world, source) && !isMeleeRange(world, target, source) && world.isRegistered(Worn)) {
+      const sp = setProfile(world, source);
+      if (sp.ambushRangedMul > 1) { amount *= sp.ambushRangedMul; if (sp.ambushCritChance > 0 && world.rngFor("gear.ambush", source).next() < sp.ambushCritChance) amount *= 1.5; }
+    }
+  }
   if (stanceMode(world, target) === StanceMode.Sleep) wake(world, target); // ADR-244: damage wakes a sleeper
   let blocked = false;
   if (cause === DamageCause.Combat && source !== 0 && source !== target && isMeleeRange(world, target, source)) {
     const mul = blockMul(world, target, source); if (mul < 1) blocked = true; amount *= mul; // ADR-244 / ADR-298
+    if (blocked && world.isRegistered(Worn) && world.has(target, Worn)) amount *= 1 - setProfile(world, target).blockBonus; // Pair 2: Salvaged Riot 5pc shield block synergy
+  }
+  // Pair 2: Scrap Road-Warrior 5pc thorns — a melee attacker takes a share of the blow back (never chains).
+  if (!nested && cause === DamageCause.Combat && source !== 0 && source !== target && world.isAlive(source) && world.has(source, Health) && !world.has(source, BuildPiece) && isMeleeRange(world, target, source) && world.isRegistered(Worn) && world.has(target, Worn)) {
+    const thorns = setProfile(world, target).thornsFrac;
+    if (thorns > 0 && amount > 0) applyDamage(world, source, amount * thorns, target, DamageCause.Combat, 0, true, DamageType.Piercing);
   }
   world.setField(target, Health, "hp", Math.max(0, hp - amount));
   if (world.has(target, VitalsState)) { world.setField(target, VitalsState, "lastDamageCause", cause); world.setField(target, VitalsState, "lastDamageSource", source); }

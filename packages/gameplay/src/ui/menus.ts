@@ -50,6 +50,7 @@ import { NO_SLOT } from "../components.js";
 import { Fuel, Pet } from "../components.js";
 import { fuelSecondsLeft } from "../systems/fuel.js";
 import { KEY_ITEM, keyTooltip } from "../vehicle_keys.js";
+import { gearTooltipLines } from "../combat/gear_sets.js";
 const itemDefKey = (w: World, item: number): string => gameplayDefs(w).items.get(item)?.key ?? "";
 import { COSMETICS, EquipCosmeticCmd, SetAppearanceCmd, canEditAppearance, hasCreatedLook, unlocksOf } from "../customization.js";
 import { canLootBagAt } from "../combat/pvp.js";
@@ -182,7 +183,7 @@ export function inventoryView(c: MenuCtx): InventorySlotView[] {
     const wearNote = maxDur > 0 && !def?.sips ? s.durability <= 0 ? "Broken — repair it" : s.durability < maxDur * 0.25 ? "Dull — one tier lower" : "" : "";
     // ADR-714: quality shows in the name line ("Fine Iron Sword") and the tooltip.
     const qName = s.quality > 0 ? QUALITY_NAMES[s.quality] ?? "" : "";
-    const tip = [`${qName ? `${qName} ` : ""}${name} ×${s.count}`, s.durability && !def?.sips && maxDur ? `Durability ${s.durability}/${maxDur}` : "", wearNote, foodTooltip(w, s.item, s.durability), itemDefKey(w, s.item) === KEY_ITEM ? keyTooltip(w, s.crafterId) : crafterName ? `Crafted by ${crafterName}` : ""].filter(Boolean).join("\n");
+    const tip = [`${qName ? `${qName} ` : ""}${name} ×${s.count}`, s.durability && !def?.sips && maxDur ? `Durability ${s.durability}/${maxDur}` : "", wearNote, foodTooltip(w, s.item, s.durability), itemDefKey(w, s.item) === KEY_ITEM ? keyTooltip(w, s.crafterId) : crafterName ? `Crafted by ${crafterName}` : "", ...gearTooltipLines(w, c.player, itemDefKey(w, s.item))].filter(Boolean).join("\n");
     const handy = def?.weapon || def?.tool || def?.ranged || def?.thrown;
     const eqv = equipped ??= equippedSlots(c); const equip = def?.wear && (def.category === ItemCategory.Clothing || def.category === ItemCategory.Armor) ? "wear" as const : handy ? "hand" as const : def?.wear ? "wear" as const : undefined;
     const fill = liquidFill(w, s.item, s.durability);

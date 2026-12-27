@@ -2215,7 +2215,11 @@
         },
         {
           "text": "Tactical and placed explosives: clay fire pots ignite early targets, smoke bombs conceal you from zombies and ranged fire, flashbangs stun and slow hostiles, proximity and shrapnel mines arm on the ground and trigger only on hostiles, remote charges detonate on demand with a remote detonator from a safe distance, and EMP grenades shock hostiles while disabling powered turrets, electric fences, and security cameras."
-        }
+        },
+          {"text": "Tiered traps guard your claim: punji pits and wooden caltrops slow and chip early threats, iron caltrops and iron floor spikes add bleeding, and snare wire roots a hostile briefly and raises an alert. Heavy and alloy bear traps clamp down hard with long roots and bleeding, steel floor spikes and razor caltrops punish repeated crossings, and an explosive tripwire blasts the hostile that trips it along with nearby structures."},
+          {"text": "Every tiered trap only springs on hostiles, never on you, your tribe, party, clan or pets, and wears down after a number of triggers. The shock mine stuns and slows hostiles and arcs to others nearby. The tesla turret needs power from your grid, chains shock damage and stuns between hostiles, and an EMP grenade shuts it down for a while."},
+          {"text": "Theme armor sets add damage-type resistances on top of armor. Hardened Hide keeps you warm and softens slashes and pierces; Scrap Road-Warrior plating turns aside blunt and slashing blows; Salvaged Riot gear resists blunt, ballistic and blast hits and shrugs off stuns; Hazmat insulated gear resists shock, poison and fire."},
+          {"text": "Wearing three or five pieces of one theme set unlocks set bonuses: Hardened Hide improves stamina recovery and sprint efficiency, Scrap answers melee attackers with reduced damage and thorns, Ghillie Camouflage hides you from zombies, wildlife and AI humans and rewards crouched ambushes, Salvaged Riot adds blast resistance and stronger shield blocks, and Hazmat nearly immunizes you to shock stuns and poison. Hover an armor piece in your inventory to see its resistances and active set bonuses."}
       ],
       "title": "Combat and defence",
       "glance": [

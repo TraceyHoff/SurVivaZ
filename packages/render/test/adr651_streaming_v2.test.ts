@@ -61,8 +61,9 @@ describe("ADR-651 deferred classification (real boot registry)", () => {
     // 96 ride sheets defer (ADR-728: the orphaned cz_ride_face_3/_6 declarations were removed,
     // -2 from the census); cz_ride_body_0 is a body page and stays on the ADR-553
     // body path, which already pages it on demand.
-    expect(ride.length).toBe(35); expect(swing.length).toBe(5); expect(p.deferredKeys.has("door_swing_tiers_b")).toBe(true); expect(p.deferredKeys.has("door_swing_tiers_a")).toBe(false);
-    expect(p.deferredKeys.size).toBe(41); // ADR-658: 114 -> 113; ADR-663: -4 painted door swings, +door_swing_tiers_b -> 110; ADR-728: -2 orphaned ride-face atlases -> 108; ADR-797: -6 zombie sheets -> 102 (they pool separately, below)
+    expect(ride.length).toBe(39); // Pair 2 armor adds cz_ride_bottom_4, cz_ride_hat_7, cz_ride_shoes_2, cz_ride_top_6 (35 -> 39)
+    expect(swing.length).toBe(5); expect(p.deferredKeys.has("door_swing_tiers_b")).toBe(true); expect(p.deferredKeys.has("door_swing_tiers_a")).toBe(false);
+    expect(p.deferredKeys.size).toBe(45); // Pair 2 armor: +4 cz_ride_* pages (41 -> 45); // ADR-658: 114 -> 113; ADR-663: -4 painted door swings, +door_swing_tiers_b -> 110; ADR-728: -2 orphaned ride-face atlases -> 108; ADR-797: -6 zombie sheets -> 102 (they pool separately, below)
     expect(p.bodyPages.has("cz_ride_body_0")).toBe(true);
     expect(p.deferredKeys.has("cz_ride_body_0")).toBe(false);
     for (const other of [p.lazyKeys, p.legacy, p.retired, p.vehKeys, p.bldKeys, p.streamKeys, p.bodyKeys, p.bodyPages])

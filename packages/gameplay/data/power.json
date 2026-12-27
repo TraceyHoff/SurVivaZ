@@ -312,6 +312,7 @@
    "fence_powered_tall": {"role": "consumer", "watts": 40, "reach": 0, "use": "switch"},
    "fence_powered_wide": {"role": "consumer", "watts": 60, "reach": 0, "use": "switch"},
    "security_camera": {"role": "consumer", "watts": 25, "reach": 0, "use": "work"},
+   "tesla_turret": {"role": "consumer", "watts": 60, "reach": 0, "use": "always"},
    "door_opener": {"role": "consumer", "watts": 30, "reach": 0, "use": "always"}
  },
  "battery": {

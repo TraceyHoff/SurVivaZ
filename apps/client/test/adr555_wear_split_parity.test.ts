@@ -56,7 +56,7 @@ describe("ADR-555 client boot manifest / lazy wear parity", () => {
     const boot = await loadMergedManifestWith(idx.fragments, { get: delayedGet, artUrl: ART, excludeWearShards: true });
     expect(maxInFlight).toBeGreaterThanOrEqual(6);
     expect(maxInFlight).toBeLessThanOrEqual(MANIFEST_LOAD_CONCURRENCY);
-    expect(boot.deferredWearShards).toHaveLength(10); // 9 wear categories, hair split into hair.1 + hair.2
+    expect(boot.deferredWearShards).toHaveLength(11); // 9 wear categories, hair split into hair.1 + hair.2, top split into top.1 + top.2 (Pair 2 armor)
   });
 
   it("IsoView boots with a wear-less catalog and loads wear on demand (source pins)", async () => {

@@ -387,7 +387,10 @@ export interface PieceFeatures {
    *  from its Container per shot. igniteChance > 0 = flame turret (ignites the target). */
   readonly turret?: { readonly range: number; readonly damage: number; readonly cooldownSeconds: number; readonly ammo: readonly string[]; readonly igniteChance?: number };
   /** ADR-108 one-shot trap (bear trap): springs on the first hostile within radius, damage + root (MoveSpeed x0) for rootSeconds, re-arms after rearmSeconds. */
-  readonly trap?: { readonly radius: number; readonly damage: number; readonly rootSeconds: number; readonly rearmSeconds: number };
+  readonly trap?: { readonly radius: number; readonly damage: number; readonly rootSeconds: number; readonly rearmSeconds: number;
+    /** Pair 2 tiered traps (optional): slow (MoveSpeed x slowMul for slowSeconds), bleed DoT, limited triggers (uses; the piece breaks after the last), alert cue, explosive blast, shock stun / slow / arc, armor pierce 0..1, powered (tesla turret needs grid power), chain (tesla arcs to this many hostiles). */
+    readonly slowMul?: number; readonly slowSeconds?: number; readonly bleedSeconds?: number; readonly bleedDps?: number; readonly uses?: number; readonly alert?: boolean;
+    readonly blastRadius?: number; readonly blastDamage?: number; readonly blastStructure?: number; readonly shockStun?: number; readonly shockSlow?: number; readonly shockArc?: number; readonly armorPierce?: number; readonly powered?: boolean; readonly chain?: number };
   /** ADR-784 snare: holds the first wild animal of a listed kind that wanders within radius
    *  (MoveSpeed x0, refreshed while held) until it dies or the snare is removed. No damage —
    *  the catch is taken alive, unlike the bear trap's hostile-only bite. */

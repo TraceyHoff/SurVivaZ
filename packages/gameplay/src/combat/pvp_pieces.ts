@@ -15,7 +15,7 @@ import { addModifier, defineResource, ModOp, PlayerId, timeOfDay, Transform, Wea
 import fireRaw from "../../data/fire.json";
 import { BuildPiece, Buffs, Burning, Crop, DamageCause, Dead, DoorState, Health, LightningFire, Power, ResourceNode, Stat, Survival, Tribe } from "../components.js";
 import { gameplayDefs, isAuthority } from "../config.js";
-import { secondsToTicks, ToolKind, WeatherKind, type PieceDef } from "../defs.js";
+import { DamageType, secondsToTicks, ToolKind, WeatherKind, type PieceDef } from "../defs.js";
 import { emit, Extinguished, Ignited, LightningStruck, RaidAlarm, WeatherChanged } from "../events.js";
 import { depleteNode } from "../systems/gathering.js";
 import { isRaining, setSmellEmitter } from "../realism.js";
@@ -586,7 +586,7 @@ export function contactSystem(world: World, dt: number): void {
     if (c.powered && (!world.getField(s, Power, "powered") || isEmpDisabled(world, s))) continue; // ADR-597/598 + EMP disable
     for (const v of nearby(world, p.x, p.y, c.radius, (v) => world.has(v, Health) && !world.has(v, Dead) && !world.has(v, BuildPiece))) {
       if (tribe !== 0 && world.getField(v, Tribe, "id") === tribe) continue;
-      applyDamage(world, v, c.dps * period, s, DamageCause.Contact);
+      applyDamage(world, v, c.dps * period, s, DamageCause.Contact, 0, false, DamageType.None, !!c.powered); // Pair 2: live fences deal shock damage (Hazmat resists)
       addModifier(world, v, Buffs, { stat: Stat.MoveSpeed, op: ModOp.Mul, value: c.slowMul, expiresAtTick: world.tick + secondsToTicks(c.slowSeconds, dt) });
     }
   }

@@ -14,6 +14,7 @@ const _zSteer: SteerScratch = { dx: 0, dy: 0, facing: 0 };
  * It turns aggressive at dusk and calm at dawn, staggered per zombie (zombieAggressive). Far zombies despawn.
  */
 import { isCrouched, STANCE } from "../stance.js";
+import { detectionMul } from "./gear_sets.js";
 import { entityIndex, NetId, Transform, Weather, timeOfDay, sunFractionOf, type Entity, type World } from "@engine/core";
 import { installSpatialIndex, EmitterIndexRes } from "@engine/world";
 import { Anim, AnimState, Attacker, BodyTemp, DamageCause, Dead, Exposure, Health, NoiseLevel, Survival, WorldRules, Zombie, ZombieBrain, ZState } from "../components.js";
@@ -174,7 +175,7 @@ function acquire(world: World, z: Entity, x: number, y: number, def: ZombieDef, 
     // scope for the safe radius and must still reach its target.
     const recentAttacker = la !== undefined && la.e === p && world.tick - la.tick <= retaliateTicks;
     if (!recentAttacker && !world.has(z, HordeMember) && inSpawnSafeRadius(world, t.x, t.y)) continue;
-    const pt = world.get(p, Transform)!; const seen = d <= def.sightRange * moon * fog * (isCrouched(world, p) ? STANCE.crouchSightMul : 1) * smokeSightMul(world, x, y, pt.x, pt.y); const heard = d <= (world.getField(p, NoiseLevel, "value") ?? 0) * def.hearingMul;
+    const pt = world.get(p, Transform)!; const seen = d <= def.sightRange * moon * fog * (isCrouched(world, p) ? STANCE.crouchSightMul : 1) * detectionMul(world, p) * smokeSightMul(world, x, y, pt.x, pt.y); const heard = d <= (world.getField(p, NoiseLevel, "value") ?? 0) * def.hearingMul;
     if (!seen && !heard) continue;
     if (!best || d < best.d || (d === best.d && p < best.e)) best = { e: p, seen, d };
   }

@@ -8752,6 +8752,388 @@
         "slowSeconds": 4.5,
         "empSeconds": 12
       }
+    },
+    {
+      "key": "hide_helmet",
+      "name": "Hardened Hide Helmet",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 0.8,
+      "tier": 1,
+      "family": "armor_head",
+      "wear": {
+        "slot": "head",
+        "insulation": 1.6,
+        "waterproof": 0.35,
+        "armor": 3.0
+      }
+    },
+    {
+      "key": "hide_cuirass",
+      "name": "Hardened Hide Cuirass",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 2.2,
+      "tier": 1,
+      "family": "armor_torso",
+      "wear": {
+        "slot": "torso",
+        "insulation": 3.2,
+        "waterproof": 0.4,
+        "armor": 6.4
+      }
+    },
+    {
+      "key": "hide_greaves",
+      "name": "Hardened Hide Greaves",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.4,
+      "tier": 1,
+      "family": "armor_legs",
+      "wear": {
+        "slot": "legs",
+        "insulation": 2.4,
+        "waterproof": 0.35,
+        "armor": 3.4
+      }
+    },
+    {
+      "key": "hide_boots",
+      "name": "Hardened Hide Boots",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 0.6,
+      "tier": 1,
+      "family": "armor_feet",
+      "wear": {
+        "slot": "feet",
+        "insulation": 1.8,
+        "waterproof": 0.4,
+        "armor": 1.2
+      }
+    },
+    {
+      "key": "hide_gauntlets",
+      "name": "Hardened Hide Gauntlets",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 0.6,
+      "tier": 1,
+      "family": "armor_hands",
+      "wear": {
+        "slot": "hands",
+        "insulation": 1.2,
+        "waterproof": 0.3,
+        "armor": 1.2
+      }
+    },
+    {
+      "key": "scrap_helmet",
+      "name": "Scrap Helmet",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.8,
+      "tier": 2,
+      "family": "armor_head",
+      "wear": {
+        "slot": "head",
+        "insulation": 0.6,
+        "waterproof": 0.1,
+        "armor": 6.4
+      }
+    },
+    {
+      "key": "scrap_cuirass",
+      "name": "Scrap Cuirass",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 4.6,
+      "tier": 2,
+      "family": "armor_torso",
+      "wear": {
+        "slot": "torso",
+        "insulation": 0.9,
+        "waterproof": 0.1,
+        "armor": 13.5
+      }
+    },
+    {
+      "key": "scrap_greaves",
+      "name": "Scrap Greaves",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 3.0,
+      "tier": 2,
+      "family": "armor_legs",
+      "wear": {
+        "slot": "legs",
+        "insulation": 0.9,
+        "waterproof": 0.1,
+        "armor": 7.0
+      }
+    },
+    {
+      "key": "scrap_boots",
+      "name": "Scrap Boots",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.2,
+      "tier": 2,
+      "family": "armor_feet",
+      "wear": {
+        "slot": "feet",
+        "insulation": 0.8,
+        "waterproof": 0.1,
+        "armor": 2.6
+      }
+    },
+    {
+      "key": "scrap_gauntlets",
+      "name": "Scrap Gauntlets",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.2,
+      "tier": 2,
+      "family": "armor_hands",
+      "wear": {
+        "slot": "hands",
+        "insulation": 0.6,
+        "waterproof": 0.1,
+        "armor": 2.6
+      }
+    },
+    {
+      "key": "ghillie_hood",
+      "name": "Ghillie Hood",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 0.9,
+      "tier": 3,
+      "family": "armor_head",
+      "wear": {
+        "slot": "head",
+        "insulation": 0.8,
+        "waterproof": 0.3,
+        "armor": 8.0
+      }
+    },
+    {
+      "key": "ghillie_cloak",
+      "name": "Ghillie Cloak",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 2.4,
+      "tier": 3,
+      "family": "armor_torso",
+      "wear": {
+        "slot": "torso",
+        "insulation": 1.2,
+        "waterproof": 0.3,
+        "armor": 17.0
+      }
+    },
+    {
+      "key": "ghillie_greaves",
+      "name": "Ghillie Greaves",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.5,
+      "tier": 3,
+      "family": "armor_legs",
+      "wear": {
+        "slot": "legs",
+        "insulation": 1.2,
+        "waterproof": 0.3,
+        "armor": 9.0
+      }
+    },
+    {
+      "key": "ghillie_boots",
+      "name": "Ghillie Boots",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 0.6,
+      "tier": 3,
+      "family": "armor_feet",
+      "wear": {
+        "slot": "feet",
+        "insulation": 1.0,
+        "waterproof": 0.3,
+        "armor": 3.2
+      }
+    },
+    {
+      "key": "ghillie_gauntlets",
+      "name": "Ghillie Gauntlets",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 0.6,
+      "tier": 3,
+      "family": "armor_hands",
+      "wear": {
+        "slot": "hands",
+        "insulation": 0.8,
+        "waterproof": 0.3,
+        "armor": 3.2
+      }
+    },
+    {
+      "key": "riot_helmet",
+      "name": "Salvaged Riot Helmet",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 2.6,
+      "tier": 4,
+      "family": "armor_head",
+      "wear": {
+        "slot": "head",
+        "insulation": 1.0,
+        "waterproof": 0.3,
+        "armor": 16.0
+      }
+    },
+    {
+      "key": "riot_vest",
+      "name": "Salvaged Riot Vest",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 6.8,
+      "tier": 4,
+      "family": "armor_torso",
+      "wear": {
+        "slot": "torso",
+        "insulation": 1.6,
+        "waterproof": 0.3,
+        "armor": 34.0
+      }
+    },
+    {
+      "key": "riot_greaves",
+      "name": "Salvaged Riot Greaves",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 4.2,
+      "tier": 4,
+      "family": "armor_legs",
+      "wear": {
+        "slot": "legs",
+        "insulation": 1.6,
+        "waterproof": 0.3,
+        "armor": 18.0
+      }
+    },
+    {
+      "key": "riot_boots",
+      "name": "Salvaged Riot Boots",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.8,
+      "tier": 4,
+      "family": "armor_feet",
+      "wear": {
+        "slot": "feet",
+        "insulation": 1.2,
+        "waterproof": 0.3,
+        "armor": 6.5
+      }
+    },
+    {
+      "key": "riot_gauntlets",
+      "name": "Salvaged Riot Gauntlets",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.8,
+      "tier": 4,
+      "family": "armor_hands",
+      "wear": {
+        "slot": "hands",
+        "insulation": 1.2,
+        "waterproof": 0.3,
+        "armor": 6.5
+      }
+    },
+    {
+      "key": "hazmat_hood",
+      "name": "Hazmat Hood",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.8,
+      "tier": 5,
+      "family": "armor_head",
+      "wear": {
+        "slot": "head",
+        "insulation": 1.2,
+        "waterproof": 0.8,
+        "armor": 21.0
+      }
+    },
+    {
+      "key": "hazmat_suit",
+      "name": "Hazmat Suit",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 4.6,
+      "tier": 5,
+      "family": "armor_torso",
+      "wear": {
+        "slot": "torso",
+        "insulation": 2.0,
+        "waterproof": 0.8,
+        "armor": 45.0
+      }
+    },
+    {
+      "key": "hazmat_greaves",
+      "name": "Hazmat Greaves",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 3.0,
+      "tier": 5,
+      "family": "armor_legs",
+      "wear": {
+        "slot": "legs",
+        "insulation": 2.0,
+        "waterproof": 0.8,
+        "armor": 23.0
+      }
+    },
+    {
+      "key": "hazmat_boots",
+      "name": "Hazmat Boots",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.4,
+      "tier": 5,
+      "family": "armor_feet",
+      "wear": {
+        "slot": "feet",
+        "insulation": 1.5,
+        "waterproof": 0.8,
+        "armor": 8.5
+      }
+    },
+    {
+      "key": "insulated_gloves",
+      "name": "Insulated Gloves",
+      "category": "armor",
+      "maxStack": 1,
+      "weight": 1.2,
+      "tier": 5,
+      "family": "armor_hands",
+      "wear": {
+        "slot": "hands",
+        "insulation": 1.5,
+        "waterproof": 0.6,
+        "armor": 8.5
+      }
+    },
+    {
+      "key": "unit_tesla_turret",
+      "name": "Tesla Turret Unit",
+      "category": "placeable",
+      "maxStack": 5,
+      "weight": 6
     }
   ]
 }
