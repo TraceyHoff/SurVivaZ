@@ -121,7 +121,7 @@ describe("rideable mounts", () => {
       expect(a, `${key}.ride_${an}`).toBeDefined();
       expect(a.frames).toHaveLength(n); expect(a.fps).toBe(fps); expect(a.loop).toBe(true); expect(a.directions).toBe(8);
       expect(a.dirFrames).toHaveLength(n * 8);
-      for (const df of a.dirFrames!) expect(df.atlas.key).toMatch(/^(cz_ride_|cz_wr_|body_)/);
+      for (const df of a.dirFrames!) expect(df.atlas.key).toMatch(/^cz_ride_/);
     }
     for (const bt of ["body_male", "body_female"]) {
       const sp = registry.sprite(registry.id(bt));

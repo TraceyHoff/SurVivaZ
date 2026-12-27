@@ -114,4 +114,8 @@ if __name__ == "__main__":
     json.dump(m, open(MP, "w"), separators=(",", ":"))
     print(f"[{BATCH}] Running rectpack on slots={slots} body={body}...", flush=True)
     rectpack.main(ENG, slots, False, rectpack.ALL_TIGHT, body)
+    # rectpack puts block / ride / crouch frames on the resident pages; move them back onto the dedicated
+    # cz_block_* / cz_ride_* / cz_crouch_* pages (lazy ride/crouch streaming, shared block body page).
+    import subprocess
+    subprocess.run([sys.executable, os.path.join(HERE, "restore_pose_pages.py"), ENG], check=True)
     print(f"[{BATCH}] DONE in {time.time()-t0:.1f}s!", flush=True)

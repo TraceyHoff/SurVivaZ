@@ -24,11 +24,17 @@ describe("dedicated v1 block art", () => {
       expect(anim.frames).toHaveLength(n); expect(anim.fps).toBe(10);
       expect(anim.loop).toBe(false); expect(anim.directions).toBe(8);
       expect(anim.dirFrames).toHaveLength(n * 8);
-      const cells = new Set(anim.dirFrames!.map((df) => `${df.atlas.key}/${df.rect ? `${df.rect.x},${df.rect.y},${df.rect.w},${df.rect.h}` : df.frame}`));
-      expect(cells.size).toBeGreaterThanOrEqual(1); // valid packed cells (rectpack deduplicates identical rigid head frames)
+      // Rect pages (character redesign repack): a cell is its atlas + rect. Identical painted frames may share one
+      // rect, so instead of demanding n*8 distinct cells, no block cell may be a cell a standing/action anim draws.
+      const cellOf = (df: { atlas: { key: string }; frame?: number; rect?: { x: number; y: number; w: number; h: number } }) =>
+        `${df.atlas.key}/${df.rect ? `${df.rect.x},${df.rect.y},${df.rect.w},${df.rect.h}` : df.frame}`;
+      const cells = new Set(anim.dirFrames!.map(cellOf));
+      const standing = new Set<string>();
+      for (const [other, oa] of sprite.animations) if (!other.startsWith("block")) for (const df of oa.dirFrames ?? []) if ((df.rect?.w ?? 2) > 1 && (df.rect?.h ?? 2) > 1) standing.add(cellOf(df));
+      for (const c of cells) expect(standing.has(c), `${key}.${name} reuses ${c}`).toBe(false); // dedicated cells, not old action references
       for (let d = 0; d < 8; d++) for (let fi = 0; fi < n; fi++) {
         const ref = registry.dirFrame(sprite.id, name, d * Math.PI / 4, (fi + 0.01) / 10);
-        expect(ref.atlas.key).toMatch(/^(cz_block_|cz_wr_|body_)/);
+        expect(ref.atlas.key).toMatch(/^cz_block_/);
         expect(Math.max(ref.atlas.columns * ref.atlas.frameW, ref.atlas.rows * ref.atlas.frameH)).toBeLessThanOrEqual(1024);
       }
     }
