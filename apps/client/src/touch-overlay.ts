@@ -35,28 +35,76 @@ export function touchLabel(id: string, ctx: TouchCtx): { icon: string; text: str
   return TOUCH_LABELS[id];
 }
 const BG = (g: ElementGeometry): string => g.pressed ? "rgba(255,212,90,.45)" : `rgba(20,16,12,${g.kind === "joystick" ? ".12" : ".28"})`;
+interface ControlState {
+  visible: boolean; x: number; y: number; r: number; pressed: boolean;
+  labelText: string; labelIcon: string;
+  kvis: boolean; kx: number; ky: number;
+}
 export function mountTouchOverlay(root: HTMLElement, geometry: () => ElementGeometry[], hidden: () => boolean = () => false, label: (id: string) => { icon: string; text: string } | undefined = (id) => TOUCH_LABELS[id]): { destroy(): void; draw(): void } {
   const layer = document.createElement("div"); layer.id = "touch-overlay";
   layer.style.cssText = "position:absolute;inset:0;z-index:4;pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none";
   const els = new Map<string, HTMLDivElement>(); const knobs = new Map<string, HTMLDivElement>();
+  const cache = new Map<string, ControlState>();
+  const live = new Set<string>();
+  let layerHidden: boolean | undefined;
   root.append(layer);
   const draw = (): void => {
-    layer.style.display = hidden() ? "none" : "";
-    const geo = geometry(); const live = new Set(geo.map((g) => g.id));
-    for (const [id, d] of els) if (!live.has(id)) { d.style.display = "none"; const k = knobs.get(id); if (k) k.style.display = "none"; }
-    for (const g of geo) {
-      let d = els.get(g.id);
-      if (!d) {
-        d = document.createElement("div"); d.dataset["touch"] = g.id;
-        d.style.cssText = "position:absolute;border-radius:50%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;color:#FFFAF0;font:700 17px system-ui,sans-serif;text-shadow:0 1px 2px #000;border:2px solid rgba(255,250,240,.45);opacity:.85";
-        const lab = label(g.id); if (lab) { const i = iconNode(lab.icon); const t = document.createElement("span"); t.textContent = lab.text; t.style.cssText = "font:600 9px system-ui,sans-serif;margin-top:1px"; d.append(i, t); d.setAttribute("aria-label", lab.text); } layer.append(d); els.set(g.id, d);
-        if (g.kind === "joystick") { const k = document.createElement("div"); k.style.cssText = "position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(255,250,240,.6)"; layer.append(k); knobs.set(g.id, k); }
+    const isHidden = hidden();
+    if (isHidden !== layerHidden) { layerHidden = isHidden; layer.style.display = isHidden ? "none" : ""; }
+    if (isHidden) return;
+    const geo = geometry(); live.clear();
+    for (let gi = 0; gi < geo.length; gi++) live.add(geo[gi]!.id);
+    for (const [id, d] of els) {
+      if (!live.has(id)) {
+        const st = cache.get(id);
+        if (!st || st.visible) {
+          d.style.display = "none";
+          if (st) st.visible = false;
+        }
+        const k = knobs.get(id);
+        if (k && (!st || st.kvis)) {
+          k.style.display = "none";
+          if (st) st.kvis = false;
+        }
       }
-      d.style.display = g.visible ? "flex" : "none";
-      const cur = label(g.id); if (cur && d.childNodes.length >= 2 && d.lastChild!.textContent !== cur.text) { setIcon(d.firstChild!, cur.icon); d.lastChild!.textContent = cur.text; d.setAttribute("aria-label", cur.text); }
-      d.style.left = `${g.x - g.r}px`; d.style.top = `${g.y - g.r}px`; d.style.width = d.style.height = `${g.r * 2}px`;
-      d.dataset["pressed"] = String(g.pressed); d.style.background = BG(g);
-      const k = knobs.get(g.id); if (k) { k.style.display = g.knob ? "" : "none"; if (g.knob) { k.style.left = `${g.knob.x}px`; k.style.top = `${g.knob.y}px`; } }
+    }
+    for (let gi = 0; gi < geo.length; gi++) {
+      const g = geo[gi]!;
+      let d = els.get(g.id);
+      let st = cache.get(g.id);
+      if (!d || !st) {
+        d = document.createElement("div"); d.dataset["touch"] = g.id;
+        d.style.cssText = "position:absolute;left:0;top:0;border-radius:50%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;color:#FFFAF0;font:700 17px system-ui,sans-serif;text-shadow:0 1px 2px #000;border:2px solid rgba(255,250,240,.45);opacity:.85;will-change:transform";
+        const lab = label(g.id); if (lab) { const i = iconNode(lab.icon); const t = document.createElement("span"); t.textContent = lab.text; t.style.cssText = "font:600 9px system-ui,sans-serif;margin-top:1px"; d.append(i, t); d.setAttribute("aria-label", lab.text); } layer.append(d); els.set(g.id, d);
+        if (g.kind === "joystick") { const k = document.createElement("div"); k.style.cssText = "position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(255,250,240,.6);will-change:transform"; layer.append(k); knobs.set(g.id, k); }
+        st = { visible: true, x: NaN, y: NaN, r: NaN, pressed: !g.pressed, labelText: lab?.text ?? "", labelIcon: lab?.icon ?? "", kvis: true, kx: NaN, ky: NaN };
+        cache.set(g.id, st);
+      }
+      if (st.visible !== g.visible) { st.visible = g.visible; d.style.display = g.visible ? "flex" : "none"; }
+      const cur = label(g.id);
+      if (cur && d.childNodes.length >= 2 && (st.labelText !== cur.text || st.labelIcon !== cur.icon)) {
+        st.labelText = cur.text; st.labelIcon = cur.icon;
+        setIcon(d.firstChild!, cur.icon); d.lastChild!.textContent = cur.text; d.setAttribute("aria-label", cur.text);
+      }
+      const x = g.x - g.r, y = g.y - g.r;
+      const posDirty = st.x !== x || st.y !== y;
+      const pressDirty = st.pressed !== g.pressed;
+      if (st.r !== g.r) { st.r = g.r; const sz = `${g.r * 2}px`; d.style.width = sz; d.style.height = sz; }
+      if (posDirty || pressDirty) {
+        st.x = x; st.y = y;
+        const scale = g.pressed && g.kind === "button" ? " scale(0.93)" : "";
+        d.style.transform = `translate3d(${x}px,${y}px,0)${scale}`;
+      }
+      if (pressDirty) { st.pressed = g.pressed; d.dataset["pressed"] = String(g.pressed); d.style.background = BG(g); }
+      const k = knobs.get(g.id);
+      if (k) {
+        const kvis = !!g.knob;
+        if (st.kvis !== kvis) { st.kvis = kvis; k.style.display = kvis ? "" : "none"; }
+        if (g.knob && (st.kx !== g.knob.x || st.ky !== g.knob.y)) {
+          st.kx = g.knob.x; st.ky = g.knob.y;
+          k.style.transform = `translate3d(${g.knob.x}px,${g.knob.y}px,0)`;
+        }
+      }
     }
   };
   let raf = 0; const loop = (): void => { draw(); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);

@@ -57,8 +57,8 @@ html[data-nav-focus] .gm-modal .gm-panel button:focus,html[data-nav-focus] .gm-m
 /* ---- craft queue job: kit track + fill width from --p (0..1) ---- */
 .gm-modal .gm-panel [data-role=body] button[data-role=job]{padding-bottom:22px;text-align:left}
 .gm-modal .gm-panel [data-role=body] button[data-role=job]::before{content:"";position:absolute;left:10px;right:10px;bottom:7px;height:12px;border-style:solid;border-width:0 6px;border-image:image-set(url("../../../assets/ui/kit/css/ui_bar_track.png") 1x, url("../../../assets/ui/kit/css/ui_bar_track@2x.png") 2x) 45% 15.625% fill / 0 6px;pointer-events:none}
-.gm-modal .gm-panel [data-role=body] button[data-role=job]::after{content:"";position:absolute;left:10px;bottom:7px;height:12px;width:calc((100% - 20px) * clamp(0, var(--p, 0), 1));border-radius:6px;
-  background:linear-gradient(#9FD86A,#5A9A4A);box-shadow:inset 0 0 0 2px var(--cz-ink),inset 0 4px 0 rgba(255,250,240,.35);transition:width .25s linear;pointer-events:none}
+.gm-modal .gm-panel [data-role=body] button[data-role=job]::after{content:"";position:absolute;left:10px;bottom:7px;height:12px;width:calc(100% - 20px);transform-origin:left center;transform:scaleX(clamp(0, var(--p, 0), 1));border-radius:6px;
+  background:linear-gradient(#9FD86A,#5A9A4A);box-shadow:inset 0 0 0 2px var(--cz-ink),inset 0 4px 0 rgba(255,250,240,.35);transition:transform .25s linear;pointer-events:none}
 @media (prefers-reduced-motion:reduce){.gm-modal .gm-panel [data-role=body] button[data-role=job]::after{transition:none}}
 .gm-modal .gm-panel [data-role=owed]{border-style:solid;border-width:14px 14px 14px 14px;border-image:image-set(url("../../../assets/ui/kit/css/ui_panel_inset.png") 1x, url("../../../assets/ui/kit/css/ui_panel_inset@2x.png") 2x) 29.167% 29.167% 29.167% 29.167% fill / 14px 14px 14px 14px stretch;padding:0 4px;color:var(--cz-ink)}
 /* ---- build pieces ---- */
@@ -188,7 +188,7 @@ html[data-nav-focus] .gm-modal .gm-panel button:focus,html[data-nav-focus] .gm-m
 @media (max-width:620px){.gm-modal .gm-panel[data-panel=camper-station] [data-role=body]{grid-template-columns:1fr;grid-template-areas:"fuel" "tabs" "work" "inv"}}
 .gm-modal .gm-panel[data-panel=camper-station] [data-role=station-fuel]{grid-area:fuel;display:flex;align-items:center;gap:10px;border-style:solid;border-width:14px;border-image:image-set(url("../../../assets/ui/kit/css/ui_panel_inset.png") 1x, url("../../../assets/ui/kit/css/ui_panel_inset@2x.png") 2x) 29.167% fill / 14px stretch;padding:0 4px}
 .gm-modal .gm-panel[data-panel=camper-station] [data-role=fuel-gauge]{position:relative;flex:1;height:18px;border-style:solid;border-width:0 9px;border-image:image-set(url("../../../assets/ui/kit/css/ui_bar_track.png") 1x, url("../../../assets/ui/kit/css/ui_bar_track@2x.png") 2x) 45% 15.625% fill / 0 9px}
-.gm-modal .gm-panel[data-panel=camper-station] [data-role=fuel-gauge]::after{content:"";position:absolute;left:-4px;top:3px;bottom:3px;width:calc((100% + 8px) * clamp(0, var(--p, 0), 1));border-radius:6px;background:linear-gradient(#FFD45A,#F08A34);box-shadow:inset 0 0 0 2px var(--cz-ink),inset 0 4px 0 rgba(255,250,240,.4);transition:width .25s linear}
+.gm-modal .gm-panel[data-panel=camper-station] [data-role=fuel-gauge]::after{content:"";position:absolute;left:-4px;top:3px;bottom:3px;width:calc(100% + 8px);transform-origin:left center;transform:scaleX(clamp(0, var(--p, 0), 1));border-radius:6px;background:linear-gradient(#FFD45A,#F08A34);box-shadow:inset 0 0 0 2px var(--cz-ink),inset 0 4px 0 rgba(255,250,240,.4);transition:transform .25s linear}
 .gm-modal .gm-panel[data-panel=camper-station] [data-role=fuel-gauge][data-low]::after{background:linear-gradient(#FF8A8A,var(--cz-berry));animation:cz-low 1s steps(2) infinite}
 @keyframes cz-low{50%{filter:brightness(1.25)}}
 @media (prefers-reduced-motion:reduce){.gm-modal .gm-panel[data-panel=camper-station] [data-role=fuel-gauge][data-low]::after{animation:none}}
@@ -1934,3 +1934,7 @@ html[data-slot-dragging] .gm-modal .gm-panel [data-role=inv-layout] button[data-
   /* Skills tree: taller viewport inside the wide Hub so far more of the tree is visible at once */
   .gm-modal .gm-panel [data-role=skill-tree]{height:min(52vh,460px) !important}
 }
+
+/* Smoothness pass: fluid scrolling on panel grids (disabled under reduced-motion). */
+.gm-modal .gm-panel [data-role=inv-grid],.gm-modal .gm-panel [data-role=container-grid],.gm-modal .gm-panel [data-role=recipe-grid],.gm-modal .gm-panel [data-role=piece-grid]{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){.gm-modal .gm-panel [data-role=inv-grid],.gm-modal .gm-panel [data-role=container-grid],.gm-modal .gm-panel [data-role=recipe-grid],.gm-modal .gm-panel [data-role=piece-grid]{scroll-behavior:auto}}

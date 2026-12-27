@@ -44,6 +44,9 @@ export interface GamepadLikeNav { buttons: readonly { pressed: boolean; value?: 
 export const PAD = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
 /** Face/shoulder shortcuts inside an open modal: clicks its enabled `[data-pad=<name>]` control (e.g. camper Y = add fuel, LB/RB = tabs). */
 export const PAD_SHORTCUTS = ["X", "Y", "LB", "RB", "LT", "RT"] as const;
+/** Crisp gamepad/D-pad menu focus repeat timings (ms): snappy initial hold + fluid scroll. */
+export const PAD_REPEAT_INITIAL_MS = 280;
+export const PAD_REPEAT_RATE_MS = 85;
 /** ADR-200: Xbox-style glyphs for the pad hint footer. */
 export const PAD_GLYPH: Record<string, string> = { A: "Ⓐ", B: "Ⓑ", X: "Ⓧ", Y: "Ⓨ", LB: "LB", RB: "RB", LT: "LT", RT: "RT" };
 /** ADR-200: `html[data-pad-ui]` while the pad is the last-used device (shows hint footers); any pointer / key clears it. */
@@ -246,7 +249,7 @@ export class UINav {
   private keyRepeat(now: number, v: number): void {
     const k = this.keyHeld; if (!k || v < k.nextAt) return;
     if (!this.isOpen) { this.keyHeld = undefined; return; }
-    padArbiter.claim(k.ctl, "key", now, 1000); k.nextAt = v + 110; this.move(k.dir); traceAction(`key ${k.ctl} repeat`);
+    padArbiter.claim(k.ctl, "key", now, 1000); k.nextAt = v + PAD_REPEAT_RATE_MS; this.move(k.dir); traceAction(`key ${k.ctl} repeat`);
   }
 
   private key(e: KeyboardEvent): void {
@@ -304,15 +307,23 @@ export class UINav {
     const dirOwned = DIRC ? padArbiter.claim(DIRC, "api", now) : false;
     if (press("START", raw(PAD.START))) { this.padAction("START", "api"); return; }
     const select = press("SELECT", raw(PAD.SELECT)), a = press("A", raw(PAD.A)), bb = press("B", raw(PAD.B));
-    const sc = PAD_SHORTCUTS.filter((n) => press(n, raw(PAD[n])));
+    let anySc = false;
+    let scMask = 0;
+    for (let si = 0; si < PAD_SHORTCUTS.length; si++) {
+      const n = PAD_SHORTCUTS[si]!;
+      if (press(n, raw(PAD[n]))) { scMask |= (1 << si); anySc = true; }
+    }
     if (!this.isOpen) { this.held = dir; return; } // Select is the inventory action in gameplay (ADR-139), not pause
     if (select && (this.top === "inventory" || (this.top === "hub" && this.hubTabIs("inventory")))) { this.padAction("SELECT", "api"); return; }
-    if (dir !== this.held) { this.held = dir; if (dir) { if (dirOwned) this.padAction(DIRC!, "api"); else traceAction(`api ${DIRC} dropped (key owns it)`); this.nextAt = v + 400; } }
-    else if (dir && v >= this.nextAt) { if (dirOwned) this.move(dir); this.nextAt = v + 110; }
+    let acted = false;
+    if (dir !== this.held) { this.held = dir; if (dir) { if (dirOwned) { this.padAction(DIRC!, "api"); acted = true; } else traceAction(`api ${DIRC} dropped (key owns it)`); this.nextAt = v + PAD_REPEAT_INITIAL_MS; } }
+    else if (dir && v >= this.nextAt) { if (dirOwned) { this.move(dir); acted = true; } this.nextAt = v + PAD_REPEAT_RATE_MS; }
     if (a) { this.padAction("A", "api"); return; }
     if (bb) { this.padAction("B", "api"); return; }
     // X / Y / LB / RB / LT / RT: the modal's own [data-pad] control wins; otherwise LB/RB switch tabs and LT/RT page (onPage)
-    for (const n of sc) this.padAction(n, "api");
-    this.hints();
+    if (anySc) {
+      for (let si = 0; si < PAD_SHORTCUTS.length; si++) if (scMask & (1 << si)) { this.padAction(PAD_SHORTCUTS[si]!, "api"); acted = true; }
+    }
+    if (acted) this.hints();
   }
 }

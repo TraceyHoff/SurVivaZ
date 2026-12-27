@@ -22,6 +22,7 @@ export * from "./tilemap.js";
 export * from "./waterfallTiles.js";
 export { drainFloodCoreAt, sandbagBracingAt, sandbagWetRotation } from "./drainArt.js";
 export * from "./facingHysteresis.js";
+export * from "./animPhase.js";
 export * from "./sprites.js";
 export * from "./buildPieces.js";
 export * from "./ghost.js";

@@ -21,6 +21,7 @@ import { SEASON_SPRITE_GLSL, SEASON_FOLIAGE, SEASON_SNOWCAP, SEASON_GROUND, SEAS
 import { AnimState as CoreAnimState, entityIndex, lerpAngle, PrevTransform, Transform, sxResourceStage, SxFamily, type ComponentDef, type World } from "@engine/core";
 import { CHUNK_SIZE, VIEW_COS, VIEW_SIN, fromView, viewRect, chunkKey, floorToTerrainZ, terrainZToFloor, type BuildingGrid, type ChunkedSpatialIndex, type IsoConfig } from "@engine/world";
 import { FacingHysteresis } from "./facingHysteresis.js";
+import { AnimPhaseTracker } from "./animPhase.js";
 import { createProgram, GLSL_COMMON, type FrameStats, type Program } from "./gl/util.js";
 import { SUN_LOW_MIN_CASTER } from "./sun.js";
 import { Sprite, Shadow, Occluder, SpriteFlag, LightSource, TintSecondary, SpriteAlpha, TintNeutral } from "./components.js";
@@ -890,6 +891,8 @@ export class SpriteBatch {
   layerCache: LayerCache | null = null;
   /** ADR-825: per-entity facing-angle hysteresis (~12° deadzone) to stop 4/8-way boundary flicker. */
   private facingHyst?: FacingHysteresis;
+  /** Per-entity phase-integrated locomotion cadence tracker (speed-proportional, Walk<->Run continuity). */
+  private animPhase?: AnimPhaseTracker;
   /** Character layers: outline mode ("union" = one outline around body+layers, "body" = body only); crowd LOD zoom. */
   characterOpts = { outline: "union" as "union" | "body", minorLayerMinZoom: 0.75,
     /** ADR-269: character-only union silhouette outline (atlas texels; 0 = off) + RGBA colour, drawn even with the global
@@ -1439,7 +1442,7 @@ export class SpriteBatch {
       const as = an ? an.slot(i) : -1;
       let st = -1, t = 0; let dollAnim = "";
       if (as >= 0 && an) {
-        st = an.data.state[as]!; t = (tickTime - an.data.startTick[as]!) / cx.tickHz * (cx.bindings.animRate?.(e, st) ?? 1);
+        st = an.data.state[as]!; const baseRate = cx.bindings.animRate?.(e, st) ?? 1; const gSpeed = ps >= 0 ? Math.hypot(tx[ts]! - px[ps]!, ty[ts]! - py[ps]!) * cx.tickHz : -1; t = (this.animPhase ??= new AnimPhaseTracker()).sample(i, st, an.data.startTick[as]!, tickTime, cx.tickHz, baseRate, gSpeed, this.frameNo);
         // paper doll: body + wear play one shared anim (frame-aligned across multi-page sheets, e.g. swim/punch pages)
         if (st !== chSt) ch0 = cx.bindings.animChain?.(e, st, (tickTime - an.data.startTick[as]!) / cx.tickHz);
         const bai = bodyL && layers ? (ch0 ? atlas.sharedChainAnim(sid, layers, ch0, st) : atlas.sharedStateAnim(sid, layers, st)) : atlas.chainAnim(sid, ch0, st);

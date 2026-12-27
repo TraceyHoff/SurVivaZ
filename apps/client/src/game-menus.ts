@@ -58,14 +58,18 @@ export const GAME_MENUS: readonly MenuDef[] = [
   { id: "settings", title: "Settings", icon: "⚙", hotkeys: ["KeyO"], text: "" },
   { id: "guide", title: "Guide", icon: GUIDE_BOOK_ICON_FILE, hotkeys: [], text: "How everything in SurVivaZ works — controls, diseases, temperature, building, AI humans, animals and more." },
 ];
-const CSS = `.gm-modal{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(10,8,6,.55);
-padding:calc(8px + var(--sat,0px)) calc(8px + var(--sar,0px)) calc(8px + var(--sab,0px)) calc(8px + var(--sal,0px));box-sizing:border-box;pointer-events:auto;touch-action:pan-y}
-.gm-panel{background:#F6EAD2;color:#3B2433;border:3px solid #74432C;border-radius:14px;box-shadow:0 4px 0 #432C24;max-width:min(560px,94vw);max-height:100%;max-height:calc(100dvh - var(--sat,0px) - var(--sab,0px) - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;
-padding:12px 14px;display:flex;flex-direction:column;gap:10px;font:600 15px Fredoka,system-ui,sans-serif;box-sizing:border-box;min-width:min(300px,90vw)}
+const CSS = `@keyframes gm-backdrop-in{from{opacity:0}to{opacity:1}}
+@keyframes gm-panel-in{from{opacity:0;transform:translate3d(0,8px,0) scale(.975)}to{opacity:1;transform:none}}
+.gm-modal{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(10,8,6,.55);
+padding:calc(8px + var(--sat,0px)) calc(8px + var(--sar,0px)) calc(8px + var(--sab,0px)) calc(8px + var(--sal,0px));box-sizing:border-box;pointer-events:auto;touch-action:pan-y;animation:gm-backdrop-in .12s ease-out both}
+.gm-panel{background:#F6EAD2;color:#3B2433;border:3px solid #74432C;border-radius:14px;box-shadow:0 4px 0 #432C24;max-width:min(560px,94vw);max-height:100%;max-height:calc(100dvh - var(--sat,0px) - var(--sab,0px) - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;scroll-behavior:smooth;
+padding:12px 14px;display:flex;flex-direction:column;gap:10px;font:600 15px Fredoka,system-ui,sans-serif;box-sizing:border-box;min-width:min(300px,90vw);animation:gm-panel-in .14s cubic-bezier(.2,.9,.25,1) both}
+@media (prefers-reduced-motion:reduce){.gm-modal,.gm-panel{animation:none;scroll-behavior:auto}}
 .gm-panel header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}.gm-panel h2{margin:0;font-size:20px;color:#74432C;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gm-panel header [data-role=close]{flex-shrink:0}
 .gm-panel p{margin:0;font-size:14px}.gm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
 .gm-panel button,.gm-panel input,.gm-panel select{font:700 16px Fredoka,system-ui,sans-serif;min-height:44px;min-width:44px;border-radius:10px;box-sizing:border-box}
-.gm-panel button{color:#FFFAF0;background:#5A9A4A;border:3px solid #3B2433;box-shadow:0 3px 0 #2D5A2E;padding:6px 12px;cursor:pointer}
+.gm-panel button{color:#FFFAF0;background:#5A9A4A;border:3px solid #3B2433;box-shadow:0 3px 0 #2D5A2E;padding:6px 12px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .08s ease-out,filter .08s ease-out}
+.gm-panel button:active:not(:disabled){transform:translateY(1px) scale(.97)}
 .gm-panel button.alt{background:#C98A4B;box-shadow:0 3px 0 #74432C}
 .gm-panel input{border:3px solid #4A2F3D;background:#FFFAF0;color:#3B2433;padding:6px 10px}.gm-panel input[type=checkbox]{min-height:28px;min-width:28px}
 .gm-panel label{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:15px}

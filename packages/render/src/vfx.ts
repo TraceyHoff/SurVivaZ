@@ -45,6 +45,8 @@ export interface VfxEventLike { tick: number; def: { name?: string; type?: numbe
 
 export class VfxLayer {
   readonly active: VfxInstance[] = [];
+  /** Reusable pool for internal one-frame overlay instances (never exposed to caller .dead checks). */
+  private overlayPool: VfxInstance[] = [];
   private mappers = new Map<string, (ev: VfxEventLike) => VfxSpawn | VfxSpawn[] | null>();
   maxActive = 2048;
   /** Renderer clock (seconds); set by the renderer each frame. */
@@ -71,14 +73,54 @@ export class VfxLayer {
     const m = this.mappers.get(name); if (!m) return;
     const r = m(ev); if (!r) return; for (const s of Array.isArray(r) ? r : [r]) this.spawn(s);
   }
-  /** Drop expired effects. */
+  /** Spawn a one-frame overlay instance using the internal pool (zero per-frame allocations). */
+  private spawnOverlay(s: VfxSpawn): void {
+    if (this.active.length >= this.maxActive) { const ev = this.active.shift(); if (ev) { if (ev.overlay) this.overlayPool.push(ev); else ev.dead = true; } }
+    const v = this.overlayPool.pop();
+    if (v) {
+      v.spriteId = s.spriteId; v.x = s.x; v.y = s.y; v.z = s.z ?? 0; v.anim = s.anim ?? 0;
+      v.born = this.now - (s.age ?? 0); v.lifetime = Infinity; v.scale = s.scale ?? 1; v.facing = s.facing ?? 0;
+      v.emissive = s.emissive ?? true; v.flat = s.flat ?? false; v.alpha = s.alpha ?? 1;
+      v.vx = s.vx ?? 0; v.vy = s.vy ?? 0; v.vz = s.vz ?? 0; v.gravity = s.gravity ?? 0;
+      v.fade = s.fade ?? false; v.s0 = s.scaleCurve?.[0] ?? 1; v.s1 = s.scaleCurve?.[1] ?? 1;
+      v.overlay = true; delete v.dead;
+      if (s.sortBias !== undefined) v.sortBias = s.sortBias; else delete v.sortBias;
+      if (s.flipX) v.flipX = true; else delete v.flipX;
+      if (s.rotation) v.rotation = s.rotation; else delete v.rotation;
+      if (s.tint) v.tint = s.tint; else delete v.tint;
+      if (s.animTime !== undefined) v.animTime = s.animTime; else delete v.animTime;
+      if (s.shadowZ !== undefined) v.shadowZ = s.shadowZ; else delete v.shadowZ;
+      this.active.push(v);
+    } else {
+      this.active.push({
+        alpha: s.alpha ?? 1, overlay: true, spriteId: s.spriteId, x: s.x, y: s.y, z: s.z ?? 0,
+        anim: s.anim ?? 0, born: this.now - (s.age ?? 0), lifetime: Infinity, scale: s.scale ?? 1,
+        facing: s.facing ?? 0, emissive: s.emissive ?? true, flat: s.flat ?? false,
+        ...(s.sortBias !== undefined ? { sortBias: s.sortBias } : {}),
+        ...(s.flipX ? { flipX: true } : {}),
+        ...(s.rotation ? { rotation: s.rotation } : {}),
+        ...(s.tint ? { tint: s.tint } : {}),
+        ...(s.animTime !== undefined ? { animTime: s.animTime } : {}),
+        ...(s.shadowZ !== undefined ? { shadowZ: s.shadowZ } : {}),
+        vx: s.vx ?? 0, vy: s.vy ?? 0, vz: s.vz ?? 0, gravity: s.gravity ?? 0,
+        fade: s.fade ?? false, s0: s.scaleCurve?.[0] ?? 1, s1: s.scaleCurve?.[1] ?? 1,
+      });
+    }
+  }
+  /** Drop expired effects and recycle one-frame overlay instances. */
   update(now: number): void {
     const dt = Math.max(0, Math.min(0.1, now - this.now)); this.now = now; let w = 0;
-    for (const v of this.active) if (!v.overlay && now - v.born < v.lifetime) {
-      if (v.vx || v.vy || v.vz || v.gravity) { v.x += v.vx * dt; v.y += v.vy * dt; v.vz -= v.gravity * dt; v.z += v.vz * dt; }
-      this.active[w++] = v;
-    } else v.dead = true;
+    for (const v of this.active) {
+      if (!v.overlay && now - v.born < v.lifetime) {
+        if (v.vx || v.vy || v.vz || v.gravity) { v.x += v.vx * dt; v.y += v.vy * dt; v.vz -= v.gravity * dt; v.z += v.vz * dt; }
+        this.active[w++] = v;
+      } else if (v.overlay) {
+        this.overlayPool.push(v);
+      } else {
+        v.dead = true;
+      }
+    }
     this.active.length = w;
-    for (const o of this.overlay) this.spawn({ ...o, lifetime: Infinity }, true);
+    for (const o of this.overlay) this.spawnOverlay(o);
   }
 }

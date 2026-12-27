@@ -25,7 +25,15 @@ export class BackHistory {
  *  :focus-visible in Chrome (and `.gm-panel button:focus:not(:focus-visible)` hid it), so the pad user saw no cursor.
  *  Pad/keyboard navigation flags the document (`html[data-nav-focus]`, see markNavFocus) until the next pointer/touch press;
  *  while flagged, focus asks for a visible ring. Touch/mouse-opened menus show none. */
-export function focusVisible(el: HTMLElement | undefined): void { if (!el) return; el.focus({ focusVisible: navFocusActive() } as FocusOptions); el.scrollIntoView?.({ block: "nearest", inline: "nearest" }); revealAboveFooter(el); }
+export function prefersReducedMotion(): boolean {
+  try { return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
+}
+export function focusVisible(el: HTMLElement | undefined): void {
+  if (!el) return;
+  el.focus({ focusVisible: navFocusActive() } as FocusOptions);
+  try { el.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" }); } catch { el.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }
+  revealAboveFooter(el);
+}
 /** ADR-205: the sticky pad hint footer must never cover the focused control — scroll its panel so `el` ends above the footer. */
 export function revealAboveFooter(el: Element | null | undefined): void {
   if (!el || typeof getComputedStyle === "undefined") return;
