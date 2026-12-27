@@ -7646,7 +7646,8 @@
     "steel_throwing_knife": 7658,
     "stone_throwing_axe": 7659,
     "tactical_smg": 7660,
-    "wooden_shield": 7661
+    "wooden_shield": 7661,
+    "wood_bolt": 7662
   },
   "sounds": {
     "amb_rain": 1,

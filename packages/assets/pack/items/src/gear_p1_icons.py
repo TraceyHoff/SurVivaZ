@@ -616,6 +616,33 @@ def icon_explosive_bolt(c: CelCanvas):
     c.shine(24.4, 7.6, 0.85)
 
 
+
+def icon_wood_bolt(c: CelCanvas):
+    # Carved wooden crossbow quarrel with natural feather fletching and dark fire-hardened pointed tip
+    # Natural cream-and-tan split turkey-feather fletching (bottom-left)
+    c.poly([(4.4, 22.8), (10.2, 19.2), (11.6, 20.8), (7.0, 25.8)], "#ebe2cc", ol=True, ol_w=0.4)
+    c.poly([(6.4, 26.8), (11.0, 21.0), (12.8, 22.2), (8.8, 27.6)], "#c7ae82", ol=True, ol_w=0.4)
+    # Feather barb notches
+    c.line([(6.6, 22.8), (8.0, 21.8)], 0.7, "#8c724c")
+    c.line([(8.6, 25.4), (10.0, 24.0)], 0.7, "#8c724c")
+    # Carved stubby hardwood quarrel shaft
+    c.poly(capsule_pts(8.4, 23.6, 20.4, 11.6, 1.5, 1.35), "#b37b42", ol=True, shade=0.30, hl=0.26)
+    # Warm wood highlight along upper grain
+    c.line([(10.6, 20.6), (19.0, 12.2)], 0.9, "#dba668")
+    # Sinew/twine lashing behind fletching and collar before charred tip
+    c.line([(10.4, 19.6), (12.6, 21.8)], 1.2, "#dec599")
+    c.line([(18.0, 11.8), (20.4, 14.2)], 1.3, "#7a4c28")
+    # Dark fire-hardened tapered wooden point (charred umber/soot with subtle carved bevel)
+    tip = [
+        (18.6, 11.2), (21.0, 13.6),
+        (24.8, 10.6), (27.8, 4.4), (21.6, 7.4),
+    ]
+    c.poly(tip, "#47352a", ol=True, shade=0.34, hl=0.20)
+    # Fire-hardened bevel ridge highlight
+    c.line([(20.6, 11.4), (26.4, 5.8)], 0.9, "#8c6d56")
+    c.shine(25.2, 6.8, 0.7)
+
+
 # =============================================================================
 # EXPLOSIVES — ICONS (8)
 # =============================================================================
@@ -956,6 +983,8 @@ PAIR1_ICONS = [
     ("remote_c4", "item", icon_remote_c4),
     ("remote_detonator", "equipment", icon_remote_detonator),
     ("emp_grenade", "item", icon_emp_grenade),
+    # T1 Crossbow Ammo (added follow-up, index 36)
+    ("wood_bolt", "item", icon_wood_bolt),
 ]
 
 PAIR1_ARMED_EXPLOSIVES = [
