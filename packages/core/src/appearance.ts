@@ -1,6 +1,7 @@
 import { defineComponent } from "./component.js";
 import type { Entity } from "./entity.js";
 import type { World } from "./world.js";
+import { cosmeticAllowedForSex } from "./cosmeticSex.js";
 
 /**
  * Character customization (cosmetic paper-doll) contract. Pure data + helpers; no art, UI or rendering.
@@ -220,7 +221,7 @@ export function randomAppearance(cat: CosmeticCatalogLike, rnd: () => number, bo
   const body = BODY_TYPES[bt]!;
   const a = defaultAppearance(cat, bt); a.skinTone = Math.floor(rnd() * Math.max(1, cat.skinTones.length));
   const bySlot = new Map<string, number[]>();
-  for (let id = 1, miss = 0; miss < 256; id++) { const w = cat.wearable(id); if (!w) { miss++; continue; } miss = 0; if (w.bodies[body] && !w.unlockTags.length) { const l = bySlot.get(w.slot) ?? []; l.push(id); bySlot.set(w.slot, l); } }
+  for (let id = 1, miss = 0; miss < 256; id++) { const w = cat.wearable(id); if (!w) { miss++; continue; } miss = 0; if (w.bodies[body] && !w.unlockTags.length && cosmeticAllowedForSex(w.key, body)) { const l = bySlot.get(w.slot) ?? []; l.push(id); bySlot.set(w.slot, l); } }
   const optional = new Set(["hat", "accessory", "face"]);
   for (let i = 0; i < SLOT_COUNT; i++) {
     const slot = WEARABLE_SLOTS[i]!; const l = bySlot.get(slot) ?? [];

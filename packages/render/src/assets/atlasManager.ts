@@ -837,6 +837,9 @@ export class AtlasManager {
   setCharFootprint(r: number): void { if (r > 0 && Number.isFinite(r)) this.charFootprint = r; }
   wearScale(): number { const r = this.charFootprint; return r > 0.5 ? 1 : r > 0.25 ? 0.5 : 0.25; }
   private wearPool(): Pool | undefined { return this.pools.find((p) => p.cls === "wear"); }
+  /** A re-tier asked for the @2x wear pages (magnified doll) and the plan still chose 1x (budget / geometry): do not re-ask. */
+  private wear2xFutile = false;
+  private wear2xAsked = false;
   /** Colour bytes of one layer of the own wear array (vs rgbaBytes(S,S,true) in the shared array). */
   private ownLayerBytes(o: NonNullable<Pool["own"]>): number { if (o.palette) return o.palLayerBytes ?? 0; let b = 0, s = this.layerSize; for (let l = 0; l < o.levels; l++, s = Math.max(1, s >> 1)) b += o.fmt !== null ? blockBytes(s, s) : s * s * 4; return b; }
   /** ADR-647: per-layer VRAM of a palette pool (index array + per-slot palettes + the MID chain), and its per-slot bytes. */
@@ -1213,6 +1216,7 @@ export class AtlasManager {
   get needsRetier(): boolean {
     const own = this.tailPools().find((p) => p.own && !p.own.palette)?.own; if (own && own.levels < this.ownLevelsFor(this.tailPools())) return true; // zoomed out past the sampled mip range (more levels needed; fewer is never worth a rebuild)
     const wp = this.wearPool(); if (wp && wp.k <= 1 && wp.k < this.wearScale() && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(this.wearScale())) return true; // zoomed in: wear needs a crisper scale (a smaller one never triggers a rebuild)
+    if (!this.wear2xFutile && wp && wp.k === 1 && this.charFootprint > 1 && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(2)) return true; // magnified doll on a 1x wear pool: lift to the @2x pages
     if (this.groundRetierDue) return true; // ADR-829: winter/fall/spring ground pages booted unpinned at 1x/0.5x lift to crisp @2x/1x on reload
     if (this.coldDownscale >= 1 && this.downscale >= 1) return false;
     return this.atlases.some((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1 && this.liftable(a));
@@ -1279,6 +1283,7 @@ export class AtlasManager {
     const wanted = this.atlases.filter((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1).map((a) => [a.key, this.scaleOf(a)] as const);
     const sig0 = this.fitSig();
     try { for (const k of this.recentlyUsed) this.retiered.add(k);
+    { const wp = this.wearPool(); this.wear2xAsked = !!wp && wp.k === 1 && this.charFootprint > 1; }
     await this.rebuild(this.registry, new Map(this.atlases.map((a) => [a.key, a.source] as [string, AtlasSource])));
     // record POST-rebuild scales (rebuild replaced this.atlases and refit the tiers):
     // a later demotion below the scale the re-tier left the atlas at re-opens the
@@ -1286,6 +1291,7 @@ export class AtlasManager {
     for (const k of this.recentlyUsed) { const a = this.atlases.find((x) => x.key === k); if (a) this.retierScale.set(k, this.scaleOf(a)); }
     const lifted = wanted.some(([k, was]) => { const a = this.atlases.find((x) => x.key === k); return !!a && this.scaleOf(a) > was; });
     this.retierStats.runs++;
+    if (this.wear2xAsked) { const w2 = this.wearPool(); this.wear2xFutile = !!w2 && w2.k < 2; this.wear2xAsked = false; }
     if (wanted.length && !lifted && this.fitSig() === sig0) { this.futileFit = sig0; this.retierStats.futile++; } else this.futileFit = undefined;
     } finally { this.retierBusy = false; this.retierInflight = undefined; done(); }
     return true;
@@ -1899,12 +1905,16 @@ export class AtlasManager {
     // bodies: resident (see rebuild); @2x when the quality tier asks for it and every body has the @2x colour + tint mask
     // KTX2 (1760x1680 fits a layer; planPool's cap rule takes 2x only when it leaves half the free layers), else 1x
     if (lazy.length && (this.bodyPageKeys?.has(lazy[0]!.key) || isBodyAtlasKey(lazy[0]!.key))) {
-      const b2 = this.pageScale >= 2 && lazy.every((a) => { const p2 = a.source.pages?.find((q) => q.scale === 2); return !!p2?.ktx2 && !!p2.masksKtx2?.tintmask; });
+      // Magnified characters (footprint > 1 device px per 1x texel: desktop default zoom, phones, zoom-in) also take the
+      // @2x pages on any preset, so a close-up doll samples 2x art instead of magnifying 1x texels.
+      const b2 = (this.pageScale >= 2 || this.charFootprint > 1) && lazy.every((a) => { const p2 = a.source.pages?.find((q) => q.scale === 2); return !!p2 && (!!p2.ktx2 || this.palettePools) && (!!p2.masksKtx2?.tintmask || !!a.source.masks?.tintmask); });
       return (b2 ? [2, 1] : [1]).filter((k) => this.poolGeom(lazy, k).perLayer > 0);
     }
     // vehicles: 2x when any sheet has a 2x page (1x-only sheets are stored at 1x in their 2x slot, a.scale = 1)
     const two = (a: AtlasRT) => a.source.pages?.some((p) => p.scale === 2);
-    const has2 = this.pageScale >= 2 && (lazy.length && /^veh_/.test(lazy[0]!.key) ? lazy.some(two) : lazy.every(two));
+    const wearPool2 = lazy.length > 0 && lazy.every((a) => a.lazy?.pool === 0 || a.lazy?.pool === 5);
+    // wear / deferred doll pages: @2x whenever the doll is magnified (footprint > 1), on any preset
+    const has2 = (this.pageScale >= 2 || (wearPool2 && this.charFootprint > 1)) && (lazy.length && /^veh_/.test(lazy[0]!.key) ? lazy.some(two) : lazy.every(two));
     return (has2 ? [2, 1, 0.5, 0.25] : [1, 0.5, 0.25]).filter((k) => this.poolGeom(lazy, k).perLayer > 0);
   }
   /** Budget held back for the pool before the resident art is downscaled: minSlots at the smallest workable scale. */

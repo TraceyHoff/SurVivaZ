@@ -78,6 +78,14 @@ export const C2D_SIDE: Record<number, [number, number, number]> = {
 /** ADR-145: snap a sprite origin to a whole device pixel (x*s + o integer) so nearest-neighbour pixel art keeps even texel widths. */
 export function snapPx(v: number, s: number, o: number): number { return s >= 1 ? (Math.round(v * s + o) - o) / s : v; }
 
+/**
+ * Character all-zoom sampling (Canvas2D): a paper doll magnified on screen (device px per 1x texel > 1) asks for the
+ * @2x page; the draw is nearest-sampled unless the chosen source is minified (source texels denser than device px),
+ * in which case high-quality smoothing downsamples cleanly. `pageScale` is the page actually drawn (2 or 1).
+ */
+export function dollSampling(devicePxPerTexel: number, pageScale: number): { want2x: boolean; smooth: boolean } {
+  return { want2x: devicePxPerTexel > 1.001, smooth: devicePxPerTexel / pageScale < 0.999 };
+}
 /** ADR-522: clip-rect half-width (pivot-relative px) for the rider window band: far wider than any doll, so the
  *  band clips rows only (beltline..roof); the glass sheen is as wide as the rider, so the vehicle body outside the
  *  rider stays untouched. */
@@ -399,17 +407,30 @@ export class Canvas2DRenderer {
     const look = getAppearance(world, e); if (!look) return spriteId;
     try { const ls = apB.mapLayers(e, apB.resolve(look as never, 0, {}) as readonly { sprite: number; slot: string }[]); return ls.find((l) => l.slot === "body")?.sprite ?? spriteId; } catch { return spriteId; }
   }
-  private layerImage(p: PreviewLayer2D): { img: CanvasImageSource; x: number; y: number } | null {
-    const img = this.image(p.ref.atlas.key); if (!img) return null; const r = p.ref, l = p.layer;
-    if ((l.tintR === undefined && l.tintG === undefined) || typeof document === "undefined") return { img, x: r.x, y: r.y };
-    const key = `${r.atlas.key}|${r.x},${r.y},${r.w},${r.h}|${l.tintR}|${l.tintG}|${l.tintMode}|${l.tintStrength}`; const c0 = this.tinted.get(key); if (c0) return { img: c0, x: 0, y: 0 };
-    const mi = p.maskUrl ? this.urlImage(p.maskUrl) : null; if (p.maskUrl && !mi) return { img, x: r.x, y: r.y };
-    const c = document.createElement("canvas"); c.width = r.w; c.height = r.h; const g = c.getContext("2d", { willReadFrequently: true }); if (!g) return { img, x: r.x, y: r.y };
-    g.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
-    try { const d = g.getImageData(0, 0, r.w, r.h); let mask: Uint8ClampedArray | undefined;
-      if (mi) { const mc = document.createElement("canvas"); mc.width = r.w; mc.height = r.h; const mg = mc.getContext("2d", { willReadFrequently: true })!; mg.drawImage(mi, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); mask = mg.getImageData(0, 0, r.w, r.h).data; }
+  /** @2x page URL of a character atlas, when the source kept one. */
+  private twoXUrl(atlasKey: string): string | undefined { return this.sources.get(atlasKey)?.pages?.find((q) => q.scale === 2)?.url; }
+  /**
+   * Paper-doll layer image. `want2x`: the doll is magnified on screen, so draw the @2x page (frame rects are 1x px,
+   * so the caller multiplies the source rect by the returned `ps`). Falls back to 1x while the @2x page loads.
+   */
+  private layerImage(p: PreviewLayer2D, want2x = false): { img: CanvasImageSource; x: number; y: number; ps: number } | null {
+    const r = p.ref, l = p.layer;
+    let ps = 1; let img: CanvasImageSource | null = null;
+    const u2 = want2x ? this.twoXUrl(r.atlas.key) : undefined;
+    if (u2) { const im2 = this.urlImage(u2); if (im2) { img = im2; ps = 2; } }
+    if (!img) img = this.image(r.atlas.key);
+    if (!img) return null;
+    if ((l.tintR === undefined && l.tintG === undefined) || typeof document === "undefined") return { img, x: r.x * ps, y: r.y * ps, ps };
+    const key = `${r.atlas.key}|${ps}|${r.x},${r.y},${r.w},${r.h}|${l.tintR}|${l.tintG}|${l.tintMode}|${l.tintStrength}`; const c0 = this.tinted.get(key); if (c0) return { img: c0, x: 0, y: 0, ps };
+    const mi = p.maskUrl ? this.urlImage(p.maskUrl) : null; if (p.maskUrl && !mi) return { img, x: r.x * ps, y: r.y * ps, ps };
+    const W = r.w * ps, H = r.h * ps;
+    const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); if (!g) return { img, x: r.x * ps, y: r.y * ps, ps };
+    g.imageSmoothingEnabled = false;
+    g.drawImage(img, r.x * ps, r.y * ps, W, H, 0, 0, W, H);
+    try { const d = g.getImageData(0, 0, W, H); let mask: Uint8ClampedArray | undefined;
+      if (mi) { const mc = document.createElement("canvas"); mc.width = W; mc.height = H; const mg = mc.getContext("2d", { willReadFrequently: true })!; mg.imageSmoothingEnabled = false; mg.drawImage(mi, r.x, r.y, r.w, r.h, 0, 0, W, H); mask = mg.getImageData(0, 0, W, H).data; }
       tintPixels(d.data, mask, l); g.putImageData(d, 0, 0); } catch { /* tainted: untinted */ }
-    if (this.tinted.size > 512) this.tinted.clear(); this.tinted.set(key, c); return { img: c, x: 0, y: 0 };
+    if (this.tinted.size > 512) this.tinted.clear(); this.tinted.set(key, c); return { img: c, x: 0, y: 0, ps };
   }
 
   /** ADR-184: cached per-chunk shore tints (re-derived when this chunk or a neighbour changes). */
@@ -1149,9 +1170,15 @@ export class Canvas2DRenderer {
           const occA = this.occAlpha(world, it.e, occ, it.front, bRect, body ? body.ref.anchorY * k : 0, 0, isActor);
           // ADR-522: clip every layer to the window band, then glass over the clipped doll (same band on WebGL2)
           if (band) { g.save(); g.translate(snapPx(it.sx + bx, s, ox), snapPx(it.sy + by, s, oy)); g.beginPath(); g.rect(-RIDER_WINDOW_HALF_W, band.y, RIDER_WINDOW_HALF_W * 2, band.h); g.clip(); }
-          for (const p of ls) { const li = this.layerImage(p); if (!li) continue; const r = p.ref;
+          // All-zoom crispness: magnified dolls (device px per 1x texel > 1) draw the @2x page with nearest sampling so
+          // close-ups stay razor sharp; minified dolls (< 1) use high-quality smoothing for clean, halo-free silhouettes.
+          const dollDev = s * k; const want2x = dollSampling(dollDev, 1).want2x;
+          const prevSmooth = g.imageSmoothingEnabled;
+          for (const p of ls) { const li = this.layerImage(p, want2x); if (!li) continue; const r = p.ref;
             g.save(); g.translate(snapPx(it.sx + bx, s, ox), snapPx(it.sy + by, s, oy)); fx(); if (occA < 1) g.globalAlpha = occA; if (r.flipX) g.scale(-1, 1);
-            g.drawImage(li.img, li.x, li.y, r.w, r.h, (p.dx - r.anchorX) * k, (p.dy - r.anchorY) * k, r.w * k, r.h * k); g.restore(); stats.drawCalls++; }
+            g.imageSmoothingEnabled = dollSampling(dollDev, li.ps).smooth; if (g.imageSmoothingEnabled) g.imageSmoothingQuality = "high";
+            g.drawImage(li.img, li.x, li.y, r.w * li.ps, r.h * li.ps, (p.dx - r.anchorX) * k, (p.dy - r.anchorY) * k, r.w * k, r.h * k); g.restore(); stats.drawCalls++; }
+          g.imageSmoothingEnabled = prevSmooth;
           if (band) { const halfW = (body ? body.ref.w : Math.max(...ls.map((p) => p.ref.w))) * k / 2 + 2; g.globalAlpha = occA; if (rw?.glass) recordGlass(rw.glass, snapPx(it.sx + bx, s, ox), snapPx(it.sy + by, s, oy), band, k); else drawRiderGlass(g, band, halfW); g.restore(); }
           if (anim.startsWith("sleep_lie")) {
             const zzzId = reg!.ids.sprites.tryId("fx_sleep_zzz");

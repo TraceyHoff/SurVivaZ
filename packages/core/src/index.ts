@@ -29,3 +29,4 @@ export * from "./stalls.js";
 export * from "./appearance.js";
 export * from "./ai.js";
 export * from "./anim.js";
+export * from "./cosmeticSex.js";

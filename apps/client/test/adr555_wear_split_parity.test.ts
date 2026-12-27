@@ -27,7 +27,7 @@ describe("ADR-555 client boot manifest / lazy wear parity", () => {
     const boot = await loadMergedManifestWith(idx.fragments, { get: recordingGet, artUrl: ART, excludeWearShards: true });
     const server = await loadMergedPackManifest();
     expect(fetched.filter((u) => /manifest\.customization\.(hair|hat|top|bottom|shoes|accessory|face|eyes|hands)\.json/.test(u))).toEqual([]);
-    expect(boot.deferredWearShards.map((s) => s.category)).toEqual([...WEAR_SHARD_CATEGORIES]);
+    expect([...new Set(boot.deferredWearShards.map((s) => s.category))]).toEqual([...WEAR_SHARD_CATEGORIES]); // hair = hair.1 + hair.2 shards
     expect(boot.fragments).toEqual(server.fragments);
     const bootReg = boot.result.registry, serverReg = server.result.registry;
     expect(bootReg.ids.sprites.tryId("cz_top_tee_male")).toBeUndefined();
@@ -56,7 +56,7 @@ describe("ADR-555 client boot manifest / lazy wear parity", () => {
     const boot = await loadMergedManifestWith(idx.fragments, { get: delayedGet, artUrl: ART, excludeWearShards: true });
     expect(maxInFlight).toBeGreaterThanOrEqual(6);
     expect(maxInFlight).toBeLessThanOrEqual(MANIFEST_LOAD_CONCURRENCY);
-    expect(boot.deferredWearShards).toHaveLength(9);
+    expect(boot.deferredWearShards).toHaveLength(10); // 9 wear categories, hair split into hair.1 + hair.2
   });
 
   it("IsoView boots with a wear-less catalog and loads wear on demand (source pins)", async () => {

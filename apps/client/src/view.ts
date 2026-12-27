@@ -603,13 +603,15 @@ export class IsoView {
       const inWorld = this.wearLoadInWorld;
       this.wearLoad = (async () => {
         const io = this.wearIO; if (!io) return;
-        const cats = this.deferredWearShards.map((s) => s.category);
+        // hair ships as two shards (hair.1 + hair.2) that share the category "hair"; loadWearShard merges every
+        // shard of a category at once, so load each category once (a second call would reject "already merged").
+        const cats = [...new Set(this.deferredWearShards.map((s) => s.category))];
         await Promise.all(cats.map((c) => loadWearShard(this.registry, c, io)));
         this.deferredWearShards = [];
         const sources = new Map(this.renderer.atlas.sources);
         for (const [k, src] of sourcesFromManifest(this.registry, `${this.wearArtPackBase}manifest.json`, {}, { probeSiblings: false })) {
           if (sources.has(k)) continue;
-          if (/(^|\/)customization\//.test(this.registry.atlases.get(k)?.image ?? "")) delete src.pages;
+          // Character @2x pages stay available: magnified dolls pick the 2x art (character pools), Canvas2D draws it when magnified.
           sources.set(k, src);
         }
         if (!inWorld) setResizeSlicing(false);
@@ -717,7 +719,7 @@ export class IsoView {
     // forced a SECOND full 417-image setRegistry() rebuild. Overlapping shard JSON loads with
     // painted keeps boot manifest excludeWearShards: true (ADR-555) while avoiding the 2nd rebuild.
     const wearPreload = bootWearShards.length && q0.get("cz") !== "0"
-      ? Promise.all(bootWearShards.map((s) => loadWearShard(registry, s.category, wearIO))).then(() => true, (e) => { console.warn("[view] boot wear shards failed; deferring", e); return false; })
+      ? Promise.all([...new Set(bootWearShards.map((s) => s.category))].map((c) => loadWearShard(registry, c, wearIO))).then(() => true, (e) => { console.warn("[view] boot wear shards failed; deferring", e); return false; })
       : Promise.resolve(false);
     void wearPreload.then(() => { ov.onCatalogReady?.(registry.cosmetics?.size ? registry.cosmetics : undefined); });
     const paintPool = createPaintWorkerPool();
@@ -785,7 +787,7 @@ export class IsoView {
     // Paper-doll layers are ON by default: Render streams wearable pages through a refcounted pool within the VRAM budget
     // (renderer.vram). ?cz=0 turns them off; under ?gl=lowend only the nearest DRESSED_LOWEND characters are dressed.
     const custom = [...registry.atlases.values()].filter((a) => /(^|\/)customization\//.test(a.image)).map((a) => a.key);
-    for (const k of custom) { const src = sources.get(k); if (src) delete src.pages; } // 1x only for paper-doll layers
+    // Character @2x pages stay available (were stripped to 1x): magnified dolls pick the 2x art.
     lowendDress = renderer.capabilities.lowEnd || renderer.capabilities.flags.includes("lowend");
     if (q0.get("cz") === "1") lowendDress = false;
     if (custom.length && q0.get("cz") === "0") {
@@ -818,7 +820,7 @@ export class IsoView {
       if (ok) {
         for (const [k, src] of sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false })) {
           if (sources.has(k)) continue;
-          if (/(^|\/)customization\//.test(registry.atlases.get(k)?.image ?? "")) delete src.pages;
+          // Character @2x pages stay available (see the boot note above).
           sources.set(k, src);
         }
         bootWearShards = [];

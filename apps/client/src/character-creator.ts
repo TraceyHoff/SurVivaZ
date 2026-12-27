@@ -26,7 +26,7 @@ import { iconUrl } from "./game-icons.js";
 import { randomName } from "./random-names.js";
 import { UINav } from "./ui-nav.js";
 import { CharacterPreview2D, coreAppearanceBinding, createCharacterPreview, parseCharArt, withCharArt, type AtlasSource, type CharacterPreview, type PreviewAbortSignal } from "@engine/render";
-import { BODY_TYPES, SLOT_COUNT, WEARABLE_SLOTS, defaultAppearance, mapLegacySkinTone, slotIndex, SKIN_TONE_SCHEME, swatchColor, type AppearanceValue, type CosmeticCatalogLike, type WearableDef, type WearableSlot } from "@engine/core";
+import { BODY_TYPES, SLOT_COUNT, WEARABLE_SLOTS, defaultAppearance, mapLegacySkinTone, slotIndex, SKIN_TONE_SCHEME, swatchColor, cosmeticAllowedForSex, type AppearanceValue, type CosmeticCatalogLike, type WearableDef, type WearableSlot } from "@engine/core";
 
 export type CharacterSaveKind = "singleplayer" | "hosted" | "remote";
 /** `skinScheme` (ADR-245): palette of appearance.skinTone; absent / < SKIN_TONE_SCHEME = the legacy 12-tone palette. */
@@ -103,7 +103,8 @@ export function randomLook(cat: CosmeticCatalogLike, rnd: () => number = Math.ra
   // Task 23: a new survivor starts with no clothes, even if the catalog ships clothing defaults.
   for (const s of WEARABLE_SLOTS) if (!CREATOR_SLOTS.includes(s)) v.parts[slotIndex(s)] = 0;
   v.skinTone = pick(p.skin); const hairCol = pick(p.hair);
-  for (const s of CREATOR_SLOTS) { const opts = o[s]; const i = slotIndex(s); if (!opts.length) continue;
+  const body0 = BODY_TYPES[bodyType] ?? "male";
+  for (const s of CREATOR_SLOTS) { const all = o[s]; const sexed = all.filter((w) => cosmeticAllowedForSex(w.key, body0)); const opts = sexed.length ? sexed : all; const i = slotIndex(s); if (!opts.length) continue;
     const none = OPTIONAL.has(s) ? 1 : 0; const k = pick(opts.length + none); v.parts[i] = k < opts.length ? opts[k]!.id : 0;
     // Task 25: the face rolls its own hair-palette colour — it no longer inherits the hair colour
     // (the old shared hairCol put the hair tint on the face slot for every random look, bald or not).
