@@ -9,6 +9,8 @@ import { mountUi } from "./ui-root.js";
 import { backendLine, navigatorGpu, startGpuProbe } from "./gpu-probe.js";
 import { webGpuSelectLine } from "./webgpu-select.js";
 import { parityLine } from "./webgpu-parity.js";
+import { LongFrameRecorder } from "./long-frames.js";
+import type { ServerTelemetry } from "./local-worker-protocol.js";
 import type { IsoRenderer } from "@engine/render";
 
 export interface DiagSources { renderer(): IsoRenderer | undefined; entities(): number; tick(): number; snapshot(): { received: boolean; latestTick: number; snapshots: number } | undefined; player(): unknown;
@@ -18,8 +20,11 @@ export interface DiagSources { renderer(): IsoRenderer | undefined; entities(): 
   serverLocation?(): string | undefined;
   /** ADR-860: the local server's own telemetry (worst / mean world.step ms over its retained
    *  window + NetServer snapshot-budget deferrals), polled by main.ts under ?diag=1 only.
-   *  Undefined for remote guests and before the first poll answers. */
-  serverTelemetry?(): { tickWorstMs: number; tickMeanMs: number; deferred: number } | undefined;
+   *  Undefined for remote guests and before the first poll answers.
+   *  ADR-893: + worst-tick age, slowest system, persistence round stats. */
+  serverTelemetry?(): ServerTelemetry | undefined;
+  /** ADR-893: context tags for the long-frame recorder (moving/idle, menu, border, tier, save). */
+  longFrameTags?(): string[] | undefined;
   /** World spawn points (ADR-106) and the seed they were computed for. */
   spawnPoints?(): { seed: number; points: { x: number; y: number }[] } | undefined;
   /** ADR-566: structure dump text (pieces + terrain heights near the camera) on demand; undefined when no world is live. */
@@ -72,8 +77,13 @@ export async function copyDiagText(text: string, deps: DiagCopyDeps = {}): Promi
   try { return fb(text); } catch { return false; }
 }
 
-export function startDiag(src: DiagSources): { afterRender(): void } | undefined {
+export function startDiag(src: DiagSources): { afterRender(): void; phase(name: "pump" | "advance" | "poll" | "render", ms: number): void; markEntry(): void } | undefined {
   if (new URLSearchParams(location.search).get("diag") !== "1") return undefined;
+  // ADR-893: persistent long-frame recorder, armed before the game loop's rAF exists
+  // (startDiag runs at module scope in main.ts) so entry/loading pauses are captured and
+  // each heartbeat sees the previous frame's completed phase split.
+  const longFrames = new LongFrameRecorder({ tags: () => src.longFrameTags?.() ?? [] });
+  longFrames.start();
   addEventListener("error", (e) => { lastError = `${e.message} @${e.filename?.split("/").pop()}:${e.lineno}`; });
   addEventListener("unhandledrejection", (e) => { lastError = `unhandled: ${String((e as PromiseRejectionEvent).reason).slice(0, 200)}`; });
   const ce = console.error.bind(console), cw = console.warn.bind(console);
@@ -186,7 +196,9 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
       // stall the client absorbed; matching spikes in both are the rubber-band signature; a
       // climbing deferred count with healthy srvTick points at the 16 KiB snapshot budget instead.
       const srvT = src.serverTelemetry?.();
-      L.push(`hitch frameMax ${frameMax.toFixed(1)}ms terr ${terrBuilds} builds ${terrMs.toFixed(1)}ms visit ${visitBuilds} pages q${pagesQMax}+${pagesIMax} retier ${retierRuns} snapGap ${snapGapMax.toFixed(0)}ms${srvT ? ` srvTick worst ${srvT.tickWorstMs.toFixed(1)}ms avg ${srvT.tickMeanMs.toFixed(1)}ms deferred ${srvT.deferred}` : ""}`);
+      L.push(`hitch frameMax ${frameMax.toFixed(1)}ms terr ${terrBuilds} builds ${terrMs.toFixed(1)}ms visit ${visitBuilds} pages q${pagesQMax}+${pagesIMax} retier ${retierRuns} snapGap ${snapGapMax.toFixed(0)}ms${srvT ? ` srvTick worst ${srvT.tickWorstMs.toFixed(1)}ms avg ${srvT.tickMeanMs.toFixed(1)}ms deferred ${srvT.deferred} worstAge ${srvT.tickWorstAgeMs >= 0 ? `${(srvT.tickWorstAgeMs / 1000).toFixed(1)}s` : "-"} topSys ${srvT.topSystem || "-"} ${srvT.topSystemMs.toFixed(1)}ms` : ""}`);
+      // ADR-893: autosave attribution — round cadence vs pause cadence, encode vs commit.
+      if (srvT?.persist) { const p = srvT.persist; L.push(`persist rounds ${p.rounds} last ${p.lastRoundChunks} chunks encode ${p.lastRoundEncodeMs.toFixed(1)}ms/${p.lastRoundTicks} ticks dirty ${p.dirtyChunks} maxTick ${p.maxTickMs.toFixed(1)}ms commit ${p.lastCommitMs.toFixed(1)}ms pending ${p.pendingBatches}`); }
       const lc = src.loadCost?.(); if (lc) L.push(lc);
       // ADR-543: plain worker-vs-in-tab line (the `local server <state>` line below is only the lifecycle
       // state — running/connecting/... — it never said where the server runs; the console-only log in
@@ -208,6 +220,9 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
       // be able to say how far it got.
       const lc = src.loadCost?.(); if (lc) L.push(lc);
     }
+    // ADR-893: the persistent long-frame records (never reset — screenshot after a pause,
+    // whenever convenient; the evidence no longer evaporates with the 500 ms window).
+    L.push(...longFrames.lines());
     const s = src.snapshot();
     const sd = r?.sceneDiag; if (sd) L.push(`view entities ${sd.entities} player eid ${sd.playerEid ?? "none"} cam target ${sd.cameraTarget ? `${sd.cameraTarget.kind} ${sd.cameraTarget.x.toFixed(1)},${sd.cameraTarget.y.toFixed(1)}` : "none"} local server ${sd.localServer ?? "?"} snapshots ${sd.snapshots ?? "?"}${sd.lastError ? ` scene error: ${sd.lastError}` : ""}`);
     L.push(`entities ${src.entities()} player ${src.player() !== undefined ? "yes" : "no"} snapshot ${s ? `${s.received ? "yes" : "NO"} tick ${s.latestTick} n=${s.snapshots}` : "no session"}`);
@@ -218,19 +233,32 @@ export function startDiag(src: DiagSources): { afterRender(): void } | undefined
     readoutLines = L; paint(); // ADR-802: paint shows the summary line collapsed, the full readout expanded
     frameMax = 0; terrBuilds = 0; terrMs = 0; snapGapMax = 0; pagesQMax = 0; pagesIMax = 0; visitBuilds = 0; retierRuns = 0; // ADR-795/797: window counters restart
   }, 500);
-  return { afterRender(): void {
+  return {
+    // ADR-893: main.ts feeds the frame body's phase timings + the entry stamp (diag-only).
+    phase(name, ms): void { longFrames.phase(name, ms); },
+    markEntry(): void { longFrames.markEntry(); },
+    afterRender(): void {
     // ADR-795: per-frame hitch counters. This handle exists only under ?diag=1, so the cost is diag-only.
     const nowA = performance.now();
     if (lastFrameAt) frameMax = Math.max(frameMax, nowA - lastFrameAt);
     lastFrameAt = nowA;
-    const fs = src.renderer()?.stats as unknown as { terrainBuilds?: number; terrainBuildMs?: number; terrainVisitBuilds?: number } | undefined;
+    const fs = src.renderer()?.stats as unknown as { terrainBuilds?: number; terrainBuildMs?: number; terrainVisitBuilds?: number; cpuMs?: number; phases?: Record<string, number> } | undefined;
     if (fs) { terrBuilds += fs.terrainBuilds ?? 0; terrMs += fs.terrainBuildMs ?? 0; visitBuilds += fs.terrainVisitBuilds ?? 0; }
     // ADR-797: sample the page-in backlog + re-tier count every frame (cheap getters), keep window maxima / deltas.
     const at = src.renderer()?.atlas as unknown as { pageInBacklog?: { queue: number; inflight: number }; retierStats?: { runs: number } } | undefined;
     if (at?.pageInBacklog) { pagesQMax = Math.max(pagesQMax, at.pageInBacklog.queue); pagesIMax = Math.max(pagesIMax, at.pageInBacklog.inflight); }
-    if (at?.retierStats) { if (lastRetierRuns >= 0) retierRuns += at.retierStats.runs - lastRetierRuns; lastRetierRuns = at.retierStats.runs; }
+    let retierDelta = 0;
+    if (at?.retierStats) { if (lastRetierRuns >= 0) { retierDelta = at.retierStats.runs - lastRetierRuns; retierRuns += retierDelta; } lastRetierRuns = at.retierStats.runs; }
     const sn = src.snapshot();
-    if (sn && sn.snapshots !== lastSnapN) { if (lastSnapN >= 0 && lastSnapAt) snapGapMax = Math.max(snapGapMax, nowA - lastSnapAt); lastSnapAt = nowA; lastSnapN = sn.snapshots; }
+    let snapGap = 0;
+    if (sn && sn.snapshots !== lastSnapN) { if (lastSnapN >= 0 && lastSnapAt) { snapGap = nowA - lastSnapAt; snapGapMax = Math.max(snapGapMax, snapGap); } lastSnapAt = nowA; lastSnapN = sn.snapshots; }
+    // ADR-893: the same per-frame counters into the long-frame recorder, so a recorded gap
+    // carries THIS frame's terrain/page/re-tier/snapshot deltas and render phase split.
+    longFrames.frameStats({
+      terrBuilds: fs?.terrainBuilds ?? 0, terrMs: fs?.terrainBuildMs ?? 0, visitBuilds: fs?.terrainVisitBuilds ?? 0,
+      pagesQ: at?.pageInBacklog?.queue ?? 0, pagesI: at?.pageInBacklog?.inflight ?? 0,
+      retierDelta, snapGapMs: snapGap, renderMs: fs?.cpuMs, phases: fs?.phases,
+    });
     if (!want) return; want = false; const r = src.renderer(); if (!r) return;
     // ADR-652: Canvas2D sessions have no GL (r.gl is undefined there) — the error/pixel
     // readback is WebGL-only; reading it unguarded threw a frame error every tick on Xbox.

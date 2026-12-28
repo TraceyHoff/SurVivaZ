@@ -50,6 +50,43 @@ export const currentPhaseKey = (world: World): "night" | "dawn" | "day" | "dusk"
 const paths = new WeakMap<World, Map<Entity, { tiles: [number, number][]; i: number }>>();
 const pathsOf = (w: World): Map<Entity, { tiles: [number, number][]; i: number }> => { let m = paths.get(w); if (!m) paths.set(w, (m = new Map())); return m; };
 
+/** ADR-893: zombie repath budget — at most this many findPath A* searches per tick across all
+ *  zombies (mirrors creature_nav's NAV.pathBudgetPerTick, ADR-814). At the 97-zombie cap with
+ *  think every 5 ticks, ~19 thinkers a tick could each run a radius-32 / 4000-expansion search
+ *  in one tick (a walled player / horde siege makes every goal unreachable, so every search
+ *  runs to its expansion cap). The rest queue FIFO and re-ask at their next think. */
+export const ZOMBIE_REPATH_BUDGET_PER_TICK = 4;
+/** ADR-893: how long an un-refreshed repath request keeps its queue slot (creature_nav parity). */
+export const ZOMBIE_REPATH_QUEUE_EXPIRY_TICKS = 40;
+interface ZombieRepathSys { queue: { e: Entity; at: number }[]; tick: number; used: number; total: number }
+const zombieRepathSys = new WeakMap<World, ZombieRepathSys>();
+const repathSysOf = (w: World): ZombieRepathSys => { let s = zombieRepathSys.get(w); if (!s) zombieRepathSys.set(w, (s = { queue: [], tick: -1, used: 0, total: 0 })); return s; };
+/** ADR-893: total zombie findPath searches run in this world (test / diag hook for the budget). */
+export function zombieRepathsComputed(w: World): number { return repathSysOf(w).total; }
+/** ADR-893: zombie repath requests currently waiting for budget. */
+export function zombieRepathsQueued(w: World): number { return repathSysOf(w).queue.length; }
+/**
+ * ADR-893: may zombie `z` run its repath A* this tick? FIFO, creature_nav's navRoutePermit
+ * shape: requests queue in arrival order, the first ZOMBIE_REPATH_BUDGET_PER_TICK live
+ * requests per tick are served (counted when served); a request whose owner has not re-asked
+ * for ZOMBIE_REPATH_QUEUE_EXPIRY_TICKS is dropped (it re-queues on its next think), as is a
+ * dead entity's. Deterministic: queue order is call order, service depends only on
+ * (tick, queue, used). Under the budget (normal play) every repath runs exactly as before.
+ */
+function zombieRepathPermit(w: World, z: Entity, now: number): boolean {
+  const s = repathSysOf(w);
+  if (s.tick !== now) { s.tick = now; s.used = 0; }
+  for (let i = s.queue.length - 1; i >= 0; i--) { const q = s.queue[i]!; if (!w.isAlive(q.e) || now - q.at > ZOMBIE_REPATH_QUEUE_EXPIRY_TICKS) s.queue.splice(i, 1); }
+  const qi = s.queue.findIndex((q) => q.e === z);
+  if (qi < 0) {
+    if (s.queue.length === 0 && s.used < ZOMBIE_REPATH_BUDGET_PER_TICK) { s.used++; s.total++; return true; }
+    s.queue.push({ e: z, at: now }); return false;
+  }
+  s.queue[qi]!.at = now; // the owner is still asking: the slot stays live
+  if (qi < ZOMBIE_REPATH_BUDGET_PER_TICK - s.used) { s.queue.splice(qi, 1); s.used++; s.total++; return true; }
+  return false;
+}
+
 export function spawnZombie(world: World, kind: number | string, x: number, y: number, variant = 0): Entity {
   const defs = gameplayDefs(world); const id = typeof kind === "string" ? defs.zombieId(kind) : kind;
   const def = defs.zombies.get(id); if (!def) throw new Error(`unknown zombie ${kind}`);
@@ -322,13 +359,18 @@ export function zombieAISystem(world: World, dt: number): void {
         }
       }
       const st2 = br.data.state[s]! as ZState;
-      if (st2 === ZState.Wander && (!ps.has(z) || world.tick >= br.data.repathAt[s]!)) {
+      // ADR-893: the repath A* is budgeted per tick (zombieRepathPermit). The permit is asked
+      // BEFORE the wander goal re-roll, so a deferred repath keeps its goal and its due
+      // repathAt untouched and simply re-asks at the next think — only the timing spreads.
+      const wantsRepath = st2 !== ZState.AttackPlayer && (world.tick >= br.data.repathAt[s]! || !ps.has(z));
+      const repathOk = wantsRepath && zombieRepathPermit(world, z, world.tick);
+      if (repathOk && st2 === ZState.Wander && (!ps.has(z) || world.tick >= br.data.repathAt[s]!)) {
         const rng = world.rngFor("zwander", world.getField(z, NetId, "id") ?? z);
         br.data.goalX[s] = br.data.homeX[s]! + rng.range(-ai.wanderRadius, ai.wanderRadius);
         br.data.goalY[s] = br.data.homeY[s]! + rng.range(-ai.wanderRadius, ai.wanderRadius);
         br.data.repathAt[s] = 0;
       }
-      if (st2 !== ZState.AttackPlayer && (world.tick >= br.data.repathAt[s]! || !ps.has(z))) {
+      if (repathOk) {
         br.data.repathAt[s] = world.tick + ai.repathTicks;
         const p = findPath(world, Math.floor(x), Math.floor(y), Math.floor(br.data.goalX[s]!), Math.floor(br.data.goalY[s]!), breakTicks);
         if (p) {

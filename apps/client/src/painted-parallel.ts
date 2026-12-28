@@ -61,7 +61,7 @@ import { FOOTPRINT_ATLAS_KEY, TRACK_ATLAS_KEY, footprintSpecs, paintFootprintPix
 import { paintWeaponAtlases, weaponSpecs } from "./adr774-art.js";
 import type { PaintedCacheEnv } from "./painted-cache.js";
 import type { PaintedAtlasInput } from "./painted-cache.js";
-import type { PaintWorkerRequest, PaintWorkerResponse } from "./paint-worker.js";
+import type { PaintCloseRequest, PaintClosedAck, PaintWorkerRequest, PaintWorkerResponse } from "./paint-worker.js";
 
 let cachedDefs: PaintedGroupDef[] | undefined;
 
@@ -138,11 +138,15 @@ export async function paintPaintedGroups(
 
 /** Minimal structural view of a paint Worker (real `Worker` or a test fake). */
 export interface PaintWorkerLike {
-  postMessage(msg: PaintWorkerRequest, transfer?: Transferable[]): void;
-  onmessage: ((e: { data: PaintWorkerResponse }) => void) | null;
+  postMessage(msg: PaintWorkerRequest | PaintCloseRequest, transfer?: Transferable[]): void;
+  onmessage: ((e: { data: PaintWorkerResponse | PaintClosedAck }) => void) | null;
   onerror: ((e: unknown) => void) | null;
   terminate(): void;
 }
+
+/** ADR-893: how long the pool waits for a retiring worker's close ack before falling back to
+ *  terminate() (the ADR-849 palette pattern; a wedged worker must still be reapable). */
+export const PAINT_CLOSE_ACK_MS = 5_000;
 
 /** Pool size: 2–4 workers — the render thread and the local-server worker keep cores too. */
 export function paintWorkerPoolSize(): number {
@@ -157,7 +161,7 @@ interface PaintJob {
   reject: (e: Error) => void;
 }
 interface PendingPaintJob extends PaintJob { timer: ReturnType<typeof setTimeout>; slot: PaintSlot }
-interface PaintSlot { worker: PaintWorkerLike; busy: boolean; jobId: number | undefined }
+interface PaintSlot { worker: PaintWorkerLike; busy: boolean; jobId: number | undefined; closeTimer: ReturnType<typeof setTimeout> | undefined }
 
 /** Adapt a real browser `Worker` to the `PaintWorkerLike` seam (test fakes skip this). */
 function adaptWorker(w: Worker): PaintWorkerLike {
@@ -185,6 +189,8 @@ export function createPaintWorkerPool(opts: {
   size?: number;
   /** Per-job timeout (a wedged worker must never stall boot); default 60 s. */
   timeoutMs?: number;
+  /** ADR-893: graceful-close ack deadline in ms before the terminate() backstop fires (tests may pass a short value); default PAINT_CLOSE_ACK_MS. */
+  closeAckMs?: number;
   /** Injectable worker factory (tests pass a fake; production uses the real `Worker`). */
   createWorker?: () => PaintWorkerLike;
 } = {}): PaintWorkerPool | undefined {
@@ -192,19 +198,43 @@ export function createPaintWorkerPool(opts: {
   if (!hasWorker && !opts.createWorker) return undefined;
   const size = opts.size ?? paintWorkerPoolSize();
   const timeoutMs = opts.timeoutMs ?? 60_000;
+  const closeAckMs = opts.closeAckMs ?? PAINT_CLOSE_ACK_MS;
   const createWorker = opts.createWorker ?? ((): PaintWorkerLike =>
     adaptWorker(new Worker(new URL("./paint-worker.ts", import.meta.url), { type: "module" })));
   const slots: PaintSlot[] = [];
+  /** ADR-893: slots asked to close themselves, awaiting their ack (or the backstop). */
+  const retiring = new Set<PaintSlot>();
   const pending = new Map<number, PendingPaintJob>();
   const queue: PaintJob[] = [];
   let nextId = 1;
   let terminated = false;
   let createFailed = false;
 
+  /** Hard-kill a slot (error / timeout): a wedged worker cannot close itself (ADR-893). */
   const removeSlot = (slot: PaintSlot): void => {
     const i = slots.indexOf(slot);
     if (i >= 0) slots.splice(i, 1);
+    retiring.delete(slot);
+    if (slot.closeTimer !== undefined) { clearTimeout(slot.closeTimer); slot.closeTimer = undefined; }
     try { slot.worker.terminate(); } catch { /* already gone */ }
+  };
+
+  /** ADR-893: retire a slot gracefully on pool shutdown — the worker closes itself on its
+   *  own thread (ADR-849 measured terminate() followed by a 0.6–1.1 s non-script main-thread
+   *  stall per worker on the user's A16 class; pool shutdown terminated every slot in one
+   *  call). If no ack arrives within closeAckMs the terminate() backstop reaps it anyway. */
+  const retireSlot = (slot: PaintSlot): void => {
+    const i = slots.indexOf(slot);
+    if (i >= 0) slots.splice(i, 1);
+    if (retiring.has(slot)) return;
+    retiring.add(slot);
+    slot.closeTimer = setTimeout(() => {
+      slot.closeTimer = undefined;
+      retiring.delete(slot);
+      try { slot.worker.terminate(); } catch { /* already gone */ }
+    }, closeAckMs);
+    (slot.closeTimer as { unref?: () => void }).unref?.();
+    try { slot.worker.postMessage({ type: "close" }); } catch { /* a dead worker never acks — the backstop reaps it */ }
   };
 
   const failJob = (id: number, err: Error): void => {
@@ -233,13 +263,20 @@ export function createPaintWorkerPool(opts: {
           for (const job of queued) job.reject(err instanceof Error ? err : new Error(String(err)));
           return;
         }
-        slot = { worker, busy: false, jobId: undefined };
+        slot = { worker, busy: false, jobId: undefined, closeTimer: undefined };
         slots.push(slot);
         // Handlers close over this slot only (never the pump loop's `slot`
         // variable, which is reassigned on the next dispatch).
         const created = slot;
         worker.onmessage = (e) => {
           const res = e.data;
+          // ADR-893: a retiring worker's close ack (it carries no job id) — it is exiting
+          // on its own thread; just cancel the terminate() backstop.
+          if (!("id" in res)) {
+            retiring.delete(created);
+            if (created.closeTimer !== undefined) { clearTimeout(created.closeTimer); created.closeTimer = undefined; }
+            return;
+          }
           const job = pending.get(res.id);
           if (!job || job.slot !== created) return;
           clearTimeout(job.timer);
@@ -301,9 +338,8 @@ export function createPaintWorkerPool(opts: {
       }
       pending.clear();
       for (const job of queue.splice(0)) job.reject(new Error("[adr551] paint worker pool terminated"));
-      for (const slot of slots.splice(0)) {
-        try { slot.worker.terminate(); } catch { /* already gone */ }
-      }
+      // ADR-893: graceful close per slot (terminate() only as the ack-timeout backstop).
+      for (const slot of [...slots]) retireSlot(slot);
     },
   };
 }

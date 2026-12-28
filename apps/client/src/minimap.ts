@@ -100,6 +100,10 @@ export function mountMinimap(world: () => World, player: () => Entity | undefine
   wrap.append(canvas, north);
   mountUi(wrap, doc); // ADR-769: inside #game-root, so fullscreen renders it (see ui-root.ts)
   const ctx = canvas.getContext("2d");
+  // ADR-893: the minimap toggle is read at most once a second (the ledge-warning /
+  // name-tags precedent in main.ts) — loadSettings() is a localStorage read + JSON.parse,
+  // and draw() runs every 200 ms. loadSettings itself stays a fresh read (ADR-579).
+  let minimapOn = true, minimapSettingAt = 0;
   let lastSig = "";
   let lastTiles: TileMap | undefined;
   let imgBuf: ImageData | undefined;
@@ -108,7 +112,8 @@ export function mountMinimap(world: () => World, player: () => Entity | undefine
     // ADR-769: the map belongs to the game, not the boot menu — it shows only while a world
     // is up (player + streamed tiles); the menubar offset follows the same condition, so the
     // top-right buttons never float under an empty gap.
-    const show = loadSettings().minimap !== false && p !== undefined && tm !== undefined;
+    { const n = performance.now(); if (n >= minimapSettingAt) { minimapSettingAt = n + 1000; minimapOn = loadSettings().minimap !== false; } }
+    const show = minimapOn && p !== undefined && tm !== undefined;
     wrap.style.display = show ? "" : "none";
     doc.documentElement.style.setProperty("--mmh", show ? `${MINIMAP_CSS_PX + 8}px` : "0px");
     if (!show || !ctx) return;

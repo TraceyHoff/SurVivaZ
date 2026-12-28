@@ -1,0 +1,222 @@
+/**
+ * ADR-893: persistent long-frame recorder for ?diag=1.
+ *
+ * The ADR-795/797 hitch line attributes hitches inside a 500 ms window and then RESETS —
+ * a 2–5 s pause's evidence evaporated half a second after the game unfroze, and the phase
+ * split described an arbitrary last frame, not the paused one. Five smoothness batches
+ * verified in emulation while the pauses survived on the user's phone, because no device
+ * session could name the culprit. This recorder is the missing evidence:
+ *
+ * - Armed from the first frame (its own rAF heartbeat, registered before the game loop's),
+ *   so loading/entry pauses are captured too, not just in-play ones.
+ * - Every heartbeat gap over LONG_FRAME_THRESHOLD_MS appends a PERSISTENT record: the last
+ *   16 plus the session's worst 8, never reset. The user screenshots (or copies) the diag
+ *   readout whenever convenient after a pause; the list is still there.
+ * - Each record carries the phase split of THAT frame (pump / advance / poll measured in
+ *   main.ts around the frame body, render phases + terrain/page/re-tier/snapshot deltas
+ *   copied from the renderer's stats at the long frame), an `other` remainder
+ *   (gap − Σ attributed: a large `other` with a heap drop is GC / decode / native work —
+ *   the phone-vs-Xbox discriminator), JS heap before/after where the browser exposes it,
+ *   and context tags (moving/idle, menu open, chunk-border crossing, quality tier +
+ *   recent tier step, autosave round just completed).
+ * - PerformanceObserver "longtask" entries ride along where available (progressive
+ *   enhancement only; availability on the user's browsers is unknown).
+ *
+ * Session-only, diag-only: startDiag constructs it only under ?diag=1, and main.ts feeds
+ * phase timings only when the diag handle exists, so normal play pays nothing.
+ */
+
+export const LONG_FRAME_THRESHOLD_MS = 100;
+export const LONG_FRAME_KEEP_LAST = 16;
+export const LONG_FRAME_KEEP_WORST = 8;
+
+/** One recorded long frame. All ms are wall-clock; atMs is since recorder start. */
+export interface LongFrameRecord {
+  atMs: number;
+  /** ms since world entry (markEntry), or undefined when the gap was pre-entry. */
+  entryMs: number | undefined;
+  gapMs: number;
+  pumpMs: number;
+  advanceMs: number;
+  pollMs: number;
+  renderMs: number;
+  /** gap − (pump+advance+poll): vsync wait + timers + GC + decode + native + overlay rAFs. */
+  otherMs: number;
+  terrBuilds: number;
+  terrMs: number;
+  visitBuilds: number;
+  pagesQ: number;
+  pagesI: number;
+  retierDelta: number;
+  snapGapMs: number;
+  heapBeforeMB: number | undefined;
+  heapAfterMB: number | undefined;
+  /** Longest PerformanceObserver longtask overlapping the gap, where available. */
+  longTaskMs: number | undefined;
+  tags: string[];
+  /** Renderer per-phase split of the long frame (ADR-381 PhaseTimer), copied verbatim. */
+  phases: Record<string, number> | undefined;
+}
+
+/** Per-frame accumulators main.ts / diag.ts feed between heartbeats. */
+export interface LongFrameAccum {
+  pumpMs: number; advanceMs: number; pollMs: number; renderMs: number;
+  terrBuilds: number; terrMs: number; visitBuilds: number;
+  pagesQ: number; pagesI: number; retierDelta: number; snapGapMs: number;
+  phases: Record<string, number> | undefined;
+}
+
+const emptyAccum = (): LongFrameAccum => ({
+  pumpMs: 0, advanceMs: 0, pollMs: 0, renderMs: 0,
+  terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0,
+  retierDelta: 0, snapGapMs: 0, phases: undefined,
+});
+
+export interface LongFrameRecorderDeps {
+  now?: () => number;
+  raf?: (cb: () => void) => void;
+  heapMB?: () => number | undefined;
+  /** Context tags sampled at record time (moving/menu/border/tier/save — main.ts owns these). */
+  tags?: () => string[];
+  thresholdMs?: number;
+}
+
+export class LongFrameRecorder {
+  private readonly now: () => number;
+  private readonly raf: (cb: () => void) => void;
+  private readonly heapMB: () => number | undefined;
+  private readonly tagsFn: () => string[];
+  private readonly thresholdMs: number;
+  private readonly t0: number;
+  private entryAt: number | undefined;
+  private lastBeat = -1;
+  private lastHeap: number | undefined;
+  private accum: LongFrameAccum = emptyAccum();
+  private last: LongFrameRecord[] = [];
+  private worst: LongFrameRecord[] = [];
+  private longTasks: { atMs: number; durMs: number }[] = [];
+  private running = false;
+
+  constructor(deps: LongFrameRecorderDeps = {}) {
+    this.now = deps.now ?? (() => performance.now());
+    this.raf = deps.raf ?? ((cb) => { requestAnimationFrame(cb); });
+    this.heapMB = deps.heapMB ?? (() => {
+      const mem = (performance as { memory?: { usedJSHeapSize: number } }).memory;
+      return mem ? mem.usedJSHeapSize / 1048576 : undefined;
+    });
+    this.tagsFn = deps.tags ?? (() => []);
+    this.thresholdMs = deps.thresholdMs ?? LONG_FRAME_THRESHOLD_MS;
+    this.t0 = this.now();
+    // ADR-893: longtask entries where the browser offers them (Chromium; not Safari).
+    try {
+      const PO = (globalThis as { PerformanceObserver?: typeof PerformanceObserver }).PerformanceObserver;
+      if (PO) {
+        const po = new PO((list) => {
+          for (const e of list.getEntries()) {
+            this.longTasks.push({ atMs: e.startTime - this.t0, durMs: e.duration });
+            if (this.longTasks.length > 64) this.longTasks.splice(0, this.longTasks.length - 64);
+          }
+        });
+        po.observe({ entryTypes: ["longtask"] });
+      }
+    } catch { /* progressive enhancement only */ }
+  }
+
+  /** Arm the heartbeat. Call once, as early as possible (startDiag does, before the game
+   *  loop's rAF is registered, so each heartbeat sees the previous frame's phase split). */
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.lastBeat = this.now();
+    this.lastHeap = this.heapMB();
+    const beat = (): void => {
+      if (!this.running) return;
+      this.raf(beat);
+      this.heartbeat();
+    };
+    this.raf(beat);
+  }
+
+  stop(): void { this.running = false; }
+
+  /** Stamp world entry (HUD-ready): records after this carry entry-relative time. */
+  markEntry(): void { if (this.entryAt === undefined) this.entryAt = this.now(); }
+
+  /** Feed one measured main-thread phase of the current frame (diag-only callers). */
+  phase(name: "pump" | "advance" | "poll" | "render", ms: number): void {
+    if (name === "pump") this.accum.pumpMs += ms;
+    else if (name === "advance") this.accum.advanceMs += ms;
+    else if (name === "poll") this.accum.pollMs += ms;
+    else this.accum.renderMs += ms;
+  }
+
+  /** Feed the renderer's per-frame counters (diag's afterRender). Pages keep the frame max. */
+  frameStats(s: { [K in keyof LongFrameAccum]?: LongFrameAccum[K] | undefined }): void {
+    const a = this.accum;
+    a.terrBuilds += s.terrBuilds ?? 0;
+    a.terrMs += s.terrMs ?? 0;
+    a.visitBuilds += s.visitBuilds ?? 0;
+    a.pagesQ = Math.max(a.pagesQ, s.pagesQ ?? 0);
+    a.pagesI = Math.max(a.pagesI, s.pagesI ?? 0);
+    a.retierDelta += s.retierDelta ?? 0;
+    a.snapGapMs = Math.max(a.snapGapMs, s.snapGapMs ?? 0);
+    if (s.phases) a.phases = { ...s.phases };
+    if (s.renderMs !== undefined) a.renderMs = s.renderMs;
+  }
+
+  private heartbeat(): void {
+    const now = this.now();
+    const gap = now - this.lastBeat;
+    const heap = this.heapMB();
+    if (this.lastBeat >= 0 && gap > this.thresholdMs) {
+      const a = this.accum;
+      const atMs = now - this.t0;
+      let longTaskMs: number | undefined;
+      for (const lt of this.longTasks) {
+        if (lt.atMs + lt.durMs >= atMs - gap && lt.atMs <= atMs) longTaskMs = Math.max(longTaskMs ?? 0, lt.durMs);
+      }
+      const rec: LongFrameRecord = {
+        atMs,
+        entryMs: this.entryAt !== undefined ? now - this.entryAt : undefined,
+        gapMs: gap,
+        pumpMs: a.pumpMs, advanceMs: a.advanceMs, pollMs: a.pollMs, renderMs: a.renderMs,
+        otherMs: Math.max(0, gap - (a.pumpMs + a.advanceMs + a.pollMs)),
+        terrBuilds: a.terrBuilds, terrMs: a.terrMs, visitBuilds: a.visitBuilds,
+        pagesQ: a.pagesQ, pagesI: a.pagesI, retierDelta: a.retierDelta, snapGapMs: a.snapGapMs,
+        heapBeforeMB: this.lastHeap, heapAfterMB: heap,
+        longTaskMs,
+        tags: this.tagsFn(),
+        phases: a.phases,
+      };
+      this.last.push(rec);
+      if (this.last.length > LONG_FRAME_KEEP_LAST) this.last.splice(0, this.last.length - LONG_FRAME_KEEP_LAST);
+      this.worst.push(rec);
+      this.worst.sort((x, y) => y.gapMs - x.gapMs);
+      if (this.worst.length > LONG_FRAME_KEEP_WORST) this.worst.length = LONG_FRAME_KEEP_WORST;
+    }
+    this.accum = emptyAccum();
+    this.lastBeat = now;
+    this.lastHeap = heap;
+  }
+
+  /** The retained records: last LONG_FRAME_KEEP_LAST in arrival order. Never reset. */
+  records(): readonly LongFrameRecord[] { return this.last; }
+  /** The session's worst LONG_FRAME_KEEP_WORST, largest first. Never reset. */
+  worstRecords(): readonly LongFrameRecord[] { return this.worst; }
+
+  /** Readout lines for the diag panel (also the Copy readout — same generated text). */
+  lines(): string[] {
+    if (!this.last.length) return [`long frames: none over ${this.thresholdMs}ms yet`];
+    const fmt = (r: LongFrameRecord): string => {
+      const when = r.entryMs !== undefined ? `entry+${(r.entryMs / 1000).toFixed(1)}s` : `t+${(r.atMs / 1000).toFixed(1)}s`;
+      const heap = r.heapBeforeMB !== undefined && r.heapAfterMB !== undefined
+        ? ` heap ${r.heapBeforeMB.toFixed(0)}->${r.heapAfterMB.toFixed(0)}MB` : "";
+      const lt = r.longTaskMs !== undefined ? ` longtask ${r.longTaskMs.toFixed(0)}ms` : "";
+      const tags = r.tags.length ? ` [${r.tags.join(" ")}]` : "";
+      return `  ${when} gap ${r.gapMs.toFixed(0)}ms pump ${r.pumpMs.toFixed(1)} adv ${r.advanceMs.toFixed(1)} poll ${r.pollMs.toFixed(1)} render ${r.renderMs.toFixed(1)} other ${r.otherMs.toFixed(0)} terr ${r.terrBuilds}/${r.terrMs.toFixed(1)}ms visit ${r.visitBuilds} pages q${r.pagesQ}+${r.pagesI} retier ${r.retierDelta} snapGap ${r.snapGapMs.toFixed(0)}ms${heap}${lt}${tags}`;
+    };
+    const out = [`long frames (>${this.thresholdMs}ms, last ${this.last.length}, worst ${this.worst[0]!.gapMs.toFixed(0)}ms):`];
+    for (const r of this.last) out.push(fmt(r));
+    return out;
+  }
+}

@@ -52,6 +52,21 @@ export const CLAN_BLOB = "gameplay.clans";
 /** Legacy origin spawn (camera fallback only). Players and bots spawn at `spawnPoints(world)` (ADR-106). */
 export const SPAWN = { x: 16, y: 16 };
 
+/** ADR-893: persistence round stats for ?diag=1 autosave attribution (WorldPersistence.stats
+ *  + the store's last commit). Undefined when the server runs without a store. */
+export interface PersistTelemetry {
+  rounds: number; lastRoundChunks: number; lastRoundEncodeMs: number; lastRoundTicks: number;
+  dirtyChunks: number; maxTickMs: number; lastCommitMs: number; pendingBatches: number;
+}
+/** ADR-860/893: server diag telemetry (see GameServer.telemetry). */
+export interface ServerTelemetry {
+  tickWorstMs: number; tickMeanMs: number; deferred: number;
+  /** ADR-893: ms since the retained window's worst tick finished (-1 when no tick ran yet). */
+  tickWorstAgeMs: number;
+  /** ADR-893: slowest single system call since the last telemetry read ("" before arming). */
+  topSystem: string; topSystemMs: number;
+  persist?: PersistTelemetry;
+}
 export interface GameServerOptions {
   /** ADR-140 dev/QA sandbox: kit + shared spawn for every joiner (never on in normal play). */
   devSandbox?: boolean;
@@ -154,8 +169,12 @@ export interface GameServer {
   /** ADR-860: diag telemetry — worst / mean world.step ms over the retained tickTimes window,
    *  plus the NetServer snapshot-budget deferral total across sessions. Surfaced to the
    *  client's ?diag=1 hitch line through the local-worker protocol (the audit's missing
-   *  evidence: whether a band is worker tick stalls or snapshot-budget deferral). */
-  telemetry(): { tickWorstMs: number; tickMeanMs: number; deferred: number };
+   *  evidence: whether a band is worker tick stalls or snapshot-budget deferral).
+   *  ADR-893: + the worst tick's age, the slowest single system since the last read (via
+   *  world.profiler, armed on first telemetry() call — the poll exists only under ?diag=1,
+   *  so normal play pays nothing), and the persistence round stats (autosave attribution:
+   *  a pause on the ~30 s round cadence convicts the round; encode/commit ms say which half). */
+  telemetry(): ServerTelemetry;
   /** Graceful shutdown: full save, close the store. Does not close the transport. */
   shutdown(): Promise<{ chunks: number; players: number }>;
 }
@@ -888,14 +907,34 @@ export function createGameServer(o: GameServerOptions): GameServer {
   rearmCrafts();
 
   const tickTimes: number[] = [];
-  const step = (dt: number): void => { const t0 = performance.now(); world.step(dt); tickTimes.push(performance.now() - t0); if (tickTimes.length > 4096) tickTimes.splice(0, 2048); };
+  const tickEnds: number[] = []; // ADR-893: performance.now() at each retained tick's end (worst-tick age)
+  const step = (dt: number): void => { const t0 = performance.now(); world.step(dt); const t1 = performance.now(); tickTimes.push(t1 - t0); tickEnds.push(t1); if (tickTimes.length > 4096) { tickTimes.splice(0, 2048); tickEnds.splice(0, 2048); } };
+  // ADR-893: slowest single system since the last telemetry read. The profiler hook is armed
+  // on the first telemetry() call — the client polls only under ?diag=1, so production pays
+  // the one undefined-branch in World.runEntry and nothing else.
+  let topSystem = "", topSystemMs = 0;
   // ADR-860: read-only rollup of the tickTimes ring + NetServer deferrals (see the interface note).
-  const telemetry = (): { tickWorstMs: number; tickMeanMs: number; deferred: number } => {
-    let worst = 0, sum = 0;
-    for (const t of tickTimes) { if (t > worst) worst = t; sum += t; }
+  const telemetry = (): ServerTelemetry => {
+    if (world.profiler === undefined) world.profiler = (system, ms) => { if (ms > topSystemMs) { topSystemMs = ms; topSystem = system; } };
+    let worst = 0, worstAt = -1, sum = 0;
+    for (let i = 0; i < tickTimes.length; i++) { const t = tickTimes[i]!; if (t > worst) { worst = t; worstAt = tickEnds[i] ?? -1; } sum += t; }
     let deferred = 0;
     for (const s of net.sessions.values()) deferred += s.stats.deferred;
-    return { tickWorstMs: worst, tickMeanMs: tickTimes.length ? sum / tickTimes.length : 0, deferred };
+    const out: ServerTelemetry = {
+      tickWorstMs: worst, tickMeanMs: tickTimes.length ? sum / tickTimes.length : 0, deferred,
+      tickWorstAgeMs: worstAt >= 0 ? performance.now() - worstAt : -1,
+      topSystem, topSystemMs,
+    };
+    topSystem = ""; topSystemMs = 0; // per-read window: the next poll reports its own slowest system
+    if (persist) {
+      const ps = persist.stats, ss = persist.store.stats();
+      out.persist = {
+        rounds: ps.roundsCompleted, lastRoundChunks: ps.lastRoundChunks, lastRoundEncodeMs: ps.lastRoundEncodeMs,
+        lastRoundTicks: ps.lastRoundTicks, dirtyChunks: ps.dirtyChunks, maxTickMs: ps.maxTickMs,
+        lastCommitMs: ss.lastCommitMs, pendingBatches: ss.pendingBatches,
+      };
+    }
+    return out;
   };
   const loop = new FixedLoop({ tickHz, step });
   return {

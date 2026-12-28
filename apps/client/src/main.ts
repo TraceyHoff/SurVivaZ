@@ -458,7 +458,19 @@ const session = new ClientSession({ storage: localStorage, slot: SLOT, sampleInp
   hashes: async () => { await isoReady.catch(() => undefined); const c = iso?.registry.cosmetics; return c?.size ? cosmeticsHashes(c) : undefined; } });
 let world = new World({ seed: 1234 }); installDemoWorld(world, "client");
 installFullscreenRestore();
+// ADR-893: long-frame recorder context, sampled in frame() only while ?diag=1 is on
+// (moving/idle, chunk-border crossing, quality-tier step, autosave round just completed).
+const diagTags = { x: 0, y: 0, at: 0, moving: false, chunk: "", borderAt: -1e9, tier: "", tierStepAt: -1e9, rounds: -1, saveAt: -1e9 };
 const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.entityCount, tick: () => world.tick, player: () => session.player, loadCost: () => loadCost.format(), serverLocation: () => serverLocation, serverTelemetry: () => spTelemetry,
+  longFrameTags: () => {
+    const now = performance.now(); const tags: string[] = [diagTags.moving ? "moving" : "idle"];
+    if (menus?.nav.isOpen) tags.push("menu");
+    if (now - diagTags.borderAt < 2000) tags.push("border");
+    if (diagTags.tier) tags.push(`tier:${diagTags.tier}`);
+    if (now - diagTags.tierStepAt < 2000) tags.push("tierStep");
+    if (now - diagTags.saveAt < 2000) tags.push("saveRound");
+    return tags;
+  },
   // ADR-566: pieces + raw chunk.height terrain within 12 tiles of the player, for verbatim ADR-562 harness rebuilds.
   structureDump: () => {
     try {
@@ -919,6 +931,7 @@ const settleForEntry = async (): Promise<boolean> => {
 /** ADR-797: stamp the re-tier spacing clock when the entry overlay lifts, so the first in-play
  *  re-tier's fast gap runs from entry instead of firing a few seconds into play. */
 const stampRetierClock = (): void => {
+  diag?.markEntry(); // ADR-893: long-frame records switch to entry-relative time here
   // ADR-846: idle-time warm of the first Crafting / Inventory / Map open (icon set + panel builders), after the entry churn (0-6 s).
   // ADR-860: the warm queue's one-shot builds may start on a timeout slot only while the quality
   // governor's frame EMA is at its 20 ms target — never on frames already over budget (an
@@ -1301,8 +1314,9 @@ mountStationHint(root, { world: () => world, player: () => session.player, camer
   open: (st, kind) => { if (kind === DOOR_HINT_KIND) sendIntent(toggleDoorIntent(st)); else if (kind === CLAIM_HINT_KIND) toggleClaimView(st); else if (kind === THERMOSTAT_HINT_KIND) menus?.openThermostat(st); else if (kind === POWER_HINT_KIND) sendIntent(powerToggleIntent(st, (world.getField(st, Power, "on") ?? 1) === 0)); else if (kind === WEATHER_HINT_KIND) sendIntent(readWeatherStationIntent(st)); else if (kind === PAINT_HINT_KIND) menus?.openPaint(st); else menus?.openStation(st, kind); },
   art: () => toolIconFrame(iso?.registry, "hand", Math.min(3, devicePixelRatio || 1) * (promptDevice() === "touch" ? 44 : 34) / 32) });
 // ADR-126: tool-needed symbol over the nearest resource node (Settings toggle, live)
+let toolHintsOn = true, toolHintsAt = 0; // ADR-893: settings read at most once a second (the scan runs every 150 ms; no per-scan JSON parse)
 mountToolHint(root, { world: () => world, player: () => session.player, camera: () => iso?.renderer.camera, hidden: () => !!menus?.nav.isOpen || buildMode.active || !!vehicleCtl?.driving,
-  enabled: () => loadSettings().toolHints !== false, device: promptDevice,
+  enabled: () => { const n = performance.now(); if (n >= toolHintsAt) { toolHintsAt = n + 1000; toolHintsOn = loadSettings().toolHints !== false; } return toolHintsOn; }, device: promptDevice,
   art: (icon) => toolIconFrame(iso?.registry, icon, Math.min(3, devicePixelRatio || 1) * (promptDevice() === "touch" ? 44 : 34) / 32) });
 // ADR-178: the replica gets a TerrainRes over replicated tiles (was a water-only probe, ADR-128) so predicted swim /
 // water collision match the server; nearWater / "Drink water" read it too. Declared before the HUD mount (ADR-674)
@@ -1364,6 +1378,18 @@ function wireUiSounds(a: AudioSystem): void {
     waitObs.observe(document.body, { childList: true, subtree: true });
   }
 }
-function frame(now: number): void { requestAnimationFrame(frame); const dt = framePacer.step(now); frameNo++; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes); pumpLocal?.(dt); loop.advance(dt); session.poll(); if (weatherWindow && session.player !== undefined) { const t = world.get(session.player, Transform); if (t) applyWeatherWindow(world, weatherWindow, t.x, t.y, weatherRegionsOf(gameplayDefs(world).environment)); } while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n, "track"); } if (frameNo % 30 === 0) checkDiscoveries(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
+function frame(now: number): void { requestAnimationFrame(frame); const dt = framePacer.step(now); frameNo++; try { if (!world.getResource(TerrainRes)) world.setResource(TerrainRes, replicaTerrainRes);
+  // ADR-893: ?diag=1 long-frame phase split — pump (in-tab/host server step), advance
+  // (client sim + render), poll (snapshot apply). Timed only when the diag handle exists.
+  if (diag) { const t0 = performance.now(); pumpLocal?.(dt); const t1 = performance.now(); loop.advance(dt); const t2 = performance.now(); session.poll(); const t3 = performance.now();
+    diag.phase("pump", t1 - t0); diag.phase("advance", t2 - t1); diag.phase("poll", t3 - t2);
+    // Recorder context sampling (diag-only): movement, chunk border, tier step, save round.
+    const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined;
+    if (pt) { if (now - diagTags.at >= 500) { diagTags.moving = Math.hypot(pt.x - diagTags.x, pt.y - diagTags.y) > 0.25; diagTags.x = pt.x; diagTags.y = pt.y; diagTags.at = now; }
+      const ck = `${tileToChunk(pt.x)},${tileToChunk(pt.y)}`; if (diagTags.chunk && ck !== diagTags.chunk) diagTags.borderAt = now; diagTags.chunk = ck; }
+    const tier = iso?.renderer.quality?.tier.name ?? ""; if (tier && diagTags.tier && tier !== diagTags.tier) diagTags.tierStepAt = now; if (tier) diagTags.tier = tier;
+    const rounds = spTelemetry?.persist?.rounds; if (rounds !== undefined) { if (diagTags.rounds >= 0 && rounds > diagTags.rounds) diagTags.saveAt = now; diagTags.rounds = rounds; }
+  } else { pumpLocal?.(dt); loop.advance(dt); session.poll(); }
+  if (weatherWindow && session.player !== undefined) { const t = world.get(session.player, Transform); if (t) applyWeatherWindow(world, weatherWindow, t.x, t.y, weatherRegionsOf(gameplayDefs(world).environment)); } while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n, "track"); } if (frameNo % 30 === 0) checkDiscoveries(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
 requestAnimationFrame(frame);
 export const buildPreview = () => buildMode.preview;

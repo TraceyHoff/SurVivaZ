@@ -34,15 +34,28 @@ export interface PaintWorkerResponse {
   variants?: PaintedAtlasInput[];
   error?: string;
 }
+/** ADR-893: main thread -> worker: close yourself (the ADR-849 palette pattern — Worker.terminate()
+ *  was followed by a 0.6–1.1 s non-script main-thread stall per worker on the user's A16 class). */
+export interface PaintCloseRequest { type: "close" }
+/** ADR-893: worker -> main thread: the close request was received; the worker is exiting. */
+export interface PaintClosedAck { type: "closed" }
 
 /** Minimal view of the dedicated-worker global scope (avoids a `self` lib type). */
 const scope = globalThis as unknown as {
-  onmessage: ((e: MessageEvent<PaintWorkerRequest>) => void) | null;
-  postMessage: (msg: PaintWorkerResponse, transfer: Transferable[]) => void;
+  onmessage: ((e: MessageEvent<PaintWorkerRequest | PaintCloseRequest>) => void) | null;
+  postMessage: (msg: PaintWorkerResponse | PaintClosedAck, transfer?: Transferable[]) => void;
+  close: () => void;
 };
 
-scope.onmessage = (e: MessageEvent<PaintWorkerRequest>): void => {
-  const req = e.data;
+scope.onmessage = (e: MessageEvent<PaintWorkerRequest | PaintCloseRequest>): void => {
+  // ADR-893: graceful close — ack, then exit on this thread (a paint already running
+  // finishes first: messages queue behind it, and its reply is simply ignored).
+  if ((e.data as PaintCloseRequest | undefined)?.type === "close") {
+    scope.postMessage({ type: "closed" });
+    scope.close();
+    return;
+  }
+  const req = e.data as PaintWorkerRequest;
   try {
     const variants = paintGroupVariants(req.group);
     // Transfer the pixel buffers: the worker's copies detach, the main thread

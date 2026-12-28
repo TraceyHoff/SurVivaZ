@@ -38,10 +38,16 @@ export interface SurveyWorkerResponse {
   sites?: MapAbandonedSite[];                  // sites
   error?: string;
 }
+/** ADR-893: main thread -> worker: close yourself (the ADR-849 palette pattern — Worker.terminate()
+ *  was followed by a 0.6–1.1 s non-script main-thread stall per worker on the user's A16 class). */
+export interface SurveyCloseRequest { type: "close" }
+/** ADR-893: worker -> main thread: the close request was received; the worker is exiting. */
+export interface SurveyClosedAck { type: "closed" }
 
 const scope = globalThis as unknown as {
-  onmessage: ((e: MessageEvent<SurveyWorkerRequest>) => void) | null;
-  postMessage: (msg: SurveyWorkerResponse, transfer: Transferable[]) => void;
+  onmessage: ((e: MessageEvent<SurveyWorkerRequest | SurveyCloseRequest>) => void) | null;
+  postMessage: (msg: SurveyWorkerResponse | SurveyClosedAck, transfer?: Transferable[]) => void;
+  close: () => void;
 };
 
 let gen: ProceduralGenerator | undefined;
@@ -53,8 +59,15 @@ const generatorFor = (seed: number): ProceduralGenerator => {
   return gen;
 };
 
-scope.onmessage = (e: MessageEvent<SurveyWorkerRequest>): void => {
-  const req = e.data;
+scope.onmessage = (e: MessageEvent<SurveyWorkerRequest | SurveyCloseRequest>): void => {
+  // ADR-893: graceful close — ack, then exit on this thread (nothing to flush: the
+  // generator caches die with the isolate either way).
+  if ((e.data as SurveyCloseRequest | undefined)?.type === "close") {
+    scope.postMessage({ type: "closed" });
+    scope.close();
+    return;
+  }
+  const req = e.data as SurveyWorkerRequest;
   try {
     if (req.kind === "relief") {
       const band = sampleSurveyBand(generatorFor(req.seed), req.stride!, req.y0!, req.y1!);

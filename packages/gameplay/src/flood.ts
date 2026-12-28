@@ -191,14 +191,34 @@ function floodedKeys(world: World): Set<number> {
   for (const e of world.query([FloodTile, Transform])) { const tr = world.get(e, Transform)!; s.add(tkey(Math.floor(tr.x), Math.floor(tr.y))); }
   return s;
 }
-/** Seed the shore band (dist 1) around (cx,cy): land adjacent to original sea-level water, bed <= surface. kind 0 = storm flood, 1 = seasonal spring band. Returns tiles seeded. */
-export function seedFlood(world: World, cx: number, cy: number, radius: number, kind: number): number {
+/** Seed the shore band (dist 1) around (cx,cy): land adjacent to original sea-level water, bed <= surface. kind 0 = storm flood, 1 = seasonal spring band. Returns tiles seeded.
+ *  ADR-893: the scan is water-adjacent — one cheap tile read per box tile collects the land
+ *  neighbours of water tiles, and only those candidates pay the full seedable() checks
+ *  (barrier lookups, dig depth, neighbour surfaces). The old scan ran seedable() on all
+ *  (2r+1)^2 = 37,249 tiles per survivor (r=96), up to ~335k full checks per storm event.
+ *  The seeded set is identical: a tile can only seed when it is land beside original
+ *  sea-level water, so every seedable tile is a water neighbour by construction, and each
+ *  candidate still passes exactly the old checks. `shared` lets one event (several
+ *  survivors) reuse the flooded set and skip candidates an earlier survivor's overlapping
+ *  radius already evaluated — same state, same verdict, evaluated once. */
+export function seedFlood(world: World, cx: number, cy: number, radius: number, kind: number, shared?: { flooded: Set<number>; seen: Set<number> }): number {
   const t = world.getResource(TerrainRes); if (!t?.setTile) return 0;
-  const st = floodState(world); const flooded = floodedKeys(world);
+  const st = floodState(world); const flooded = shared?.flooded ?? floodedKeys(world);
   const r = Math.max(0, Math.floor(radius)); let n = 0;
-  for (let y = Math.floor(cy) - r; y <= Math.floor(cy) + r; y++) for (let x = Math.floor(cx) - r; x <= Math.floor(cx) + r; x++) {
-    const k = tkey(x, y);
+  const x0 = Math.floor(cx) - r, x1 = Math.floor(cx) + r, y0 = Math.floor(cy) - r, y1 = Math.floor(cy) + r;
+  const candidates = new Set<number>();
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (!isWaterId(t.tileAt(x, y))) continue;
+    for (const [dx, dy] of N4) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < x0 || nx > x1 || ny < y0 || ny > y1) continue; // seeding stays inside the radius box, as before
+      candidates.add(tkey(nx, ny));
+    }
+  }
+  for (const k of candidates) {
+    if (shared) { if (shared.seen.has(k)) continue; shared.seen.add(k); }
     if (st.seeded.has(k) || flooded.has(k)) continue;
+    const [x, y] = untkey(k);
     if (!seedable(world, t, x, y, flooded)) continue;
     const bed = t.rawHeightAt ? t.rawHeightAt(x, y) : t.heightAt(x, y);
     if (bed > SEA_SURFACE) continue; // no climbing: flat ground only
@@ -219,6 +239,10 @@ export function seedFlood(world: World, cx: number, cy: number, radius: number, 
 function seedAroundSurvivors(world: World, kind: number, onlyCell?: { cx: number; cy: number }): number {
   let n = 0;
   const regions = onlyCell ? regionsOf(world) : undefined;
+  // ADR-893: one flooded set + candidate dedup for the whole event — overlapping survivor
+  // radii (a player with hired bots nearby) no longer re-evaluate the same shore tiles,
+  // and floodedKeys no longer rescans every FloodTile entity per survivor.
+  const shared = { flooded: floodedKeys(world), seen: new Set<number>() };
   for (const e of [...world.query([Survival, Transform])].sort((a, b) => a - b)) {
     if (!world.isAlive(e) || world.has(e, Dead)) continue;
     const tr = world.get(e, Transform)!;
@@ -226,7 +250,7 @@ function seedAroundSurvivors(world: World, kind: number, onlyCell?: { cx: number
       const c = cellCoordsAt(regions, tr.x, tr.y);
       if (c.cx !== onlyCell.cx || c.cy !== onlyCell.cy) continue;
     }
-    n += seedFlood(world, tr.x, tr.y, FLOOD.seedRadius, kind);
+    n += seedFlood(world, tr.x, tr.y, FLOOD.seedRadius, kind, shared);
   }
   return n;
 }

@@ -22,7 +22,11 @@ describe("ADR-860 server telemetry", () => {
       expect(t.tickWorstMs).toBeGreaterThanOrEqual(t.tickMeanMs);
       expect(typeof t.deferred).toBe("number");
       expect(t.deferred).toBeGreaterThanOrEqual(0); // no clients connected: nothing deferred
-      expect(Object.keys(t).sort()).toEqual(["deferred", "tickMeanMs", "tickWorstMs"]); // exactly the protocol shape
+      // ADR-893 extended the protocol shape (worst-tick age, slowest system, persist stats);
+      // no store here, so no persist key.
+      expect(Object.keys(t).sort()).toEqual(["deferred", "tickMeanMs", "tickWorstAgeMs", "tickWorstMs", "topSystem", "topSystemMs"]);
+      expect(t.tickWorstAgeMs).toBeGreaterThanOrEqual(0); // the worst tick just ran
+      expect(typeof t.topSystem).toBe("string"); expect(t.topSystemMs).toBeGreaterThanOrEqual(0);
     } finally { await gs.shutdown(); }
   });
 });

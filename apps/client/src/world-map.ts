@@ -216,7 +216,10 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     return has;
   };
   let lastSavedView = "";
-  let lastExploredSave = 0;
+  // ADR-893: the first explored save is due 5 s after the map is BUILT, not on its first
+  // draw — the entry warm-queue builds this map detached at entry+~6 s, and its first draw
+  // used to synchronously re-encode + persist the whole explored memory inside that build.
+  let lastExploredSave = performance.now();
   const mapIdle = createIdleTracker();
   const controls = doc.createElement("div"); controls.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center";
   const btn = (t: string, fn: () => void, extra?: Record<string, string>): HTMLButtonElement => { const b = doc.createElement("button"); b.type = "button"; b.textContent = t; if (extra) for (const [k, v] of Object.entries(extra)) b.dataset[k] = v; b.addEventListener("click", fn); controls.append(b); return b; };
@@ -353,7 +356,7 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       const pcx = Math.floor(t.x / CHUNK_SIZE), pcy = Math.floor(t.y / CHUNK_SIZE);
       for (const c of loadedChunks.call(tiles)) explored.noteAround(c, pcx, pcy);
     }
-    if (explored.dirty && performance.now() - lastExploredSave > 5000) { explored.save(); lastExploredSave = performance.now(); }
+    if (explored.dirty && performance.now() - lastExploredSave > 5000) { explored.saveDebounced(); lastExploredSave = performance.now(); } // ADR-893: debounced + incremental (destroy still flushes via save())
     // ADR-688: persist the view whenever it actually changed (pan, zoom, follow toggle).
     const viewNow = JSON.stringify({ x: state.centre.x, y: state.centre.y, scale: state.scale, following: state.following });
     if (viewNow !== lastSavedView) { lastSavedView = viewNow; saveMapView(seed0, { x: state.centre.x, y: state.centre.y, scale: state.scale, following: state.following }); }

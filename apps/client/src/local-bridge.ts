@@ -55,7 +55,7 @@ export async function startWorkerServer(o: { dbName: string; bots: number; devSa
       case "msg": clients.get(m.cid)?.deliver(m.bytes, m.ch); break;
       case "closed": clients.get(m.cid)?.closed(); clients.delete(m.cid); break;
       case "done": { const r = reqs.get(m.req); reqs.delete(m.req); if (r) { if (m.error) r.rej(new Error(m.error)); else r.res(); } break; }
-      case "telemetry": { const r = treqs.get(m.req); treqs.delete(m.req); r?.({ tickWorstMs: m.tickWorstMs, tickMeanMs: m.tickMeanMs, deferred: m.deferred }); break; }
+      case "telemetry": { const r = treqs.get(m.req); treqs.delete(m.req); const { t: _t, req: _req, ...telemetry } = m; r?.(telemetry); break; }
       case "log": o.log?.(m.msg); break;
     }
   };

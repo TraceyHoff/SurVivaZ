@@ -196,7 +196,7 @@ function fakeSurveyWorker(opts: { delay?: number; fail?: boolean; seen?: SurveyW
   return () => {
     const like: SurveyWorkerLike = {
       onmessage: null, onerror: null, terminate: () => {},
-      postMessage: (req: SurveyWorkerRequest) => {
+      postMessage: (msg) => { if (!("id" in msg)) { like.onmessage?.({ data: { type: "closed" } }); return; } const req = msg;
         opts.seen?.push(req);
         setTimeout(() => {
           if (opts.fail) { like.onmessage?.({ data: { id: req.id, kind: req.kind, error: "boom" } }); return; }
@@ -303,7 +303,7 @@ describe("ADR-845: survey pool prioritises the spawn survey", () => {
   it("a spawn survey jumps the queue and cancels another seed's relief bands instead of waiting behind them; same-seed relief is left alone", async () => {
     const log: string[] = []; const reply: Array<(r: SurveyWorkerResponse) => void> = []; const reqs: SurveyWorkerRequest[] = [];
     const createWorker = (): SurveyWorkerLike => {
-      const like: SurveyWorkerLike = { onmessage: null, onerror: null, terminate: () => { log.push("terminate"); }, postMessage: (req) => { reqs.push(req); log.push(req.kind + ":" + req.seed); } };
+      const like: SurveyWorkerLike = { onmessage: null, onerror: null, terminate: () => { log.push("terminate"); }, postMessage: (req) => { if (!("id" in req)) { like.onmessage?.({ data: { type: "closed" } }); return; } reqs.push(req); log.push(req.kind + ":" + req.seed); } };
       reply.push((r) => like.onmessage?.({ data: r })); return like;
     };
     const pool = new SurveyPool(2, createWorker, -1);

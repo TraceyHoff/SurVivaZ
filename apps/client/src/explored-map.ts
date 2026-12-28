@@ -74,6 +74,13 @@ export class ExploredStore {
   /** Bumped on every copy change, so the map's draw signature can repaint on memory alone. */
   revision = 0;
   dirty = false;
+  /** ADR-893: per-chunk encoded storage parts, cached so save() never re-encodes the whole
+   *  memory (the old save re-encoded every chunk + one synchronous setItem — on an established
+   *  save that lump landed in the entry warm-queue map build and every 5 s while the map was
+   *  open). A chunk is encoded once, when it is noted (or kept verbatim from load); save()
+   *  only joins the cached parts. */
+  private parts = new Map<string, string>();
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private constructor(private seed: number | undefined) {}
   static load(seed: number | undefined): ExploredStore {
     const store = new ExploredStore(seed);
@@ -85,7 +92,9 @@ export class ExploredStore {
         const [cx, cy, v] = p.map(Number);
         if ([cx, cy, v].some((n) => !Number.isFinite(n))) continue;
         const tiles = decodeTiles(p[3]!); if (!tiles) continue;
-        store.chunks.set(keyOf(cx!, cy!), { v: v!, tiles });
+        const k = keyOf(cx!, cy!);
+        store.chunks.set(k, { v: v!, tiles });
+        store.parts.set(k, entry); // ADR-893: keep the stored encoding verbatim — no re-encode on save
       }
     } catch { /* private mode / corrupt storage: start with an empty memory */ }
     return store;
@@ -95,8 +104,10 @@ export class ExploredStore {
   note(c: ChunkLike): boolean {
     const k = c.key;
     if (this.chunks.get(k)?.v === c.version) return false;
-    this.chunks.set(k, summariseChunk(c));
-    if (this.chunks.size > EXPLORED_MAX_CHUNKS) { const oldest = this.chunks.keys().next().value as string; this.chunks.delete(oldest); }
+    const copy = summariseChunk(c);
+    this.chunks.set(k, copy);
+    this.parts.set(k, `${k},${copy.v},${encodeTiles(copy.tiles)}`); // ADR-893: encode only the changed chunk
+    if (this.chunks.size > EXPLORED_MAX_CHUNKS) { const oldest = this.chunks.keys().next().value as string; this.chunks.delete(oldest); this.parts.delete(oldest); }
     this.revision++; this.dirty = true;
     return true;
   }
@@ -115,13 +126,23 @@ export class ExploredStore {
   get(cx: number, cy: number): ExploredChunk | undefined { return this.chunks.get(keyOf(cx, cy)); }
   /** True when the tile's chunk has ever been received (for ruin-marker discovery). */
   coversTile(x: number, y: number): boolean { return this.chunks.has(keyOf(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE))); }
+  /** Persist now (map close / destroy). ADR-893: joins the cached per-chunk encodings —
+   *  no chunk is re-encoded here, however large the memory has grown. */
   save(): void {
+    if (this.saveTimer !== undefined) { clearTimeout(this.saveTimer); this.saveTimer = undefined; }
     if (!this.dirty) return;
     try {
-      const parts: string[] = [];
-      for (const [k, e] of this.chunks) parts.push(`${k},${e.v},${encodeTiles(e.tiles)}`);
-      localStorage.setItem(storageKey(this.seed), parts.join(";"));
+      localStorage.setItem(storageKey(this.seed), [...this.parts.values()].join(";"));
     } catch { /* quota / private mode: the in-memory map still serves this session */ }
     this.dirty = false;
+  }
+  /** ADR-893: debounced persist for the map's draw loop — coalesces a burst of reveals into
+   *  one write ~2 s after the last request, off the frame that revealed them. The timer keeps
+   *  the store alive until it fires, so even a detached warm-queue map build's notes persist
+   *  (just not synchronously inside the entry warm build). save() flushes immediately. */
+  saveDebounced(delayMs = 2000): void {
+    if (!this.dirty || this.saveTimer !== undefined) return;
+    this.saveTimer = setTimeout(() => { this.saveTimer = undefined; this.save(); }, delayMs);
+    (this.saveTimer as { unref?: () => void }).unref?.();
   }
 }

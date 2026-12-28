@@ -19,7 +19,7 @@ function fakeWorkerFactory(fail = false): () => SurveyWorkerLike {
       onmessage: null,
       onerror: null,
       terminate: () => {},
-      postMessage: (req: SurveyWorkerRequest) => {
+      postMessage: (msg) => { if (!("id" in msg)) { like.onmessage?.({ data: { type: "closed" } }); return; } const req = msg;
         setTimeout(() => {
           if (fail) { like.onmessage?.({ data: { id: req.id, kind: req.kind, error: "boom" } }); return; }
           if (!gen || seed !== req.seed) { gen = new ProceduralGenerator({ seed: req.seed }); seed = req.seed; }

@@ -16,12 +16,12 @@
 import { PREVIEW, assembleSurveyBands, surveyBandRanges, type WorldPreview } from "@engine/world";
 import type { RegionPlanEntry, SpawnPoint } from "@engine/world";
 import type { MapAbandonedSite } from "@engine/gameplay";
-import type { SurveyWorkerRequest, SurveyWorkerResponse } from "./survey-worker.js";
+import type { SurveyCloseRequest, SurveyClosedAck, SurveyWorkerRequest, SurveyWorkerResponse } from "./survey-worker.js";
 
 /** Minimal Worker surface (the paint pool's seam pattern; tests inject fakes). */
 export interface SurveyWorkerLike {
-  postMessage: (msg: SurveyWorkerRequest, transfer?: Transferable[]) => void;
-  onmessage: ((e: { data: SurveyWorkerResponse }) => void) | null;
+  postMessage: (msg: SurveyWorkerRequest | SurveyCloseRequest, transfer?: Transferable[]) => void;
+  onmessage: ((e: { data: SurveyWorkerResponse | SurveyClosedAck }) => void) | null;
   onerror: ((e: unknown) => void) | null;
   terminate: () => void;
 }
@@ -46,7 +46,7 @@ export function surveyPoolSize(): number {
   return Math.max(1, Math.min(4, hc - 1));
 }
 
-interface Slot { worker: SurveyWorkerLike; busy: boolean; jobId: number | undefined }
+interface Slot { worker: SurveyWorkerLike; busy: boolean; jobId: number | undefined; closeTimer: ReturnType<typeof setTimeout> | undefined }
 interface Job {
   req: Omit<SurveyWorkerRequest, "id">;
   resolve: (r: SurveyWorkerResponse) => void;
@@ -59,35 +59,64 @@ const JOB_TIMEOUT_MS = 120_000;
  *  ~12 MB of heap apiece, and four of them used to live for the whole session — memory the Xbox Edge tab cannot spare).
  *  The next survey (discovery feed, a new seed) recreates them lazily. */
 export const SURVEY_IDLE_MS = 20_000;
+/** ADR-893: how long the pool waits for a retiring worker's close ack before falling back to
+ *  terminate() (the ADR-849 palette pattern; a wedged worker must still be reapable). */
+export const SURVEY_CLOSE_ACK_MS = 5_000;
 
 /** Exported for tests (ADR-845 queue priority); production code goes through the helpers below. */
 export class SurveyPool {
   private slots: Slot[] = [];
+  /** ADR-893: slots asked to close themselves, awaiting their ack (or the backstop). They are
+   *  out of `slots`, so pump() never reuses them; the RAM is reclaimed when the worker exits. */
+  private retiring = new Set<Slot>();
   private pending = new Map<number, Pending>();
   private queue: Job[] = [];
   private nextId = 1;
   private createFailed = false;
 
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
-  constructor(private readonly size: number, private readonly createWorker: () => SurveyWorkerLike, private readonly idleMs = SURVEY_IDLE_MS) {}
+  constructor(private readonly size: number, private readonly createWorker: () => SurveyWorkerLike, private readonly idleMs = SURVEY_IDLE_MS, private readonly closeAckMs = SURVEY_CLOSE_ACK_MS) {}
   /** Live worker count (tests / diag). */
   get workers(): number { return this.slots.length; }
-  /** ADR-843: immediately terminate idle workers (e.g. when leaving the New World screen into gameplay). */
+  /** ADR-893: retire an idle slot gracefully — the worker closes itself on its own thread
+   *  (ADR-849 measured terminate() followed by a 0.6–1.1 s non-script main-thread stall per
+   *  worker on the user's A16 class; the survey pool's idle/entry teardown fired exactly that,
+   *  all workers in one timer callback). The slot leaves the pool immediately; if no ack
+   *  arrives within closeAckMs the terminate() backstop reaps it anyway. */
+  private retireSlot(slot: Slot): void {
+    const i = this.slots.indexOf(slot);
+    if (i >= 0) this.slots.splice(i, 1);
+    if (this.retiring.has(slot)) return;
+    this.retiring.add(slot);
+    slot.closeTimer = setTimeout(() => {
+      slot.closeTimer = undefined;
+      this.retiring.delete(slot);
+      try { slot.worker.terminate(); } catch { /* already gone */ }
+    }, this.closeAckMs);
+    (slot.closeTimer as { unref?: () => void }).unref?.();
+    try { slot.worker.postMessage({ type: "close" }); } catch { /* a dead worker never acks — the backstop reaps it */ }
+  }
+  /** ADR-843: release idle workers immediately (e.g. when leaving the New World screen into
+   *  gameplay). ADR-893: gracefully — see retireSlot. */
   releaseIdle(): void {
     if (this.pending.size || this.queue.length) return;
     if (this.idleTimer !== undefined) { clearTimeout(this.idleTimer); this.idleTimer = undefined; }
-    for (const s of this.slots.splice(0)) { try { s.worker.terminate(); } catch { /* gone */ } }
+    for (const s of [...this.slots]) this.retireSlot(s);
   }
   private armIdle(): void {
     if (this.idleTimer !== undefined) { clearTimeout(this.idleTimer); this.idleTimer = undefined; }
     if (this.pending.size || this.queue.length || !this.slots.length || !(this.idleMs >= 0)) return;
-    this.idleTimer = setTimeout(() => { this.idleTimer = undefined; if (this.pending.size || this.queue.length) return; for (const s of this.slots.splice(0)) { try { s.worker.terminate(); } catch { /* gone */ } } }, this.idleMs);
+    this.idleTimer = setTimeout(() => { this.idleTimer = undefined; if (this.pending.size || this.queue.length) return; for (const s of [...this.slots]) this.retireSlot(s); }, this.idleMs);
     (this.idleTimer as { unref?: () => void }).unref?.();
   }
 
+  /** Hard-kill a slot (error / timeout / superseded running job): a wedged or busy worker
+   *  cannot close itself, so terminate() stays on this path (ADR-893). */
   private removeSlot(slot: Slot): void {
     const i = this.slots.indexOf(slot);
     if (i >= 0) this.slots.splice(i, 1);
+    this.retiring.delete(slot);
+    if (slot.closeTimer !== undefined) { clearTimeout(slot.closeTimer); slot.closeTimer = undefined; }
     try { slot.worker.terminate(); } catch { /* already gone */ }
   }
 
@@ -112,10 +141,18 @@ export class SurveyPool {
           for (const j of this.queue.splice(0)) j.reject(new Error("survey worker unavailable"));
           return;
         }
-        slot = { worker, busy: false, jobId: undefined };
+        slot = { worker, busy: false, jobId: undefined, closeTimer: undefined };
         this.slots.push(slot);
+        const created = slot;
         worker.onmessage = (e) => {
           const res = e.data;
+          // ADR-893: a retiring worker's close ack (it carries no job id) — it is exiting on
+          // its own thread; just cancel the terminate() backstop.
+          if (!("id" in res)) {
+            this.retiring.delete(created);
+            if (created.closeTimer !== undefined) { clearTimeout(created.closeTimer); created.closeTimer = undefined; }
+            return;
+          }
           const job = this.pending.get(res.id);
           if (!job) return;
           clearTimeout(job.timer);
@@ -165,7 +202,7 @@ export class SurveyPool {
 let pool: SurveyPool | undefined;
 let poolTried = false;
 
-export interface SurveyParallelOpts { createWorker?: () => SurveyWorkerLike; size?: number; /** ADR-751 tests: idle teardown delay */ idleMs?: number }
+export interface SurveyParallelOpts { createWorker?: () => SurveyWorkerLike; size?: number; /** ADR-751 tests: idle teardown delay */ idleMs?: number; /** ADR-893 tests: graceful-close ack deadline before the terminate() backstop */ closeAckMs?: number }
 
 /** Synchronous availability check (mirrors getPool's gate): callers that need the
  *  pre-ADR-712 synchronous behaviour when no pool can exist use this to pick the
@@ -177,7 +214,7 @@ export function surveyWorkersAvailable(): boolean {
 }
 
 function getPool(opts: SurveyParallelOpts = {}): SurveyPool | undefined {
-  if (opts.createWorker) return new SurveyPool(opts.size ?? 2, opts.createWorker, opts.idleMs); // tests: isolated pool
+  if (opts.createWorker) return new SurveyPool(opts.size ?? 2, opts.createWorker, opts.idleMs, opts.closeAckMs); // tests: isolated pool
   if (poolTried) return pool;
   poolTried = true;
   const hasWorker = typeof (globalThis as { Worker?: unknown }).Worker !== "undefined";
@@ -187,7 +224,7 @@ function getPool(opts: SurveyParallelOpts = {}): SurveyPool | undefined {
   return pool;
 }
 
-/** ADR-843: terminate idle survey workers immediately on world entry instead of holding ~48 MB for SURVEY_IDLE_MS. */
+/** ADR-843: release idle survey workers immediately on world entry instead of holding ~48 MB for SURVEY_IDLE_MS (ADR-893: graceful close, not terminate). */
 export function releaseSurveyPool(): void { pool?.releaseIdle(); }
 
 /** Relief survey across the pool; `undefined` => caller falls back to the sync path. */

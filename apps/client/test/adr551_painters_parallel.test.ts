@@ -35,7 +35,7 @@ import {
   createPaintWorkerPool, paintedGroupDef, paintPaintedGroups, paintWorkerPoolSize,
   type PaintWorkerLike, type PaintWorkerPool,
 } from "../src/painted-parallel.js";
-import type { PaintWorkerRequest, PaintWorkerResponse } from "../src/paint-worker.js";
+import type { PaintCloseRequest, PaintClosedAck, PaintWorkerRequest, PaintWorkerResponse } from "../src/paint-worker.js";
 import { task540Specs } from "../src/task540-art.js";
 
 /** Fake Cache Storage (same shape as adr550's: match/put clone like the real one). */
@@ -106,13 +106,14 @@ function fakeWorkerCounter(): { active: number; max: number; paints: number } {
  * failure under test (none = healthy).
  */
 class FakeWorker implements PaintWorkerLike {
-  onmessage: ((e: { data: PaintWorkerResponse }) => void) | null = null;
+  onmessage: ((e: { data: PaintWorkerResponse | PaintClosedAck }) => void) | null = null;
   onerror: ((e: unknown) => void) | null = null;
   constructor(
     private counter: { active: number; max: number; paints: number },
     private mode: "ok" | "error-reply" | "never" = "ok",
   ) {}
-  postMessage(msg: PaintWorkerRequest): void {
+  postMessage(msg: PaintWorkerRequest | PaintCloseRequest): void {
+    if (!("id" in msg)) { this.onmessage?.({ data: { type: "closed" } }); return; } // ADR-893 graceful close
     this.counter.paints++;
     this.counter.active++;
     this.counter.max = Math.max(this.counter.max, this.counter.active);
