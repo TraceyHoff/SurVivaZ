@@ -16,7 +16,7 @@
  * Compass: a rose on the canvas (fixed N/E/S/W, needle = facing) plus the HUD compass strip (compass-hud.ts).
  */
 import { Transform, type Entity, type World } from "@engine/core";
-import { Discoveries, DiscoveryKind, compassOf, discoveriesOf, discoveryLabel, discoveryName, mapAbandonedSites, placeMapMarkerIntent, removeMapMarkerIntent, visibleMarkers, type MapAbandonedSite, type MenuIntent } from "@engine/gameplay";
+import { Discoveries, DiscoveryKind, compassOf, discoveriesOf, discoveryLabel, discoveryName, discoveryAnchor, isGeologicalKind, visibleDiscoveries, mapAbandonedSites, placeMapMarkerIntent, removeMapMarkerIntent, visibleMarkers, type MapAbandonedSite, type MenuIntent } from "@engine/gameplay";
 import { TILE_COLORS } from "@engine/render";
 import { createIdleTracker, idleCompass } from "./compass-hud.js";
 import { CHUNK_SIZE, ProceduralGenerator, northUpToWorld, worldToNorthUp, type TileMap } from "@engine/world";
@@ -379,7 +379,12 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
     // ADR-806: the player's named discoveries (the ADR-498 journal, replicated) — drawn as
     // name labels at their chunk centres at reading zoom (scale >= 1), in the same
     // stroke+fill label style as the marker pins. The name is a pure hash of the seed.
-    const discs = w && p !== undefined && w.isRegistered(Discoveries) ? discoveriesOf(w, p) : [];
+    // ADR-892: geological discoveries show only when major, once per feature (legacy per-chunk
+    // entries of one lake / river collapse into one), and only once the player has visited them
+    // (the authority records them on visit).
+    const discs = w && p !== undefined && w.isRegistered(Discoveries)
+      ? (mapSeed !== undefined ? visibleDiscoveries(mapSeed, discoveriesOf(w, p)) : discoveriesOf(w, p))
+      : [];
     // ADR-668: member dots join the signature (position to 0.1 tile, hp, resolved name), so a
     // 2 Hz marker update — or a name arriving — repaints, and a steady group does not.
     const members = showMembers ? (src.members?.() ?? []) : [];
@@ -476,16 +481,52 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       ctx.fillStyle = claim ? ruinClaimColor(claim.bot) : "#ffb347";
       ctx.beginPath(); ctx.moveTo(px, py - 5); ctx.lineTo(px + 5, py); ctx.lineTo(px, py + 5); ctx.lineTo(px - 5, py); ctx.closePath(); ctx.fill(); ctx.stroke();
       if (claim) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(px, py, 1.6, 0, Math.PI * 2); ctx.fill(); } }
-    // ADR-806: discovery name labels at chunk centres (reading zoom only — at far zoom the
-    // labels would smear into each other). Ruins take the structures' amber; water kinds a
-    // water blue. The label text is the procedural name (or the generic label without a seed).
+    // ADR-806: discovery name labels (reading zoom only — at far zoom the labels would smear into
+    // each other). Ruins take the structures' amber; water kinds a water blue. The label text is
+    // the procedural name (or the generic label without a seed).
+    // ADR-892: a geological discovery's name is drawn CENTRED on the feature's own location (lake
+    // centre, river midpoint, falls, micro-biome centroid), with a small dot on the spot beneath
+    // it. Labels are kept fully inside the canvas (no cut-off text) and never touch the compass
+    // rose (top-right) or the NORTH badge (top-left); a label that would is nudged clear.
     if (s >= 1) {
       ctx.font = "bold 11px system-ui,sans-serif"; ctx.lineWidth = 3;
-      for (const d of discs) { const { px, py } = worldToCanvas(d.cx * CHUNK_SIZE + CHUNK_SIZE / 2, d.cy * CHUNK_SIZE + CHUNK_SIZE / 2, W, H, c, s); if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
+      const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
+      const compassBox = { x0: W - 34 - 30, y0: 0, x1: W, y1: 34 + 30 };
+      const northBox = { x0: 6, y0: 6, x1: 110, y1: 34 };
+      const hits = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }): boolean =>
+        a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+      for (const d of discs) {
+        const geo = mapSeed !== undefined && isGeologicalKind(d.kind);
+        const anchor = geo ? discoveryAnchor(mapSeed!, d) : { x: d.cx * CHUNK_SIZE + CHUNK_SIZE / 2, y: d.cy * CHUNK_SIZE + CHUNK_SIZE / 2 };
+        const { px, py } = worldToCanvas(anchor.x, anchor.y, W, H, c, s); if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
         ctx.fillStyle = d.kind >= DiscoveryKind.RuinBase && d.kind !== DiscoveryKind.Waterfall ? "#ffb347" : "#7fb3ff";
-        ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
         const label = mapSeed !== undefined ? discoveryName(mapSeed, d) : discoveryLabel(d.kind);
-        ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.strokeText(label, px + 7, py + 4); ctx.fillStyle = "#FFFAF0"; ctx.fillText(label, px + 7, py + 4); }
+        if (!geo) {
+          ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.strokeText(label, px + 7, py + 4); ctx.fillStyle = "#FFFAF0"; ctx.fillText(label, px + 7, py + 4);
+          continue;
+        }
+        const tw = (ctx.measureText?.(label)?.width ?? label.length * 6.5) + 4, th = 14;
+        let lx = px, ly = py;
+        const rect = (): { x0: number; y0: number; x1: number; y1: number } => ({ x0: lx - tw / 2, y0: ly - th / 2, x1: lx + tw / 2, y1: ly + th / 2 });
+        // Inside the canvas.
+        lx = Math.min(Math.max(lx, tw / 2 + 3), W - tw / 2 - 3);
+        ly = Math.min(Math.max(ly, th / 2 + 3), H - th / 2 - 3);
+        // Never touch the compass rose or the NORTH badge.
+        if (hits(rect(), compassBox)) { if (compassBox.x0 - tw / 2 - 4 > tw / 2) lx = compassBox.x0 - tw / 2 - 4; else ly = compassBox.y1 + th / 2 + 4; }
+        if (hits(rect(), northBox)) ly = northBox.y1 + th / 2 + 4;
+        // Avoid stacking on another geological label: step below it.
+        for (let guard = 0; guard < 4 && placed.some((q) => hits(rect(), q)); guard++) ly += th + 2;
+        if (hits(rect(), compassBox)) lx = compassBox.x0 - tw / 2 - 4;
+        ly = Math.min(ly, H - th / 2 - 3);
+        placed.push(rect());
+        ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.save();
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.strokeStyle = "rgba(0,0,0,.85)"; ctx.strokeText(label, lx, ly); ctx.fillStyle = "#FFFAF0"; ctx.fillText(label, lx, ly);
+        ctx.restore();
+      }
+      ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     }
     // ADR-668: party/clan member dots — a filled disc in the group's pin colour with a white
     // ring (so a dot never reads as a placed pin), the member's name beside it, and their

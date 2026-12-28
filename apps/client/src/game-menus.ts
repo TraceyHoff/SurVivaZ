@@ -23,7 +23,7 @@ import type { BindingSource, TutDevice } from "./tutorial/labels.js";
 import { iconImg, isIconFile } from "./game-icons.js";
 import { GUIDE_BOOK_ICON_FILE } from "./guide-art.js";
 import { seasonAtDays, Transform, Weather } from "@engine/core";
-import { closeContainerIntent, discoveriesOf, type ChronicleEntry, inventoryPanelTitle, onlineTargets, openContainerIntent, openStallIntent, isPetOwner, Pet, Viewing } from "@engine/gameplay";
+import { closeContainerIntent, discoveriesOf, visibleDiscoveries, type ChronicleEntry, inventoryPanelTitle, onlineTargets, openContainerIntent, openStallIntent, isPetOwner, Pet, Viewing } from "@engine/gameplay";
 import { DEFAULT_QUALITY_PRESET, loadPreset, parsePreset, savePreset, QUALITY_PRESETS, type QualityPreset } from "@engine/render";
 
 /** `data-chan` value per @engine/net ChatChannel number (Global 0 … System 6); omitted/unknown = "system". */
@@ -495,7 +495,9 @@ export class GameMenus {
     // each open (the panel is built per open, so the list is current). The boot panel has no player
     // and passes no journal, so it keeps the 15 static sections.
     const c = this.o.gameplay?.ctx();
-    const journal = c ? discoveriesOf(c.world, c.player) : undefined;
+    // ADR-892: the journal lists major geological discoveries once each (minor ponds, small crags,
+    // hot springs and repeat per-chunk entries of one feature are not listed).
+    const journal = c ? visibleDiscoveries(c.world.seed, discoveriesOf(c.world, c.player)) : undefined;
     // ADR-871: pass live field-manual context (season, weather, air temp, clock, world rules, active input device).
     let live: GuideLiveContext | undefined;
     const rules = this.o.worldRules?.();

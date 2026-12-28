@@ -28,11 +28,14 @@
  */
 import { entityIndex, type Entity, type World } from "@engine/core";
 import { CHUNK_SIZE, MicroBiomeId, REGION_HALF, REGION_SIZE, sampleMicroBiome, waterFeatureAt, type WaterFeatureLayout } from "@engine/world";
-import { DISCOVERY_MAX, Discoveries } from "./components.js";
+import { DISCOVERY_MAX, Discoveries, Progression } from "./components.js";
 import { ABANDONED_KIND_KEYS, planAbandonedChunk, settlementSiteInChunk } from "./building/abandoned.js";
 import { layoutForRegion, sitedLayoutForRegion } from "./river_current.js";
 import { DiscoveryMade, emit } from "./events.js";
 import { TerrainRes } from "./world.js";
+import { isGeologicalKind, resolveGeologicalDiscovery, visitedGeologicalFeatures } from "./geological_discoveries.js";
+import { Transform } from "@engine/core";
+import { isAuthority } from "./config.js";
 
 /** Discovery kinds: 1 = a lake, 2 = a river, 3 + AbandonedKindId = a ruin of that kind.
  *  ADR-806: Waterfall sits at 250 — the store's kind field is u8 and the ruin band
@@ -129,7 +132,9 @@ export function chunkDiscoveries(world: World, cx: number, cy: number): Discover
  */
 export function recordChunkDiscoveries(world: World, e: Entity, cx: number, cy: number): Discovery[] {
   if (!world.isRegistered(Discoveries)) return [];
-  const found = chunkDiscoveries(world, cx, cy);
+  // ADR-892: geological discoveries are recorded only when the player visits the feature
+  // (recordVisitedGeologicalDiscoveries), never because its chunk was streamed in.
+  const found = chunkDiscoveries(world, cx, cy).filter((d) => !isGeologicalKind(d.kind));
   if (!found.length) return [];
   if (!world.has(e, Discoveries)) world.add(e, Discoveries, {});
   const st = world.store(Discoveries); const s = st.slot(entityIndex(e)); if (s < 0) return [];
@@ -162,4 +167,66 @@ export function discoveriesOf(world: World, e: Entity): Discovery[] {
   const out: Discovery[] = [];
   for (let i = 0; i < Math.min(c.count, DISCOVERY_MAX); i++) out.push({ kind: c.kind[i]!, cx: c.cx[i]!, cy: c.cy[i]! });
   return out;
+}
+
+/** Append discoveries to a player's store (dedup by (kind, chunk)); returns the genuinely new ones. */
+function appendDiscoveries(world: World, e: Entity, found: readonly Discovery[]): Discovery[] {
+  if (!found.length) return [];
+  if (!world.has(e, Discoveries)) world.add(e, Discoveries, {});
+  const st = world.store(Discoveries); const s = st.slot(entityIndex(e)); if (s < 0) return [];
+  const data = st.data as unknown as Record<string, number[]>;
+  const kinds = data.kind!, cxs = data.cx!, cys = data.cy!;
+  const n = data.count![s]!;
+  const have = new Set<string>();
+  for (let i = 0; i < n; i++) have.add(`${kinds[s * DISCOVERY_MAX + i]}:${cxs[s * DISCOVERY_MAX + i]}:${cys[s * DISCOVERY_MAX + i]}`);
+  const list: Discovery[] = [];
+  for (const d of found) { const k = `${d.kind}:${d.cx}:${d.cy}`; if (!have.has(k)) { list.push(d); have.add(k); } }
+  if (!list.length) return [];
+  const all: Discovery[] = [...list];
+  for (let i = 0; i < n && all.length < DISCOVERY_MAX; i++) all.push({ kind: kinds[s * DISCOVERY_MAX + i]!, cx: cxs[s * DISCOVERY_MAX + i]!, cy: cys[s * DISCOVERY_MAX + i]! });
+  for (let i = 0; i < DISCOVERY_MAX; i++) {
+    kinds[s * DISCOVERY_MAX + i] = all[i]?.kind ?? 0;
+    cxs[s * DISCOVERY_MAX + i] = all[i]?.cx ?? 0;
+    cys[s * DISCOVERY_MAX + i] = all[i]?.cy ?? 0;
+  }
+  data.count![s] = all.length;
+  st.markChanged(entityIndex(e));
+  for (const d of list) emit(world, DiscoveryMade, { entity: e, kind: d.kind, cx: d.cx, cy: d.cy });
+  return list;
+}
+
+/**
+ * ADR-892: record the major geological features the player is currently visiting. A feature already
+ * in the journal (including a legacy entry recorded on another chunk of the same feature) is not
+ * recorded again. Returns the newly recorded discoveries.
+ */
+export function recordVisitedGeologicalDiscoveries(world: World, e: Entity, px: number, py: number): Discovery[] {
+  if (!world.isRegistered(Discoveries)) return [];
+  const feats = visitedGeologicalFeatures(world.seed, px, py);
+  if (!feats.length) return [];
+  const have = discoveriesOf(world, e);
+  const fresh: Discovery[] = [];
+  for (const f of feats) {
+    const d = { kind: f.kind, cx: f.cx, cy: f.cy };
+    if (have.some((h) => h.kind === d.kind && h.cx === d.cx && h.cy === d.cy)) continue;
+    // Legacy entries: an older save may hold this feature under another chunk of it.
+    if (have.some((h) => h.kind === f.kind && legacySameFeature(world.seed, h, f.id))) continue;
+    fresh.push(d);
+  }
+  return appendDiscoveries(world, e, fresh);
+}
+
+function legacySameFeature(seed: number, h: Discovery, id: string): boolean {
+  if (!isGeologicalKind(h.kind)) return false;
+  const f = resolveGeologicalDiscovery(seed, h);
+  return !!f && f.id === id;
+}
+
+/** ADR-892: authority-side visit watcher — checks each player a few times a second. */
+export function geologicalDiscoveryVisitSystem(world: World): void {
+  if (!isAuthority(world) || world.isReplaying || !world.isRegistered(Discoveries)) return;
+  for (const e of world.query([Transform, Progression])) {
+    const t = world.get(e, Transform)!;
+    recordVisitedGeologicalDiscoveries(world, e, t.x, t.y);
+  }
 }

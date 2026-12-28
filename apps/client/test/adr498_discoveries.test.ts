@@ -4,7 +4,8 @@
 // LB/RB cycles into it through the existing [data-tabs=tab] pattern.
 import { describe, expect, test } from "vitest";
 import { World } from "@engine/core";
-import { AbandonedKind, DiscoveryKind, discoveriesOf, discoveryLabel, discoveryName, installGameplay, recordChunkDiscoveries, spawnPlayer, type Discovery } from "@engine/gameplay";
+import { AbandonedKind, DiscoveryKind, discoveriesOf, discoveryLabel, discoveryName, installGameplay, recordChunkDiscoveries, recordVisitedGeologicalDiscoveries, spawnPlayer, type Discovery } from "@engine/gameplay";
+import { riverPoint, waterFeatureLayout } from "@engine/world";
 import { GameMenus, cycleTabs } from "../src/game-menus.js";
 import { buildGuidePanel } from "../src/guide-panel.js";
 import type { GameplaySource } from "../src/gameplay-panels.js";
@@ -83,6 +84,11 @@ describe("ADR-498 the in-game Guide carries the player's journal", () => {
     for (let cy = -3; cy <= 3 && found < 2; cy++) for (let cx = -3; cx <= 3 && found < 2; cx++) {
       found += recordChunkDiscoveries(w, p, cx, cy).length;
     }
+    // ADR-892: geological discoveries are recorded by visiting the feature.
+    const lay = waterFeatureLayout(42);
+    found += recordVisitedGeologicalDiscoveries(w, p, lay.lake.x, lay.lake.y).length;
+    const rp = riverPoint(lay, 0);
+    found += recordVisitedGeologicalDiscoveries(w, p, rp.x, rp.y).length;
     expect(found).toBeGreaterThanOrEqual(2);
     const mine = discoveriesOf(w, p);
     const src = { ctx: () => ({ world: w, player: p }), send: () => true } as unknown as GameplaySource;

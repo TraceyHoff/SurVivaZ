@@ -26,9 +26,12 @@ describe("ADR-806 waterfall discoveries", () => {
     const w = makeWorld({}, FALLS_SEED);
     expect(G.chunkDiscoveries(w, FALLS_CHUNK.cx, FALLS_CHUNK.cy)).toContainEqual({ kind: G.DiscoveryKind.Waterfall, cx: FALLS_CHUNK.cx, cy: FALLS_CHUNK.cy });
     const p = G.spawnPlayer(w, { x: 0, y: 0 });
-    const first = G.recordChunkDiscoveries(w, p, FALLS_CHUNK.cx, FALLS_CHUNK.cy);
-    expect(first).toContainEqual({ kind: G.DiscoveryKind.Waterfall, cx: FALLS_CHUNK.cx, cy: FALLS_CHUNK.cy });
-    expect(G.recordChunkDiscoveries(w, p, FALLS_CHUNK.cx, FALLS_CHUNK.cy)).toEqual([]);
+    // ADR-892: streamed chunks no longer record geological discoveries; visiting the falls does.
+    expect(G.recordChunkDiscoveries(w, p, FALLS_CHUNK.cx, FALLS_CHUNK.cy).some((d) => d.kind === G.DiscoveryKind.Waterfall)).toBe(false);
+    const falls = G.regionWaterFeatures(FALLS_SEED, 0, 0).find((f) => f.kind === G.DiscoveryKind.Waterfall)!;
+    const first = G.recordVisitedGeologicalDiscoveries(w, p, falls.x, falls.y);
+    expect(first).toContainEqual({ kind: G.DiscoveryKind.Waterfall, cx: falls.cx, cy: falls.cy });
+    expect(G.recordVisitedGeologicalDiscoveries(w, p, falls.x, falls.y)).toEqual([]);
     expect(G.discoveriesOf(w, p).filter((x) => x.kind === G.DiscoveryKind.Waterfall).length).toBe(1);
   });
 
@@ -52,11 +55,13 @@ describe("ADR-806 discovery XP + chronicle", () => {
 
   it("each new discovery pays the discover XP once; a re-visit pays nothing", () => {
     const w = makeWorld();
-    const p = G.spawnPlayer(w, { x: 0, y: 0 });
+    const lk0 = waterFeatureLayout(42).lake;
+    const p = G.spawnPlayer(w, { x: lk0.x, y: lk0.y }); // ADR-892: stand at the lake so the visit watcher records only it
     const gained = collect(w, G.XpGained);
     const made = collect(w, G.DiscoveryMade);
     const lake = { cx: Math.floor(waterFeatureLayout(42).lake.x / CHUNK_SIZE), cy: Math.floor(waterFeatureLayout(42).lake.y / CHUNK_SIZE) };
-    const first = G.recordChunkDiscoveries(w, p, lake.cx, lake.cy);
+    const lk = waterFeatureLayout(42).lake;
+    const first = G.recordVisitedGeologicalDiscoveries(w, p, lk.x, lk.y); // ADR-892: discovered by visiting
     expect(first.length).toBeGreaterThanOrEqual(1);
     steps(w, 2); // flush 1 delivers DiscoveryMade; the award's XpGained is queued during it and lands on flush 2
     const mine = gained.filter((g) => g.entity === p && g.source === "discover");
@@ -64,7 +69,7 @@ describe("ADR-806 discovery XP + chronicle", () => {
     for (const g of mine) { expect(g.amount).toBe(8); expect(g.tree).toBe("survival"); }
     expect(made.filter((m) => m.entity === p).length).toBe(first.length);
     // Re-visit: nothing recorded, nothing paid, no event.
-    expect(G.recordChunkDiscoveries(w, p, lake.cx, lake.cy)).toEqual([]);
+    expect(G.recordVisitedGeologicalDiscoveries(w, p, lk.x, lk.y)).toEqual([]);
     steps(w, 2);
     expect(gained.filter((g) => g.entity === p && g.source === "discover").length).toBe(first.length);
     expect(made.filter((m) => m.entity === p).length).toBe(first.length);
@@ -73,16 +78,17 @@ describe("ADR-806 discovery XP + chronicle", () => {
   it("a pre-recorded journal (an old save's store) never retro-pays", () => {
     const w = makeWorld();
     const lake = { cx: Math.floor(waterFeatureLayout(42).lake.x / CHUNK_SIZE), cy: Math.floor(waterFeatureLayout(42).lake.y / CHUNK_SIZE) };
-    const p = G.spawnPlayer(w, { x: 0, y: 0 });
-    const first = G.recordChunkDiscoveries(w, p, lake.cx, lake.cy);
+    const lk = waterFeatureLayout(42).lake;
+    const p = G.spawnPlayer(w, { x: lk.x, y: lk.y });
+    const first = G.recordVisitedGeologicalDiscoveries(w, p, lk.x, lk.y); // ADR-892
     expect(first.length).toBeGreaterThanOrEqual(1);
     // A second player whose store already holds those discoveries — the loaded-save shape.
-    const q = G.spawnPlayer(w, { x: 5, y: 5 });
+    const q = G.spawnPlayer(w, { x: lk.x, y: lk.y });
     const snap = w.get(p, G.Discoveries)!;
     w.add(q, G.Discoveries, { kind: [...snap.kind], cx: [...snap.cx], cy: [...snap.cy], count: snap.count });
     const gained = collect(w, G.XpGained);
     const made = collect(w, G.DiscoveryMade);
-    expect(G.recordChunkDiscoveries(w, q, lake.cx, lake.cy)).toEqual([]);
+    expect(G.recordVisitedGeologicalDiscoveries(w, q, lk.x, lk.y)).toEqual([]);
     steps(w, 2);
     expect(made.filter((m) => m.entity === q)).toEqual([]);
     expect(gained.filter((g) => g.entity === q)).toEqual([]);

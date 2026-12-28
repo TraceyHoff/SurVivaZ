@@ -40,6 +40,7 @@ import { aidSystem } from "./ai/mutual_aid.js"; // ADR-801: mutual-aid execution
 import { giftSystem } from "./ai/projects.js";
 import { settlementTradeSystem } from "./ai/settlements.js"; // ADR-804: self-set project gift execution system
 import { installSmokeMarkers } from "./map_markers.js";
+import { geologicalDiscoveryVisitSystem } from "./discoveries.js";
 import { AGING_EVERY, agingSystem, installCarrion } from "./population.js";
 import { recruitmentSystem } from "./recruitment.js";
 import { animSettleSystem, thinIceSystem } from "./systems/movement.js";
@@ -130,6 +131,7 @@ export const GAMEPLAY_SYSTEM_ORDER: readonly (readonly [Phase, string, number?])
   ["simulation", "gameplay.spoilage", SPOILAGE_EVERY],
   ["simulation", "gameplay.chunkSurface", SURFACE_EVERY],
   ["simulation", "gameplay.clearIntents"],
+  ["simulation", "gameplay.geologicalDiscoveryVisits", 8], // ADR-892: major geological features are discovered by visiting them (authority, ~2.5 Hz)
   ["postSim", "gameplay.equipmentSync"],
   ["postSim", "gameplay.xpTravel", 20],
   ["postSim", "gameplay.progressionMigrate"], // ADR-209 legacy / fresh Progression -> per-tree
@@ -182,7 +184,7 @@ export function installGameplay(world: World, options: GameplayOptions | number 
   if (opts.net && role === "server") applyReplication(opts.net);
 
   const sys: Record<string, (w: World, dt: number) => void> = {
-    "gameplay.commands": commandIntentSystem, "gameplay.clock": clockSystem, "gameplay.weather": weatherSystem,
+    "gameplay.geologicalDiscoveryVisits": geologicalDiscoveryVisitSystem, "gameplay.commands": commandIntentSystem, "gameplay.clock": clockSystem, "gameplay.weather": weatherSystem,
     "gameplay.wear": wearSystem, "gameplay.exposure": exposureSystem, "gameplay.fuel": fuelSystem, "gameplay.respawn": respawnSystem, "gameplay.gather": gatherSystem, "gameplay.fish": fishingSystem,
     "gameplay.placeables": (w) => { processorSystem(w); rainCatchSystem(w); sprinklerSystem(w); }, "gameplay.sensors": sensorSystem, "gameplay.autoDoors": autoDoorSystem, "gameplay.poweredGates": poweredGateSystem,
     "gameplay.craft": craftingSystem, "gameplay.consume": consumeSystem, "gameplay.barometer": barometerSystem, "gameplay.vitals": vitalsSystem, "gameplay.death": deathSystem, "gameplay.aging": agingSystem, "gameplay.diseases": diseaseSystem, "gameplay.animalBleed": animalBleedSystem,

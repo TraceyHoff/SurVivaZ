@@ -85,11 +85,14 @@ describe("ADR-498 first-visit discoveries + the Guide journal", () => {
     expect(G.discoveriesOf(w, p).length).toBe(first.length);
     // A second chunk's discoveries go first (most recent first) — ahead of the first chunk's.
     // (The river chunk may also hold a ruin, which is recorded ahead of its river within the chunk.)
-    const second = G.recordChunkDiscoveries(w, p, river.cx, river.cy);
-    expect(second).toContainEqual({ kind: G.DiscoveryKind.River, cx: river.cx, cy: river.cy });
+    // ADR-892: a river is a geological discovery, recorded when the player visits it (not on chunk receipt).
+    const rt = riverTile();
+    const second = [...G.recordChunkDiscoveries(w, p, river.cx, river.cy), ...G.recordVisitedGeologicalDiscoveries(w, p, rt.tx + 0.5, rt.ty + 0.5)];
+    const riverFeature = G.regionWaterFeatures(SEED, 0, 0).find((f) => f.kind === G.DiscoveryKind.River)!;
+    expect(second).toContainEqual({ kind: G.DiscoveryKind.River, cx: riverFeature.cx, cy: riverFeature.cy });
     const all = G.discoveriesOf(w, p);
     expect(all.length).toBe(first.length + second.length);
-    const riverIdx = all.findIndex((d) => d.kind === G.DiscoveryKind.River && d.cx === river.cx && d.cy === river.cy);
+    const riverIdx = all.findIndex((d) => d.kind === G.DiscoveryKind.River && d.cx === riverFeature.cx && d.cy === riverFeature.cy);
     const ruinIdx = all.findIndex((d) => d.kind === G.DiscoveryKind.RuinBase + ruin.kind && d.cx === ruin.cx && d.cy === ruin.cy);
     expect(riverIdx).toBeGreaterThanOrEqual(0);
     expect(ruinIdx).toBeGreaterThanOrEqual(0);

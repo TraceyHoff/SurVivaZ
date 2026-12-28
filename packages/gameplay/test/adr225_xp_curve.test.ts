@@ -4,7 +4,8 @@ import * as G from "../src/index.js";
 import { makeWorld, steps } from "./helpers.js";
 
 /** ADR-225: slower skill-tree leveling (modelled play session) + one gather award per swing. */
-const mk = (w: World, pid: number) => { const p = G.spawnPlayer(w, { x: 0, y: 0, clientId: pid }); w.add(p, PlayerId, { id: pid }); G.migrateProgression(w, p); return p; };
+const mk = (w: World, pid: number) => { const p = G.spawnPlayer(w, { x: 200, y: 200, clientId: pid }); // ADR-892: away from spawn-area geological discoveries (their visit XP is survival XP too)
+  w.add(p, PlayerId, { id: pid }); G.migrateProgression(w, p); return p; };
 const NEW = G.SKILLS.treeLevels;
 const fmt = (m: number) => (m < 60 ? `${m.toFixed(1)}m` : `${(m / 60).toFixed(1)}h`);
 

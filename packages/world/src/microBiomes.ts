@@ -420,3 +420,15 @@ export function findMicroBiomeNear(
   }
   return bestHit ? { tx: bestHit.tx, ty: bestHit.ty, sample: bestHit.sample } : null;
 }
+
+/**
+ * ADR-892: the planned micro-biome pocket of an 80x80 micro cell (undefined when the cell hosts none).
+ * Discovery uses it to find candidate pockets cheaply; whether a pocket actually forms a large
+ * feature still depends on the terrain (macro compatibility), which callers measure themselves.
+ */
+export const MICRO_BIOME_CELL = MICRO_CELL;
+export function microBiomePocketAt(seed: number, cellX: number, cellY: number): { id: MicroBiomeId; key: MicroBiomeKey; px: number; py: number; radius: number } | undefined {
+  const p = cellPocket(seed, cellX, cellY);
+  if (!p) return undefined;
+  return { id: p.id, key: MICRO_BIOME_KEYS[p.id - 1]!, px: p.px, py: p.py, radius: p.radius };
+}
