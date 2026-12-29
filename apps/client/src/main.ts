@@ -471,6 +471,13 @@ const session = new ClientSession({ storage: localStorage, slot: SLOT, sampleInp
   hashes: async () => { await isoReady.catch(() => undefined); const c = iso?.registry.cosmetics; return c?.size ? cosmeticsHashes(c) : undefined; } });
 let world = new World({ seed: 1234 }); installDemoWorld(world, "client");
 installFullscreenRestore();
+/** ADR-860: latest server telemetry for ?diag=1, polled ~1/s while a local server runs (the
+ *  poll exists only under ?diag=1, so normal play pays nothing). Filled from the worker
+ *  protocol in singleplayer, or read straight off the in-tab game (in-tab fallback / host).
+ *  ADR-895: declared BEFORE startDiag — startDiag builds the perf dump synchronously at
+ *  module scope, so a later declaration is a TDZ crash that black-screens ?diag=1/?perf=. */
+let spTelemetry: import("./local-worker-protocol.js").ServerTelemetry | undefined;
+let spTelemetryStop: (() => void) | undefined;
 // ADR-893: long-frame recorder context, sampled in frame() only while ?diag=1 is on
 // (moving/idle, chunk-border crossing, quality-tier step, autosave round just completed).
 const diagTags = { x: 0, y: 0, at: 0, moving: false, chunk: "", borderAt: -1e9, tier: "", tierStepAt: -1e9, rounds: -1, saveAt: -1e9 };
@@ -730,11 +737,6 @@ function sendStoredLook(): void {
 }
 
 let pumpLocal: ((ms: number) => void) | undefined;
-/** ADR-860: latest server telemetry for ?diag=1, polled ~1/s while a local server runs (the
- *  poll exists only under ?diag=1, so normal play pays nothing). Filled from the worker
- *  protocol in singleplayer, or read straight off the in-tab game (in-tab fallback / host). */
-let spTelemetry: import("./local-worker-protocol.js").ServerTelemetry | undefined;
-let spTelemetryStop: (() => void) | undefined;
 function pollServerTelemetry(read: () => Promise<import("./local-worker-protocol.js").ServerTelemetry | undefined>): void {
   spTelemetryStop?.(); spTelemetryStop = undefined; spTelemetry = undefined;
   if (params.get("diag") !== "1" && !perfScenario) return; // ADR-894: perf dump carries persist/server too
