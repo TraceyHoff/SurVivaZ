@@ -19,6 +19,8 @@ export interface ServerTelemetry {
   persist?: PersistTelemetry;
   /** ADR-896: server input-queue drops summed over sessions (diag). */
   inputDrops?: number;
+  /** ADR-897: catch-up multi-consumed inputs summed over sessions (diag). */
+  inputCatchUp?: number;
 }
 export type ToWorker =
   | { t: "init"; init: WorkerInit }

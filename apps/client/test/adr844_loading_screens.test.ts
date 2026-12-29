@@ -96,7 +96,7 @@ describe("ADR-844: build-screen stages follow the real work", () => {
     for (const t of [WORLD_BUILD_STAGES, WORLD_BUILD_STAGES_COLD]) { expect(t.map((s) => s.id)).toEqual(["creating", "loading", "rendering"]); expect(t.reduce((s, x) => s + x.weight, 0)).toBeCloseTo(1); }
     expect(worldBuildStages(true)).toBe(WORLD_BUILD_STAGES_COLD); expect(worldBuildStages(false)).toBe(WORLD_BUILD_STAGES);
     expect(WORLD_BUILD_STAGES_COLD[0]!.weight).toBeGreaterThan(WORLD_BUILD_STAGES[0]!.weight); // the renderer prep lives in "creating"
-    const e = worldEnterStages(true); expect(e.map((s) => s.id)).toEqual(["preparing", "loading"]);
+    const e = worldEnterStages(true); expect(e.map((s) => s.id)).toEqual(["preparing", "loading", "rendering"]); // ADR-897 rendering stage
     expect(worldEnterStages(false)[0]!.weight).toBeLessThan(0.01); // warm renderer: the prep stage is a no-op, no fake head-start
   });
 

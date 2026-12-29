@@ -3,14 +3,16 @@
  * connected, the player entity is spawned, and the full 5x5 chunk block around the player has streamed in.
  * ADR-544: the gate was 3x3 (9 chunks) while the server keeps a 5x5 active set (ChunkManager loadRadius 2),
  * so the screen lifted with the outer ring of the player's own view still missing — the overlay lifted onto
- * an unfinished world by design. A bounded fallback (30 s, or a failed connection) dismisses the screen
- * anyway rather than soft-locking — the server still gates vitals until it hears gameplay.ready, so a slow
- * load costs waiting, not hunger.
+ * an unfinished world by design. ADR-897 (user ruling 2026-12-29: the loading screen stays until the world
+ * truly finishes loading): the timeout is now a 120 s SAFETY bound against a stalled stream-in, not an
+ * escape — a healthy entry always finishes on the ready condition itself, and a safety firing is surfaced
+ * by the caller. The server still gates vitals until it hears gameplay.ready, so a slow load costs
+ * waiting, not hunger.
  */
 import { Transform, type Entity, type World } from "@engine/core";
 import { chunkKeyOf } from "@engine/world";
 
-export const READY_TIMEOUT_MS = 30000;
+export const READY_TIMEOUT_MS = 120000; // ADR-897 safety bound (was 30 s escape)
 export const READY_POLL_MS = 100;
 /** ADR-544: chunk radius the ready gate waits for — matches the server ChunkManager loadRadius (2). */
 export const READY_RADIUS_CHUNKS = 2;

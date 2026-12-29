@@ -15,13 +15,16 @@
 import type { WarmupResult } from "@engine/render";
 
 /**
- * ADR-544: shared wall-clock cap (ms) for the whole world-entry warm-up — first-view page-in plus
- * the queue drain together. 25 s: the user accepted a 20–30 s loading screen for a finished world
- * (2026-11-25 ~21:35 CST, overriding the prep's ~10 s cap); 25 s is the midpoint of that range and
- * sits inside the 30 s absolute READY_TIMEOUT_MS with 5 s headroom, so a pathological drain waits
- * the full cap on entry at most, never forever.
+ * ADR-897: SAFETY bound (ms) for the world-entry drain — no longer an escape hatch. User ruling
+ * (2026-12-29): "The loading screen should stay until the world is truly finishes loading." The
+ * old 25 s cap (ADR-544) lifted the screen onto an unfinished view whenever page-in/terrain/settle
+ * ran long on an A16. Entry now waits for genuine completion; this bound exists only so a truly
+ * stalled load surfaces honestly (console + counter + loading-screen note) and enters instead of
+ * hanging forever. 180 s sits well above the A16 estimates (rebuild 15-25 s, drain page-ins
+ * seconds) and above the headless 4x rebuild estimate (35-60 s), so it must never fire in a
+ * healthy entry — settleCaps/drainCaps counters now mean "safety bound fired", nothing else.
  */
-export const FIRST_VIEW_DRAIN_CAP_MS = 25000;
+export const FIRST_VIEW_DRAIN_CAP_MS = 180000;
 
 /** Minimal atlas shape the entry drain needs (structural, so tests can fake it without GL). */
 export interface FirstViewAtlasLike {
@@ -67,20 +70,28 @@ export interface RenderStateLike {
  *  re-tier outstanding, and it landed as a full atlas rebuild a few seconds into play. The drain now
  *  settles until needsRetier is false (bounded by this count and the shared cap, as before). */
 export const ENTRY_SETTLE_MAX = 2;
-/** ADR-662: the longest entry waits for a re-tier still running (first session: the boot plan had nothing to go on).
- *  A full rebuild is ~15-25 s on an A16 and 35-60 s at CPU 4x headless; past this the player enters and the rebuild
- *  finishes in game (one held frame + a sharpening swap, the pre-ADR-660 behaviour). Returning players have a seeded
- *  boot plan (ADR-662) and normally need no re-tier at all. */
-export const ENTRY_SETTLE_CAP_MS = 10_000;
+/** ADR-897: per-settle SAFETY bound (ms), replacing ADR-662's 10 s escape cap. A full rebuild is
+ *  ~15-25 s on an A16 and 35-60 s at CPU 4x headless, so the old cap expired on the target phone
+ *  by design and the rebuild finished in game as a freeze + pop. Entry now waits for the settle
+ *  to genuinely finish (user ruling 2026-12-29); 90 s only fires on a stalled rebuild, surfaced
+ *  honestly via settleCapped + the drain result, never silently. */
+export const ENTRY_SETTLE_CAP_MS = 90_000;
 
 export interface RenderedDrainResult extends FirstViewDrainResult {
   /** True when the first view actually finished rendering (see drainUntilRendered), not just page-ins. */
   rendered: boolean;
   /** ADR-660: pre-entry re-tiers the drain ran (0 when none was due). */
   settles?: number;
-  /** ADR-662: the entry stopped waiting for a re-tier at ENTRY_SETTLE_CAP_MS (it finishes in game). */
+  /** ADR-662/897: a settle hit the ENTRY_SETTLE_CAP_MS safety bound (stalled rebuild; surfaced, not silent). */
   settleCapped?: boolean;
+  /** ADR-897: the FIRST_VIEW_DRAIN_CAP_MS safety bound fired — entry proceeded unfinished, honestly. */
+  capped?: boolean;
+  /** ADR-897: settles exhausted (ENTRY_SETTLE_MAX) with the planner still reporting retierDue (futile plan). */
+  retierDueOutstanding?: boolean;
 }
+
+/** ADR-897: drain progress for the loading screen — a long honest wait must read as progress. */
+export interface DrainProgress { phase: "pages" | "settle" | "terrain" | "frame"; pending: number; settles: number; elapsedMs: number }
 
 /**
  * ADR-643: wait until the first view is fully RENDERED, not merely paged in. ADR-544's drain only
@@ -97,7 +108,7 @@ export interface RenderedDrainResult extends FirstViewDrainResult {
  *  the view has drained but still reports retierDue — the rebuild that used to land right AFTER entry (a held
  *  frame and a whole-screen resolution change) — then the drain starts over on the settled residency.
  *  `settles` in the result counts the rebuilds it ran. */
-export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: () => Iterable<number>, renderState: () => RenderStateLike, opts: { capMs?: number; pollMs?: number; sliceMs?: number; settle?: () => Promise<boolean>; settleCapMs?: number } = {}): Promise<RenderedDrainResult> {
+export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: () => Iterable<number>, renderState: () => RenderStateLike, opts: { capMs?: number; pollMs?: number; sliceMs?: number; settle?: () => Promise<boolean>; settleCapMs?: number; onProgress?: ((p: DrainProgress) => void) | undefined } = {}): Promise<RenderedDrainResult> {
   const capMs = Math.max(0, opts.capMs ?? FIRST_VIEW_DRAIN_CAP_MS);
   const pollMs = Math.max(0, opts.pollMs ?? 100);
   const sliceMs = Math.max(50, opts.sliceMs ?? 4000);
@@ -110,9 +121,11 @@ export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: (
     if (remaining <= 0) break;
     last = await drainFirstView(atlas, spriteIds(), { capMs: Math.min(remaining, sliceMs) });
     const st = renderState();
+    opts.onProgress?.({ phase: st.settling ? "settle" : !last.drained ? "pages" : st.terrainPending > 0 ? "terrain" : "frame", pending: last.drain?.pending ?? 0, settles, elapsedMs: Date.now() - start });
     const clear = last.drained && st.terrainPending === 0 && !st.settling;
     if (clear && st.retierDue && opts.settle && !settleCapped && settles < ENTRY_SETTLE_MAX) {
       settles++; armedAt = undefined;
+      opts.onProgress?.({ phase: "settle", pending: 0, settles, elapsedMs: Date.now() - start });
       // the settle is bounded work (one rebuild), not a pathological drain: its time does not count against the cap
       const s0 = Date.now();
       const cap = opts.settleCapMs ?? ENTRY_SETTLE_CAP_MS; let timer: ReturnType<typeof setTimeout> | undefined;
@@ -126,12 +139,14 @@ export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: (
     }
     if (clear) {
       if (armedAt === undefined) armedAt = st.completeFrames;
-      else if (st.completeFrames > armedAt) return { ...last, ms: Date.now() - start, rendered: true, settles, settleCapped };
+      else if (st.completeFrames > armedAt) return { ...last, ms: Date.now() - start, rendered: true, settles, settleCapped, capped: false, retierDueOutstanding: st.retierDue === true };
     } else armedAt = undefined;
     if (Date.now() - t0 >= capMs) break;
     await new Promise((r) => setTimeout(r, pollMs));
   }
-  return { ...last, ms: Date.now() - start, rendered: false, settles, settleCapped };
+  // ADR-897: reaching here means the safety bound fired — surface it, never enter silently unfinished.
+  console.warn(`entry drain safety bound (${capMs}ms) fired: entering with the first view unfinished (settles=${settles}, settleCapped=${settleCapped})`);
+  return { ...last, ms: Date.now() - start, rendered: false, settles, settleCapped, capped: true, retierDueOutstanding: renderState().retierDue === true };
 }
 
 export async function drainFirstView(atlas: FirstViewAtlasLike, spriteIds: Iterable<number>, opts: { capMs?: number } = {}): Promise<FirstViewDrainResult> {

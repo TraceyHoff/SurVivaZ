@@ -38,10 +38,13 @@ export const WORLD_BUILD_STAGES_COLD: readonly Stage[] = [
 ];
 /** ADR-844: pick the build-screen stage table for the current renderer state. */
 export const worldBuildStages = (rendererCold: boolean): readonly Stage[] => (rendererCold ? WORLD_BUILD_STAGES_COLD : WORLD_BUILD_STAGES);
-/** ADR-844: the standard "Loading world…" screen (join / remote / build-timeout fallback): renderer prep (when cold) then the chunk stream-in. */
+/** ADR-844: the standard "Loading world…" screen (join / remote / build-timeout fallback): renderer prep (when cold)
+ *  then the chunk stream-in. ADR-897: plus the rendering stage — entry now waits for the first view to truly
+ *  finish (settle + page-in + terrain), and that wait needs its own honest slice of the bar. */
 export const worldEnterStages = (rendererCold: boolean): readonly Stage[] => [
-  { id: "preparing", weight: rendererCold ? 0.5 : 0.001, label: "Preparing graphics" },
-  { id: "loading", weight: 0.5, label: "Loading world…" },
+  { id: "preparing", weight: rendererCold ? 0.4 : 0.001, label: "Preparing graphics" },
+  { id: "loading", weight: rendererCold ? 0.4 : 0.799, label: "Loading world…" },
+  { id: "rendering", weight: 0.2, label: "Rendering the world" },
 ];
 /**
  * ADR-844: scale a sub-stage fraction into a bounded slice of its stage, so the renderer's own 0..1 reports fill only the first

@@ -140,6 +140,8 @@ export interface LongFrameDump {
     tickWorstAgeMs: number; topSystem: string; topSystemMs: number;
     /** ADR-896: inputs the server dropped from over-full per-session queues. */
     inputDrops?: number;
+    /** ADR-897: extra inputs consumed by catch-up multi-consume. */
+    inputCatchUp?: number;
   } | null;
   scenario: PerfScenarioInfo | null;
   /** ADR-896 additive: see PerfCounters. */
@@ -166,6 +168,7 @@ export function buildLongFrameDump(o: {
       tickWorstMs: t.tickWorstMs, tickMeanMs: t.tickMeanMs, deferred: t.deferred,
       tickWorstAgeMs: t.tickWorstAgeMs, topSystem: t.topSystem, topSystemMs: t.topSystemMs,
       ...(t.inputDrops !== undefined ? { inputDrops: t.inputDrops } : {}),
+      ...(t.inputCatchUp !== undefined ? { inputCatchUp: t.inputCatchUp } : {}),
     } : null,
     scenario: o.scenario ?? null,
     ...(o.counters ? { counters: o.counters } : {}),

@@ -65,12 +65,12 @@ describe("ADR-544: ready gate waits for the full 5x5 loadRadius block", () => {
     expect(isWorldReady(corner.s)).toBe(false);
     expect(READY_CHUNK_COUNT).toBe(25);
   });
-  test("absolute 30 s timeout still lifts a never-ready world (default timeout, fake clock)", async () => {
+  test("ADR-897: absolute 120 s safety bound still lifts a never-ready world (default timeout, fake clock)", async () => {
     const never = fake({ missing: [chunkKeyOf(0, 0)] }).s;
     vi.useFakeTimers();
     try {
       const p = waitForWorldReady(never); // no opts: the absolute timeout must apply
-      await vi.advanceTimersByTimeAsync(30_400);
+      await vi.advanceTimersByTimeAsync(120_400); // ADR-897 safety bound
       await expect(p).resolves.toBe(false);
     } finally { vi.useRealTimers(); }
   });
@@ -81,19 +81,18 @@ describe("ADR-544: ready gate waits for the full 5x5 loadRadius block", () => {
     s.client!.tiles.tiles.getChunkByKey = (k: string) => (keys.has(k) ? {} : orig(k));
     vi.useFakeTimers();
     try {
-      setTimeout(() => keys.add(chunkKeyOf(0, 0)), 29_000);
+      setTimeout(() => keys.add(chunkKeyOf(0, 0)), 119_000); // ADR-897: just inside the safety bound
       const p = waitForWorldReady(s);
-      await vi.advanceTimersByTimeAsync(29_500);
+      await vi.advanceTimersByTimeAsync(119_500);
       await expect(p).resolves.toBe(true);
     } finally { vi.useRealTimers(); }
   });
 });
 
 describe("ADR-544: entry drain waits until pending == 0 within one shared cap", () => {
-  test("cap is 25 s and sits inside the 30 s absolute timeout", () => {
-    expect(FIRST_VIEW_DRAIN_CAP_MS).toBe(25000);
-    expect(READY_TIMEOUT_MS).toBe(30000);
-    expect(FIRST_VIEW_DRAIN_CAP_MS).toBeLessThan(READY_TIMEOUT_MS);
+  test("ADR-897: caps are safety bounds well above A16 entry estimates, not escapes", () => {
+    expect(FIRST_VIEW_DRAIN_CAP_MS).toBe(180000);
+    expect(READY_TIMEOUT_MS).toBe(120000);
   });
   test("overlay stays until pending == 0: the drain waits for pages that land late, then reports drained", async () => {
     const atlas = fakeAtlas({ warmupLandMs: 120, drainLandMs: 80 });
@@ -150,8 +149,8 @@ describe("ADR-544: entry drain waits until pending == 0 within one shared cap", 
   test("default cap is passed to the warm-up when the caller gives no cap", async () => {
     const atlas = fakeAtlas({ warmupLandMs: 10, drainLandMs: 0 });
     const r = await drainFirstView(atlas, [1]);
-    expect(r.capMs).toBe(25000);
-    expect(atlas.seen.warmupTimeoutMs).toBe(25000);
+    expect(r.capMs).toBe(180000); // ADR-897 safety bound
+    expect(atlas.seen.warmupTimeoutMs).toBe(180000); // ADR-897 safety bound
     expect(r.drained).toBe(true);
   });
 });

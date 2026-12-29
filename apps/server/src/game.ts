@@ -68,6 +68,8 @@ export interface ServerTelemetry {
   persist?: PersistTelemetry;
   /** ADR-896: server input-queue drops summed over sessions (diag). */
   inputDrops?: number;
+  /** ADR-897: catch-up multi-consumed inputs summed over sessions (diag). */
+  inputCatchUp?: number;
 }
 export interface GameServerOptions {
   /** ADR-140 dev/QA sandbox: kit + shared spawn for every joiner (never on in normal play). */
@@ -920,10 +922,10 @@ export function createGameServer(o: GameServerOptions): GameServer {
     if (world.profiler === undefined) world.profiler = (system, ms) => { if (ms > topSystemMs) { topSystemMs = ms; topSystem = system; } };
     let worst = 0, worstAt = -1, sum = 0;
     for (let i = 0; i < tickTimes.length; i++) { const t = tickTimes[i]!; if (t > worst) { worst = t; worstAt = tickEnds[i] ?? -1; } sum += t; }
-    let deferred = 0, inputDrops = 0;
-    for (const s of net.sessions.values()) { deferred += s.stats.deferred; inputDrops += s.stats.inputDrops; }
+    let deferred = 0, inputDrops = 0, inputCatchUp = 0;
+    for (const s of net.sessions.values()) { deferred += s.stats.deferred; inputDrops += s.stats.inputDrops; inputCatchUp += s.stats.inputCatchUp; }
     const out: ServerTelemetry = {
-      tickWorstMs: worst, tickMeanMs: tickTimes.length ? sum / tickTimes.length : 0, deferred, inputDrops,
+      tickWorstMs: worst, tickMeanMs: tickTimes.length ? sum / tickTimes.length : 0, deferred, inputDrops, inputCatchUp,
       tickWorstAgeMs: worstAt >= 0 ? performance.now() - worstAt : -1,
       topSystem, topSystemMs,
     };

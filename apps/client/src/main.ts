@@ -994,10 +994,12 @@ const viewRenderedNow = async (): Promise<boolean> => {
   const probe = await view.renderer.atlas.warmupDrain?.(0);
   return probe === undefined || probe.drained;
 };
-/** ADR-660: `settle` — "await": a due atlas re-tier runs (or finishes) behind the screen before the drain reports
- *  rendered (entry); "background": the drain ignores it and the re-tier starts once the drain is done, so it runs
- *  while the player is in the character creator (the build screen) — entry then waits only for what is left. */
-const drainFirstView = async (settle: "await" | "background" = "await"): Promise<void> => {
+/** ADR-897 (user ruling 2026-12-29): the loading screen stays until the world truly finishes
+ *  loading — every entry path awaits the settle + drain to genuine completion (the old
+ *  "background" settle for new characters raced the reshown probe and could finish in game as a
+ *  freeze + pop; ADR-851 removed the creator wait it was hiding behind). `progress` feeds the
+ *  loading screen's rendering stage so a long honest wait reads as progress, not a hang. */
+const drainFirstView = async (progress?: (fraction: number, label: string) => void): Promise<void> => {
   const view = iso; if (!view) return;
   // ADR-797: request the deferred wear shards at entry — the join flow never called this, so
   // phones entered with an empty cosmetics catalog and the first replicated look triggered the
@@ -1016,12 +1018,15 @@ const drainFirstView = async (settle: "await" | "background" = "await"): Promise
   const prevTerrainBudget = rSync.setTerrainSyncBudget?.(Number.POSITIVE_INFINITY);
   let r: Awaited<ReturnType<typeof drainUntilRendered>>;
   try {
-    r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState, settle === "await" ? { settle: settleForEntry } : {});
+    r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState, { settle: settleForEntry,
+      onProgress: progress ? (p) => progress(p.phase === "pages" ? 0.3 : p.phase === "settle" ? 0.6 : p.phase === "terrain" ? 0.8 : 0.95,
+        p.phase === "pages" ? `Loading world art… (${p.pending} pages left)` : p.phase === "settle" ? "Sharpening world art…" : p.phase === "terrain" ? "Building terrain…" : "Rendering the world") : undefined });
   } finally {
     if (prevTerrainBudget !== undefined) rSync.setTerrainSyncBudget?.(prevTerrainBudget);
   }
-  if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (capped: finishing in game)" : ""}`);
-  if (settle === "background" && viewRenderState().retierDue) { const s0 = performance.now(); void settleForEntry().then((ran) => { if (ran) loadCost.note(`entry re-tier ran during character creation (${Math.round(performance.now() - s0)}ms)`); }, (e: unknown) => console.warn("entry re-tier failed", e)); }
+  if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (SAFETY bound fired: settle stalled)" : ""}`);
+  if (r.capped) { loadCost.note("entry drain SAFETY bound fired: entered with the first view unfinished"); progress?.(1, "Loading took too long — entering anyway"); }
+  if (r.retierDueOutstanding) loadCost.note("entry re-tier still due after max settles (futile plan); in-game re-tier will follow");
   diag?.noteDrain({ settleCapped: !!r.settleCapped, drained: r.drain?.drained ?? r.rendered }); // ADR-896 cap-hit counters
   if (!r.drain) return;
   loadCost.record("warmup-drain", r.drain.ms);
@@ -1082,7 +1087,8 @@ const buildWorld = async (choice: { kind: "singleplayer" | "host"; seed?: number
   // ADR-837: returning characters skip the character creator, so settle behind this single
   // build screen ("await") instead of background-starting a re-tier that immediately forces
   // reshown=true and a second loading screen 1 ms later.
-  await drainFirstView(returningChar ? "await" : "background"); // ADR-660
+  void returningChar; // ADR-897: every character awaits the full drain behind the build screen
+  await drainFirstView((f, label) => boot.progress(bp.update("rendering", f, label), bp.label));
   boot.progress(bp.update("rendering", 1), bp.label); boot.setBuildPhase("rendering", "done");
   await boot.finish("World ready");
   return "built";
@@ -1101,7 +1107,11 @@ const enterWorld = async (start: () => Promise<unknown>): Promise<void> => {
     const t0 = performance.now();
     const ok = await waitForWorldReady(session, { onProgress: (f) => boot.progress(wp.update("loading", f, f >= 1 ? "Ready" : "Loading world…"), wp.label) });
     loadCost.record("world-ready", performance.now() - t0);
-    if (ok) { await drainFirstView(); stampRetierClock(); sendIntent(readyIntent()); diag?.markReady(); rememberTierPlan(); }
+    if (ok) { boot.progress(wp.update("rendering", 0, "Rendering the world"), wp.label);
+      await drainFirstView((f, label) => boot.progress(wp.update("rendering", f, label), wp.label));
+      boot.progress(wp.update("rendering", 1), wp.label);
+      stampRetierClock(); sendIntent(readyIntent()); diag?.markReady(); rememberTierPlan(); }
+    else if (started) { console.warn("world-ready safety bound fired: entering without the full chunk block"); loadCost.note("world-ready SAFETY bound fired"); }
   }
   boot.hide();
 };

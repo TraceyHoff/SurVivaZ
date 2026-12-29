@@ -88,7 +88,7 @@ export interface ClientSession {
   readonly inputQueue: InputCmd[];
   lastSnapshotBytes: number;
   fullSnapshots: number;
-  stats: { commands: number; droppedCommands: number; rateLimited: number; deferred: number; bytesSent: number; lateEdges: number; throttled: number; /** ADR-896: inputs dropped from the over-full queue (diag; policy unchanged) */ inputDrops: number; /** entity-records kept alive by AOI leave hysteresis (interestLinger) */ lingered: number };
+  stats: { commands: number; droppedCommands: number; rateLimited: number; deferred: number; bytesSent: number; lateEdges: number; throttled: number; /** ADR-896: inputs shed from the over-full queue (diag) */ inputDrops: number; /** ADR-897: extra inputs consumed by catch-up multi-consume (diag) */ inputCatchUp: number; /** entity-records kept alive by AOI leave hysteresis (interestLinger) */ lingered: number };
   /** Smoothed round-trip time in ms from transport-level ping/pong (-1 until measured). */
   rttMs: number;
   /** Session was created from a stored token via `resumeToken` (e.g. after a server restart). */
@@ -115,6 +115,13 @@ interface SessionState extends ClientSession {
 }
 
 export type AnomalyKind = "rateLimited" | "unknownCommand" | "malformed" | "inputFlood" | "badEntityRef" | "commandRejected" | "chatRateLimited" | "speed" | "teleport" | (string & {});
+/** ADR-897: per-session input queue flood bound (~2 s at 20 Hz; was 8 = the rubberband shed). */
+export const INPUT_QUEUE_MAX = 40;
+/** ADR-897: backlog above this many queued inputs triggers catch-up multi-consume. */
+export const INPUT_CATCHUP_THRESHOLD = 8;
+/** ADR-897: most inputs applied in one tick while catching up (normal path: exactly 1). */
+export const INPUT_CATCHUP_MAX_PER_TICK = 4;
+
 export type ApplyInput = (world: World, entity: Entity, cmd: InputCmd | null, clientId: number) => void;
 export type CommandHandler<S extends core.Schema = core.Schema> = (session: ClientSession, payload: Payload<S>, world: World) => void;
 
@@ -578,7 +585,7 @@ export class NetServer {
     const s: SessionState = {
       clientId: this.nextClientId++, token, conn, lastAckTick: -1, lastReceivedSeq: -1, lastProcessedSeq: -1, lastEdgeSeq: -1, pendingEdges: 0, lastViewTick: -1,
       inputQueue: [], lastSnapshotBytes: 0, fullSnapshots: 0, rttMs: -1, resumed,
-      stats: { commands: 0, droppedCommands: 0, rateLimited: 0, deferred: 0, bytesSent: 0, lateEdges: 0, throttled: 0, lingered: 0, inputDrops: 0 },
+      stats: { commands: 0, droppedCommands: 0, rateLimited: 0, deferred: 0, bytesSent: 0, lateEdges: 0, throttled: 0, lingered: 0, inputDrops: 0, inputCatchUp: 0 },
       views: new Map(), lastSent: new Int32Array(256), linger: new Map(), static: new StaticSession(), buckets: new Map(), commands: [], events: [],
       pingAt: 0, pingNonce: 0,
       // ADR-547: fresh entry-burst window from the join tick.
@@ -624,11 +631,16 @@ export class NetServer {
       if (q) q.edges = ((q.edges ?? 0) | e.edges) >>> 0;
       else { s.pendingEdges = (s.pendingEdges | e.edges) >>> 0; s.stats.lateEdges++; }
     }
-    const max = this.opts.maxInputQueue ?? 8;
+    // ADR-897: the queue cap is a flood bound, not the rubberband mechanism. It used to sit at 8,
+    // so any main-thread stall longer than ~0.4 s shed the oldest inputs and reconciliation
+    // pulled the player back by the dropped displacement. The cap now holds ~2 s of inputs
+    // (40 at 20 Hz) and inputPhase multi-consumes the backlog (see INPUT_CATCHUP_*), conserving
+    // displacement exactly; shedding past the cap still preserves edge pulses and counts drops.
+    const max = this.opts.maxInputQueue ?? INPUT_QUEUE_MAX;
     if (s.inputQueue.length > max) {
       this.anomaly(s, "inputFlood", `${s.inputQueue.length}`);
       const dropped = s.inputQueue.splice(0, s.inputQueue.length - max);
-      s.stats.inputDrops += dropped.length; // ADR-896 diag counter (drop policy unchanged)
+      s.stats.inputDrops += dropped.length; // ADR-896 diag counter
       for (const c of dropped) if (c.edges) s.pendingEdges = (s.pendingEdges | c.edges) >>> 0; // never lose a pulse
     }
   }
@@ -697,9 +709,24 @@ export class NetServer {
         s.stats.commands++;
         for (const h of this.handlers.get(c.def) ?? []) h(s, p, w);
       }
-      const cmd = s.inputQueue.shift() ?? null;
-      if (cmd) { s.lastProcessedSeq = cmd.seq; if (s.pendingEdges) { cmd.edges = ((cmd.edges ?? 0) | s.pendingEdges) >>> 0; s.pendingEdges = 0; } }
-      if (this.opts.applyInput) for (const e of owned.get(s.clientId) ?? []) this.opts.applyInput(w, e, cmd, s.clientId);
+      // ADR-897: catch-up multi-consume. Normal path consumes exactly one input (no added lag).
+      // When a stall burst left a backlog, consume up to INPUT_CATCHUP_MAX_PER_TICK inputs this
+      // tick, each applied sequentially at the normal dt — total intended displacement, buttons,
+      // aim and edges are conserved exactly (merging into one tick cannot: movement magnitude is
+      // normalized, so a summed vector clamps at one tick of travel; raising the cap alone would
+      // leave a permanent backlog = permanent input lag). Bounded by received seqs, so a client
+      // cannot move faster than the inputs it actually sent; authoritative position simply
+      // catches up to where prediction already is, shrinking the correction toward zero.
+      let consumed = 0;
+      for (;;) {
+        const cmd = s.inputQueue.shift() ?? null;
+        if (!cmd && consumed > 0) break; // backlog drained mid-tick: no synthetic stop input
+        if (cmd) { s.lastProcessedSeq = cmd.seq; if (s.pendingEdges) { cmd.edges = ((cmd.edges ?? 0) | s.pendingEdges) >>> 0; s.pendingEdges = 0; } }
+        if (this.opts.applyInput) for (const e of owned.get(s.clientId) ?? []) this.opts.applyInput(w, e, cmd, s.clientId);
+        consumed++;
+        if (!cmd || consumed >= INPUT_CATCHUP_MAX_PER_TICK || s.inputQueue.length <= INPUT_CATCHUP_THRESHOLD) break;
+        s.stats.inputCatchUp++;
+      }
     }
   }
 
