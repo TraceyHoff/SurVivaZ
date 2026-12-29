@@ -145,6 +145,6 @@ describe("ADR-843: first-session New World mobile performance & teardown", () =>
     expect(viewSrc).toContain('getExtension("WEBGL_lose_context")?.loseContext()');
     expect(viewSrc).not.toContain("setPrefetchPaused(false)");
     expect(mainSrc).toContain("releaseSurveyPool()");
-    expect(mainSrc).toContain("if (!reshown) { stampRetierClock(); sendIntent(readyIntent()); }");
+    expect(mainSrc).toContain("if (!reshown) { stampRetierClock(); sendIntent(readyIntent()); diag?.markReady(); }"); // ADR-896 ready marker
   });
 });
