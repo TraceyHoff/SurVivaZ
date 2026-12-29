@@ -4,12 +4,16 @@
  * snapshot-received, sim tick rate, gl.getError, a centre-pixel readback, and the last error.
  * ADR-802: presentation is a compact translucent panel (collapsed to the hitch line, expandable,
  * touch-scrollable, with a copy-the-whole-readout button) — the measurements above are unchanged.
+ * ADR-894: ?perf=<scenario> arms the same recorder + the machine-readable dump
+ * (window.__survivazLongFrames() / #survivaz-long-frames, perf-scenarios.ts) without the
+ * panel, so a throttled-browser driver can read pauses no phone screenshot could prove.
  */
 import { mountUi } from "./ui-root.js";
 import { backendLine, navigatorGpu, startGpuProbe } from "./gpu-probe.js";
 import { webGpuSelectLine } from "./webgpu-select.js";
 import { parityLine } from "./webgpu-parity.js";
 import { LongFrameRecorder } from "./long-frames.js";
+import { buildLongFrameDump, installLongFrameDump, type LongFrameDump, type PerfScenarioInfo } from "./perf-scenarios.js";
 import type { ServerTelemetry } from "./local-worker-protocol.js";
 import type { IsoRenderer } from "@engine/render";
 
@@ -77,13 +81,69 @@ export async function copyDiagText(text: string, deps: DiagCopyDeps = {}): Promi
   try { return fb(text); } catch { return false; }
 }
 
-export function startDiag(src: DiagSources): { afterRender(): void; phase(name: "pump" | "advance" | "poll" | "render", ms: number): void; markEntry(): void } | undefined {
-  if (new URLSearchParams(location.search).get("diag") !== "1") return undefined;
+/** ADR-894: the diag/perf handle main.ts feeds. dump()/setScenario() serve the ?perf= runner. */
+export interface DiagHandle {
+  afterRender(): void;
+  phase(name: "pump" | "advance" | "poll" | "render", ms: number): void;
+  markEntry(): void;
+  /** The current machine-readable dump (same object window.__survivazLongFrames returns). */
+  dump(): LongFrameDump;
+  /** Publish ?perf= scenario info into the dump and rewrite the dump node. */
+  setScenario(info: PerfScenarioInfo | null): void;
+}
+
+export function startDiag(src: DiagSources): DiagHandle | undefined {
+  const params = new URLSearchParams(location.search);
+  const diagOn = params.get("diag") === "1";
+  // ADR-894: ?perf=<scenario> arms the recorder + machine-readable dump without the
+  // human panel (a throttled-browser driver reads #survivaz-long-frames / the window
+  // hook, not a screenshot). Neither param = no recorder, no node, no hook, no panel.
+  if (!diagOn && params.get("perf") === null) return undefined;
   // ADR-893: persistent long-frame recorder, armed before the game loop's rAF exists
   // (startDiag runs at module scope in main.ts) so entry/loading pauses are captured and
   // each heartbeat sees the previous frame's completed phase split.
-  const longFrames = new LongFrameRecorder({ tags: () => src.longFrameTags?.() ?? [] });
+  let scenario: PerfScenarioInfo | null = null;
+  const buildDump = (): LongFrameDump => buildLongFrameDump({
+    thresholdMs: longFrames.thresholdMs, records: longFrames.records(), worst: longFrames.worstRecords(),
+    telemetry: src.serverTelemetry?.(), scenario,
+  });
+  const longFrames = new LongFrameRecorder({
+    tags: () => src.longFrameTags?.() ?? [],
+    onRecord: () => dumpNode.update(), // ADR-894: node JSON follows every record
+  });
+  const dumpNode = installLongFrameDump({ build: buildDump });
   longFrames.start();
+  // ADR-893/894: per-frame renderer counters into the recorder (shared by the diag panel
+  // path and the perf-only path, so both record identical phase/counter splits).
+  // Returns this frame's deltas for the panel's window counters.
+  let lastSnapAt = 0, lastSnapN = -1, lastRetierRuns = -1;
+  const feedFrameStats = (): { terrBuilds: number; terrMs: number; visitBuilds: number; pagesQ: number; pagesI: number; retierDelta: number; snapGap: number } => {
+    const nowA = performance.now();
+    const fs = src.renderer()?.stats as unknown as { terrainBuilds?: number; terrainBuildMs?: number; terrainVisitBuilds?: number; cpuMs?: number; phases?: Record<string, number> } | undefined;
+    // ADR-797: sample the page-in backlog + re-tier count every frame (cheap getters), keep deltas.
+    const at = src.renderer()?.atlas as unknown as { pageInBacklog?: { queue: number; inflight: number }; retierStats?: { runs: number } } | undefined;
+    let retierDelta = 0;
+    if (at?.retierStats) { if (lastRetierRuns >= 0) retierDelta = at.retierStats.runs - lastRetierRuns; lastRetierRuns = at.retierStats.runs; }
+    const sn = src.snapshot();
+    let snapGap = 0;
+    if (sn && sn.snapshots !== lastSnapN) { if (lastSnapN >= 0 && lastSnapAt) snapGap = nowA - lastSnapAt; lastSnapAt = nowA; lastSnapN = sn.snapshots; }
+    const f = {
+      terrBuilds: fs?.terrainBuilds ?? 0, terrMs: fs?.terrainBuildMs ?? 0, visitBuilds: fs?.terrainVisitBuilds ?? 0,
+      pagesQ: at?.pageInBacklog?.queue ?? 0, pagesI: at?.pageInBacklog?.inflight ?? 0, retierDelta, snapGap,
+    };
+    longFrames.frameStats({ ...f, snapGapMs: snapGap, renderMs: fs?.cpuMs, phases: fs?.phases });
+    return f;
+  };
+  if (!diagOn) {
+    // Perf-only: recorder + dump + phase/entry feeding, no panel/readout/structure UI.
+    return {
+      phase(name, ms): void { longFrames.phase(name, ms); },
+      markEntry(): void { longFrames.markEntry(); },
+      dump: buildDump,
+      setScenario(info): void { scenario = info; dumpNode.update(); },
+      afterRender(): void { feedFrameStats(); },
+    };
+  }
   addEventListener("error", (e) => { lastError = `${e.message} @${e.filename?.split("/").pop()}:${e.lineno}`; });
   addEventListener("unhandledrejection", (e) => { lastError = `unhandled: ${String((e as PromiseRejectionEvent).reason).slice(0, 200)}`; });
   const ce = console.error.bind(console), cw = console.warn.bind(console);
@@ -160,10 +220,10 @@ export function startDiag(src: DiagSources): { afterRender(): void; phase(name: 
   // the 500 ms average the rate line smooths away), terrain builds accumulated per frame, atlas page-in
   // backlog, and the worst snapshot inter-arrival gap: the client-visible proxy for sim-worker stalls
   // (the local worker posts no tick-ms telemetry, so a worker stall shows up here as a late snapshot).
-  let frameMax = 0, lastFrameAt = 0, terrBuilds = 0, terrMs = 0, snapGapMax = 0, lastSnapAt = 0, lastSnapN = -1;
+  let frameMax = 0, lastFrameAt = 0, terrBuilds = 0, terrMs = 0, snapGapMax = 0;
   // ADR-797: window-MAX page-in backlog (the readout-time value ADR-795 printed could read 0 while a
   // burst queued and drained inside the window), visible-path terrain builds, and re-tiers run.
-  let pagesQMax = 0, pagesIMax = 0, visitBuilds = 0, retierRuns = 0, lastRetierRuns = -1;
+  let pagesQMax = 0, pagesIMax = 0, visitBuilds = 0, retierRuns = 0;
   setInterval(() => {
     const now = performance.now(), k = src.tick(); rate = ((k - k0) * 1000) / (now - t0); t0 = now; k0 = k; want = true;
     const r = src.renderer(); const L: string[] = [];
@@ -234,31 +294,20 @@ export function startDiag(src: DiagSources): { afterRender(): void; phase(name: 
     frameMax = 0; terrBuilds = 0; terrMs = 0; snapGapMax = 0; pagesQMax = 0; pagesIMax = 0; visitBuilds = 0; retierRuns = 0; // ADR-795/797: window counters restart
   }, 500);
   return {
-    // ADR-893: main.ts feeds the frame body's phase timings + the entry stamp (diag-only).
+    // ADR-893: main.ts feeds the frame body's phase timings + the entry stamp (diag/perf only).
     phase(name, ms): void { longFrames.phase(name, ms); },
     markEntry(): void { longFrames.markEntry(); },
+    dump: buildDump,
+    setScenario(info): void { scenario = info; dumpNode.update(); },
     afterRender(): void {
-    // ADR-795: per-frame hitch counters. This handle exists only under ?diag=1, so the cost is diag-only.
+    // ADR-795: per-frame hitch counters. This handle exists only under ?diag=1/?perf=, so the cost is diag/perf-only.
     const nowA = performance.now();
     if (lastFrameAt) frameMax = Math.max(frameMax, nowA - lastFrameAt);
     lastFrameAt = nowA;
-    const fs = src.renderer()?.stats as unknown as { terrainBuilds?: number; terrainBuildMs?: number; terrainVisitBuilds?: number; cpuMs?: number; phases?: Record<string, number> } | undefined;
-    if (fs) { terrBuilds += fs.terrainBuilds ?? 0; terrMs += fs.terrainBuildMs ?? 0; visitBuilds += fs.terrainVisitBuilds ?? 0; }
-    // ADR-797: sample the page-in backlog + re-tier count every frame (cheap getters), keep window maxima / deltas.
-    const at = src.renderer()?.atlas as unknown as { pageInBacklog?: { queue: number; inflight: number }; retierStats?: { runs: number } } | undefined;
-    if (at?.pageInBacklog) { pagesQMax = Math.max(pagesQMax, at.pageInBacklog.queue); pagesIMax = Math.max(pagesIMax, at.pageInBacklog.inflight); }
-    let retierDelta = 0;
-    if (at?.retierStats) { if (lastRetierRuns >= 0) { retierDelta = at.retierStats.runs - lastRetierRuns; retierRuns += retierDelta; } lastRetierRuns = at.retierStats.runs; }
-    const sn = src.snapshot();
-    let snapGap = 0;
-    if (sn && sn.snapshots !== lastSnapN) { if (lastSnapN >= 0 && lastSnapAt) { snapGap = nowA - lastSnapAt; snapGapMax = Math.max(snapGapMax, snapGap); } lastSnapAt = nowA; lastSnapN = sn.snapshots; }
-    // ADR-893: the same per-frame counters into the long-frame recorder, so a recorded gap
-    // carries THIS frame's terrain/page/re-tier/snapshot deltas and render phase split.
-    longFrames.frameStats({
-      terrBuilds: fs?.terrainBuilds ?? 0, terrMs: fs?.terrainBuildMs ?? 0, visitBuilds: fs?.terrainVisitBuilds ?? 0,
-      pagesQ: at?.pageInBacklog?.queue ?? 0, pagesI: at?.pageInBacklog?.inflight ?? 0,
-      retierDelta, snapGapMs: snapGap, renderMs: fs?.cpuMs, phases: fs?.phases,
-    });
+    const f = feedFrameStats(); // ADR-893: recorder counters + this frame's deltas for the window
+    terrBuilds += f.terrBuilds; terrMs += f.terrMs; visitBuilds += f.visitBuilds;
+    pagesQMax = Math.max(pagesQMax, f.pagesQ); pagesIMax = Math.max(pagesIMax, f.pagesI);
+    retierRuns += f.retierDelta; snapGapMax = Math.max(snapGapMax, f.snapGap);
     if (!want) return; want = false; const r = src.renderer(); if (!r) return;
     // ADR-652: Canvas2D sessions have no GL (r.gl is undefined there) — the error/pixel
     // readback is WebGL-only; reading it unguarded threw a frame error every tick on Xbox.

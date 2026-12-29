@@ -13,7 +13,7 @@ export interface InterestSource {
  *  so within each class the order is heading-ahead first, then FIFO insertion order). */
 export const DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK = 4;
 export interface ChunkManagerOptions {
-  /** Sync or async provider. Async loads are tracked as in-flight: never requested twice, dropped if no longer wanted on arrival. */
+  /** Sync or async provider. Async loads are tracked as in-flight: never requested twice, dropped if no longer wanted when their budgeted install drains (ADR-894). */
   provider: ChunkProvider | AsyncChunkProvider;
   /** Chunks within this Chebyshev radius of any source are kept active. */
   loadRadius?: number;
@@ -23,12 +23,14 @@ export interface ChunkManagerOptions {
   cacheSize?: number;
   /** Max chunk loads per update() (streaming budget). ADR-379: a chunk that ate the whole time budget on its own
    *  (a site chunk — terrain + stamp) ends its update via the after-install time check below, so the stamp
-   *  cost counts against the budget; no separate cap is needed (see the update() comment). */
+   *  cost counts against the budget; no separate cap is needed (see the update() comment).
+   *  ADR-894: a budgeted async install (see installQueue) counts toward this cap like a sync load. */
   maxLoadsPerUpdate?: number;
   /** Soft wall-clock load budget; always admits one chunk to avoid starvation (no quality reduction).
    *  ADR-379: enforced after every chunk install (load + install, including the onLoad stamp hook), and
    *  before starting the next chunk using the cost of the chunk just loaded — so plain-chunk updates
-   *  stop at two loads (~1.6 ms) instead of three (~2.4 ms), and a site chunk ends its update. */
+   *  stop at two loads (~1.6 ms) instead of three (~2.4 ms), and a site chunk ends its update.
+   *  ADR-894: async installs drain under this same budget, sharing the counter and clock with dispatches. */
   maxLoadTimeMs?: number;
   /** ADR-546: player chunks drained per bot chunk (fairness floor, default
    *  DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK). Only affects the drain order, never the active set. */
@@ -60,6 +62,13 @@ export class ChunkManager extends TileMap {
   private loadHooks: ChunkLoadHook[] = []; private unloadHooks: ChunkUnloadHook[] = [];
   private pending: ChunkKey[] = [];
   private inflight = new Map<ChunkKey, number>(); // key -> request token
+  /** ADR-894: resolved async loads waiting to install, FIFO by resolution order. Installing in the
+   *  resolve microtask stacked every IDB read that landed in one task — install + all onLoad hooks
+   *  (stamp, entity seeding) — before paint, with no budget at all. Now update() drains this queue
+   *  first, under the same maxLoads/maxLoadTimeMs budget as sync loads, so a burst of resolutions
+   *  spreads across updates exactly like a burst of sync loads already did. */
+  private installQueue: { k: ChunkKey; cx: number; cy: number; g: GeneratedChunk | undefined }[] = [];
+  private installQueued = new Set<ChunkKey>(); // mirror of installQueue keys, for isPending/evict/queueing checks
   private token = 0;
   private keepSet = new Set<ChunkKey>();
   stats = { loads: 0, unloads: 0, cacheHits: 0, asyncDropped: 0, loadErrors: 0 };
@@ -75,12 +84,28 @@ export class ChunkManager extends TileMap {
   removeSource(id: number): void { this.sources.delete(id); }
   isActive(k: ChunkKey): boolean { return this.active.has(k); }
   get activeKeys(): ReadonlySet<ChunkKey> { return this.active; }
-  /** Queued (not yet requested) + in-flight async loads. */
-  get pendingLoads(): number { return this.pending.length + this.inflight.size; }
+  /** Queued (not yet requested) + in-flight async loads + resolved loads awaiting budgeted install (ADR-894). */
+  get pendingLoads(): number { return this.pending.length + this.inflight.size + this.installQueue.length; }
   get inflightLoads(): number { return this.inflight.size; }
-  isPending(k: ChunkKey): boolean { return this.inflight.has(k) || this.pending.includes(k); }
-  /** Resolves when no async loads are in flight (tests/tools). */
-  async settle(): Promise<void> { while (this.inflight.size) await Promise.all([...this.inflightPromises.values()]); }
+  isPending(k: ChunkKey): boolean { return this.inflight.has(k) || this.installQueued.has(k) || this.pending.includes(k); }
+  /** Resolves when no async loads are in flight and every resolved load is installed (tests/tools).
+   *  ADR-894: the install queue drains fully here, budget ignored — settle's contract is that the
+   *  chunk is resident when it resolves, so tests/tools never wait on update()'s streaming budget. */
+  async settle(): Promise<void> {
+    while (this.inflight.size || this.installQueue.length) {
+      if (this.inflight.size) await Promise.all([...this.inflightPromises.values()]);
+      while (this.installQueue.length) { const e = this.takeInstall(); if (e) this.install(e.k, e.cx, e.cy, e.g); }
+    }
+  }
+  /** ADR-894: pop the head of the install queue, applying the wanted-check the resolve handler used
+   *  to make at resolve time, now at drain time: already resident or no longer in the keep set drops
+   *  (asyncDropped++), returning undefined so the caller spends no budget on it — mirroring the sync
+   *  drain's stale-pending skip. A returned entry is the caller's to install. */
+  private takeInstall(): { k: ChunkKey; cx: number; cy: number; g: GeneratedChunk | undefined } | undefined {
+    const e = this.installQueue.shift()!; this.installQueued.delete(e.k);
+    if (this.chunks.has(e.k) || !this.keepSet.has(e.k)) { this.stats.asyncDropped++; return undefined; }
+    return e;
+  }
   private inflightPromises = new Map<ChunkKey, Promise<void>>();
   /** ADR-546: reorder the pending queue for one drain — player chunks first, ahead-of-heading first
    *  within each class, with the fairness floor interleaving one lower-priority (bot) chunk per
@@ -156,7 +181,7 @@ export class ChunkManager extends TileMap {
     const queued = new Set(this.pending);
     for (const k of want) if (!this.active.has(k)) {
       if (this.chunks.has(k)) { this.active.add(k); this.lru.delete(k); this.stats.cacheHits++; }
-      else if (!queued.has(k) && !this.inflight.has(k)) { this.pending.push(k); queued.add(k); }
+      else if (!queued.has(k) && !this.inflight.has(k) && !this.installQueued.has(k)) { this.pending.push(k); queued.add(k); }
     }
     // ADR-379: the load budget is enforced on elapsed wall time *after* every chunk install, and before
     // starting the next chunk using the cost of the chunk just loaded. A chunk that starts always finishes
@@ -175,11 +200,25 @@ export class ChunkManager extends TileMap {
     let n = 0; const started = performance.now();
     const budgetMs = this.opts.maxLoadTimeMs ?? Infinity;
     let lastChunkMs = 0; // wall time the chunk just loaded this update cost
+    // ADR-894: drain resolved async installs first, FIFO by resolution order, under the SAME budget
+    // (shared n/started/lastChunkMs, same ADR-379 after-install + predictive checks) the dispatch
+    // loop below uses — an install counts toward maxLoads like a sync load, and its onLoad hook cost
+    // is lastChunkMs, so a burst of IDB resolutions can no longer stack installs before paint. A
+    // dropped head (takeInstall: resident / out of keep set) spends no budget, like a stale pending.
+    while (this.installQueue.length && n < this.maxLoads) {
+      const elapsed = performance.now() - started;
+      if (n > 0 && elapsed >= budgetMs) break; // after-install check: the chunk just installed already spent the budget
+      if (n > 0 && elapsed + lastChunkMs > budgetMs) break; // don't start a chunk the last chunk's cost says won't fit
+      const t0 = performance.now();
+      const e = this.takeInstall(); if (!e) continue;
+      this.install(e.k, e.cx, e.cy, e.g); n++;
+      lastChunkMs = performance.now() - t0;
+    }
     while (this.pending.length && n < this.maxLoads) {
       const elapsed = performance.now() - started;
       if (n > 0 && elapsed >= budgetMs) break; // after-install check: the chunk just installed already spent the budget
       if (n > 0 && elapsed + lastChunkMs > budgetMs) break; // don't start a chunk the last chunk's cost says won't fit
-      const k = this.pending.shift()!; if (!want.has(k) || this.chunks.has(k) || this.inflight.has(k)) continue;
+      const k = this.pending.shift()!; if (!want.has(k) || this.chunks.has(k) || this.inflight.has(k) || this.installQueued.has(k)) continue;
       const { cx, cy } = parseChunkKey(k);
       const t0 = performance.now();
       const g = this.opts.provider.load(cx, cy); n++;
@@ -188,8 +227,10 @@ export class ChunkManager extends TileMap {
         const p = g.then((res) => {
           if (this.inflight.get(k) !== tok) { return; } // unloaded/superseded while loading
           this.inflight.delete(k); this.inflightPromises.delete(k);
-          if (this.chunks.has(k) || !this.keepSet.has(k)) { this.stats.asyncDropped++; return; }
-          this.install(k, cx, cy, res);
+          // ADR-894: queue for budgeted install in update()/settle() instead of installing (and
+          // firing every onLoad hook) right here in the microtask; the resident/keep-set check
+          // moves to drain time (takeInstall), so a chunk unwanted by then still drops, just later.
+          this.installQueue.push({ k, cx, cy, g: res }); this.installQueued.add(k);
         }, () => { if (this.inflight.get(k) === tok) { this.inflight.delete(k); this.inflightPromises.delete(k); } this.stats.loadErrors++; });
         this.inflightPromises.set(k, p);
         lastChunkMs = performance.now() - t0; // async dispatch is cheap; it must not block further dispatches
@@ -203,6 +244,8 @@ export class ChunkManager extends TileMap {
   /** Force-unload a chunk (fires onUnload). */
   evict(k: ChunkKey): void {
     if (this.inflight.delete(k)) { this.inflightPromises.delete(k); this.stats.asyncDropped++; }
+    // ADR-894: a resolved-but-not-yet-installed chunk drops too, mirroring the in-flight case above.
+    if (this.installQueued.delete(k)) { this.installQueue = this.installQueue.filter((e) => e.k !== k); this.stats.asyncDropped++; }
     const c = this.chunks.get(k); this.lru.delete(k); this.active.delete(k); if (!c) return;
     for (const h of this.unloadHooks) h(c);
     c.changeSink = undefined; this.changed.delete(c);

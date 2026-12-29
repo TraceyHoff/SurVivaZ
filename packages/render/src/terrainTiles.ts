@@ -240,7 +240,7 @@ void main() {
 
 export { VS as TERRAIN_TILES_VS, FS as TERRAIN_TILES_FS };
 
-interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; /** ADR-797: the stamp's own-chunk part (no neighbour versions): a mismatch against stamp with ownStamp intact means only a neighbour changed. */ ownStamp: number; /** ADR-797: frames this chunk's re-stamp has been deferred to the budgeted path (bounded by STAMP_DEFER_MAX, then visit builds inline). */ deferrals?: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number; rows?: Float32Array; /** ADR-747 transition key the rows were built for */ sx?: number }
+interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; /** ADR-797: the stamp's own-chunk part (no neighbour versions): a mismatch against stamp with ownStamp intact means only a neighbour changed. */ ownStamp: number; /** ADR-797: frames this chunk's re-stamp has been deferred to the budgeted path (bounded by STAMP_DEFER_MAX, then visit builds inline). */ deferrals?: number; /** ADR-894: frames this chunk's post-swap rebuild has been deferred by the version budget (diag; convergence is the pre-pass floor, not a cap). */ vDeferrals?: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number; rows?: Float32Array; /** ADR-747 transition key the rows were built for */ sx?: number }
 /** ADR-656: one visible textured-tile chunk as draw() submits it: the instance rows GL holds (16 floats each: `count`
  *  opaque rows, then `overlayCount` blended impact-overlay rows), the chunk's surface uniforms, and whether the
  *  overlays were drawn inline (blended right after the chunk) or queued for drawOverlays() (ADR-507). */
@@ -252,6 +252,10 @@ export const TERRAIN_TILE_FLOATS = 16;
 /** ADR-797: max frames a neighbour-only re-stamp may wait for the budgeted drain before visit()
  *  rebuilds the chunk inline (bounds staleness when budgets are starved or no drain runs). */
 export const STAMP_DEFER_MAX = 30;
+/** ADR-894: retained for compatibility — the version-budget pre-pass builds at least two
+ *  chunks per frame regardless of budget, so convergence never needs a deferral cap forcing
+ *  the whole deferred set inline in one synchronized lump (the old VERSION_DEFER_MAX did). */
+export const VERSION_DEFER_MAX = 30;
 /** ADR-797: smoothed camera screen speed (iso px/frame) above which the prewarm ring extends one
  *  extra chunk on the heading side. The fastest WALK screen speed is ~2.2 px/frame (east/west);
  *  sprint (walk 2.9 t/s x 1.6) reaches ~3.5 px/frame there, so the tier separates walk from sprint. */
@@ -326,6 +330,23 @@ export class TileTerrain {
    *  spent pre-building ring chunks — several per frame on cheap frames instead of ADR-678's one per
    *  build-free frame, which sustained movement outran (the ring never got a build-free frame). */
   prewarmBudgetMs = 3;
+  /** ADR-894: per-frame ms budget for visible terrain rebuilds made stale ONLY by an atlas swap
+   *  (version bump at a re-tier). Those rows index the old frame table, so they cannot draw
+   *  against the new arrays — before this, every visible chunk rebuilt inline in the swap
+   *  frame, stacking onto the upload lump. Now the nearest chunks rebuild first inside this
+   *  budget (at least two per frame, so the centre always converges), the rest show the
+   *  vertex-colour mesh underneath for the few frames until their turn, and the final state is
+   *  identical. Ordinary stale chunks (dig / load / neighbour) keep their inline build. */
+  versionBuildBudgetMs = 6;
+  /** ADR-894: version-stale visible chunks deferred by the budget in the last visit() (diag / tests). */
+  versionBuildsDeferred = 0;
+  private versionBudgetT0 = 0; private versionBuiltThisFrame = 0; private drewSinceTileDraws = false;
+  /** ADR-894 (H5): chunks built against an older atlas version, per view quarter, collected
+   *  ONCE when the version changes. The pre-pass then walks only this set (cull before the
+   *  stamp check) instead of scanning every loaded chunk — and stamping every offscreen
+   *  version-stale chunk — on every visit() forever. */
+  private versionPending: Set<Chunk>[] = [new Set(), new Set(), new Set(), new Set()];
+  private versionSeen: number[] = [-1, -1, -1, -1];
   /** ADR-795: clock for the build budget and the build stats below. A prototype method, not a field:
    *  tests substitute a fake by assignment, and Object.create prototype fakes (adr267) still get the
    *  real clock instead of an undefined field. */
@@ -675,6 +696,23 @@ export class TileTerrain {
   private neighbourStaleOnly(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): boolean {
     return !!t && t.art === art && t.atlasVersion === atlas.version && (t.sx ?? 0) === this.sxKey(art) && t.ownStamp === this.stampOwn(c) && t.stamp !== this.stamp(map, c);
   }
+  /** ADR-894: stale only because the atlas swapped (re-tier version bump): rows index the old
+   *  frame table and must not draw, but nothing about the chunk itself changed — the rebuild
+   *  waits for the version budget, nearest first, instead of stacking into the swap frame. */
+  private versionStaleOnly(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): boolean {
+    return !!t && t.art === art && t.atlasVersion !== atlas.version && (t.sx ?? 0) === this.sxKey(art) && t.stamp === this.stamp(map, c);
+  }
+  /** ADR-894: visit()'s frustum cull, shared by its version-budget pre-pass. */
+  private culled(c: Chunk, t: TileChunk | undefined, rect: Rect, q: number): boolean {
+    const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
+    const vr = viewRect(c.cx * S, c.cy * S, S, S, q); const x0 = vr.x, y0 = vr.y;
+    const sxMin = (x0 - (y0 + S)) * hw - hw, sxMax = (x0 + S - y0) * hw + hw;
+    // ADR-839: use the chunk's actual z bounds once built (mirrors TilemapRenderer.meshDraws) so high cliffs (>16 m)
+    // and deep drops (<0 m) are never prematurely frustum-culled while their mesh fallback stays visible.
+    const hiZ = t ? Math.max(16, t.maxZ) : 80, loZ = t ? Math.min(0, t.minZ - 1) : -100;
+    const syMin = (x0 + y0) * hh - hiZ * this.iso.zStep, syMax = (x0 + y0 + 2 * S) * hh + 2 * hh - loZ * this.iso.zStep;
+    return sxMax < rect.x0 || sxMin > rect.x1 || syMax < rect.y0 || syMin > rect.y1;
+  }
   private queueStamp(c: Chunk): void { if (!this.stampQueued.has(c)) { this.stampQueued.add(c); this.stampQueue.push(c); } }
   /** ADR-797: re-stamp queued chunks inside the frame's build budget (ADR-795's clock). Chunks that
    *  left the world, left the active set, or were rebuilt meanwhile are dropped from the queue. */
@@ -730,20 +768,59 @@ export class TileTerrain {
    *  order. Returns the chunk to prewarm in an adjacent view (draw() only). */
   private visit(map: TileMap, atlas: AtlasManager, rect: Rect, art: number, surface: SurfaceState, perChunk: SurfaceProvider | undefined, activeKeys: ReadonlySet<string> | undefined,
     each: (t: TileChunk, d: TileDraw) => void): Chunk | undefined {
-    const hw = this.iso.tileW / 2, hh = this.iso.tileH / 2, S = CHUNK_SIZE;
+    const S = CHUNK_SIZE;
     const q = (this.iso.view ?? 0) & 3; const cur = this.views[q]!;
     let warm: Chunk | undefined; // ADR-253: one adjacent-view chunk prewarmed per frame (rotation then swaps without a build hitch)
+    // ADR-894: post-swap rebuilds first, nearest the rect centre, inside the version budget
+    // (at least two per frame so the centre always converges). The rest defer below: their rows
+    // index the old frame table, so they skip the textured draw (the vertex-colour mesh under
+    // them still draws) until their turn — a few frames at the screen edge instead of the whole
+    // visible set rebuilding in the swap frame.
+    this.versionBuildsDeferred = 0;
+    // H5: collect the pending set once per atlas-version change per view (cheap field checks
+    // only — no stamp, no cull), then walk just that set. Culled chunks stay pending without
+    // paying stamp(); visible ones pay it once to confirm nothing else changed.
+    const pending = (this.versionPending ??= [new Set(), new Set(), new Set(), new Set()])[q]!;
+    const seen = (this.versionSeen ??= [-1, -1, -1, -1]);
+    if (seen[q] !== atlas.version) {
+      seen[q] = atlas.version; pending.clear();
+      for (const c of map.loadedChunks()) { const t = cur.get(c); if (t && t.atlasVersion !== atlas.version && t.art === art && (t.sx ?? 0) === this.sxKey(art)) pending.add(c); }
+    }
+    if (pending.size) {
+      const ccx = (rect.x0 + rect.x1) / 2, ccy = (rect.y0 + rect.y1) / 2;
+      const cand: { c: Chunk; d: number }[] = [];
+      for (const c of pending) {
+        if (map.getChunk(c.cx, c.cy) !== c) { pending.delete(c); continue; }
+        const t = cur.get(c);
+        if (!t || t.atlasVersion === atlas.version) { pending.delete(c); continue; }
+        if (activeKeys && !activeKeys.has(c.key)) continue;
+        if (this.culled(c, t, rect, q)) continue; // cull BEFORE stamp: offscreen pays no stamp
+        if (!this.versionStaleOnly(map, c, atlas, t, art)) { pending.delete(c); continue; } // art/sx/stamp moved too: the main loop's ordinary stale path owns it
+        const vr = viewRect(c.cx * S, c.cy * S, S, S, q);
+        const px = (vr.x + S / 2 - (vr.y + S / 2)) * (this.iso.tileW / 2), py = (vr.x + S / 2 + vr.y + S / 2) * (this.iso.tileH / 2);
+        cand.push({ c, d: (px - ccx) * (px - ccx) + (py - ccy) * (py - ccy) });
+      }
+      cand.sort((a, b) => a.d - b.d);
+      for (const { c } of cand) {
+        // Global per-frame inline budget with a two-build progress floor: the floor alone
+        // guarantees convergence, so no deferral cap ever forces a synchronized lump.
+        if (this.versionBuiltThisFrame >= 2 && this.buildClock() - this.versionBudgetT0 >= this.versionBuildBudgetMs) break;
+        cur.set(c, this.buildTimed(map, c, atlas, cur.get(c), art, q));
+        pending.delete(c);
+        this.visitBuilds++; this.visitTotal++; this.versionBuiltThisFrame++;
+      }
+    }
     for (const c of map.loadedChunks()) {
       if (activeKeys && !activeKeys.has(c.key)) continue;
       let t = cur.get(c);
-      const vr = viewRect(c.cx * S, c.cy * S, S, S, q); const x0 = vr.x, y0 = vr.y;
-      const sxMin = (x0 - (y0 + S)) * hw - hw, sxMax = (x0 + S - y0) * hw + hw;
-      // ADR-839: use the chunk's actual z bounds once built (mirrors TilemapRenderer.meshDraws) so high cliffs (>16 m)
-      // and deep drops (<0 m) are never prematurely frustum-culled while their mesh fallback stays visible.
-      const hiZ = t ? Math.max(16, t.maxZ) : 80, loZ = t ? Math.min(0, t.minZ - 1) : -100;
-      const syMin = (x0 + y0) * hh - hiZ * this.iso.zStep, syMax = (x0 + y0 + 2 * S) * hh + 2 * hh - loZ * this.iso.zStep;
-      if (sxMax < rect.x0 || sxMin > rect.x1 || syMax < rect.y0 || syMin > rect.y1) continue;
+      if (this.culled(c, t, rect, q)) continue;
       if (!this.fresh(map, c, atlas, t, art)) {
+        if (pending.has(c)) {
+          // ADR-894: budget spent (the pre-pass built the nearest and verified this chunk is
+          // stale only by version): skip the textured draw this frame. No deferral cap — the
+          // pre-pass's two-per-frame floor converges the set without a synchronized lump.
+          t!.vDeferrals = (t!.vDeferrals ?? 0) + 1; this.versionBuildsDeferred++; continue;
+        }
         if (this.sxStaleOnly(map, c, atlas, t, art) && this.sxBudget <= 0) { /* ADR-747: draw last epoch's rows; rebuilt in a later frame */ }
         else if (this.neighbourStaleOnly(map, c, atlas, t, art) && (t!.deferrals ?? 0) < STAMP_DEFER_MAX) {
           // ADR-797: only a neighbour changed — keep drawing the cached rows and re-stamp in the
@@ -772,6 +849,10 @@ export class TileTerrain {
     const prewarm = this.prewarm; this.prewarm = false;
     // ADR-797: the WebGPU path never calls draw(), so the stamp drain runs here too (own budget window).
     this.drainStampQueue(map, atlas, this.artMode, activeKeys, this.buildClock());
+    // ADR-894: same for the version-build budget — open a fresh window only when draw() has not
+    // already opened (and spent) this frame's, so the WebGL draw()+tileDraws() pair shares one.
+    if (!this.drewSinceTileDraws) { this.versionBudgetT0 = this.buildClock(); this.versionBuiltThisFrame = 0; }
+    this.drewSinceTileDraws = false;
     try { this.visit(map, atlas, rect, this.artMode, surface, perChunk, activeKeys, (_t, d) => out.push(d)); } finally { this.prewarm = prewarm; }
     return out;
   }
@@ -843,6 +924,7 @@ export class TileTerrain {
     // ADR-795: track the camera centre (iso px) for the prewarm ring's travel bias, and open the
     // frame's build budget: visit()'s inline builds and the ring prewarm below share this clock.
     const buildT0 = this.buildClock();
+    this.versionBudgetT0 = buildT0; this.versionBuiltThisFrame = 0; this.drewSinceTileDraws = true; // ADR-894
     { const ccx = (rect.x0 + rect.x1) / 2, ccy = (rect.y0 + rect.y1) / 2;
       if (this.camCx === this.camCx) { const dx = ccx - this.camCx, dy = ccy - this.camCy;
         if (Math.abs(dx) > 4096 || Math.abs(dy) > 4096) { this.camVx = 0; this.camVy = 0; } // teleport: no travel direction to bias toward

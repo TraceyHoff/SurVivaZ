@@ -21,7 +21,7 @@ import { applyReplication, type NetReplicationHooks } from "./replication.js";
 import { queueWeatherCatchUp, runAfterWeatherCatchUp, cancelWeatherCatchUp, pumpWeatherCatchUps, chunkSurfaceSystem, clockSystem, exposureSystem, EXPOSURE_EVERY, gameplayClimateModel, SURFACE_EVERY, weatherSystem } from "./systems/environment.js";
 import { craftingSystem } from "./systems/crafting.js";
 import { fuelSystem } from "./systems/fuel.js";
-import { applyRegrowthCatchUp, floodNodeSystem, gatherSystem, respawnSystem } from "./systems/gathering.js";
+import { beginRegrowthCatchUp, floodNodeSystem, gatherSystem, respawnSystem } from "./systems/gathering.js";
 import { fishingSystem } from "./systems/fishing.js";
 import { noiseDecaySystem } from "./systems/noise.js";
 import { spoilageSystem, SPOILAGE_EVERY } from "./systems/spoilage.js";
@@ -29,7 +29,7 @@ import { consumeSystem, deathSystem, vitalsSystem } from "./systems/vitals.js";
 import { diseaseSystem } from "./systems/diseases.js";
 import { animalBleedSystem } from "./combat/animal_bleed.js";
 import { installDiseases } from "./diseases.js";
-import { applyChunkBurnCatchUp, installLightning, snapshotChunkBurns } from "./combat/pvp_pieces.js";
+import { beginChunkBurnCatchUp, installLightning, snapshotChunkBurns } from "./combat/pvp_pieces.js";
 import { addChunkLoadHook, addChunkUnloadHook } from "./world.js";
 import { processorSystem, rainCatchSystem, sprinklerSystem, sensorSystem, autoDoorSystem, poweredGateSystem, PLACEABLES } from "./placeables/index.js"; // ADR-597/598
 import { installWells } from "./wells.js"; // ADR-471: rain recharges wells, dry days drain them
@@ -227,17 +227,19 @@ export function installGameplay(world: World, options: GameplayOptions | number 
  * ADR-860: the weather pass is QUEUED, not run in the hook — its integration is sliced
  * across ticks by the gameplay.weatherCatchUp pump (a full retained window measured ~11 ms
  * per chunk synchronously). The burn / regrowth follow-ups register through
- * runAfterWeatherCatchUp, so they still run strictly after the surface lands (and, when
- * there is nothing to integrate, immediately, in the hook, exactly as before). On unload
- * a still-queued catch-up is cancelled: the next load re-queues it against fresh state.
+ * runAfterWeatherCatchUp, so they still run strictly after the surface lands. ADR-894:
+ * the follow-ups are sliced by the same pump budget (their begin functions are registered
+ * directly) — they no longer run synchronously in the hook or uncounted inside the pump.
+ * On unload a still-queued catch-up is cancelled: the next load re-queues it against
+ * fresh state.
  */
 let catchUpHooksRegistered = false;
 function installChunkCatchUp(): void {
   if (catchUpHooksRegistered) return;
   catchUpHooksRegistered = true;
   addChunkLoadHook((w, key) => queueWeatherCatchUp(w, key));
-  addChunkLoadHook((w, key) => runAfterWeatherCatchUp(w, key, (ww, kk) => applyChunkBurnCatchUp(ww, kk)));
-  addChunkLoadHook((w, key) => runAfterWeatherCatchUp(w, key, (ww, kk) => applyRegrowthCatchUp(ww, kk)));
+  addChunkLoadHook((w, key) => runAfterWeatherCatchUp(w, key, beginChunkBurnCatchUp)); // ADR-894: sliced settler, not the synchronous apply
+  addChunkLoadHook((w, key) => runAfterWeatherCatchUp(w, key, beginRegrowthCatchUp));
   addChunkUnloadHook((w, key) => snapshotChunkBurns(w, key));
   addChunkUnloadHook((w, key) => cancelWeatherCatchUp(w, key));
 }

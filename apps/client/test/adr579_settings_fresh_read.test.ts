@@ -32,7 +32,10 @@ describe("ADR-579 wiring: startSingleplayer reads settings fresh", () => {
     expect(body).toContain("const fresh = loadSettings()");
     expect(body).not.toContain("newWorldRules(settings)");
     // Both server paths (Web Worker and in-tab fallback) get the fresh rules.
-    expect(body.split("newWorldRules(fresh)").length - 1).toBe(2);
+    // ADR-894: computed once into `rules` (perf runs substitute default rules) and
+    // passed to both paths, so the literal appears once and worldRules: rules twice.
+    expect(body.split("newWorldRules(fresh)").length - 1).toBe(1);
+    expect(body.split("worldRules: rules").length - 1).toBe(2);
   });
 });
 

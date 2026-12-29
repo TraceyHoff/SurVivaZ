@@ -249,9 +249,12 @@ describe("ADR-798 fire catch-up on chunk load", () => {
     expect([...w.query([G.ResourceNode])].length).toBe(0);
     expect(G.chunkBurns(w).chunks.length).toBe(1);
     w.tick += 20 * 30;
-    // Come back: nodes respawn and the burn catch-up runs through the load hooks.
+    // Come back: nodes respawn and the burn catch-up begins through the load hooks.
+    // ADR-894: the replay is sliced by the pump, so the end state lands after a drain
+    // (in play: within a few ticks of the load), not inside chunks.update() itself.
     chunks.setSource({ id: 1, x: 5, y: 5, radius: 0 });
     chunks.update();
+    G.drainWeatherCatchUps(w);
     expect([...w.query([G.Burning])].length).toBe(0);
     expect([...w.query([G.NodeRegrow])].length).toBe(1); // the tree burned out while away
     expect(G.chunkBurns(w).chunks.length).toBe(0);

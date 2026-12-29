@@ -54,8 +54,8 @@ describe("ADR-860 sliced weather catch-up", () => {
     const w = rainWorld();
     const order: string[] = [];
     G.queueWeatherCatchUp(w, K00);
-    G.runAfterWeatherCatchUp(w, K00, () => order.push("burn"));
-    G.runAfterWeatherCatchUp(w, K00, () => order.push("regrowth"));
+    G.runAfterWeatherCatchUp(w, K00, () => { order.push("burn"); }); // ADR-894: a settler fn returns CatchUpSettler | void
+    G.runAfterWeatherCatchUp(w, K00, () => { order.push("regrowth"); });
     G.pumpWeatherCatchUps(w, 0);
     expect(order).toEqual([]); // the job is mid-flight: nothing downstream has run
     G.drainWeatherCatchUps(w);
@@ -63,19 +63,22 @@ describe("ADR-860 sliced weather catch-up", () => {
     expect(surfaceOf(w)).toBeDefined();
   });
 
-  it("with nothing to integrate the settler runs immediately (the common fresh-chunk case)", () => {
+  it("with nothing to integrate the settler begins immediately (the common fresh-chunk case)", () => {
     const w = makeWorld();
     let ran = 0;
-    // no spells, no surface: nothing owed (no job queued)
-    G.runAfterWeatherCatchUp(w, K00, () => ran++);
+    // no spells, no surface: nothing owed (no weather job queued). ADR-894: the begin
+    // still runs in the hook; a void settler is done at begin, a returned job would
+    // queue for the pump instead of running synchronously here.
+    G.runAfterWeatherCatchUp(w, K00, () => { ran++; });
     expect(ran).toBe(1);
+    expect(G.weatherCatchUpPending(w)).toBe(0);
   });
 
   it("cancel drops the job and its settlers without writing (the chunk left again)", () => {
     const w = rainWorld();
     let ran = 0;
     G.queueWeatherCatchUp(w, K00);
-    G.runAfterWeatherCatchUp(w, K00, () => ran++);
+    G.runAfterWeatherCatchUp(w, K00, () => { ran++; });
     G.cancelWeatherCatchUp(w, K00);
     expect(G.weatherCatchUpPending(w)).toBe(0);
     G.drainWeatherCatchUps(w);

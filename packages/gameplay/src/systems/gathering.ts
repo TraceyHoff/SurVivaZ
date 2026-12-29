@@ -28,6 +28,7 @@ import { apiaryWithin } from "../skills/husbandry.js";
 import { isRaining } from "../realism.js";
 import { spawnCrop, wildSaplingKind, isCropDormant, FARMING, plantableOf, seedLineMul } from "../farming.js"; // ADR-469: wild regrow through sapling stages; ADR-491: wild food sleeps while crops are dormant
 import farmingRaw from "../../data/farming.json";
+import type { CatchUpSettler } from "./environment.js"; // ADR-894: the sliced catch-up settler contract (type only — no runtime cycle)
 /** ADR-454: bees pollinate — planted crops near an Apiary yield +`bonus` on the first yield only (data/farming.json). */
 const POLLINATION: { radius: number; bonus: number } = (farmingRaw as unknown as { pollination?: { radius: number; bonus: number } }).pollination ?? { radius: 5, bonus: 1 };
 /** ADR-234: nodes a player can grow without tilling (berry bushes, saplings): their food yields are farm produce. */
@@ -162,23 +163,54 @@ export function processRegrowMarker(world: World, g: Entity, dt = 1 / 20): void 
  * are deadline-based and persistent, so a restored marker IS revived by the resident
  * respawnSystem — but only on the first sim tick AFTER the load (chunk loads land in postSim,
  * after that tick's respawn pass), so a returning player would see the bare spot for a tick
- * and then the regrown node pop in. Processing the chunk's due markers inside the load hook
- * makes the chunk arrive already regrown. Only markers in the loading chunk whose deadline
+ * and then the regrown node pop in. Processing the chunk's due markers on the load path
+ * (ADR-894: sliced by the catch-up pump, beginning in the load hook) makes the chunk
+ * arrive already regrown. Only markers in the loading chunk whose deadline
  * elapsed are touched, through the resident pass's own processRegrowMarker; a chunk with no
  * due marker creates and destroys nothing (no entity churn on load — the ADR-798 lesson).
  * Player crops and planted saplings are Crop entities, never markers: untouched by design.
  */
-export function applyRegrowthCatchUp(world: World, key: ChunkKey): void {
-  if (!isAuthority(world) || world.isReplaying) return;
-  const rg = world.store(NodeRegrow);
-  const due: Entity[] = [];
+/**
+ * ADR-894: the regrowth catch-up as a sliced settler. The begin materializes the chunk's
+ * marker list (undefined when the chunk has none — no job, no churn); the step walks it
+ * under the pump budget, at least one marker per step. The due check runs at step time,
+ * so a marker whose deadline passes while the job waits behind the burn settler is still
+ * processed in this residency — the resident pass would have taken it on the next tick
+ * anyway. A chunk with no due marker creates and destroys nothing, exactly as before.
+ */
+export function beginRegrowthCatchUp(world: World, key: ChunkKey): CatchUpSettler | undefined {
+  if (!isAuthority(world) || world.isReplaying) return undefined;
+  const markers: Entity[] = [];
   for (const g of world.query([NodeRegrow, Transform])) {
     const t = world.get(g, Transform)!;
     if (chunkKeyOf(t.x, t.y) !== key) continue;
-    if (world.tick < rg.data.respawnAtTick[rg.slot(entityIndex(g))]!) continue;
-    due.push(g);
+    markers.push(g);
   }
-  for (const g of due) if (world.isAlive(g) && world.has(g, NodeRegrow)) processRegrowMarker(world, g);
+  if (markers.length === 0) return undefined;
+  let i = 0;
+  return {
+    step(budgetMs: number): boolean {
+      const t0 = performance.now();
+      const rg = world.store(NodeRegrow);
+      while (i < markers.length) {
+        const g = markers[i++]!;
+        if (world.isAlive(g) && world.has(g, NodeRegrow) && world.has(g, Transform)) {
+          const t = world.get(g, Transform)!;
+          const slot = rg.slot(entityIndex(g));
+          if (chunkKeyOf(t.x, t.y) === key && slot >= 0 && world.tick >= rg.data.respawnAtTick[slot]!) processRegrowMarker(world, g);
+        }
+        // ADR-894: at least one marker per step, however small the budget (progress guarantee).
+        if (performance.now() - t0 > budgetMs) break;
+      }
+      return i >= markers.length;
+    },
+  };
+}
+
+/** ADR-799 synchronous form (tests, tools): begin + step to completion in this call. */
+export function applyRegrowthCatchUp(world: World, key: ChunkKey): void {
+  const settler = beginRegrowthCatchUp(world, key);
+  if (settler) while (!settler.step(Infinity)) { /* unbounded: one step completes it */ }
 }
 
 /** ADR-757: is the tile under (x, y) water-covered right now (natural or flow water)? */

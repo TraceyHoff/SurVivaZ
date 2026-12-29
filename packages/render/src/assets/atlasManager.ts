@@ -973,12 +973,12 @@ export class AtlasManager {
    *  palette are NEAREST / level-0 only — an index must never be filtered or mipped. MID is the
    *  half-size RGBA copy with a full mip chain (its levels are uploaded explicitly by
    *  pageInPalette, never generated — deterministic on every GPU, like the RGBA path's own mips). */
-  private allocPaletteTextures(p: Pool, bpi: 1 | 2): void {
+  private allocPaletteTextures(p: Pool, bpi: 1 | 2, into: Map<string, { indexTex: WebGLTexture; paletteTex: WebGLTexture; midTex: WebGLTexture; bpi: 1 | 2; slots: number; pw: number; ph: number }> = this.palTex, onTex?: (t: WebGLTexture) => void): void {
     const gl = this.gl; const slots = p.perLayer * p.layers; const palH = bpi === 1 ? 1 : 256;
     const mw = Math.max(1, p.pw >> 1), mh = Math.max(1, p.ph >> 1);
     const levels = Math.max(1, Math.floor(Math.log2(Math.max(mw, mh))) + 1);
     const tex = (internalFormat: number, w: number, h: number, n: number, lv: number, minFilter: number, magFilter: number): WebGLTexture => {
-      const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      const t = gl.createTexture()!; onTex?.(t); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY, lv, internalFormat, w, h, n);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, minFilter);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, magFilter);
@@ -990,7 +990,7 @@ export class AtlasManager {
     const indexTex = tex(bpi === 1 ? gl.R8UI : gl.RG8UI, p.pw, p.ph, slots, 1, gl.NEAREST, gl.NEAREST);
     const paletteTex = tex(gl.RGBA8, 256, palH, slots, 1, gl.NEAREST, gl.NEAREST);
     const midTex = tex(gl.RGBA8, mw, mh, slots, levels, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR);
-    this.palTex.set(p.cls, { indexTex, paletteTex, midTex, bpi, slots, pw: p.pw, ph: p.ph });
+    into.set(p.cls, { indexTex, paletteTex, midTex, bpi, slots, pw: p.pw, ph: p.ph });
   }
   private deletePaletteTextures(): void {
     for (const t of this.palTex.values()) { this.gl.deleteTexture(t.indexTex); this.gl.deleteTexture(t.paletteTex); this.gl.deleteTexture(t.midTex); }
@@ -1596,7 +1596,43 @@ export class AtlasManager {
     await this.rebuild(this.registry, merged);
   }
 
+  /** ADR-894: rebuilds are serialized latest-wins. The seq is taken at CALL time, so a newer
+   *  call supersedes an older one still planning/staging (it bails at its next checkpoint and
+   *  unwinds), but the newer build does not touch shared state until the older has fully
+   *  unwound — no concurrent planning over pools/settling/swapStaging, and no older abort
+   *  clearing a newer build's flags. A superseded build resolves benignly (the newer build is
+   *  the one the caller chain ultimately waits on); a genuine abort (abortSignal/dispose)
+   *  still throws AtlasAbortError. */
+  private rebuildChain: Promise<void> = Promise.resolve();
+  /** Live-layout fields planning/capture temporarily overwrite (pack/planPool/layout). */
+  private liveLayoutSnap(): { pools: Pool[]; layers: number; packedLayers: number; planLayers: number; totalFrames: number; sideWindows: Record<SideArray, SideWindow>; tintRowMap: Map<number, number>; tintRows: AtlasManager["tintRows"]; streamPets: boolean } {
+    return { pools: this.pools, layers: this.layers, packedLayers: this.packedLayers, planLayers: this.planLayers, totalFrames: this.totalFrames, sideWindows: this.sideWindows, tintRowMap: this.tintRowMap, tintRows: this.tintRows, streamPets: this.streamPets };
+  }
+  private restoreLiveLayout(snap: ReturnType<AtlasManager["liveLayoutSnap"]>): void {
+    this.pools = snap.pools; this.layers = snap.layers; this.packedLayers = snap.packedLayers; this.planLayers = snap.planLayers; this.totalFrames = snap.totalFrames;
+    this.sideWindows = snap.sideWindows; this.tintRowMap = snap.tintRowMap; this.tintRows = snap.tintRows; this.streamPets = snap.streamPets;
+  }
   private async rebuild(registry: AssetRegistry, sources: Map<string, AtlasSource>): Promise<void> {
+    const seq = ++this.rebuildSeq;
+    // Snapshot when this build actually starts (it may queue behind an older build whose
+    // swap replaces the layout the call-time snapshot would have captured).
+    let snap: ReturnType<AtlasManager["liveLayoutSnap"]> | undefined; let snapLayoutVersion = -1;
+    const run = this.rebuildChain.then(() => { snap = this.liveLayoutSnap(); snapLayoutVersion = this.layoutVersion; return this.rebuildInner(registry, sources, seq, snap); });
+    this.rebuildChain = run.then(() => undefined, () => undefined);
+    try { await run; }
+    catch (e) {
+      // H3: a build that failed before any swap/layout bump leaves the live layout exactly
+      // as it found it (planning pack trials and a capture throw mutate layers/totalFrames).
+      if (snap && this.layoutVersion === snapLayoutVersion) this.restoreLiveLayout(snap);
+      if (e instanceof AtlasAbortError && seq !== this.rebuildSeq) return; throw e;
+    }
+    finally {
+      if (this.settlingOwner === seq) { this.settling = false; this.settlingOwner = 0; }
+      if (this.planningOwner === seq) { this.planningRebuild = false; this.planningOwner = 0; }
+      if (this.swapStagingOwner === seq) { this.swapStaging = false; this.swapStagingOwner = 0; }
+    }
+  }
+  private async rebuildInner(registry: AssetRegistry, sources: Map<string, AtlasSource>, seq: number, liveSnap: ReturnType<AtlasManager["liveLayoutSnap"]>): Promise<void> {
     this.packMemo.clear(); // ADR-554: pack placements are memoised per rebuild only
     this.builtGroundPin = `${this.groundPinSeason}|${this.groundPinSeason2 ?? ""}`;
     // ADR-380: per-phase ms for the ?diag=1 boot split (fetchDecode = fetch + decode + fitToPage of the resident
@@ -1611,12 +1647,14 @@ export class AtlasManager {
     // ADR-557: resize-chain totals cover the whole rebuild (snapshot here, read at the end).
     const rzStats0 = { ...resizeStats };
     const prevHeld = this.held; const held: [string, string][] = [];
+    // ADR-894: seq was taken by rebuild() at call time; a newer call supersedes this build.
     // ADR-848: cancellation checkpoint (after every await region): free this rebuild's loads, then stop with AtlasAbortError
-    const bail = (): void => { if (this.aborted) { for (const [k, u] of held) this.assets.release(k, u); held.length = 0; throw new AtlasAbortError(); } };
+    const bail = (): void => { if (this.aborted || seq !== this.rebuildSeq) { for (const [k, u] of held) this.assets.release(k, u); held.length = 0; throw new AtlasAbortError(); } };
     bail();
     // seamless rebuild (re-tier / zoom): remember the lazy pages resident now (local player, nearby characters, visible
     // stream/building art) so the new layout pages them back in before the renderer draws again (see `settling`)
-    const wasResident = new Map<string, number>(); for (const a of this.atlases) if (a.lazy?.state === 2) { const p = this.poolOfA(a); const pr = p?.lru.has(a.key) ? p.lru.prioOf(a.key) : (a.lazy.prio ?? Infinity); if (p && (p.cls === "deferred" || p.cls === "zombie") && pr >= 48) continue; if (this.bootWarmedKeys.has(a.key)) continue; wasResident.set(a.key, pr); }
+    const bootWarmed = new Set(this.bootWarmedKeys);
+    const wasResident = this.snapshotResident(bootWarmed);
     this.bootWarmedKeys.clear();
     const load = async (url: string): Promise<ImageLike> => { held.push([AtlasManager.IMAGE_KIND, url]); return this.assets.load<ImageLike>(AtlasManager.IMAGE_KIND, url); };
     const loadOpt = async (url: string | null | undefined): Promise<ImageLike | null> => {
@@ -1765,7 +1803,7 @@ export class AtlasManager {
     // fitBudget/halveSide take seconds (image rescales), and clearing `pools` here left the renderer drawing the old
     // arrays with no pool residency for that whole window (undressed bodies, held frames from a dead layout, a stranger's
     // head at the feet) - the old state is replaced only at the swap below, where `settling` starts
-    this.planningRebuild = true;
+    this.planningRebuild = true; this.planningOwner = seq;
     const lowMem = this.textureBudgetMB <= 256; this.sideShift = this.characterOnly ? 0 : (lowMem ? SIDE_SHIFT_LOWMEM : SIDE_SHIFT);
     const groups: { cls: PoolClass; lazy: AtlasRT[]; minSlots: number; cap: boolean; /** wear split: fraction of the 1x working set */ share?: number }[] = [];
     const wear = lazyList.filter((a) => a.lazy!.pool === 0), veh = lazyList.filter((a) => a.lazy!.pool === 1), bld = lazyList.filter((a) => a.lazy!.pool === 2), body = lazyList.filter((a) => a.lazy!.pool === 3); const [strm, strmBig] = splitStreamPages(lazyList.filter((a) => a.lazy!.pool === 4)); const deferredAll = lazyList.filter((a) => a.lazy!.pool === 5); const zombies = deferredAll.filter((a) => ZOMBIE_SHEET_RE.test(a.key)), deferred = deferredAll.filter((a) => !ZOMBIE_SHEET_RE.test(a.key));
@@ -1909,30 +1947,67 @@ export class AtlasManager {
     bail(); // ADR-848: never upload into a torn-down preview
     const layT1 = now();
     const layout = (): void => { this.pack(list); this.pools = []; groups.forEach((g, i) => this.planPool(g.lazy, g.minSlots, list, g.cls, g.cap, g.share, g.cls === "wear" ? visHold.slice(i + 1).reduce((t, b) => t + b, 0) : g.cls === "bld" ? bldHold : 0)); let b = this.totalFrames; for (const a of lazyList) { a.base = b; b += a.count; } this.totalFrames = b; };
-    this.planningRebuild = false;
-    this.gen++; this.queue = []; this.layoutVersion++; this.fallbackCache.clear(); this.lArmCache.clear();
-    layout();
-    ph.layout += now() - layT1;
+    if (this.planningOwner === seq) { this.planningRebuild = false; this.planningOwner = 0; }
     const all = [...list, ...lazyList];
-    this.settling = true; // from the first new texture until the old residency is restored: the renderer holds its last frame
     try {
-    // ADR-380: tint rows are pure given (registry, all) — compute once and reuse for the OOM re-uploads (was
-    // recomputed per upload call, each doing a list.find per tinted sprite). Timed under `tables`, not `upload`.
-    const tintT0 = now(); const tintRows = this.frameTintRows(registry, all); ph.tables += now() - tintT0;
+    // ADR-894: settling starts at the SWAP (staged: inside uploadStaged's synchronous swap;
+    // legacy: just before layout/upload below), not at staging start — while the old arrays
+    // are live the renderer keeps drawing them and page-ins keep landing in them.
     const upT0 = now();
-    const up = this.upload(list, tintRows, all);
-    ph.uploadAlloc += up.alloc; ph.uploadCopies += up.copies; ph.uploadMips += up.mips;
-    const lim = this.limitProblem(); if (lim) { this.uploadErrors.push(lim); console.error("[render] " + lim); this.onError?.({ kind: "limits", message: lim }); }
-    while ((this.oomFlag || this.gl.getError() === this.gl.OUT_OF_MEMORY) && this.downscale > MIN_ATLAS_DOWNSCALE) {
-      this.oomFlag = false;
-      // the driver refused the arrays: halve again and re-upload (once per step)
-      const msg = `atlas upload out of GPU memory at ${this.gpuMB()} MB (downscale ${this.downscale}); retrying at ${this.downscale / 2}`;
-      console.warn("[render] " + msg); this.onError?.({ kind: "oom", message: msg });
-      await scaleList(list, 0.5); this.downscale /= 2; this.coldDownscale = Math.max(MIN_ATLAS_DOWNSCALE / 2, this.coldDownscale / 2); layout(); const up2 = this.upload(list, tintRows, all);
-      ph.uploadAlloc += up2.alloc; ph.uploadCopies += up2.copies; ph.uploadMips += up2.mips;
+    // ADR-380/894: tint rows key on a.base, which layout() assigns (resident pack bases, then
+    // lazy bases after them). Computing them before layout() keyed every atlas at base 0 and
+    // the keys collided. They are therefore computed inside each branch AFTER its layout
+    // capture: staged passes a callback uploadStaged invokes in its capture step, legacy
+    // computes after layout() (and again after each OOM re-layout). Timed under `tables`.
+    const computeTintRows = (): Map<number, number> => { const t0 = now(); const m = this.frameTintRows(registry, all); ph.tables += now() - t0; return m; };
+    // ADR-894: when old arrays exist, the swap is staged — the new arrays are allocated and
+    // filled beside the old ones in STARTUP_SLICE_MS slices (uploadStaged) while the renderer
+    // keeps drawing the old layout, and the live fields swap in one synchronous step at the
+    // end. The synchronous upload() lump (every resident atlas copied + mipped in one task)
+    // was the prime suspect for the 2-5 s phone pauses: it froze the main thread mid-play on
+    // every re-tier. Staging returns null when old+new would exceed the headroom cap or the
+    // driver refuses them at once (GL error on a staged batch): the legacy delete-first
+    // upload below then runs exactly as before, peak included. First build (no old arrays)
+    // keeps the legacy path — nothing to keep drawing, and entry latency is unchanged.
+    let staged: { alloc: number; copies: number; mips: number; layoutMs: number; resident: Map<string, number>; queued: [string, number][] } | null = null;
+    if (this.tex && !this.oomFlag) {
+      try { staged = await this.uploadStaged(list, computeTintRows, all, layout, seq, bootWarmed, liveSnap); }
+      catch (e) { for (const [k, u] of held) this.assets.release(k, u); held.length = 0; throw e; } // ADR-894: superseded/aborted mid-staging frees this build's loads, like bail()
+    }
+    // ADR-894 (H4): residency/queue state as of the swap, merged over the rebuild-start
+    // snapshot — pages that paged in (or queued) during planning/staging are restored /
+    // carried over by key instead of being discarded with the old layout.
+    let carryQueued: [string, number][] = [];
+    if (staged) {
+      for (const [k, pr] of staged.resident) wasResident.set(k, pr);
+      carryQueued = staged.queued;
+      ph.layout += staged.layoutMs;
+      ph.uploadAlloc += staged.alloc; ph.uploadCopies += staged.copies; ph.uploadMips += staged.mips;
+      ph.upload += staged.alloc + staged.copies + staged.mips; // active work; slice yields excluded
+      const lim = this.limitProblem(); if (lim) { this.uploadErrors.push(lim); console.error("[render] " + lim); this.onError?.({ kind: "limits", message: lim }); }
+    } else {
+      // Legacy: snapshot residency + queue while the OLD pools/atlases are still live
+      // (layout() replaces pools), then settling from the first new texture.
+      for (const [k, pr] of this.snapshotResident(bootWarmed)) wasResident.set(k, pr);
+      carryQueued = this.snapshotQueued();
+      this.settling = true; this.settlingOwner = seq;
+      this.gen++; this.queue = []; this.layoutVersion++; this.fallbackCache.clear(); this.lArmCache.clear();
+      layout();
+      ph.layout += now() - layT1;
+      const up = this.upload(list, computeTintRows(), all);
+      ph.uploadAlloc += up.alloc; ph.uploadCopies += up.copies; ph.uploadMips += up.mips;
+      const lim = this.limitProblem(); if (lim) { this.uploadErrors.push(lim); console.error("[render] " + lim); this.onError?.({ kind: "limits", message: lim }); }
+      while ((this.oomFlag || this.gl.getError() === this.gl.OUT_OF_MEMORY) && this.downscale > MIN_ATLAS_DOWNSCALE) {
+        this.oomFlag = false;
+        // the driver refused the arrays: halve again and re-upload (once per step)
+        const msg = `atlas upload out of GPU memory at ${this.gpuMB()} MB (downscale ${this.downscale}); retrying at ${this.downscale / 2}`;
+        console.warn("[render] " + msg); this.onError?.({ kind: "oom", message: msg });
+        await scaleList(list, 0.5); bail(); this.downscale /= 2; this.coldDownscale = Math.max(MIN_ATLAS_DOWNSCALE / 2, this.coldDownscale / 2); layout(); const up2 = this.upload(list, computeTintRows(), all);
+        ph.uploadAlloc += up2.alloc; ph.uploadCopies += up2.copies; ph.uploadMips += up2.mips;
+      }
+      ph.upload += now() - upT0;
     }
     if (this.oomFlag) { this.oomFlag = false; const msg = `atlas arrays still out of GPU memory at the minimum downscale x${this.downscale}`; this.uploadErrors.push(msg); this.onFault?.("atlas", msg); }
-    ph.upload += now() - upT0;
     // ADR-751: the resident pages are on the GPU now; drop the CPU copies (close the decoded ImageBitmaps) instead of
     // holding them in this.atlases until the next rebuild and leaving them to GC. Xbox Edge measured ~1 GB of unclosed
     // decoded bitmaps across the boot rebuilds. Every rebuild decodes fresh from blobs, so nothing reads them again;
@@ -1948,6 +2023,9 @@ export class AtlasManager {
     this.maskPixels.clear();
     this.version++; // ADR-847: bump version as soon as GPU textures & sprite tables swap so live frames drawn during settling rebuild terrain against the new layout
     ph.tables += now() - tbT0;
+    // ADR-894 (H4): page-in requests queued/in flight against the old layout carry over by
+    // key to the new atlases (request() re-checks pool/budget; resident/restoring pages skip).
+    for (const [k, pr] of carryQueued) { const a = list.find((x) => x.key === k); if (a?.lazy && a.lazy.state === 0 && !wasResident.has(k)) this.request(a, pr); }
     // ADR-553: body pages — only the local player's set is resident from the first frame (prio 0: no
     // budget refusal; one slot each, so never evicted). The rest defer to prio-0-on-first-draw
     // (pageReady, sprites.ts) or the ADR-544 drain, which pages first-view bodies in before the
@@ -1956,7 +2034,8 @@ export class AtlasManager {
     const bodies = list.filter((a) => a.lazy && this.poolOfA(a)?.cls === "body" && localBodyKeys.has(a.key));
     bail();
     const bdT0 = now();
-    await Promise.all(bodies.map(async (a) => { a.lazy!.prio = 0; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch (e) { reportRenderError(`body page-in ${a.key}`, e, true); } if ((a.lazy!.state as number) !== 2) { a.lazy!.state = 0; const m = `body page ${a.key} not resident`; if (this.uploadErrors.length < 32) this.uploadErrors.push(m); } }));
+    await this.driveRestore(Promise.all(bodies.map(async (a) => { a.lazy!.prio = 0; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch (e) { reportRenderError(`body page-in ${a.key}`, e, true); } if ((a.lazy!.state as number) !== 2) { a.lazy!.state = 0; const m = `body page ${a.key} not resident`; if (this.uploadErrors.length < 32) this.uploadErrors.push(m); } })));
+    bail();
     ph.bodies += now() - bdT0;
     // ADR-553: bodyPages is the eager count at this rebuild (landed state 2), not the pool size.
     this.eagerBodyPages = bodies.filter((a) => a.lazy!.state === 2).length;
@@ -1965,7 +2044,8 @@ export class AtlasManager {
     const back = list.filter((a) => a.lazy && a.lazy.state === 0 && wasResident.has(a.key) && this.poolOfA(a)).sort((x, y) => wasResident.get(x.key)! - wasResident.get(y.key)!);
     bail();
     const rsT0 = now();
-    await Promise.all(back.map(async (a) => { const pr = wasResident.get(a.key)!; a.lazy!.prio = pr; if (!this.poolOn(this.poolOfA(a)!, pr)) return; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch { /* re-requested by pageReady */ } if ((a.lazy!.state as number) !== 2) a.lazy!.state = 0; }));
+    await this.driveRestore(Promise.all(back.map(async (a) => { const pr = wasResident.get(a.key)!; a.lazy!.prio = pr; if (!this.poolOn(this.poolOfA(a)!, pr)) return; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch { /* re-requested by pageReady */ } if ((a.lazy!.state as number) !== 2) a.lazy!.state = 0; })));
+    bail();
     ph.restore += now() - rsT0;
     // ADR-651: background warm — every deferred/zombie page is requested at background prios
     // (below the interactive distance prios, so real view traffic always pre-empts: request()
@@ -1988,13 +2068,53 @@ export class AtlasManager {
     this.held = held;
     for (const [k, u] of prevHeld) this.assets.release(k, u);
     this.rebuildTimings = { ...ph };
-    } finally { this.settling = false; }
+    } finally { if (this.settlingOwner === seq) { this.settling = false; this.settlingOwner = 0; } }
   }
   /** True while a rebuild has replaced the GPU arrays but not yet restored the pages that were resident before it
    *  (IsoRenderer skips drawing, so the last presented frame stays on screen instead of a flash of missing art). */
   settling = false;
+  /** ADR-894: rebuild generation — a newer rebuild supersedes an older one still staging its swap. */
+  private rebuildSeq = 0;
+  /** ADR-894: owners (rebuild seq) of the settling / planning / staging flags — only the
+   *  owning build may clear them, so an older build's unwind can never clear a newer one's. */
+  private settlingOwner = 0; private planningOwner = 0; private swapStagingOwner = 0;
+  /** ADR-894: a staged swap upload is in flight (session-only). Page-ins are NOT frozen:
+   *  they keep landing in the old arrays (rebinding per upload chunk, like the staged
+   *  copies) and the swap-time residency snapshot restores them into the new layout. */
+  private swapStaging = false;
   /** ADR-220: a rebuild is planning its new layout; the live pools still serve the renderer and are not planner input. */
   private planningRebuild = false;
+  /** Lazy pages resident right now (key -> prio), for restore after a swap. Read against the
+   *  CURRENT (old) pools/atlases — call before the swap/layout replaces them. */
+  private snapshotResident(bootWarmed: ReadonlySet<string>): Map<string, number> {
+    const m = new Map<string, number>();
+    for (const a of this.atlases) if (a.lazy?.state === 2) { const p = this.poolOfA(a); const pr = p?.lru.has(a.key) ? p.lru.prioOf(a.key) : (a.lazy.prio ?? Infinity); if (p && (p.cls === "deferred" || p.cls === "zombie") && pr >= 48) continue; if (bootWarmed.has(a.key)) continue; m.set(a.key, pr); }
+    return m;
+  }
+  /** Page-in requests queued or in flight against the current layout (key -> prio), to carry
+   *  over a swap by key instead of discarding them with the old queue. */
+  private snapshotQueued(): [string, number][] {
+    const m = new Map<string, number>();
+    for (const a of this.queue) if (a.lazy) m.set(a.key, a.lazy.prio ?? Infinity);
+    for (const a of this.atlases) if (a.lazy?.state === 1 && !m.has(a.key)) m.set(a.key, a.lazy.prio ?? Infinity);
+    return [...m];
+  }
+  /** ADR-894 (B4): behind the loading overlay there may be no rendered frames, so beginFrame
+   *  never releases page-ins parked at the upload turn. Drive the same bookkeeping tick the
+   *  warm-up windows use while a restore is pending. In live play frames do this (and the
+   *  restore stays budgeted), so the tick stays out of the way. */
+  private lastBeginFrameMs = 0;
+  private async driveRestore<T>(p: Promise<T>): Promise<T> {
+    let done = false; void p.then(() => { done = true; }, () => { done = true; });
+    while (!done) {
+      // Tick behind the overlay, and also if frames have stopped (menu/paused after live
+      // play) — a restore must never park forever waiting for a beginFrame that is not
+      // coming. With frames running, beginFrame owns the budget and this stays out.
+      if (!livePlaySlicing || this.loadingBoost || now() - this.lastBeginFrameMs > 100) this.uploadTick();
+      await Promise.race([p.catch(() => undefined), new Promise<void>((r) => setTimeout(r, 16))]);
+    }
+    return p;
+  }
 
   /** ADR-251 diagnostics: approximate MB held by one pool's layers. */
   private poolMB(p: Pool): number { const res = this.atlases.filter((a) => !a.lazy); return Math.round(p.layers * (p.own ? this.poolLayerBytes(res, p.tint, p.emis) : this.layerBytes(res)) / 1048576); }
@@ -2680,10 +2800,264 @@ export class AtlasManager {
     return { alloc: allocMs, copies: Math.max(0, now() - upT0 - allocMs - mipsMs), mips: mipsMs };
   }
 
+  /**
+   * ADR-894: staged, sliced version of upload() for rebuilds that replace live arrays (re-tier
+   * / theme / page-scale / tier restore). The new layout is planned exactly as upload() plans
+   * it (layout() + planOwn + planSideWindows run synchronously in a capture step that snapshots
+   * and restores the live fields), then the new arrays are allocated and filled BESIDE the old
+   * ones in STARTUP_SLICE_MS slices — the renderer keeps drawing the old layout throughout —
+   * and the live fields swap in one synchronous step at the end (old textures deleted there,
+   * gen/layoutVersion bumped there, exactly where upload()'s caller used to do it before the
+   * lump). Final textures, residency and tables are identical to upload()'s; only timing moves.
+   * Returns null when staging must not proceed — estimated old+new over the headroom cap, or a
+   * GL error (OOM included) on any staged batch: staged textures are dropped, live state is
+   * untouched, and the caller falls back to the legacy delete-first upload(). Throws
+   * AtlasAbortError when superseded/aborted/context-lost mid-staging (staged textures dropped,
+   * old layout still live).
+   *
+   * Binding discipline (B1): a slice yield lets the renderer (and page-ins into the old arrays)
+   * rebind unit 0 and change pixel-store state, so EVERY synchronous work chunk rebinds its
+   * destination texture and re-asserts pixelStorei before copying/mipping/parameterising.
+   * Nothing here may assume a binding survives an await.
+   */
+  private async uploadStaged(list: AtlasRT[], computeTintRows: () => Map<number, number>, all: AtlasRT[], layout: () => void, seq: number, bootWarmed: ReadonlySet<string>, snap: ReturnType<AtlasManager["liveLayoutSnap"]>): Promise<{ alloc: number; copies: number; mips: number; layoutMs: number; resident: Map<string, number>; queued: [string, number][] } | null> {
+    const gl = this.gl;
+    let allocMs = 0, mipsMs = 0, activeMs = 0;
+    const work = (fn: () => void): void => { const t0 = now(); fn(); activeMs += now() - t0; };
+    const stagedTex: WebGLTexture[] = [];
+    const track = (t: WebGLTexture): WebGLTexture => { stagedTex.push(t); return t; };
+    const dropStaged = (): void => { for (const t of stagedTex) gl.deleteTexture(t); stagedTex.length = 0; };
+    let transferred = false;
+    const checkLive = (): void => { if (seq !== this.rebuildSeq || this.aborted || this.ctxLost) throw new AtlasAbortError(); };
+    const slice = async (): Promise<void> => { await yieldStartupSlice(); checkLive(); };
+    const bindArray = (t: WebGLTexture): void => { gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); };
+    const bind2d = (t: WebGLTexture): void => { gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); };
+    // H2: a staged batch that the driver refused (OOM above all) must never swap in. Any GL
+    // error in staging abandons the staged set for the legacy delete-first upload, which
+    // re-detects and reports a real OOM on its own allocs (and halves via the OOM loop).
+    const batchError = (what: string): boolean => {
+      let err = gl.getError(); if (err === gl.NO_ERROR) return false;
+      this.uploadErrors.push(`staged ${what}: 0x${err.toString(16)}`);
+      while (err !== gl.NO_ERROR) err = gl.getError(); // drain: legacy re-detects a real OOM itself
+      this.oomFlag = false;
+      return true;
+    };
+    const fallback = (): null => { dropStaged(); this.oomFlag = false; while (gl.getError() !== gl.NO_ERROR) { /* drain: legacy re-detects a real OOM on its own allocs */ } return null; };
+    this.swapStaging = true; this.swapStagingOwner = seq;
+    try {
+      checkLive();
+      // A pending OOM from before staging (renderer/page-in) means old+new is already too
+      // much: go straight to legacy. Other pending errors are recorded and drained so the
+      // batch checks below attribute errors to the batch that caused them.
+      { let err = gl.getError(); let oom = false;
+        while (err !== gl.NO_ERROR) { if (err === gl.OUT_OF_MEMORY) oom = true; else this.uploadErrors.push(`pre-staging GL error: 0x${err.toString(16)}`); err = gl.getError(); }
+        if (oom) return fallback(); }
+      // Capture: plan the new layout with the live fields temporarily holding it (the same
+      // sequence upload() runs), then restore the live layout for the staging window. The
+      // restore runs in a finally (H3): a layout throw must not leave the live pools/layers/
+      // totalFrames holding a partial new plan. Tint rows are computed here, after layout()
+      // assigned every base (B3); this.tintRows is restored with the snapshot and only
+      // becomes live at the swap.
+      // snap is the live layout as of rebuild start (planning pack trials already mutated
+      // layers/totalFrames by capture time, so capturing here would restore the wrong values).
+      let pools: Pool[], layers: number, packedLayers: number, planLayers: number, totalFrames: number;
+      let sw: Record<SideArray, SideWindow>, streamPets: boolean, tintRows: Map<number, number>, stagedTintRows: AtlasManager["tintRows"];
+      const layT0 = now();
+      try {
+        layout();
+        streamPets = all.some((a) => !!a.lazy && PET_SHEET_RE.test(a.key)); this.streamPets = streamPets; this.planOwn();
+        pools = this.pools; layers = this.layers; packedLayers = this.packedLayers; planLayers = this.planLayers; totalFrames = this.totalFrames;
+        sw = this.planSideWindows(list);
+        tintRows = computeTintRows(); stagedTintRows = this.tintRows;
+      } finally { this.restoreLiveLayout(snap); }
+      const layoutMs = now() - layT0;
+      const owned = pools.filter((p) => p.own && !p.own.palette); const own = owned[0];
+      const ownLayers = owned.reduce((t, p) => t + p.layers, 0);
+      const palLayers = pools.reduce((t, p) => t + (p.own?.palette ? p.layers : 0), 0);
+      const colourLayers = Math.max(1, layers - ownLayers - palLayers);
+      const side1 = rgbaBytes(Math.max(1, this.layerSize >> this.sideShift), Math.max(1, this.layerSize >> this.sideShift), true);
+      // H2 headroom gate: staging holds old+new at once, so it only runs when both
+      // generations fit the texture budget each (cap = 2x budget). A plan that overshoots
+      // its budget (forced wear floor, over-budget pack) goes legacy delete-first instead of
+      // doubling an already-over-budget peak. Estimates charge what upload() allocates:
+      // colour + side windows + own array + palette textures + frame/palette tables.
+      {
+        const rowsEst = Math.ceil(Math.max(1, totalFrames) / TABLE_W);
+        const newBytes = colourLayers * rgbaBytes(this.layerSize, this.layerSize, true)
+          + (sw.emis.count + sw.sheen.count + sw.sway.count + sw.tint.count) * side1
+          + (own ? ownLayers * this.ownLayerBytes(own.own!) : 0)
+          + pools.reduce((t, p) => t + (p.own?.palette ? p.layers * this.paletteLayerBytes(p, p.own.palette) : 0), 0)
+          + rowsEst * TABLE_W * 3 * 16;
+        const oldBytes = this.gpuBytes
+          + snap.pools.reduce((t, p) => t + (p.own?.palette ? p.layers * this.paletteLayerBytes(p, p.own.palette) : 0), 0)
+          + this.table.byteLength + this.palTable.byteLength;
+        if (oldBytes + newBytes > 2 * this.textureBudgetMB * 1048576) return null;
+      }
+      let alloc = 0; let texLevels = this.texLevels; let allocError = false;
+      const sub = (im: ImageLike, a: AtlasRT, win: SideWindow) => { const x = a.px >> this.sideShift, y = a.py >> this.sideShift, H = this.layerSize >> this.sideShift;
+        const w = Math.min(im.width, H - x), h = Math.min(im.height, H - y); if (w <= 0 || h <= 0) return;
+        if (w !== im.width || h !== im.height) { this.uploadErrors.push(`side image ${a.key} ${im.width}x${im.height} clipped`); return; }
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, x, y, sideIndex(win, a.layer), w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource); };
+      const mk = (side = false, nLayers?: number): WebGLTexture => {
+        const t = track(gl.createTexture()!); bindArray(t);
+        const S = side ? Math.max(1, this.layerSize >> this.sideShift) : this.layerSize;
+        const levels = Math.floor(Math.log2(S)) + 1; const n = nLayers ?? (side ? layers : colourLayers);
+        { const a0 = now(); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, S, S, n); allocMs += now() - a0; } if (!side) texLevels = levels; alloc += n * rgbaBytes(S, S, true);
+        const err = gl.getError(); if (err !== gl.NO_ERROR) { allocError = true; this.uploadErrors.push(`texStorage3D ${S}x${S}x${layers} levels ${levels}: 0x${err.toString(16)}`); if (err === gl.OUT_OF_MEMORY) this.oomFlag = true; }
+        setLevelRange(gl, gl.TEXTURE_2D_ARRAY, levels, this.magNearest);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return t;
+      };
+      const mkDummy = (): WebGLTexture => { const t = track(gl.createTexture()!); bindArray(t);
+        const a0 = now(); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 1); allocMs += now() - a0;
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        setLevelRange(gl, gl.TEXTURE_2D_ARRAY, 1); return t; };
+      const mip = (t: WebGLTexture): void => { bindArray(t); const m0 = now(); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); mipsMs += now() - m0; }; // activeMs via the work() wrapper
+      // Palette pools: staged textures beside the live set (deleted at the swap, not before).
+      const palTex = new Map<string, { indexTex: WebGLTexture; paletteTex: WebGLTexture; midTex: WebGLTexture; bpi: 1 | 2; slots: number; pw: number; ph: number }>();
+      for (const p of pools) { const bpi = p.own?.palette; if (!bpi) continue; const err0 = this.uploadErrors.length; work(() => this.allocPaletteTextures(p, bpi, palTex, track)); if (this.uploadErrors.length > err0 || this.oomFlag || batchError("palette alloc")) return fallback(); await slice(); }
+      let tex!: WebGLTexture; work(() => { tex = mk(); }); if (allocError || this.oomFlag || batchError("colour alloc")) return fallback(); await slice();
+      let poolTex!: WebGLTexture; let poolFirst = 1 << 20;
+      if (own) {
+        const o = own.own!; poolFirst = own.first;
+        work(() => {
+          const t = track(gl.createTexture()!); bindArray(t);
+          const a0 = now(); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, o.levels, o.fmt ?? gl.RGBA8, this.layerSize, this.layerSize, ownLayers); allocMs += now() - a0; alloc += ownLayers * this.ownLayerBytes(o);
+          const err = gl.getError(); if (err !== gl.NO_ERROR) { allocError = true; this.uploadErrors.push(`pool texStorage3D ${o.fmt ?? "RGBA8"} x${ownLayers}: 0x${err.toString(16)}`); if (err === gl.OUT_OF_MEMORY) this.oomFlag = true; }
+          setLevelRange(gl, gl.TEXTURE_2D_ARRAY, o.levels, this.magNearest);
+          gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          poolTex = t;
+        });
+      } else { for (const p of pools) if (!p.own?.palette) delete p.own; work(() => { poolTex = mkDummy(); }); }
+      if (allocError || this.oomFlag || batchError("pool alloc")) return fallback();
+      await slice();
+      for (const a of list) { work(() => { bindArray(tex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, a.px, a.py, a.layer, a.img!.width, a.img!.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, a.img as TexImageSource); }); await slice(); }
+      if (batchError("colour copies")) return fallback();
+      work(() => mip(tex)); if (batchError("colour mips")) return fallback(); await slice();
+      const hasEmissive = list.some((a) => a.emis) || pools.some((p) => p.emis);
+      let emisTex!: WebGLTexture; work(() => { emisTex = hasEmissive && sw.emis.count ? mk(true, sw.emis.count) : mkDummy(); });
+      if (allocError || this.oomFlag || batchError("emissive alloc")) return fallback();
+      await slice();
+      if (hasEmissive && sw.emis.count) {
+        for (const a of list) if (a.emis) { work(() => { bindArray(emisTex); sub(a.emis!, a, sw.emis); }); await slice(); }
+        if (batchError("emissive copies")) return fallback();
+        work(() => mip(emisTex)); if (batchError("emissive mips")) return fallback(); await slice();
+      }
+      const maskArray = async (m: MaskName): Promise<WebGLTexture | null> => {
+        const win = sw[m === "tintmask" ? "tint" : m];
+        if (!win.count) { let t!: WebGLTexture; work(() => { t = mkDummy(); }); if (batchError(`${m} dummy`)) return null; await slice(); return t; }
+        let t!: WebGLTexture; work(() => { t = mk(true, win.count); });
+        if (allocError || this.oomFlag || batchError(`${m} alloc`)) return null;
+        await slice();
+        for (const a of list) { const im = a.masks[m]; if (im) { work(() => { bindArray(t); sub(im, a, win); }); await slice(); } }
+        if (batchError(`${m} copies`)) return null;
+        if (m === "tintmask") {
+          const sideS = Math.max(1, this.layerSize >> this.sideShift);
+          const sideLevels = Math.floor(Math.log2(sideS)) + 1;
+          work(() => { bindArray(t);
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, sideLevels > 1 ? 0x2700 /* NEAREST_MIPMAP_NEAREST */ : gl.NEAREST); });
+          if (sideLevels > 1) {
+            let anyUnreadable = false;
+            for (const a of list) {
+              const im = a.masks.tintmask; if (!im) continue;
+              work(() => {
+                bindArray(t);
+                const m0 = now();
+                const pxData = readPixelsForTint(im);
+                if (!pxData) { anyUnreadable = true; mipsMs += now() - m0; return; }
+                const chain = buildTintMaskMipChain(pxData.data, pxData.w, pxData.h, sideLevels);
+                const z = sideIndex(win, a.layer);
+                for (let l = 1; l < chain.length; l++) {
+                  const ml = chain[l]!;
+                  const ls = Math.max(1, sideS >> l);
+                  const mx = a.px >> (l + this.sideShift), my = a.py >> (l + this.sideShift);
+                  const mw = Math.min(ml.w, ls - mx), mh = Math.min(ml.h, ls - my);
+                  if (mw <= 0 || mh <= 0 || mw !== ml.w || mh !== ml.h) continue;
+                  gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, mx, my, z, mw, mh, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(ml.data.buffer, ml.data.byteOffset, ml.data.byteLength));
+                }
+                mipsMs += now() - m0;
+              });
+              await slice();
+            }
+            if (batchError("tintmask mips")) return null;
+            if (anyUnreadable) { work(() => mip(t)); if (batchError("tintmask mip fallback")) return null; await slice(); }
+          }
+        } else { work(() => mip(t)); if (batchError(`${m} mips`)) return null; await slice(); }
+        return t;
+      };
+      const sheenTex = await maskArray("sheen"); if (!sheenTex) return fallback();
+      const swayTex = await maskArray("sway"); if (!swayTex) return fallback();
+      const tintMaskTex = await maskArray("tintmask"); if (!tintMaskTex) return fallback();
+      const poolBytes = pools.reduce((t, p) => t + p.layers * ((p.own ? this.ownLayerBytes(p.own) : rgbaBytes(this.layerSize, this.layerSize, true)) + side1 * ((p.tint ? 1 : 0) + (p.emis ? 1 : 0))), 0);
+      // Frame + palette tables staged CPU-side. writeFrames takes the staged palTable/pools
+      // as parameters (B2): the live pools/palTable/dirty arrays are never swapped in, so a
+      // renderer frame (or beginFrame) interleaved at a slice yield always resolves the old
+      // atlases against the old pools and uploads live dirty rows to the old palFrameTex.
+      const n = Math.max(1, totalFrames); const rows = Math.ceil(n / TABLE_W);
+      const table = new Float32Array(TABLE_W * 2 * rows * 4);
+      const palTable = new Float32Array(TABLE_W * rows * 4);
+      for (let e = 0; e < n; e++) palTable[e * 4 + 3] = -1;
+      const tableRowDirty = new Uint8Array(rows); const palRowDirty = new Uint8Array(rows);
+      for (const a of list) { work(() => this.writeFrames(a, table, tintRows, false, { palTable, pools })); await slice(); }
+      let frameTex!: WebGLTexture; let palFrameTex!: WebGLTexture;
+      work(() => {
+        frameTex = track(gl.createTexture()!); bind2d(frameTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TABLE_W * 2, rows, 0, gl.RGBA, gl.FLOAT, table);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        palFrameTex = track(gl.createTexture()!); bind2d(palFrameTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TABLE_W, rows, 0, gl.RGBA, gl.FLOAT, palTable);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      });
+      if (batchError("frame tables")) return fallback();
+      await slice();
+      // Pre-swap error peek: also the WebGPU backend's latched async error (its getError is a
+      // latch read, so this catches every scope that has popped by now; one that pops after
+      // the swap still surfaces through the ordinary page-in/upload error paths).
+      if (batchError("pre-swap")) return fallback();
+      checkLive();
+      // H4: residency + queued requests as of the swap (old pools/atlases still live here),
+      // captured inside the same synchronous step that replaces them.
+      const resident = this.snapshotResident(bootWarmed);
+      const queued = this.snapshotQueued();
+      // The swap: one synchronous step. Old arrays deleted, staged state becomes live,
+      // settling starts (until the caller restores residency).
+      transferred = true;
+      work(() => {
+        if (this.tex) gl.deleteTexture(this.tex); if (this.emisTex) gl.deleteTexture(this.emisTex);
+        for (const t of [this.sheenTex, this.swayTex, this.tintMaskTex]) if (t) gl.deleteTexture(t);
+        if (this.poolTex) gl.deleteTexture(this.poolTex);
+        if (this.frameTex) gl.deleteTexture(this.frameTex);
+        if (this.palFrameTex) gl.deleteTexture(this.palFrameTex);
+        this.deletePaletteTextures();
+        this.tex = tex; this.emisTex = emisTex; this.sheenTex = sheenTex; this.swayTex = swayTex; this.tintMaskTex = tintMaskTex;
+        this.poolTex = poolTex; this.poolFirst = poolFirst; this.frameTex = frameTex; this.palFrameTex = palFrameTex; this.palTex = palTex;
+        this.pools = pools; this.layers = layers; this.packedLayers = packedLayers; this.planLayers = planLayers; this.totalFrames = totalFrames;
+        this.sideWindows = sw; this.tintRowMap = tintRows; this.tintRows = stagedTintRows; this.streamPets = streamPets; this.hasEmissive = hasEmissive; this.texLevels = texLevels;
+        this.gpuBytes = alloc;
+        this.vram.budgetBytes = this.textureBudgetMB * 1048576; this.vram.setResident(this.gpuBytes - poolBytes, poolBytes);
+        this.vram.pageSlots = pools.reduce((t, p) => t + p.lru.capacity, 0);
+        this.table = table; this.tableDirty0 = this.tableDirty1 = -1; this.tableRowDirty = tableRowDirty;
+        this.palTable = palTable; this.palDirty0 = this.palDirty1 = -1; this.palRowDirty = palRowDirty;
+        this.gen++; this.queue = []; this.layoutVersion++; this.fallbackCache.clear(); this.lArmCache.clear();
+        this.vram.pending = this.inflight;
+        this.settling = true; this.settlingOwner = seq;
+      });
+      stagedTex.length = 0; // ownership transferred to the live fields
+      return { alloc: allocMs, copies: Math.max(0, activeMs - allocMs - mipsMs), mips: mipsMs, layoutMs, resident, queued };
+    } catch (e) {
+      if (!transferred) dropStaged(); // H3: no staged texture leaks on any failure path
+      throw e;
+    } finally { if (this.swapStagingOwner === seq) { this.swapStaging = false; this.swapStagingOwner = 0; } }
+  }
+
   /** Frame-table rows of one atlas at its packed position (or zeroed when `clear`: a streamed page that is not resident). */
-  private writeFrames(a: AtlasRT, data: Float32Array, tintRows: Map<number, number>, clear = false): void {
+  /** `staged` (ADR-894): write into a not-yet-live palette table/pools passed as parameters,
+   *  never by swapping the live fields — interleaved frames keep resolving the old layout. */
+  private writeFrames(a: AtlasRT, data: Float32Array, tintRows: Map<number, number>, clear = false, staged?: { palTable: Float32Array; pools: Pool[] }): void {
     const S = this.layerSize;
-    if (clear) { data.fill(0, a.base * 8, (a.base + a.count) * 8); this.markTable(a); delete a.palSlot; this.writePalFrames(a, true); return; }
+    if (clear) { data.fill(0, a.base * 8, (a.base + a.count) * 8); if (!staged) this.markTable(a); delete a.palSlot; this.writePalFrames(a, true, staged); return; }
     for (let f = 0; f < a.count; f++) {
       const r = rectOf(a, f);
       const x = r ? r.x : (f % a.cols) * a.fw, y = r ? r.y : Math.floor(f / a.cols) * a.fh;
@@ -2693,20 +3067,22 @@ export class AtlasManager {
       const bits = (a.emis ? FrameBits.Emissive : 0) | (a.masks.sheen ? FrameBits.Sheen : 0) | (a.masks.sway ? FrameBits.Sway : 0) | (a.masks.tintmask ? FrameBits.TintMask : 0);
       data[o + 4] = w; data[o + 5] = h; data[o + 6] = a.layer; data[o + 7] = bits + (tintRows.get(a.base + f) ?? 0) * 16;
     }
-    if (a.lazy) this.markTable(a);
-    this.writePalFrames(a, false);
+    if (a.lazy && !staged) this.markTable(a); // staged tables upload whole at the swap: no dirty rows
+    this.writePalFrames(a, false, staged);
   }
   /** ADR-647 stage C: the palette routing table rides alongside the frame table (see palFrameTex). */
-  private writePalFrames(a: AtlasRT, clear: boolean): void {
-    if (!this.palTable?.length) return; // prototype fakes (Object.create) never ran the field initializers
+  private writePalFrames(a: AtlasRT, clear: boolean, staged?: { palTable: Float32Array; pools: Pool[] }): void {
+    const palTable = staged?.palTable ?? this.palTable;
+    if (!palTable?.length) return; // prototype fakes (Object.create) never ran the field initializers
     const on = !clear && a.palSlot !== undefined;
-    const cls = on ? (this.poolOfA(a)?.cls === "body" ? 1 : 0) : -1;
+    const pool = staged ? (a.lazy ? staged.pools[a.lazy.pool] : undefined) : this.poolOfA(a);
+    const cls = on ? (pool?.cls === "body" ? 1 : 0) : -1;
     for (let f = 0; f < a.count; f++) {
       const o = (a.base + f) * 4;
-      this.palTable[o] = on ? a.px : 0; this.palTable[o + 1] = on ? a.py : 0;
-      this.palTable[o + 2] = on ? a.palSlot! : 0; this.palTable[o + 3] = cls;
+      palTable[o] = on ? a.px : 0; palTable[o + 1] = on ? a.py : 0;
+      palTable[o + 2] = on ? a.palSlot! : 0; palTable[o + 3] = cls;
     }
-    if (a.lazy) {
+    if (a.lazy && !staged) {
       const r0 = Math.floor(a.base / TABLE_W), r1 = Math.floor((a.base + Math.max(1, a.count) - 1) / TABLE_W);
       this.palDirty0 = this.palDirty0 < 0 ? r0 : Math.min(this.palDirty0, r0); this.palDirty1 = Math.max(this.palDirty1, r1);
       for (let r = r0; r <= r1 && r < this.palRowDirty.length; r++) this.palRowDirty[r] = 1;
@@ -2722,6 +3098,7 @@ export class AtlasManager {
 
   /** Once per frame before drawing: advances the LRU clock and uploads frame-table rows patched by page-ins/evictions. */
   beginFrame(): void {
+    this.lastBeginFrameMs = now();
     this.frame++; this.streamStarts = 0; this.uploadsThisFrame = 0; this.uploadMsThisFrame = 0;
     // ADR-575: reset the per-frame entry-burst counters; an open entry window closes early once no
     // stream page is queued or loading (the drain it was opened for is done) — noteAreaEntry's frame
@@ -2770,9 +3147,17 @@ export class AtlasManager {
   private uploadMsThisFrame = 0;
   /** ADR-797: pages that never wait for an upload turn: prio 0 (the local player), anything while a
    *  rebuild is settling, and — new — near wear/body pages (prio <= PRIO_NEAR): the paper-doll art the
-   *  player is looking at should not queue behind cold page-ins when it is already decoded. */
+   *  player is looking at should not queue behind cold page-ins when it is already decoded.
+   *  ADR-894: the settling exemption holds only behind the loading overlay. Nothing in the
+   *  client ever called setLoadingBoost for the overlay, so the exemption was dead in
+   *  production and entry restores parked at the upload turn with no frames to release them.
+   *  The overlay state the manager can actually observe is livePlaySlicing (marked at entry
+   *  settle, stampRetierClock): before it, a settling restore is an entry restore and stays
+   *  exempt; after it, the post-swap restore goes through the ordinary page-in budget
+   *  instead of landing as one unbounded burst in the swap frame. loadingBoost (warm-up
+   *  windows, embedders) still forces the exemption. */
   private uploadExempt(prio: number, cls?: PoolClass): boolean {
-    return prio === 0 || this.settling || (cls !== undefined && prio <= PRIO_NEAR && (cls === "wear" || cls === "body"));
+    return prio === 0 || (this.settling && (this.loadingBoost || !livePlaySlicing)) || (cls !== undefined && prio <= PRIO_NEAR && (cls === "wear" || cls === "body"));
   }
   private uploadTurn(prio: number, cls?: PoolClass): Promise<void> | void {
     // ADR-795: the ADR-545 count cap, plus the upload-ms budget — a frame whose uploads already spent
@@ -3138,7 +3523,7 @@ export class AtlasManager {
     } finally { this.warmReleasing = false; }
   }
   private pump(): void {
-    if (this.contextLost) return;
+    if (this.contextLost) return; // ADR-894: page-ins keep landing in the old arrays during staging; the swap-time snapshot restores them
     while (this.inflight < PAGE_CONCURRENCY && this.queue.length) {
       // stream sheets: at most the effective per-frame cap (streamUploadsPerFrame: base STREAM_UPLOADS_PER_FRAME,
       // boosted while the loading overlay is up or frames leave headroom) page-in starts per frame (the rest wait)
@@ -3214,11 +3599,14 @@ export class AtlasManager {
     // can span a rebuild: slot/layer were computed from the old layout, so a gen change aborts the
     // upload (the new layout's restore / pageReady re-requests the page).
     if (this.tex) {
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
       const levels = cc.slice(0, maxL);
       for (let l = 0; l < levels.length; l++) {
         if (l > 0) { accountUpload(); await this.uploadBudgetPause(a.lazy!.prio ?? Infinity, p.cls); if (g !== this.gen) return; }
         const im = levels[l]!;
+        // ADR-894: rebind + re-assert pixel-store every level — a budget pause can interleave
+        // a staged swap's copies (or a renderer frame) that rebound unit 0 meanwhile.
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> l, py >> l, layer, im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource);
       }
     }

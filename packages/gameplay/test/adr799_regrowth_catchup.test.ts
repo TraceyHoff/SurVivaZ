@@ -133,7 +133,8 @@ describe("ADR-799 regrowth catch-up", () => {
     chunks.update(); // away: no sim steps run, so nothing processes the marker
     w.tick += 500; // past the deadline when the chunk returns
     chunks.setSource({ id: 1, x: 5, y: 5, radius: 0 });
-    chunks.update(); // the load itself runs the catch-up
+    chunks.update(); // the load begins the catch-up
+    G.drainWeatherCatchUps(w); // ADR-894: sliced by the pump; the end state is unchanged
     expect(w.isAlive(marker)).toBe(false);
     expect(crops(w).length).toBe(1); // the oak is back as a stage-0 sapling, not a pop-in next tick
     expect(w.getField(crops(w)[0]!, G.Crop, "kind")).toBe(G.wildSaplingKind("oak_tree"));

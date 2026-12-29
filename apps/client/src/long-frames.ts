@@ -22,8 +22,9 @@
  * - PerformanceObserver "longtask" entries ride along where available (progressive
  *   enhancement only; availability on the user's browsers is unknown).
  *
- * Session-only, diag-only: startDiag constructs it only under ?diag=1, and main.ts feeds
- * phase timings only when the diag handle exists, so normal play pays nothing.
+ * Session-only, diag/perf-only: startDiag constructs it only under ?diag=1 or ?perf=
+ * (ADR-894 — the machine-readable dump + scripted scenarios read these records), and
+ * main.ts feeds phase timings only when the diag handle exists, so normal play pays nothing.
  */
 
 export const LONG_FRAME_THRESHOLD_MS = 100;
@@ -79,6 +80,8 @@ export interface LongFrameRecorderDeps {
   /** Context tags sampled at record time (moving/menu/border/tier/save — main.ts owns these). */
   tags?: () => string[];
   thresholdMs?: number;
+  /** ADR-894: called after each record lands (retention already updated) — the dump node rewrite. Default no-op. */
+  onRecord?: (rec: LongFrameRecord) => void;
 }
 
 export class LongFrameRecorder {
@@ -86,7 +89,9 @@ export class LongFrameRecorder {
   private readonly raf: (cb: () => void) => void;
   private readonly heapMB: () => number | undefined;
   private readonly tagsFn: () => string[];
-  private readonly thresholdMs: number;
+  private readonly onRecord: (rec: LongFrameRecord) => void;
+  /** Gap threshold this recorder was armed with (the ADR-894 dump reports it). */
+  readonly thresholdMs: number;
   private readonly t0: number;
   private entryAt: number | undefined;
   private lastBeat = -1;
@@ -105,6 +110,7 @@ export class LongFrameRecorder {
       return mem ? mem.usedJSHeapSize / 1048576 : undefined;
     });
     this.tagsFn = deps.tags ?? (() => []);
+    this.onRecord = deps.onRecord ?? (() => {});
     this.thresholdMs = deps.thresholdMs ?? LONG_FRAME_THRESHOLD_MS;
     this.t0 = this.now();
     // ADR-893: longtask entries where the browser offers them (Chromium; not Safari).
@@ -193,6 +199,7 @@ export class LongFrameRecorder {
       this.worst.push(rec);
       this.worst.sort((x, y) => y.gapMs - x.gapMs);
       if (this.worst.length > LONG_FRAME_KEEP_WORST) this.worst.length = LONG_FRAME_KEEP_WORST;
+      this.onRecord(rec); // ADR-894: dump node follows every record, not a poll
     }
     this.accum = emptyAccum();
     this.lastBeat = now;

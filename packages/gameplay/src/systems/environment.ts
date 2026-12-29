@@ -1413,13 +1413,40 @@ function stepWeatherCatchUp(world: World, job: WeatherCatchUpJob, maxSteps: numb
   return true;
 }
 
+/**
+ * ADR-894: a catch-up follow-up (burn / regrowth) as a resumable job, closing ADR-860's
+ * recorded hole: the settlers used to run synchronously and uncounted inside the pump (or
+ * in the chunk-load hook when no weather job was in flight) — up to BURN_CATCHUP_MAX_CHECKS
+ * burn checks, each a world.query([Burning]) scan + burnCheckPass + structureDamageSystem,
+ * in one tick. A settler is BEGUN by its registered fn (cheap, and must not lose state if
+ * the job is later cancelled — the burn begin re-lights its snapshot fires, so an unload
+ * snapshot re-records them) and then STEPPED under the pump's one budget clock alongside
+ * the weather jobs. `step` advances by at least one unit of work however small the budget
+ * (the pump's progress guarantee) and returns true when finished. A fn returning void is
+ * done at begin (nothing to slice).
+ */
+export interface CatchUpSettler { step(budgetMs: number): boolean }
+type CatchUpSettlerFn = (world: World, key: ChunkKey) => CatchUpSettler | void;
+
 const catchUpQueue = new WeakMap<World, Map<ChunkKey, WeatherCatchUpJob>>();
-const catchUpSettlers = new WeakMap<World, Map<ChunkKey, ((world: World, key: ChunkKey) => void)[]>>();
+const catchUpSettlers = new WeakMap<World, Map<ChunkKey, CatchUpSettlerFn[]>>();
+/** ADR-894: begun settler jobs, FIFO per world (registration order: burn before regrowth). */
+const settlerQueue = new WeakMap<World, { key: ChunkKey; settler: CatchUpSettler }[]>();
+
+/** ADR-894: begin one settler fn now and queue the job it returns (void = done at begin). */
+function beginCatchUpSettler(world: World, key: ChunkKey, fn: CatchUpSettlerFn): void {
+  const settler = fn(world, key);
+  if (!settler) return;
+  let sq = settlerQueue.get(world);
+  if (!sq) settlerQueue.set(world, (sq = []));
+  sq.push({ key, settler });
+}
+
 function fireCatchUpSettlers(world: World, key: ChunkKey): void {
   const m = catchUpSettlers.get(world); const fns = m?.get(key);
   if (!fns) return;
   m!.delete(key);
-  for (const fn of fns) fn(world, key);
+  for (const fn of fns) beginCatchUpSettler(world, key, fn);
 }
 
 /**
@@ -1428,15 +1455,30 @@ function fireCatchUpSettlers(world: World, key: ChunkKey): void {
  * chunk-load wiring uses queueWeatherCatchUp + the pump instead.
  */
 export function applyWeatherCatchUp(world: World, key: ChunkKey): void {
-  cancelWeatherCatchUp(world, key); // a queued job for this chunk is superseded by the synchronous pass
+  catchUpQueue.get(world)?.delete(key); // a queued job for this chunk is superseded by the synchronous pass
   const job = beginWeatherCatchUp(world, key);
   if (job) while (!stepWeatherCatchUp(world, job, Infinity)) { /* the flood-restart case steps again */ }
-  fireCatchUpSettlers(world, key);
+  // ADR-894: the synchronous path completes the settlers in this call too — jobs already
+  // begun and queued for the chunk first (FIFO), then the still-unbegun registrations,
+  // each begun and stepped to completion in registration order, exactly as before.
+  const sq = settlerQueue.get(world);
+  if (sq && sq.length > 0) {
+    const mine = sq.filter((j) => j.key === key);
+    if (mine.length > 0) {
+      settlerQueue.set(world, sq.filter((j) => j.key !== key));
+      for (const j of mine) while (!j.settler.step(Infinity)) { /* unbounded: one step completes it */ }
+    }
+  }
+  const m = catchUpSettlers.get(world); const fns = m?.get(key);
+  if (fns) {
+    m!.delete(key);
+    for (const fn of fns) { const settler = fn(world, key); if (settler) while (!settler.step(Infinity)) { /* as above */ } }
+  }
 }
 
 /** ADR-860: queue a chunk's catch-up for the sliced pump (production chunk-load wiring).
- *  Settles on the spot — firing any registered follow-ups — when there is nothing to
- *  integrate, so a fresh world's loads behave exactly as the synchronous pass did. */
+ *  Settles on the spot — beginning any registered follow-ups — when there is nothing to
+ *  integrate. ADR-894: the follow-ups themselves are sliced by the pump, not run here. */
 export function queueWeatherCatchUp(world: World, key: ChunkKey): void {
   if (!isAuthority(world) || world.isReplaying) { fireCatchUpSettlers(world, key); return; }
   let q = catchUpQueue.get(world);
@@ -1447,11 +1489,14 @@ export function queueWeatherCatchUp(world: World, key: ChunkKey): void {
   q.set(key, job);
 }
 
-/** ADR-860: run `fn` once this chunk's weather catch-up has settled — immediately when no
- *  job is in flight for it. The burn / regrowth catch-ups register through here so their
- *  ADR-798/799 order behind the weather pass survives the slicing: fire spread reads the
- *  caught-up wetness, and regrowth still runs last. */
-export function runAfterWeatherCatchUp(world: World, key: ChunkKey, fn: (world: World, key: ChunkKey) => void): void {
+/** ADR-860: run `fn` once this chunk's weather catch-up has settled. The burn / regrowth
+ *  catch-ups register through here so their ADR-798/799 order behind the weather pass
+ *  survives the slicing: fire spread reads the caught-up wetness, and regrowth still runs
+ *  last. ADR-894: `fn` BEGINS a settler (cheap — see CatchUpSettler); when a weather job
+ *  is in flight the begin waits for the write-back, otherwise it happens now, and either
+ *  way the returned job is stepped by the pump under the shared budget — no longer run
+ *  synchronously in the chunk-load hook. */
+export function runAfterWeatherCatchUp(world: World, key: ChunkKey, fn: CatchUpSettlerFn): void {
   const q = catchUpQueue.get(world);
   if (q?.has(key)) {
     let m = catchUpSettlers.get(world);
@@ -1459,39 +1504,63 @@ export function runAfterWeatherCatchUp(world: World, key: ChunkKey, fn: (world: 
     const arr = m.get(key); if (arr) arr.push(fn); else m.set(key, [fn]);
     return;
   }
-  fn(world, key);
+  beginCatchUpSettler(world, key, fn);
 }
 
 /** ADR-860: drop a chunk's queued catch-up and its follow-ups (chunk unload). The follow-ups
  *  are dropped, not fired: the residency ended, and the next load re-registers them against
- *  the freshest state (the burn snapshot is re-taken at every unload). */
+ *  the freshest state (the burn snapshot is re-taken at every unload). ADR-894: begun
+ *  settler jobs for the chunk drop too — safe because a begin loses no state (the burn
+ *  begin already re-lit its fires, so the unload snapshot re-records them; regrowth
+ *  markers are deadline-based and simply re-register on the next load). */
 export function cancelWeatherCatchUp(world: World, key: ChunkKey): void {
   catchUpQueue.get(world)?.delete(key);
   catchUpSettlers.get(world)?.delete(key);
+  const sq = settlerQueue.get(world);
+  if (sq && sq.length > 0) settlerQueue.set(world, sq.filter((j) => j.key !== key));
 }
 
-/** ADR-860: chunks whose catch-up is still in flight (diag / tests). */
-export function weatherCatchUpPending(world: World): number { return catchUpQueue.get(world)?.size ?? 0; }
+/** ADR-860: catch-up jobs still in flight (diag / tests). ADR-894: weather + settler jobs. */
+export function weatherCatchUpPending(world: World): number {
+  return (catchUpQueue.get(world)?.size ?? 0) + (settlerQueue.get(world)?.length ?? 0);
+}
 
 /** ADR-860: advance every queued catch-up under a per-call wall-clock budget (the pump
  *  system passes WEATHER_CATCHUP_BUDGET_MS per tick; the server boot drain and tests pass
- *  Infinity). Jobs finish in queue (load) order; a finished job fires its follow-ups in
- *  registration order. Returns how many jobs remain queued. */
+ *  Infinity). Returns how many jobs remain queued. ADR-894: weather slices and settler
+ *  steps share the one budget clock — settler work is counted, not free. One unit of work
+ *  (a weather slice or a settler step) always runs however small the budget, so a zero
+ *  budget still makes progress and nothing can starve. Begun settlers step before newer
+ *  chunks' weather (they belong to chunks that settled earlier — load order); a finished
+ *  weather job begins its follow-ups in registration order, queued behind settlers
+ *  already waiting. Per-chunk order is unchanged: weather, then burn, then regrowth. */
 export function pumpWeatherCatchUps(world: World, budgetMs: number = WEATHER_CATCHUP_BUDGET_MS): number {
-  const q = catchUpQueue.get(world);
-  if (!q || q.size === 0) return 0;
   const t0 = performance.now();
-  for (const [key, job] of [...q]) {
-    if (q.get(key) !== job) continue; // cancelled / replaced while an earlier settler ran
-    let done = stepWeatherCatchUp(world, job, WEATHER_CATCHUP_SLICE_STEPS);
-    while (!done && performance.now() - t0 <= budgetMs) done = stepWeatherCatchUp(world, job, WEATHER_CATCHUP_SLICE_STEPS);
-    if (done) { q.delete(key); fireCatchUpSettlers(world, key); }
-    if (performance.now() - t0 > budgetMs) break;
+  let progressed = false;
+  for (;;) {
+    if (progressed && performance.now() - t0 > budgetMs) break;
+    const sq = settlerQueue.get(world);
+    if (sq && sq.length > 0) {
+      const head = sq[0]!;
+      const done = head.settler.step(budgetMs - (performance.now() - t0));
+      progressed = true;
+      // The step may have cancelled/replaced queue entries (unload hooks): only drop the
+      // head if it is still the head of the live queue.
+      const live = settlerQueue.get(world);
+      if (done && live && live[0] === head) live.shift();
+      continue;
+    }
+    const q = catchUpQueue.get(world);
+    if (!q || q.size === 0) break;
+    const [key, job] = q.entries().next().value as [ChunkKey, WeatherCatchUpJob];
+    const done = stepWeatherCatchUp(world, job, WEATHER_CATCHUP_SLICE_STEPS);
+    progressed = true;
+    if (done && q.get(key) === job) { q.delete(key); fireCatchUpSettlers(world, key); }
   }
-  return q.size;
+  return weatherCatchUpPending(world);
 }
 
 /** ADR-860: run every queued catch-up to completion in this call (server boot drain — the
  *  entry chunks arrive fully caught up before the first tick, as the synchronous pass left
- *  them — and tests). */
+ *  them — and tests). ADR-894: settler jobs drain with the weather jobs. */
 export function drainWeatherCatchUps(world: World): void { while (pumpWeatherCatchUps(world, Infinity) > 0) { /* one unbounded pass completes every queued job */ } }

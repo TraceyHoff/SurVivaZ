@@ -29,6 +29,7 @@ import { noteUnlockEvent } from "../customization.js";
 import { GateBreached, hasPlayerId } from "./pvp.js";
 import { CHUNK_SIZE, installSpatialIndex, parseChunkKey, tileToChunk, type ChunkKey } from "@engine/world";
 import { addChunkLoadHook, chunkWetnessAt, isResidentAt, knownChunkKeys } from "../world.js"; // ADR-468: dryness (1 - chunk wetness) scales wildfire spread; ADR-796: chunk residency / known set / load hooks
+import type { CatchUpSettler } from "../systems/environment.js"; // ADR-894: the sliced catch-up settler contract (type only — no runtime cycle)
 
 export interface FireTuning { checkSeconds: number; dps: number; igniteIntensity: number; growPerCheck: number; spreadRadius: number; spreadChance: number; rainQuench: number; flammableTiers: number[]; /** ADR-465: wind fanning of fire spread — see windSpreadFactor. */ windFan: { minSpeed: number; mul: number; minMul: number; maxMul: number }; /** ADR-468: wildfire on vegetation — node→node spread radius/chance, and the cap on concurrently burning vegetation nodes. */ vegetation: { spreadRadius: number; spreadChance: number; maxBurning: number }; /** ADR-451: strikesPerStorm strikes per storm (ADR-796: world-wide, not survivor-anchored). ADR-796: heat lightning re-rolls a world-wide strike every heatIntervalSeconds (chance-gated), and a strike recorded for an unloaded chunk stays "fresh" (live fire on load) for pendingFreshGameMinutes of game time. */ lightning: { strikesPerStorm: number; radius: number; minDistance: number; heatIntervalSeconds: number; heatStrikeChance: number; pendingFreshGameMinutes: number } }
 export const FIRE: Readonly<FireTuning> = fireRaw;
@@ -337,14 +338,25 @@ function matchBurnSnapshot(world: World, f: BurnSnapshot): Entity | undefined {
   return candidates[0];
 }
 
-/** ADR-798: advance a just-loaded chunk's fires by the time it was away. Consumes the
- *  chunk's snapshot. Runs after the chunk's entities exist (nodes spawned / records
- *  decoded) and after applyWeatherCatchUp, so spread dryness reads the caught-up wetness. */
-export function applyChunkBurnCatchUp(world: World, key: ChunkKey): void {
-  if (!isAuthority(world) || world.isReplaying) return;
+/**
+ * ADR-798: advance a just-loaded chunk's fires by the time it was away. Consumes the
+ * chunk's snapshot. Runs after the chunk's entities exist (nodes spawned / records
+ * decoded) and after applyWeatherCatchUp, so spread dryness reads the caught-up wetness.
+ *
+ * ADR-894: split into begin + step so the pump can slice the replay under its budget
+ * (up to BURN_CATCHUP_MAX_CHECKS checks, each a world.query([Burning]) scan +
+ * burnCheckPass + structureDamageSystem, used to run uncounted in one tick). The begin
+ * is bounded by the fires in the chunk and re-lights the seeds immediately: if the job
+ * is cancelled before its first step (the chunk unloads again), snapshotChunkBurns
+ * re-records the lit fires at unload, so nothing is lost. Undefined = nothing to replay
+ * (no snapshot / no fires / no time away / less than one check owed) — the re-lit seeds,
+ * if any, simply resume under the resident burningSystem, exactly as before.
+ */
+export function beginChunkBurnCatchUp(world: World, key: ChunkKey): CatchUpSettler | undefined {
+  if (!isAuthority(world) || world.isReplaying) return undefined;
   const { cx, cy } = parseChunkKey(key);
   const rec = chunkBurns(world).take(cx, cy);
-  if (!rec || rec.fires.length === 0) return;
+  if (!rec || rec.fires.length === 0) return undefined;
   // Re-light the seeds on their matching entities. In the persistence path the entities
   // may already carry Burning from the chunk record — the snapshot's intensity (taken at
   // the same unload moment) is authoritative either way.
@@ -355,32 +367,49 @@ export function applyChunkBurnCatchUp(world: World, key: ChunkKey): void {
     if (world.getField(e, Burning, "lit")) world.setField(e, Burning, "intensity", Math.max(1, Math.min(255, f.intensity)));
   }
   const elapsed = world.tick - rec.tick;
-  if (elapsed <= 0) return;
+  if (elapsed <= 0) return undefined;
   const env = gameplayDefs(world).environment;
   const dayTicks = timeOfDay(world).dayLengthTicks;
   const secPerTick = dayTicks > 0 ? env.dayLengthSeconds / dayTicks : 1 / 20;
   const ticksPerCheck = Math.max(1, Math.round(FIRE.checkSeconds / secPerTick));
   const checks = Math.min(BURN_CATCHUP_MAX_CHECKS, Math.floor(elapsed / ticksPerCheck));
-  if (checks === 0) return;
+  if (checks === 0) return undefined;
   const inScope = (e: Entity): boolean => {
     const p = pos(world, e);
     return p !== undefined && tileToChunk(Math.floor(p.x)) === cx && tileToChunk(Math.floor(p.y)) === cy;
   };
   const log = spellLogAt(world, cx * CHUNK_SIZE + CHUNK_SIZE / 2, cy * CHUNK_SIZE + CHUNK_SIZE / 2); // ADR-868: the burn chunk's own cell log
-  for (let i = 1; i <= checks; i++) {
-    let any = false;
-    for (const e of world.query([Burning])) if (world.getField(e, Burning, "lit") && inScope(e)) { any = true; break; }
-    if (!any) break; // everything burned out / was destroyed: the remaining checks change nothing
-    const spell = log.spellAt(rec.tick + i * ticksPerCheck);
-    const historical: BurnWeather = spell
-      ? { wet: isRaining(spell.kind), windDir: spell.windDir, windSpeed: spell.windSpeed }
-      : { wet: false, windDir: 0, windSpeed: 0 };
-    burnCheckPass(world, () => historical, inScope);
-    // damagePiece only queues; the resident tick applies it via structureDamageSystem.
-    // Run it per check so a piece whose hp runs out mid-catch-up is destroyed (and stops
-    // spreading) at the same point it would have been in resident play.
-    structureDamageSystem(world);
-  }
+  let i = 1; // the next check to replay (1-based: check i reads the spell at rec.tick + i * ticksPerCheck)
+  return {
+    step(budgetMs: number): boolean {
+      const t0 = performance.now();
+      while (i <= checks) {
+        const check = i++;
+        let any = false;
+        for (const e of world.query([Burning])) if (world.getField(e, Burning, "lit") && inScope(e)) { any = true; break; }
+        if (!any) { i = checks + 1; return true; } // everything burned out / was destroyed: the remaining checks change nothing
+        const spell = log.spellAt(rec.tick + check * ticksPerCheck);
+        const historical: BurnWeather = spell
+          ? { wet: isRaining(spell.kind), windDir: spell.windDir, windSpeed: spell.windSpeed }
+          : { wet: false, windDir: 0, windSpeed: 0 };
+        burnCheckPass(world, () => historical, inScope);
+        // damagePiece only queues; the resident tick applies it via structureDamageSystem.
+        // Run it per check so a piece whose hp runs out mid-catch-up is destroyed (and stops
+        // spreading) at the same point it would have been in resident play.
+        structureDamageSystem(world);
+        // ADR-894: at least one check per step, however small the budget (progress guarantee).
+        if (performance.now() - t0 > budgetMs) break;
+      }
+      return i > checks;
+    },
+  };
+}
+
+/** ADR-798 synchronous form (tests, tools, callers that need the fires advanced NOW):
+ *  begin + step to completion in this call, the pre-ADR-894 behaviour exactly. */
+export function applyChunkBurnCatchUp(world: World, key: ChunkKey): void {
+  const settler = beginChunkBurnCatchUp(world, key);
+  if (settler) while (!settler.step(Infinity)) { /* unbounded: one step completes it */ }
 }
 
 /** ADR-796: a lightning strike recorded for a chunk that was not resident when it fell. The

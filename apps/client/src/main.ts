@@ -15,11 +15,11 @@ import { isWorldReady, waitForWorldReady } from "./ready.js";
 import { saveTierSeed, type TierSeedAtlas } from "./tier-seed.js";
 import { drainUntilRendered } from "./first-view-drain.js";
 import { mountSnapOverlay } from "./snap-overlay.js";
-import { lastPlayedKey } from "./delete-progress.js";
+import { deleteIndexedDb, lastPlayedKey } from "./delete-progress.js";
 import { CHAT_TAG, chatLine, chatSender } from "./chat-line.js";
 import { intentPayload } from "./send-intent.js";
 import { LoadCostBreakdown, LoadProgress, serverLocationNote, slice, worldBuildStages, worldEnterStages } from "./load-progress.js";
-import { attachZoom, type ZoomControl } from "./camera-zoom.js";
+import { attachZoom, USER_ZOOM_MAX, USER_ZOOM_MIN, type ZoomControl } from "./camera-zoom.js";
 import { attachCameraRotate, screenDirToWorld, type CameraRotateControl } from "./camera-rotate.js";
 let camZoom: ZoomControl | undefined; let padZoomT = 0; // ADR-177
 let camRot: CameraRotateControl | undefined; // ADR-253
@@ -30,6 +30,7 @@ import { BUILD_HASH, errorLog, installGlobalErrorCapture, logRecoverable } from 
 import { dynImport, raceDeadline } from "./stale-build.js"; // ADR-681: lazy imports heal deploy skew by reloading once
 import { assetBytes, assetCacheName, assetHashGate, versionedAssetUrl, setAssetCacheVersion, loadAssetContentHashes, contentHashOf, setRenderErrorSink, Sprite } from "@engine/render";
 import { startDiag } from "./diag.js";
+import { PERF_DEFAULT_MS, PERF_SEED, PERF_SETUP_TIMEOUT_MS, markPerfError, parsePerfParam, perfDbName, perfMsOverride, perfSlot, runPerfScenario, type PerfScenario } from "./perf-scenarios.js"; // ADR-894
 import { installFullscreenRestore, exitFullscreen } from "./fullscreen.js";
 import { uiRoot, safeAreaInsets } from "./ui-root.js";
 import { GameMenus, padMenuAction } from "./game-menus.js";
@@ -54,7 +55,8 @@ import { stanceMode, StanceMode, liftableNear, bedNear } from "@engine/gameplay"
  * Falls back to the Canvas2D debug draw with ?renderer=debug or when WebGL2 / the art fails to load.
  * URL params: ?server=ws://host:7777 (default: same host, port 7777), ?player=N (separate saved account per N),
  *             ?offline=1 (skip the menu: singleplayer), ?menu=0 (skip the menu: legacy connect overlay), ?bots=N,
- *             ?ice=<JSON RTCIceServer[]> (P2P STUN/TURN override, also VITE_ICE_SERVERS), ?renderer=debug, ?time=0..24 / ?weather=clear|rain|storm|snow|fog|overcast|heat|blizzard|windy|mediumfog|heavyfog &intensity=0..1, ?season=summer|fall|winter|0..3 (view-only overrides), ?hud=0.
+ *             ?ice=<JSON RTCIceServer[]> (P2P STUN/TURN override, also VITE_ICE_SERVERS), ?renderer=debug, ?time=0..24 / ?weather=clear|rain|storm|snow|fog|overcast|heat|blizzard|windy|mediumfog|heavyfog &intensity=0..1, ?season=summer|fall|winter|0..3 (view-only overrides), ?hud=0,
+ *             ?diag=1 (diagnostics panel + long-frame dump), ?perf=entry|idle|retier[&perfMs=N] (ADR-894 scripted smoothness scenarios, throwaway seeded world; perf-scenarios.ts).
  */
 import { BODY_TYPES, cosmeticsHashes, createGameLoop, World, PlayerId, Transform, PrevTransform, lerp, entityIndex, InputState, type FixedLoop, type Entity } from "@engine/core";
 import { TileMap, worldToScreen, screenToWorld, DEFAULT_ISO, ProceduralGenerator, computeSpawnPoints, CHUNK_SIZE, tileToChunk, tileToLocal } from "@engine/world";
@@ -72,7 +74,7 @@ import { SocialDirectory, hasCreatedLook, setAppearanceIntent, interactPanel, pe
 import { ClientSession } from "./session.js";
 import { mountNetStatus, pingLabel } from "./net-status.js";
 import type { SessionInfo } from "./game-menus.js";
-import { IsoView, groundZ } from "./view.js";
+import { IsoView, groundZ, type ViewOverrides } from "./view.js";
 import { mountFx, saveFx } from "./fx/index.js";
 import { mountHud } from "./hud.js";
 import { mountMinimap } from "./minimap.js";
@@ -102,7 +104,7 @@ import { strikeFlashScale, thunderCue } from "./audio/thunder.js";
 import { commandAudioKey } from "./audio/events.js";
 import { mountDeathScreen, type DeathScreen } from "./death-screen.js";
 import { mountPadDebug } from "./pad-input.js";
-import { RespawnCmd, partyView, clanView } from "@engine/gameplay";
+import { RespawnCmd, partyView, clanView, Dead } from "@engine/gameplay"; // ADR-894: Dead for the perf sample
 // ADR-200: Xbox Edge — deliver the controller as a Gamepad (not emulated mouse/keys) so UINav owns menu navigation.
 // ADR-213: index.html sets it before any module runs too; pad keys (if Edge still emulates) are handled everywhere.
 try { const nv = navigator as Navigator & { gamepadInputEmulation?: string }; if ("gamepadInputEmulation" in nv) nv.gamepadInputEmulation = "gamepad"; } catch { /* read-only on some engines */ }
@@ -111,6 +113,12 @@ const canvas = document.getElementById("game") as HTMLCanvasElement;
 /** Everything (canvas, HUD, touch overlay, menu bar, modals) lives in this root; fullscreen targets it (ADR-095). */
 const root = uiRoot();
 const params = new URLSearchParams(location.search);
+/** ADR-894: ?perf=entry|idle|retier — scripted smoothness scenarios in a throwaway seeded
+ *  world (perf-scenarios.ts: save-safety + cut storm/horde). Unknown/cut names error via
+ *  data-perf-error at the boot branch below instead of hanging. */
+const perfParse = parsePerfParam(params.get("perf"));
+const perfScenario: PerfScenario | undefined = perfParse.kind === "scenario" ? perfParse.scenario : undefined;
+const perfSeed = ((): number => { const v = params.get("seed"); const n = v !== null && v !== "" ? Number(v) : NaN; return Number.isInteger(n) && n > 0 && n < 2_147_483_648 ? n : PERF_SEED; })(); // ADR-894: sane int seed only
 // ADR-213: ?padDebug=1 — raw gamepad / pad-key readout for diagnosing real controllers (Xbox Edge)
 if (params.get("padDebug") === "1") mountPadDebug();
 /** Clan roster + online directory from the server (reset per client). */
@@ -132,7 +140,7 @@ const serverParam = params.get("server");
 /** Main menu unless a URL param already picks the mode (?offline=1, ?server=, ?menu=0: tests/screenshots). */
 /** ?creator=shot&seed=N[&facing=0..7][&body=|sex=][&freeze=1][&timeout=ms]: deterministic creator capture (no menu / world); sets window.__creatorReady (ADR-124, ADR-130). */
 const creatorShot = creatorShotFromQuery(params);
-const useMenu = !creatorShot && !serverParam && params.get("offline") !== "1" && params.get("menu") !== "0";
+const useMenu = !creatorShot && !serverParam && perfParse.kind === "none" && params.get("offline") !== "1" && params.get("menu") !== "0"; // ADR-894: ?perf= (any value) skips the menu
 const boot = useMenu ? new BootUI(import.meta.env.BASE_URL) : undefined;
 /** ADR-118: weighted boot stages -> the loading bar (monotonic; BootUI eases the fill and walks the zombie). */
 // ADR-198: persistent error log — uncaught errors / unhandled rejections are recorded even when no overlay shows.
@@ -185,10 +193,13 @@ let isoStarted = false; let isoResolve: () => void = () => {};
 const isoReady: Promise<void> = new Promise<void>((res) => { isoResolve = res; });
 let bootCatalogResolve: (c: import("@engine/core").CosmeticCatalogLike | undefined) => void = () => {};
 const bootCatalogReady: Promise<import("@engine/core").CosmeticCatalogLike | undefined> = new Promise((res) => { bootCatalogResolve = res; });
+/** View-only overrides (?time=/?weather=/?season=), kept by reference: IsoView reads them
+ *  every frame, so the ADR-894 retier scenario can step `season` mid-run. */
+const viewOv: ViewOverrides = { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi, intensity: num("intensity") ?? 1 } : {}), ...seasonOv, onCatalogReady: (c) => bootCatalogResolve(c) };
 const startIso = (): void => {
   if (isoStarted) return; isoStarted = true;
   void (wantIso ? (async () => {
-  const v = await IsoView.create(canvas, import.meta.env.BASE_URL, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi, intensity: num("intensity") ?? 1 } : {}), ...seasonOv, onCatalogReady: bootCatalogResolve }, onStage);
+  const v = await IsoView.create(canvas, import.meta.env.BASE_URL, viewOv, onStage);
   const onResize = (): void => v.resize(innerWidth, innerHeight, devicePixelRatio || 1); addEventListener("resize", onResize);
   // Task 19: rotating the phone must reflow without a reload. Rotation fires resize on most browsers, but
   // orientationchange covers ones that fire it first / report stale metrics on resize alone; onResize is cheap
@@ -275,6 +286,7 @@ const chronicleEntries: { code: number; day: number; value: number }[] = [];
 const chronicleKey = (): string => `chronicle-${menuWorldSeed ?? world.seed ?? "world"}-${session.player && world.isRegistered(PlayerId) ? world.getField(session.player, PlayerId, "id") ?? 0 : 0}`;
 const chronicleRestore = (): void => {
   chronicleEntries.length = 0;
+  if (perfScenario) return; // ADR-894: never read/write a chronicle mirror from a perf world
   try {
     const raw = localStorage.getItem(chronicleKey());
     if (raw) for (const e of JSON.parse(raw) as { code: number; day: number; value: number }[]) chronicleEntries.push(e);
@@ -320,6 +332,7 @@ let deathUi: DeathScreen | undefined;
 /** ADR-873: the in-game Guide opens by itself once, the first time this browser enters a world. */
 let entryGuideChecked = false;
 function maybeOpenEntryGuide(): void {
+  if (perfScenario) return; // ADR-894: no Guide (or seen-stamp) in a scripted perf run
   if (entryGuideChecked || !enteredWorld || !menus || session.player === undefined || deathUi?.dead) return;
   if (document.querySelector(".creator:not([hidden]),#boot:not([hidden])")) return; // still behind a loading / creator screen
   entryGuideChecked = true;
@@ -389,7 +402,7 @@ function wireChat(): void {
     if (!chronicleEntries.some((x) => x.code === entry.code && x.day === entry.day && x.value === entry.value)) {
       chronicleEntries.push(entry);
       chronicleEntries.sort((a, b) => a.day - b.day);
-      try { localStorage.setItem(chronicleKey(), JSON.stringify(chronicleEntries)); } catch { /* best effort */ }
+      if (!perfScenario) try { localStorage.setItem(chronicleKey(), JSON.stringify(chronicleEntries)); } catch { /* best effort */ } // ADR-894
     }
   });
   // Task 22 worker feedback (owner only): hired / job set / released -> toast + panel refresh
@@ -451,8 +464,8 @@ function sampleInput(): { buttons: number; aimX: number; aimY: number } {
   const e = gateEdges(edges, inGameplay); const cmd = { buttons: actions, ...rest, ...(e !== undefined ? { edges: e } : {}) }; return cmd;
 }
 
-const SLOT = params.get("player") ?? "1";
-const stampPlayed = (m: "singleplayer" | "hosted"): void => { try { localStorage.setItem(lastPlayedKey(m, SLOT), String(Date.now())); } catch { /* private mode */ } };
+const SLOT = perfScenario ? perfSlot(perfScenario) : params.get("player") ?? "1"; // ADR-894: perf session keys never share a player slot
+const stampPlayed = (m: "singleplayer" | "hosted"): void => { if (perfScenario) return; try { localStorage.setItem(lastPlayedKey(m, SLOT), String(Date.now())); } catch { /* private mode */ } }; // ADR-894: no last-played stamp from a perf run
 // ADR-245: send the art pack's cosmetics hash once it is loaded (no catalog, e.g. the debug view: none sent)
 const session = new ClientSession({ storage: localStorage, slot: SLOT, sampleInput,
   hashes: async () => { await isoReady.catch(() => undefined); const c = iso?.registry.cosmetics; return c?.size ? cosmeticsHashes(c) : undefined; } });
@@ -724,7 +737,7 @@ let spTelemetry: import("./local-worker-protocol.js").ServerTelemetry | undefine
 let spTelemetryStop: (() => void) | undefined;
 function pollServerTelemetry(read: () => Promise<import("./local-worker-protocol.js").ServerTelemetry | undefined>): void {
   spTelemetryStop?.(); spTelemetryStop = undefined; spTelemetry = undefined;
-  if (params.get("diag") !== "1") return;
+  if (params.get("diag") !== "1" && !perfScenario) return; // ADR-894: perf dump carries persist/server too
   const timer = setInterval(() => { void read().then((t) => { if (t) spTelemetry = t; }, () => { /* a stopped server just stops answering */ }); }, 1000);
   spTelemetryStop = () => clearInterval(timer);
 }
@@ -741,11 +754,17 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     // above all — must reach world creation, or the world is created under the stale rule and
     // the save locks it in (the ADR-535 toggle appeared broken: zombies in a "zombies-off" world).
     const fresh = loadSettings();
-    const bots = Number(params.get("bots") ?? fresh.bots);
+    // ADR-894: perf runs use default population/rules, not the player's stored settings
+    // (a zombies-off/hardcore/bots=12 profile would make the evidence unrepresentative);
+    // an explicit ?bots= still wins for driver experiments.
+    const bots = perfScenario ? Number(params.get("bots") ?? 3) : Number(params.get("bots") ?? fresh.bots);
+    const rules = perfScenario ? { hordes: true, hordeGraceDays: 3, aiHumans: true, zombies: true, creative: false, hardcore: false } : newWorldRules(fresh);
     localStatus.state = "opening-store";
     stampPlayed("singleplayer");
-    const devSandbox = params.get("dev") === "sandbox"; // ADR-140: QA sandbox, own throwaway save slot
-    const dbName = devSandbox ? "engine-sandbox" : `engine-local-${params.get("player") ?? "1"}`;
+    const devSandbox = !perfScenario && params.get("dev") === "sandbox"; // ADR-140: QA sandbox, own throwaway save slot (ADR-894: perf is not sandbox — no starter kit/shared spawn)
+    // ADR-894 save safety: perf gets its own throwaway DB (deleted before the run by the
+    // scenario setup), never engine-local-*/engine-p2p-host-*/engine-sandbox.
+    const dbName = perfScenario ? perfDbName(perfScenario) : devSandbox ? "engine-sandbox" : `engine-local-${params.get("player") ?? "1"}`;
     // ADR-646: the wear shards MUST be merged before the catalog is read here. ADR-555 defers them
     // out of the boot manifest, and ADR-642's build-first flow starts the server before character
     // creation (the old ensureWearShards caller) — so the server started with NO catalog: no
@@ -768,13 +787,13 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     const handoff = chosenSeed !== undefined ? await takeSeedHandoff(chosenSeed) : undefined;
     releaseSurveyPool(); // ADR-843: a survey that was still running at world entry has finished now — terminate the workers
     // ADR-254: ?seed=N forces a reproducible world; otherwise createLocalServer picks a random seed for a new save.
-    const seedParam = params.get("seed"); const seedOpt = chosenSeed !== undefined ? { seed: chosenSeed } : seedParam != null && seedParam !== "" && Number.isFinite(Number(seedParam)) ? { seed: Number(seedParam) } : {};
+    const seedParam = params.get("seed"); const seedOpt = perfScenario ? { seed: perfSeed } : chosenSeed !== undefined ? { seed: chosenSeed } : seedParam != null && seedParam !== "" && Number.isFinite(Number(seedParam)) ? { seed: Number(seedParam) } : {}; // ADR-894: fixed perf seed unless ?seed= overrides
     let local: import("./local-bridge.js").LocalServerHandle | undefined = params.get("worker") === "0" ? undefined
-      : await startWorkerServer({ dbName, bots, devSandbox, worldRules: newWorldRules(fresh), catalog, status: localStatus, log, timeoutMs: 45000, ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}), ...(handoff ? { worldgenHandoff: handoff } : {}) });
+      : await startWorkerServer({ dbName, bots, devSandbox, worldRules: rules, catalog, status: localStatus, log, timeoutMs: 45000, ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}), ...(handoff ? { worldgenHandoff: handoff } : {}) });
     if (!local) {
       const store = await openBrowserStore(dbName);
       localStatus.state = "starting";
-      const inTab = await createLocalServer({ store, bots, devSandbox, worldRules: newWorldRules(fresh), ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}), ...(handoff ? { worldgenHandoff: handoff.box } : {}), ...(catalog ? { catalog } : {}), log });
+      const inTab = await createLocalServer({ store, bots, devSandbox, worldRules: rules, ...seedOpt, ...(spawnIndex !== undefined ? { spawnIndex } : {}), ...(handoff ? { worldgenHandoff: handoff.box } : {}), ...(catalog ? { catalog } : {}), log });
       pumpLocal = inTab.pump; if (devSandbox) (window as { __qaServer?: unknown }).__qaServer = inTab.game; // ADR-145 QA: in-tab server (?worker=0)
       local = { inWorker: false, createTransport: () => inTab.createTransport(), save: async () => { await inTab.game.persist?.saveAll(); }, telemetry: async () => inTab.game.telemetry(), stop: () => inTab.stop() };
     }
@@ -790,7 +809,7 @@ async function startSingleplayer(chosenSeed?: number, spawnIndex?: number): Prom
     const onSpPagehide = (): void => { if (!wiped) void srv.save(); };
     addEventListener("pagehide", onSpPagehide);
     leaveCurrent = async () => { removeEventListener("pagehide", onSpPagehide); spTelemetryStop?.(); spTelemetryStop = undefined; if (!wiped) await srv.save(); };
-    deleteInfo = () => ({ label: "Delete save", settingsOption: true,
+    deleteInfo = perfScenario ? undefined : () => ({ label: "Delete save", settingsOption: true, // ADR-894: no delete entry pointing at a perf slot
       message: `Delete singleplayer save slot ${SLOT}: the world, your character, inventory, bots' memories and appearance. This can't be undone.`,
       run: async ({ resetSettings }) => {
         wiped = true; pumpLocal = undefined; session.onEnded = undefined; session.disconnect();
@@ -936,14 +955,14 @@ const stampRetierClock = (): void => {
   // ADR-860: the warm queue's one-shot builds may start on a timeout slot only while the quality
   // governor's frame EMA is at its 20 ms target — never on frames already over budget (an
   // unknown EMA, e.g. the Canvas2D path, counts as over budget: genuine idle slots still run).
-  setTimeout(() => menus?.startWarm({ overBudget: () => (iso?.renderer.quality?.governor.ema ?? Infinity) > 20 }), 6000);
+  if (!perfScenario) setTimeout(() => menus?.startWarm({ overBudget: () => (iso?.renderer.quality?.governor.ema ?? Infinity) > 20 }), 6000); // ADR-894: warm map build would write the session map view from a perf world
   setPaletteSessionPlaying(true); // ADR-846: HUD-ready — palette workers stay up for the session (their teardown blocked the main thread mid-play)
   const r = iso?.renderer as unknown as { stampRetierClock?: () => void } | undefined;
   r?.stampRetierClock?.();
 };
 /** ADR-662: store the entry view's drawn atlas set (a few seconds in, once the first frames have drawn it) so the
  *  next boot's atlas plan starts from it (tier-seed.ts). */
-const rememberTierPlan = (): void => { setTimeout(() => { const n = saveTierSeed(iso?.renderer.atlas as unknown as TierSeedAtlas | undefined); if (n) loadCost.note(`tier plan remembered: ${n} atlases`); }, 5000); };
+const rememberTierPlan = (): void => { if (perfScenario) return; /* ADR-894: a perf entry must not overwrite the player tier plan */ setTimeout(() => { const n = saveTierSeed(iso?.renderer.atlas as unknown as TierSeedAtlas | undefined); if (n) loadCost.note(`tier plan remembered: ${n} atlases`); }, 5000); };
 /** ADR-643: instant probe — is the view already fully rendered? (Zero-timeout page-in probe plus
  *  the render state; a complete frame follows within a frame or two of all three clearing.) */
 const viewRenderedNow = async (): Promise<boolean> => {
@@ -1063,7 +1082,99 @@ const enterWorld = async (start: () => Promise<unknown>): Promise<void> => {
   }
   boot.hide();
 };
-if (creatorShot) {
+/**
+ * ADR-894 slice 6: scripted perf scenarios (?perf=entry|idle|retier). Unattended: wipe the
+ * throwaway perf DB, enter a fresh seeded singleplayer world through the same offline path
+ * (?offline=1) a player entry uses — worker server, roster bypassed, no clicks — then run
+ * the bounded window and finalize the dump + data-perf-done. Save safety: perf-scenarios.ts.
+ * entry = fresh entry + first minutes standing at spawn (streaming/bots/autosave/retier
+ * grace); idle = settle, then stand still; retier = zoom out/in + season flip + quality
+ * step to force atlas page-in/re-tier (storage it perturbs is snapshotted and restored).
+ */
+async function runPerf(scenario: PerfScenario): Promise<void> {
+  const durationMs = perfMsOverride(params.get("perfMs"), PERF_DEFAULT_MS[scenario]);
+  menuWorldSeed = perfSeed; // ADR-894: seed-keyed mirrors use the perf seed, never the session key
+  // ADR-894: a perf run must not persist into real settings — the quality governor's
+  // remembered device tier (written after 30 s stable, inside every scenario window)
+  // and the session map-view/explored keys are snapshotted and restored around the run.
+  const guardKeys = ["survivaz.render.deviceTier", "survivaz.mapView.session", "survivaz.explored.session"] as const;
+  const guardSaved = guardKeys.map((k) => { try { return localStorage.getItem(k); } catch { return null; } });
+  let setupMs = 0;
+  const sample = (): Record<string, unknown> => {
+    const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined;
+    const at = iso?.renderer.atlas as unknown as { retierStats?: { runs: number } } | undefined;
+    return {
+      setupMs, entities: world.entityCount, worldSeed: world.seed ?? null,
+      playerDead: p !== undefined && world.isRegistered(Dead) ? world.has(p, Dead) : null,
+      playerPos: pt ? { x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 } : null,
+      tier: iso?.renderer.quality?.tier.name ?? null,
+      zoom: camZoom ? Math.round(camZoom.user * 100) / 100 : null,
+      retierRuns: at?.retierStats?.runs ?? null,
+      renderer: iso ? ((iso.renderer as { kind?: string }).kind ?? (iso.renderer.gl ? "webgl2" : "canvas2d")) : "debug",
+    };
+  };
+  const act = async (wait: (ms: number) => Promise<void>): Promise<Record<string, unknown>> => {
+    if (scenario === "entry") { await wait(durationMs); return sample(); }
+    if (scenario === "idle") {
+      const settleMs = Math.min(15_000, Math.floor(durationMs / 4));
+      await wait(settleMs);
+      const start = sample();
+      await wait(durationMs - settleMs);
+      return { settleMs, start, end: sample() };
+    }
+    // retier: steps scale with the window so ?perfMs= smoke runs stay proportional.
+    if (!iso || !camZoom) throw new Error("retier scenario needs the iso renderer (debug view has no atlas)");
+    const keys = ["engine-settings", "survivaz.render.quality", "survivaz-zoom-reset-542"] as const;
+    const saved = keys.map((k) => { try { return localStorage.getItem(k); } catch { return null; } });
+    const origZoom = camZoom.user, origSeason = viewOv.season;
+    const origPreset = ["auto", "low", "medium", "high", "ultra", "full"].includes(saved[1] ?? "") ? saved[1]! : "auto"; // ADR-894: never hand setQualityPreset an unvalidated stored value
+    const step = (f: number): Promise<void> => wait(Math.max(250, Math.floor(durationMs * f)));
+    const before = sample();
+    try {
+      await step(0.15); // settle after entry
+      camZoom.setUser(USER_ZOOM_MIN); await step(0.15); // zoom out: widest view, most sheets paged
+      camZoom.setUser(USER_ZOOM_MAX); await step(0.15); // zoom in: closest view
+      viewOv.season = 2; await step(0.25); // winter: seasonal sprite variants page in
+      viewOv.season = 0; iso.renderer.setQualityPreset("low" as never); await step(0.15); // tier step down
+      iso.renderer.setQualityPreset(origPreset as never); camZoom.setUser(origZoom); await step(0.15);
+    } finally {
+      if (origSeason === undefined) delete viewOv.season; else viewOv.season = origSeason;
+      // camZoom persists zoom 300 ms after setUser; outlast that timer (the last step
+      // floors at 250 ms, which does not) so the snapshot restore below is final.
+      await wait(400);
+      keys.forEach((k, i) => { try { const v = saved[i] ?? null; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } });
+    }
+    return { before, after: sample() };
+  };
+  await runPerfScenario({
+    scenario, seed: perfSeed, durationMs,
+    setupTimeoutMs: perfMsOverride(params.get("perfSetupMs"), PERF_SETUP_TIMEOUT_MS),
+    setup: async () => {
+      const t0 = performance.now();
+      startMenus();
+      // No IndexedDB = the store falls back to memory (fresh by construction); nothing to wipe.
+      if (typeof indexedDB !== "undefined") {
+        const del = await deleteIndexedDb(perfDbName(scenario));
+        if (del === "blocked") throw new Error(`${perfDbName(scenario)} is open in another tab; close it so the perf world starts fresh`);
+      }
+      await startSingleplayer();
+      await signalReady();
+      enteredWorld = true;
+      if (session.player === undefined) throw new Error("perf world entered without a player (world-ready timed out)");
+      setupMs = Math.round(performance.now() - t0);
+    },
+    act,
+    publish: (info) => diag?.setScenario(info),
+  });
+  guardKeys.forEach((k, i) => { try { const v = guardSaved[i] ?? null; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } });
+}
+if (perfParse.kind === "error") {
+  markPerfError(document, perfParse.message); // ADR-894: unknown/cut scenario — honest error, no hang, no world started
+} else if (perfScenario && creatorShot) {
+  markPerfError(document, "?perf= cannot combine with ?creator=shot");
+} else if (perfScenario) {
+  void runPerf(perfScenario);
+} else if (creatorShot) {
   runCreatorShot(creatorShot).catch((e: unknown) => { (window as { __creatorReady?: unknown }).__creatorReady = { ok: false, seed: creatorShot.seed, error: String(e) }; });
 } else if (boot) {
   void (async () => {
@@ -1335,6 +1446,7 @@ let frameNo = 0;
 // the in-game map gains its marker. Checked twice a second from the frame loop; the
 // enumeration window is the 5x5 chunks around the player.
 const checkDiscoveries = (): void => {
+  if (perfScenario) return; // ADR-894: no discovery marks/toasts from a perf world
   const p = session.player; if (p === undefined || !world.has(p, Transform)) return;
   const seed = menuWorldSeed ?? world.seed; if (seed === undefined) return;
   const t = world.get(p, Transform)!;
