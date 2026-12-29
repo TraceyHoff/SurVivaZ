@@ -491,6 +491,26 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
     if (now - diagTags.saveAt < 2000) tags.push("saveRound");
     return tags;
   },
+  // ADR-896: additive dump counters, sampled at dump-read time only (diag/perf). iso/session
+  // are declared above startDiag, so the install-time first buildDump is TDZ-safe (ADR-895).
+  counters: () => {
+    const at = iso?.renderer.atlas; const cl = session.client;
+    return {
+      ...(at ? { retier: { runs: at.retierStats.runs, futile: at.retierStats.futile, entry: at.retierStats.entry,
+        staged: at.swapStats.staged, legacy: at.swapStats.legacy, legacyFirstBuild: at.swapStats.legacyFirstBuild,
+        settleCaps: 0, drainCaps: 0, drains: 0 } } : {}),
+      ...(cl ? { net: { inbox: cl.inboxCount, inboxBytes: cl.inboxBytes, inboxMax: cl.stats.inboxMax, inboxBytesMax: cl.stats.inboxBytesMax,
+        coalesced: cl.stats.coalesced, staticBacklog: cl.staticBacklog, staticBacklogMax: cl.stats.staticBacklogMax,
+        pendingInputs: cl.pendingInputs, correctionLast: cl.stats.lastCorrection, correctionMax: cl.stats.maxCorrection,
+        snapshots: cl.stats.snapshots },
+        tiles: { msgs: cl.tiles.stats.fulls + cl.tiles.stats.deltas + cl.tiles.stats.hits, bytes: cl.tiles.stats.bytes } } : {}),
+      ...(at && iso ? { atlas: { evictions: at.vramStats.evictions, refusals: at.pageBudgetRefusals,
+        refusalBackoffHits: at.refusalBackoffHits, pageFaults: at.pageFaults,
+        fallbackStep: iso.renderer.fallback.step, fallbackName: iso.renderer.fallback.name,
+        hotScale: at.tiers.hotScale, coldScale: at.tiers.coldScale,
+        pagesQ: at.pageInBacklog.queue, pagesI: at.pageInBacklog.inflight } } : {}),
+    };
+  },
   // ADR-566: pieces + raw chunk.height terrain within 12 tiles of the player, for verbatim ADR-562 harness rebuilds.
   structureDump: () => {
     try {
@@ -952,7 +972,7 @@ const settleForEntry = async (): Promise<boolean> => {
 /** ADR-797: stamp the re-tier spacing clock when the entry overlay lifts, so the first in-play
  *  re-tier's fast gap runs from entry instead of firing a few seconds into play. */
 const stampRetierClock = (): void => {
-  diag?.markEntry(); // ADR-893: long-frame records switch to entry-relative time here
+  diag?.markEntry(); diag?.markHide(); // ADR-893/896: entry-relative records + overlay-hide marker
   // ADR-846: idle-time warm of the first Crafting / Inventory / Map open (icon set + panel builders), after the entry churn (0-6 s).
   // ADR-860: the warm queue's one-shot builds may start on a timeout slot only while the quality
   // governor's frame EMA is at its 20 ms target — never on frames already over budget (an
@@ -1002,6 +1022,7 @@ const drainFirstView = async (settle: "await" | "background" = "await"): Promise
   }
   if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (capped: finishing in game)" : ""}`);
   if (settle === "background" && viewRenderState().retierDue) { const s0 = performance.now(); void settleForEntry().then((ran) => { if (ran) loadCost.note(`entry re-tier ran during character creation (${Math.round(performance.now() - s0)}ms)`); }, (e: unknown) => console.warn("entry re-tier failed", e)); }
+  diag?.noteDrain({ settleCapped: !!r.settleCapped, drained: r.drain?.drained ?? r.rendered }); // ADR-896 cap-hit counters
   if (!r.drain) return;
   loadCost.record("warmup-drain", r.drain.ms);
   if (r.warmup) loadCost.note(`world-entry warm-up: ${r.warmup.resident}/${r.warmup.requested + r.warmup.alreadyResident} first-view pages resident in ${r.warmup.ms}ms${r.warmup.timedOut ? ` (timed out, ${r.warmup.stillPending} pending)` : ""}`);
@@ -1012,7 +1033,7 @@ const signalReady = async (): Promise<void> => {
   const t0 = performance.now();
   const ok = await waitForWorldReady(session);
   loadCost.record("world-ready", performance.now() - t0);
-  if (ok) { await drainFirstView(); stampRetierClock(); sendIntent(readyIntent()); rememberTierPlan(); }
+  if (ok) { await drainFirstView(); stampRetierClock(); sendIntent(readyIntent()); diag?.markReady(); rememberTierPlan(); }
 };
 /** ADR-642: poll until the server has spawned the local player (the build screen's creating completion). */
 const waitForPlayerSpawn = async (timeoutMs = 15000): Promise<boolean> => {
@@ -1080,7 +1101,7 @@ const enterWorld = async (start: () => Promise<unknown>): Promise<void> => {
     const t0 = performance.now();
     const ok = await waitForWorldReady(session, { onProgress: (f) => boot.progress(wp.update("loading", f, f >= 1 ? "Ready" : "Loading world…"), wp.label) });
     loadCost.record("world-ready", performance.now() - t0);
-    if (ok) { await drainFirstView(); stampRetierClock(); sendIntent(readyIntent()); rememberTierPlan(); }
+    if (ok) { await drainFirstView(); stampRetierClock(); sendIntent(readyIntent()); diag?.markReady(); rememberTierPlan(); }
   }
   boot.hide();
 };
@@ -1296,7 +1317,7 @@ if (perfParse.kind === "error") {
       // due) and the build screen is already down — the player is looking at the finished world, so they may move
       // NOW. signalReady's wait + drain would hold the loading-input gate (ADR-642) for up to its 25 s cap while
       // the world sits on screen, frozen, whenever anything new walked into view meanwhile.
-      if (!reshown) { stampRetierClock(); sendIntent(readyIntent()); }
+      if (!reshown) { stampRetierClock(); sendIntent(readyIntent()); diag?.markReady(); }
       else await signalReady(); // ADR-642: entry is the ready signal, sent once the view is fully rendered (ADR-643)
       rememberTierPlan();
       if (reshown && boot) { await boot.finish("World ready"); boot.hide(); }
@@ -1499,7 +1520,7 @@ function frame(now: number): void { requestAnimationFrame(frame); const dt = fra
     diag.phase("pump", t1 - t0); diag.phase("advance", t2 - t1); diag.phase("poll", t3 - t2);
     // Recorder context sampling (diag-only): movement, chunk border, tier step, save round.
     const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined;
-    if (pt) { if (now - diagTags.at >= 500) { diagTags.moving = Math.hypot(pt.x - diagTags.x, pt.y - diagTags.y) > 0.25; diagTags.x = pt.x; diagTags.y = pt.y; diagTags.at = now; }
+    if (pt) { if (now - diagTags.at >= 500) { diagTags.moving = Math.hypot(pt.x - diagTags.x, pt.y - diagTags.y) > 0.25; if (diagTags.moving) diag.markFirstMove(); diagTags.x = pt.x; diagTags.y = pt.y; diagTags.at = now; }
       const ck = `${tileToChunk(pt.x)},${tileToChunk(pt.y)}`; if (diagTags.chunk && ck !== diagTags.chunk) diagTags.borderAt = now; diagTags.chunk = ck; }
     const tier = iso?.renderer.quality?.tier.name ?? ""; if (tier && diagTags.tier && tier !== diagTags.tier) diagTags.tierStepAt = now; if (tier) diagTags.tier = tier;
     const rounds = spTelemetry?.persist?.rounds; if (rounds !== undefined) { if (diagTags.rounds >= 0 && rounds > diagTags.rounds) diagTags.saveAt = now; diagTags.rounds = rounds; }

@@ -119,7 +119,7 @@ describe("ADR-846 #1 palette workers are not terminated mid-play", () => {
   it("source guards: main.ts flips the session flag at HUD-ready and the ADR-843 literal ready line is intact", () => {
     const main = readFileSync(resolve(__dirname, "../src/main.ts"), "utf8");
     expect(main).toContain("setPaletteSessionPlaying(true)");
-    expect(main).toContain("if (!reshown) { stampRetierClock(); sendIntent(readyIntent()); }");
+    expect(main).toContain("if (!reshown) { stampRetierClock(); sendIntent(readyIntent()); diag?.markReady(); }"); // ADR-896 ready marker
     expect(main).toContain("menus?.startWarm({ overBudget:"); // ADR-860: the warm queue's one-shot builds are gated on the frame EMA
     expect(main).toMatch(/setTimeout\(\(\) => menus\?\.startWarm\(\{ overBudget:.*\}\), \d+\)/); // after the entry churn, never at overlay lift
   });

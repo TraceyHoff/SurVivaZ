@@ -250,6 +250,12 @@ export const PAGE_IN_UPLOAD_BUDGET_MS = 4;
 /** ADR-797: background-warm pages released into the queue per releaseWarm() drive (the gate itself —
  *  an empty stream queue — is the throttle; the batch keeps one drive from re-flooding the queue). */
 export const WARM_RELEASE_BATCH = 2;
+/** ADR-896: frames a budget-refused far page stays negative-cached (cleared early by any
+ *  eviction, which is what actually frees budget). ~10 s at 60 fps. */
+export const REFUSAL_BACKOFF_FRAMES = 600;
+/** ADR-896: background warm stays paused this many frames after world entry (stampRetierClock)
+ *  so speculative deferred/zombie page-ins cannot compete with the first controllable seconds. */
+export const WARM_ENTRY_HOLD_FRAMES = 180;
 /** ADR-575: entry window — after an area entry, stream page-ins run at the ADR-545 boost rate until the
  *  stream queue drains or the window cap passes. Opened by: a spike of >= ENTRY_MISS_TRIGGER drawn stream
  *  misses in one frame (new-area sheets drawn before they land), a burst of >= ENTRY_WANT_TRIGGER new
@@ -1168,6 +1174,8 @@ export class AtlasManager {
   /** ADR-797: deferred/zombie pages still waiting for the background warm (set at rebuild end);
    *  releaseWarm() trickles them into the queue only while no stream page is queued or in flight. */
   private warmPending = false; private warmReleasing = false; private lastWarmFrame = -100;
+  /** ADR-896: releaseWarm paused until this frame (set at world entry; see WARM_ENTRY_HOLD_FRAMES). */
+  private warmHoldUntilFrame = -Infinity;
   /** ADR-837: lazy pages warmed speculatively at boot (before any world existed) and not yet drawn on screen. */
   private bootWarmedKeys = new Set<string>();
   private loader: (url: string) => Promise<ImageLike>;
@@ -1177,6 +1185,19 @@ export class AtlasManager {
   swayOf(spriteId: number): Float32Array | undefined { return this.swayById[spriteId]; }
   /** Sprite key for an id (O(1), cached on registry load). */
   spriteKey(spriteId: number): string | undefined { return this.keyById[spriteId]; }
+  /** ADR-896: re-resolve a held wear layer's frame entry after a layout change. The atlas
+   *  key + frame index survive a re-tier (same art, same page grouping); base/entry move.
+   *  Null when the atlas is gone from the new layout (caller drops the held layer). */
+  heldFrameEntry(atlasKey: string, frame: number): { atlas: number; entry: number } | null {
+    const i = this.atlases.findIndex((x) => x.key === atlasKey);
+    if (i < 0) return null;
+    const a = this.atlases[i]!;
+    return { atlas: i, entry: a.base + Math.min(frame, Math.max(0, a.count - 1)) };
+  }
+  /** Atlas key for an atlas index (null when out of range). */
+  atlasKeyAt(idx: number): string | null { return this.atlases[idx]?.key ?? null; }
+  /** ADR-896: current sprite id for a sprite key (undefined when the registry dropped it). */
+  spriteIdForKey(key: string): number | undefined { return this.registry?.ids.sprites.tryId(key); }
   /** True when the sprite represents a windsock (for directional + inflation-stage rendering). */
   isWindsock(spriteId: number): boolean { return this.windsockById[spriteId] === true; }
   private resolveSway(): void {
@@ -1280,6 +1301,36 @@ export class AtlasManager {
   private texLevels = 0;
   /** Page-ins refused by the driver / the VRAM budget (diagnostics). */
   pageFaults = 0; pageBudgetRefusals = 0;
+  /** ADR-896: budget-refused far pages are negative-cached until an eviction frees budget
+   *  or REFUSAL_BACKOFF_FRAMES pass — before this, a refused page was fully decoded, refused
+   *  after the decode, then re-requested by the next draw / warm trickle and decoded again,
+   *  competing with real page-ins in exactly the entry window. The pre-decode canPageIn
+   *  check (request/pump) means a page the budget will refuse is never decoded at all. */
+  private refusalBackoff = new Map<string, number>();
+  refusalBackoffHits = 0;
+  /** ADR-896 diag: which swap path each rebuild took. `legacy` with old arrays live is the
+   *  unsliced upload lump ADR-894 meant to kill (staging refused by the 2x headroom gate or
+   *  a driver error); `legacyFirstBuild` is the boot build (nothing to keep drawing). */
+  readonly swapStats = { staged: 0, legacy: 0, legacyFirstBuild: 0 };
+  /** ADR-896: true when this page-in would be budget-refused (prio beyond near + canPageIn
+   *  false), arming/consulting the negative cache. Counts each fresh refusal once. */
+  private budgetRefused(a: AtlasRT, p: Pool, prio: number): boolean {
+    if (prio <= PRIO_NEAR) return false;
+    this.refusalBackoff ??= new Map(); // stub managers (Object.create) skip field initializers
+    const until = this.refusalBackoff.get(a.key);
+    if (until !== undefined && this.frame < until) { this.refusalBackoffHits++; return true; }
+    if (this.vram.canPageIn?.(p.slotBytes) === false) {
+      this.pageBudgetRefusals++;
+      this.refusalBackoff.set(a.key, this.frame + REFUSAL_BACKOFF_FRAMES);
+      return true;
+    }
+    if (until !== undefined) this.refusalBackoff.delete(a.key);
+    return false;
+  }
+  private refusalBackedOff(a: AtlasRT): boolean {
+    const until = this.refusalBackoff?.get(a.key);
+    return until !== undefined && this.frame < until;
+  }
   get wearablesEnabled(): boolean { return this.wearablesOn; }
   /** Fallback step 1: drop every streamed page and stop paging (layers draw the body-only fallback). */
   setWearables(on: boolean): void {
@@ -1379,7 +1430,7 @@ export class AtlasManager {
    *  stays off for one full min-gap window after entry, because settleForEntry only covers the
    *  sheets the entry drain drew — a sheet streaming in just after the overlay lifts otherwise
    *  re-armed the fast path and rebuilt ~5 s into play anyway. */
-  stampRetierClock(frame: number): void { if (frame > this.retierAt) this.retierAt = frame; const g = frame + RETIER_ENTRY_GRACE_FRAMES; if (g > this.retierGraceUntil) this.retierGraceUntil = g; markLivePlaySlicing(); }
+  stampRetierClock(frame: number): void { if (frame > this.retierAt) this.retierAt = frame; const g = frame + RETIER_ENTRY_GRACE_FRAMES; if (g > this.retierGraceUntil) this.retierGraceUntil = g; this.warmHoldUntilFrame = Math.max(this.warmHoldUntilFrame, frame + WARM_ENTRY_HOLD_FRAMES); markLivePlaySlicing(); }
   /** ADR-860: fast-path re-tiers are suppressed until this frame (set by stampRetierClock). */
   private retierGraceUntil = -Infinity;
   /** Rebuild so recently drawn atlases move to the hot (full-res) tier; at most once per `minGap` frames. */
@@ -1970,6 +2021,7 @@ export class AtlasManager {
     // upload below then runs exactly as before, peak included. First build (no old arrays)
     // keeps the legacy path — nothing to keep drawing, and entry latency is unchanged.
     let staged: { alloc: number; copies: number; mips: number; layoutMs: number; resident: Map<string, number>; queued: [string, number][] } | null = null;
+    const hadTex = !!this.tex; // ADR-896: distinguishes a legacy swap (old arrays live) from the first build
     if (this.tex && !this.oomFlag) {
       try { staged = await this.uploadStaged(list, computeTintRows, all, layout, seq, bootWarmed, liveSnap); }
       catch (e) { for (const [k, u] of held) this.assets.release(k, u); held.length = 0; throw e; } // ADR-894: superseded/aborted mid-staging frees this build's loads, like bail()
@@ -1979,6 +2031,8 @@ export class AtlasManager {
     // carried over by key instead of being discarded with the old layout.
     let carryQueued: [string, number][] = [];
     if (staged) {
+      this.swapStats.staged++; // ADR-896 diag
+      this.refusalBackoff?.clear(); // ADR-896: new layout/budget — refused pages re-evaluate
       for (const [k, pr] of staged.resident) wasResident.set(k, pr);
       carryQueued = staged.queued;
       ph.layout += staged.layoutMs;
@@ -1986,6 +2040,8 @@ export class AtlasManager {
       ph.upload += staged.alloc + staged.copies + staged.mips; // active work; slice yields excluded
       const lim = this.limitProblem(); if (lim) { this.uploadErrors.push(lim); console.error("[render] " + lim); this.onError?.({ kind: "limits", message: lim }); }
     } else {
+      if (hadTex) this.swapStats.legacy++; else this.swapStats.legacyFirstBuild++; // ADR-896 diag
+      this.refusalBackoff?.clear(); // ADR-896: new layout/budget — refused pages re-evaluate
       // Legacy: snapshot residency + queue while the OLD pools/atlases are still live
       // (layout() replaces pools), then settling from the first new texture.
       for (const [k, pr] of this.snapshotResident(bootWarmed)) wasResident.set(k, pr);
@@ -3446,6 +3502,13 @@ export class AtlasManager {
     const prevBoost = this.loadingBoost; this.loadingBoost = true;
     try {
     const t0 = Date.now(); const deadline = t0 + Math.max(0, timeoutMs);
+    // ADR-896: the drain condition counts only first-view work. Speculative deferred/zombie
+    // warm pages in the queue/inflight are not on screen; counting them let the drain churn
+    // warm until the cap and enter with the queue still full (page-ins continuing into the
+    // first controllable seconds). Warm keeps trickling after entry (entry-held, ADR-896).
+    const isWarm = (a: AtlasRT): boolean => { const c = this.poolOfA(a)?.cls; return c === "deferred" || c === "zombie"; };
+    const pendingNow = (): number => this.queue.filter((a) => !isWarm(a)).length
+      + Math.max(0, this.inflight - (this.atlases ?? []).filter((a) => a.lazy?.state === 1 && isWarm(a)).length);
     while (Date.now() < deadline) {
       // ADR-797: drive the upload bookkeeping per poll — page-ins parked at the upload turn
       // (ADR-795/797 gates) are released only by beginFrame / an upload tick, and this drain is
@@ -3454,10 +3517,10 @@ export class AtlasManager {
       // waiting). Bookkeeping only, not the queue pump: queued pages still start via pump() on
       // completions/requests, exactly as before this batch.
       this.uploadTick();
-      if (this.queue.length + this.inflight === 0) return { pending: 0, ms: Date.now() - t0, drained: true };
+      if (pendingNow() === 0) return { pending: 0, ms: Date.now() - t0, drained: true };
       await new Promise((r) => setTimeout(r, WARMUP_POLL_MS));
     }
-    const pending = this.queue.length + this.inflight;
+    const pending = pendingNow();
     return { pending, ms: Date.now() - t0, drained: pending === 0 };
     } finally { this.loadingBoost = prevBoost; }
   }
@@ -3473,6 +3536,7 @@ export class AtlasManager {
     const p = this.poolOfA(a); if (!p || !this.poolOn(p, prio) || a.lazy!.state !== 0) return;
     const qi = this.queue.indexOf(a);
     if (qi >= 0) { if (prio < (a.lazy!.prio ?? Infinity)) { a.lazy!.prio = prio; this.queue.splice(qi, 1); this.enqueue(a); } return; }
+    if (this.budgetRefused(a, p, prio)) return; // ADR-896: never decode a page the budget will refuse
     if (!p.lru.canAllocate(a.key, this.frame, prio)) return; // every slot holds a nearer page in use: keep the fallback, retry later
     if (p.cls === "stream") this.noteEntryWant(); // ADR-575: a burst of new stream wants is an entry signature
     a.lazy!.prio = prio; this.enqueue(a); this.vram.pending = this.queue.length + this.inflight; this.pump();
@@ -3503,6 +3567,7 @@ export class AtlasManager {
   }
   private releaseWarm(): void {
     if (!this.warmPending || this.warmReleasing || this.contextLost) return;
+    if (this.frame < this.warmHoldUntilFrame) return; // ADR-896: entry hold — first controllable seconds stay clear
     if (this.streamBusy()) return;
     // ADR-831: during live gameplay (loading overlay down), back off speculative background warming
     // whenever frames are over budget so cold createImageBitmap/upload chains never choke gameplay.
@@ -3514,8 +3579,12 @@ export class AtlasManager {
     }
     this.warmReleasing = true;
     try {
-      const cold = this.atlases.filter((a) => a.lazy && a.lazy.state === 0 && (this.poolOfA(a)?.cls === "deferred" || this.poolOfA(a)?.cls === "zombie"));
-      if (!cold.length) { this.warmPending = false; return; }
+      const coldAll = this.atlases.filter((a) => a.lazy && a.lazy.state === 0 && (this.poolOfA(a)?.cls === "deferred" || this.poolOfA(a)?.cls === "zombie"));
+      if (!coldAll.length) { this.warmPending = false; return; }
+      // ADR-896: budget-refused warm pages are negative-cached; skip them so the batch
+      // slots go to pages that can actually land (warm stays pending for the refused).
+      const cold = coldAll.filter((a) => !this.refusalBackedOff(a));
+      if (!cold.length) return;
       const prioOf = (k: string): number => k.startsWith("adr636_") ? 48 : ZOMBIE_SHEET_RE.test(k) ? 56 : 64;
       cold.sort((x, y) => prioOf(x.key) - prioOf(y.key));
       this.lastWarmFrame = this.frame;
@@ -3530,6 +3599,7 @@ export class AtlasManager {
       const qi = this.streamStarts >= this.streamUploadsPerFrame() ? this.queue.findIndex((q) => this.poolOfA(q)?.cls !== "stream") : 0; if (qi < 0) break;
       const a = this.queue.splice(qi, 1)[0]!; const g = this.gen;
       const pr = a.lazy!.prio ?? Infinity; const p = this.poolOfA(a); if (!p || !this.poolOn(p, pr) || !p.lru.canAllocate(a.key, this.frame, pr)) continue;
+      if (this.budgetRefused(a, p, pr)) continue; // ADR-896: budget filled since enqueue — refuse before decode
       if (p.cls === "stream") this.streamStarts++;
       a.lazy!.state = 1; this.inflight++;
       this.pageIn(a, g).catch((e: unknown) => { reportRenderError(`atlas page-in ${a.key}`, e); if (g === this.gen) a.lazy!.state = 0; })
@@ -3574,14 +3644,14 @@ export class AtlasManager {
     // stale counters and then upload in the same later frame, blowing the per-frame upload budget.
     await this.uploadTurn(a.lazy!.prio ?? Infinity, p.cls);
     if (g !== this.gen) return;
-    if ((a.lazy!.prio ?? Infinity) > PRIO_NEAR && !this.vram.canPageIn(p.slotBytes)) { this.pageBudgetRefusals++; a.lazy!.state = 0; return; } // pages count against the budget
+    if (this.budgetRefused(a, p, a.lazy!.prio ?? Infinity)) { a.lazy!.state = 0; return; } // ADR-896 backstop (pre-decode check is in request/pump) // pages count against the budget
     if (this.contextLost) { a.lazy!.state = 0; this.ctxStats.uploadsSkipped++; return; }
     const slot = p.lru.allocate(a.key, this.frame, a.lazy!.prio ?? Infinity);
     if (!slot) { a.lazy!.state = 0; return; } // pool full of pages drawn this frame: retried on next pageReady
     if (slot.evicted !== undefined) {
       const ev = this.atlases.find((x) => x.key === slot.evicted);
       if (ev?.lazy) { ev.lazy.state = 0; ev.layer = -1; this.writeFrames(ev, this.table, this.tintRowMap, true); }
-      this.vram.evict(p.slotBytes);
+      this.vram.evict(p.slotBytes); this.refusalBackoff?.clear(); // ADR-896: eviction frees budget — refused pages may retry
     }
     const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
@@ -3676,14 +3746,14 @@ export class AtlasManager {
     if (g !== this.gen) return;
     if (!col.kt && !col.levels.length) { this.ktx2Stats.failed++; a.lazy!.state = 0; return; }
     if (col.kt) this.ktx2Stats.colour++; else if (src.ktx2 && this.ktx2Target) this.ktx2Stats.pngFallback++;
-    if ((a.lazy!.prio ?? Infinity) > PRIO_NEAR && !this.vram.canPageIn(p.slotBytes)) { this.pageBudgetRefusals++; a.lazy!.state = 0; return; }
+    if (this.budgetRefused(a, p, a.lazy!.prio ?? Infinity)) { a.lazy!.state = 0; return; } // ADR-896 backstop (pre-decode check is in request/pump)
     if (this.contextLost) { a.lazy!.state = 0; this.ctxStats.uploadsSkipped++; return; }
     const slot = p.lru.allocate(a.key, this.frame, a.lazy!.prio ?? Infinity);
     if (!slot) { a.lazy!.state = 0; return; }
     if (slot.evicted !== undefined) {
       const ev = this.atlases.find((x) => x.key === slot.evicted);
       if (ev?.lazy) { ev.lazy.state = 0; ev.layer = -1; this.writeFrames(ev, this.table, this.tintRowMap, true); }
-      this.vram.evict(p.slotBytes);
+      this.vram.evict(p.slotBytes); this.refusalBackoff?.clear(); // ADR-896: eviction frees budget — refused pages may retry
     }
     const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
@@ -3769,14 +3839,14 @@ export class AtlasManager {
     // No pixels (no canvas / failed decode), too many colours, a page wider than its pool's index,
     // or textures never allocated (no upload yet): fail like the KTX2 path — body-only fallback.
     if (!page || page.bytesPerIndex !== bpi || !pal) { this.paletteStats.failed++; a.lazy!.state = 0; return; }
-    if ((a.lazy!.prio ?? Infinity) > PRIO_NEAR && !this.vram.canPageIn(p.slotBytes)) { this.pageBudgetRefusals++; a.lazy!.state = 0; return; }
+    if (this.budgetRefused(a, p, a.lazy!.prio ?? Infinity)) { a.lazy!.state = 0; return; } // ADR-896 backstop (pre-decode check is in request/pump)
     if (this.contextLost) { a.lazy!.state = 0; this.ctxStats.uploadsSkipped++; return; }
     const slot = p.lru.allocate(a.key, this.frame, a.lazy!.prio ?? Infinity);
     if (!slot) { a.lazy!.state = 0; return; }
     if (slot.evicted !== undefined) {
       const ev = this.atlases.find((x) => x.key === slot.evicted);
       if (ev?.lazy) { ev.lazy.state = 0; ev.layer = -1; this.writeFrames(ev, this.table, this.tintRowMap, true); }
-      this.vram.evict(p.slotBytes);
+      this.vram.evict(p.slotBytes); this.refusalBackoff?.clear(); // ADR-896: eviction frees budget — refused pages may retry
     }
     const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;

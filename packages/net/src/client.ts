@@ -139,7 +139,9 @@ export class NetClient {
   private welcome: { resolve: (w: WelcomeMsg) => void; reject: (e: Error) => void } | undefined;
   private readonly interpIndex: number | undefined;
   private readonly interpStore: ComponentStore;
-  stats = { snapshots: 0, dropped: 0, reconciliations: 0, lastCorrection: 0, maxCorrection: 0, snaps: 0, jitterTicks: 0, deferredSpawns: 0, deferredDespawns: 0 };
+  stats = { snapshots: 0, dropped: 0, reconciliations: 0, lastCorrection: 0, maxCorrection: 0, snaps: 0, jitterTicks: 0, deferredSpawns: 0, deferredDespawns: 0,
+    /** ADR-896 diag: snapshots skipped by inbox coalescing, inbox/static backlog high-water marks. */
+    coalesced: 0, inboxMax: 0, inboxBytesMax: 0, staticBacklogMax: 0 };
   private ticksSinceSnap = 0; private jitterEwma = 0; private adaptiveDelay = 0;
   private readonly opts: NetClientOptions;
   readonly commands: MessageRegistry;
@@ -357,18 +359,47 @@ export class NetClient {
     this.serverTickEstimate += 1;
     this.ticksSinceSnap += 1;
     const sin = this.staticInbox; this.staticInbox = [];
+    if (sin.length > this.stats.staticBacklogMax) this.stats.staticBacklogMax = sin.length; // ADR-896 diag
     for (const bytes of sin) { const r = new BitReader(bytes); readHeader(r); this.statics.handle(r, bytes.length); } // reliable, in order
     const inbox = this.inbox; this.inbox = [];
     let reconcileSeq: number | undefined;
     // ADR-847: coalesce inbox when a later full snapshot supersedes earlier queued snapshots (avoids 20-40x back-to-back applyState churn after a hitch)
+    // ADR-896: the same hole for DELTAS. While the main thread is stalled the worker keeps ticking
+    // and every queued snapshot is a cumulative delta against the same last-acked baseline (the ack
+    // only advances on input packets, and input generation pauses with the stall), so each one
+    // supersedes the last — yet all were decoded/applied in one network phase (the second entry
+    // freeze + choppy tail). Skip to the newest queued snapshot that is decodable from what we
+    // already hold (full, baseline == last applied tick, or any baseline in history); snapshots
+    // after it still apply normally (their baseline may be the one we just applied). End state is
+    // identical: a cumulative delta against a held baseline carries every spawn/change/despawn
+    // since that baseline, and netIds are never reused server-side. When the chosen baseline is
+    // older than the last applied state, applyState takes its full-diff path (the O(|delta|)
+    // touched-union cannot see changes that landed and reverted inside the skipped window).
     let startIdx = 0;
     if (inbox.length > 1) {
       let bestTick = this.latestTick;
+      let skippedProcessed: number | undefined;
       for (let i = 0; i < inbox.length; i++) {
         const peek = new BitReader(inbox[i]!); readHeader(peek);
-        const pTick = peek.readBits(32); const pBase = peek.readBits(32);
-        if (pBase === NONE_U32 && pTick > bestTick) { bestTick = pTick; startIdx = i; }
+        const pTick = peek.readBits(32); const pBase = peek.readBits(32); const pProcessed = peek.readBits(32);
+        if (pTick > bestTick && (pBase === NONE_U32 || pBase === this.latestTick || this.history.has(pBase))) {
+          // everything before i is superseded by i; keep the newest processedSeq among the skipped
+          // so reconciliation never loses ground if the chosen snapshot carries none.
+          for (let j = startIdx; j < i; j++) {
+            const sp = new BitReader(inbox[j]!); readHeader(sp); sp.readBits(32); sp.readBits(32);
+            const proc = sp.readBits(32);
+            if (proc !== NONE_U32 && (skippedProcessed === undefined || proc > skippedProcessed)) skippedProcessed = proc;
+          }
+          bestTick = pTick; startIdx = i;
+        }
       }
+      if (startIdx > 0) {
+        this.stats.coalesced += startIdx;
+        if (skippedProcessed !== undefined) reconcileSeq = skippedProcessed;
+      }
+      if (inbox.length > this.stats.inboxMax) this.stats.inboxMax = inbox.length; // ADR-896 diag
+      let inboxBytes = 0; for (const b of inbox) inboxBytes += b.length;
+      if (inboxBytes > this.stats.inboxBytesMax) this.stats.inboxBytesMax = inboxBytes;
     }
     for (let i = startIdx; i < inbox.length; i++) {
       const bytes = inbox[i]!;
@@ -395,7 +426,8 @@ export class NetClient {
       }
       this.ticksSinceSnap = 0;
       this.latestTick = tick; this.stats.snapshots++;
-      this.applyState(w, tick, prevTick, prevState, baseTick, d, base);
+      // ADR-896: a coalesced jump onto an older baseline takes the full-diff path (see above).
+      this.applyState(w, tick, prevTick, prevState, baseTick, d, base, i === startIdx && startIdx > 0 && base !== undefined && base !== prevState);
       if (processed !== NONE_U32) reconcileSeq = processed; else reconcileSeq ??= -1;
     }
     if (inbox.length > 0) this.firstSnapshotDone = true;
@@ -430,14 +462,14 @@ export class NetClient {
   }
 
   /** Bring the local world in line with `d.state` (diffed against the previously applied state, which may be an older tick). */
-  private applyState(w: World, tick: number, prevTick: number, prev: WorldState | undefined, baseTick: number, d: DecodedDelta<WorldState>, base?: WorldState): void {
+  private applyState(w: World, tick: number, prevTick: number, prev: WorldState | undefined, baseTick: number, d: DecodedDelta<WorldState>, base?: WorldState, forceFull = false): void {
     const cur = d.state;
     const interpIdx = this.interpIndex;
     const ownedSet = this.owned, ctrlSet = this.controlled;
     // ADR-832: O(|delta|) fast path when prev & base are both known. Even when baseTick < prevTick
     // (normal 1-3 tick RTT), the union of netIds touched in d plus deltas in (baseTick, prevTick]
     // is the exact superset of entities that can differ between prev and cur (~20-60 vs ~1,500+).
-    if (prev !== undefined && base !== undefined && base !== prev && baseTick < prevTick) {
+    if (!forceFull && prev !== undefined && base !== undefined && base !== prev && baseTick < prevTick) {
       const ids = this.applyScratch; ids.clear();
       for (let i = 0; i < d.despawned.length; i++) ids.add(d.despawned[i]!);
       for (let i = 0; i < d.spawned.length; i++) ids.add(d.spawned[i]!);
@@ -472,7 +504,7 @@ export class NetClient {
       if (interpIdx !== undefined) this.interp.holdAll(tick);
       return;
     }
-    if (prev !== undefined && base === prev) {
+    if (!forceFull && prev !== undefined && base === prev) {
       const despawned = d.despawned;
       for (let i = 0; i < despawned.length; i++) {
         const netId = despawned[i]!;
@@ -680,6 +712,12 @@ export class NetClient {
   }
   /** ADR-846: structural work still queued (diag / tests). */
   get pendingStructural(): number { return this.deferredSpawn.size + this.deferredDespawn.size; }
+  /** ADR-896 diag: queued snapshot/static messages not yet applied (read at dump time only). */
+  get inboxCount(): number { return this.inbox.length; }
+  get inboxBytes(): number { let n = 0; for (const b of this.inbox) n += b.length; return n; }
+  get staticBacklog(): number { return this.staticInbox.length; }
+  /** ADR-896 diag: unacked predicted inputs in flight. */
+  get pendingInputs(): number { return this.pending.length; }
   private readonly deferredSpawn = new Set<number>(); private readonly deferredDespawn = new Set<number>();
   private structUsed = 0; private firstSnapshotDone = false;
 

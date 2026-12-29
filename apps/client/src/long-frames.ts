@@ -101,6 +101,15 @@ export class LongFrameRecorder {
   private worst: LongFrameRecord[] = [];
   private longTasks: { atMs: number; durMs: number }[] = [];
   private running = false;
+  /** ADR-896: sub-threshold frame-time evidence. The 100 ms record threshold hid the
+   *  persistent choppiness the user reports (20-50 ms frames); every heartbeat gap now
+   *  feeds a recent ring (percentiles) + cumulative over-budget counts, split at entry. */
+  private gapRing: number[] = [];
+  private gapCounts = { frames: 0, over16_7: 0, over33: 0, over100: 0, entryFrames: 0, entryOver16_7: 0, entryOver33: 0, entryOver100: 0 };
+  /** ADR-896 entry markers (recorder-relative ms): overlay hide, ready intent, first movement. */
+  private hideAt: number | undefined;
+  private readyAt: number | undefined;
+  private firstMoveAt: number | undefined;
 
   constructor(deps: LongFrameRecorderDeps = {}) {
     this.now = deps.now ?? (() => performance.now());
@@ -147,6 +156,19 @@ export class LongFrameRecorder {
 
   /** Stamp world entry (HUD-ready): records after this carry entry-relative time. */
   markEntry(): void { if (this.entryAt === undefined) this.entryAt = this.now(); }
+  /** ADR-896: entry-phase markers for the dump (first stamp wins). */
+  markHide(): void { if (this.hideAt === undefined) this.hideAt = this.now() - this.t0; }
+  markReady(): void { if (this.readyAt === undefined) this.readyAt = this.now() - this.t0; }
+  markFirstMove(): void { if (this.firstMoveAt === undefined) this.firstMoveAt = this.now() - this.t0; }
+  entryMarkers(): { hideMs: number | undefined; readyMs: number | undefined; firstMoveMs: number | undefined } {
+    return { hideMs: this.hideAt, readyMs: this.readyAt, firstMoveMs: this.firstMoveAt };
+  }
+  /** ADR-896: frame-time histogram — percentiles over the recent gap ring + cumulative counts. */
+  frameHistogram(): { frames: number; window: number; p50: number; p95: number; p99: number; over16_7: number; over33: number; over100: number; entryFrames: number; entryOver16_7: number; entryOver33: number; entryOver100: number } {
+    const s = [...this.gapRing].sort((a, b) => a - b);
+    const pct = (q: number): number => (s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))]! : 0);
+    return { ...this.gapCounts, window: s.length, p50: pct(0.5), p95: pct(0.95), p99: pct(0.99) };
+  }
 
   /** Feed one measured main-thread phase of the current frame (diag-only callers). */
   phase(name: "pump" | "advance" | "poll" | "render", ms: number): void {
@@ -174,6 +196,13 @@ export class LongFrameRecorder {
     const now = this.now();
     const gap = now - this.lastBeat;
     const heap = this.heapMB();
+    if (this.lastBeat >= 0 && gap > 0) { // ADR-896: every gap feeds the histogram
+      const c = this.gapCounts;
+      c.frames++; if (gap > 16.7) c.over16_7++; if (gap > 33) c.over33++; if (gap > 100) c.over100++;
+      if (this.entryAt !== undefined) { c.entryFrames++; if (gap > 16.7) c.entryOver16_7++; if (gap > 33) c.entryOver33++; if (gap > 100) c.entryOver100++; }
+      this.gapRing.push(gap);
+      if (this.gapRing.length > 600) this.gapRing.splice(0, this.gapRing.length - 600);
+    }
     if (this.lastBeat >= 0 && gap > this.thresholdMs) {
       const a = this.accum;
       const atMs = now - this.t0;

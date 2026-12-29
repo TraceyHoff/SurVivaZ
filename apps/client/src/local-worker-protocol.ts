@@ -17,6 +17,8 @@ export interface ServerTelemetry {
   tickWorstMs: number; tickMeanMs: number; deferred: number;
   tickWorstAgeMs: number; topSystem: string; topSystemMs: number;
   persist?: PersistTelemetry;
+  /** ADR-896: server input-queue drops summed over sessions (diag). */
+  inputDrops?: number;
 }
 export type ToWorker =
   | { t: "init"; init: WorkerInit }

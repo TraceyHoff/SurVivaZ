@@ -59,7 +59,9 @@ export class QualityGovernor {
     this.o = { targetMs: 20, floorMs: 1000 / 30, downAfterMs: 5000, upAfterMs: 8000, upRatio: 0.7, cooldownMs: 3000, ...opts };
   }
   get tier(): QualityTier { return QUALITY_TIERS[this.level]!; }
-  reset(level: number, ceiling = this.ceiling): void { this.level = level; this.ceiling = ceiling; this.slow = this.fast = 0; this.failedAt = -1; this.sunOff = false; this.sunFailed = false; this.sunCleared = false; this.sunProbe = 0; }
+  reset(level: number, ceiling = this.ceiling, failedAt = -1): void { this.level = level; this.ceiling = ceiling; this.slow = this.fast = 0; this.failedAt = failedAt; this.sunOff = false; this.sunFailed = false; this.sunCleared = false; this.sunProbe = 0; }
+  /** Level last stepped/demoted down from (-1 none): stepping back up to it needs 4x headroom. Diag/tests. */
+  get failedLevel(): number { return this.failedAt; }
   feed(dtMs: number): boolean {
     if (!(dtMs > 0) || dtMs > 1000) return false; // tab hidden / hitch: ignore
     this.ema += (dtMs - this.ema) * 0.05;
@@ -140,7 +142,10 @@ export class QualityController {
     else if (this.bench && dtMs > 0 && dtMs < 1000) {
       if (this.benchSkip > 0) this.benchSkip--; else this.bench.push(dtMs);
       if (this.bench.length >= 120) { const b = this.bench.sort((a, c) => a - c); const med = b[b.length >> 1]!; this.bench = undefined;
-        const lvl = this.benchAdjust!(med); if (lvl !== this.governor.level) { this.governor.reset(lvl); this.governor.changes++; return this.preset === "auto"; } }
+        // ADR-896: a bench demotion is evidence the demoted-from level failed on this device;
+        // record it as failedAt (like a governor step-down) so the step back up needs the 4x
+        // headroom hysteresis instead of bouncing back within seconds and re-demoting.
+        const lvl = this.benchAdjust!(med); if (lvl !== this.governor.level) { const from = this.governor.level; this.governor.reset(lvl, this.governor.ceiling, lvl < from ? from : -1); this.governor.changes++; return this.preset === "auto"; } }
     }
     const before = this.governor.level; const changed = this.governor.feed(dtMs);
     if (changed || before !== this.governor.level) this.stableMs = 0; else if (dtMs > 0 && dtMs < 1000) this.stableMs += dtMs;

@@ -88,7 +88,7 @@ export interface ClientSession {
   readonly inputQueue: InputCmd[];
   lastSnapshotBytes: number;
   fullSnapshots: number;
-  stats: { commands: number; droppedCommands: number; rateLimited: number; deferred: number; bytesSent: number; lateEdges: number; throttled: number; /** entity-records kept alive by AOI leave hysteresis (interestLinger) */ lingered: number };
+  stats: { commands: number; droppedCommands: number; rateLimited: number; deferred: number; bytesSent: number; lateEdges: number; throttled: number; /** ADR-896: inputs dropped from the over-full queue (diag; policy unchanged) */ inputDrops: number; /** entity-records kept alive by AOI leave hysteresis (interestLinger) */ lingered: number };
   /** Smoothed round-trip time in ms from transport-level ping/pong (-1 until measured). */
   rttMs: number;
   /** Session was created from a stored token via `resumeToken` (e.g. after a server restart). */
@@ -578,7 +578,7 @@ export class NetServer {
     const s: SessionState = {
       clientId: this.nextClientId++, token, conn, lastAckTick: -1, lastReceivedSeq: -1, lastProcessedSeq: -1, lastEdgeSeq: -1, pendingEdges: 0, lastViewTick: -1,
       inputQueue: [], lastSnapshotBytes: 0, fullSnapshots: 0, rttMs: -1, resumed,
-      stats: { commands: 0, droppedCommands: 0, rateLimited: 0, deferred: 0, bytesSent: 0, lateEdges: 0, throttled: 0, lingered: 0 },
+      stats: { commands: 0, droppedCommands: 0, rateLimited: 0, deferred: 0, bytesSent: 0, lateEdges: 0, throttled: 0, lingered: 0, inputDrops: 0 },
       views: new Map(), lastSent: new Int32Array(256), linger: new Map(), static: new StaticSession(), buckets: new Map(), commands: [], events: [],
       pingAt: 0, pingNonce: 0,
       // ADR-547: fresh entry-burst window from the join tick.
@@ -627,7 +627,9 @@ export class NetServer {
     const max = this.opts.maxInputQueue ?? 8;
     if (s.inputQueue.length > max) {
       this.anomaly(s, "inputFlood", `${s.inputQueue.length}`);
-      for (const c of s.inputQueue.splice(0, s.inputQueue.length - max)) if (c.edges) s.pendingEdges = (s.pendingEdges | c.edges) >>> 0; // never lose a pulse
+      const dropped = s.inputQueue.splice(0, s.inputQueue.length - max);
+      s.stats.inputDrops += dropped.length; // ADR-896 diag counter (drop policy unchanged)
+      for (const c of dropped) if (c.edges) s.pendingEdges = (s.pendingEdges | c.edges) >>> 0; // never lose a pulse
     }
   }
 

@@ -120,6 +120,7 @@ import { weaponAtlasSources, installWeaponMenuIcons } from "./adr774-art.js"; //
 import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, noteTrackAtPlayer, snowCoverOf } from "./footprints.js"; // ADR-455
 import { stumpKeys, regrowStageAt, regrowProgress, regrowGrowScale } from "./stumps.js";
 import { RoofTiler, rfxStandIn, roofWallMaterial } from "./roof-tiler.js";
+import { runWarmQueue } from "./panel-warm.js"; // ADR-896: deferred icon painters ride the warm-queue rules
 /** ADR-520: iso px past the screen edges that still count as on screen for vehicle page streaming (the largest sheets ~1000 px). */
 const VEH_VIEW_MARGIN = 600;
 /** `?cam=animal`: debug camera that follows the first ambient animal instead of the player. */
@@ -765,13 +766,19 @@ export class IsoView {
       installAdr784MenuIcons, installAdr790MenuIcons, installAdr790ItemIcons, installGuideArt,
     ];
     const scheduleDeferredIcons = (): void => {
-      let i = 0;
-      const next = (): void => {
-        if (i >= deferredIconPainters.length) return;
-        try { deferredIconPainters[i++]!(); } catch { /* safe no-op */ }
-        if (i < deferredIconPainters.length) setTimeout(next, 0);
-      };
-      setTimeout(next, 0);
+      // ADR-896: each painter is one unsliced 90-250 ms block; the old setTimeout(0) chain ran
+      // them back-to-back from boot resolve straight through world entry, landing in the first
+      // controllable seconds. They now ride the ADR-846/860 warm-queue rules as one-shot units:
+      // genuine idle room, or a timeout slot only while frames are in budget (governor EMA at
+      // its 20 ms target and samples not held for entry) — menu idle still finishes them before
+      // entry; entry churn defers them. The icons are not on screen until a menu opens.
+      runWarmQueue(
+        deferredIconPainters.map((p, i) => ({ name: `deferred-icons-${i}`, oneShot: true, run: () => { p(); return true; } })),
+        {
+          paused: () => typeof document !== "undefined" && document.hidden,
+          overBudget: () => renderer.quality.isHoldingSamples || (renderer.quality.governor.ema ?? Infinity) > 20,
+        },
+      );
     };
     // ADR-387: the Guide's own book icon (its menu entry carried the 📖 emoji) — painted at runtime
     // from the guide-art painter and registered in ICON_DATA, so the pause/settings Guide buttons and

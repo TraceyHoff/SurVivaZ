@@ -13,7 +13,7 @@ import { backendLine, navigatorGpu, startGpuProbe } from "./gpu-probe.js";
 import { webGpuSelectLine } from "./webgpu-select.js";
 import { parityLine } from "./webgpu-parity.js";
 import { LongFrameRecorder } from "./long-frames.js";
-import { buildLongFrameDump, installLongFrameDump, type LongFrameDump, type PerfScenarioInfo } from "./perf-scenarios.js";
+import { buildLongFrameDump, installLongFrameDump, type LongFrameDump, type PerfCounters, type PerfScenarioInfo } from "./perf-scenarios.js";
 import type { ServerTelemetry } from "./local-worker-protocol.js";
 import type { IsoRenderer } from "@engine/render";
 
@@ -29,6 +29,9 @@ export interface DiagSources { renderer(): IsoRenderer | undefined; entities(): 
   serverTelemetry?(): ServerTelemetry | undefined;
   /** ADR-893: context tags for the long-frame recorder (moving/idle, menu, border, tier, save). */
   longFrameTags?(): string[] | undefined;
+  /** ADR-896: additive dump counters sampled at dump-read time (retier/net/tiles/atlas
+   *  sections; diag merges frame histogram + entry markers + drain caps itself). */
+  counters?(): PerfCounters | undefined;
   /** World spawn points (ADR-106) and the seed they were computed for. */
   spawnPoints?(): { seed: number; points: { x: number; y: number }[] } | undefined;
   /** ADR-566: structure dump text (pieces + terrain heights near the camera) on demand; undefined when no world is live. */
@@ -86,6 +89,12 @@ export interface DiagHandle {
   afterRender(): void;
   phase(name: "pump" | "advance" | "poll" | "render", ms: number): void;
   markEntry(): void;
+  /** ADR-896 entry markers (overlay hide / ready intent / first movement). */
+  markHide(): void;
+  markReady(): void;
+  markFirstMove(): void;
+  /** ADR-896: first-view drain outcome (settle/drain cap hits) for the counters section. */
+  noteDrain(r: { settleCapped: boolean; drained: boolean }): void;
   /** The current machine-readable dump (same object window.__survivazLongFrames returns). */
   dump(): LongFrameDump;
   /** Publish ?perf= scenario info into the dump and rewrite the dump node. */
@@ -103,10 +112,18 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
   // (startDiag runs at module scope in main.ts) so entry/loading pauses are captured and
   // each heartbeat sees the previous frame's completed phase split.
   let scenario: PerfScenarioInfo | null = null;
-  const buildDump = (): LongFrameDump => buildLongFrameDump({
-    thresholdMs: longFrames.thresholdMs, records: longFrames.records(), worst: longFrames.worstRecords(),
-    telemetry: src.serverTelemetry?.(), scenario,
-  });
+  const drainCaps = { settleCaps: 0, drainCaps: 0, drains: 0 }; // ADR-896
+  const buildDump = (): LongFrameDump => {
+    const c = src.counters?.() ?? {};
+    if (c.retier) { c.retier.settleCaps = drainCaps.settleCaps; c.retier.drainCaps = drainCaps.drainCaps; c.retier.drains = drainCaps.drains; }
+    else c.retier = { runs: 0, futile: 0, entry: 0, staged: 0, legacy: 0, legacyFirstBuild: 0, ...drainCaps };
+    c.frame = longFrames.frameHistogram();
+    c.entry = longFrames.entryMarkers();
+    return buildLongFrameDump({
+      thresholdMs: longFrames.thresholdMs, records: longFrames.records(), worst: longFrames.worstRecords(),
+      telemetry: src.serverTelemetry?.(), scenario, counters: c,
+    });
+  };
   const longFrames = new LongFrameRecorder({
     tags: () => src.longFrameTags?.() ?? [],
     onRecord: () => dumpNode.update(), // ADR-894: node JSON follows every record
@@ -139,6 +156,10 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     return {
       phase(name, ms): void { longFrames.phase(name, ms); },
       markEntry(): void { longFrames.markEntry(); },
+      markHide(): void { longFrames.markHide(); },
+      markReady(): void { longFrames.markReady(); },
+      markFirstMove(): void { longFrames.markFirstMove(); },
+      noteDrain(r): void { drainCaps.drains++; if (r.settleCapped) drainCaps.settleCaps++; if (!r.drained) drainCaps.drainCaps++; },
       dump: buildDump,
       setScenario(info): void { scenario = info; dumpNode.update(); },
       afterRender(): void { feedFrameStats(); },
@@ -297,6 +318,10 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     // ADR-893: main.ts feeds the frame body's phase timings + the entry stamp (diag/perf only).
     phase(name, ms): void { longFrames.phase(name, ms); },
     markEntry(): void { longFrames.markEntry(); },
+    markHide(): void { longFrames.markHide(); },
+    markReady(): void { longFrames.markReady(); },
+    markFirstMove(): void { longFrames.markFirstMove(); },
+    noteDrain(r): void { drainCaps.drains++; if (r.settleCapped) drainCaps.settleCaps++; if (!r.drained) drainCaps.drainCaps++; },
     dump: buildDump,
     setScenario(info): void { scenario = info; dumpNode.update(); },
     afterRender(): void {

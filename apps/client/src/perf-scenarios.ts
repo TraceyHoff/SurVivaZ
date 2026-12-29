@@ -117,6 +117,18 @@ export interface PerfScenarioInfo {
   detail?: Record<string, unknown>;
 }
 
+/** ADR-896: additive counters section (dump v1-compatible). Every field optional: a
+ *  section is absent until its source exists (no renderer/session yet). Sampled at dump
+ *  read time from cheap getters — zero cost in normal play (no diag/perf = no dump). */
+export interface PerfCounters {
+  retier?: { runs: number; futile: number; entry: number; staged: number; legacy: number; legacyFirstBuild: number; settleCaps: number; drainCaps: number; drains: number };
+  net?: { inbox: number; inboxBytes: number; inboxMax: number; inboxBytesMax: number; coalesced: number; staticBacklog: number; staticBacklogMax: number; pendingInputs: number; correctionLast: number; correctionMax: number; snapshots: number };
+  tiles?: { msgs: number; bytes: number };
+  atlas?: { evictions: number; refusals: number; refusalBackoffHits: number; pageFaults: number; fallbackStep: number; fallbackName: string; hotScale: number; coldScale: number; pagesQ: number; pagesI: number };
+  frame?: { frames: number; window: number; p50: number; p95: number; p99: number; over16_7: number; over33: number; over100: number; entryFrames: number; entryOver16_7: number; entryOver33: number; entryOver100: number };
+  entry?: { hideMs: number | undefined; readyMs: number | undefined; firstMoveMs: number | undefined };
+}
+
 export interface LongFrameDump {
   version: 1;
   thresholdMs: number;
@@ -126,8 +138,12 @@ export interface LongFrameDump {
   server: {
     tickWorstMs: number; tickMeanMs: number; deferred: number;
     tickWorstAgeMs: number; topSystem: string; topSystemMs: number;
+    /** ADR-896: inputs the server dropped from over-full per-session queues. */
+    inputDrops?: number;
   } | null;
   scenario: PerfScenarioInfo | null;
+  /** ADR-896 additive: see PerfCounters. */
+  counters?: PerfCounters;
 }
 
 /** Pure dump builder (unit-tested): telemetry splits into persist + srvTick summary. */
@@ -137,6 +153,7 @@ export function buildLongFrameDump(o: {
   worst: readonly LongFrameRecord[];
   telemetry?: ServerTelemetry | undefined;
   scenario?: PerfScenarioInfo | null | undefined;
+  counters?: PerfCounters | undefined;
 }): LongFrameDump {
   const t = o.telemetry;
   return {
@@ -148,8 +165,10 @@ export function buildLongFrameDump(o: {
     server: t ? {
       tickWorstMs: t.tickWorstMs, tickMeanMs: t.tickMeanMs, deferred: t.deferred,
       tickWorstAgeMs: t.tickWorstAgeMs, topSystem: t.topSystem, topSystemMs: t.topSystemMs,
+      ...(t.inputDrops !== undefined ? { inputDrops: t.inputDrops } : {}),
     } : null,
     scenario: o.scenario ?? null,
+    ...(o.counters ? { counters: o.counters } : {}),
   };
 }
 

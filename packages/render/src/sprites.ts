@@ -817,13 +817,15 @@ export class SpriteBatch {
   /** ADR-123: per (entity, layer slot) last resolved frame, drawn while the current one is not resident */
   /** ADR-220: atlas layout the held frames (entry/atlas indices) belong to; a rebuild renumbers both. */
   private lastGoodLayout = -1;
-  private lastGood = new Map<string, { sprite: number; atlas: number; entry: number; ax: number; ay: number }>();
+  /** ADR-896: held entries carry sprite/atlas keys + frame so they re-resolve across a layout
+   *  change instead of being dropped (the entry/atlas indices are layout-local; keys are not). */
+  private lastGood = new Map<string, { sprite: number; atlas: number; entry: number; ax: number; ay: number; spriteKey: string | undefined; atlasKey: string | null; frame: number; layout: number }>();
   lastGoodHits = 0;
   /** ADR-188: layers drawn for a character that has never been fully composited (first sight while its pages stream). */
   partialLayers = 0;
   /** ADR-188: prefetch-ring page requests/touches this session. */
   prefetches = 0;
-  private layerPlan: { l: CachedLayer; j: number; faceL: boolean; rdy: boolean; atlas: number; entry: number; ax: number; ay: number }[] = [];
+  private layerPlan: { l: CachedLayer; j: number; faceL: boolean; rdy: boolean; atlas: number; entry: number; ax: number; ay: number; frame: number }[] = [];
   /** Chunk screen bounds (any height up to 1024 px above ground) against the view rect grown by 512 px. */
   private chunkOnScreen(cx: number, cy: number, r: Rect, hw: number, hh: number): boolean {
     const vr = viewRect(cx * CHUNK_SIZE, cy * CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE, this.iso.view ?? 0); // ADR-253: view-space square
@@ -1567,8 +1569,11 @@ export class SpriteBatch {
         // its previous fully-composited look (each slot's last good frame) instead of drawing a partial set (pale body-only
         // flash, hair dropping out and back); the composite is only refreshed (lastGood) when every layer is resident.
         // ADR-220: held entries are frame-table / atlas indices of the layout they were recorded in; after a rebuild they
-        // point at other frames (a stranger's sleeve on the torso, a shifted UV rect) - never replay them across layouts
-        if (this.lastGoodLayout !== atlas.layoutVersion) { this.lastGood.clear(); this.lastGoodLayout = atlas.layoutVersion; }
+        // point at other frames (a stranger's sleeve on the torso, a shifted UV rect) - never replay them across layouts.
+        // ADR-896: instead of dropping every held layer at a re-tier (the pop-out the user sees), each entry
+        // re-resolves lazily by sprite/atlas key + frame on first use in the new layout (below); an entry whose
+        // sprite or atlas vanished is dropped there. Anchors are 1x px and layout-independent.
+        if (this.lastGoodLayout !== atlas.layoutVersion) this.lastGoodLayout = atlas.layoutVersion;
         const plan = this.layerPlan; let pn = 0; let complete = true;
         for (const l of layers) {
           if (l === bodyL) continue; j++;
@@ -1586,19 +1591,28 @@ export class SpriteBatch {
           // re-tiered to the cold (downscaled) size under a full-res body (soft hair edge -> scalp shows at the hairline)
           if (rdy && lr.atlas >= 0) atlas.markUsedAt(lr.atlas);
           if (nearC && this.nearN < this.nearInfo.length) { const ni = this.nearInfo[this.nearN]!; if (ni.e === e) { ni.layers++; if (rdy) ni.resident++; else ni.missing.push(l.slot); const pi = atlas.pageInfo(l.sprite); ni.scale = Math.min(ni.scale, pi.scale); } }
-          if (pn >= plan.length) plan.push({ l, j: 0, faceL: false, rdy: false, atlas: -1, entry: 0, ax: 0, ay: 0 });
-          const q = plan[pn++]!; q.l = l; q.j = j; q.faceL = faceL; q.rdy = rdy; q.atlas = lr.atlas; q.entry = lr.entry; q.ax = lr.ax; q.ay = lr.ay;
+          if (pn >= plan.length) plan.push({ l, j: 0, faceL: false, rdy: false, atlas: -1, entry: 0, ax: 0, ay: 0, frame: 0 });
+          const q = plan[pn++]!; q.l = l; q.j = j; q.faceL = faceL; q.rdy = rdy; q.atlas = lr.atlas; q.entry = lr.entry; q.ax = lr.ax; q.ay = lr.ay; q.frame = lr.frame;
           if (!rdy) complete = false;
         }
         for (let pi = 0; pi < pn; pi++) {
           const q = plan[pi]!; const l = q.l; const faceL = q.faceL; const lp = faceL ? prio * 0.25 : prio;
-          const lgk = `${e}|${l.slot}`; const g = this.lastGood.get(lgk);
+          const lgk = `${e}|${l.slot}`; let g = this.lastGood.get(lgk);
+          if (g && g.layout !== atlas.layoutVersion) {
+            // ADR-896: re-resolve the held layer in the new layout by key; drop it if the
+            // sprite/atlas is gone (never replay a stale index — ADR-220).
+            const sid = g.spriteKey !== undefined ? atlas.spriteIdForKey(g.spriteKey) : g.sprite;
+            const r = sid !== undefined && g.atlasKey ? atlas.heldFrameEntry(g.atlasKey, g.frame) : null;
+            if (sid !== undefined && r) { g.sprite = sid; g.atlas = r.atlas; g.entry = r.entry; g.layout = atlas.layoutVersion; }
+            else { this.lastGood.delete(lgk); g = undefined; }
+          }
           const gr = !!g && (g.atlas >= 0 ? atlas.pageReadyAt(g.atlas, lp) : atlas.pageReady(g.sprite, lp));
           const lsrc = layerSource(complete, q.rdy, g ? g.sprite : -1, gr, l.sprite);
           if (lsrc === "skip") continue;
           if (complete) {
-            if (g) { g.sprite = l.sprite; g.atlas = q.atlas; g.entry = q.entry; g.ax = q.ax; g.ay = q.ay; }
-            else { if (this.lastGood.size > 8192) this.lastGood.clear(); this.lastGood.set(lgk, { sprite: l.sprite, atlas: q.atlas, entry: q.entry, ax: q.ax, ay: q.ay }); }
+            const rec = { sprite: l.sprite, atlas: q.atlas, entry: q.entry, ax: q.ax, ay: q.ay, spriteKey: atlas.spriteKey(l.sprite), atlasKey: q.atlas >= 0 ? atlas.atlasKeyAt(q.atlas) : null, frame: q.frame, layout: atlas.layoutVersion };
+            if (g) Object.assign(g, rec);
+            else { if (this.lastGood.size > 8192) this.lastGood.clear(); this.lastGood.set(lgk, rec); }
           }
           if (lsrc === "held") { lr.entry = g!.entry; lr.ax = g!.ax; lr.ay = g!.ay; this.lastGoodHits++; }
           else { lr.entry = q.entry; lr.ax = q.ax; lr.ay = q.ay; if (lsrc === "partial") this.partialLayers++; }
