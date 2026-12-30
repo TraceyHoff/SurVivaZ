@@ -237,7 +237,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     });
     mountUi(btn);
   }
-  let t0 = performance.now(), k0 = src.tick(), rate = 0, pixel = "?", glErr = 0, want = true;
+  let t0 = performance.now(), k0 = src.tick(), rate = 0, pixel = "?", glErr = 0, want = true, wantN = 0; // ADR-901: readPixels sync-flush only every 4th readout (2 s), not 500 ms
   // ADR-795: hitch attribution per readout window — worst single frame time (afterRender deltas, not
   // the 500 ms average the rate line smooths away), terrain builds accumulated per frame, atlas page-in
   // backlog, and the worst snapshot inter-arrival gap: the client-visible proxy for sim-worker stalls
@@ -247,7 +247,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
   // burst queued and drained inside the window), visible-path terrain builds, and re-tiers run.
   let pagesQMax = 0, pagesIMax = 0, visitBuilds = 0, retierRuns = 0;
   setInterval(() => {
-    const now = performance.now(), k = src.tick(); rate = ((k - k0) * 1000) / (now - t0); t0 = now; k0 = k; want = true;
+    const now = performance.now(), k = src.tick(); rate = ((k - k0) * 1000) / (now - t0); t0 = now; k0 = k; want = (++wantN % 4 === 0);
     const r = src.renderer(); const L: string[] = [];
     // ADR-600: first, so a phone screenshot of the (long) overlay always carries it.
     const br = src.buildingReport?.(); if (br) L.push(...br);

@@ -104,7 +104,7 @@ const resolveCaches = (env: PaintedCacheEnv): PaintedCaches | undefined => {
  *  unavailable — either way the atlas painted). Additive counters, sampled at dump time.
  *  ADR-900: + workerFallbacks (groups whose Worker paint failed and repainted on the main
  *  thread — previously uncounted, so a dead worker pool looked like slow painting). */
-export const paintedCacheStats = { hits: 0, misses: 0, stores: 0, workerFallbacks: 0 };
+export const paintedCacheStats = { hits: 0, misses: 0, stores: 0, workerFallbacks: 0, storeFailures: 0, lookupErrors: 0, storesPending: 0 }; // ADR-901: failures counted, not swallowed
 
 /**
  * ADR-899: memoized `caches.open` — every lookup/store/prune used to open the bucket again
@@ -178,7 +178,7 @@ export async function lookupPaintedBlobURL(atlasKey: string, specHash: string, e
     liveKeys.add(key);
     paintedCacheStats.hits++;
     return { url: createPaintedObjectURL(blob, env), bytes: blob.size };
-  } catch { paintedCacheStats.misses++; return undefined; }
+  } catch { paintedCacheStats.misses++; paintedCacheStats.lookupErrors++; return undefined; }
 }
 
 /**
@@ -223,10 +223,10 @@ export function storePaintedBlob(atlasKey: string, specHash: string, blob: Blob,
       if (!caches) return;
       await (await openPainted(caches)).put(key, new Response(blob, { headers: { "Content-Type": "image/png" } }));
       paintedCacheStats.stores++;
-    } catch { /* best-effort: painting already succeeded, boot must not fail */ }
+    } catch { paintedCacheStats.storeFailures++; /* ADR-901: counted (quota/private previously looked like a healthy cold boot forever); boot still must not fail */ }
   })();
-  pendingStores.add(p);
-  void p.finally(() => pendingStores.delete(p));
+  pendingStores.add(p); paintedCacheStats.storesPending = pendingStores.size;
+  void p.finally(() => { pendingStores.delete(p); paintedCacheStats.storesPending = pendingStores.size; });
   return p;
 }
 
@@ -304,4 +304,15 @@ export async function deletePaintedCache(env: PaintedCacheEnv = {}): Promise<boo
     openMemo.get(caches)?.delete(PAINTED_CACHE_NAME); // ADR-899: never reuse a deleted bucket's handle
     return await caches.delete(PAINTED_CACHE_NAME);
   } catch { return false; }
+}
+
+/** ADR-901: ask the browser to keep our storage (painted bucket + art cache) across
+ *  eviction pressure. Best-effort, never throws; returns persisted state when known. */
+export async function requestPersistentStorage(): Promise<boolean | undefined> {
+  try {
+    const st = (globalThis as { navigator?: { storage?: { persist?: () => Promise<boolean>; persisted?: () => Promise<boolean> } } }).navigator?.storage;
+    if (!st?.persist) return undefined;
+    if (st.persisted && await st.persisted()) return true;
+    return await st.persist();
+  } catch { return undefined; }
 }

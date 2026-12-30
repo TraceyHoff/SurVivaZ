@@ -47,13 +47,16 @@ describe("ADR-660: futile re-tiers stop", () => {
     expect(await a.retier(2 * RETIER_FAST_GAP_FRAMES)).toBe(true);
     expect(rebuilds()).toBe(2);
   });
-  it("a cold drawn sheet stays liftable under a futile fit (cold -> hot raises it by construction)", async () => {
-    const { a } = withAtlases(["nature_critters_a", "furniture"]);
+  it("ADR-901: cold drawn sheets batch after a futile fit (one sheet no longer re-arms a rebuild; eight do)", async () => {
+    const coldKeys = Array.from({ length: 8 }, (_, i) => `cold_sheet_${i}`);
+    const { a } = withAtlases(["nature_critters_a", ...coldKeys]);
     a.recentlyUsed.add("nature_critters_a");
     await a.retier(RETIER_FAST_GAP_FRAMES); // futile: x0.5 stays x0.5
     expect(a.retierStats.futile).toBe(1);
-    a.atlases[1].cold = true; a.recentlyUsed.add("furniture"); // drawn cold at x0.25 < hot x0.5
-    expect(a.needsRetier).toBe(true);
+    a.atlases[1].cold = true; a.recentlyUsed.add(coldKeys[0]); // one drawn cold at x0.25 < hot x0.5
+    expect(a.needsRetier).toBe(false); // ADR-901 batch gate (was: immediately liftable)
+    for (let i = 1; i < 8; i++) { a.atlases[1 + i].cold = true; a.recentlyUsed.add(coldKeys[i]); }
+    expect(a.needsRetier).toBe(true); // batch of 8 cold candidates re-opens the rebuild
   });
   it("a changed fit (budget or either scale) reopens hot sheets", async () => {
     const { a } = withAtlases(["nature_critters_a", "nature_critters_b"]);

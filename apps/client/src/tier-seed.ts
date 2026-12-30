@@ -34,3 +34,21 @@ export function saveTierSeed(atlas: TierSeedAtlas | undefined, s: Store | undefi
     s.setItem(TIER_SEED_KEY, JSON.stringify({ budget: atlas.textureBudgetMB, keys })); return keys.length;
   } catch { return 0; }
 }
+
+/** ADR-901: union-save — merge the current snapshot into the stored seed (same budget)
+ *  instead of overwriting, capped. The old overwrite at entry+5s kept only ~69 sheets;
+ *  every entry sheet outside the seed re-armed a futile settle next boot. */
+export function saveTierSeedUnion(atlas: TierSeedAtlas | undefined, s: Store | undefined = store()): number {
+  if (!atlas?.tierSnapshot || !s) return 0;
+  try {
+    const snap = atlas.tierSnapshot(); if (!snap.length) return 0;
+    let prev: string[] = [];
+    try {
+      const v = JSON.parse(s.getItem(TIER_SEED_KEY) ?? "null") as { budget?: number; keys?: unknown } | null;
+      if (v && v.budget === atlas.textureBudgetMB && Array.isArray(v.keys)) prev = v.keys.filter((k): k is string => typeof k === "string");
+    } catch { prev = []; }
+    const keys = [...new Set([...prev, ...snap])].slice(0, TIER_SEED_MAX);
+    s.setItem(TIER_SEED_KEY, JSON.stringify({ budget: atlas.textureBudgetMB, keys }));
+    return keys.length;
+  } catch { return 0; }
+}

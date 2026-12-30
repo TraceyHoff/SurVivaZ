@@ -141,7 +141,7 @@ export class NetClient {
   private readonly interpStore: ComponentStore;
   stats = { snapshots: 0, dropped: 0, reconciliations: 0, lastCorrection: 0, maxCorrection: 0, snaps: 0, jitterTicks: 0, deferredSpawns: 0, deferredDespawns: 0,
     /** ADR-896 diag: snapshots skipped by inbox coalescing, inbox/static backlog high-water marks. */
-    coalesced: 0, inboxMax: 0, inboxBytesMax: 0, staticBacklogMax: 0 };
+    coalesced: 0, inboxMax: 0, inboxBytesMax: 0, staticBacklogMax: 0, staticDeferred: 0 };
   private ticksSinceSnap = 0; private jitterEwma = 0; private adaptiveDelay = 0;
   private readonly opts: NetClientOptions;
   readonly commands: MessageRegistry;
@@ -360,7 +360,16 @@ export class NetClient {
     this.ticksSinceSnap += 1;
     const sin = this.staticInbox; this.staticInbox = [];
     if (sin.length > this.stats.staticBacklogMax) this.stats.staticBacklogMax = sin.length; // ADR-896 diag
-    for (const bytes of sin) { const r = new BitReader(bytes); readHeader(r); this.statics.handle(r, bytes.length); } // reliable, in order
+    // ADR-901: budget static applies per network tick (64 KiB / 32 msgs, order preserved,
+    // remainder next tick). After a stall the whole queued backlog applied in one adv phase
+    // (unbounded catch-up lump); entry burst (32 KiB) still lands in one tick.
+    let sBytes = 0, sDone = 0;
+    for (const bytes of sin) {
+      if (sDone > 0 && (sDone >= 32 || sBytes + bytes.length > 65536)) break;
+      const r = new BitReader(bytes); readHeader(r); this.statics.handle(r, bytes.length); // reliable, in order
+      sBytes += bytes.length; sDone++;
+    }
+    if (sDone < sin.length) { this.staticInbox = sin.slice(sDone).concat(this.staticInbox); this.stats.staticDeferred += sin.length - sDone; }
     const inbox = this.inbox; this.inbox = [];
     let reconcileSeq: number | undefined;
     // ADR-847: coalesce inbox when a later full snapshot supersedes earlier queued snapshots (avoids 20-40x back-to-back applyState churn after a hitch)

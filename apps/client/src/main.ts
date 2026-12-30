@@ -12,7 +12,7 @@ import { mountNameTags } from "./name-tags.js";
 import { mountTargetMarker } from "./target-marker.js";
 import { mountPetStatus } from "./pet-status.js";
 import { isWorldReady, waitForWorldReady } from "./ready.js";
-import { saveTierSeed, type TierSeedAtlas } from "./tier-seed.js";
+import { saveTierSeedUnion, type TierSeedAtlas } from "./tier-seed.js";
 import { describeDrainOutcome, drainUntilRendered } from "./first-view-drain.js";
 import { mountSnapOverlay } from "./snap-overlay.js";
 import { deleteIndexedDb, lastPlayedKey } from "./delete-progress.js";
@@ -28,7 +28,7 @@ import { mountUi } from "./ui-root.js";
 import { showRenderError, glInfo } from "./glcheck.js";
 import { BUILD_HASH, errorLog, installGlobalErrorCapture, logRecoverable } from "./error-log.js";
 import { dynImport, raceDeadline } from "./stale-build.js"; // ADR-681: lazy imports heal deploy skew by reloading once
-import { assetBytes, assetCacheName, assetHashGate, versionedAssetUrl, setAssetCacheVersion, loadAssetContentHashes, contentHashOf, setRenderErrorSink, Sprite } from "@engine/render";
+import { assetBytes, assetCacheName, assetHashGate, versionedAssetUrl, setAssetCacheVersion, loadAssetContentHashes, contentHashOf, setRenderErrorSink, Sprite, planCacheStats, packStats } from "@engine/render";
 import { startDiag } from "./diag.js";
 import { PERF_DEFAULT_MS, PERF_SEED, PERF_SETUP_TIMEOUT_MS, markPerfError, parsePerfParam, perfDbName, perfMsOverride, perfSlot, runPerfScenario, type PerfScenario } from "./perf-scenarios.js"; // ADR-894
 import { installFullscreenRestore, exitFullscreen } from "./fullscreen.js";
@@ -61,7 +61,7 @@ import { stanceMode, StanceMode, liftableNear, bedNear } from "@engine/gameplay"
 import { BODY_TYPES, cosmeticsHashes, createGameLoop, World, PlayerId, Transform, PrevTransform, lerp, entityIndex, InputState, type FixedLoop, type Entity } from "@engine/core";
 import { TileMap, worldToScreen, screenToWorld, DEFAULT_ISO, ProceduralGenerator, computeSpawnPoints, CHUNK_SIZE, tileToChunk, tileToLocal } from "@engine/world";
 import { structureDumpText, collectStructureDump, type StructureDumpPiece } from "./structure-dump.js";
-import { paintedCacheStats } from "./painted-cache.js"; // ADR-899 diag counters (leaf module: TDZ-safe at startDiag)
+import { paintedCacheStats, flushPaintedStores, requestPersistentStorage } from "./painted-cache.js"; // ADR-899 diag counters (leaf module: TDZ-safe at startDiag)
 import { buildingFaceReport } from "./building-diag.js";
 import { InputSystem, AimResolver, DEFAULT_ACTIONS, DEFAULT_CONTEXTS, DEFAULT_PROFILES, DEFAULT_TOUCH_LAYOUTS } from "@engine/input";
 import { attachBrowserInput } from "@engine/input/browser";
@@ -507,9 +507,9 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
         seedRequested: at.tierSeedStats?.requested ?? 0, seedApplied: at.tierSeedStats?.applied ?? 0,
         tintBitDropped: at.tintBitDropped, sideBitDropped: at.sideBitDropped,
         paintedHits: paintedCacheStats.hits, paintedMisses: paintedCacheStats.misses, paintedStores: paintedCacheStats.stores,
-        paintedWorkerFallbacks: paintedCacheStats.workerFallbacks } } : {}),
+        paintedWorkerFallbacks: paintedCacheStats.workerFallbacks, paintedStoreFailures: paintedCacheStats.storeFailures, paintedLookupErrors: paintedCacheStats.lookupErrors, paintedStoresPending: paintedCacheStats.storesPending, planCacheHits: planCacheStats.hits, planCacheMisses: planCacheStats.misses, planCacheStores: planCacheStats.stores, packRuns: packStats.runs, packHits: packStats.hits } } : {}),
       ...(cl ? { net: { inbox: cl.inboxCount, inboxBytes: cl.inboxBytes, inboxMax: cl.stats.inboxMax, inboxBytesMax: cl.stats.inboxBytesMax,
-        coalesced: cl.stats.coalesced, staticBacklog: cl.staticBacklog, staticBacklogMax: cl.stats.staticBacklogMax,
+        coalesced: cl.stats.coalesced, staticBacklog: cl.staticBacklog, staticBacklogMax: cl.stats.staticBacklogMax, staticDeferred: cl.stats.staticDeferred,
         pendingInputs: cl.pendingInputs, correctionLast: cl.stats.lastCorrection, correctionMax: cl.stats.maxCorrection,
         snapshots: cl.stats.snapshots },
         tiles: { msgs: cl.tiles.stats.fulls + cl.tiles.stats.deltas + cl.tiles.stats.hits, bytes: cl.tiles.stats.bytes } } : {}),
@@ -997,7 +997,7 @@ const stampRetierClock = (): void => {
 };
 /** ADR-662: store the entry view's drawn atlas set (a few seconds in, once the first frames have drawn it) so the
  *  next boot's atlas plan starts from it (tier-seed.ts). */
-const rememberTierPlan = (): void => { if (perfScenario) return; /* ADR-894: a perf entry must not overwrite the player tier plan */ setTimeout(() => { const n = saveTierSeed(iso?.renderer.atlas as unknown as TierSeedAtlas | undefined); if (n) loadCost.note(`tier plan remembered: ${n} atlases`); }, 5000); };
+const rememberTierPlan = (): void => { if (perfScenario) return; /* ADR-894: a perf entry must not overwrite the player tier plan */ const save = (): void => { const n = saveTierSeedUnion(iso?.renderer.atlas as unknown as TierSeedAtlas | undefined); if (n) loadCost.note(`tier plan remembered: ${n} atlases`); }; save(); setTimeout(save, 5000); }; // ADR-901: union at entry + entry+5s (thin seed re-armed futile settles)
 /** ADR-643: instant probe — is the view already fully rendered? (Zero-timeout page-in probe plus
  *  the render state; a complete frame follows within a frame or two of all three clearing.) */
 const viewRenderedNow = async (): Promise<boolean> => {
@@ -1079,6 +1079,17 @@ const drainFirstView = async (progress?: (fraction: number, label: string) => vo
   if (r.warmup) loadCost.note(`world-entry warm-up: ${r.warmup.resident}/${r.warmup.requested + r.warmup.alreadyResident} first-view pages resident in ${r.warmup.ms}ms${r.warmup.refused ? ` (${r.warmup.refused} refused, fallback + retry in play)` : r.warmup.timedOut ? ` (timed out, ${r.warmup.stillPending} pending)` : ""}`);
   loadCost.note(r.drain.drained ? `first-view pages drained in ${r.drain.ms}ms` : `${r.drain.pending} queued page(s) still pending after ${r.drain.ms}ms`);
   loadCost.note(describeDrainOutcome(r)); // ADR-898: names the actual outstanding sub-conditions
+  // ADR-901: painted stores must LAND before entry completes. ADR-900 made them
+  // fire-and-forget; on the phone they then competed with registry/entry storage work and
+  // a reload (or quota failure, previously uncounted) left every warm boot repainting
+  // ~21 s. The loading screen is still up here, so awaiting them (bounded) trades a
+  // one-time cold-boot wait for warm boots that actually hit. Persist request rides along.
+  if (paintedCacheStats.storesPending > 0) {
+    const f0 = performance.now();
+    await Promise.race([flushPaintedStores(), new Promise((res) => setTimeout(res, 10000))]);
+    loadCost.note(`painted stores flushed in ${Math.round(performance.now() - f0)}ms (pending ${paintedCacheStats.storesPending}, failures ${paintedCacheStats.storeFailures})`);
+  }
+  void requestPersistentStorage();
 };
 const signalReady = async (): Promise<void> => {
   const t0 = performance.now();

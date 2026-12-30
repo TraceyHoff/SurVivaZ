@@ -556,6 +556,19 @@ export const resizeStats = { runs: 0, hits: 0, yields: 0, waitMs: 0, runMs: 0 };
  *  pattern as resizeStats). A fitBudget run that repeats identical (h, c, pin) packings across its
  *  reserve tries and the idle-demotion loop should show hits > 0 and runs well under invocations. */
 export const packStats = { runs: 0, hits: 0 };
+/** ADR-901: persisted fit-plan cache outcomes (warm boot skips the planFit search). */
+export const planCacheStats = { hits: 0, misses: 0, stores: 0 };
+const PLAN_CACHE_KEY = "survivaz.planFit.v1";
+function planStore(): { getItem(k: string): string | null; setItem(k: string, v: string): void } | undefined {
+  try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
+}
+function hashPlanFingerprint(text: string): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) { const ch = text.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+}
 const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const nextFrame = (): Promise<void> => new Promise<void>((r) => { if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(r, 0)); else setTimeout(r, 0); });
 let yieldImpl = nextFrame; let sliceClock = now;
@@ -1483,6 +1496,10 @@ export class AtlasManager {
     if (!this.wear2xFutile && wp && wp.k === 1 && this.charFootprint > 1 && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(2)) return "wear-2x"; // magnified doll on a 1x wear pool: lift to the @2x pages
     if (this.groundRetierDue) return "ground"; // ADR-829: winter/fall/spring ground pages booted unpinned at 1x/0.5x lift to crisp @2x/1x on reload
     if (this.coldDownscale >= 1 && this.downscale >= 1) return "none";
+    // ADR-901: count drawn cold candidates for the futile-batch gate (see liftKind).
+    let coldCandidates = 0;
+    for (const a of this.atlases) if (!a.lazy && a.cold && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1) coldCandidates++;
+    this.coldBatchDue = coldCandidates >= 8;
     for (const a of this.atlases) {
       if (a.lazy || !this.recentlyUsed.has(a.key) || !this.retierOpen(a) || this.scaleOf(a) >= 1) continue;
       const kind = this.liftKind(a); if (kind) return `atlas-${kind}`;
@@ -1520,7 +1537,17 @@ export class AtlasManager {
    */
   private liftKind(a: { key: string; cold?: boolean }): "cold" | "fidelity" | "hot" | undefined {
     const futileOpen = this.futileFit !== this.fitSig();
-    if (a.cold) return this.coldDownscale < this.downscale || futileOpen ? "cold" : undefined;
+    // ADR-901: cold clause strictly requires a classification lift (cold < hot); the old
+    // `|| futileOpen` fired guaranteed-futile rebuilds when cold == hot. After a futile
+    // rebuild, cold sheets batch: one newly drawn cold sheet no longer re-arms a full
+    // rebuild (the futile settle loop) — retierTrigger counts the batch.
+    if (a.cold) {
+      // Demotion recovery stays immediate: a sheet re-tiered at a higher scale and since
+      // demoted (task17 zombies pinned 1x -> cold 0.5, cold == hot) re-opens at once;
+      // the batch gate is only for newly drawn cold sheets after a futile rebuild.
+      const demoted = (this.retierScale.get(a.key) ?? 0) > this.scaleOf(a as AtlasRT);
+      return demoted || (this.coldDownscale < this.downscale && (futileOpen || this.coldBatchDue)) ? "cold" : undefined;
+    }
     if (!futileOpen) return undefined;
     if (FIDELITY_ATLAS_RE.test(a.key) && !this.pinnedKeys.has(a.key)) return "fidelity";
     if (this.plannedUsedEmpty) return "hot";
@@ -1530,6 +1557,8 @@ export class AtlasManager {
    *  stubs / first settle), recorded at each planFit. A seeded boot plan records false, so the
    *  entry settle does not re-run a plan the seed already informed. */
   private plannedUsedEmpty = true;
+  /** ADR-901: >=8 drawn cold candidates since a futile rebuild (set by retierTrigger). */
+  private coldBatchDue = false;
   /** ADR-574: the re-tier need is driven by a CREATURE sheet (animals / pets / critters) that is actually
    *  drawn (recentlyUsed), resident, still below full res and still allowed to ask (retierOpen). Such a sheet
    *  is on screen in front of the player, so its rebuild skips the ADR-190 hysteresis below. */
@@ -2614,6 +2643,37 @@ export class AtlasManager {
     const pinSet = (): boolean[] | null => pin === 2 ? pinned : pin === 1 ? visCorePin : pin === 5 ? creatureTierPin : pin === 4 ? baseCorePin : pin === 3 ? corePin : null;
     const scaleOf = (i: number, h: number, c: number): number => { const a = list[i]!; const p = (pinSet()?.[i] ?? false) || (creatureGuaranteed && creaturePin[i]!) || (charGuaranteed && charPin[i]!); return Math.min(caps[i]!, a.cold ? c : p ? 1 : h); };
     const dims = (h: number, c: number) => list.map((a, i) => { const k = scaleOf(i, h, c); return { ...a, img: { width: Math.max(1, Math.floor(a.img!.width * k)), height: Math.max(1, Math.floor(a.img!.height * k)) } as ImageLike }; });
+    // ADR-901: persisted fit plan. The search cost 10.752 s of the phone's warm boot and
+    // is a pure function of (budget, layerSize, reserve/keep/floor, ground seasons,
+    // drawn set, per-atlas key/dims/count/scale/cold/side flags) — all fingerprinted
+    // here. A hit replays the identical (h, c, pin, demoted cold set, pinned set) and
+    // packs once; any input change misses and searches exactly as before.
+    const planFp = hashPlanFingerprint(JSON.stringify([this.textureBudgetMB, S, reserveBytes, keepBytes, floorBytes,
+      this.groundPinSeason, this.groundPinSeason2 ?? "", [...this.recentlyUsed].sort(),
+      list.map((a) => [a.key, a.img!.width, a.img!.height, a.count, a.scale, a.cold ? 1 : 0, a.emis ? 1 : 0,
+        a.masks.sheen ? 1 : 0, a.masks.sway ? 1 : 0, a.masks.tintmask ? 1 : 0])]));
+    const store901 = planStore();
+    if (store901) {
+      try {
+        const cached = JSON.parse(store901.getItem(PLAN_CACHE_KEY) ?? "null") as
+          { fp?: string; h?: number; c?: number; pin?: number; demoted?: number; keptReserve?: number; coldKeys?: string[]; pinnedKeys?: string[] } | null;
+        if (cached && cached.fp === planFp && typeof cached.h === "number" && typeof cached.c === "number") {
+          planCacheStats.hits++;
+          const coldSet = new Set(cached.coldKeys ?? []);
+          for (const a of list) if (coldSet.has(a.key)) a.cold = true;
+          pin = cached.pin ?? 0;
+          this.downscale = cached.h; this.coldDownscale = cached.c;
+          this.pinnedKeys = new Set(cached.pinnedKeys ?? []);
+          const keptReserve901 = cached.keptReserve ?? reserveBytes;
+          this.fitInfo = { reserveMB: Math.round(keptReserve901 / 1048576), reserveWantedMB: Math.round(reserveBytes / 1048576),
+            demoted: cached.demoted ?? 0, pinned: [...this.pinnedKeys], keepMB: Math.round(keepBytes / 1048576), floorMB: Math.round(floorBytes / 1048576) };
+          await yieldStartupSlice(); this.pack(dims(cached.h, cached.c));
+          list.forEach((a, i) => { a.fitK = scaleOf(i, cached.h!, cached.c!); });
+          return { search: now() - s0 };
+        }
+        planCacheStats.misses++;
+      } catch { planCacheStats.misses++; }
+    }
     const fits1 = async (h: number, budget: number): Promise<number | null> => {
       const anyCold = list.some((a) => a.cold);
       for (let c = h; c >= MIN_ATLAS_DOWNSCALE; c /= 2) { await yieldStartupSlice(); this.pack(dims(h, c)); if (this.planEstimate(list) <= budget) return c; if (!anyCold) break; }
@@ -2670,7 +2730,30 @@ export class AtlasManager {
     for (const r of [reserveBytes, keepBytes + (reserveBytes - keepBytes) / 2, keepBytes + (reserveBytes - keepBytes) / 4, keepBytes]) { const c = await fits(1, full - r); if (c !== null) { best = [1, c]; keptReserve = r; break; } }
     if (!best && this.recentlyUsed.size) {
       const idle = list.filter((a, i) => !a.cold && !visPin[i] && !basePin[i] && !this.recentlyUsed.has(a.key) && !CRISP_ATLAS_RE.test(a.key) && !CORE_PIN_RE.test(a.key)) /* ADR-145: creature sheets stay full res; pinned visible art (ground/furniture/buildings) is never demoted to cold, or its 1x pin would be overridden by the cold scale; ADR-438: the core pin set is never demoted either (a cold atlas cannot be pinned, and the re-tier round-trip would blur a bush/tree/zombie the player walks up to) */.sort((a, b) => (BUILD_ATLAS_RE.test(a.key) ? 1 : 0) - (BUILD_ATLAS_RE.test(b.key) ? 1 : 0) || b.img!.width * b.img!.height - a.img!.width * a.img!.height); // ADR-211: building art last
-      for (const a of idle) { a.cold = true; demoted++; const c = await fits(1, full - keepBytes); if (c !== null) { best = [1, c]; keptReserve = keepBytes; break; } }
+      // ADR-901: exponential probe + linear refine instead of one fits(1) (up to 3 trial
+      // packs) per demoted sheet — dozens of demotions were most of the 10.752 s search.
+      // Demoting shrinks dims monotonically; the refine scan finds the same first-fit
+      // prefix the sequential loop found within the probed batch. No fit at all leaves
+      // every idle sheet cold, exactly as the sequential loop did.
+      {
+        let lo = 0; // prefix lo known not to fit
+        let hi = -1; let hiC: number | null = null;
+        for (let k = 1; k <= idle.length; k = Math.min(idle.length, k * 2)) {
+          idle.forEach((a, i) => { a.cold = i < k; });
+          const c = await fits(1, full - keepBytes);
+          if (c !== null) { hi = k; hiC = c; break; }
+          lo = k; if (k === idle.length) break;
+        }
+        if (hi > 0) {
+          for (let k = lo + 1; k < hi; k++) {
+            idle.forEach((a, i) => { a.cold = i < k; });
+            const c = await fits(1, full - keepBytes);
+            if (c !== null) { hi = k; hiC = c; break; }
+          }
+          idle.forEach((a, i) => { a.cold = i < hi; });
+          demoted = hi; best = [1, hiC!]; keptReserve = keepBytes;
+        } else { for (const a of idle) a.cold = true; demoted = idle.length; }
+      }
     }
     if (!best) {
       // halving the hot tier still keeps the visible pools' floor (vehicles/buildings/bodies at 1x): giving resident art
@@ -2712,6 +2795,14 @@ export class AtlasManager {
     if (h < 1) {
       const nc = list.filter((a) => a.cold).length;
       console.warn(`[render] atlas arrays over the ${this.textureBudgetMB} MB GPU budget at full res: hot x${h} (${list.length - nc} atlases), cold x${c} (${nc}) (~${Math.round(this.estimate(list) / 1048576)} MB)`);
+    }
+    // ADR-901: persist the searched plan for the next warm boot (see fingerprint above).
+    if (store901) {
+      try {
+        store901.setItem(PLAN_CACHE_KEY, JSON.stringify({ fp: planFp, h, c, pin, demoted, keptReserve,
+          coldKeys: list.filter((a) => a.cold).map((a) => a.key), pinnedKeys: [...this.pinnedKeys] }));
+        planCacheStats.stores++;
+      } catch { /* best-effort */ }
     }
     const searchMs = now() - s0; // every trial packing + the final pack, before any image is resized
     // ADR-558: the per-atlas final scale, for the decode-at-scale step (and applyFitResizes).

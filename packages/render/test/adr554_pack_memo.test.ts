@@ -68,7 +68,7 @@ function residentList(): any[] {
 const WORLD = ["tiles", "decor", "resources", "resources_tall", "resources_huge", "nature_trees", "nature_crops", "nature_sprouts", "nature_saplings", "characters", "characters_b", "zombies", "zombies_brute", "zombies_runner", "zombies_mummy", "zombies_pumpkin", "animals_medium", "buildings", "furniture", "openings", "items", "equipment", "held"];
 
 describe("ADR-554(a): fitBudget pack memoisation", () => {
-  it("128 MB WORLD scenario: 223 pack calls run only 144 real packings; fit outcome byte-identical", async () => {
+  it("128 MB WORLD scenario: 119 pack calls run only 66 real packings (ADR-901 exponential demotion; was 223/144); fit outcome byte-identical", async () => {
     const list = residentList(); expect(list.length).toBe(77); // Pack 1A: -2 resident animals_*_sp (streamed swim_animals page)
     const a = am(128); for (const k of WORLD) a.recentlyUsed.add(k);
     let calls = 0; let lastPlacement = "";
@@ -77,9 +77,9 @@ describe("ADR-554(a): fitBudget pack memoisation", () => {
     const p0 = { ...packStats };
     await a.fitBudget(list, 0, 0);
     // The memo fires: a third of the trial packings are repeats of dims already packed.
-    expect(calls).toBe(223); // ADR-710 re-pin (was 196)
-    expect(packStats.runs - p0.runs).toBe(144); // ADR-710 re-pin (was 128)
-    expect(packStats.hits - p0.hits).toBe(79); // ADR-710 re-pin (was 68)
+    expect(calls).toBe(119); // ADR-901 re-pin (was 223): exponential idle demotion probes batches, not one fits(1) per sheet
+    expect(packStats.runs - p0.runs).toBe(66); // ADR-901 re-pin (was 144)
+    expect(packStats.hits - p0.hits).toBe(53); // ADR-901 re-pin (was 79)
     // The choice is unchanged: same scales, same layers, same demotions, same pins.
     expect(a.downscale).toBe(0.25); // ADR-710: hot tier pays for the char guarantee in this tight list
     expect(a.coldDownscale).toBe(0.25); // ADR-710 re-pin
@@ -92,7 +92,7 @@ describe("ADR-554(a): fitBudget pack memoisation", () => {
     expect(lastPlacement).toBe("[[\"characters\",2,0,1220,0],[\"characters_b\",3,0,1220,288],[\"characters_c\",1,1740,1288,576],[\"zombies\",2,0,0,864],[\"zombies_brute\",1,0,0,1225],[\"zombies_runner\",2,916,0,1586],[\"zombies_mummy\",3,0,0,1947],[\"zombies_pumpkin\",3,916,0,2308],[\"held\",0,1932,1668,2669],[\"critters\",1,1968,0,2789],[\"tiles\",1,788,1968,2981],[\"gt_summer_p0\",1,1740,1484,3029],[\"gt_summer_p1\",0,1492,1928,3314],[\"gt_fall_p0\",1,1740,1736,3374],[\"gt_fall_p1\",0,1492,1984,3659],[\"gt_winter_p0\",2,1672,1220,3719],[\"gt_winter_p1\",0,1752,1928,4004],[\"gt_spring_p0\",2,1672,1472,4064],[\"gt_spring_p1\",0,1752,1984,4349],[\"gt_grazed\",1,988,1988,4409],[\"gt_waterfall\",1,920,1912,4413],[\"resources_tall\",1,1224,0,4414],[\"resources\",0,1416,1668,4424],[\"resources_huge\",0,840,1880,4456],[\"items\",0,772,1880,4457],[\"equipment\",1,1840,228,4513],[\"buildings_twig\",1,1224,1644,4537],[\"buildings\",1,1224,1288,4697],[\"buildings_stone\",2,1156,1220,4873],[\"buildings_metal\",2,1156,1544,5033],[\"openings\",4,0,0,5193],[\"furniture\",0,0,0,5321],[\"decor\",1,708,1524,5529],[\"vfx\",1,396,1976,5721],[\"vfx_fire_big\",0,1932,1884,5785],[\"vfx_fire_huge\",0,644,2020,5793],[\"fog\",1,0,1976,5801],[\"ui\",0,2012,1920,5803],[\"animals_medium\",2,1672,1724,5805],[\"animals_large\",1,1708,0,6246],[\"se_death_bag\",0,1932,1904,6470],[\"se_fx_deathbag_drop\",0,1232,2024,6478],[\"se_fx_gate_breach\",0,1232,1928,6486],[\"se_fx_puff\",0,1412,2036,6502],[\"se_fx_respawn_poof\",0,1232,1996,6506],[\"se_fx_splinter\",0,1952,1920,6516],[\"zombies_snuffer\",1,1224,260,6520],[\"defenses\",3,1156,1220,6792],[\"defenses_glow\",0,644,1944,6888],[\"adr134_hurt\",2,1156,1868,6912],[\"gt_drain_flow\",1,2000,1484,6913],[\"gt_drain_edge\",1,920,2004,6914],[\"gt_drain_fall\",1,708,1912,6915],[\"gt_drain_feature\",0,1232,1880,6916],[\"sleep_tuck_fx\",0,1932,1920,6917],[\"crops_task256\",1,132,1976,6918],[\"nature_trees\",0,0,1668,6950],[\"nature_bushes\",0,1932,1852,6966],[\"nature_sprouts\",0,772,1668,6982],[\"nature_crops\",1,0,1524,7046],[\"nature_saplings\",0,0,1944,7158],[\"nature_ground\",0,2012,1932,7190],[\"nature_shoal\",0,1364,2036,7191],[\"nature_icons\",1,264,1976,7195],[\"nature_roads\",1,788,1912,7323],[\"nature_roadicons\",0,1364,2024,7371],[\"nature_toolicons\",0,776,2036,7380],[\"nature_placeholder\",0,776,2020,7387],[\"nature_adr128\",1,1708,228,7392],[\"nature_adr128_fx\",0,1380,1908,7424],[\"nature_adr128_hpbar\",0,1400,1920,7436],[\"nature_adr128_toast\",0,1400,1908,7437],[\"nature_adr134_hurt\",0,972,1880,7438],[\"nature_adr134_stumps\",0,1440,2024,7439],[\"nature_adr134_hpbar\",0,1972,1920,7451],[\"pets_trough\",0,1380,1880,7452],[\"pets_trough_crack\",1,1908,228,7454]]");
   });
 
-  it("256 MB KEEP scenario: 178 pack calls run only 117 real packings; fit outcome byte-identical apart from the ADR-584 + ADR-605 guarantees", async () => {
+  it("256 MB KEEP scenario: 74 pack calls run only 39 real packings (ADR-901; was 178/117); fit outcome byte-identical apart from the ADR-584 + ADR-605 guarantees", async () => {
     const list = residentList(); expect(list.length).toBe(77); // Pack 1A: -2 resident animals_*_sp (streamed swim_animals page)
     const a = am(256); for (const k of WORLD) a.recentlyUsed.add(k);
     let calls = 0;
@@ -100,9 +100,9 @@ describe("ADR-554(a): fitBudget pack memoisation", () => {
     a.pack = (l: any[]) => { calls++; return orig(l); };
     const p0 = { ...packStats };
     await a.fitBudget(list, 85 * MB, 85 * MB, 85 * MB);
-    expect(calls).toBe(178);
-    expect(packStats.runs - p0.runs).toBe(117);
-    expect(packStats.hits - p0.hits).toBe(61);
+    expect(calls).toBe(74); // ADR-901 re-pin (was 178)
+    expect(packStats.runs - p0.runs).toBe(39); // ADR-901 re-pin (was 117)
+    expect(packStats.hits - p0.hits).toBe(35); // ADR-901 re-pin (was 61)
     expect(a.downscale).toBe(0.5);
     expect(a.coldDownscale).toBe(0.5); // ADR-605: the character guarantee re-prices the contest; the cold tier no longer funds the pins in this harness
     expect(a.layers).toBe(7);
