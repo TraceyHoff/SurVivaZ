@@ -26,7 +26,7 @@
 // tiers read as one family at game scale.
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 /** Atlas keys this module paints (also the fragment's atlas keys). */
@@ -427,13 +427,13 @@ export function paintTask479Atlases(): PaintedAtlas[] {
  * painter group: a group looks up only its own atlases (a miss in another group must not
  * force this group to repaint).
  */
-const boatSpec = (def: unknown): string => `${Px.toString()}|${paintBoatCell.toString()}|${JSON.stringify(def)}`;
+const boatSpec = (group: string, def: unknown): string => stablePaintedSpec(group, () => `${Px.toString()}|${paintBoatCell.toString()}|${JSON.stringify(def)}`, JSON.stringify(def));
 export const task421Specs = (): Map<string, string> =>
-  new Map(BOAT_IDS.map((id) => [`veh_art_${id}`, boatSpec(BOAT_ART[id])]));
+  new Map(BOAT_IDS.map((id) => [`veh_art_${id}`, boatSpec("task421", BOAT_ART[id])]));
 export const task422Specs = (): Map<string, string> =>
-  new Map(MOTORBOAT_IDS.map((id) => [`veh_art_${id}`, boatSpec(MOTORBOAT_ART[id])]));
+  new Map(MOTORBOAT_IDS.map((id) => [`veh_art_${id}`, boatSpec("task422", MOTORBOAT_ART[id])]));
 export const task479Specs = (): Map<string, string> =>
-  new Map([["veh_art_sailboat", boatSpec(SAILBOAT_ART)]]);
+  new Map([["veh_art_sailboat", boatSpec("task479", SAILBOAT_ART)]]);
 
 /**
  * Atlas sources for the three generated atlases (same { url, emissiveUrl } shape as sourcesFromManifest).

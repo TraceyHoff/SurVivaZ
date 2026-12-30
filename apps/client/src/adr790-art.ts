@@ -13,7 +13,7 @@
  */
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 export const ADR790_ATLAS_KEYS = ["adr790_barrel"] as const;
@@ -110,7 +110,7 @@ export function paintAdr790Atlases(): PaintedAtlas[] {
   return [{ key: "adr790_barrel", width: 256, height: 640, pixels: atlas.data }];
 }
 
-const ADR790_SPEC = `${Px.toString()}|${paintBarrelCell.toString()}|${paintAdr790Atlases.toString()}`;
+const ADR790_SPEC = stablePaintedSpec("adr790", () => `${Px.toString()}|${paintBarrelCell.toString()}|${paintAdr790Atlases.toString()}`);
 export const adr790Specs = (): Map<string, string> => new Map(ADR790_ATLAS_KEYS.map((k) => [k, ADR790_SPEC]));
 
 /** Atlas sources for the generated atlases (the adr763 delegate pattern). */

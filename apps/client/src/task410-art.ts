@@ -21,7 +21,7 @@
 import type { AtlasSource } from "@engine/render";
 import { GROUND_PRIORITY, groundSlopeKey, type GroundMaterial } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { paintPaintedGroup, type PaintedGroupDef, type PaintWorkerPool } from "./painted-core.js";
 
 /** Atlas keys this module paints (also the fragment's atlas keys), one per season. */
@@ -690,7 +690,7 @@ export function downsampleTask410Atlas(a: PaintedAtlas): PaintedAtlas {
  * per-material palettes/seeds/tone counts + the downsampler (the 1x page depends on it).
  * The 1x and @2x pages get different hashes (different pixels by construction).
  */
-const TASK410_SPEC_BASE = `${Px.toString()}|${paintSlopeCell.toString()}|${getField.toString()}|${downsampleTask410Atlas.toString()}|${JSON.stringify(PAL)}|${JSON.stringify(SEED)}|${JSON.stringify(TONE_N)}`;
+const TASK410_SPEC_BASE = stablePaintedSpec("task410", () => `${Px.toString()}|${paintSlopeCell.toString()}|${getField.toString()}|${downsampleTask410Atlas.toString()}|${JSON.stringify(PAL)}|${JSON.stringify(SEED)}|${JSON.stringify(TONE_N)}`);
 export const task410Specs = (): Map<string, string> => {
   const out = new Map<string, string>();
   for (const k of TASK410_ATLAS_KEYS) { out.set(k, `${TASK410_SPEC_BASE}|1x`); out.set(`${k}@2x`, `${TASK410_SPEC_BASE}|2x`); }

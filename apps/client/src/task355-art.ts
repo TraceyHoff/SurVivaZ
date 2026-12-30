@@ -7,7 +7,7 @@
 // every store is its own silhouette — ore bin, log rack, stick teepee, produce crate, dry-stone bin.
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 /** Atlas keys this module paints (also the fragment's atlas keys). */
@@ -276,7 +276,7 @@ export function paintTask355Atlases(): PaintedAtlas[] {
  * (literal palettes count); changing one store's painter repaints only that store.
  */
 export const task355Specs = (): Map<string, string> =>
-  new Map(TASK355_ATLAS_KEYS.map((k) => [k, `${Px.toString()}|${PAINTERS[k].toString()}`]));
+  new Map(TASK355_ATLAS_KEYS.map((k) => [k, stablePaintedSpec("task355", () => `${Px.toString()}|${PAINTERS[k].toString()}`, k)]));
 
 /**
  * Atlas sources for the five generated atlases (same { url, emissiveUrl } shape as sourcesFromManifest; the

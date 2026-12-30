@@ -10,7 +10,7 @@
  */
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 export const ADR702_ATLAS_KEYS = ["adr702_bench", "adr702_icons"] as const;
@@ -185,7 +185,7 @@ export function paintAdr702Atlases(): PaintedAtlas[] {
   ];
 }
 
-const ADR702_SPEC = `${Px.toString()}|${paintBenchCell.toString()}|${bolts.toString()}|${paintIcon.toString()}|${paintAdr702Atlases.toString()}`;
+const ADR702_SPEC = stablePaintedSpec("adr702", () => `${Px.toString()}|${paintBenchCell.toString()}|${bolts.toString()}|${paintIcon.toString()}|${paintAdr702Atlases.toString()}`);
 export const adr702Specs = (): Map<string, string> => new Map(ADR702_ATLAS_KEYS.map((k) => [k, ADR702_SPEC]));
 
 /** Atlas sources for the generated atlases (the adr608 delegate pattern). */

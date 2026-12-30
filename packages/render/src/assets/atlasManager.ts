@@ -139,8 +139,20 @@ export const PALETTE_POOL_BPI: Partial<Record<PoolClass, 1 | 2>> = { wear: 1, bo
 interface Pool { k: number; sw: number; sh: number; /** slot pitch (16-aligned: KTX2 4x4 blocks stay aligned down to mip 2) */ pw: number; ph: number; cols: number; perLayer: number; first: number; layers: number; lru: PageLRU<string>; slotBytes: number; tint: boolean; emis: boolean; cls: PoolClass;
   /** wear pool: its own colour array (poolTex), KTX2-compressed (`fmt` = GL internal format) or RGBA8 (fmt null), `levels` mips only.
    *  ADR-647: `palette` set = the pool stores palette pages instead (index + palette + MID textures); `palLayerBytes` is its per-layer VRAM. */
-  own?: { fmt: number | null; target: Ktx2Target | null; levels: number; palette?: 1 | 2; palLayerBytes?: number } }
+  own?: { fmt: number | null; target: Ktx2Target | null; levels: number; palette?: 1 | 2; palLayerBytes?: number };
+  /** ADR-900: PNG-only pool stored in the shared main RGBA array (no own array), planned
+   *  before the palette/tail block so its layer indices stay inside the main array. Splitting
+   *  PNG-only pages out of their pool is what lets the rest of the tail compress: one
+   *  PNG-only atlas in a mixed pool used to flip the whole tail to RGBA8 (the stream pool's
+   *  23 pvp/clan/raid sheets cost ~236 MB of extra allocation on the 256 MB phone plan). */
+  shared?: boolean;
+  /** ADR-900: storage class the planner charged for this pool (palette / shared main-array /
+   *  compressed tail / RGBA own tail) — planOwn must land the same class, and poolMB/diag
+   *  report it. Set by planPool. */
+  storage?: PoolStorage }
 export type PoolClass = "wear" | "veh" | "bld" | "body" | "stream" | "deferred" | "zombie";
+/** ADR-900: how a pool's colour layers are stored (planner charge == upload allocation per class). */
+export type PoolStorage = "palette" | "shared" | "comp" | "rgbaOwn";
 /** ADR-797: creature sheets (the zombie family) get their own deferred pool group. The shared "deferred"
  * pool planned them at ~0.25x under phone budgets, so every zombie on screen rendered soft; the group
  * carries a 1x scale floor (planPool) and stream-class on-screen request/touch (streamPageReady), so a
@@ -150,6 +162,8 @@ export type PoolClass = "wear" | "veh" | "bld" | "body" | "stream" | "deferred" 
  * would collapse the body pool to one page per layer. The 1x floor is the fix within the approved
  * scheduling/planning scope; palette storage for creatures would need a third shader palette set. */
 export const ZOMBIE_SHEET_RE = /^zombies(_|$)/;
+/** ADR-900: PNG-only stream sheets at or below this area (px) load resident (see atlasPoolSets). */
+export const PNG_STREAM_RESIDENT_MAX_PX = 1048576;
 /** Max mip levels of the compressed tail array: slot pitch is 16-aligned, so offsets stay 4x4-block aligned down to level 2. */
 const OWN_MAX_LEVELS = 3;
 /** Vehicle art pages kept resident at once (one page = one grouped Art sheet, ~1024^2 at 1x): desktop / low memory. */
@@ -987,9 +1001,21 @@ export class AtlasManager {
   private wear2xAsked = false;
   /** Colour bytes of one layer of the own wear array (vs rgbaBytes(S,S,true) in the shared array). */
   private ownLayerBytes(o: NonNullable<Pool["own"]>): number { if (o.palette) return o.palLayerBytes ?? 0; let b = 0, s = this.layerSize; for (let l = 0; l < o.levels; l++, s = Math.max(1, s >> 1)) b += o.fmt !== null ? blockBytes(s, s) : s * s * 4; return b; }
-  /** ADR-647: per-layer VRAM of a palette pool (index array + per-slot palettes + the MID chain), and its per-slot bytes. */
-  private paletteLayerBytes(p: Pool, bpi: 1 | 2): number { const S = this.layerSize; return S * S * bpi + p.perLayer * 256 * (bpi === 1 ? 1 : 256) * 4 + Math.floor((S >> 1) * (S >> 1) * 4 * (4 / 3)); }
-  private paletteSlotBytes(p: Pool, bpi: 1 | 2): number { return p.pw * p.ph * bpi + 256 * (bpi === 1 ? 1 : 256) * 4 + Math.floor(p.pw * p.ph * (4 / 3)); }
+  /**
+   * ADR-647/900: per-slot and per-layer VRAM of a palette pool, exactly what
+   * allocPaletteTextures allocates: index (pw*ph*bpi) + palette (256*palH*4) + MID
+   * (half-size RGBA with its full mip chain), per slot; a layer holds perLayer slots.
+   * The old palLayerBytes priced the index/MID at full layerSize (2048²) instead of the
+   * slot pitch, overstating a body layer by ~35% and a wear layer by more.
+   */
+  private paletteSlotBytesGeom(pw: number, ph: number, bpi: 1 | 2): number {
+    let mid = 0; const mw = Math.max(1, pw >> 1), mh = Math.max(1, ph >> 1);
+    const levels = Math.max(1, Math.floor(Math.log2(Math.max(mw, mh))) + 1);
+    for (let l = 0; l < levels; l++) mid += Math.max(1, mw >> l) * Math.max(1, mh >> l) * 4;
+    return pw * ph * bpi + 256 * (bpi === 1 ? 1 : 256) * 4 + mid;
+  }
+  private paletteLayerBytes(p: Pool, bpi: 1 | 2): number { return p.perLayer * this.paletteSlotBytesGeom(p.pw, p.ph, bpi); }
+  private paletteSlotBytes(p: Pool, bpi: 1 | 2): number { return this.paletteSlotBytesGeom(p.pw, p.ph, bpi); }
   /** ADR-647 stage B: allocate a palette pool's three textures (one layer per pool slot). Index and
    *  palette are NEAREST / level-0 only — an index must never be filtered or mipped. MID is the
    *  half-size RGBA copy with a full mip chain (its levels are uploaded explicitly by
@@ -1016,6 +1042,25 @@ export class AtlasManager {
   private deletePaletteTextures(): void {
     for (const t of this.palTex.values()) { this.gl.deleteTexture(t.indexTex); this.gl.deleteTexture(t.paletteTex); this.gl.deleteTexture(t.midTex); }
     this.palTex.clear();
+  }
+  /**
+   * ADR-900: bytes upload() allocates beyond the colour/side arrays `alloc` already counts:
+   * palette textures (index+palette+MID per palette pool) and the frame/palette tables
+   * (RGBA32F: frame TABLE_W*2 texels/row, palette TABLE_W texels/row, 16 B/texel).
+   * gpuBytes used to exclude both, so diag understated demand by the palette pools
+   * (~30 MB on the phone plan) plus tables, and resident was a residual of two wrong numbers.
+   */
+  private paletteAllocBytes(pools: Pool[]): number {
+    return pools.reduce((t, p) => t + (p.own?.palette ? p.layers * this.ownLayerBytes(p.own) : 0), 0);
+  }
+  private tableAllocBytes(totalFrames: number): number {
+    const rows = Math.ceil(Math.max(1, totalFrames) / TABLE_W);
+    return (TABLE_W * 2 + TABLE_W) * rows * 16;
+  }
+  /** ADR-900: pool share of gpuBytes — each pool's colour layers at its storage class plus its side layers. */
+  private poolAllocBytes(pools: Pool[]): number {
+    const side1 = rgbaBytes(Math.max(1, this.layerSize >> this.sideShift), Math.max(1, this.layerSize >> this.sideShift), true);
+    return pools.reduce((t, p) => t + p.layers * ((p.own ? this.ownLayerBytes(p.own) : rgbaBytes(this.layerSize, this.layerSize, true)) + side1 * ((p.tint ? 1 : 0) + (p.emis ? 1 : 0))), 0);
   }
   private ownSaving(): number { return this.pools.reduce((t, p) => t + (p.own ? p.layers * (rgbaBytes(this.layerSize, this.layerSize, true) - this.ownLayerBytes(p.own)) : 0), 0); }
   /**
@@ -1046,6 +1091,9 @@ export class AtlasManager {
   }
   /** ADR-149: a streamed pool holds hi-res pet sheets (set by upload before planOwn). */
   private streamPets = false;
+  /** ADR-900: bounded share of the compression saving reinvested into planning allowances
+   *  (reserve hold + planPool budget) at phone-class budgets; set per rebuild. */
+  private planningReinvestBytes = 0;
   private tailPools(): Pool[] { return [...this.pools].sort((x, y) => x.first - y.first); }
   /**
    * Streamed pools (building tiers, bodies, vehicles, wearables) are the tail layers: they get their own colour array, KTX2-compressed
@@ -1059,10 +1107,19 @@ export class AtlasManager {
     // ADR-647: character pools plan palette storage instead of the tail / shared array — only where
     // pixel readback exists (stage D capability gate); elsewhere they keep the previous storage.
     const charPalette = this.palettePools && this.paletteCapable() ? this.tailPools().filter((p) => CHAR_POOL_CLS.has(p.cls) && PALETTE_POOL_BPI[p.cls] !== undefined) : [];
-    const tail = this.tailPools().filter((p) => !charPalette.includes(p) && (!lossless || !CHAR_POOL_CLS.has(p.cls)));
-    // every pool with own storage (palette block first, then the shared-texture tail) must tile the layer space to the end
-    const seq = [...charPalette, ...tail];
+    // ADR-900: shared pools (PNG-only splits, lossless character pools) live in the main RGBA
+    // array and must be planned BEFORE the palette/tail block: the main array holds
+    // colourLayers = layers - ownLayers - palLayers layers indexed from 0, so a shared pool
+    // after a palette pool would index past the array. The rebuild group order guarantees
+    // this; the tiling check below refuses own storage (all-shared fallback) if it ever
+    // stops holding, rather than allocating a layout the shader cannot sample.
+    const isShared = (p: Pool): boolean => !!p.shared || (lossless && CHAR_POOL_CLS.has(p.cls) && !charPalette.includes(p));
+    const tail = this.tailPools().filter((p) => !charPalette.includes(p) && !isShared(p));
+    // every pool with own storage (palette block first, then the shared-texture tail) must
+    // tile the layer space contiguously to the end, with only shared pools before it
+    const seq = [...charPalette, ...tail].sort((x, y) => x.first - y.first);
     if (!seq.length) return;
+    if (this.pools.some((p) => isShared(p) && p.first >= seq[0]!.first)) return;
     let at = seq[0]!.first; for (const p of seq) { if (p.first !== at) return; at += p.layers; } if (at !== this.layers) return;
     for (const p of charPalette) {
       const bpi = PALETTE_POOL_BPI[p.cls]!;
@@ -1071,6 +1128,12 @@ export class AtlasManager {
     }
     if (!tail.length) return;
     const t = this.ktx2Target; const pow2 = (k: number) => k <= 2 && Number.isInteger(Math.log2(k));
+    // ADR-900: compression is per-pool in effect — the rebuild splits PNG-only pages into a
+    // shared pool, so every tail pool here is all-KTX2 and compresses. The single poolTex
+    // still has one format: if a tail pool ever cannot compress (unsplit poison, non-pow2
+    // scale), the whole tail falls back to RGBA8 own storage exactly as before — and the
+    // planner now charges that truthfully (poolLayerCost), so it can no longer overshoot
+    // the budget silently.
     const comp = t !== null && tail.every((p) => pow2(p.k)) && this.atlases.every((a) => !a.lazy || !tail.includes(this.poolOfA(a)!) || !!a.source.ktx2);
     const levels = this.ownLevelsFor(tail);
     for (const p of tail) {
@@ -1924,7 +1987,7 @@ export class AtlasManager {
     // head at the feet) - the old state is replaced only at the swap below, where `settling` starts
     this.planningRebuild = true; this.planningOwner = seq;
     const lowMem = this.textureBudgetMB <= 256; this.sideShift = this.characterOnly ? 0 : (lowMem ? SIDE_SHIFT_LOWMEM : SIDE_SHIFT);
-    const groups: { cls: PoolClass; lazy: AtlasRT[]; minSlots: number; cap: boolean; /** wear split: fraction of the 1x working set */ share?: number }[] = [];
+    const groups: { cls: PoolClass; lazy: AtlasRT[]; minSlots: number; cap: boolean; /** wear split: fraction of the 1x working set */ share?: number; /** ADR-900: PNG-only split stored in the shared main array */ shared?: boolean }[] = [];
     const wear = lazyList.filter((a) => a.lazy!.pool === 0), veh = lazyList.filter((a) => a.lazy!.pool === 1), bld = lazyList.filter((a) => a.lazy!.pool === 2), body = lazyList.filter((a) => a.lazy!.pool === 3); const [strm, strmBig] = splitStreamPages(lazyList.filter((a) => a.lazy!.pool === 4)); const deferredAll = lazyList.filter((a) => a.lazy!.pool === 5); const zombies = deferredAll.filter((a) => ZOMBIE_SHEET_RE.test(a.key)), deferred = deferredAll.filter((a) => !ZOMBIE_SHEET_RE.test(a.key));
     // ADR-220: character pools (bodies, then wearables) come first and stay in the main RGBA8 colour array: their pages are
     // uploaded losslessly from the PNG (never the ETC1S tail: ~10% of a paper-doll sheet's texels came back >32 off, which
@@ -1947,7 +2010,14 @@ export class AtlasManager {
     // bld/veh/stream take everything), so its 1x floor could never engage. Its working set also
     // reserves 1x bytes in keepVis (the filter there exempts only "wear" and "deferred") and a
     // real visHold entry, so wear — the one char pool planned before it — leaves its room free.
-    if (zombies.length) groups.push({ cls: "zombie", lazy: zombies, minSlots: zombies.length, cap: true });
+    // ADR-900: zombie size-class split — the brute sheet (1216x1520) alone forces one slot
+    // per layer for the whole group; the rest (<=912x1216) pack two per layer at 1x. Brute
+    // alone + rest = 4 layers for all 6 sheets instead of 6, same slots, same 1x scale.
+    const brute = zombies.filter((a) => a.key === "zombies_brute"), zombieRest = zombies.filter((a) => a.key !== "zombies_brute");
+    if (brute.length && zombieRest.length) {
+      groups.push({ cls: "zombie", lazy: brute, minSlots: brute.length, cap: true });
+      groups.push({ cls: "zombie", lazy: zombieRest, minSlots: zombieRest.length, cap: true });
+    } else if (zombies.length) groups.push({ cls: "zombie", lazy: zombies, minSlots: zombies.length, cap: true });
     // building tiers: first pool of the compressed tail (ETC1S own array) with vehicles and stream sheets
     const bldTier = bld.filter((a) => !ROOF_PAGE_RE.test(a.key) && !STAIRS_PAGE_RE.test(a.key)), bldRoof = bld.filter((a) => ROOF_PAGE_RE.test(a.key)), bldStairs = bld.filter((a) => STAIRS_PAGE_RE.test(a.key));
     if (bldTier.length) groups.push({ cls: "bld", lazy: bldTier, minSlots: Math.min(bldTier.length, lowMem ? BLD_POOL_SLOTS_LOWMEM : BLD_POOL_SLOTS_DESKTOP), cap: true });
@@ -1966,7 +2036,7 @@ export class AtlasManager {
       // planner met by downscaling every resident atlas (furniture x0.125). The 1x working set is capped at
       // STREAM_BUDGET_SHARE of the budget (LRU pages the rest), never below STREAM_FLOOR_SLOTS
       const want = Math.min(strm.length, lowMem ? STREAM_POOL_SLOTS_LOWMEM : STREAM_POOL_SLOTS_DESKTOP), g1 = this.poolGeom(strm, 1);
-      const layerCost = g1.perLayer > 0 ? this.poolReserveBytes(strm, g1.perLayer, list, 1) : 0;
+      const layerCost = g1.perLayer > 0 ? this.poolReserveBytes(strm, g1.perLayer, list, 1, "stream") : 0;
       const fit = layerCost > 0 ? Math.floor(this.textureBudgetMB * 1048576 * STREAM_BUDGET_SHARE / layerCost) * g1.perLayer : want;
       groups.push({ cls: "stream", lazy: strm, minSlots: Math.max(Math.min(want, fit), Math.min(want, STREAM_FLOOR_SLOTS)), cap: true });
     }
@@ -1978,6 +2048,25 @@ export class AtlasManager {
     // there is no eviction pressure valve in v2; planPool scales the pool down before it
     // gives up slots, so a starved budget buys quarter-scale ride sheets, not missing ones).
     if (deferred.length) groups.push({ cls: "deferred", lazy: deferred, minSlots: deferred.length, cap: true });
+    // ADR-900: per-pool compression by split. A tail group mixing KTX2 and PNG-only pages
+    // used to flip the WHOLE tail to RGBA8 in planOwn (the stream group's 23 pvp/clan/raid
+    // sheets, which ship no KTX2 twins, cost ~236 MB extra on the 256 MB phone plan). Split
+    // each mixed tail group: the KTX2 part keeps its place/priority and compresses; the
+    // PNG-only part becomes a shared main-array pool planned FIRST (before the palette
+    // block, so its layer indices stay inside the main array — see planOwn). Its working
+    // set is the stream floor; at its planned scale one layer holds many of these small
+    // fx sheets, so refusals do not rise. An all-PNG tail group is shared whole.
+    this.streamPets = lazyList.some((a) => PET_SHEET_RE.test(a.key)); // ADR-900: planner levels must match planOwn's
+    {
+      const sharedGroups: typeof groups = [], rest: typeof groups = [];
+      for (const g of groups) {
+        if (CHAR_POOL_CLS.has(g.cls) || !g.lazy.some((a) => !a.source.ktx2)) { rest.push(g); continue; }
+        const png = g.lazy.filter((a) => !a.source.ktx2), ktx = g.lazy.filter((a) => a.source.ktx2);
+        sharedGroups.push({ cls: g.cls, lazy: png, minSlots: Math.min(png.length, STREAM_FLOOR_SLOTS), cap: true, shared: true });
+        if (ktx.length) rest.push({ ...g, lazy: ktx });
+      }
+      groups.length = 0; groups.push(...sharedGroups, ...rest);
+    }
     // vehicles are visible art: their pool keeps a full-res (1x) working set that fitBudget never trades away; the
     // wearables pool is the streaming tier and may shrink (more paging) before any visible art is blurred
     // wear is never planned below wearScale and always keeps its 1x working set (planPool forces it even over budget), so
@@ -1985,26 +2074,43 @@ export class AtlasManager {
     // overshot the budget (mobile: 140 MB at 128)
     const w1x = lowMem ? WEAR_1X_SLOTS_LOWMEM : WEAR_1X_SLOTS_DESKTOP; const wk = this.wearScale();
     const wearG = groups.filter((g) => g.cls === "wear");
-    const keepWear = wearG.reduce((t, g) => t + this.poolReserveBytes(g.lazy, Math.min(g.minSlots, Math.ceil(w1x * (g.share ?? 1))), list, wk), 0);
-    const wantWear = wearG.reduce((t, g) => t + this.poolReserveBytes(g.lazy, g.minSlots, list, wk), 0);
+    const keepWear = wearG.reduce((t, g) => t + this.poolReserveBytes(g.lazy, Math.min(g.minSlots, Math.ceil(w1x * (g.share ?? 1))), list, wk, g.cls, g.shared), 0);
+    const wantWear = wearG.reduce((t, g) => t + this.poolReserveBytes(g.lazy, g.minSlots, list, wk, g.cls, g.shared), 0);
     // ADR-651: the deferred pool is cold art — it never reserves 1x bytes against the resident
     // pack the way visible pools do; planPool fits it into whatever room remains instead.
-    const keepVis = groups.filter((g) => g.cls !== "wear" && g.cls !== "deferred").reduce((t, g) => t + this.poolReserveBytes(g.lazy, g.minSlots, list, 1), 0);
+    const keepVis = groups.filter((g) => g.cls !== "wear" && g.cls !== "deferred").reduce((t, g) => t + this.poolReserveBytes(g.lazy, g.minSlots, list, 1, g.cls, g.shared), 0);
     // ADR-251: wear never asks for more than its budget share (it streams / LRU-pages the rest), so resident art (furniture,
     // props) is not downscaled to make room for a wardrobe that only planPool's cap would refuse anyway
     const wearCap = this.textureBudgetMB * 1048576 * WEAR_BUDGET_SHARE;
     // the wear floor planPool forces (WEAR_FLOOR_SLOTS at wearScale, split by share) is the least wear ever takes
-    const wearFloor = wearG.reduce((t, g) => t + this.poolReserveBytes(g.lazy, Math.min(g.minSlots, Math.ceil(WEAR_FLOOR_SLOTS * (g.share ?? 1))), list, wk), 0);
+    const wearFloor = wearG.reduce((t, g) => t + this.poolReserveBytes(g.lazy, Math.min(g.minSlots, Math.ceil(WEAR_FLOOR_SLOTS * (g.share ?? 1))), list, wk, g.cls, g.shared), 0);
     const wearRes = Math.max(wearFloor, Math.min(Math.max(keepWear, wantWear), wearCap));
-    const keep = keepVis + Math.max(wearFloor, Math.min(keepWear, wantWear, wearCap) / 2), reserve = keepVis + wearRes;
+    const keep0 = keepVis + Math.max(wearFloor, Math.min(keepWear, wantWear, wearCap) / 2), reserve0 = keepVis + wearRes;
+    // ADR-900 reinvest: truthful per-class charges (palette layers, compressed-tail mip
+    // levels) raised the reserve hold above the old compressed-price model even though
+    // actual allocation fell ~210 MB (tail compression landing). Spending a bounded share
+    // of the measured compression saving back into the planning allowances (reserve hold
+    // here, planPool budget via planningReinvestBytes) keeps the hot tier, vehicle scale
+    // and stream/zombie slots at least where they were — refusals do not rise — while the
+    // rest of the saving stays as real headroom. Capped at 10% of budget, phone-class only (measured: larger allowances flip planFit's tier contest to a worse hot/cold pair on the shipped registry).
+    let compSaving = 0;
+    for (const g of groups) {
+      if (this.poolStorage(g.cls, g.lazy, 1, g.shared) !== "comp") continue;
+      const geom = this.poolGeom(g.lazy, 1); if (geom.perLayer <= 0) continue;
+      const layers = Math.ceil(g.minSlots / geom.perLayer);
+      compSaving += layers * (this.poolColourLayerBytes("rgbaOwn", g.cls, g.lazy, 1) - this.poolColourLayerBytes("comp", g.cls, g.lazy, 1));
+    }
+    const reinvest = this.textureBudgetMB <= 256 ? Math.min(compSaving, this.textureBudgetMB * 1048576 * 0.1) : 0;
+    this.planningReinvestBytes = reinvest;
+    const keep = Math.max(0, keep0 - reinvest), reserve = Math.max(0, reserve0 - reinvest);
     // 1x working set of each visible (non-char) pool, held free while the earlier (character) pools are planned
     // ADR-797: the zombie group is NOT in CHAR_POOL_CLS (it is tail art, not paper-doll art — and
     // planOwn's lossless exclusion would punch a hole in the tail tiling for a non-palette char
     // class), so it carries a real visHold entry here: wear plans before it, and wear's holdBytes
     // is the visHold sum of the groups after it — the zombie group's 1x room is held against wear.
-    const visHold = groups.map((g) => (CHAR_POOL_CLS.has(g.cls) ? 0 : this.poolReserveBytes(g.lazy, g.minSlots, list, 1)));
+    const visHold = groups.map((g) => (CHAR_POOL_CLS.has(g.cls) ? 0 : this.poolReserveBytes(g.lazy, g.minSlots, list, 1, g.cls, g.shared)));
     // buildings must not starve vehicles / the stream floor (furniture, decor): they hold veh 1x + STREAM_FLOOR_SLOTS at 1x
-    const bldHold = groups.reduce((t, g, i) => t + (g.cls === "veh" ? visHold[i]! : g.cls === "stream" ? this.poolReserveBytes(g.lazy, Math.min(g.minSlots, STREAM_FLOOR_SLOTS), list, 1) : 0), 0);
+    const bldHold = groups.reduce((t, g, i) => t + (g.cls === "veh" ? visHold[i]! : g.cls === "stream" && !g.shared ? this.poolReserveBytes(g.lazy, Math.min(g.minSlots, STREAM_FLOOR_SLOTS), list, 1, g.cls) : 0), 0);
     bail(); // ADR-848: every fetch / decode of the resident set is done: a cancelled build stops before the resize + upload work
     ph.layout += now() - layT0; // sort + rect tables + pool-group planning, before the rescale steps
     this.registryForTier = registry;
@@ -2012,7 +2118,7 @@ export class AtlasManager {
         if (pending.length) {
           // ADR-558: search on dims first, decode each demoted image ONCE at its final scale,
           // then the resize pass — which has nothing left to do for preScaled atlases.
-          const plan = await this.planFit(list, reserve, keep, keepVis + wearFloor);
+          const plan = await this.planFit(list, reserve, keep, Math.max(0, keepVis + wearFloor - reinvest));
           ph.fitBudgetSearch += plan.search;
           const fdStats1 = { ...imageLoadStats }; const decT0 = now(); let fitToPageMs2 = 0;
           await Promise.all(pending.map(async (p) => {
@@ -2060,12 +2166,12 @@ export class AtlasManager {
           ph.fetchDecodeDecodePeak = Math.max(ph.fetchDecodeDecodePeak, decodeSlotStats.peak); // ADR-559: the at-scale decodes run in this phase
           const rz = await this.applyFitResizes(list);
           ph.fitBudgetResizes += rz; ph.fitBudget += plan.search + rz;
-        } else { const fb = await this.fitBudget(list, reserve, keep, keepVis + wearFloor); ph.fitBudget += now() - fbT0; ph.fitBudgetSearch += fb.search; ph.fitBudgetResizes += fb.resizes; }
+        } else { const fb = await this.fitBudget(list, reserve, keep, Math.max(0, keepVis + wearFloor - reinvest)); ph.fitBudget += now() - fbT0; ph.fitBudgetSearch += fb.search; ph.fitBudgetResizes += fb.resizes; }
     bail();
     const hsT0 = now(); this.sideScale = (await halveSide(list, this.sideShift)) ? 1 / (1 << this.sideShift) : 1; ph.halveSide += now() - hsT0;
     bail(); // ADR-848: never upload into a torn-down preview
     const layT1 = now();
-    const layout = (): void => { this.pack(list); this.pools = []; groups.forEach((g, i) => this.planPool(g.lazy, g.minSlots, list, g.cls, g.cap, g.share, g.cls === "wear" ? visHold.slice(i + 1).reduce((t, b) => t + b, 0) : g.cls === "bld" ? bldHold : 0)); let b = this.totalFrames; for (const a of lazyList) { a.base = b; b += a.count; } this.totalFrames = b; };
+    const layout = (): void => { this.pack(list); this.pools = []; groups.forEach((g, i) => this.planPool(g.lazy, g.minSlots, list, g.cls, g.cap, g.share, g.cls === "wear" ? visHold.slice(i + 1).reduce((t, b) => t + b, 0) : g.cls === "bld" ? bldHold : 0, g.shared)); let b = this.totalFrames; for (const a of lazyList) { a.base = b; b += a.count; } this.totalFrames = b; };
     if (this.planningOwner === seq) { this.planningRebuild = false; this.planningOwner = 0; }
     const all = [...list, ...lazyList];
     try {
@@ -2241,7 +2347,7 @@ export class AtlasManager {
   }
 
   /** ADR-251 diagnostics: approximate MB held by one pool's layers. */
-  private poolMB(p: Pool): number { const res = this.atlases.filter((a) => !a.lazy); return Math.round(p.layers * (p.own ? this.poolLayerBytes(res, p.tint, p.emis) : this.layerBytes(res)) / 1048576); }
+  private poolMB(p: Pool): number { return Math.round(this.poolAllocBytes([p]) / 1048576 * 10) / 10; } // ADR-900: measured per storage class
   private gpuMB(): number { return Math.round(this.gpuBytes / 1048576); }
   /** Estimated bytes of the atlas arrays for a packing (colour + emissive + present masks, full mip chains). */
   private estimate(list: AtlasRT[]): number {
@@ -2302,41 +2408,72 @@ export class AtlasManager {
     const has2 = (this.pageScale >= 2 || (wearPool2 && this.charFootprint > 1)) && (lazy.length && /^veh_/.test(lazy[0]!.key) ? lazy.some(two) : lazy.every(two));
     return (has2 ? [2, 1, 0.5, 0.25] : [1, 0.5, 0.25]).filter((k) => this.poolGeom(lazy, k).perLayer > 0);
   }
+  /**
+   * ADR-900: the storage class planOwn will give a pool with these atlases — the single
+   * source both the planner charge and planOwn's outcome derive from. Palette character
+   * pools first; an explicit shared split (PNG-only pages) and lossless character pools
+   * live in the main RGBA array; an all-KTX2 pool at a pow2 scale compresses in the tail;
+   * anything else (mixed poison pool, no KTX2 target, non-pow2 scale) is RGBA own tail.
+   */
+  private poolStorage(cls: PoolClass, lazy: AtlasRT[], k: number, shared = false): PoolStorage {
+    if (this.palettePools && this.paletteCapable() && PALETTE_POOL_BPI[cls] !== undefined) return "palette";
+    if (shared || (losslessCharPools(this.textureBudgetMB) && CHAR_POOL_CLS.has(cls))) return "shared";
+    const pow2 = k <= 2 && Number.isInteger(Math.log2(k));
+    return this.ktx2Target !== null && pow2 && lazy.every((a) => !!a.source.ktx2) ? "comp" : "rgbaOwn";
+  }
+  /** ADR-900: colour bytes of one layer of a pool in the given storage class (sides excluded). */
+  private poolColourLayerBytes(storage: PoolStorage, cls: PoolClass, lazy: AtlasRT[] | undefined, k: number, geom?: { pw: number; ph: number; perLayer: number }): number {
+    const S = this.layerSize;
+    if (storage === "palette") {
+      const g = geom ?? this.poolGeom(lazy!, k);
+      return g.perLayer * this.paletteSlotBytesGeom(g.pw, g.ph, PALETTE_POOL_BPI[cls]!);
+    }
+    if (storage === "shared") return rgbaBytes(S, S, true);
+    const levels = this.streamPets || lazy?.some((a) => PET_SHEET_RE.test(a.key)) ? OWN_MAX_LEVELS : this.ownLevelsFor([{ cls, k } as Pool]);
+    let c = 0; for (let l = 0, w = S; l < levels; l++, w = Math.max(1, w >> 1)) c += storage === "comp" ? blockBytes(w, w) : w * w * 4;
+    return c;
+  }
   /** Budget held back for the pool before the resident art is downscaled: minSlots at the smallest workable scale. */
-  private poolReserveBytes(lazy: AtlasRT[], minSlots: number, resident: AtlasRT[], k?: number): number {
-    const tint = (!this.planningRebuild && this.pools.some((p) => p.tint)) || lazy.some((a) => a.source.masks?.tintmask), emis = lazy.some((a) => a.source.emissiveUrl);
+  private poolReserveBytes(lazy: AtlasRT[], minSlots: number, resident: AtlasRT[], k?: number, cls?: PoolClass, shared = false): number {
+    void resident;
     const ks = this.poolScales(lazy); if (!ks.length) return 0;
     const kk = k !== undefined && ks.includes(k) ? k : ks.includes(0.5) ? 0.5 : ks[ks.length - 1]!; const g = this.poolGeom(lazy, kk);
-    const char = losslessCharPools(this.textureBudgetMB) && lazy.length > 0 && (lazy[0]!.lazy!.pool === 0 || lazy[0]!.lazy!.pool === 3 || lazy[0]!.lazy!.pool === 5);
-    return Math.ceil(minSlots / g.perLayer) * (char ? this.layerBytes(resident, tint, emis) : this.poolLayerCost(lazy, kk)); // ADR-251: lossless char pools are RGBA8
+    return Math.ceil(minSlots / g.perLayer) * this.poolLayerCost(lazy, kk, cls, shared);
   }
   /**
-   * ADR-512: what upload() really allocates for one layer of a streamed (non-character) pool, the same model planPool
-   * charges since ADR-510: the colour layer in the own tail array (block-compressed at the levels planOwn allocates when
-   * a KTX2 target exists, else RGBA8 at those levels) plus only the side layers the pool carries (tint mask /
-   * emissive at layerSize >> sideShift). poolLayerBytes() charged all four side arrays with full mip chains for every pool
-   * layer (~9.6 MB where ~4-7 MB is allocated on the phone), so fitBudget held a ~165 MB reserve for ~85 MB of pools and
-   * halved the whole hot tier (doors, windows, beds, twig walls at 0.25x) once ADR-511's stairs page nudged it over.
+   * ADR-512/900: what upload() really allocates for one layer of a streamed pool, per storage
+   * class (poolStorage): palette index+palette+MID at slot pitch, shared main-array RGBA8
+   * full mips, compressed tail block bytes at the levels planOwn allocates, or RGBA own-tail
+   * bytes at those levels — plus only the side layers the pool carries (tint mask / emissive
+   * at layerSize >> sideShift). ADR-512 removed the phantom side arrays; ADR-900 removes the
+   * compressed-price assumption: the old model charged every tail pool at compressed prices
+   * while one PNG-only atlas flipped the whole tail to RGBA8 (21 MB/layer), so the phone
+   * plan allocated ~518 MB against a 256 MB budget. Planner charge now equals the upload
+   * allocation for every class, poison included.
    */
-  private poolLayerCost(lazy: AtlasRT[], k: number): number {
+  private poolLayerCost(lazy: AtlasRT[], k: number, clsIn?: PoolClass, shared = false): number {
     const S = this.layerSize, side1 = rgbaBytes(Math.max(1, S >> this.sideShift), Math.max(1, S >> this.sideShift), true);
-    const pool = lazy[0]?.lazy?.pool; const cls: PoolClass = pool === 0 ? "wear" : pool === 1 ? "veh" : pool === 3 ? "body" : pool === 4 ? "stream" : pool === 5 ? "deferred" : "bld";
+    const pool = lazy[0]?.lazy?.pool; const cls: PoolClass = clsIn ?? (pool === 0 ? "wear" : pool === 1 ? "veh" : pool === 3 ? "body" : pool === 4 ? "stream" : pool === 5 ? "deferred" : "bld");
     const tint = lazy.some((a) => a.source.masks?.tintmask), emis = cls !== "wear" && lazy.some((a) => a.source.emissiveUrl);
-    const comp = this.ktx2Target !== null; // as planPool charges it (planOwn compresses the whole tail when the target exists)
-    const levels = lazy.some((a) => PET_SHEET_RE.test(a.key)) ? OWN_MAX_LEVELS : this.ownLevelsFor([{ cls, k } as Pool]);
-    let c = 0; for (let l = 0, w = S; l < levels; l++, w = Math.max(1, w >> 1)) c += comp ? blockBytes(w, w) : w * w * 4;
-    return c + side1 * ((tint ? 1 : 0) + (emis ? 1 : 0));
+    const storage = this.poolStorage(cls, lazy, k, shared);
+    return this.poolColourLayerBytes(storage, cls, lazy, k) + side1 * ((tint ? 1 : 0) + (emis ? 1 : 0));
+  }
+  /** ADR-900: planner layer cost of an already-planned pool (its charged storage class). */
+  private plannedPoolLayerCost(p: Pool): number {
+    const S = this.layerSize, side1 = rgbaBytes(Math.max(1, S >> this.sideShift), Math.max(1, S >> this.sideShift), true);
+    const storage = p.storage ?? (p.shared ? "shared" : "comp");
+    return this.poolColourLayerBytes(storage, p.cls, undefined, p.k, p) + side1 * ((p.tint ? 1 : 0) + (p.emis ? 1 : 0));
   }
   /**
    * Choose pool scale + layer count from the budget left after the packed resident layers (and earlier pools); appends
    * the pool layers. `cap`: never more layers than minSlots needs (vehicles: a small working set, refcounted per
    * vehicle; the 2x page only when that still leaves half the free layers).
    */
-  private planPool(lazy: AtlasRT[], minSlots: number, resident: AtlasRT[], cls: PoolClass = "wear", cap = false, share = 1, holdBytes = 0): void {
+  private planPool(lazy: AtlasRT[], minSlots: number, resident: AtlasRT[], cls: PoolClass = "wear", cap = false, share = 1, holdBytes = 0, shared = false): void {
     if (!lazy.length) return;
     const tint = lazy.some((a) => a.source.masks?.tintmask), emis = cls !== "wear" && lazy.some((a) => a.source.emissiveUrl);
     const anyTint = tint || this.pools.some((p) => p.tint), anyEmis = emis || this.pools.some((p) => p.emis);
-    const budget = this.textureBudgetMB * 1048576; const poolL = this.pools.reduce((t, p) => t + p.layers, 0);
+    const budget = this.textureBudgetMB * 1048576 + this.planningReinvestBytes; const poolL = this.pools.reduce((t, p) => t + p.layers, 0); // ADR-900 reinvest
     const resL = this.layers - poolL; // ADR-251: the real packed layer count (pack() ran just before; the shelf estimate planLayers left ~2 layers idle on Xbox)
     // ADR-510: charge what upload() allocates. Resident layers: RGBA8 colour + the side layers their windows hold (side
     // arrays only store the layers that carry them). Pool layers: colour (compressed own array at the levels planOwn
@@ -2347,18 +2484,17 @@ export class AtlasManager {
     // is the 1x working set of the visible pools planned after this one (bld / veh / stream), which wear must leave free
     const S = this.layerSize, side1 = rgbaBytes(Math.max(1, S >> this.sideShift), Math.max(1, S >> this.sideShift), true), rgba = rgbaBytes(S, S, true);
     const resSide = (["emis", "sheen", "sway", "tintmask"] as const).reduce((t, m) => t + sideWindow(resident.filter((a) => (m === "emis" ? a.emis : a.masks[m])).map((a) => a.layer)).count, 0);
-    const lossless = losslessCharPools(this.textureBudgetMB);
-    let oc = 0; { const lv = this.ownLevelsFor([...this.pools, { cls, k: 1 } as Pool]); for (let l = 0, w = S; l < lv; l++, w = Math.max(1, w >> 1)) oc += blockBytes(w, w); }
-    const colour = this.ktx2Target ? oc : rgba;
-    const costOf = (p: { cls: PoolClass; tint: boolean; emis: boolean }) => (lossless && CHAR_POOL_CLS.has(p.cls) ? rgba : colour) + side1 * ((p.tint ? 1 : 0) + (p.emis ? 1 : 0));
-    const lcost = costOf({ cls, tint, emis }); const used = this.pools.reduce((t, p) => t + p.layers * costOf(p), 0);
+    // ADR-900: charge each pool at its real storage class (palette/shared/comp/rgbaOwn) —
+    // the old single compressed colour price is what let the plan overshoot ~2x on device.
+    const lcost = this.poolLayerCost(lazy, cls === "wear" ? this.wearScale() : 1, cls, shared);
+    const used = this.pools.reduce((t, p) => t + p.layers * this.plannedPoolLayerCost(p), 0);
     let freeLayers = Math.max(0, Math.min(this.maxLayers - this.layers, Math.floor((budget - resL * rgba - resSide * side1 - used - holdBytes) / lcost)));
     if (cls === "wear") {
-      const wearUsed = this.pools.reduce((t, p) => t + (p.cls === "wear" ? p.layers * costOf(p) : 0), 0);
+      const wearUsed = this.pools.reduce((t, p) => t + (p.cls === "wear" ? p.layers * this.plannedPoolLayerCost(p) : 0), 0);
       freeLayers = Math.max(0, Math.min(freeLayers, Math.floor((budget * WEAR_BUDGET_SHARE * (share + (wearUsed > 0 ? 1 - share : 0)) - wearUsed) / lcost)));
     }
     const sh = this.sideShift; const slotBytes = (g: { sw: number; sh: number }) => rgbaBytes(g.sw, g.sh, true) + rgbaBytes(Math.max(1, g.sw >> sh), Math.max(1, g.sh >> sh), true) * ((tint ? 1 : 0) + (emis ? 1 : 0)); // side arrays at layerSize >> sideShift
-    const mk = (k: number, g: ReturnType<AtlasManager["poolGeom"]>, layers: number): Pool => ({ k, ...g, first: this.layers, layers, lru: new PageLRU<string>(layers * g.perLayer, POOL_PROTECT_FRAMES), slotBytes: slotBytes(g), tint, emis, cls });
+    const mk = (k: number, g: ReturnType<AtlasManager["poolGeom"]>, layers: number): Pool => ({ k, ...g, first: this.layers, layers, lru: new PageLRU<string>(layers * g.perLayer, POOL_PROTECT_FRAMES), slotBytes: slotBytes(g), tint, emis, cls, ...(shared ? { shared: true } : {}), storage: this.poolStorage(cls, lazy, k, shared) });
     let pick: Pool | null = null;
     if (cap) {
       const scales = this.poolScales(lazy);
@@ -2899,9 +3035,11 @@ export class AtlasManager {
     this.sheenTex = maskArray("sheen"); this.swayTex = maskArray("sway"); this.tintMaskTex = maskArray("tintmask");
     // ADR-510: VRAM accounting from what was allocated (it used to charge every side array for every layer and subtract
     // estimates); the pool share is each pool's colour layers plus its side layers
-    const side1 = rgbaBytes(Math.max(1, this.layerSize >> this.sideShift), Math.max(1, this.layerSize >> this.sideShift), true);
-    const poolBytes = this.pools.reduce((t, p) => t + p.layers * ((p.own ? this.ownLayerBytes(p.own) : rgbaBytes(this.layerSize, this.layerSize, true)) + side1 * ((p.tint ? 1 : 0) + (p.emis ? 1 : 0))), 0);
-    this.gpuBytes = alloc;
+    const poolBytes = this.poolAllocBytes(this.pools);
+    // ADR-900: gpuBytes counts every allocated array (palette + tables included); resident
+    // is the measured remainder (resident colour/side layers + tables), not a residual of
+    // excluded pools.
+    this.gpuBytes = alloc + this.paletteAllocBytes(this.pools) + this.tableAllocBytes(this.totalFrames);
     this.vram.budgetBytes = this.textureBudgetMB * 1048576; this.vram.setResident(this.gpuBytes - poolBytes, poolBytes);
     this.vram.pageSlots = this.pools.reduce((t, p) => t + p.lru.capacity, 0); this.vram.pending = 0;
     // frame table
@@ -3013,9 +3151,7 @@ export class AtlasManager {
           + (own ? ownLayers * this.ownLayerBytes(own.own!) : 0)
           + pools.reduce((t, p) => t + (p.own?.palette ? p.layers * this.paletteLayerBytes(p, p.own.palette) : 0), 0)
           + rowsEst * TABLE_W * 3 * 16;
-        const oldBytes = this.gpuBytes
-          + snap.pools.reduce((t, p) => t + (p.own?.palette ? p.layers * this.paletteLayerBytes(p, p.own.palette) : 0), 0)
-          + this.table.byteLength + this.palTable.byteLength;
+        const oldBytes = this.gpuBytes; // ADR-900: gpuBytes already counts palette + tables
         if (oldBytes + newBytes > 2 * this.textureBudgetMB * 1048576) return null;
       }
       let alloc = 0; let texLevels = this.texLevels; let allocError = false;
@@ -3115,7 +3251,7 @@ export class AtlasManager {
       const sheenTex = await maskArray("sheen"); if (!sheenTex) return fallback();
       const swayTex = await maskArray("sway"); if (!swayTex) return fallback();
       const tintMaskTex = await maskArray("tintmask"); if (!tintMaskTex) return fallback();
-      const poolBytes = pools.reduce((t, p) => t + p.layers * ((p.own ? this.ownLayerBytes(p.own) : rgbaBytes(this.layerSize, this.layerSize, true)) + side1 * ((p.tint ? 1 : 0) + (p.emis ? 1 : 0))), 0);
+      const poolBytes = this.poolAllocBytes(pools);
       // Frame + palette tables staged CPU-side. writeFrames takes the staged palTable/pools
       // as parameters (B2): the live pools/palTable/dirty arrays are never swapped in, so a
       // renderer frame (or beginFrame) interleaved at a slice yield always resolves the old
@@ -3160,7 +3296,7 @@ export class AtlasManager {
         this.poolTex = poolTex; this.poolFirst = poolFirst; this.frameTex = frameTex; this.palFrameTex = palFrameTex; this.palTex = palTex;
         this.pools = pools; this.layers = layers; this.packedLayers = packedLayers; this.planLayers = planLayers; this.totalFrames = totalFrames;
         this.sideWindows = sw; this.tintRowMap = tintRows; this.tintRows = stagedTintRows; this.streamPets = streamPets; this.hasEmissive = hasEmissive; this.texLevels = texLevels;
-        this.gpuBytes = alloc;
+        this.gpuBytes = alloc + this.paletteAllocBytes(pools) + this.tableAllocBytes(totalFrames); // ADR-900: palette + tables counted
         this.vram.budgetBytes = this.textureBudgetMB * 1048576; this.vram.setResident(this.gpuBytes - poolBytes, poolBytes);
         this.vram.pageSlots = pools.reduce((t, p) => t + p.lru.capacity, 0);
         this.table = table; this.tableDirty0 = this.tableDirty1 = -1; this.tableRowDirty = tableRowDirty;
@@ -3623,8 +3759,8 @@ export class AtlasManager {
   pageKey(spriteId: number): string | null { return this.lazyOf(spriteId)?.key ?? null; }
   /** Streamed wearable atlases resident / known. */
   isStreamed(spriteId: number): boolean { return !!this.lazyOf(spriteId); }
-  get vramStats(): VramStats & { pools: { cls: PoolClass; scale: number; slots: number; layers: number; resident: number; slotMB: number; /** ADR-251: approx. MB of the pool's layers (compressed own array or RGBA8 + side arrays) */ mb: number }[]; poolScale: number; layerSize: number; downscale: number; coldDownscale: number; hotAtlases: number; coldAtlases: number; /** ADR-548: cold-tier resident bytes at fitted scale (see coldAtlasBytes). ADR-553: bodyPages is the last rebuild's eager body-page count, not the pool size. */ coldAtlasBytes: number; bodyPages: number } {
-    return { ...this.vram.stats(), poolScale: this.pools[0]?.k ?? 0, pools: this.pools.map((p) => ({ cls: p.cls, scale: p.k, slots: p.lru.capacity, layers: p.layers, resident: p.lru.size, slotMB: +(p.slotBytes / 1048576).toFixed(1), mb: this.poolMB(p) })), layerSize: this.layerSize, downscale: this.downscale, coldDownscale: this.coldDownscale, hotAtlases: this.tiers.hot.length, coldAtlases: this.tiers.cold.length, coldAtlasBytes: this.coldAtlasBytes(), bodyPages: this.eagerBodyPages };
+  get vramStats(): VramStats & { pools: { cls: PoolClass; scale: number; slots: number; layers: number; resident: number; slotMB: number; /** ADR-900: measured MB of the pool's layers at its storage class + side layers */ mb: number; storage: PoolStorage }[]; poolScale: number; layerSize: number; downscale: number; coldDownscale: number; hotAtlases: number; coldAtlases: number; /** ADR-548: cold-tier resident bytes at fitted scale (see coldAtlasBytes). ADR-553: bodyPages is the last rebuild's eager body-page count, not the pool size. */ coldAtlasBytes: number; bodyPages: number } {
+    return { ...this.vram.stats(), poolScale: this.pools[0]?.k ?? 0, pools: this.pools.map((p) => ({ cls: p.cls, scale: p.k, slots: p.lru.capacity, layers: p.layers, resident: p.lru.size, slotMB: +(p.slotBytes / 1048576).toFixed(1), mb: this.poolMB(p), storage: p.own?.palette ? "palette" as const : p.shared ? "shared" as const : p.own?.fmt != null ? "comp" as const : p.own ? "rgbaOwn" as const : "shared" as const })), layerSize: this.layerSize, downscale: this.downscale, coldDownscale: this.coldDownscale, hotAtlases: this.tiers.hot.length, coldAtlases: this.tiers.cold.length, coldAtlasBytes: this.coldAtlasBytes(), bodyPages: this.eagerBodyPages };
   }
   private request(a: AtlasRT, prio = Infinity): void {
     if (this.ctxLost) return;
@@ -4427,7 +4563,14 @@ export function atlasPoolSets(registry: AssetRegistry, sources: ReadonlyMap<stri
   // bodies (page geometry from the manifest: columns x rows x frame size per page, any number of pages) go compressed when KTX2 is available: KTX2 colour + tint mask KTX2
   // (@2x: pages[].ktx2 + pages[].masksKtx2.tintmask) at the scale poolScales picks; paged in eagerly at rebuild, never evicted
   const bodyPages0 = bodyAtlasKeys(registry); // ADR-240: body sheets (v2 sample ships them "stream") stay in the character pools
-  const streamKeys = new Set<string>(); if (f.streamSheets) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src && a.residency === "stream" && !lazyKeys.has(a.key) && !bodyPages0.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !legacy.has(a.key) && !(f.residentCreatures && (RESIDENT_CREATURE_RE.test(a.key) || RESIDENT_GROUND_RE.test(a.key) || RESIDENT_PLANT_RE.test(a.key))) && !/^(blob|data):/.test(src.url)) streamKeys.add(a.key); } // ADR-438: plant sheets load resident (see RESIDENT_PLANT_RE)
+  // ADR-900: small PNG-only stream sheets (the pvp/clan/raid fx family ships no KTX2 twins)
+  // load RESIDENT instead of streaming: in the stream pool they poisoned tail compression
+  // for every pool (one PNG-only atlas flipped the whole tail to RGBA8, ~236 MB extra on
+  // the phone plan), and as a shared pool they would still cost a whole 21 MB main-array
+  // layer for ~3.5 MPx of fx art that packs into resident slack at the same hot scale.
+  // Resident also means never refused/evicted. The area cap keeps a future huge PNG-only
+  // sheet streaming (shared-pool split in rebuild) instead of bloating the resident pack.
+  const streamKeys = new Set<string>(); if (f.streamSheets) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src && a.residency === "stream" && !lazyKeys.has(a.key) && !bodyPages0.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !legacy.has(a.key) && !(f.residentCreatures && (RESIDENT_CREATURE_RE.test(a.key) || RESIDENT_GROUND_RE.test(a.key) || RESIDENT_PLANT_RE.test(a.key))) && !/^(blob|data):/.test(src.url) && !(!src.ktx2 && a.columns * a.frameW * a.rows * a.frameH <= PNG_STREAM_RESIDENT_MAX_PX)) streamKeys.add(a.key); } // ADR-438: plant sheets load resident (see RESIDENT_PLANT_RE)
   const bodyPages = bodyAtlasKeys(registry);
   const bodyKeys = new Set<string>(); if (f.ktx2 && f.streamWearables) for (const a of registry.atlases.values()) { const src = sources.get(a.key); if (src?.ktx2 && bodyPages.has(a.key) && !lazyKeys.has(a.key) && !vehKeys.has(a.key) && !bldKeys.has(a.key) && !streamKeys.has(a.key) && !/^(blob|data):/.test(src.url)) bodyKeys.add(a.key); }
   // ADR-651: the deferred families are claimed last — every set above wins, so a sheet some

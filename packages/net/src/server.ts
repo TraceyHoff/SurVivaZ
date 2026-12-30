@@ -253,6 +253,9 @@ export class NetServer {
   private viewerScoped = new Map<number, (world: World, entity: Entity, clientId: number) => boolean>();
   private excluded = new Set<number>();
   private pubCache = new WeakMap<EntityState, EntityState>();
+  /** ADR-900: cached "carries a viewer-scoped component" per immutable EntityState (filterFor
+   *  probed every viewer-scoped ci on every consider). Cleared with pubCache on scope changes. */
+  private viewerCache = new WeakMap<EntityState, boolean>();
   private globals = new Set<Entity>();
   private groupResolver: GroupScopeResolver | undefined;
   private rawHandlers = new Map<number, (s: ClientSession, r: BitReader) => void>();
@@ -390,13 +393,13 @@ export class NetServer {
         return owner !== undefined && owner !== 0 && !!r && r.share(owner, clientId, scope);
       });
     }
-    this.pubCache = new WeakMap(); this.prevState = undefined; this.encCache.clear(); this.encCacheEntries = 0;
+    this.pubCache = new WeakMap(); this.viewerCache = new WeakMap(); this.prevState = undefined; this.encCache.clear(); this.encCacheEntries = 0;
     return this;
   }
   getScope(def: ComponentDef): ReplicationScope { const ci = this.schema.indexOf(def, this.world); return (ci !== undefined && this.scopes.get(ci)) || "all"; }
   // ---------------- extension points (groups, chat, anti-cheat modules) ----------------
   /** Install the membership resolver used by "party"/"clan" scopes (GroupReplicator does this). */
-  setGroupResolver(r: GroupScopeResolver | undefined): void { this.groupResolver = r; this.pubCache = new WeakMap(); this.encCache.clear(); this.encCacheEntries = 0; }
+  setGroupResolver(r: GroupScopeResolver | undefined): void { this.groupResolver = r; this.pubCache = new WeakMap(); this.viewerCache = new WeakMap(); this.encCache.clear(); this.encCacheEntries = 0; }
   get groups(): GroupScopeResolver | undefined { return this.groupResolver; }
   /** Handle a client->server message type (module-defined, see MsgType). Throwing counts as a malformed-message anomaly. */
   onRawMessage(type: number, fn: (session: ClientSession, r: BitReader) => void): void { this.rawHandlers.set(type, fn); }
@@ -762,8 +765,12 @@ export class NetServer {
   private filterFor(netEntity: Entity, es: EntityState, clientId: number): EntityState {
     if (!this.ownerScoped.size && !this.viewerScoped.size) return es;
     const owner = this.ownerCi !== undefined ? es.get(this.ownerCi)?.[0] : undefined;
-    let hasViewer = false;
-    for (const ci of this.viewerScoped.keys()) if (es.has(ci)) { hasViewer = true; break; }
+    let hasViewer = this.viewerCache.get(es);
+    if (hasViewer === undefined) {
+      hasViewer = false;
+      for (const ci of this.viewerScoped.keys()) if (es.has(ci)) { hasViewer = true; break; }
+      this.viewerCache.set(es, hasViewer);
+    }
     if (owner === clientId) return es; // owner sees owner- and viewer-scoped comps
     let pub = this.pubCache.get(es);
     if (!pub) {
@@ -940,15 +947,17 @@ export class NetServer {
       // ever read after their tick (as baselines), never mutated, so sharing is safe.
       let viewMap: LayeredWorldState | undefined;
       const vset = (id: number, es: EntityState): void => {
-        if (viewMap) { viewMap.set(id, es); return; }
-        if (base && base.get(id) === es) return;
-        viewMap = LayeredWorldState.from(base);
+        // ADR-900: unchanged carries stay out of the overlay even after viewMap exists (the
+        // old code set every considered entity once the first change cloned the view, so the
+        // overlay held the whole AOI and from() flattened the root every tick). The stored
+        // view contents are identical: get(id) already returns es via the baseline.
+        if (viewMap ? viewMap.get(id) === es : base?.get(id) === es) return;
+        viewMap ??= LayeredWorldState.from(base);
         viewMap.set(id, es);
       };
       const vdel = (id: number): void => {
-        if (viewMap) { viewMap.delete(id); return; }
-        if (!base || !base.has(id)) return;
-        viewMap = LayeredWorldState.from(base);
+        if (viewMap ? !viewMap.has(id) : !base?.has(id)) return;
+        viewMap ??= LayeredWorldState.from(base);
         viewMap.delete(id);
       };
       // ADR-375: reuse the server-level scratch lists (length-reset, then filled by consider() below).
@@ -1004,8 +1013,10 @@ export class NetServer {
           const lo = this.opts.interestLinger ?? {}; const extra = lo.leaveChunks ?? 1; const minT = lo.minTicks ?? Math.round(this.tickHz * 2);
           const vps = viewsOf.get(s.clientId) ?? []; const R0 = grid.grid.radius + grid.grid.hysteresis + extra;
           for (const id of base.keys()) {
-            if (stamp[id] === seq) { s.linger.delete(id); continue; }
-            if (!curArr[id]) { s.linger.delete(id); despawns.push(id); continue; }
+            // ADR-900: linger.delete gated on a non-empty linger map (the common case is empty;
+            // a delete probe per baseline id per tick was pure overhead). Same end state.
+            if (stamp[id] === seq) { if (s.linger.size) s.linger.delete(id); continue; }
+            if (!curArr[id]) { if (s.linger.size) s.linger.delete(id); despawns.push(id); continue; }
             const x = this.posX[id]!, y = this.posY[id]!; let keep = false;
             if (x === x) { const cx = Math.floor(x / CHUNK), cy = Math.floor(y / CHUNK);
               for (const v of vps) { const r = (v.r ?? grid.grid.radius) - grid.grid.radius + R0; if (Math.abs(cx - Math.floor(v.x / CHUNK)) <= r && Math.abs(cy - Math.floor(v.y / CHUNK)) <= r) { keep = true; break; } } }
@@ -1013,7 +1024,7 @@ export class NetServer {
             if (keep || tick < until) { consider(id, false); s.stats.lingered++; } // expired: entry kept until the despawn is acked (cleanup below), so a lagging ack can't restart it
             else despawns.push(id);
           }
-          for (const id of s.linger.keys()) if (!base.has(id)) s.linger.delete(id);
+          if (s.linger.size) for (const id of s.linger.keys()) if (!base.has(id)) s.linger.delete(id);
         }
       } else for (const id of cur.keys()) consider(id, false);
       // ---- encode against acked view ----
@@ -1029,7 +1040,7 @@ export class NetServer {
         if (id < s.firstDeferred.length) s.firstDeferred[id] = 0; // ADR-898: owned/globals are unbudgeted — sent, deferral over
       }
       if (rest.length > 1 && bw.byteLength < this.budgetBytes) {
-        const order = this.prioritize(rest, s, owned.get(s.clientId) ?? [], tick, Math.min(rest.length, (this.budgetBytes >> 3) + 64)); // ADR-898: realistic fit estimate (~8 B/record vs 4) — halves the fully-sorted head; tail still encodes in index order if budget remains
+        const order = this.prioritize(rest, s, owned.get(s.clientId) ?? [], tick, Math.min(rest.length, prioritizeLimit(this.budgetBytes, this.schema.count))); // ADR-900: head bound budget/16+64 (was /8+64); sent prefix provably identical (see prioritizeLimit)
         // ADR-375: permute through reused scratch instead of rest.slice() / restEs.slice() copies.
         const tmpIds = this.prioTmpIds, tmpEs = this.prioTmpEs;
         tmpIds.length = rest.length; tmpEs.length = rest.length;
@@ -1183,6 +1194,22 @@ export class NetServer {
 
 /** ADR-375: the cached record keeps its writer (written once, never mutated after) so appendWriter() can read it without a snapshotBits() byte copy. */
 interface EncodedRecord { w: BitWriter; bits: number; id: number }
+/**
+ * ADR-900: how much of `rest` prioritize() fully sorts. The sent records are a prefix of the
+ * sorted head (encoding stops at the budget), so the head only needs to cover every record
+ * that can possibly fit. A Change record is at least 2 (kind) + 8 (varuint) + 2*schemaCount
+ * mask bits; a Spawn at least 2 + 8 + schemaCount. So at most floor(budgetBits / minRecordBits)
+ * rest records can ever be sent (must/despawn/header bytes only shrink that), and a head of
+ * that many + 1 makes the sent prefix — and every snapshot byte — identical to a full sort.
+ * The budget/16+64 term is the shipped-config bound (16 KiB -> 1088, vs ~550 fittable at the
+ * 113-component schema and the old /8+64 = 2112 head); the fittable term keeps the proof
+ * valid for small schemas / large budgets where records can be tiny.
+ */
+export function prioritizeLimit(budgetBytes: number, schemaCount: number): number {
+  const minRecordBits = 10 + schemaCount; // spawn mask bound (change masks are 2x, never smaller)
+  const fittable = Math.floor((budgetBytes * 8) / Math.max(1, minRecordBits)) + 1;
+  return Math.max((budgetBytes >> 4) + 64, fittable);
+}
 const NO_BASE = Symbol("full");
 const NO_CHUNKS: ReadonlySet<string> = new Set();
 const now = (): number => (globalThis as { performance?: { now(): number } }).performance?.now() ?? 0;

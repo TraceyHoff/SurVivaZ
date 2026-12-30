@@ -11,7 +11,7 @@
  */
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 export const ADR707_ATLAS_KEYS = ["adr707_tanks"] as const;
@@ -126,7 +126,7 @@ export function paintAdr707Atlases(): PaintedAtlas[] {
   return [{ key: "adr707_tanks", width: 1024, height: 1024, pixels: tanks.data }];
 }
 
-const ADR707_SPEC = `${Px.toString()}|${paintTankCell.toString()}|${cylinder.toString()}|${damageMarks.toString()}|${paintAdr707Atlases.toString()}|${JSON.stringify([COPPER, COPPER_DARK, BRASS, STEEL, STEEL_DARK, STONE, STONE_DARK, BAND_K, DMG_K])}`;
+const ADR707_SPEC = stablePaintedSpec("adr707", () => `${Px.toString()}|${paintTankCell.toString()}|${cylinder.toString()}|${damageMarks.toString()}|${paintAdr707Atlases.toString()}|${JSON.stringify([COPPER, COPPER_DARK, BRASS, STEEL, STEEL_DARK, STONE, STONE_DARK, BAND_K, DMG_K])}`);
 export const adr707Specs = (): Map<string, string> => new Map(ADR707_ATLAS_KEYS.map((k) => [k, ADR707_SPEC]));
 
 export function adr707AtlasSources(env: PaintedCacheEnv = {}, pool?: PaintWorkerPool): Promise<Map<string, AtlasSource>> {

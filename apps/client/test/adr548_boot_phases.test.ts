@@ -64,7 +64,7 @@ describe("ADR-548 view.ts / main.ts wiring (source pins)", () => {
   const mainSrc = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
 
   it("every painter group is timed through paintGroup (icons excluded), same start order — now under one Promise.all (ADR-551)", () => {
-    const calls = [...viewSrc.matchAll(/paintGroup\("([a-z0-9]+)", \(\) => (\w+)AtlasSources\(\{\}, paintPool\)\)/g)].map((m) => [m[1], m[2]]);
+    const calls = [...viewSrc.matchAll(/paintGroup\("([a-z0-9]+)", \(env\) => (\w+)AtlasSources\(env, paintPool\)\)/g)].map((m) => [m[1], m[2]]); // ADR-900: env carries reportBytes
     expect(calls.map(([g]) => g)).toEqual([...GROUPS]);
     expect(calls.map(([, fn]) => fn)).toEqual([
       "task34", "task256", "task355", "task361", "task410",
@@ -79,7 +79,7 @@ describe("ADR-548 view.ts / main.ts wiring (source pins)", () => {
     expect(viewSrc).not.toContain(`await paintGroup("task34", task34AtlasSources);`);
     expect(viewSrc).toContain(`paintedGroups.push({ name: "painted.icons"`);
     expect(viewSrc).toContain(`partitionPhase("painted", phases[phases.length - 1]!.ms, paintedGroups)`);
-    // blob.size per atlas: the blob: URLs the painters return are re-read for their size.
+    // ADR-900: byte counts are reported by the orchestrator (env.reportBytes), not fetched back from blob: URLs.
     expect(viewSrc).toContain(`paintedAtlasBytes.push({ key: k, bytes })`);
     expect(viewSrc).toContain(`view.paintedAtlasBytes = paintedAtlasBytes; view.registryNote = registryNote;`);
   });

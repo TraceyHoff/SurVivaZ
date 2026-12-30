@@ -24,6 +24,8 @@ export interface ServerTelemetry {
   inputDrops?: number;
   /** ADR-897: catch-up multi-consumed inputs summed over sessions (diag). */
   inputCatchUp?: number;
+  /** ADR-900: NetServer.perf of the last replicate (capture/send ms, encoded vs shared). */
+  netCaptureMs?: number; netSendMs?: number; netEncoded?: number; netShared?: number;
 }
 export type ToWorker =
   | { t: "init"; init: WorkerInit }

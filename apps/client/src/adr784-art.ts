@@ -11,7 +11,7 @@
  */
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 export const ADR784_ATLAS_KEYS = ["adr784_traps"] as const;
@@ -155,7 +155,7 @@ export function paintAdr784Atlases(): PaintedAtlas[] {
   return [{ key: "adr784_traps", width: 256, height: 1920, pixels: atlas.data }];
 }
 
-const ADR784_SPEC = `${Px.toString()}|${paintSnareCell.toString()}|${paintBaitCell.toString()}|${paintAdr784Atlases.toString()}`;
+const ADR784_SPEC = stablePaintedSpec("adr784", () => `${Px.toString()}|${paintSnareCell.toString()}|${paintBaitCell.toString()}|${paintAdr784Atlases.toString()}`);
 export const adr784Specs = (): Map<string, string> => new Map(ADR784_ATLAS_KEYS.map((k) => [k, ADR784_SPEC]));
 
 /** Atlas sources for the generated atlases (the adr763 delegate pattern). */

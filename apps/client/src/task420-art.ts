@@ -11,7 +11,7 @@
 // counts, distinct signatures), not by eye.
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 /** Atlas keys this module paints (also the fragment's atlas keys). */
@@ -183,7 +183,7 @@ export function paintTask420Atlases(): PaintedAtlas[] {
 /**
  * ADR-550: content-hash input — the rasterizer + dock/shipyard cell painters' source.
  */
-const TASK420_SPEC = `${Px.toString()}|${paintDockCell.toString()}|${paintShipyardCell.toString()}`;
+const TASK420_SPEC = stablePaintedSpec("task420", () => `${Px.toString()}|${paintDockCell.toString()}|${paintShipyardCell.toString()}`);
 export const task420Specs = (): Map<string, string> => new Map(TASK420_ATLAS_KEYS.map((k) => [k, TASK420_SPEC]));
 
 /**

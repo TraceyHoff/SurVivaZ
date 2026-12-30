@@ -684,28 +684,32 @@ export class IsoView {
     const sources = sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false });
     phase("manifest", t0); t0 = performance.now();
     // ADR-548: time one painter group + record its PNG bytes (diag only — same painters,
-    // same sources). blob.size comes from fetching the in-memory blob: URL (no network, no
-    // copy); a source with several blob URLs (task410: 1x + @2x pages) sums them. A fetch
-    // that fails (no fetch in this environment) leaves the size unknown; the timing still
-    // stands. ADR-551: the groups run concurrently, so a group's ms is its own
-    // start-to-finish wall time and groups may overlap; start order is still the
-    // listed order below.
+    // same sources). ADR-900: byte counts are reported by the group orchestrator through
+    // env.reportBytes (hits + fresh encodes; task410's 1x/@2x variant keys aggregate onto
+    // the atlas key) instead of fetching every blob: URL back sequentially after the group.
+    // ADR-551: the groups run concurrently, so a group's ms is its own start-to-finish wall
+    // time and groups may overlap; start order is still the listed order below.
     const paintedGroups: { name: string; ms: number }[] = [];
     const paintedAtlasBytes: { key: string; bytes: number }[] = [];
-    const paintGroup = async (name: string, run: () => Promise<Map<string, AtlasSource>>): Promise<void> => {
+    const paintGroup = async (name: string, run: (env: { reportBytes: (key: string, bytes: number) => void }) => Promise<Map<string, AtlasSource>>): Promise<void> => {
       const g0 = performance.now();
-      const out = await run();
+      const bytesByKey = new Map<string, number>();
+      const out = await run({ reportBytes: (key, bytes) => { const k = key.replace(/@2x$/, ""); bytesByKey.set(k, (bytesByKey.get(k) ?? 0) + bytes); } });
       for (const [k, src] of out) if (registry.atlases.has(k)) sources.set(k, src);
-      for (const [k, src] of out) {
-        let bytes = 0, seen = false;
-        for (const u of [src.url, src.emissiveUrl, ...(src.pages ?? []).map((p) => p.url)]) {
-          if (!u || !u.startsWith("blob:")) continue;
-          try { bytes += (await (await fetch(u)).blob()).size; seen = true; } catch { /* size unknown */ }
-        }
-        if (seen) paintedAtlasBytes.push({ key: k, bytes });
-      }
+      for (const k of out.keys()) { const bytes = bytesByKey.get(k); if (bytes !== undefined) paintedAtlasBytes.push({ key: k, bytes }); }
       paintedGroups.push({ name: `painted.${name}`, ms: Math.round(performance.now() - g0) });
     };
+    // ADR-900: overlap the small JSON legs (piece variants, hand maps, render tuning) with
+    // the painted phase — they were fetched sequentially after warmup, on the critical path,
+    // while the paint workers ran. Fetches start now; results are awaited at the same
+    // phases as before (modeled saving: the variants+lighting fetch latency, ~3 sequential
+    // round trips on a cold cache, hidden under painted/registry/warmup).
+    const tuningUrl = `${base}art/survival_fx/render_tuning.json`;
+    const fetchJson = (url: string): Promise<unknown> => assetFetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const variantsFetch = fetchJson(packBase + "piece_variants.json");
+    const handsFetch = ["characters", "characters_b", "characters_c"].filter((a) => registry.atlases.has(a))
+      .map((a) => fetchJson(`${packBase}atlases/${a}.hands.json`).then((h) => [a, h] as const));
+    const tuningFetch = fetchJson(tuningUrl);
     // ADR-551: the 13 painter groups run CONCURRENTLY (one Promise.all), not one after another.
     // Each group is still cache-first (ADR-550: a warm boot paints nothing anywhere); on a cold
     // boot the misses paint in the Worker pool (2–4 paint-worker.ts threads, created lazily on
@@ -726,29 +730,29 @@ export class IsoView {
     const paintPool = createPaintWorkerPool();
     try {
       await Promise.all([
-        paintGroup("task34", () => task34AtlasSources({}, paintPool)),
-        paintGroup("task256", () => task256AtlasSources({}, paintPool)),
-        paintGroup("task355", () => task355AtlasSources({}, paintPool)),
-        paintGroup("task361", () => task361AtlasSources({}, paintPool)),
-        paintGroup("task410", () => task410AtlasSources({}, paintPool)),
-        paintGroup("task420", () => task420AtlasSources({}, paintPool)),
-        paintGroup("task421", () => task421AtlasSources({}, paintPool)),
-        paintGroup("task422", () => task422AtlasSources({}, paintPool)),
-        paintGroup("task479", () => task479AtlasSources({}, paintPool)),
-        paintGroup("task540", () => task540AtlasSources({}, paintPool)),
-        paintGroup("adr608", () => adr608AtlasSources({}, paintPool)),
-        paintGroup("adr636", () => adr636AtlasSources({}, paintPool)),
-        paintGroup("adr702", () => adr702AtlasSources({}, paintPool)),
-        paintGroup("adr707", () => adr707AtlasSources({}, paintPool)),
-        paintGroup("adr763", () => adr763AtlasSources({}, paintPool)),
-        paintGroup("adr784", () => adr784AtlasSources({}, paintPool)),
-        paintGroup("adr790", () => adr790AtlasSources({}, paintPool)),
-        paintGroup("footprint", () => footprintAtlasSources({}, paintPool)),
-        paintGroup("track", () => trackAtlasSources({}, paintPool)),
-        paintGroup("blood", () => bloodAtlasSources({}, paintPool)), // ADR-724
-        paintGroup("sky", () => skyGlowAtlasSources({}, paintPool)), // ADR-721
-        paintGroup("adr774", () => weaponAtlasSources({}, paintPool)), // ADR-775
-        paintGroup("adr807", () => adr807AtlasSources({}, paintPool)), // ADR-807
+        paintGroup("task34", (env) => task34AtlasSources(env, paintPool)),
+        paintGroup("task256", (env) => task256AtlasSources(env, paintPool)),
+        paintGroup("task355", (env) => task355AtlasSources(env, paintPool)),
+        paintGroup("task361", (env) => task361AtlasSources(env, paintPool)),
+        paintGroup("task410", (env) => task410AtlasSources(env, paintPool)),
+        paintGroup("task420", (env) => task420AtlasSources(env, paintPool)),
+        paintGroup("task421", (env) => task421AtlasSources(env, paintPool)),
+        paintGroup("task422", (env) => task422AtlasSources(env, paintPool)),
+        paintGroup("task479", (env) => task479AtlasSources(env, paintPool)),
+        paintGroup("task540", (env) => task540AtlasSources(env, paintPool)),
+        paintGroup("adr608", (env) => adr608AtlasSources(env, paintPool)),
+        paintGroup("adr636", (env) => adr636AtlasSources(env, paintPool)),
+        paintGroup("adr702", (env) => adr702AtlasSources(env, paintPool)),
+        paintGroup("adr707", (env) => adr707AtlasSources(env, paintPool)),
+        paintGroup("adr763", (env) => adr763AtlasSources(env, paintPool)),
+        paintGroup("adr784", (env) => adr784AtlasSources(env, paintPool)),
+        paintGroup("adr790", (env) => adr790AtlasSources(env, paintPool)),
+        paintGroup("footprint", (env) => footprintAtlasSources(env, paintPool)),
+        paintGroup("track", (env) => trackAtlasSources(env, paintPool)),
+        paintGroup("blood", (env) => bloodAtlasSources(env, paintPool)), // ADR-724
+        paintGroup("sky", (env) => skyGlowAtlasSources(env, paintPool)), // ADR-721
+        paintGroup("adr774", (env) => weaponAtlasSources(env, paintPool)), // ADR-775
+        paintGroup("adr807", (env) => adr807AtlasSources(env, paintPool)), // ADR-807
       ]);
     } finally {
       paintPool?.terminate();
@@ -889,19 +893,18 @@ export class IsoView {
     } finally { setResizeSlicing(true); }
     phase("warmup", t0); t0 = performance.now();
     onStage("atlases", 1); onStage("variants", 0);
-    const pv = await assetFetch(packBase + "piece_variants.json").then((r) => (r.ok ? r.json() : null)).catch(() => null) as { pieces?: Record<string, string[]> } | null;
+    const pv = await variantsFetch as { pieces?: Record<string, string[]> } | null; // ADR-900: fetched during painted
     if (pv?.pieces) renderer.atlas.setPieceVariants(pv.pieces);
     onStage("variants", 0.5); // ADR-694: honest midpoint — variant table in, per-atlas hand maps still loading
-    for (const a of ["characters", "characters_b", "characters_c"]) if (registry.atlases.has(a)) {
-      const h = await assetFetch(`${packBase}atlases/${a}.hands.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      if (h?.hands) renderer.atlas.setHands(a, h);
+    for (const [a, h] of await Promise.all(handsFetch)) {
+      const hands = h as Parameters<typeof renderer.atlas.setHands>[1] | null;
+      if (hands?.hands) renderer.atlas.setHands(a, hands);
     }
     phase("variants", t0); t0 = performance.now();
     onStage("lighting", 0);
-    const tuningUrl = `${base}art/survival_fx/render_tuning.json`;
-    const look = await renderer.loadLook(tuningUrl);
+    const look = await renderer.loadLook(tuningUrl); // ADR-900: tuningUrl + its JSON fetch started during painted
     onStage("lighting", 0.5); // ADR-694: honest midpoint — look/shaders compiled, light table still loading
-    const lights = new LightTable(); lights.load(await assetFetch(tuningUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+    const lights = new LightTable(); lights.load(await tuningFetch);
     if (look.warnings.length) console.info("render tuning:", look.warnings);
     renderer.camera.zoom = DESKTOP_ZOOM; // main.ts attachZoom then sizes it per viewport (ADR-100)
     phase("lighting", t0);

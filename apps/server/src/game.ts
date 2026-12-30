@@ -77,6 +77,8 @@ export interface ServerTelemetry {
   persist?: PersistTelemetry;
   /** ADR-896: server input-queue drops summed over sessions (diag). */
   inputDrops?: number;
+  /** ADR-900: NetServer.perf of the last replicate (capture/send ms, records encoded vs cache-shared). */
+  netCaptureMs?: number; netSendMs?: number; netEncoded?: number; netShared?: number;
   /** ADR-897: catch-up multi-consumed inputs summed over sessions (diag). */
   inputCatchUp?: number;
 }
@@ -935,6 +937,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
     for (const s of net.sessions.values()) { deferred += s.stats.deferred; deferredLastTick += s.stats.deferredLastTick; deferredDistinct += s.stats.deferredDistinct; oldestDeferredAgeTicks = Math.max(oldestDeferredAgeTicks, s.stats.oldestDeferredAgeTicks); inputDrops += s.stats.inputDrops; inputCatchUp += s.stats.inputCatchUp; }
     const out: ServerTelemetry = {
       tickWorstMs: worst, tickMeanMs: tickTimes.length ? sum / tickTimes.length : 0, deferred, deferredLastTick, deferredDistinct, oldestDeferredAgeTicks, inputDrops, inputCatchUp,
+      netCaptureMs: net.perf.captureMs, netSendMs: net.perf.sendMs, netEncoded: net.perf.encoded, netShared: net.perf.shared,
       tickWorstAgeMs: worstAt >= 0 ? performance.now() - worstAt : -1,
       topSystem, topSystemMs,
     };

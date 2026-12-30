@@ -16,7 +16,7 @@
 // convention. The painter is pure (no DOM) and unit-testable; the user is the final visual check.
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 /** Atlas keys this module paints (also the fragment's atlas keys). */
@@ -209,7 +209,7 @@ export function paintAdr608Atlases(): PaintedAtlas[] {
 }
 
 /** ADR-550: content-hash input — the rasterizer + this module's painters' source. */
-const ADR608_SPEC = `${Px.toString()}|${paintGateCell.toString()}|${paintGateLeaf.toString()}|${paintFenceCell.toString()}|${paintAdr608Atlases.toString()}`;
+const ADR608_SPEC = stablePaintedSpec("adr608", () => `${Px.toString()}|${paintGateCell.toString()}|${paintGateLeaf.toString()}|${paintFenceCell.toString()}|${paintAdr608Atlases.toString()}`);
 export const adr608Specs = (): Map<string, string> => new Map(ADR608_ATLAS_KEYS.map((k) => [k, ADR608_SPEC]));
 
 /**

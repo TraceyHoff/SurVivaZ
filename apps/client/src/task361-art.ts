@@ -20,7 +20,7 @@
 // The painter is pure (no DOM) and unit-testable; the fragment (pack/task361) carries layout only.
 import type { AtlasSource } from "@engine/render";
 import { Px, TASK34_DIR_VEC } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 /** Atlas keys this module paints (also the fragment's atlas keys). */
@@ -523,8 +523,8 @@ export function paintTask361Atlases(): PaintedAtlas[] {
  */
 export const task361Specs = (): Map<string, string> => {
   const out = new Map<string, string>();
-  for (const id of DRAWN_VEHICLE_IDS) out.set(`veh_art_${id}`, `${Px.toString()}|${paintDrawnVehicleCell.toString()}|${JSON.stringify(DRAWN_VEHICLE_ART[id])}`);
-  for (const art of TASK361_HARNESS_ARTS) out.set(`veh_art_harness_${art}`, `${Px.toString()}|${paintHarnessCell.toString()}|${art}`);
+  for (const id of DRAWN_VEHICLE_IDS) out.set(`veh_art_${id}`, stablePaintedSpec("task361", () => `${Px.toString()}|${paintDrawnVehicleCell.toString()}|${JSON.stringify(DRAWN_VEHICLE_ART[id])}`, id));
+  for (const art of TASK361_HARNESS_ARTS) out.set(`veh_art_harness_${art}`, stablePaintedSpec("task361", () => `${Px.toString()}|${paintHarnessCell.toString()}|${art}`, `harness_${art}`));
   return out;
 };
 

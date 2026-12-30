@@ -15,7 +15,7 @@
  */
 import type { AtlasSource } from "@engine/render";
 import {
-  encodePaintedBlob, hashPaintedSpec, lookupPaintedBlobURL, paintedObjectURL, storePaintedBlob,
+  encodePaintedBlob, hashPaintedSpec, lookupPaintedBlobURL, paintedCacheStats, paintedObjectURL, storePaintedBlob,
   type PaintedAtlasInput, type PaintedCacheEnv,
 } from "./painted-cache.js";
 
@@ -82,7 +82,7 @@ export async function paintPaintedGroup(
   const urls = new Map<string, { url: string; bytes: number }>();
   const missed: string[] = [];
   for (const { key, hit } of looked) {
-    if (hit) urls.set(key, hit);
+    if (hit) { urls.set(key, hit); env.reportBytes?.(key, hit.bytes); } // ADR-900: bytes returned, no diag fetch-back
     else missed.push(key);
   }
   if (missed.length === 0) return def.assemble(specKeys, urls);
@@ -91,6 +91,7 @@ export async function paintPaintedGroup(
   try {
     variants = pool ? await pool.paint(def.name) : def.paint();
   } catch {
+    if (pool) paintedCacheStats.workerFallbacks++; // ADR-900: counted, not silent
     variants = def.paint();
   }
   const byKey = new Map(variants.map((v) => [v.key, v] as const));
@@ -111,16 +112,20 @@ export async function paintPaintedGroup(
     if (list) list.push(key);
     else missedByGroup.set(g, [key]);
   }
-  await Promise.all([...missedByGroup.entries()].map(async ([g, keys]) => {
+  for (const [g, keys] of missedByGroup) {
     // The group's main variant must exist — cache hit or fresh encode — or the
     // whole atlas is dropped (never store a @2x without its 1x).
-    if (!urls.has(g) && !blobByKey.has(g)) return;
-    await Promise.all(keys.map(async (key) => {
+    if (!urls.has(g) && !blobByKey.has(g)) continue;
+    for (const key of keys) {
       const blob = blobByKey.get(key);
-      if (!blob) return;
-      await storePaintedBlob(key, hashByKey.get(key)!, blob, env); // ADR-899: the lookup's hash
+      if (!blob) continue;
+      // ADR-900: store OFF the critical path — boot no longer awaits Cache Storage puts.
+      // Prune safety: storePaintedBlob registers the keep-set key synchronously and
+      // prunePaintedCache awaits pending stores before listing (painted-cache.ts).
+      void storePaintedBlob(key, hashByKey.get(key)!, blob, env); // ADR-899: the lookup's hash
       urls.set(key, { url: paintedObjectURL(blob, env), bytes: blob.size });
-    }));
-  }));
+      env.reportBytes?.(key, blob.size);
+    }
+  }
   return def.assemble(specKeys, urls);
 }

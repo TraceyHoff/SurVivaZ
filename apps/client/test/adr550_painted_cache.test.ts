@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { IDBFactory } from "../../../packages/persist/node_modules/fake-indexeddb/build/esm/index.js";
 import {
   PAINTED_CACHE_NAME, PAINTED_CACHE_MAX_PRUNE_PER_BOOT,
-  deletePaintedCache, hashPaintedSpec, lookupPaintedBlobURLs, paintedAtlasURL, paintedCacheKey,
+  deletePaintedCache, flushPaintedStores, hashPaintedSpec, lookupPaintedBlobURLs, paintedAtlasURL, paintedCacheKey,
   prunePaintedCache, storePaintedBlob,
   type PaintedCacheEnv,
 } from "../src/painted-cache.js";
@@ -163,6 +163,7 @@ describe("ADR-550 task540 wiring (the named example: pred_cougar)", () => {
   it("first call paints + stores both species; second call re-puts nothing and returns byte-identical PNGs", async () => {
     const { env, caches, blobs } = fakeEnv();
     const first = await task540AtlasSources(env);
+    await flushPaintedStores(); // ADR-900: stores are off the critical path
     expect([...first.keys()].sort()).toEqual(["pred_cougar", "pred_wolverine"]);
     expect(caches.painted().puts).toBe(2);
     expect([...caches.painted().entries.keys()].every((k) => k.startsWith("painted/pred_"))).toBe(true);

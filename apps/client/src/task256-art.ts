@@ -6,7 +6,7 @@
  */
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 export const TASK256_ATLAS_KEYS = ["crops_task256"] as const;
@@ -120,7 +120,7 @@ export function paintTask256Atlases(): PaintedAtlas[] {
 /**
  * ADR-550: content-hash input — the rasterizer + crop painters' source (literal colours count).
  */
-const TASK256_SPEC = `${Px.toString()}|${paintLettuce.toString()}|${paintHay.toString()}|${paintHayItem.toString()}|${paintHaySeeds.toString()}|${JSON.stringify(Task256Frame)}`;
+const TASK256_SPEC = stablePaintedSpec("task256", () => `${Px.toString()}|${paintLettuce.toString()}|${paintHay.toString()}|${paintHayItem.toString()}|${paintHaySeeds.toString()}|${JSON.stringify(Task256Frame)}`);
 export const task256Specs = (): Map<string, string> => new Map(TASK256_ATLAS_KEYS.map((k) => [k, TASK256_SPEC]));
 
 /** ADR-551: thin delegate to `painted-core.ts` (cache-first, groups in parallel, misses in a Worker). */

@@ -87,7 +87,7 @@ async function bootManager(): Promise<{ am: any; reg: AssetRegistry; sources: Ma
   const reg: AssetRegistry = loadManifest(json("manifest.json")).registry;
   const { gl, events, state, rebind, creates } = stubGl();
   const am = new AtlasManager(gl, new AssetManager(), { textureBudgetMB: 256, layerSize: 256, imageLoader: defaultImageLoader }) as any;
-  const sources = new Map([...reg.atlases.values()].map((a) => [a.key, { url: `atlases/${a.key}.png`, emissiveUrl: null }]));
+  const sources = new Map([...reg.atlases.values()].map((a) => [a.key, { url: `atlases/${a.key}.png`, ktx2: `atlases/${a.key}.ktx2`, emissiveUrl: null }])); // ADR-900: ktx2 twins keep stream sheets streaming (small PNG-only sheets load resident now)
   await am.setRegistry(reg, sources);
   am.queue = []; am.warmPending = false; // isolate the swap from background-warm page-ins
   return { am, reg, sources, events, state, rebind, creates };

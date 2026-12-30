@@ -111,11 +111,18 @@ describe("ADR-512: pool reserve charges what upload() allocates", () => {
   it("a streamed pool layer is the compressed colour layer plus only its own side layers (no phantom arrays)", () => {
     const a = am(256); Object.defineProperty(a, "ktx2Target", { value: "astc" });
     const S = a.layerSize, side1 = ((S >> 2) * (S >> 2) * 4 * 4) / 3;
-    const plain = a.poolLayerCost([lazy("building_t1", 2)], 1);
-    const tinted = a.poolLayerCost([lazy("decor_furn_l_1", 4, { masks: { tintmask: "x" }, emissiveUrl: "y" })], 1);
+    const ktx = { ktx2: "a.ktx2" };
+    const plain = a.poolLayerCost([lazy("building_t1", 2, ktx)], 1, "bld");
+    const tinted = a.poolLayerCost([lazy("decor_furn_l_1", 4, { ...ktx, masks: { tintmask: "x" }, emissiveUrl: "y" })], 1, "stream");
     expect(plain).toBeLessThan(S * S * 4); // never the RGBA8 + four side arrays the old model charged (~9.6 MB at 2048)
     expect(tinted - plain).toBeCloseTo(2 * side1, -3);
-    // a stream group mixing KTX2 and PNG-only pages is still charged compressed: planOwn compresses the whole tail
-    expect(a.poolLayerCost([lazy("decor_furn_l_1", 4, { pages: [{ scale: 1, url: "a", ktx2: "a.ktx2" }] }), lazy("hearth_s", 4, {})], 1)).toBe(plain);
+    // ADR-900: the old pin here asserted a stream group mixing KTX2 and PNG-only pages is
+    // "still charged compressed: planOwn compresses the whole tail" — that assumption was
+    // wrong (planOwn compression is all-or-nothing, so the PNG page poisoned the tail to
+    // RGBA8 while the planner charged compressed prices). The mixed group now charges the
+    // truthful RGBA8 own-storage cost; rebuild splits PNG-only pages into a shared pool
+    // (or loads small stream fx resident) so the shipped plan never pays it.
+    const poisoned = a.poolLayerCost([lazy("decor_furn_l_1", 4, ktx), lazy("hearth_s", 4, {})], 1, "stream");
+    expect(poisoned).toBeGreaterThan(plain * 3);
   });
 });

@@ -204,29 +204,46 @@ export const RecordKind = { End: 0, Spawn: 1, Despawn: 2, Change: 3 } as const;
  * Records are independent, so the server can drop any of them (bandwidth budget) by truncating the writer.
  */
 export function writeDespawn(w: BitWriter, netId: number): void { w.writeBits(RecordKind.Despawn, 2); w.writeVarUint(netId); }
+/**
+ * ADR-900: write an n-bit mask directly from a ci list as Uint32 words (byte-identical to
+ * writeMask(n, ci => list.includes(ci)), without probing every schema index). Cis outside
+ * [0, n) cannot occur from captureState; they are ignored exactly as the old scan ignored them.
+ */
+function writeMaskList(w: BitWriter, n: number, cis: readonly number[]): void {
+  const words = new Uint32Array(Math.ceil(n / 32));
+  for (const ci of cis) if (ci >= 0 && ci < n) words[ci >> 5]! |= 1 << (ci & 31);
+  for (let base = 0; base < n; base += 32) w.writeBits(words[base >> 5]! >>> 0, Math.min(32, n - base));
+}
+
 /** Writes a Spawn (old undefined) or Change record. Returns false (and writes nothing) if there is no difference. */
 export function writeEntityRecord(w: BitWriter, schema: NetSchema, netId: number, es: EntityState, old: EntityState | undefined): boolean {
   const n = schema.count;
   if (!old) {
     w.writeBits(RecordKind.Spawn, 2); w.writeVarUint(netId);
-    w.writeMask(n, (ci) => es.has(ci)); // ADR-899: Uint32-word mask, byte-identical
-    for (let ci = 0; ci < n; ci++) { const v = es.get(ci); if (v) writeSpawnComp(w, schema.specs[ci]!, v); }
+    // ADR-900: union-of-keys — an entity carries ~a dozen of the ~113 schema components, so
+    // walking es.keys() (sorted ascending for the comp bodies) replaces the full-schema scan.
+    const cis = [...es.keys()].sort((x, y) => x - y);
+    writeMaskList(w, n, cis);
+    for (const ci of cis) { const v = es.get(ci); if (v && ci >= 0 && ci < n) writeSpawnComp(w, schema.specs[ci]!, v); }
     return true;
   }
   if (old === es) return false;
+  // ADR-900: union-of-keys diff (was a 113-ci scan with two Map.get per ci per record).
+  // changed/removed are sorted ascending before writing, so masks and comp order — and
+  // therefore every wire byte — are identical to the schema scan.
   const changed: number[] = []; const removed: number[] = [];
-  for (let ci = 0; ci < n; ci++) {
-    const a = old.get(ci); const b = es.get(ci);
-    if (a && !b) removed.push(ci);
-    else if (b && (!a || b.some((v, i) => v !== a[i]))) changed.push(ci);
+  for (const [ci, b] of es) {
+    if (ci < 0 || ci >= n) continue; // the schema scan never saw out-of-schema cis
+    const a = old.get(ci);
+    if (a === b) continue;
+    if (!a || b.some((v, i) => v !== a[i])) changed.push(ci);
   }
+  for (const ci of old.keys()) if (ci >= 0 && ci < n && !es.has(ci)) removed.push(ci);
   if (!changed.length && !removed.length) return false;
+  changed.sort((x, y) => x - y); removed.sort((x, y) => x - y);
   w.writeBits(RecordKind.Change, 2); w.writeVarUint(netId);
-  // ADR-369: changed/removed are built in ascending ci order, so one linear merge writes both masks
-  // (was changed.includes(ci) per component: O(n^2) per record). Same bits on the wire.
-  // ADR-899: the merge now feeds writeMask's word builder (writeBits(word, 32) per 32 comps).
-  let cp = 0; w.writeMask(n, (ci) => cp < changed.length && changed[cp] === ci ? (cp++, true) : false);
-  let rp = 0; w.writeMask(n, (ci) => rp < removed.length && removed[rp] === ci ? (rp++, true) : false);
+  writeMaskList(w, n, changed);
+  writeMaskList(w, n, removed);
   for (const ci of changed) {
     const v = es.get(ci)!; const a = old.get(ci); const specs = schema.specs[ci]!;
     w.writeBool(!a);
@@ -287,7 +304,15 @@ export function encodeDelta(w: BitWriter, schema: NetSchema, cur: WorldState, ba
  * allocation-free, and copies only the small overlay (~20-200 entries) until it reaches
  * LAYER_FLATTEN_THRESHOLD, when it flattens into a fresh root so old roots are GC'd promptly.
  */
-const LAYER_FLATTEN_THRESHOLD = 256;
+/**
+ * ADR-900: 256 -> 1024, modeled at shipped population (root ~2,611 entries, ~500 changed/tick
+ * after the vset no-op skip in server.ts keeps unchanged carries out of the overlay). At 256
+ * the overlay crossed the threshold every tick, so from() copied the whole 2,611-entry root
+ * per client per tick. At 1024 the overlay (the union of recent changed sets) crosses every
+ * ~2-4 ticks: amortized ~500 (overlay copy) + ~2,611/3 (flatten) vs ~500 + 2,611. Lookup is
+ * unchanged (<= 2 Map probes); old roots are retained by the 120-tick history either way.
+ */
+const LAYER_FLATTEN_THRESHOLD = 1024;
 export class LayeredWorldState implements WorldState {
   readonly root: Map<number, EntityState>;
   readonly overlay: Map<number, EntityState | undefined>;

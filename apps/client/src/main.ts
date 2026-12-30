@@ -506,7 +506,8 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
         settleTriggerLast: at.settleStats.triggerLast, settleTriggers: { ...at.settleStats.triggers },
         seedRequested: at.tierSeedStats?.requested ?? 0, seedApplied: at.tierSeedStats?.applied ?? 0,
         tintBitDropped: at.tintBitDropped, sideBitDropped: at.sideBitDropped,
-        paintedHits: paintedCacheStats.hits, paintedMisses: paintedCacheStats.misses, paintedStores: paintedCacheStats.stores } } : {}),
+        paintedHits: paintedCacheStats.hits, paintedMisses: paintedCacheStats.misses, paintedStores: paintedCacheStats.stores,
+        paintedWorkerFallbacks: paintedCacheStats.workerFallbacks } } : {}),
       ...(cl ? { net: { inbox: cl.inboxCount, inboxBytes: cl.inboxBytes, inboxMax: cl.stats.inboxMax, inboxBytesMax: cl.stats.inboxBytesMax,
         coalesced: cl.stats.coalesced, staticBacklog: cl.staticBacklog, staticBacklogMax: cl.stats.staticBacklogMax,
         pendingInputs: cl.pendingInputs, correctionLast: cl.stats.lastCorrection, correctionMax: cl.stats.maxCorrection,
@@ -516,7 +517,9 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
         refusalBackoffHits: at.refusalBackoffHits, pageFaults: at.pageFaults,
         fallbackStep: iso.renderer.fallback.step, fallbackName: iso.renderer.fallback.name,
         hotScale: at.tiers.hotScale, coldScale: at.tiers.coldScale,
-        pagesQ: at.pageInBacklog.queue, pagesI: at.pageInBacklog.inflight } } : {}),
+        pagesQ: at.pageInBacklog.queue, pagesI: at.pageInBacklog.inflight,
+        // ADR-900: per-pool plan + wear pool summary (existed on the manager, never surfaced)
+        pools: at.vramStats.pools, wearPool: at.wearPoolInfo, gpuMB: at.stats.gpuMB } } : {}),
     };
   },
   // ADR-566: pieces + raw chunk.height terrain within 12 tiles of the player, for verbatim ADR-562 harness rebuilds.

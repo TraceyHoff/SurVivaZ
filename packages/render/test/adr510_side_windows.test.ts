@@ -92,18 +92,22 @@ describe("ADR-510 packing and budget on the real resident set", () => {
   it("256 MB: the vehicle pool plans its slots at 1x and the charged bytes stay within the budget", async () => {
     const list = residentList(); const a = am(256);
     await a.fitBudget(list, KEEP, KEEP, KEEP);
+    // ADR-900: pack the resident list at its fit scales before planPool, as rebuild does —
+    // planPool's resident side-window charge reads layer assignments, and the truthful
+    // per-class pool charge no longer hides the harness's stale layers behind a full-mip price.
+    for (const x of list) { const k = x.fitK ?? 1; x.img = { width: Math.max(1, Math.floor(x.img.width * k)), height: Math.max(1, Math.floor(x.img.height * k)) }; }
+    a.pack(list);
     a.pools = [];
     a.planPool(vehPages(), 6, list, "veh", true);
     const pool = a.pools[0];
     expect(pool.k).toBe(1);
-    expect(pool.layers).toBe(5); // ADR-605: 5 of 6 slots in this harness since the character guarantee (still 1x — fewer slots, never blur)
+    expect(pool.layers).toBe(5); // ADR-605: 5 of 6 slots in this harness since the character guarantee (still 1x — fewer slots, never blur); ADR-900 truthful charges keep it there once resident layers are packed
     const S = a.layerSize, rgba = (S * S * 4 * 4) / 3, side1 = ((S >> 2) * (S >> 2) * 4 * 4) / 3;
     const resL = a.layers - pool.layers;
     // ADR-512: the resident side layers as upload() allocates them (ADR-510 windows), from the plan fitBudget chose
     expect(list.some((x) => x.masks.tintmask)).toBe(false);
-    const k = (x: any) => (a.pinnedKeys.has(x.key) ? 1 : x.cold ? a.coldDownscale : a.downscale);
-    const packed = list.map((x) => ({ ...x, img: { width: Math.max(1, Math.floor(x.img.width * k(x))), height: Math.max(1, Math.floor(x.img.height * k(x))) } }));
-    const L = a.layers; a.pack(packed); expect(a.layers).toBe(resL); const resBytes = a.residentBytes(packed); a.layers = L;
+    // ADR-900: list is already packed at fit scales above; residentBytes reads its layer windows.
+    const L = a.layers; a.layers = resL; const resBytes = a.residentBytes(list); a.layers = L;
     // pool colour is at most RGBA8 (compressed own array when a KTX2 target exists), plus its own side layers
     const lv = a.ownLevelsFor([pool]); let col = 0; for (let l = 0, w = S; l < lv; l++, w = Math.max(1, w >> 1)) col += w * w * 4; // RGBA8 at the levels planOwn allocates
     const poolMax = pool.layers * (col + side1 * ((pool.tint ? 1 : 0) + (pool.emis ? 1 : 0)));

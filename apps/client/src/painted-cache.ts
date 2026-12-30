@@ -26,6 +26,23 @@ export const PAINTED_CACHE_KEY_PREFIX = "painted/";
 /** Prune is bounded per boot so a painter rework can never stall boot deleting entries. */
 export const PAINTED_CACHE_MAX_PRUNE_PER_BOOT = 64;
 
+/**
+ * ADR-900: build-time per-group painter-source hashes, injected by Vite `define`
+ * (apps/client/painted-hash.ts hashes the painter source files + shared deps). The old spec
+ * hashed minified Function.toString(), so any deploy that renamed a minified identifier
+ * invalidated every painted atlas (~17.7 s repaint on the phone after every push). With the
+ * define present the spec is `v2|<group>|<source-hash>|<variant>`: stable across unrelated
+ * bundle/minifier changes, changed exactly when a painter source file changes. Without it
+ * (vitest, non-Vite hosts) the caller's legacy spec is used verbatim — same cache behaviour
+ * as ADR-550, just without the cross-deploy stability.
+ */
+declare const __PAINTED_GROUP_HASHES__: Record<string, string> | undefined;
+export function stablePaintedSpec(group: string, legacySpec: () => string, variant = ""): string {
+  const hashes = typeof __PAINTED_GROUP_HASHES__ !== "undefined" ? __PAINTED_GROUP_HASHES__ : undefined;
+  const hash = hashes?.[group];
+  return hash ? `v2|${group}|${hash}|${variant}` : legacySpec();
+}
+
 /** cyrb53 content hash (deterministic, sync, good avalanche): one changed byte → new hash. */
 export function hashPaintedSpec(spec: string): string {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -73,6 +90,9 @@ export interface PaintedCacheEnv {
   createObjectURL?: (blob: Blob) => string;
   revokeObjectURL?: (url: string) => void;
   encode?: PaintedEncode;
+  /** ADR-900: painted PNG byte count per atlas key, reported by the group orchestrator
+   *  (hits and fresh encodes alike) so view.ts need not fetch every blob: URL back. */
+  reportBytes?: (key: string, bytes: number) => void;
 }
 
 const resolveCaches = (env: PaintedCacheEnv): PaintedCaches | undefined => {
@@ -81,8 +101,10 @@ const resolveCaches = (env: PaintedCacheEnv): PaintedCaches | undefined => {
 };
 
 /** ADR-899 diag: painted cache outcomes this boot (a miss includes Cache Storage being
- *  unavailable — either way the atlas painted). Additive counters, sampled at dump time. */
-export const paintedCacheStats = { hits: 0, misses: 0, stores: 0 };
+ *  unavailable — either way the atlas painted). Additive counters, sampled at dump time.
+ *  ADR-900: + workerFallbacks (groups whose Worker paint failed and repainted on the main
+ *  thread — previously uncounted, so a dead worker pool looked like slow painting). */
+export const paintedCacheStats = { hits: 0, misses: 0, stores: 0, workerFallbacks: 0 };
 
 /**
  * ADR-899: memoized `caches.open` — every lookup/store/prune used to open the bucket again
@@ -178,16 +200,34 @@ export async function lookupPaintedBlobURLs(specs: ReadonlyMap<string, string>, 
   return out;
 }
 
+/**
+ * ADR-900: stores in flight. Stores run OFF the boot critical path (painted-core no longer
+ * awaits them), so prunePaintedCache must not race them: the keep-set key is registered
+ * synchronously before the put starts, and prune awaits every pending store before listing
+ * keys — a just-stored entry can never be pruned as stale, and a store landing after the
+ * prune list is simply not in it.
+ */
+const pendingStores = new Set<Promise<void>>();
+/** ADR-900: settle every off-critical-path store (prune calls this; tests too). */
+export async function flushPaintedStores(): Promise<void> {
+  if (pendingStores.size) await Promise.allSettled([...pendingStores]);
+}
+
 /** Store one freshly painted PNG blob (best-effort: a put failure never fails boot). */
-export async function storePaintedBlob(atlasKey: string, specHash: string, blob: Blob, env: PaintedCacheEnv = {}): Promise<void> {
-  try {
-    const caches = resolveCaches(env);
-    if (!caches) return;
-    const key = paintedCacheKey(atlasKey, specHash);
-    await (await openPainted(caches)).put(key, new Response(blob, { headers: { "Content-Type": "image/png" } }));
-    liveKeys.add(key);
-    paintedCacheStats.stores++;
-  } catch { /* best-effort: painting already succeeded, boot must not fail */ }
+export function storePaintedBlob(atlasKey: string, specHash: string, blob: Blob, env: PaintedCacheEnv = {}): Promise<void> {
+  const key = paintedCacheKey(atlasKey, specHash);
+  liveKeys.add(key); // ADR-900: keep-set registration is synchronous, before any await
+  const p = (async (): Promise<void> => {
+    try {
+      const caches = resolveCaches(env);
+      if (!caches) return;
+      await (await openPainted(caches)).put(key, new Response(blob, { headers: { "Content-Type": "image/png" } }));
+      paintedCacheStats.stores++;
+    } catch { /* best-effort: painting already succeeded, boot must not fail */ }
+  })();
+  pendingStores.add(p);
+  void p.finally(() => pendingStores.delete(p));
+  return p;
 }
 
 /**
@@ -205,11 +245,12 @@ export async function paintedAtlasURL(o: {
 }, env: PaintedCacheEnv = {}): Promise<{ url: string; bytes: number; cached: boolean } | undefined> {
   const hash = hashPaintedSpec(o.spec);
   const hit = await lookupPaintedBlobURL(o.key, hash, env);
-  if (hit) return { url: hit.url, bytes: hit.bytes, cached: true };
+  if (hit) { env.reportBytes?.(o.key, hit.bytes); return { url: hit.url, bytes: hit.bytes, cached: true }; }
   const a = await o.paint();
   const blob = await (o.encode ?? env.encode ?? encodePaintedBlob)(a.width, a.height, a.pixels);
   if (!blob) return undefined;
-  await storePaintedBlob(o.key, hash, blob, env);
+  void storePaintedBlob(o.key, hash, blob, env); // ADR-900: off the critical path (prune-safe)
+  env.reportBytes?.(o.key, blob.size);
   return { url: createPaintedObjectURL(blob, env), bytes: blob.size, cached: false };
 }
 
@@ -234,6 +275,9 @@ const paintedSuffix = (url: string): string => {
  */
 export async function prunePaintedCache(env: PaintedCacheEnv = {}, keep?: ReadonlySet<string>): Promise<{ deleted: number }> {
   try {
+    // ADR-900: off-critical-path stores settle first (see pendingStores) — prune never
+    // lists/deletes around a put that is still landing.
+    await flushPaintedStores();
     const caches = resolveCaches(env);
     if (!caches) return { deleted: 0 };
     const cache = await openPainted(caches);

@@ -13,7 +13,7 @@
 // (8 fps) and, at the powered tier, a motor swing (20 fps, lamp lit) chosen by DoorView.
 import type { AtlasSource } from "@engine/render";
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 export const ADR636_ATLAS_KEYS = [
@@ -545,7 +545,7 @@ export function paintAdr636Atlases(): PaintedAtlas[] {
 }
 
 /** ADR-550 content-hash input: the rasterizer + this module's painters' source. */
-const ADR636_SPEC = `${Px.toString()}|${paintPanel.toString()}|${colSpan.toString()}|${paintShutterPanel.toString()}|${paintGateCell.toString()}|${paintFenceCell.toString()}|${paintCornerCell.toString()}|${paintBarsCell.toString()}|${paintGlassCell.toString()}|${paintShuttersCell.toString()}|${paintWireCell.toString()}|${paintPlanterCell.toString()}|${paintStairsCell.toString()}|${paintAdr636Atlases.toString()}`;
+const ADR636_SPEC = stablePaintedSpec("adr636", () => `${Px.toString()}|${paintPanel.toString()}|${colSpan.toString()}|${paintShutterPanel.toString()}|${paintGateCell.toString()}|${paintFenceCell.toString()}|${paintCornerCell.toString()}|${paintBarsCell.toString()}|${paintGlassCell.toString()}|${paintShuttersCell.toString()}|${paintWireCell.toString()}|${paintPlanterCell.toString()}|${paintStairsCell.toString()}|${paintAdr636Atlases.toString()}`);
 export const adr636Specs = (): Map<string, string> => new Map(ADR636_ATLAS_KEYS.map((k) => [k, ADR636_SPEC]));
 
 /** Atlas sources for the generated atlases (the adr608 delegate pattern). */

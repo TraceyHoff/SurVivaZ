@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { register as registerTsx } from "tsx/esm/api";
 import { optimizeDistPngs } from "../../scripts/oxipng.mjs";
 import type { ArtMount } from "./art-build.js";
+import { computePaintedGroupHashes } from "./painted-hash.js";
 
 // ADR-249: Vite 5 bundles this config with esbuild but leaves workspace packages external, and since ADR-248
 // `@engine/assets` (TS sources, `.js` specifiers) is imported here — Node 24 cannot load it bare. Register tsx's
@@ -174,7 +175,10 @@ export const BRANDING = {
 /** ADR-198: short git hash stamped into the error log (GITHUB_SHA on CI). */
 function buildHash(): string { const e = process.env["GITHUB_SHA"]; if (e) return e.slice(0, 8); try { return execSync("git rev-parse --short=8 HEAD", { cwd: root }).toString().trim(); } catch { return "unknown"; } }
 export default defineConfig({
-  define: { __BRANDING__: JSON.stringify(BRANDING), __BUILD_HASH__: JSON.stringify(buildHash()) },
+  // ADR-900: per-group painter-source hashes (painted-hash.ts) — the painted PNG cache key
+  // no longer hashes minified Function.toString(), so unrelated deploys keep the warm cache.
+  define: { __BRANDING__: JSON.stringify(BRANDING), __BUILD_HASH__: JSON.stringify(buildHash()),
+    __PAINTED_GROUP_HASHES__: JSON.stringify(computePaintedGroupHashes(here, root)) },
   base: process.env["BASE"] ?? "/",
   plugins: [artUrls(), art()],
   customLogger: logger,

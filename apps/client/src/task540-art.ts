@@ -26,7 +26,7 @@
 // signatures, per-cell bounds), not by eye.
 import type { AtlasSource } from "@engine/render";
 import { Px, TASK34_DIR_VEC } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 /** Atlas keys this module paints (also the fragment's atlas keys). */
@@ -263,7 +263,7 @@ export function paintTask540Atlases(): [PaintedAtlas, PaintedAtlas] {
  * colour) changes the hash and repaints just that species.
  */
 const task540Spec = (spec: QuadrupedSpec): string =>
-  `${Px.toString()}|${paintQuadrupedCell.toString()}|${JSON.stringify(spec)}`;
+  stablePaintedSpec("task540", () => `${Px.toString()}|${paintQuadrupedCell.toString()}|${JSON.stringify(spec)}`, JSON.stringify(spec));
 
 /** ADR-551: content-hash inputs per species atlas (exported for `painted-core.ts` + `painted-parallel.ts`). */
 export const task540Specs = (): Map<string, string> =>

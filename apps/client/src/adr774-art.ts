@@ -15,7 +15,7 @@
 // top-right, as the equipment atlas draws them) and installed as [data-icon] overrides,
 // the ADR-357 route. Ammo is never held, so darts / arrows / bolts get icons only.
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 import type { AtlasSource } from "@engine/render";
 
@@ -354,7 +354,7 @@ export function paintWeaponAtlases(): { key: string; width: number; height: numb
 }
 
 /** ADR-550 content-hash input: the rasterizer + this module's painters. */
-const WEAPON_SPEC = `${Px.toString()}|${Pen.toString()}|${paintPike.toString()}|${paintHalberd.toString()}|${paintStaff.toString()}|${paintJavelin.toString()}|${paintSpear.toString()}|${paintTomahawk.toString()}|${paintFlail.toString()}|${paintWarPick.toString()}|${paintSickle.toString()}|${paintMachete.toString()}|${paintBat.toString()}|${paintMaul.toString()}|${paintDagger.toString()}|${paintCrossbow.toString()}|${paintShotgun.toString()}|${paintBlowgun.toString()}`;
+const WEAPON_SPEC = stablePaintedSpec("adr774", () => `${Px.toString()}|${Pen.toString()}|${paintPike.toString()}|${paintHalberd.toString()}|${paintStaff.toString()}|${paintJavelin.toString()}|${paintSpear.toString()}|${paintTomahawk.toString()}|${paintFlail.toString()}|${paintWarPick.toString()}|${paintSickle.toString()}|${paintMachete.toString()}|${paintBat.toString()}|${paintMaul.toString()}|${paintDagger.toString()}|${paintCrossbow.toString()}|${paintShotgun.toString()}|${paintBlowgun.toString()}`);
 export const weaponSpecs = (): Map<string, string> => new Map(WEAPON_ATLAS_KEYS.map((k) => [k, WEAPON_SPEC]));
 
 /** Atlas sources for the two weapon atlases (painted-core delegate, the rod/task34 pattern). */

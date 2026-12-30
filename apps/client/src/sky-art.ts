@@ -4,7 +4,7 @@
 // drifts over the ground during auroras and streaks during meteors. Dedicated art for this
 // purpose — it is a light pool, not a reused decal.
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 import type { AtlasSource } from "@engine/render";
 
@@ -31,7 +31,7 @@ export function paintSkyGlowPixels(): { width: number; height: number; pixels: U
   return { width: FRAME, height: FRAME, pixels: d };
 }
 
-const SKY_GLOW_SPEC = `${paintSkyGlowPixels.toString()}`;
+const SKY_GLOW_SPEC = stablePaintedSpec("sky", () => `${paintSkyGlowPixels.toString()}`);
 export const skyGlowSpecs = (): Map<string, string> => new Map([[SKY_GLOW_ATLAS_KEY, SKY_GLOW_SPEC]]);
 
 /** Atlas sources for the sky-glow atlas (same contract as the footprint atlases). */

@@ -8,7 +8,7 @@
 // as the primary art: the bee/owl draw their dedicated painted art; sprite_fallbacks.json maps animal_bee /
 // animal_owl to animal_crow only as an ADR-485 safety net, used if the painted art is ever missing).
 import type { AtlasSource } from "@engine/render";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 
 /** Atlas keys this module paints (also the fragment's atlas keys). */
@@ -289,7 +289,7 @@ export function paintTask34Atlases(): PaintedAtlas[] {
  * ADR-550: content-hash input — the rasterizer + cell painters' source (their literal
  * palettes count), shared by all three atlases; a painter change repaints all three once.
  */
-const TASK34_SPEC = `${Px.toString()}|${paintBeeCell.toString()}|${paintOwlCell.toString()}|${paintApiaryCell.toString()}`;
+const TASK34_SPEC = stablePaintedSpec("task34", () => `${Px.toString()}|${paintBeeCell.toString()}|${paintOwlCell.toString()}|${paintApiaryCell.toString()}`);
 export const task34Specs = (): Map<string, string> => new Map(TASK34_ATLAS_KEYS.map((k) => [k, TASK34_SPEC]));
 
 /**

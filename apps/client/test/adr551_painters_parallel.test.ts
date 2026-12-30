@@ -28,7 +28,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  PAINTED_CACHE_NAME, hashPaintedSpec, paintedCacheKey,
+  PAINTED_CACHE_NAME, flushPaintedStores, hashPaintedSpec, paintedCacheKey,
   type PaintedCacheEnv,
 } from "../src/painted-cache.js";
 import { paintPaintedGroup } from "../src/painted-core.js";
@@ -243,6 +243,7 @@ describe("ADR-551 (c) ADR-550 interaction: cache hit still skips paint", () => {
     const counter = fakeWorkerCounter();
     const pool = fakePool(counter, { size: 4 });
     const cold = await paintPaintedGroups(f.env, pool);
+    await flushPaintedStores(); // ADR-900: stores are off the critical path; settle before counting puts / warm boot
     expect(counter.paints).toBe(23);
     const putsAfterCold = f.caches.painted().puts;
     expect(putsAfterCold).toBe(84); // every variant stored once
@@ -267,6 +268,7 @@ describe("ADR-551 (c) ADR-550 interaction: cache hit still skips paint", () => {
     const cougarKey = paintedCacheKey("pred_cougar", hashPaintedSpec(task540Specs().get("pred_cougar")!));
     expect(await f.caches.painted().delete(cougarKey)).toBe(true);
     const afterEvict = await paintPaintedGroups(f.env, pool);
+    await flushPaintedStores(); // ADR-900: off-path store settles before the puts count
     pool.terminate();
     expect(counter.paints).toBe(24); // exactly one more paint: task540 (ADR-899: 23 groups + 1)
     expect(f.caches.painted().puts).toBe(putsAfterCold + 1);

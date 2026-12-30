@@ -7,7 +7,7 @@
 // at 0.4-0.9 scale, so each insect reads a few px across — a flutter of colour, not a
 // portrait. The glint is a single warm-white dot with a brighter core and NO halo.
 import { Px } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 import type { AtlasSource } from "@engine/render";
 
@@ -74,7 +74,7 @@ export function paintAdr807Pixels(): { width: number; height: number; pixels: Ui
   return { width: CELL * 4, height: CELL, pixels: px.data };
 }
 
-const ADR807_SPEC = `${paintAdr807Pixels.toString()}`;
+const ADR807_SPEC = stablePaintedSpec("adr807", () => `${paintAdr807Pixels.toString()}`);
 export const adr807Specs = (): Map<string, string> => new Map([[ADR807_ATLAS_KEY, ADR807_SPEC]]);
 
 /** Atlas sources for the ADR-807 strip (same contract as the sky-glow atlas). */

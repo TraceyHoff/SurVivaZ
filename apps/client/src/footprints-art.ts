@@ -17,7 +17,7 @@
 // safe no-op (returns an empty map) when no canvas exists. A future binary art pass should ship a
 // real footprint atlas and remove footprintAtlasSources().
 import { Px, TASK34_DIR_VEC } from "./task34-art.js";
-import { type PaintedCacheEnv } from "./painted-cache.js";
+import { stablePaintedSpec, type PaintedCacheEnv } from "./painted-cache.js";
 import { defaultAssemble, paintPaintedGroup, type PaintWorkerPool } from "./painted-core.js";
 import type { AtlasSource } from "@engine/render";
 
@@ -91,8 +91,8 @@ export function paintTrackPixels(): { width: number; height: number; pixels: Uin
 /**
  * ADR-550: content-hash inputs — the rasterizer + the decal cell painter's source.
  */
-const FOOTPRINT_SPEC = `${Px.toString()}|${paintFootprintCell.toString()}`;
-const TRACK_SPEC = `${Px.toString()}|${paintTrackCell.toString()}`;
+const FOOTPRINT_SPEC = stablePaintedSpec("footprint", () => `${Px.toString()}|${paintFootprintCell.toString()}`);
+const TRACK_SPEC = stablePaintedSpec("track", () => `${Px.toString()}|${paintTrackCell.toString()}`);
 
 const BLOOD: RGBA = [122, 16, 14, 215]; // fresh blood, dark enough to read on grass and snow
 const BLOOD_DARK: RGBA = [84, 8, 8, 225];
@@ -122,7 +122,7 @@ export function paintBloodPixels(): { width: number; height: number; pixels: Uin
 /** ADR-551: content-hash inputs (exported for `painted-core.ts` + `painted-parallel.ts`). */
 export const footprintSpecs = (): Map<string, string> => new Map([[FOOTPRINT_ATLAS_KEY, FOOTPRINT_SPEC]]);
 export const trackSpecs = (): Map<string, string> => new Map([[TRACK_ATLAS_KEY, TRACK_SPEC]]);
-const BLOOD_SPEC = `${Px.toString()}|${paintBloodCell.toString()}`;
+const BLOOD_SPEC = stablePaintedSpec("blood", () => `${Px.toString()}|${paintBloodCell.toString()}`);
 export const bloodSpecs = (): Map<string, string> => new Map([[BLOOD_ATLAS_KEY, BLOOD_SPEC]]);
 
 /**

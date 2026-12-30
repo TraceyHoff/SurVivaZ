@@ -56,7 +56,7 @@ describe("atlas rebuild holds the last frame instead of drawing missing art", ()
     a.streamWearables = true; a.streamSheets = true; a.assets = { load: async () => ({}), release: () => {} };
     a.fitBudget = async () => ({ search: 0, resizes: 0 }); a.pack = () => {}; a.planPool = () => {}; a.upload = () => ({ alloc: 0, copies: 0, mips: 0 }); a.uploadTints = () => {}; a.frameTintRows = () => new Map();
     a.limitProblem = () => null; a.resolveSway = a.resolveVariants = a.resolveRoofs = a.resolveHands = () => {}; a.gl.getError = () => 0;
-    let err: unknown; try { await a.rebuild(reg, new Map([["hair", { url: "hair.png" }], ["far", { url: "far.png" }]])); } catch (e) { err = e; }
+    let err: unknown; try { await a.rebuild(reg, new Map([["hair", { url: "hair.png", ktx2: "hair.ktx2" }], ["far", { url: "far.png", ktx2: "far.ktx2" }]])); } catch (e) { err = e; }
     expect(err).toBeUndefined(); expect(paged).toEqual(["hair"]); expect(settlingDuringPageIn).toBe(true);
     expect(a.settling).toBe(false);
   });
