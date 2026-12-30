@@ -115,6 +115,7 @@ fn crispUv(uv: vec3f, w: vec2f) -> vec3f {
 // ADR-750: one folded overlay sample (GLSL sxOv twin; textureSampleGrad needs no uniform control flow)
 fn sxOv(r: vec4f, fr: vec2f, dfx: vec2f, dfy: vec2f, layer: f32) -> vec4f {
   if (r.x < 0.0) { return vec4f(0.0); } let span = r.zw - r.xy;
+  if (span.x <= 0.0 || span.y <= 0.0) { return vec4f(0.0); } // ADR-899: zeroed frame row never samples as opaque black
   let uv = clamp(crispUv(vec3f(r.xy + fr * span, layer), (abs(dfx) + abs(dfy)) * span).xy, r.xy, r.zw);
   return textureSampleGrad(uAtlas, sAtlas, uv, i32(layer + 0.5), dfx * span, dfy * span);
 }
@@ -132,6 +133,7 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f, @builtin(
   var ovc = vec4f(0.0); // ADR-750: folded transition overlays, topmost first
   if ((i32(v.vInfo.z + 0.5) & 256) != 0) { let fr = clamp(v.vLocal / v.vInfo.xy, vec2f(0.0), vec2f(1.0)); let dfx = dLx / v.vInfo.xy; let dfy = dLy / v.vInfo.xy;
     ovc = sxOv(v.vOv2, fr, dfx, dfy, v.vOvL); if (ovc.a < 0.5) { ovc = sxOv(v.vOv1, fr, dfx, dfy, v.vOvL); } }
+  if (ovc.a < 0.5 && (v.vRect.z - v.vRect.x <= 0.0 || v.vRect.w - v.vRect.y <= 0.0)) { discard; } // ADR-899: degenerate rect = zeroed row; mesh underneath shows, never black
   if (artEarly != 5 && ovc.a < 0.5 && t.a < select(0.5, 0.01, artEarly == 4 || artEarly == 7)) { discard; }
   // ADR-249: per-pixel ground-plane depth
   { let hp = v.vArt.y - v.vLocal.y; let key = v.vKey - max(hp, -uIso.y) / uIso.y;

@@ -80,6 +80,29 @@ const resolveCaches = (env: PaintedCacheEnv): PaintedCaches | undefined => {
   try { return (globalThis as { caches?: PaintedCaches }).caches; } catch { return undefined; }
 };
 
+/** ADR-899 diag: painted cache outcomes this boot (a miss includes Cache Storage being
+ *  unavailable — either way the atlas painted). Additive counters, sampled at dump time. */
+export const paintedCacheStats = { hits: 0, misses: 0, stores: 0 };
+
+/**
+ * ADR-899: memoized `caches.open` — every lookup/store/prune used to open the bucket again
+ * (one Cache Storage round trip per atlas per boot phase). Keyed by the CacheStorage object
+ * so test fakes stay isolated; a rejected open is evicted so a later call can retry, and
+ * deletePaintedCache evicts its bucket's handle.
+ */
+const openMemo = new WeakMap<PaintedCaches, Map<string, Promise<PaintedCache>>>();
+function openPainted(caches: PaintedCaches): Promise<PaintedCache> {
+  let m = openMemo.get(caches);
+  if (!m) { m = new Map(); openMemo.set(caches, m); }
+  let p = m.get(PAINTED_CACHE_NAME);
+  if (!p) {
+    p = caches.open(PAINTED_CACHE_NAME);
+    m.set(PAINTED_CACHE_NAME, p);
+    p.catch(() => { if (m!.get(PAINTED_CACHE_NAME) === p) m!.delete(PAINTED_CACHE_NAME); });
+  }
+  return p;
+}
+
 const createPaintedObjectURL = (blob: Blob, env: PaintedCacheEnv): string =>
   env.createObjectURL ? env.createObjectURL(blob) : URL.createObjectURL(blob);
 
@@ -125,14 +148,15 @@ export async function encodePaintedBlob(w: number, h: number, pixels: Uint8Clamp
 export async function lookupPaintedBlobURL(atlasKey: string, specHash: string, env: PaintedCacheEnv = {}): Promise<{ url: string; bytes: number } | undefined> {
   try {
     const caches = resolveCaches(env);
-    if (!caches) return undefined;
+    if (!caches) { paintedCacheStats.misses++; return undefined; }
     const key = paintedCacheKey(atlasKey, specHash);
-    const res = await (await caches.open(PAINTED_CACHE_NAME)).match(key);
-    if (!res) return undefined;
+    const res = await (await openPainted(caches)).match(key);
+    if (!res) { paintedCacheStats.misses++; return undefined; }
     const blob = await res.blob();
     liveKeys.add(key);
+    paintedCacheStats.hits++;
     return { url: createPaintedObjectURL(blob, env), bytes: blob.size };
-  } catch { return undefined; }
+  } catch { paintedCacheStats.misses++; return undefined; }
 }
 
 /**
@@ -160,8 +184,9 @@ export async function storePaintedBlob(atlasKey: string, specHash: string, blob:
     const caches = resolveCaches(env);
     if (!caches) return;
     const key = paintedCacheKey(atlasKey, specHash);
-    await (await caches.open(PAINTED_CACHE_NAME)).put(key, new Response(blob, { headers: { "Content-Type": "image/png" } }));
+    await (await openPainted(caches)).put(key, new Response(blob, { headers: { "Content-Type": "image/png" } }));
     liveKeys.add(key);
+    paintedCacheStats.stores++;
   } catch { /* best-effort: painting already succeeded, boot must not fail */ }
 }
 
@@ -211,7 +236,7 @@ export async function prunePaintedCache(env: PaintedCacheEnv = {}, keep?: Readon
   try {
     const caches = resolveCaches(env);
     if (!caches) return { deleted: 0 };
-    const cache = await caches.open(PAINTED_CACHE_NAME);
+    const cache = await openPainted(caches);
     const live = keep ?? liveKeys;
     let deleted = 0;
     for (const req of await cache.keys()) {
@@ -232,6 +257,7 @@ export async function deletePaintedCache(env: PaintedCacheEnv = {}): Promise<boo
   try {
     const caches = resolveCaches(env);
     if (!caches) return false;
+    openMemo.get(caches)?.delete(PAINTED_CACHE_NAME); // ADR-899: never reuse a deleted bucket's handle
     return await caches.delete(PAINTED_CACHE_NAME);
   } catch { return false; }
 }

@@ -35,8 +35,33 @@ export class BitWriter implements FieldWriter {
     if ((this.pos & 7) === 0) { this.buf.set(src.subarray(0, (bitLen + 7) >>> 3), this.pos >>> 3); this.pos += bitLen;
       if (bitLen & 7) { const last = (this.pos - 1) >>> 3; this.buf[last] = this.buf[last]! & ((1 << (bitLen & 7)) - 1); }
       return; }
-    let i = 0; for (; i + 8 <= bitLen; i += 8) this.writeBits(src[i >>> 3]!, 8);
-    if (i < bitLen) this.writeBits(src[i >>> 3]! & ((1 << (bitLen - i)) - 1), bitLen - i);
+    // ADR-899: unaligned append as a word shift — each destination byte is the OR of the two
+    // source bytes straddling it (LSB-first), byte-identical to one writeBits(src[i], 8) per
+    // source byte. Bits past bitLen in the final source byte are masked out first, exactly as
+    // the old tail writeBits masked them; destination bits at/after pos+bitLen are untouched
+    // (the writer invariant is they are zero — reset()/truncate() maintain it).
+    const off = this.pos & 7, buf = this.buf; let d = this.pos >>> 3, carry = 0;
+    const fullBytes = bitLen >>> 3, tailBits = bitLen & 7;
+    for (let i = 0; i < fullBytes; i++, d++) { const b = src[i]!; buf[d] = buf[d]! | (((b << off) & 0xff) | carry); carry = b >>> (8 - off); }
+    if (tailBits) {
+      const last = src[fullBytes]! & ((1 << tailBits) - 1);
+      buf[d] = buf[d]! | (((last << off) & 0xff) | carry);
+      if (off + tailBits > 8) buf[d + 1] = buf[d + 1]! | (last >>> (8 - off));
+    } else if (fullBytes) buf[d] = buf[d]! | carry;
+    this.pos += bitLen;
+  }
+  /**
+   * ADR-899: write a `count`-bit mask (bit i = isSet(i), LSB-first) as Uint32 words through
+   * writeBits(word, 32) — byte-identical to count writeBool calls, at 1/32 the writer calls.
+   * The final partial word writes only its low `count % 32` bits. `isSet` is called exactly
+   * once per index, in ascending order (callers may merge-walk a sorted list through it).
+   */
+  writeMask(count: number, isSet: (i: number) => boolean): void {
+    for (let base = 0; base < count; base += 32) {
+      const n = Math.min(32, count - base); let word = 0;
+      for (let j = 0; j < n; j++) if (isSet(base + j)) word |= 1 << j;
+      this.writeBits(word >>> 0, n);
+    }
   }
   /** Copy of the raw bytes written so far (with bitLength, for appendBits). */
   snapshotBits(): { bytes: Uint8Array; bits: number } { return { bytes: this.buf.slice(0, this.byteLength), bits: this.pos }; }
@@ -70,7 +95,7 @@ export class BitWriter implements FieldWriter {
   /** ADR-369: byte-aligned bulk copy (tile deltas, blobs); bit-identical to one writeBits(x, 8) per byte. */
   writeBytes(b: Uint8Array): void {
     if ((this.pos & 7) === 0) { this.ensure(b.length * 8); this.buf.set(b, this.pos >>> 3); this.pos += b.length * 8; return; }
-    for (const x of b) this.writeBits(x, 8);
+    this.appendBits(b, b.length * 8); // ADR-899: word-shift append, byte-identical
   }
   write(t: FieldType, v: number): void {
     switch (t) {

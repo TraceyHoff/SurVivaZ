@@ -119,7 +119,7 @@ export async function pruneAssetContentCache(max = ASSET_CONTENT_PRUNE_MAX): Pro
   if (typeof caches === "undefined" || !contentHashes) return 0;
   let n = 0;
   try {
-    const c = await caches.open(ASSET_CONTENT_CACHE);
+    const c = await openBucket(ASSET_CONTENT_CACHE); if (!c) return 0; // ADR-899: memoized open
     for (const req of await c.keys()) {
       if (n >= max) break;
       const h = /[?&]h=([^&]+)/.exec(req.url)?.[1]; const cur = contentHashOf(req.url);
@@ -137,6 +137,7 @@ export function resetAssetFetchForTests(): void {
   assetSourceStats.cacheHits = 0; assetSourceStats.networkFetches = 0;
   decodeLimit = ASSET_DECODE_CONCURRENCY; decodeActive = 0; decodeWaiters.length = 0;
   decodeSlotStats.inFlight = 0; decodeSlotStats.peak = 0;
+  cacheStoreMemo.clear(); // ADR-899
 }
 
 /**
@@ -160,7 +161,7 @@ const nowMs = (): number => (typeof performance !== "undefined" ? performance.no
 async function dropOldAssetCaches(): Promise<void> {
   if (typeof caches === "undefined") return;
   const keep = assetCacheName();
-  try { for (const k of await caches.keys()) if (k.startsWith(ASSET_CACHE_PREFIX) && k !== keep) await caches.delete(k); } catch { /* private mode */ }
+  try { for (const k of await caches.keys()) if (k.startsWith(ASSET_CACHE_PREFIX) && k !== keep) { cacheStoreMemo.delete(k); await caches.delete(k); } } catch { /* private mode */ } // ADR-899: evict deleted buckets' handles
 }
 
 export async function withAssetSlot<T>(job: () => Promise<T>): Promise<T> {
@@ -201,10 +202,25 @@ export async function withDecodeSlot<T>(job: () => Promise<T>): Promise<T> {
   try { return await job(); } finally { decodeActive--; decodeSlotStats.inFlight = decodeActive; decodeWaiters.shift()?.(); }
 }
 
+/**
+ * ADR-899: memoized `caches.open` per bucket — cacheStore ran on every fetch (one Cache
+ * Storage round trip per asset). A failed open resolves null and is evicted so a later
+ * fetch retries; dropOldAssetCaches evicts the buckets it deletes.
+ */
+const cacheStoreMemo = new Map<string, Promise<Cache | null>>();
+function openBucket(name: string): Promise<Cache | null> {
+  if (typeof caches === "undefined") return Promise.resolve(null);
+  let p = cacheStoreMemo.get(name);
+  if (!p) {
+    p = caches.open(name).catch(() => null);
+    cacheStoreMemo.set(name, p);
+    void p.then((c) => { if (!c && cacheStoreMemo.get(name) === p) cacheStoreMemo.delete(name); });
+  }
+  return p;
+}
 async function cacheStore(url?: string): Promise<Cache | null> {
-  if (typeof caches === "undefined") return null;
   // ADR-661: a content-hashed URL lives in the persistent content bucket; everything else in this deploy's bucket
-  try { return await caches.open(url !== undefined && contentHashOf(url) ? ASSET_CONTENT_CACHE : assetCacheName()); } catch { return null; }
+  return openBucket(url !== undefined && contentHashOf(url) ? ASSET_CONTENT_CACHE : assetCacheName());
 }
 /** ADR-661: Cache Storage key of an art URL — its content-hashed URL when listed, else the bare URL (ADR-600). */
 const cacheKeyOf = (url: string): string => (contentHashOf(url) ? versionedAssetUrl(url) : url);

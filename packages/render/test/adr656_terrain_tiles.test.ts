@@ -4,6 +4,8 @@
  * frame and a cached frame) are pinned to a golden recorded from the pre-split code (ADR-744 re-recorded it: shader
  * modes 5-7 and the gt_drain overlays on the fixture water; the land/water rows are unchanged).
  * ADR-863 re-recorded the art-1 streams only: the fixture's flow-encoded water carries no flow bytes, so the
+ * ADR-899 re-recorded: the terrain FS gained the degenerate-rect discard + sxOv span guard (fallback
+ * never black); verified scoped: only the four embedded FS source strings changed, call streams identical.
  * flood-sheet fallback in drainFlowAt now gives its byte-less falls tiles and its isolated pond tile a flood
  * direction (flow surfaces + runoff dressing where the old code left them still). Verified scoped: art 0 is
  * byte-identical, art 1 keeps identical call counts and stats — only the drain instance rows on those tiles moved.

@@ -151,6 +151,7 @@ vec3 crispUv(vec3 uv, vec2 w) {
 // ADR-750: one folded overlay sample (explicit gradients: callable after the host's discard decision, WGSL twin)
 vec4 sxOv(vec4 r, vec2 fr, vec2 dfx, vec2 dfy) {
   if (r.x < 0.0) return vec4(0.0); vec2 span = r.zw - r.xy;
+  if (span.x <= 0.0 || span.y <= 0.0) return vec4(0.0); // ADR-899: evicted/refused page = zeroed frame row; never sample (0,0) as opaque black
   vec2 uv = clamp(crispUv(vec3(r.xy + fr * span, vOvL), (abs(dfx) + abs(dfy)) * span).xy, r.xy, r.zw);
   return textureGrad(uAtlas, vec3(uv, vOvL), dfx * span, dfy * span);
 }
@@ -163,6 +164,11 @@ void main() {
   vec4 ovc = vec4(0.0); // ADR-750: folded transition overlays, topmost first (they sit over this row's art)
   if ((int(vInfo.z + 0.5) & 256) != 0) { vec2 fr = clamp(vLocal / vInfo.xy, 0.0, 1.0), dfx = dLx / vInfo.xy, dfy = dLy / vInfo.xy;
     ovc = sxOv(vOv2, fr, dfx, dfy); if (ovc.a < 0.5) ovc = sxOv(vOv1, fr, dfx, dfy); }
+  // ADR-899: a degenerate frame rect is a zeroed row (page evicted/refused after the chunk was
+  // built): sampling it reads texture (0,0,0) with alpha >= 0.5 on some drivers — opaque black
+  // over the coloured mesh. Discard and let the mesh / legacy row underneath show; a resident
+  // folded overlay still draws. Fallback is never black.
+  if (ovc.a < 0.5 && (vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0)) discard;
   if (artEarly != 5 && ovc.a < 0.5 && t.a < (artEarly == 4 || artEarly == 7 ? 0.01 : 0.5)) discard;
   // ADR-249: per-pixel ground-plane depth. The clamp (skirt = front-corner key) is not linear over the frame quad, so the
   // per-vertex key interpolated to ~0.35 tile behind the true ground plane mid-diamond: the vertex-colour mesh won the
@@ -240,7 +246,7 @@ void main() {
 
 export { VS as TERRAIN_TILES_VS, FS as TERRAIN_TILES_FS };
 
-interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; /** ADR-797: the stamp's own-chunk part (no neighbour versions): a mismatch against stamp with ownStamp intact means only a neighbour changed. */ ownStamp: number; /** ADR-797: frames this chunk's re-stamp has been deferred to the budgeted path (bounded by STAMP_DEFER_MAX, then visit builds inline). */ deferrals?: number; /** ADR-894: frames this chunk's post-swap rebuild has been deferred by the version budget (diag; convergence is the pre-pass floor, not a cap). */ vDeferrals?: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number; rows?: Float32Array; /** ADR-747 transition key the rows were built for */ sx?: number }
+interface TileChunk { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; count: number; overlayVao?: WebGLVertexArrayObject; overlayCount?: number; stamp: number; /** ADR-797: the stamp's own-chunk part (no neighbour versions): a mismatch against stamp with ownStamp intact means only a neighbour changed. */ ownStamp: number; /** ADR-797: frames this chunk's re-stamp has been deferred to the budgeted path (bounded by STAMP_DEFER_MAX, then visit builds inline). */ deferrals?: number; /** ADR-894: frames this chunk's post-swap rebuild has been deferred by the version budget (diag; convergence is the pre-pass floor, not a cap). */ vDeferrals?: number; cx: number; cy: number; maxZ: number; minZ: number; atlasVersion: number; art: number; rows?: Float32Array; /** ADR-747 transition key the rows were built for */ sx?: number; /** ADR-899: atlas ground-residency epoch the rows were built against */ groundEpoch?: number }
 /** ADR-656: one visible textured-tile chunk as draw() submits it: the instance rows GL holds (16 floats each: `count`
  *  opaque rows, then `overlayCount` blended impact-overlay rows), the chunk's surface uniforms, and whether the
  *  overlays were drawn inline (blended right after the chunk) or queued for drawOverlays() (ADR-507). */
@@ -460,13 +466,26 @@ export class TileTerrain {
   private build(map: TileMap, c: Chunk, atlas: AtlasManager, old: TileChunk | undefined, art: number, q = 0): TileChunk {
     this.builds++;
     const gl = this.gl; const reg = atlas.registry!;
+    // ADR-899: per-layer residency gate. animEntries resolves whether or not the page is
+    // resident; a row referencing an evicted/refused page reads a zeroed frame-table entry and
+    // sampled texture (0,0,0) as opaque black over the coloured mesh (checkerboard when only
+    // an overlay page was gone). Rows are now emitted only for resident pages: a missing base
+    // falls back to the legacy tile_* row, a missing overlay/side/decal is omitted, and a
+    // missing legacy page leaves the mesh. Fakes without spriteResident read as resident.
+    const resCache = new Map<number, boolean>();
+    const RES = (id: number): boolean => {
+      if (id < 0) return false;
+      let r = resCache.get(id);
+      if (r === undefined) { r = typeof atlas.spriteResident === "function" ? atlas.spriteResident(id) : true; resCache.set(id, r); }
+      return r;
+    };
     const ent = new Map<string, ReturnType<AtlasManager["animEntries"]>>();
     const E = (key: string): ReturnType<AtlasManager["animEntries"]> => {
-      if (!ent.has(key)) { const id = reg.ids.sprites.tryId(key); ent.set(key, id === undefined ? null : atlas.animEntries(id)); }
+      if (!ent.has(key)) { const id = reg.ids.sprites.tryId(key); ent.set(key, id === undefined || !RES(id) ? null : atlas.animEntries(id)); }
       return ent.get(key)!;
     };
     const eid = new Map<number, ReturnType<AtlasManager["animEntries"]>>();
-    const EI = (id: number): ReturnType<AtlasManager["animEntries"]> => { if (id < 0) return null; if (!eid.has(id)) eid.set(id, atlas.animEntries(id)); return eid.get(id)!; };
+    const EI = (id: number): ReturnType<AtlasManager["animEntries"]> => { if (!RES(id)) return null; if (!eid.has(id)) eid.set(id, atlas.animEntries(id)); return eid.get(id)!; };
     const g = art ? this.ground(atlas) : null; const L: GroundLayer[] = []; const SL: { level: number; mask: number }[] = [];
     // ADR-747: per-tile base season + overlays, evaluated at the epoch's mid-hour so every chunk built in one epoch agrees.
     const sxKey = this.sxKey(art), sx = sxKey !== 0 && !!g; const OV: number[] = [], OE: number[] = [];
@@ -571,15 +590,17 @@ export class TileTerrain {
         let ts = art - 1; if (sx) { const b = water ? this.sxWater : sxBaseSeason(yq, sxL, tx, ty); if (rmask & (1 << b)) ts = b; }
         const gh = groundHash(tx, ty);
         groundLayers(tileAt, x, y, ts, tintAt, L, gh, grazed, mbCb); let n = 0, host = -1;
+        const dataN0 = data.n, ovN0 = overlays.n; let primary = false; // ADR-899: base/water/ice row emitted?
         for (const l of L) {
           let key = l.key;
           // ADR-409: slope art (ADR-410) for the base layer when it ships; until then the flat base
           // stays and the vertex shader tilts it geometrically, so nothing is ever invisible.
           if (l.kind === GroundLayerKind.Base && shape && mat && mat !== "water" && !key.startsWith("gt_peat_marsh") && !key.startsWith("gt_hotspring_pool")) { // ADR-874: keep micro-biome ground on slopes
             const sa = groundSlopeArt(shape);
-            if (sa) { const sk = groundSlopeKey(mat, ts, sa.kind, sa.dir); if (g.id(sk) >= 0) key = sk; }
+            if (sa) { const sk = groundSlopeKey(mat, ts, sa.kind, sa.dir); if (RES(g.id(sk))) key = sk; } // ADR-899: slope page gone -> flat base, not legacy
           }
           const e = EI(g.id(key)); if (!e) continue; const hotPool = key.startsWith("gt_hotspring_pool");
+          if (l.kind === GroundLayerKind.Base || l.kind === GroundLayerKind.Water || l.kind === GroundLayerKind.Ice) primary = true;
           const wl = l.kind === GroundLayerKind.Water && !hotPool;
           const mode = hotPool || l.kind === GroundLayerKind.Ice || l.kind === GroundLayerKind.Leaves ? 2 : 1;
           const ice = l.kind === GroundLayerKind.Ice;
@@ -591,6 +612,10 @@ export class TileTerrain {
             host = sxFoldHost(e, mask) ? data.n - FLOATS : -1; } // ADR-750: the tile's last land row can carry its overlays
           n++;
         }
+        // ADR-899: no resident primary (base/water/ice) — roll back any edge/shore rows and the
+        // drain-surface overlay so the tile falls through to the legacy tile_* row below instead
+        // of drawing overlays over a zeroed base entry.
+        if (!primary) { data.n = dataN0; overlays.n = ovN0; n = 0; host = -1; }
         // ADR-747: transition overlays (dry, leaf, frost, snow, slush, puddle, sprout, petal) over base + edges, in list
         // order, as gt decals (mode 2: binary-alpha art, no procedural snow / puddles on top), owned by their tile.
         // ADR-750: folded - up to two ride on the tile's last land row (no extra instance), the rest go three per mode-2
@@ -634,7 +659,7 @@ export class TileTerrain {
         // ADR-389: waterfall art when the sprite is in the pack. The destination's gt_water instance is
         // already in `data` — the pool is an impact overlay on top of it, not a refill. Sheets stay in
         // the opaque pass so their foot foam stacks with the pool; lips/pools go to the blended pass.
-        if (water) {
+        if (water && n) { // ADR-899: no resident primary -> legacy row only, no gt overlays on top
           for (const inst of planWaterfallArt(map, tx, ty, (k) => g.id(k) >= 0, q)) {
             if (drainOn && this.drainTallFace(map, tx, ty, inst.dir)) continue; // ADR-744: gt_drain_fall_* draws >= 3-level faces
             const ev = EI(g.id(inst.key)); if (!ev) continue;
@@ -644,7 +669,7 @@ export class TileTerrain {
           }
         }
         // ADR-744: drainage faces (opaque, scrolled) and decals (blended); fall bases / mist sit on the dest cell.
-        for (const di of dIns) {
+        for (const di of n ? dIns : []) { // ADR-899: as waterfall above
           if (di.mode === DRAIN_SURF_MODE) continue;
           const ev = EI(g.id(di.key)); if (!ev) continue;
           (di.mode === DRAIN_VTILE_MODE ? data : overlays).put(di.x + 0.5, di.y + 0.5, di.z, ev.first, ev.count, ev.fps, di.mask, ev.ax, ev.ay, 0, di.mode, di.d[0], di.d[1], di.d[2], di.d[3]);
@@ -680,11 +705,20 @@ export class TileTerrain {
       for (let a = 0; a < 4; a++) { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, stride, opaque * stride + a * 16); gl.vertexAttribDivisor(a, 1); }
     } else if (overlayVao) { gl.deleteVertexArray(overlayVao); overlayVao = undefined; }
     gl.bindVertexArray(null);
-    return { vao, vbo, count: opaque, stamp: this.stamp(map, c), ownStamp: this.stampOwn(c), cx: c.cx, cy: c.cy, minZ, maxZ, atlasVersion: atlas.version, art, rows, sx: sxKey, ...(overlayVao ? { overlayVao, overlayCount } : {}) };
+    return { vao, vbo, count: opaque, stamp: this.stamp(map, c), ownStamp: this.stampOwn(c), cx: c.cx, cy: c.cy, minZ, maxZ, atlasVersion: atlas.version, art, rows, sx: sxKey, groundEpoch: atlas.groundEpoch ?? 0, ...(overlayVao ? { overlayVao, overlayCount } : {}) };
   }
 
   private fresh(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): t is TileChunk {
-    return !!t && t.stamp === this.stamp(map, c) && t.atlasVersion === atlas.version && t.art === art && (t.sx ?? 0) === this.sxKey(art);
+    return !!t && t.stamp === this.stamp(map, c) && t.atlasVersion === atlas.version && t.art === art && (t.sx ?? 0) === this.sxKey(art)
+      && (t.groundEpoch ?? 0) === (atlas.groundEpoch ?? 0); // ADR-899: ground residency moved since the rows were built
+  }
+  /** ADR-899: stale only because ground residency moved (a gt page paged in / was evicted): the
+   *  cached rows are fallback-safe (legacy/omitted, and the shader discards any row whose page
+   *  has since been zeroed), so they keep drawing while the rebuild waits for the budgeted
+   *  stamp drain — a page-in must not rebuild every visible chunk in one frame. */
+  private epochStaleOnly(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): boolean {
+    return !!t && t.art === art && t.atlasVersion === atlas.version && (t.sx ?? 0) === this.sxKey(art) && t.stamp === this.stamp(map, c)
+      && (t.groundEpoch ?? 0) !== (atlas.groundEpoch ?? 0);
   }
   /** ADR-747: stale only because the transition epoch moved (rows still valid art): rebuilt within the per-frame budget. */
   private sxStaleOnly(map: TileMap, c: Chunk, atlas: AtlasManager, t: TileChunk | undefined, art: number): boolean {
@@ -822,7 +856,7 @@ export class TileTerrain {
           t!.vDeferrals = (t!.vDeferrals ?? 0) + 1; this.versionBuildsDeferred++; continue;
         }
         if (this.sxStaleOnly(map, c, atlas, t, art) && this.sxBudget <= 0) { /* ADR-747: draw last epoch's rows; rebuilt in a later frame */ }
-        else if (this.neighbourStaleOnly(map, c, atlas, t, art) && (t!.deferrals ?? 0) < STAMP_DEFER_MAX) {
+        else if ((this.neighbourStaleOnly(map, c, atlas, t, art) || this.epochStaleOnly(map, c, atlas, t, art)) && (t!.deferrals ?? 0) < STAMP_DEFER_MAX) { // ADR-899: epoch-stale rows draw fallback-safe while the drain rebuilds
           // ADR-797: only a neighbour changed — keep drawing the cached rows and re-stamp in the
           // budgeted drain instead of rebuilding inline. A chunk arrival used to re-stamp up to 9
           // chunks in visit() on one frame (the sprint hitch: arrivals cluster at chunk borders).

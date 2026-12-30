@@ -224,7 +224,7 @@ fn palFetch(uv: vec3f, bias: f32) -> vec4f {
   return mix(bil, mid, lod);
 }
 fn L(z: f32) -> i32 { return i32(floor(z + 0.5)); } // GL array layer selection: floor(z + 0.5) (the clamp is the sampler's)
-fn inRect(uv: vec2f) -> f32 { return step(vRect.x, uv.x) * step(uv.x, vRect.z) * step(vRect.y, uv.y) * step(uv.y, vRect.w); }
+fn inRect(uv: vec2f) -> f32 { if (vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0) { return 0.0; } return step(vRect.x, uv.x) * step(uv.x, vRect.z) * step(vRect.y, uv.y) * step(uv.y, vRect.w); } // ADR-899: zeroed row samples nothing
 // ADR-510: side arrays (emissive / sheen / sway / tint mask) store only their layer windows: (split, off0, off1)
 fn sideUv(uv: vec3f, w: vec4i) -> vec3f { let l = i32(uv.z + 0.5); return vec3f(uv.xy, f32(select(l - w.z, l - w.y, l < w.x))); }
 fn atlasAt(uv: vec3f) -> vec4f {
@@ -355,6 +355,7 @@ fn inverse2(m: mat2x2f) -> mat2x2f { let d = det2(m); return mat2x2f(m[1][1] / d
   let cw = fwidth(vUvRaw); // uniform control flow: crispUv's footprint (ADR-145)
   palLodBase = log2(max(max(cw.x, cw.y) * f32(textureDimensions(uAtlas, 0).x), 1e-4)); // ADR-647
   let deckJu = mat2x2f(dpdx(vUvRaw), dpdy(vUvRaw)); let deckJd = mat2x2f(dpdx(vDeck), dpdy(vDeck)); // ADR-210 seam remap Jacobians
+  if ((vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0) && (vFlags & ${GLASS_QUAD}) == 0 && !(u.i0.x == 1 && u.i0.y == 0)) { discard; } // ADR-899: degenerate rect = zeroed row (glass/blob exempt, GLSL twin)
   if ((vFlags & ${ROOF_CLIP}) != 0 && vRoofClip.x > select(vRoofLine.x * vRoofClip.y, min(vRoofLine.x * vRoofClip.y, vRoofLine.x * vRoofLine.z - 0.5 * abs(vRoofClip.y - vRoofLine.z)), vRoofLine.y > 0.5)) { discard; } // ADR-404
   if (vDeckM.x != 0) { // ADR-197: a side face/rim is drawn only toward an open side
     let ha = f32(vDeckM.y & 15) * 0.5 + ${f(DECK_EDGE_EPS)}; let hb = f32((vDeckM.y >> 4u) & 15) * 0.5 + ${f(DECK_EDGE_EPS)};

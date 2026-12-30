@@ -426,7 +426,7 @@ uniform int uOccMode, uSilhouette; uniform float uOccAlpha, uOccRadius; uniform 
 const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 layout(location=0) out vec4 oColor;
 layout(location=1) out vec4 oEmissive;
-float inRect(vec2 uv) { return step(vRect.x, uv.x) * step(uv.x, vRect.z) * step(vRect.y, uv.y) * step(uv.y, vRect.w); }
+float inRect(vec2 uv) { if (vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0) return 0.0; return step(vRect.x, uv.x) * step(uv.x, vRect.z) * step(vRect.y, uv.y) * step(uv.y, vRect.w); } // ADR-899: zeroed row (evicted/refused page) samples nothing — never opaque black/white
 uniform int uPoolFirst;
 // ADR-510: side arrays (emissive / sheen / sway / tint mask) store only their layer windows: (split, off0, off1)
 uniform ivec3 uWinE, uWinS, uWinW, uWinT;
@@ -494,6 +494,11 @@ void main() {
   vec2 cw = fwidth(vUvRaw.xy); // uniform control flow: crispUv's footprint (ADR-145)
   palLodBase = log2(max(max(cw.x, cw.y) * float(textureSize(uAtlas, 0).x), 1e-4)); // ADR-647: palette fetch LOD, from the same uniform-flow footprint
   mat2 deckJu = mat2(dFdx(vUvRaw.xy), dFdy(vUvRaw.xy)), deckJd = mat2(dFdx(vDeck), dFdy(vDeck)); // ADR-210 seam remap Jacobians
+  // ADR-899: degenerate frame rect = zeroed row (page evicted/refused after the instance was
+  // built). Discard rather than sample texture (0,0,0) — opaque black on some drivers, and a
+  // tintmask bit over a zero mask read as a greyscale-white ghost. The glass quad (flat tint,
+  // no art sample) and the blob shadow (no art sample) are exempt.
+  if ((vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0) && (vFlags & ${GLASS_QUAD}) == 0 && !(uShadowPass == 1 && uShadowMode == 0)) discard;
   if ((vFlags & ${ROOF_CLIP}) != 0 && vRoofClip.x > (vRoofLine.y > 0.5 ? min(vRoofLine.x * vRoofClip.y, vRoofLine.x * vRoofLine.z - 0.5 * abs(vRoofClip.y - vRoofLine.z)) : vRoofLine.x * vRoofClip.y)) discard; // ADR-404 (after the derivatives)
   if (vDeckM.x != 0) { // ADR-197: a side face/rim is drawn only toward an open side (no deck neighbour there)
     float ha = float(vDeckM.y & 15) * 0.5 + ${DECK_EDGE_EPS}, hb = float((vDeckM.y >> 4) & 15) * 0.5 + ${DECK_EDGE_EPS};
@@ -1311,9 +1316,11 @@ export class SpriteBatch {
      *  no cached row yet, a stale signature, or a per-frame gate (occlusion fade) only the full path may
      *  advance. The gates below mirror emitSprite's order for an eligible sprite exactly: story cutaway,
      *  margin cull, interior route, markUsed, occlusion. */
+    let sigReadyFor = -1; // ADR-899: slot whose nodeSig emitStaticNode just filled (emitWithCapture reuse)
     const emitStaticNode = (k: number): boolean => {
       if (!this.nodeCacheEnabled) return false;
       const picked = staticNodeSig(k); if (picked < 0) return false;
+      sigReadyFor = k;
       const entry = this.nodeCache.get(k); if (!entry) return false;
       const sg = this.nodeSig;
       for (let q = 0; q < NODE_SIG_N; q++) if (sg[q] !== entry.sig[q]) return false;
@@ -1342,11 +1349,17 @@ export class SpriteBatch {
      *  static node, keep that instance as the node's cached row for later frames. The row is the full
      *  path's own output, so a warm cache can only ever replay what the dynamic path would have written. */
     const emitWithCapture = (k: number): void => {
+      sigReadyFor = -1;
       if (!(this.snowDepth >= 0.15) && (!bn || bn.size === 0) && emitStaticNode(k)) return;
       const n0 = this.n, late0 = this.late.length;
       emitSprite(k);
       if (!this.nodeCacheEnabled || this.n !== n0 + 1 || this.late.length !== late0) return;
-      if (staticNodeSig(k) < 0) return;
+      // ADR-899: reuse the signature emitStaticNode just computed for this slot instead of
+      // recomputing it (seasonPick + ~15 slot probes per captured node per frame). Parity:
+      // staticNodeSig only fills nodeSig; emitSprite never writes nodeSig, and the row being
+      // captured was built from the pre-emit state the reused signature describes. When the
+      // snow/burning gate skipped emitStaticNode (or it bailed before filling), recompute.
+      if (sigReadyFor !== k && staticNodeSig(k) < 0) return;
       const rowOff = n0 * INSTANCE_FLOATS;
       if (this.res.entry !== this.tmp[rowOff + 4]) return; // the frame's last resolve was not this sprite's
       const row = new Float32Array(INSTANCE_FLOATS);
@@ -1473,6 +1486,14 @@ export class SpriteBatch {
         }
       }
       if (!ok) return;
+      // ADR-899: body instance residency gate, mirroring the layer plan's pageReadyAt below.
+      // The body row was emitted unconditionally: when its page was evicted/refused (or the
+      // ADR-244 idle fallback page was itself not resident) the row referenced a zeroed
+      // frame-table entry — opaque black, or a greyscale-white ghost when the TintMask bit
+      // survived over a zero mask. Layers keep drawing (each gated on its own page); the
+      // body, its silhouette and the rider glass merge wait for the page. o0 is still built
+      // as the layers' base (pivot/tint/status channels are geometric, not page state).
+      const bodyReady = !bodyL || res.atlas < 0 || atlas.pageReadyAt(res.atlas, sprio);
       // ADR-241 seat socket: a v2 sit/vehicle frame's `seat` anchor (pelvis contact) lands on the entity position (the
       // vehicle seat socket) instead of the feet pivot; body + layers shift together. v1 frames have no seat: unchanged.
       let seatDx = 0, seatDy = 0;
@@ -1530,14 +1551,14 @@ export class SpriteBatch {
       // ...and the drawn key drops by the same lift x uZPerPx (paperDollDepth): pivot depth unchanged, so dressed characters
       // do not sort ahead of walls/props they stand behind. `key` (occlusion tests) is not changed.
       let dkey = key; if (bodyL) { const pd = paperDollDepth(key, res.h, res.ay, scale, this.zFactor / this.iso.zStep); o0[15] = pd.footDy; o0[2] = dkey = pd.key; }
-      if (e === this.focusEntity && occ.silhouette) { this.silInst.set(o0.subarray(0, INSTANCE_FLOATS)); this.silInst[27] = 0; this.silInst[2] = silhouetteKey(dkey, layers?.length ?? 0); this.silOn = true; }
-      this.pushOcc(o0, 0, occT, occ.mode);
+      if (bodyReady && e === this.focusEntity && occ.silhouette) { this.silInst.set(o0.subarray(0, INSTANCE_FLOATS)); this.silInst[27] = 0; this.silInst[2] = silhouetteKey(dkey, layers?.length ?? 0); this.silOn = true; }
+      if (bodyReady) this.pushOcc(o0, 0, occT, occ.mode); // ADR-899: see bodyReady gate above
       // ADR-527 (2): merge this rider's window rect into its vehicle's glass quad (the binding is a pure
       // lookup, so re-reading it here is cheap). The rect is the window's own outline in screen px (same as
       // the Canvas2D merged rect); the roofline is absolute from the first rider (the line is the same from
       // every rider: one z per def's cabin seats). maxPivotKey / pivotY track the deepest rider's UNDROPPED
       // pivot key and pivot screen-y (ADR-528: the quad's key is computed from those, not from dkey).
-      if (bodyL) { const rw = cx.bindings.riderWindow?.(e); if (rw?.glass) {
+      if (bodyL && bodyReady) { const rw = cx.bindings.riderWindow?.(e); if (rw?.glass) { // ADR-899: glass quad carries the body frame entry
         const g = rw.glass, sc = scale;
         const r = { x0: sx + g.lo * sc, x1: sx + g.hi * sc, y0: sy - rw.top * sc, y1: sy - rw.bottom * sc };
         const a = glassAcc.get(g.vehicle);

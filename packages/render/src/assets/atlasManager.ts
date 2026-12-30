@@ -361,6 +361,17 @@ export function sideWindow(layers: Iterable<number>): SideWindow {
 }
 /** Side layer of shared layer `l` (sprites.ts `sideUv` is the same mapping). */
 export const sideIndex = (w: SideWindow, l: number): number => (l < w.split ? l - w.off0 : l - w.off1);
+/**
+ * ADR-899: is shared layer `l` inside one of the window's two stored runs? A layer in the gap
+ * between runs (or outside both) maps to a side layer that was never uploaded for it — sampling
+ * it reads zeros (a tintmask bit over a zero mask = greyscale-white ghost player). writeFrames
+ * sets a side-array flag bit only when this holds.
+ */
+export function sideWindowHas(w: SideWindow, l: number): boolean {
+  if (l < 0 || w.count <= 0) return false;
+  const n0 = w.split - w.off0;
+  return (l >= w.off0 && l < w.split) || (l >= w.off1 + n0 && l < w.off1 + w.count);
+}
 export type SideArray = "emis" | "sheen" | "sway" | "tint";
 
 /** 1x1 transparent array (stands in for unused emissive / mask arrays). */
@@ -411,6 +422,10 @@ export const RESIDENT_CREATURE_RE = /^(pets|nature_critters)_|^critters$/;
 /** ADR-246: gt_ ground pages (manifest residency "stream") load resident + hot on >= RESIDENT_CREATURE_MIN_MB budgets: in the
  *  stream pool's ETC1S x0.25 slots every 68x52 cell became a flat colour diamond (a visible tile grid, no texture). */
 export const RESIDENT_GROUND_RE = /^(?:gt_(?!snow_acc$|ff_ground$)|peat_marsh_tiles$|decal_(?:wildflower_meadow|highland_crag|hot_springs)$|birch_hollow_decals$)/;
+/** ADR-899: atlases whose frame rows terrain chunk rows reference (gt_ incl. the streamed snow/fire
+ *  overlays RESIDENT_GROUND_RE excludes, legacy tile_*, micro-biome decals). A page-in/eviction of
+ *  one bumps groundEpoch so cached terrain chunks rebuild against current residency. */
+export const GROUND_EPOCH_RE = /^(?:gt_|tile_|peat_marsh_tiles$|decal_|birch_hollow_decals$)/;
 /** ADR-438: the small streamed plant sheets (wild / farmed crops, sprouts, saplings) load resident on
  *  >= RESIDENT_CREATURE_MIN_MB budgets, same precedent as creatures / ground: the stream pool holds
  *  4 slots on a 128 MB budget for 131 stream pages, so the crop page was usually evicted and
@@ -1312,6 +1327,15 @@ export class AtlasManager {
    *  unsliced upload lump ADR-894 meant to kill (staging refused by the 2x headroom gate or
    *  a driver error); `legacyFirstBuild` is the boot build (nothing to keep drawing). */
   readonly swapStats = { staged: 0, legacy: 0, legacyFirstBuild: 0 };
+  /** ADR-899 diag: writeFrames calls where a side-array flag bit (tintmask counted separately)
+   *  was dropped because the atlas layer sits outside the allocated side window — the bit over
+   *  a never-uploaded mask layer is the greyscale-white ghost. Zero in a healthy plan. */
+  tintBitDropped = 0; sideBitDropped = 0;
+  /** ADR-899: bumped whenever a ground atlas's frame rows are written or cleared (page-in,
+   *  eviction, refusal, rebuild). TileTerrain chunks record it; a mismatch rebuilds the chunk
+   *  against current residency (legacy/omitted rows upgrade, evicted rows fall back) instead
+   *  of drawing rows that reference a zeroed frame-table entry. */
+  groundEpoch = 0;
   /** ADR-896: true when this page-in would be budget-refused (prio beyond near + canPageIn
    *  false), arming/consulting the negative cache. Counts each fresh refusal once. */
   private budgetRefused(a: AtlasRT, p: Pool, prio: number): boolean {
@@ -1388,13 +1412,19 @@ export class AtlasManager {
       return a.scale < wantPage || this.scaleOf(a) < 1;
     });
   }
-  get needsRetier(): boolean {
-    const own = this.tailPools().find((p) => p.own && !p.own.palette)?.own; if (own && own.levels < this.ownLevelsFor(this.tailPools())) return true; // zoomed out past the sampled mip range (more levels needed; fewer is never worth a rebuild)
-    const wp = this.wearPool(); if (wp && wp.k <= 1 && wp.k < this.wearScale() && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(this.wearScale())) return true; // zoomed in: wear needs a crisper scale (a smaller one never triggers a rebuild)
-    if (!this.wear2xFutile && wp && wp.k === 1 && this.charFootprint > 1 && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(2)) return true; // magnified doll on a 1x wear pool: lift to the @2x pages
-    if (this.groundRetierDue) return true; // ADR-829: winter/fall/spring ground pages booted unpinned at 1x/0.5x lift to crisp @2x/1x on reload
-    if (this.coldDownscale >= 1 && this.downscale >= 1) return false;
-    return this.atlases.some((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1 && this.liftable(a));
+  get needsRetier(): boolean { return this.retierTrigger() !== "none"; }
+  /** ADR-899: which clause wants a re-tier (settle diag trigger; needsRetier is trigger !== none). */
+  private retierTrigger(): string {
+    const own = this.tailPools().find((p) => p.own && !p.own.palette)?.own; if (own && own.levels < this.ownLevelsFor(this.tailPools())) return "own-levels"; // zoomed out past the sampled mip range (more levels needed; fewer is never worth a rebuild)
+    const wp = this.wearPool(); if (wp && wp.k <= 1 && wp.k < this.wearScale() && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(this.wearScale())) return "wear-scale"; // zoomed in: wear needs a crisper scale (a smaller one never triggers a rebuild)
+    if (!this.wear2xFutile && wp && wp.k === 1 && this.charFootprint > 1 && this.poolScales(this.atlases.filter((a) => a.lazy && this.poolOfA(a)?.cls === "wear")).includes(2)) return "wear-2x"; // magnified doll on a 1x wear pool: lift to the @2x pages
+    if (this.groundRetierDue) return "ground"; // ADR-829: winter/fall/spring ground pages booted unpinned at 1x/0.5x lift to crisp @2x/1x on reload
+    if (this.coldDownscale >= 1 && this.downscale >= 1) return "none";
+    for (const a of this.atlases) {
+      if (a.lazy || !this.recentlyUsed.has(a.key) || !this.retierOpen(a) || this.scaleOf(a) >= 1) continue;
+      const kind = this.liftKind(a); if (kind) return `atlas-${kind}`;
+    }
+    return "none";
   }
   /** ADR-660: fit signature of the last re-tier whose rebuild lifted NONE of the atlases it was run for. */
   private futileFit: string | undefined;
@@ -1406,10 +1436,37 @@ export class AtlasManager {
    *  That was the measured loop: at a 160 MB budget every critter species walking into view re-ran the losing plan
    *  (layoutVersion 3 -> 10 in 100 s standing still, each rebuild holding the frame). A new budget or a plan that
    *  moved either scale reopens the door. */
-  private liftable(a: { key: string; cold?: boolean }): boolean {
-    if (a.cold) return this.coldDownscale < this.downscale || this.futileFit !== this.fitSig();
-    return this.futileFit !== this.fitSig();
+  private liftable(a: { key: string; cold?: boolean }): boolean { return this.liftKind(a) !== undefined; }
+  /**
+   * ADR-899 narrowing: WHICH drawn sheets can a re-plan actually lift? Entry ran three full
+   * rebuilds (boot + two settles) because any drawn hot sheet below x1 re-asked. The candidates:
+   *  - cold drawn: classification flips it hot at the next plan (lift whenever hot beats cold,
+   *    else subject to the futile gate, as before);
+   *  - unpinned fidelity: the fidelity pin tier is drawn-set-driven, so a newly drawn fidelity
+   *    sheet can enter the pin set and lift to x1 (futile-gated);
+   *  - hot, when the last plan ran with an EMPTY drawn set (boot, unseeded): that plan demoted
+   *    idle sheets and pinned non-creature fidelity sight-unseen; the first settle's drawn set
+   *    is new information and can raise the hot scale (the ADR-660 entry settle).
+   * A hot non-fidelity sheet after a non-empty-drawn plan is excluded, and no liftable sheet is
+   * lost: it already sat hot at the plan's hot scale h (pinned would read scale 1, cold would
+   * take the cold branch); the drawn set only grows, so the hot set, the fidelity pin set and
+   * the non-demotable set all grow or hold — bytes at any h' > h cannot drop below what the
+   * last plan already rejected at h'. (Reserve/keep shifts between plans could in principle
+   * move h either way; the ADR-660 futile gate already rests on the same fit-signature
+   * assumption, and a changed fit signature reopens every clause above.)
+   */
+  private liftKind(a: { key: string; cold?: boolean }): "cold" | "fidelity" | "hot" | undefined {
+    const futileOpen = this.futileFit !== this.fitSig();
+    if (a.cold) return this.coldDownscale < this.downscale || futileOpen ? "cold" : undefined;
+    if (!futileOpen) return undefined;
+    if (FIDELITY_ATLAS_RE.test(a.key) && !this.pinnedKeys.has(a.key)) return "fidelity";
+    if (this.plannedUsedEmpty) return "hot";
+    return undefined;
   }
+  /** ADR-899: did the last planFit run with an empty drawn set? True before any plan (boot
+   *  stubs / first settle), recorded at each planFit. A seeded boot plan records false, so the
+   *  entry settle does not re-run a plan the seed already informed. */
+  private plannedUsedEmpty = true;
   /** ADR-574: the re-tier need is driven by a CREATURE sheet (animals / pets / critters) that is actually
    *  drawn (recentlyUsed), resident, still below full res and still allowed to ask (retierOpen). Such a sheet
    *  is on screen in front of the player, so its rebuild skips the ADR-190 hysteresis below. */
@@ -1455,8 +1512,7 @@ export class AtlasManager {
     let done!: () => void; this.retierInflight = new Promise<void>((r) => { done = r; });
     // ADR-660: what this re-tier is FOR (drawn, below x1, liftable) and their scales before it — read after the
     // rebuild to tell a productive re-tier from a futile one (see liftable)
-    const wanted = this.atlases.filter((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1).map((a) => [a.key, this.scaleOf(a)] as const);
-    const sig0 = this.fitSig();
+    const wanted = this.atlases.filter((a) => !a.lazy && this.recentlyUsed.has(a.key) && this.retierOpen(a) && this.scaleOf(a) < 1 && this.liftable(a)).map((a) => [a.key, this.scaleOf(a)] as const); // ADR-899: only sheets this rebuild could lift judge it futile
     try { for (const k of this.recentlyUsed) this.retiered.add(k);
     { const wp = this.wearPool(); this.wear2xAsked = !!wp && wp.k === 1 && this.charFootprint > 1; }
     await this.rebuild(this.registry, new Map(this.atlases.map((a) => [a.key, a.source] as [string, AtlasSource])));
@@ -1467,7 +1523,10 @@ export class AtlasManager {
     const lifted = wanted.some(([k, was]) => { const a = this.atlases.find((x) => x.key === k); return !!a && this.scaleOf(a) > was; });
     this.retierStats.runs++;
     if (this.wear2xAsked) { const w2 = this.wearPool(); this.wear2xFutile = !!w2 && w2.k < 2; this.wear2xAsked = false; }
-    if (wanted.length && !lifted && this.fitSig() === sig0) { this.futileFit = sig0; this.retierStats.futile++; } else this.futileFit = undefined;
+    // ADR-899: record futility against the fit the rebuild LANDED on, not only when the signature
+    // is unchanged — a plan that moved h/c yet lifted none of its wanted sheets will land the same
+    // plan again for the next sheet; the old same-signature condition left that loop open.
+    if (wanted.length && !lifted) { this.futileFit = this.fitSig(); this.retierStats.futile++; } else this.futileFit = undefined;
     } finally { this.retierBusy = false; this.retierInflight = undefined; done(); }
     return true;
   }
@@ -1476,6 +1535,9 @@ export class AtlasManager {
   get retierRunning(): boolean { return this.retierBusy; }
   /** ADR-660: re-tier rebuilds run / of which lifted nothing (diag + tests). */
   readonly retierStats = { runs: 0, futile: 0, entry: 0 };
+  /** ADR-899 diag: per-settle cost + trigger (entry was 99.7 s = boot + two settles with no
+   *  attribution). Additive counters only; sampled at dump-read time. */
+  readonly settleStats = { calls: 0, rebuilds: 0, msLast: 0, msTotal: 0, triggerLast: "none", triggers: {} as Record<string, number> };
   /**
    * ADR-660: settle the resident tiering for the view the player is about to enter, while the loading screen is
    * still up. The boot rebuild plans before any world exists (recentlyUsed empty: every resident atlas hot, the
@@ -1487,6 +1549,7 @@ export class AtlasManager {
    * clock (IsoRenderer's totalFrames — the same clock its periodic retier() calls pass).
    */
   async settleForEntry(spriteIds: Iterable<number> = [], frame = this.frame): Promise<boolean> {
+    const settleT0 = now(); let settleTrigger = "none"; let settleRebuilt = false;
     for (const id of spriteIds) this.markUsed(id);
     // ADR-837: settleForEntry runs behind the loading screen (or character creator) — disable
     // the 6 ms per-frame resize slicer so rebuild resizes finish in ~0.2-1 s instead of 15-30 s
@@ -1501,12 +1564,17 @@ export class AtlasManager {
     try {
       // a re-tier already running (the in-game check, or a settle started earlier — the build screen kicks one off
       // while the player is in the character creator): wait for it rather than enter mid-rebuild
-      if (this.retierBusy && this.retierInflight) { await this.retierInflight; return true; }
-      if (!this.registry || this.retierBusy || !this.needsRetier) return false;
+      if (this.retierBusy && this.retierInflight) { settleTrigger = "busy-wait"; await this.retierInflight; settleRebuilt = true; return true; }
+      settleTrigger = this.registry && !this.retierBusy ? this.retierTrigger() : "none";
+      if (!this.registry || this.retierBusy || settleTrigger === "none") return false;
       const r = await this.retier(frame, 0, true);
+      settleRebuilt = r;
       if (r) this.retierStats.entry++;
       return r;
     } finally {
+      const ss = this.settleStats; ss.calls++; if (settleRebuilt) ss.rebuilds++;
+      ss.msLast = Math.round(now() - settleT0); ss.msTotal += ss.msLast;
+      ss.triggerLast = settleTrigger; ss.triggers[settleTrigger] = (ss.triggers[settleTrigger] ?? 0) + 1;
       // A capped entry re-tier keeps running after the overlay lifts. Restoring the pre-settle
       // "slicing off" would let the rest of that rebuild resize unsliced during live play.
       if (macrotaskArmed) { macrotaskSliceDepth = Math.max(0, macrotaskSliceDepth - 1); macrotaskArmed = false; }
@@ -2363,6 +2431,7 @@ export class AtlasManager {
    * (downscale / coldDownscale / pinnedKeys / fitInfo) exactly as the combined fitBudget did.
    */
   private async planFit(list: AtlasRT[], reserveBytes = 0, keepBytes = 0, floorBytes = 0): Promise<{ search: number }> {
+    this.plannedUsedEmpty = this.recentlyUsed.size === 0; // ADR-899: see liftKind
     const s0 = now(); // ADR-548: trial packings are the search; the final scaleList resizes are timed separately
     const S = this.layerSize; const full = this.textureBudgetMB * 1048576;
     this.classify(list);
@@ -3056,7 +3125,7 @@ export class AtlasManager {
       const palTable = new Float32Array(TABLE_W * rows * 4);
       for (let e = 0; e < n; e++) palTable[e * 4 + 3] = -1;
       const tableRowDirty = new Uint8Array(rows); const palRowDirty = new Uint8Array(rows);
-      for (const a of list) { work(() => this.writeFrames(a, table, tintRows, false, { palTable, pools })); await slice(); }
+      for (const a of list) { work(() => this.writeFrames(a, table, tintRows, false, { palTable, pools, sideWindows: sw })); await slice(); }
       let frameTex!: WebGLTexture; let palFrameTex!: WebGLTexture;
       work(() => {
         frameTex = track(gl.createTexture()!); bind2d(frameTex);
@@ -3111,16 +3180,29 @@ export class AtlasManager {
   /** Frame-table rows of one atlas at its packed position (or zeroed when `clear`: a streamed page that is not resident). */
   /** `staged` (ADR-894): write into a not-yet-live palette table/pools passed as parameters,
    *  never by swapping the live fields — interleaved frames keep resolving the old layout. */
-  private writeFrames(a: AtlasRT, data: Float32Array, tintRows: Map<number, number>, clear = false, staged?: { palTable: Float32Array; pools: Pool[] }): void {
+  private writeFrames(a: AtlasRT, data: Float32Array, tintRows: Map<number, number>, clear = false, staged?: { palTable: Float32Array; pools: Pool[]; sideWindows?: Record<SideArray, SideWindow> }): void {
     const S = this.layerSize;
+    if (GROUND_EPOCH_RE.test(a.key)) this.groundEpoch = (this.groundEpoch ?? 0) + 1; // ADR-899 (?? : prototype fakes)
     if (clear) { data.fill(0, a.base * 8, (a.base + a.count) * 8); if (!staged) this.markTable(a); delete a.palSlot; this.writePalFrames(a, true, staged); return; }
+    // ADR-899: a side-array flag bit is set only when this atlas's layer is inside the allocated
+    // side window (staged rebuilds pass their planned windows; the live ones are still the old
+    // layout's). Bit-set over a layer the window never stored samples zeros: tintmask k=0 is the
+    // greyscale-white ghost, emissive/sheen/sway read another page's mask or nothing.
+    const sw = staged?.sideWindows ?? this.sideWindows;
+    const bit = (has: unknown, win: SideWindow | undefined, b: number): number => {
+      if (!has) return 0;
+      if (win && sideWindowHas(win, a.layer)) return b;
+      if (b === FrameBits.TintMask) this.tintBitDropped = (this.tintBitDropped ?? 0) + 1; else this.sideBitDropped = (this.sideBitDropped ?? 0) + 1;
+      return 0;
+    };
+    const bits = bit(a.emis, sw?.emis, FrameBits.Emissive) | bit(a.masks.sheen, sw?.sheen, FrameBits.Sheen)
+      | bit(a.masks.sway, sw?.sway, FrameBits.Sway) | bit(a.masks.tintmask, sw?.tint, FrameBits.TintMask);
     for (let f = 0; f < a.count; f++) {
       const r = rectOf(a, f);
       const x = r ? r.x : (f % a.cols) * a.fw, y = r ? r.y : Math.floor(f / a.cols) * a.fh;
       const w = r ? r.w : a.fw, h = r ? r.h : a.fh; const k = a.scale;
       const o = (a.base + f) * 8;
       data[o] = (a.px + x * k) / S; data[o + 1] = (a.py + y * k) / S; data[o + 2] = (a.px + (x + w) * k) / S; data[o + 3] = (a.py + (y + h) * k) / S;
-      const bits = (a.emis ? FrameBits.Emissive : 0) | (a.masks.sheen ? FrameBits.Sheen : 0) | (a.masks.sway ? FrameBits.Sway : 0) | (a.masks.tintmask ? FrameBits.TintMask : 0);
       data[o + 4] = w; data[o + 5] = h; data[o + 6] = a.layer; data[o + 7] = bits + (tintRows.get(a.base + f) ?? 0) * 16;
     }
     if (a.lazy && !staged) this.markTable(a); // staged tables upload whole at the swap: no dirty rows
@@ -3354,6 +3436,13 @@ export class AtlasManager {
     if (!a) return { state: "resident", scale: r?.scale ?? 1, streamed: false };
     const p = this.poolOfA(a); return { state: a.lazy!.state === 2 ? "resident" : a.lazy!.state === 1 ? "loading" : "missing", scale: p?.k ?? 0, streamed: true };
   }
+  /**
+   * ADR-899: residency probe for terrain chunk rows — true when the sprite's frame-table row
+   * holds a real rect (resident atlas, or streamed page state 2). Pure read: never requests,
+   * touches or retains (groundMode already requests the retained ground set). A non-resident
+   * row is zeroed, and a chunk row referencing it sampled texture (0,0,0) as opaque black.
+   */
+  spriteResident(spriteId: number): boolean { return this.pageInfo(spriteId).state === "resident"; }
   /** Page refcount (+1) for a sprite's atlas; held pages are evicted only after unreferenced ones. Prefetches. */
   /** Facing-split sprites (dirFrames) are refcounted per facing page: pass the facing (undefined = facing 0); a holder
    *  that turns retains the new facing before releasing the old one. */
@@ -3563,8 +3652,12 @@ export class AtlasManager {
   get hasFault(): boolean { return this.oomFlag || this.pageFaults > 0; }
   /** ADR-831/832: only pay the synchronous gl.getError() GPU-process round trip on mobile page-ins
    *  immediately after an OOM/fault, or rate-limited (every 30 frames) when >= 92% of VRAM budget. */
-  private shouldSyncCheckUpload(slotBytes: number): boolean {
+  private shouldSyncCheckUpload(slotBytes: number, tintUpload = false): boolean {
     if (!this.syncChecks) return false;
+    // ADR-899: a tintmask upload always checks on sync-check (mobile) budgets — a silently
+    // failed mask upload left the TintMask bit set over a zero mask (greyscale-white ghost)
+    // while the page counted resident. The error path below then fails the page instead.
+    if (tintUpload) return true;
     if (this.oomFlag || this.pageFaults > 0) return true;
     if (this.vram.residentBytes + this.vram.streamedBytes + slotBytes < this.vram.budgetBytes * 0.85) return false;
     if (this.frame - this.lastSyncCheckFrame < 30) return false;
@@ -3662,7 +3755,7 @@ export class AtlasManager {
     const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
     const gl = this.gl; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    const checkErr = this.shouldSyncCheckUpload(p.slotBytes);
+    const checkErr = this.shouldSyncCheckUpload(p.slotBytes, !!tc); // ADR-899: tintmask upload errors fail the page
     const pre = checkErr && this.oomFlag ? gl.getError() : gl.NO_ERROR; if (pre === gl.OUT_OF_MEMORY) this.onFault?.("page", `GL_OUT_OF_MEMORY pending before page-in ${a.key}`);
     const maxL = this.texLevels || Math.floor(Math.log2(this.layerSize)) + 1;
     const upT0 = now(); // ADR-795: the upload section's ms feed the per-frame upload budget (uploadTurn)
@@ -3764,7 +3857,7 @@ export class AtlasManager {
     const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    const checkErr = this.shouldSyncCheckUpload(p.slotBytes);
+    const checkErr = this.shouldSyncCheckUpload(p.slotBytes, !!tc); // ADR-899: tintmask upload errors fail the page
     if (checkErr && this.oomFlag) gl.getError();
     const upT0 = now(); // ADR-795: own-pool uploads feed the same per-frame upload budget as pageIn's
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.poolTex);
@@ -3857,7 +3950,7 @@ export class AtlasManager {
     const layer = p.first + Math.floor(slot.slot / p.perLayer), si = slot.slot % p.perLayer;
     const px = (si % p.cols) * p.pw, py = Math.floor(si / p.cols) * p.ph;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    const checkErr = this.shouldSyncCheckUpload(p.slotBytes);
+    const checkErr = this.shouldSyncCheckUpload(p.slotBytes, !!tc); // ADR-899: tintmask upload errors fail the page
     if (checkErr && this.oomFlag) gl.getError();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, pal.indexTex);
     if (bpi === 1) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot.slot, W, H, 1, gl.RED_INTEGER, gl.UNSIGNED_BYTE, page.index);

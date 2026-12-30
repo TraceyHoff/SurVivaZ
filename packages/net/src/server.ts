@@ -594,6 +594,7 @@ export class NetServer {
         if (!s) { this.reject(conn, RejectReason.BadToken); return; }
         if (s.conn !== undefined) this.byConn.delete(s.conn);
         s.conn = conn; s.lastAckTick = -1; s.views.clear(); s.static = new StaticSession();
+        s.firstDeferred.fill(0); s.linger.clear(); // ADR-899: resumed from no baseline (see onDisconnect)
         // ADR-547: a resumed session re-streams its AOI, so it gets a fresh burst window.
         s.staticBurstUntilTick = this.world.tick + this.entryBurstTicks; s.staticBurstBytes = 0;
       }
@@ -685,6 +686,7 @@ export class NetServer {
     const s = this.byConn.get(conn); if (!s) return;
     this.byConn.delete(conn); s.conn = undefined; s.views.clear(); s.events.length = 0; this.relevantNetIds.delete(s.clientId);
     s.stats.deferredLastTick = 0; s.stats.deferredDistinct = 0; s.stats.oldestDeferredAgeTicks = 0; // ADR-898: live backlog ends with the connection (cumulative deferred stays)
+    s.firstDeferred.fill(0); s.linger.clear(); // ADR-899: a resumed session re-streams from no baseline — stale deferral stamps would age its first snapshots
     this.interest?.removeViewer(s.clientId);
     this.opts.onClientLeave?.(s, this.world);
   }
@@ -1076,12 +1078,18 @@ export class NetServer {
       }
       // ADR-898 live backlog telemetry: distinct outstanding + oldest age, pruned of the dead.
       // Scans only while a backlog exists (firstDeferred is empty in the common case).
+      // ADR-899: also prune zombies — an entity deferred while in the AOI, then gone from the
+      // considered set (stamp !== seq: left the AOI past linger) with nothing in the acked
+      // baseline (never sent, or its despawn already acked) can never be sent or despawned
+      // from here; its stamp only inflated distinct/oldest forever and kept this scan running
+      // every tick. If it re-enters the AOI it defers afresh from that tick.
       s.stats.deferredLastTick = deferredThisTick;
       if (deferredThisTick > 0 || s.stats.deferredDistinct > 0) {
         let distinct = 0, oldest = 0; const fd = s.firstDeferred;
         for (let id = 0; id < fd.length; id++) {
           const since = fd[id]!; if (!since) continue;
           if (id >= curArr.length || curArr[id] === undefined) { fd[id] = 0; continue; } // died / went static while deferred
+          if (stamp[id] !== seq && !base?.has(id)) { fd[id] = 0; continue; } // ADR-899 zombie prune (above)
           distinct++; const age = tick + 1 - since; if (age > oldest) oldest = age;
         }
         s.stats.deferredDistinct = distinct; s.stats.oldestDeferredAgeTicks = oldest;

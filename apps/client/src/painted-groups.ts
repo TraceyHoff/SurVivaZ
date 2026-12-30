@@ -33,11 +33,15 @@ import { paintAdr636Atlases } from "./adr636-art.js";
 import { paintAdr702Atlases } from "./adr702-art.js";
 import { paintAdr707Atlases } from "./adr707-art.js";
 import { paintAdr763Atlases } from "./adr763-art.js";
-import { FOOTPRINT_ATLAS_KEY, TRACK_ATLAS_KEY, paintFootprintPixels, paintTrackPixels } from "./footprints-art.js";
+import { BLOOD_ATLAS_KEY, FOOTPRINT_ATLAS_KEY, TRACK_ATLAS_KEY, paintBloodPixels, paintFootprintPixels, paintTrackPixels } from "./footprints-art.js";
+import { paintAdr784Atlases } from "./adr784-art.js"; // ADR-899: registered (was main-thread fallback)
+import { paintAdr790Atlases } from "./adr790-art.js";
+import { ADR807_ATLAS_KEY, paintAdr807Pixels } from "./adr807-art.js";
+import { SKY_GLOW_ATLAS_KEY, paintSkyGlowPixels } from "./sky-art.js";
 import { paintWeaponAtlases } from "./adr774-art.js";
 
 /** The 13 painter groups, in the `view.ts` start order (start order, not finish order). */
-export const PAINTED_GROUP_NAMES = ["task34", "task256", "task355", "task361", "task410", "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702", "adr707", "adr763", "footprint", "track", "adr774"] as const; // ADR-835: "rod" retired (binary held_fishing_rod art)
+export const PAINTED_GROUP_NAMES = ["task34", "task256", "task355", "task361", "task410", "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702", "adr707", "adr763", "adr784", "adr790", "footprint", "track", "blood", "sky", "adr774", "adr807"] as const; // ADR-835: "rod" retired (binary held_fishing_rod art)
 export type PaintedGroupName = (typeof PAINTED_GROUP_NAMES)[number];
 
 /**
@@ -62,9 +66,14 @@ export function paintGroupVariants(name: string): PaintedAtlasInput[] {
     case "adr702": return paintAdr702Atlases();
     case "adr707": return paintAdr707Atlases();
     case "adr763": return paintAdr763Atlases();
+    case "adr784": return paintAdr784Atlases();
+    case "adr790": return paintAdr790Atlases();
     case "footprint": return [{ key: FOOTPRINT_ATLAS_KEY, ...paintFootprintPixels() }];
     case "track": return [{ key: TRACK_ATLAS_KEY, ...paintTrackPixels() }];
+    case "blood": return [{ key: BLOOD_ATLAS_KEY, ...paintBloodPixels() }];
+    case "sky": return [{ key: SKY_GLOW_ATLAS_KEY, ...paintSkyGlowPixels() }];
     case "adr774": return paintWeaponAtlases();
+    case "adr807": return [{ key: ADR807_ATLAS_KEY, ...paintAdr807Pixels() }];
     default: throw new Error(`[adr551] unknown painter group: ${name}`);
   }
 }

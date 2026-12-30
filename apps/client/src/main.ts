@@ -61,6 +61,7 @@ import { stanceMode, StanceMode, liftableNear, bedNear } from "@engine/gameplay"
 import { BODY_TYPES, cosmeticsHashes, createGameLoop, World, PlayerId, Transform, PrevTransform, lerp, entityIndex, InputState, type FixedLoop, type Entity } from "@engine/core";
 import { TileMap, worldToScreen, screenToWorld, DEFAULT_ISO, ProceduralGenerator, computeSpawnPoints, CHUNK_SIZE, tileToChunk, tileToLocal } from "@engine/world";
 import { structureDumpText, collectStructureDump, type StructureDumpPiece } from "./structure-dump.js";
+import { paintedCacheStats } from "./painted-cache.js"; // ADR-899 diag counters (leaf module: TDZ-safe at startDiag)
 import { buildingFaceReport } from "./building-diag.js";
 import { InputSystem, AimResolver, DEFAULT_ACTIONS, DEFAULT_CONTEXTS, DEFAULT_PROFILES, DEFAULT_TOUCH_LAYOUTS } from "@engine/input";
 import { attachBrowserInput } from "@engine/input/browser";
@@ -498,7 +499,14 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
     return {
       ...(at ? { retier: { runs: at.retierStats.runs, futile: at.retierStats.futile, entry: at.retierStats.entry,
         staged: at.swapStats.staged, legacy: at.swapStats.legacy, legacyFirstBuild: at.swapStats.legacyFirstBuild,
-        settleCaps: 0, drainCaps: 0, drains: 0 } } : {}),
+        settleCaps: 0, drainCaps: 0, drains: 0,
+        // ADR-899: per-settle ms + trigger, tier-seed applied, side-bit drops, painted cache
+        settleCalls: at.settleStats.calls, settleRebuilds: at.settleStats.rebuilds,
+        settleMsLast: at.settleStats.msLast, settleMsTotal: at.settleStats.msTotal,
+        settleTriggerLast: at.settleStats.triggerLast, settleTriggers: { ...at.settleStats.triggers },
+        seedRequested: at.tierSeedStats?.requested ?? 0, seedApplied: at.tierSeedStats?.applied ?? 0,
+        tintBitDropped: at.tintBitDropped, sideBitDropped: at.sideBitDropped,
+        paintedHits: paintedCacheStats.hits, paintedMisses: paintedCacheStats.misses, paintedStores: paintedCacheStats.stores } } : {}),
       ...(cl ? { net: { inbox: cl.inboxCount, inboxBytes: cl.inboxBytes, inboxMax: cl.stats.inboxMax, inboxBytesMax: cl.stats.inboxBytesMax,
         coalesced: cl.stats.coalesced, staticBacklog: cl.staticBacklog, staticBacklogMax: cl.stats.staticBacklogMax,
         pendingInputs: cl.pendingInputs, correctionLast: cl.stats.lastCorrection, correctionMax: cl.stats.maxCorrection,
@@ -964,10 +972,12 @@ const viewRenderState = (): { terrainPending: number; settling: boolean; complet
   const p = r?.viewRenderPending?.() ?? { terrain: 0, settling: false };
   return { terrainPending: p.terrain, settling: p.settling, completeFrames: r?.completeFrames ?? 0, retierDue: p.retierDue === true };
 };
-/** ADR-660: the pre-entry re-tier (IsoRenderer.settleForEntry; Canvas2D has none — resolves false). */
-const settleForEntry = async (): Promise<boolean> => {
+/** ADR-660: the pre-entry re-tier (IsoRenderer.settleForEntry; Canvas2D has none — resolves false).
+ *  ADR-899: the first-view sprite ids ride along so the atlas marks them used before judging
+ *  the re-tier — the settle used to plan against whatever the overlay frames happened to draw. */
+const settleForEntry = async (ids?: Iterable<number>): Promise<boolean> => {
   const r = iso?.renderer as unknown as { settleForEntry?: (ids?: Iterable<number>) => Promise<boolean> } | undefined;
-  return (await r?.settleForEntry?.()) ?? false;
+  return (await r?.settleForEntry?.(ids)) ?? false;
 };
 /** ADR-797: stamp the re-tier spacing clock when the entry overlay lifts, so the first in-play
  *  re-tier's fast gap runs from entry instead of firing a few seconds into play. */
@@ -1035,11 +1045,21 @@ const drainFirstView = async (progress?: (fraction: number, label: string) => vo
   // ADR-837: behind the loading screen there is no interactive frame budget to protect — lift
   // TilemapRenderer.syncBudgetMs to Infinity so all 25 initial chunks build in 1 frame (~0.2 s)
   // instead of dribbling at 4 ms/frame across 7-14 s, then restore the 4 ms gameplay budget.
+  // ADR-899: pre-mark the first-view set used on every collect (so the drain's own retierDue
+  // check and the settle both plan against the view being entered, not the overlay frames),
+  // and re-collect at settle time so looks that landed during the drain are marked too.
+  // The ADR-898 drain predicate itself is untouched.
+  const collectMarked = (): number[] => {
+    const ids = collect();
+    const at = view.renderer.atlas as unknown as { markUsed?: (id: number) => void };
+    for (const id of ids) at.markUsed?.(id);
+    return ids;
+  };
   const rSync = view.renderer as unknown as { setTerrainSyncBudget?: (ms: number) => number };
   const prevTerrainBudget = rSync.setTerrainSyncBudget?.(Number.POSITIVE_INFINITY);
   let r: Awaited<ReturnType<typeof drainUntilRendered>>;
   try {
-    r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState, { settle: settleForEntry,
+    r = await drainUntilRendered(view.renderer.atlas, collectMarked, viewRenderState, { settle: () => settleForEntry(collectMarked()),
       // ADR-898: pages fraction is proportional to landed/want (was a fixed 0.3 that sat at
       // 83% overall for the whole 180 s incident); pending counts queue + first-view want.
       onProgress: progress ? (p) => progress(p.phase === "pages" ? (p.want > 0 ? 0.05 + 0.5 * Math.min(1, p.landed / p.want) : 0.3) : p.phase === "settle" ? 0.6 : p.phase === "terrain" ? 0.8 : 0.95,

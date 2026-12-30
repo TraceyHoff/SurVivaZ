@@ -67,6 +67,18 @@ let touchedMarks: Uint16Array | undefined;
  * growth the server's own netId-indexed curArr/stamp already do.
  */
 let seenMarks: Uint16Array | undefined;
+/**
+ * ADR-899: per-entity dirty-component index — a generation-stamped head array (entity index ->
+ * first node) over reused node pairs [ci, next]. captureState's marking pass already walks every
+ * store's changedIndices; recording WHICH components changed per entity lets the rebuild of a
+ * dirty entity visit only its dirty components (plus a copy of its previous state) instead of
+ * probing every store in the schema (~115 has/isChanged pairs per dirty entity per tick).
+ * Nodes are reset by count each capture; heads are generation-stamped like the marks above.
+ */
+let dirtyCompHeadGen: Uint16Array | undefined;
+let dirtyCompHead: Int32Array | undefined;
+let dirtyCompNodes = new Int32Array(1024);
+let dirtyCompNodeCount = 0;
 
 /** Next stamp generation, allocating/resetting the mark arrays as needed. */
 function nextStampGen(): { gen: number; dirty: Uint16Array; touched: Uint16Array; seen: Uint16Array } {
@@ -74,8 +86,10 @@ function nextStampGen(): { gen: number; dirty: Uint16Array; touched: Uint16Array
   if (!d || !t || !s) {
     d = new Uint16Array(MAX_ENTITY_INDEX); t = new Uint16Array(MAX_ENTITY_INDEX); s = new Uint16Array(1024);
     dirtyMarks = d; touchedMarks = t; seenMarks = s; stampGen = 0;
+    dirtyCompHeadGen = new Uint16Array(MAX_ENTITY_INDEX); dirtyCompHead = new Int32Array(MAX_ENTITY_INDEX);
   }
-  if (++stampGen === 0x10000) { d.fill(0); t.fill(0); s.fill(0); stampGen = 1; }
+  if (++stampGen === 0x10000) { d.fill(0); t.fill(0); s.fill(0); dirtyCompHeadGen!.fill(0); stampGen = 1; }
+  dirtyCompNodeCount = 0;
   return { gen: stampGen, dirty: d, touched: t, seen: s };
 }
 
@@ -103,7 +117,16 @@ export function captureState(world: World, schema: NetSchema, prev: WorldState |
   // changedIndices() yields an index only while the component is still present; removals are covered by `touched`
   // and NetId adds by the NetId store below, so an index in neither set provably has no replicated change.
   for (const st of schema.stores) for (const e of world.removed(st.def)) touched[entityIndex(e)] = gen;
-  for (const st of schema.stores) for (const i of st.changedIndices()) dirty[i] = gen;
+  // ADR-899: record the dirty component indices per entity while marking (see dirtyCompHead).
+  const headGen = dirtyCompHeadGen!, head = dirtyCompHead!;
+  for (let ci = 0; ci < schema.stores.length; ci++) for (const i of schema.stores[ci]!.changedIndices()) {
+    dirty[i] = gen;
+    if (dirtyCompNodeCount + 2 > dirtyCompNodes.length) { const grown = new Int32Array(dirtyCompNodes.length * 2); grown.set(dirtyCompNodes); dirtyCompNodes = grown; }
+    const node = dirtyCompNodeCount; dirtyCompNodeCount += 2;
+    dirtyCompNodes[node] = ci;
+    dirtyCompNodes[node + 1] = headGen[i] === gen ? head[i]! : -1;
+    headGen[i] = gen; head[i] = node;
+  }
   for (const i of ns.changedIndices()) dirty[i] = gen;
   const out = prev instanceof Map ? prev : new Map<number, EntityState>(prev);
   const stores = schema.stores; const hasPrev = prev !== undefined;
@@ -113,25 +136,44 @@ export function captureState(world: World, schema: NetSchema, prev: WorldState |
   for (let k = 0; k < ns.size; k++) {
     const index = entityIndex(ns.dense[k]!); const netId = ns.data.id[k]!;
     if (netId >= seen.length) { const grown = new Uint16Array(Math.max(netId + 1, seen.length * 2)); grown.set(seen); seen = grown; seenMarks = grown; }
-    if (seen[netId] !== gen) { seen[netId] = gen; live++; }
+    const dupNetId = seen[netId] === gen; // ADR-899: a second live entity sharing this netId rebuilds in full below
+    if (!dupNetId) { seen[netId] = gen; live++; }
     // Unchanged entities already sit in `out` with their previous (immutable) state: nothing to
     // do, no Map.get, no Map.set. A first capture (no prev) rebuilds everything, as before.
     if (hasPrev && touched[index] !== gen && dirty[index] !== gen) continue;
     const old = out.get(netId);
     const isTouched = touched[index] === gen;
-    const es = new Map<number, CompValues>(); let same = !!old;
-    for (let ci = 0; ci < stores.length; ci++) {
-      const st = stores[ci]!;
-      if (exclude?.has(ci) || !st.has(index)) { if (same && old!.has(ci)) same = false; continue; }
-      const prevV = old?.get(ci);
-      let v: CompValues;
-      if (prevV && !isTouched && !st.isChanged(index)) v = prevV; // structural sharing of untouched components
-      else {
-        v = readComp(schema, ci, st.slot(index));
+    let es: Map<number, CompValues>; let same: boolean;
+    if (old && !isTouched && !exclude?.size && !dupNetId) {
+      // ADR-899 fast path: no removal this tick and no excluded components, so the new state is
+      // the old state with only the dirty components re-read (the ADR-369 contract: a presence
+      // change always marks changed or touched, so a component in neither set is unchanged and
+      // keeps its shared CompValues). Byte-identical wire output: writeEntityRecord walks ci
+      // ascending regardless of this map's insertion order.
+      es = new Map(old); same = true;
+      if (headGen[index] === gen) for (let node = head[index]!; node >= 0; node = dirtyCompNodes[node + 1]!) {
+        const ci = dirtyCompNodes[node]!; const st = stores[ci]!;
+        if (!st.has(index)) { if (es.delete(ci)) same = false; continue; }
+        const prevV = old.get(ci);
+        let v = readComp(schema, ci, st.slot(index));
         if (prevV && prevV.length === v.length) { let eq = true; for (let i = 0; i < v.length; i++) if (v[i] !== prevV[i]) { eq = false; break; } if (eq) v = prevV; }
+        if (v !== prevV) { es.set(ci, v); same = false; }
       }
-      if (v !== prevV) same = false;
-      es.set(ci, v);
+    } else {
+      es = new Map<number, CompValues>(); same = !!old;
+      for (let ci = 0; ci < stores.length; ci++) {
+        const st = stores[ci]!;
+        if (exclude?.has(ci) || !st.has(index)) { if (same && old!.has(ci)) same = false; continue; }
+        const prevV = old?.get(ci);
+        let v: CompValues;
+        if (prevV && !isTouched && !st.isChanged(index)) v = prevV; // structural sharing of untouched components
+        else {
+          v = readComp(schema, ci, st.slot(index));
+          if (prevV && prevV.length === v.length) { let eq = true; for (let i = 0; i < v.length; i++) if (v[i] !== prevV[i]) { eq = false; break; } if (eq) v = prevV; }
+        }
+        if (v !== prevV) same = false;
+        es.set(ci, v);
+      }
     }
     const stored = same && old!.size === es.size ? old! : es;
     out.set(netId, stored);
@@ -167,7 +209,7 @@ export function writeEntityRecord(w: BitWriter, schema: NetSchema, netId: number
   const n = schema.count;
   if (!old) {
     w.writeBits(RecordKind.Spawn, 2); w.writeVarUint(netId);
-    for (let ci = 0; ci < n; ci++) w.writeBool(es.has(ci));
+    w.writeMask(n, (ci) => es.has(ci)); // ADR-899: Uint32-word mask, byte-identical
     for (let ci = 0; ci < n; ci++) { const v = es.get(ci); if (v) writeSpawnComp(w, schema.specs[ci]!, v); }
     return true;
   }
@@ -182,8 +224,9 @@ export function writeEntityRecord(w: BitWriter, schema: NetSchema, netId: number
   w.writeBits(RecordKind.Change, 2); w.writeVarUint(netId);
   // ADR-369: changed/removed are built in ascending ci order, so one linear merge writes both masks
   // (was changed.includes(ci) per component: O(n^2) per record). Same bits on the wire.
-  let cp = 0; for (let ci = 0; ci < n; ci++) { if (cp < changed.length && changed[cp] === ci) { w.writeBool(true); cp++; } else w.writeBool(false); }
-  let rp = 0; for (let ci = 0; ci < n; ci++) { if (rp < removed.length && removed[rp] === ci) { w.writeBool(true); rp++; } else w.writeBool(false); }
+  // ADR-899: the merge now feeds writeMask's word builder (writeBits(word, 32) per 32 comps).
+  let cp = 0; w.writeMask(n, (ci) => cp < changed.length && changed[cp] === ci ? (cp++, true) : false);
+  let rp = 0; w.writeMask(n, (ci) => rp < removed.length && removed[rp] === ci ? (rp++, true) : false);
   for (const ci of changed) {
     const v = es.get(ci)!; const a = old.get(ci); const specs = schema.specs[ci]!;
     w.writeBool(!a);
@@ -194,7 +237,7 @@ export function writeEntityRecord(w: BitWriter, schema: NetSchema, netId: number
     const sparse = specs.length > 8 && sparseBits < specs.length;
     if (specs.length > 8) w.writeBool(sparse);
     if (sparse) { w.writeVarUint(idx.length); let q = -1; for (const i of idx) { w.writeVarUint(i - q - 1); q = i; } }
-    else for (let i = 0; i < specs.length; i++) w.writeBool(v[i] !== a[i]);
+    else w.writeMask(specs.length, (i) => v[i] !== a[i]); // ADR-899: word mask, byte-identical
     for (const i of idx) writeWire(w, specs[i]!, v[i]!);
   }
   return true;

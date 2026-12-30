@@ -63,9 +63,20 @@ export async function paintPaintedGroup(
 ): Promise<Map<string, AtlasSource>> {
   const specs = def.specs();
   const specKeys = [...specs.keys()];
+  // ADR-899: hash each spec once per group (lookup and store share it), deduping identical
+  // spec strings — variants of one group commonly carry the same painter-source spec, and
+  // cyrb53 over a whole painter body per variant per phase was pure entry-time waste.
+  const hashBySpec = new Map<string, string>();
+  const hashByKey = new Map<string, string>();
+  for (const key of specKeys) {
+    const spec = specs.get(key) ?? key;
+    let h = hashBySpec.get(spec);
+    if (h === undefined) { h = hashPaintedSpec(spec); hashBySpec.set(spec, h); }
+    hashByKey.set(key, h);
+  }
   // (1) Cache lookup first, per variant, in parallel — a hit skips paint (ADR-550).
   const looked = await Promise.all(specKeys.map(async (key) => {
-    const hit = await lookupPaintedBlobURL(key, hashPaintedSpec(specs.get(key) ?? key), env);
+    const hit = await lookupPaintedBlobURL(key, hashByKey.get(key)!, env);
     return { key, hit };
   }));
   const urls = new Map<string, { url: string; bytes: number }>();
@@ -107,7 +118,7 @@ export async function paintPaintedGroup(
     await Promise.all(keys.map(async (key) => {
       const blob = blobByKey.get(key);
       if (!blob) return;
-      await storePaintedBlob(key, hashPaintedSpec(specs.get(key) ?? key), blob, env);
+      await storePaintedBlob(key, hashByKey.get(key)!, blob, env); // ADR-899: the lookup's hash
       urls.set(key, { url: paintedObjectURL(blob, env), bytes: blob.size });
     }));
   }));

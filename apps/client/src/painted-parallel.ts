@@ -57,7 +57,11 @@ import { paintAdr636Atlases, adr636Specs } from "./adr636-art.js";
 import { paintAdr702Atlases, adr702Specs } from "./adr702-art.js";
 import { paintAdr763Atlases, adr763Specs } from "./adr763-art.js";
 import { paintAdr707Atlases, adr707Specs } from "./adr707-art.js";
-import { FOOTPRINT_ATLAS_KEY, TRACK_ATLAS_KEY, footprintSpecs, paintFootprintPixels, paintTrackPixels, trackSpecs } from "./footprints-art.js";
+import { BLOOD_ATLAS_KEY, FOOTPRINT_ATLAS_KEY, TRACK_ATLAS_KEY, bloodSpecs, footprintSpecs, paintBloodPixels, paintFootprintPixels, paintTrackPixels, trackSpecs } from "./footprints-art.js";
+import { adr784Specs, paintAdr784Atlases } from "./adr784-art.js"; // ADR-899: registered (was main-thread fallback)
+import { adr790Specs, paintAdr790Atlases } from "./adr790-art.js";
+import { ADR807_ATLAS_KEY, adr807Specs, paintAdr807Pixels } from "./adr807-art.js";
+import { SKY_GLOW_ATLAS_KEY, paintSkyGlowPixels, skyGlowSpecs } from "./sky-art.js";
 import { paintWeaponAtlases, weaponSpecs } from "./adr774-art.js";
 import type { PaintedCacheEnv } from "./painted-cache.js";
 import type { PaintedAtlasInput } from "./painted-cache.js";
@@ -103,9 +107,14 @@ export function paintedGroupDefs(): PaintedGroupDef[] {
     def("adr702", adr702Specs, paintAdr702Atlases),
     def("adr707", adr707Specs, paintAdr707Atlases),
     def("adr763", adr763Specs, paintAdr763Atlases),
+    def("adr784", adr784Specs, paintAdr784Atlases),
+    def("adr790", adr790Specs, paintAdr790Atlases),
     def("footprint", footprintSpecs, () => [{ key: FOOTPRINT_ATLAS_KEY, ...paintFootprintPixels() }]),
     def("track", trackSpecs, () => [{ key: TRACK_ATLAS_KEY, ...paintTrackPixels() }]),
+    def("blood", bloodSpecs, () => [{ key: BLOOD_ATLAS_KEY, ...paintBloodPixels() }]),
+    def("sky", skyGlowSpecs, () => [{ key: SKY_GLOW_ATLAS_KEY, ...paintSkyGlowPixels() }]),
     def("adr774", weaponSpecs, paintWeaponAtlases),
+    def("adr807", adr807Specs, () => [{ key: ADR807_ATLAS_KEY, ...paintAdr807Pixels() }]),
   ];
   return cachedDefs;
 }
