@@ -47,7 +47,8 @@ export function saveTierSeedUnion(atlas: TierSeedAtlas | undefined, s: Store | u
       const v = JSON.parse(s.getItem(TIER_SEED_KEY) ?? "null") as { budget?: number; keys?: unknown } | null;
       if (v && v.budget === atlas.textureBudgetMB && Array.isArray(v.keys)) prev = v.keys.filter((k): k is string => typeof k === "string");
     } catch { prev = []; }
-    const keys = [...new Set([...prev, ...snap])].slice(0, TIER_SEED_MAX);
+    // ADR-902: snapshot-first — prev-first cap slice dropped newly drawn sheets once at cap, retaining stale ones forever.
+    const keys = [...new Set([...snap, ...prev])].slice(0, TIER_SEED_MAX);
     s.setItem(TIER_SEED_KEY, JSON.stringify({ budget: atlas.textureBudgetMB, keys }));
     return keys.length;
   } catch { return 0; }

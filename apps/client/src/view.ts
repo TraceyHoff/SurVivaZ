@@ -827,7 +827,9 @@ export class IsoView {
     // ADR-751 / ADR-837: merge the preloaded wear shards BEFORE the single boot rebuild on ALL
     // platforms so ensureWearShards() never triggers a second 417-image setRegistry() rebuild.
     if (bootWearShards.length && !noCosmetics) {
+      const wearT0 = performance.now(); // ADR-902: this wait was unattributed boot "other" (painted warm unmasked it)
       const ok = await wearPreload;
+      phases.push({ name: "wearWait", ms: Math.round(performance.now() - wearT0) });
       if (ok) {
         for (const [k, src] of sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false })) {
           if (sources.has(k)) continue;
@@ -842,7 +844,9 @@ export class IsoView {
     }
     setResizeSlicing(false);
     applyTierSeed(renderer.atlas as unknown as TierSeedAtlas); // ADR-662: plan the boot from the last entry's drawn set
+    const registryT0 = performance.now(); // ADR-902: registry wall vs sum of rebuild brackets
     try { await renderer.atlas.setRegistry(registry, sources); } finally { stopWatch(); }
+    const registryWallMs = performance.now() - registryT0;
     const rt = renderer.atlas?.rebuildTimings;
     let registryNote: string | undefined;
     if (rt) {
@@ -868,6 +872,8 @@ export class IsoView {
         { key: "restore", label: "registry.restore" },
       ];
       for (const p of rtPairs) phases.push({ name: p.label, ms: Math.round(rt[p.key]), ...(p.parent ? { parent: p.parent } : {}) });
+      const registryNamed = rtPairs.filter((p) => !p.parent).reduce((sum, p) => sum + rt[p.key], 0);
+      if (registryWallMs > registryNamed) phases.push({ name: "registry.other", ms: Math.round(registryWallMs - registryNamed) });
       // ADR-548: cold-atlas bytes + body-page count are not ms, so they ride as a load-cost note
       // (main.ts), not a sub-phase — the byte share ADR-552 needs and the count ADR-553 needs.
       const vs = renderer.atlas?.vramStats;

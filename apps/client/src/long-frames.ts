@@ -41,7 +41,9 @@ export interface LongFrameRecord {
   advanceMs: number;
   pollMs: number;
   renderMs: number;
-  /** gap − (pump+advance+poll): vsync wait + timers + GC + decode + native + overlay rAFs. */
+  /** ADR-902: frame() tail after poll (weather window, track notes, discovery check). */
+  tailMs: number;
+  /** gap − (pump+advance+poll+tail): vsync wait + timers + GC + decode + native + overlay rAFs. */
   otherMs: number;
   terrBuilds: number;
   terrMs: number;
@@ -61,14 +63,14 @@ export interface LongFrameRecord {
 
 /** Per-frame accumulators main.ts / diag.ts feed between heartbeats. */
 export interface LongFrameAccum {
-  pumpMs: number; advanceMs: number; pollMs: number; renderMs: number;
+  pumpMs: number; advanceMs: number; pollMs: number; renderMs: number; tailMs: number;
   terrBuilds: number; terrMs: number; visitBuilds: number;
   pagesQ: number; pagesI: number; retierDelta: number; snapGapMs: number;
   phases: Record<string, number> | undefined;
 }
 
 const emptyAccum = (): LongFrameAccum => ({
-  pumpMs: 0, advanceMs: 0, pollMs: 0, renderMs: 0,
+  pumpMs: 0, advanceMs: 0, pollMs: 0, renderMs: 0, tailMs: 0,
   terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0,
   retierDelta: 0, snapGapMs: 0, phases: undefined,
 });
@@ -171,10 +173,11 @@ export class LongFrameRecorder {
   }
 
   /** Feed one measured main-thread phase of the current frame (diag-only callers). */
-  phase(name: "pump" | "advance" | "poll" | "render", ms: number): void {
+  phase(name: "pump" | "advance" | "poll" | "render" | "tail", ms: number): void {
     if (name === "pump") this.accum.pumpMs += ms;
     else if (name === "advance") this.accum.advanceMs += ms;
     else if (name === "poll") this.accum.pollMs += ms;
+    else if (name === "tail") this.accum.tailMs += ms;
     else this.accum.renderMs += ms;
   }
 
@@ -214,8 +217,8 @@ export class LongFrameRecorder {
         atMs,
         entryMs: this.entryAt !== undefined ? now - this.entryAt : undefined,
         gapMs: gap,
-        pumpMs: a.pumpMs, advanceMs: a.advanceMs, pollMs: a.pollMs, renderMs: a.renderMs,
-        otherMs: Math.max(0, gap - (a.pumpMs + a.advanceMs + a.pollMs)),
+        pumpMs: a.pumpMs, advanceMs: a.advanceMs, pollMs: a.pollMs, renderMs: a.renderMs, tailMs: a.tailMs,
+        otherMs: Math.max(0, gap - (a.pumpMs + a.advanceMs + a.pollMs + a.tailMs)),
         terrBuilds: a.terrBuilds, terrMs: a.terrMs, visitBuilds: a.visitBuilds,
         pagesQ: a.pagesQ, pagesI: a.pagesI, retierDelta: a.retierDelta, snapGapMs: a.snapGapMs,
         heapBeforeMB: this.lastHeap, heapAfterMB: heap,
@@ -249,7 +252,7 @@ export class LongFrameRecorder {
         ? ` heap ${r.heapBeforeMB.toFixed(0)}->${r.heapAfterMB.toFixed(0)}MB` : "";
       const lt = r.longTaskMs !== undefined ? ` longtask ${r.longTaskMs.toFixed(0)}ms` : "";
       const tags = r.tags.length ? ` [${r.tags.join(" ")}]` : "";
-      return `  ${when} gap ${r.gapMs.toFixed(0)}ms pump ${r.pumpMs.toFixed(1)} adv ${r.advanceMs.toFixed(1)} poll ${r.pollMs.toFixed(1)} render ${r.renderMs.toFixed(1)} other ${r.otherMs.toFixed(0)} terr ${r.terrBuilds}/${r.terrMs.toFixed(1)}ms visit ${r.visitBuilds} pages q${r.pagesQ}+${r.pagesI} retier ${r.retierDelta} snapGap ${r.snapGapMs.toFixed(0)}ms${heap}${lt}${tags}`;
+      return `  ${when} gap ${r.gapMs.toFixed(0)}ms pump ${r.pumpMs.toFixed(1)} adv ${r.advanceMs.toFixed(1)} poll ${r.pollMs.toFixed(1)} render ${r.renderMs.toFixed(1)} tail ${r.tailMs.toFixed(1)} other ${r.otherMs.toFixed(0)} terr ${r.terrBuilds}/${r.terrMs.toFixed(1)}ms visit ${r.visitBuilds} pages q${r.pagesQ}+${r.pagesI} retier ${r.retierDelta} snapGap ${r.snapGapMs.toFixed(0)}ms${heap}${lt}${tags}`;
     };
     const out = [`long frames (>${this.thresholdMs}ms, last ${this.last.length}, worst ${this.worst[0]!.gapMs.toFixed(0)}ms):`];
     for (const r of this.last) out.push(fmt(r));

@@ -76,6 +76,8 @@ interface SeedCtx {
   micro: Map<string, GeologicalFeature | null>;
   tileFeature: Map<string, string | null>;
   microByChunk: Map<string, GeologicalFeature[]>;
+  /** ADR-902: warm-tile micro-biome id cache (mbIdAt was uncached; crag probe grid re-sampled ~289 tiles per visit check). */
+  mbId: Map<string, number>;
 }
 const seeds = new Map<number, SeedCtx>();
 function ctxFor(seed: number): SeedCtx {
@@ -83,7 +85,7 @@ function ctxFor(seed: number): SeedCtx {
   let c = seeds.get(s);
   if (!c) {
     if (seeds.size >= 4) seeds.delete(seeds.keys().next().value!);
-    c = { gen: new ProceduralGenerator({ seed: s }), layouts: new Map(), unsited: new Set(), water: new Map(), micro: new Map(), tileFeature: new Map(), microByChunk: new Map() };
+    c = { gen: new ProceduralGenerator({ seed: s }), layouts: new Map(), unsited: new Set(), water: new Map(), micro: new Map(), tileFeature: new Map(), microByChunk: new Map(), mbId: new Map() };
     seeds.set(s, c);
   }
   return c;
@@ -168,13 +170,23 @@ const MB_STEP = 4;
 interface Component { kind: number; area: number; x: number; y: number; r: number; anchorX: number; anchorY: number; tiles: [number, number][] }
 
 function mbIdAt(seed: number, tx: number, ty: number): number {
-  const gen = ctxFor(seed).gen;
+  const c = ctxFor(seed); const gen = c.gen;
   // Never plan a cold region from a discovery check (a cold tileAt costs 0.1-0.4 s+).
+  // ADR-902: cache warm results only — a cold 0 must not poison the tile once warm.
+  // The visit check probes a 17x17 crag grid + margin ring every run; uncached
+  // sampleMicroBiome per probe was the 101.6 ms geologicalDiscoveryVisits spike.
   if (!gen.regionWarm(tx, ty)) return 0;
+  const key = `${tx},${ty}`;
+  const hit = c.mbId.get(key); if (hit !== undefined) return hit;
   const t = gen.tileAt(tx, ty);
-  if (t === 0 || t === 1 || t === 8) return 0;
-  const mb = sampleMicroBiome(seed, tx, ty, t, gen.heightAt(tx, ty), (px, py) => gen.tileAt(px, py));
-  return mb ? mb.id : 0;
+  let id = 0;
+  if (t !== 0 && t !== 1 && t !== 8) {
+    const mb = sampleMicroBiome(seed, tx, ty, t, gen.heightAt(tx, ty), (px, py) => gen.tileAt(px, py));
+    id = mb ? mb.id : 0;
+  }
+  if (c.mbId.size >= 200000) c.mbId.clear();
+  c.mbId.set(key, id);
+  return id;
 }
 
 /** Flood-fill the connected micro-biome of `id` containing (sx, sy) on a 2-tile lattice. */

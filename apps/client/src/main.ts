@@ -1071,6 +1071,7 @@ const drainFirstView = async (progress?: (fraction: number, label: string) => vo
     if (prevTerrainBudget !== undefined) rSync.setTerrainSyncBudget?.(prevTerrainBudget);
   }
   if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (SAFETY bound fired: settle stalled)" : ""}`);
+  loadCost.note(`entry drain total ${r.ms}ms (settle ${r.settleMs ?? 0}ms, ${r.slices ?? 0} slice(s))`); // ADR-902 attribution
   if (r.capped) { loadCost.note("entry drain SAFETY bound fired: entered with the first view unfinished"); progress?.(1, "Loading took too long — entering anyway"); }
   if (r.retierDueOutstanding) loadCost.note("entry re-tier still due after max settles (futile plan); in-game re-tier will follow");
   diag?.noteDrain({ settleCapped: !!r.settleCapped, drained: !r.capped, refused: r.refusedOutstanding, waitReason: r.waitReason }); // ADR-896 cap-hit counters; ADR-898 refused/wait-reason
@@ -1592,6 +1593,7 @@ function frame(now: number): void { requestAnimationFrame(frame); const dt = fra
     const tier = iso?.renderer.quality?.tier.name ?? ""; if (tier && diagTags.tier && tier !== diagTags.tier) diagTags.tierStepAt = now; if (tier) diagTags.tier = tier;
     const rounds = spTelemetry?.persist?.rounds; if (rounds !== undefined) { if (diagTags.rounds >= 0 && rounds > diagTags.rounds) diagTags.saveAt = now; diagTags.rounds = rounds; }
   } else { pumpLocal?.(dt); loop.advance(dt); session.poll(); }
-  if (weatherWindow && session.player !== undefined) { const t = world.get(session.player, Transform); if (t) applyWeatherWindow(world, weatherWindow, t.x, t.y, weatherRegionsOf(gameplayDefs(world).environment)); } while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n, "track"); } if (frameNo % 30 === 0) checkDiscoveries(); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
+  const tailT0 = diag ? performance.now() : 0; // ADR-902: name the frame tail inside long-frame other
+  if (weatherWindow && session.player !== undefined) { const t = world.get(session.player, Transform); if (t) applyWeatherWindow(world, weatherWindow, t.x, t.y, weatherRegionsOf(gameplayDefs(world).environment)); } while (trackNoteQueue.length) { const n = trackNoteQueue.shift()!; farm?.toast(n, "track"); } if (frameNo % 30 === 0) checkDiscoveries(); if (diag) diag.phase("tail", performance.now() - tailT0); } catch (e) { showRenderError("Frame error", e instanceof Error ? e.stack ?? e.message : String(e)); } }
 requestAnimationFrame(frame);
 export const buildPreview = () => buildMode.preview;

@@ -87,7 +87,7 @@ export async function copyDiagText(text: string, deps: DiagCopyDeps = {}): Promi
 /** ADR-894: the diag/perf handle main.ts feeds. dump()/setScenario() serve the ?perf= runner. */
 export interface DiagHandle {
   afterRender(): void;
-  phase(name: "pump" | "advance" | "poll" | "render", ms: number): void;
+  phase(name: "pump" | "advance" | "poll" | "render" | "tail", ms: number): void;
   markEntry(): void;
   /** ADR-896 entry markers (overlay hide / ready intent / first movement). */
   markHide(): void;

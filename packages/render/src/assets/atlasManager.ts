@@ -562,6 +562,20 @@ const PLAN_CACHE_KEY = "survivaz.planFit.v1";
 function planStore(): { getItem(k: string): string | null; setItem(k: string, v: string): void } | undefined {
   try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
 }
+/** ADR-902: multi-entry plan cache. The single slot was overwritten by every planFit —
+ *  the entry settle / in-game re-tier (drawn set = recentlyUsed) evicted the boot plan
+ *  (drawn set = tier seed) in the same session, so the next warm boot missed by
+ *  construction (search 1.133 s vs 0.406 s hit). Keep the last few fingerprints. */
+export const PLAN_CACHE_MAX = 6;
+interface PlanCacheEntry { fp?: string; h?: number; c?: number; pin?: number; demoted?: number; keptReserve?: number; coldKeys?: string[]; pinnedKeys?: string[] }
+function planCacheEntries(raw: string | null): PlanCacheEntry[] {
+  try {
+    const v = JSON.parse(raw ?? "null") as { entries?: unknown } & PlanCacheEntry | null;
+    if (!v) return [];
+    if (Array.isArray(v.entries)) return v.entries.filter((e): e is PlanCacheEntry => !!e && typeof e === "object");
+    return v.fp ? [v] : []; // ADR-901 single-entry shape
+  } catch { return []; }
+}
 function hashPlanFingerprint(text: string): string {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) { const ch = text.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
@@ -2655,8 +2669,7 @@ export class AtlasManager {
     const store901 = planStore();
     if (store901) {
       try {
-        const cached = JSON.parse(store901.getItem(PLAN_CACHE_KEY) ?? "null") as
-          { fp?: string; h?: number; c?: number; pin?: number; demoted?: number; keptReserve?: number; coldKeys?: string[]; pinnedKeys?: string[] } | null;
+        const cached = planCacheEntries(store901.getItem(PLAN_CACHE_KEY)).find((e) => e.fp === planFp) ?? null;
         if (cached && cached.fp === planFp && typeof cached.h === "number" && typeof cached.c === "number") {
           planCacheStats.hits++;
           const coldSet = new Set(cached.coldKeys ?? []);
@@ -2799,8 +2812,10 @@ export class AtlasManager {
     // ADR-901: persist the searched plan for the next warm boot (see fingerprint above).
     if (store901) {
       try {
-        store901.setItem(PLAN_CACHE_KEY, JSON.stringify({ fp: planFp, h, c, pin, demoted, keptReserve,
-          coldKeys: list.filter((a) => a.cold).map((a) => a.key), pinnedKeys: [...this.pinnedKeys] }));
+        const entry = { fp: planFp, h, c, pin, demoted, keptReserve,
+          coldKeys: list.filter((a) => a.cold).map((a) => a.key), pinnedKeys: [...this.pinnedKeys] };
+        const entries = [entry, ...planCacheEntries(store901.getItem(PLAN_CACHE_KEY)).filter((e) => e.fp !== planFp)].slice(0, PLAN_CACHE_MAX);
+        store901.setItem(PLAN_CACHE_KEY, JSON.stringify({ entries }));
         planCacheStats.stores++;
       } catch { /* best-effort */ }
     }

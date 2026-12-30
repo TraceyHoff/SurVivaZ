@@ -18,7 +18,8 @@ describe("ADR-901: tier seed union", () => {
     const s = mem();
     expect(saveTierSeedUnion({ textureBudgetMB: 256, tierSnapshot: () => ["a", "b"] }, s)).toBe(2);
     expect(saveTierSeedUnion({ textureBudgetMB: 256, tierSnapshot: () => ["b", "c"] }, s)).toBe(3);
-    expect(JSON.parse(s.m.get(TIER_SEED_KEY)!)).toEqual({ budget: 256, keys: ["a", "b", "c"] });
+    // ADR-902: snapshot-first order
+    expect(JSON.parse(s.m.get(TIER_SEED_KEY)!)).toEqual({ budget: 256, keys: ["b", "c", "a"] });
     const big = Array.from({ length: TIER_SEED_MAX + 50 }, (_, i) => `k${i}`);
     expect(saveTierSeedUnion({ textureBudgetMB: 256, tierSnapshot: () => big }, s)).toBe(TIER_SEED_MAX);
   });

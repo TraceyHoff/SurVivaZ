@@ -98,6 +98,9 @@ export interface RenderedDrainResult extends FirstViewDrainResult {
   retierDueOutstanding?: boolean;
   /** ADR-898: what the drain was actually waiting on at exit / converged through (never a guess). */
   waitReason?: DrainWaitReason;
+  /** ADR-902: wall ms inside settle rebuild(s) and drain slices run (entry attribution). */
+  settleMs?: number;
+  slices?: number;
   /** ADR-898: render-state sub-conditions at exit, for the honest load-cost note. */
   terrainPending?: number;
   settling?: boolean;
@@ -160,13 +163,40 @@ export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: (
   let t0 = Date.now(); const start = t0;
   let last: FirstViewDrainResult = { warmup: undefined, drain: undefined, ms: 0, drained: false, refusedOutstanding: 0, capMs };
   let armedAt: number | undefined; // completeFrames count when every condition first held together
-  let settles = 0; let settleCapped = false;
+  let settles = 0; let settleCapped = false; let settleMs = 0; let slices = 0;
   // ADR-898 no-progress backstop state: outstanding = stillPending + queue pending at slice end.
   let prevOutstanding: number | undefined; let noProgressSlices = 0; let backstop = false;
   let refusedOutstanding = 0; let waitReason: DrainWaitReason = "pages";
+  // ADR-902: one settle attempt (shared by settle-first and post-drain paths).
+  // Returns true when a rebuild ran (caller re-drains on the new residency).
+  const runSettle = async (): Promise<boolean> => {
+    settles++;
+    backstop = false; noProgressSlices = 0; prevOutstanding = undefined;
+    opts.onProgress?.({ phase: "settle", pending: 0, refused: 0, want: 0, landed: 0, settles, elapsedMs: Date.now() - start });
+    const s0 = Date.now();
+    const cap = opts.settleCapMs ?? ENTRY_SETTLE_CAP_MS; let timer: ReturnType<typeof setTimeout> | undefined;
+    const capped = new Promise<"capped">((r) => { timer = setTimeout(() => r("capped"), cap); });
+    try {
+      const ran = await Promise.race([opts.settle!(), capped]);
+      settleMs += Date.now() - s0; t0 += Date.now() - s0; // settle time does not count against the drain cap
+      if (ran === "capped") { settleCapped = true; return false; }
+      return ran === true;
+    } catch (e) { settleMs += Date.now() - s0; t0 += Date.now() - s0; console.warn("entry re-tier failed", e); return false; }
+    finally { clearTimeout(timer); }
+  };
+  // ADR-902 settle-first: when a re-tier is already due at drain start, rebuild BEFORE
+  // paging the first view in. The old order paged pages in, rebuilt residency (restore
+  // re-pages), then drained again — one duplicated page-in pass on every settle entry.
+  // Predicate unchanged: retierDue is still re-checked after the drain, ENTRY_SETTLE_MAX
+  // still bounds total settles. Mark the collect first so the plan sees the entry view.
+  if (opts.settle && !settleCapped) {
+    spriteIds();
+    if (renderState().retierDue) await runSettle();
+  }
   for (;;) {
     const remaining = capMs - (Date.now() - t0);
     if (remaining <= 0) break;
+    slices++;
     last = await drainFirstView(atlas, spriteIds(), { capMs: Math.min(remaining, sliceMs) });
     const st = renderState();
     const stillPending = last.warmup?.stillPending ?? 0;
@@ -192,24 +222,13 @@ export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: (
     });
     const clear = pagesClear && st.terrainPending === 0 && !st.settling;
     if (clear && st.retierDue && opts.settle && !settleCapped && settles < ENTRY_SETTLE_MAX) {
-      settles++; armedAt = undefined;
-      // A settle rebuilds residency: pages refused/no-progress before it get a fresh chance after.
-      backstop = false; noProgressSlices = 0; prevOutstanding = undefined;
-      opts.onProgress?.({ phase: "settle", pending: 0, refused: 0, want: 0, landed: 0, settles, elapsedMs: Date.now() - start });
-      // the settle is bounded work (one rebuild), not a pathological drain: its time does not count against the cap
-      const s0 = Date.now();
-      const cap = opts.settleCapMs ?? ENTRY_SETTLE_CAP_MS; let timer: ReturnType<typeof setTimeout> | undefined;
-      const capped = new Promise<"capped">((r) => { timer = setTimeout(() => r("capped"), cap); });
-      try {
-        const ran = await Promise.race([opts.settle(), capped]); t0 += Date.now() - s0;
-        if (ran === "capped") { settleCapped = true; continue; } // ADR-837: !settleCapped above prevents re-entering the cap a second time for the same in-flight rebuild
-        if (ran) continue;
-      } catch (e) { t0 += Date.now() - s0; console.warn("entry re-tier failed", e); }
-      finally { clearTimeout(timer); }
+      armedAt = undefined;
+      if (await runSettle()) continue;
+      if (settleCapped) continue; // ADR-837: !settleCapped above prevents re-entering the cap a second time
     }
     if (clear) {
       if (armedAt === undefined) armedAt = st.completeFrames;
-      else if (st.completeFrames > armedAt) return { ...last, ms: Date.now() - start, rendered: true, settles, settleCapped, capped: false, retierDueOutstanding: st.retierDue === true, refusedOutstanding, waitReason: backstop ? "no-progress" : refusedOutstanding > 0 ? "refused" : "clear", terrainPending: st.terrainPending, settling: st.settling };
+      else if (st.completeFrames > armedAt) return { ...last, ms: Date.now() - start, rendered: true, settles, settleCapped, capped: false, retierDueOutstanding: st.retierDue === true, refusedOutstanding, settleMs, slices, waitReason: backstop ? "no-progress" : refusedOutstanding > 0 ? "refused" : "clear", terrainPending: st.terrainPending, settling: st.settling };
     } else armedAt = undefined;
     if (Date.now() - t0 >= capMs) break;
     await new Promise((r) => setTimeout(r, pollMs));
@@ -217,7 +236,7 @@ export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: (
   // ADR-897: reaching here means the safety bound fired — surface it, never enter silently unfinished.
   const stEnd = renderState();
   console.warn(`entry drain safety bound (${capMs}ms) fired: entering with the first view unfinished (settles=${settles}, settleCapped=${settleCapped}, waitReason=${waitReason}, refusedOutstanding=${refusedOutstanding})`);
-  return { ...last, ms: Date.now() - start, rendered: false, settles, settleCapped, capped: true, retierDueOutstanding: stEnd.retierDue === true, refusedOutstanding, waitReason, terrainPending: stEnd.terrainPending, settling: stEnd.settling };
+  return { ...last, ms: Date.now() - start, rendered: false, settles, settleCapped, capped: true, retierDueOutstanding: stEnd.retierDue === true, refusedOutstanding, settleMs, slices, waitReason, terrainPending: stEnd.terrainPending, settling: stEnd.settling };
 }
 
 export async function drainFirstView(atlas: FirstViewAtlasLike, spriteIds: Iterable<number>, opts: { capMs?: number } = {}): Promise<FirstViewDrainResult> {
