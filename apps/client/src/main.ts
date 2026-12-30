@@ -13,7 +13,7 @@ import { mountTargetMarker } from "./target-marker.js";
 import { mountPetStatus } from "./pet-status.js";
 import { isWorldReady, waitForWorldReady } from "./ready.js";
 import { saveTierSeed, type TierSeedAtlas } from "./tier-seed.js";
-import { drainUntilRendered } from "./first-view-drain.js";
+import { describeDrainOutcome, drainUntilRendered } from "./first-view-drain.js";
 import { mountSnapOverlay } from "./snap-overlay.js";
 import { deleteIndexedDb, lastPlayedKey } from "./delete-progress.js";
 import { CHAT_TAG, chatLine, chatSender } from "./chat-line.js";
@@ -1010,7 +1010,28 @@ const drainFirstView = async (progress?: (fraction: number, label: string) => vo
   // re-reads the view's sprites every pass (a new character's look, sent after the creator, lands
   // in the view a few snapshots later and must be paged in too), and the wait ends only when a
   // complete frame has been presented with terrain builds done and the atlas settled.
-  const collect = (): number[] => { const ids: number[] = []; for (const ve of view.view.query([Sprite])) { const id = view.view.getField(ve, Sprite, "spriteId"); if (id !== undefined) ids.push(id); } return ids; };
+  // ADR-898: narrow the want set to the actual first view — camera-visible (generous margin
+  // for tall art anchored below the rect) or player-near (radius covers the viewport diagonal
+  // at the current zoom, so a camera that has not snapped to the player yet cannot exclude the
+  // spawn view). Sprites without a position, or no player position yet, are always included:
+  // narrowing must never drop art the first frame draws. The old collect took every replicated
+  // sprite in the AOI, so the capped warm-up budget spent itself on far art and far refused
+  // pages held the drain.
+  const collect = (): number[] => {
+    const ids: number[] = [];
+    const p = session.player; const pt = p !== undefined ? world.get(p, Transform) : undefined;
+    const cam = view.renderer.camera; const rect = cam.visibleRect(512);
+    const radius = 48 + Math.hypot(cam.viewW, cam.viewH) / (2 * Math.max(0.01, cam.scale)) / 16;
+    for (const ve of view.view.query([Sprite])) {
+      const id = view.view.getField(ve, Sprite, "spriteId"); if (id === undefined) continue;
+      const x = view.view.getField(ve, Transform, "x"); const y = view.view.getField(ve, Transform, "y");
+      if (x === undefined || y === undefined || !pt) { ids.push(id); continue; }
+      if (Math.hypot(x - pt.x, y - pt.y) <= radius) { ids.push(id); continue; }
+      const s = worldToScreen(x, y, 0, view.renderer.iso);
+      if (s.sx >= rect.x0 && s.sx <= rect.x1 && s.sy >= rect.y0 && s.sy <= rect.y1) ids.push(id);
+    }
+    return ids;
+  };
   // ADR-837: behind the loading screen there is no interactive frame budget to protect — lift
   // TilemapRenderer.syncBudgetMs to Infinity so all 25 initial chunks build in 1 frame (~0.2 s)
   // instead of dribbling at 4 ms/frame across 7-14 s, then restore the 4 ms gameplay budget.
@@ -1019,20 +1040,22 @@ const drainFirstView = async (progress?: (fraction: number, label: string) => vo
   let r: Awaited<ReturnType<typeof drainUntilRendered>>;
   try {
     r = await drainUntilRendered(view.renderer.atlas, collect, viewRenderState, { settle: settleForEntry,
-      onProgress: progress ? (p) => progress(p.phase === "pages" ? 0.3 : p.phase === "settle" ? 0.6 : p.phase === "terrain" ? 0.8 : 0.95,
-        p.phase === "pages" ? `Loading world art… (${p.pending} pages left)` : p.phase === "settle" ? "Sharpening world art…" : p.phase === "terrain" ? "Building terrain…" : "Rendering the world") : undefined });
+      // ADR-898: pages fraction is proportional to landed/want (was a fixed 0.3 that sat at
+      // 83% overall for the whole 180 s incident); pending counts queue + first-view want.
+      onProgress: progress ? (p) => progress(p.phase === "pages" ? (p.want > 0 ? 0.05 + 0.5 * Math.min(1, p.landed / p.want) : 0.3) : p.phase === "settle" ? 0.6 : p.phase === "terrain" ? 0.8 : 0.95,
+        p.phase === "pages" ? `Loading world art… (${p.pending} pages left${p.refused ? `, ${p.refused} refused` : ""})` : p.phase === "settle" ? "Sharpening world art…" : p.phase === "terrain" ? "Building terrain…" : "Rendering the world") : undefined });
   } finally {
     if (prevTerrainBudget !== undefined) rSync.setTerrainSyncBudget?.(prevTerrainBudget);
   }
   if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (SAFETY bound fired: settle stalled)" : ""}`);
   if (r.capped) { loadCost.note("entry drain SAFETY bound fired: entered with the first view unfinished"); progress?.(1, "Loading took too long — entering anyway"); }
   if (r.retierDueOutstanding) loadCost.note("entry re-tier still due after max settles (futile plan); in-game re-tier will follow");
-  diag?.noteDrain({ settleCapped: !!r.settleCapped, drained: r.drain?.drained ?? r.rendered }); // ADR-896 cap-hit counters
+  diag?.noteDrain({ settleCapped: !!r.settleCapped, drained: !r.capped, refused: r.refusedOutstanding, waitReason: r.waitReason }); // ADR-896 cap-hit counters; ADR-898 refused/wait-reason
   if (!r.drain) return;
   loadCost.record("warmup-drain", r.drain.ms);
-  if (r.warmup) loadCost.note(`world-entry warm-up: ${r.warmup.resident}/${r.warmup.requested + r.warmup.alreadyResident} first-view pages resident in ${r.warmup.ms}ms${r.warmup.timedOut ? ` (timed out, ${r.warmup.stillPending} pending)` : ""}`);
-  loadCost.note(r.drain.drained ? `first-view pages drained in ${r.drain.ms}ms` : `${r.drain.pending} first-view page(s) still pending after ${r.drain.ms}ms`);
-  loadCost.note(r.rendered ? `first view fully rendered in ${r.ms}ms` : `first view NOT fully rendered after ${r.ms}ms (terrain/state still settling)`);
+  if (r.warmup) loadCost.note(`world-entry warm-up: ${r.warmup.resident}/${r.warmup.requested + r.warmup.alreadyResident} first-view pages resident in ${r.warmup.ms}ms${r.warmup.refused ? ` (${r.warmup.refused} refused, fallback + retry in play)` : r.warmup.timedOut ? ` (timed out, ${r.warmup.stillPending} pending)` : ""}`);
+  loadCost.note(r.drain.drained ? `first-view pages drained in ${r.drain.ms}ms` : `${r.drain.pending} queued page(s) still pending after ${r.drain.ms}ms`);
+  loadCost.note(describeDrainOutcome(r)); // ADR-898: names the actual outstanding sub-conditions
 };
 const signalReady = async (): Promise<void> => {
   const t0 = performance.now();
@@ -1225,7 +1248,7 @@ if (perfParse.kind === "error") {
       const other = Math.round(bootMs - sub);
       if (other > 0) loadCost.recordSub("boot", "other", other);
     }
-    if (iso?.warmupResult) { const w = iso.warmupResult; loadCost.note(`boot warm-up: ${w.resident}/${w.requested + w.alreadyResident} first-view pages resident in ${w.ms}ms${w.timedOut ? ` (timed out, ${w.stillPending} pending)` : ""}`); }
+    if (iso?.warmupResult) { const w = iso.warmupResult; loadCost.note(`boot warm-up: ${w.resident}/${w.requested + w.alreadyResident} first-view pages resident in ${w.ms}ms${w.refused ? ` (${w.refused} refused, fallback + retry in play)` : w.timedOut ? ` (timed out, ${w.stillPending} pending)` : ""}`); }
     // ADR-548: cold-atlas bytes + body-page count (registry note, not ms) and the painted PNG total
     // (blob.size sum) — both ride the same ?diag=1 + __survivazLoadCost() path as the warm-up note.
     if (iso?.registryNote) loadCost.note(iso.registryNote);

@@ -21,7 +21,8 @@
  *     records: LongFrameRecord[],       // last 16, arrival order (long-frames.ts)
  *     worst: LongFrameRecord[],         // worst 8, largest first
  *     persist: PersistTelemetry | null, // latest autosave round stats, null until polled
- *     server: { tickWorstMs, tickMeanMs, deferred, tickWorstAgeMs,
+ *     server: { tickWorstMs, tickMeanMs, deferred, deferredLastTick, deferredDistinct,
+ *               oldestDeferredAgeTicks, tickWorstAgeMs,
  *               topSystem, topSystemMs } | null,   // srvTick summary, null until polled
  *     scenario: PerfScenarioInfo | null // null outside ?perf= (plain ?diag=1)
  *   }
@@ -121,7 +122,7 @@ export interface PerfScenarioInfo {
  *  section is absent until its source exists (no renderer/session yet). Sampled at dump
  *  read time from cheap getters — zero cost in normal play (no diag/perf = no dump). */
 export interface PerfCounters {
-  retier?: { runs: number; futile: number; entry: number; staged: number; legacy: number; legacyFirstBuild: number; settleCaps: number; drainCaps: number; drains: number };
+  retier?: { runs: number; futile: number; entry: number; staged: number; legacy: number; legacyFirstBuild: number; settleCaps: number; drainCaps: number; drains: number; /** ADR-898: refused first-view pages accepted as fallbacks across drains */ drainRefused?: number; /** ADR-898: last drain wait-reason (pages/refused/no-progress/terrain/settle/frame/clear) */ drainWaitReason?: string };
   net?: { inbox: number; inboxBytes: number; inboxMax: number; inboxBytesMax: number; coalesced: number; staticBacklog: number; staticBacklogMax: number; pendingInputs: number; correctionLast: number; correctionMax: number; snapshots: number };
   tiles?: { msgs: number; bytes: number };
   atlas?: { evictions: number; refusals: number; refusalBackoffHits: number; pageFaults: number; fallbackStep: number; fallbackName: string; hotScale: number; coldScale: number; pagesQ: number; pagesI: number };
@@ -137,6 +138,8 @@ export interface LongFrameDump {
   persist: PersistTelemetry | null;
   server: {
     tickWorstMs: number; tickMeanMs: number; deferred: number;
+    /** ADR-898 live deferred backlog (deferred above is the cumulative event counter). */
+    deferredLastTick?: number; deferredDistinct?: number; oldestDeferredAgeTicks?: number;
     tickWorstAgeMs: number; topSystem: string; topSystemMs: number;
     /** ADR-896: inputs the server dropped from over-full per-session queues. */
     inputDrops?: number;
@@ -166,6 +169,9 @@ export function buildLongFrameDump(o: {
     persist: t?.persist ?? null,
     server: t ? {
       tickWorstMs: t.tickWorstMs, tickMeanMs: t.tickMeanMs, deferred: t.deferred,
+      ...(t.deferredLastTick !== undefined ? { deferredLastTick: t.deferredLastTick } : {}),
+      ...(t.deferredDistinct !== undefined ? { deferredDistinct: t.deferredDistinct } : {}),
+      ...(t.oldestDeferredAgeTicks !== undefined ? { oldestDeferredAgeTicks: t.oldestDeferredAgeTicks } : {}),
       tickWorstAgeMs: t.tickWorstAgeMs, topSystem: t.topSystem, topSystemMs: t.topSystemMs,
       ...(t.inputDrops !== undefined ? { inputDrops: t.inputDrops } : {}),
       ...(t.inputCatchUp !== undefined ? { inputCatchUp: t.inputCatchUp } : {}),

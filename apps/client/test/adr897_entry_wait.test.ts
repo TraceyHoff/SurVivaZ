@@ -16,7 +16,7 @@ const harness = (over: Partial<RenderStateLike> = {}) => {
   const state: RenderStateLike = { terrainPending: 0, settling: false, completeFrames: 0, retierDue: false, ...over };
   const atlas: FirstViewAtlasLike = {
     warmupKeysForSprites: (ids) => [...ids].map((id) => `page_${id}`),
-    warmupFirstView: async (keys) => { const ks = [...keys]; return { requested: ks.length, alreadyResident: 0, resident: ks.length, stillPending: 0, skipped: 0, ms: 0, timedOut: false }; },
+    warmupFirstView: async (keys) => { const ks = [...keys]; return { requested: ks.length, alreadyResident: 0, resident: ks.length, stillPending: 0, refused: 0, skipped: 0, ms: 0, timedOut: false }; },
     warmupDrain: async () => ({ pending: 0, ms: 0, drained: true }),
   };
   const timer = setInterval(() => { if (!state.settling) state.completeFrames++; }, 10);

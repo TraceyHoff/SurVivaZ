@@ -14,7 +14,10 @@ export interface PersistTelemetry {
  *  polls it under ?diag=1 only, to attribute rubber banding (worker tick stalls vs deferral).
  *  ADR-893: + worst-tick age, slowest system since last read, persistence round stats. */
 export interface ServerTelemetry {
-  tickWorstMs: number; tickMeanMs: number; deferred: number;
+  tickWorstMs: number; tickMeanMs: number;
+  /** ADR-898: cumulative deferral-events (not a queue depth); live backlog below. */
+  deferred: number;
+  deferredLastTick?: number; deferredDistinct?: number; oldestDeferredAgeTicks?: number;
   tickWorstAgeMs: number; topSystem: string; topSystemMs: number;
   persist?: PersistTelemetry;
   /** ADR-896: server input-queue drops summed over sessions (diag). */

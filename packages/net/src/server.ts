@@ -88,7 +88,7 @@ export interface ClientSession {
   readonly inputQueue: InputCmd[];
   lastSnapshotBytes: number;
   fullSnapshots: number;
-  stats: { commands: number; droppedCommands: number; rateLimited: number; deferred: number; bytesSent: number; lateEdges: number; throttled: number; /** ADR-896: inputs shed from the over-full queue (diag) */ inputDrops: number; /** ADR-897: extra inputs consumed by catch-up multi-consume (diag) */ inputCatchUp: number; /** entity-records kept alive by AOI leave hysteresis (interestLinger) */ lingered: number };
+  stats: { commands: number; droppedCommands: number; rateLimited: number; /** ADR-898: CUMULATIVE deferral-events since session start (never reset; ~59.6/tick in the phone incident) — not a queue depth. See deferredLastTick/deferredDistinct/oldestDeferredAgeTicks for the live backlog. */ deferred: number; /** ADR-898: entities budget-deferred in the most recent replicate tick. */ deferredLastTick: number; /** ADR-898: distinct entities currently outstanding-deferred (firstDeferred set). */ deferredDistinct: number; /** ADR-898: age in ticks of the oldest outstanding deferral (0 when none). */ oldestDeferredAgeTicks: number; bytesSent: number; lateEdges: number; throttled: number; /** ADR-896: inputs shed from the over-full queue (diag) */ inputDrops: number; /** ADR-897: extra inputs consumed by catch-up multi-consume (diag) */ inputCatchUp: number; /** entity-records kept alive by AOI leave hysteresis (interestLinger) */ lingered: number };
   /** Smoothed round-trip time in ms from transport-level ping/pong (-1 until measured). */
   rttMs: number;
   /** Session was created from a stored token via `resumeToken` (e.g. after a server restart). */
@@ -104,6 +104,12 @@ interface SessionState extends ClientSession {
   views: Map<number, WorldState>;
   /** Per netId: tick+1 it was last sent at (0 = never). Grown on demand. */
   lastSent: Int32Array;
+  /** ADR-898: per netId: tick+1 it was FIRST budget-deferred at (0 = not outstanding). Lazy:
+   *  allocated empty, grown on first deferral. Prioritize staleness uses min(lastSent,
+   *  firstDeferred) so a never-sent entity's priority ages instead of staying stale=1 forever
+   *  (the starvation bug: far spawns deferred indefinitely under near churn). Cleared on
+   *  send / despawn / baseline-revert. */
+  firstDeferred: Int32Array;
   /** ADR: entity-level AOI leave hysteresis: netId -> tick until which an entity that dropped out of the AOI chunks keeps replicating. */
   linger: Map<number, number>;
   buckets: Map<number, TokenBucket>;
@@ -121,6 +127,8 @@ export const INPUT_QUEUE_MAX = 40;
 export const INPUT_CATCHUP_THRESHOLD = 8;
 /** ADR-897: most inputs applied in one tick while catching up (normal path: exactly 1). */
 export const INPUT_CATCHUP_MAX_PER_TICK = 4;
+/** ADR-898: bound on the cross-tick encoded-record cache (~2x a full AOI of records). */
+export const ENC_CACHE_MAX_ENTRIES = 4096;
 
 export type ApplyInput = (world: World, entity: Entity, cmd: InputCmd | null, clientId: number) => void;
 export type CommandHandler<S extends core.Schema = core.Schema> = (session: ClientSession, payload: Payload<S>, world: World) => void;
@@ -284,6 +292,16 @@ export class NetServer {
   private curMaxId = 0;
   private lastStaticSize = 0;
   private globalsVersion = 0;
+  /** ADR-898: encoded-record cache surviving across ticks, keyed by (current state, baseline
+   *  state) identity — states are immutable/shared, so identity == equality and a hit is
+   *  byte-identical. Ack-lag re-encode was the cost: with the baseline stuck, every deferred
+   *  entity re-encoded against the same baseline every tick. Bounded: cleared whole when it
+   *  exceeds ENC_CACHE_MAX entries (checked at replicate start; ~2x AOI) and on scope/class
+   *  changes. Not cleared on ack advance: a deferred entity's baseline identity survives ack
+   *  advances (its view entry keeps the old state), so clearing then would kill exactly the
+   *  hits that matter; entries whose baseline moved simply stop being looked up. */
+  private encCache = new Map<EntityState, Map<EntityState | typeof NO_BASE, EncodedRecord | null>>();
+  private encCacheEntries = 0;
   private cachedGlobals: number[] = [];
   private cachedGlobalsNsMem = -1;
   private cachedGlobalsTfMem = -1;
@@ -372,13 +390,13 @@ export class NetServer {
         return owner !== undefined && owner !== 0 && !!r && r.share(owner, clientId, scope);
       });
     }
-    this.pubCache = new WeakMap(); this.prevState = undefined;
+    this.pubCache = new WeakMap(); this.prevState = undefined; this.encCache.clear(); this.encCacheEntries = 0;
     return this;
   }
   getScope(def: ComponentDef): ReplicationScope { const ci = this.schema.indexOf(def, this.world); return (ci !== undefined && this.scopes.get(ci)) || "all"; }
   // ---------------- extension points (groups, chat, anti-cheat modules) ----------------
   /** Install the membership resolver used by "party"/"clan" scopes (GroupReplicator does this). */
-  setGroupResolver(r: GroupScopeResolver | undefined): void { this.groupResolver = r; this.pubCache = new WeakMap(); }
+  setGroupResolver(r: GroupScopeResolver | undefined): void { this.groupResolver = r; this.pubCache = new WeakMap(); this.encCache.clear(); this.encCacheEntries = 0; }
   get groups(): GroupScopeResolver | undefined { return this.groupResolver; }
   /** Handle a client->server message type (module-defined, see MsgType). Throwing counts as a malformed-message anomaly. */
   onRawMessage(type: number, fn: (session: ClientSession, r: BitReader) => void): void { this.rawHandlers.set(type, fn); }
@@ -429,6 +447,7 @@ export class NetServer {
     if (def === Transform || def === Owner) throw new Error(`${def.name} cannot define a replication class`);
     if (cls === "static") this.staticCis.add(ci); else this.staticCis.delete(ci);
     this.statics = this.staticCis.size ? new StaticServer(this.schema, this.staticCis, this.schema.indexOf(Transform, this.world)) : undefined;
+    this.encCache.clear(); this.encCacheEntries = 0;
     for (const s of this.sessions.values() as IterableIterator<SessionState>) s.static = new StaticSession();
     return this;
   }
@@ -501,7 +520,12 @@ export class NetServer {
   }
   setViewpoints(clientId: number, views: readonly Viewpoint[]): void { if (views.length) this.extraViews.set(clientId, views); else this.extraViews.delete(clientId); }
   /** Always replicate this entity to every client regardless of AOI (entities without Transform are global automatically). */
-  setGlobal(e: Entity, global = true): void { if (global) this.globals.add(e); else this.globals.delete(e); this.globalsVersion++; }
+  setGlobal(e: Entity, global = true): void {
+    // ADR-898: bump only on an actual change. The map-marker hook calls this per marker per
+    // tick; the unconditional bump forced a full NetId scan to rebuild cachedGlobals every tick.
+    if (global) { if (!this.globals.has(e)) { this.globals.add(e); this.globalsVersion++; } }
+    else if (this.globals.delete(e)) this.globalsVersion++;
+  }
 
   // ---------------- commands & events API ----------------
   onCommand<S extends core.Schema>(def: MessageDef<S>, handler: CommandHandler<S>): () => void {
@@ -585,8 +609,8 @@ export class NetServer {
     const s: SessionState = {
       clientId: this.nextClientId++, token, conn, lastAckTick: -1, lastReceivedSeq: -1, lastProcessedSeq: -1, lastEdgeSeq: -1, pendingEdges: 0, lastViewTick: -1,
       inputQueue: [], lastSnapshotBytes: 0, fullSnapshots: 0, rttMs: -1, resumed,
-      stats: { commands: 0, droppedCommands: 0, rateLimited: 0, deferred: 0, bytesSent: 0, lateEdges: 0, throttled: 0, lingered: 0, inputDrops: 0, inputCatchUp: 0 },
-      views: new Map(), lastSent: new Int32Array(256), linger: new Map(), static: new StaticSession(), buckets: new Map(), commands: [], events: [],
+      stats: { commands: 0, droppedCommands: 0, rateLimited: 0, deferred: 0, deferredLastTick: 0, deferredDistinct: 0, oldestDeferredAgeTicks: 0, bytesSent: 0, lateEdges: 0, throttled: 0, lingered: 0, inputDrops: 0, inputCatchUp: 0 },
+      views: new Map(), lastSent: new Int32Array(256), firstDeferred: new Int32Array(0), linger: new Map(), static: new StaticSession(), buckets: new Map(), commands: [], events: [],
       pingAt: 0, pingNonce: 0,
       // ADR-547: fresh entry-burst window from the join tick.
       staticBurstUntilTick: this.world.tick + this.entryBurstTicks, staticBurstBytes: 0,
@@ -660,6 +684,7 @@ export class NetServer {
   private onDisconnect(conn: ConnId): void {
     const s = this.byConn.get(conn); if (!s) return;
     this.byConn.delete(conn); s.conn = undefined; s.views.clear(); s.events.length = 0; this.relevantNetIds.delete(s.clientId);
+    s.stats.deferredLastTick = 0; s.stats.deferredDistinct = 0; s.stats.oldestDeferredAgeTicks = 0; // ADR-898: live backlog ends with the connection (cumulative deferred stays)
     this.interest?.removeViewer(s.clientId);
     this.opts.onClientLeave?.(s, this.world);
   }
@@ -840,9 +865,12 @@ export class NetServer {
       else if (this.chunkNetIdsStale.size) { for (const k of this.chunkNetIdsStale) this.chunkNetIds.delete(k); this.chunkNetIdsStale.clear(); }
     }
     const chunkIds = this.chunkNetIds;
-    // Per-tick cache of encoded entity records keyed by (current state object, baseline state object): clients with
-    // the same baseline for an entity share one encoding (states are immutable and shared, so identity == equality).
-    const enc = new Map<EntityState, Map<EntityState | typeof NO_BASE, EncodedRecord | null>>();
+    // ADR-898: encoded-record cache keyed by (current state object, baseline state object),
+    // surviving across ticks (was recreated per replicate): clients/ticks with the same
+    // baseline for an entity share one encoding (states are immutable and shared, so identity
+    // == equality). Bounded whole-clear; see encCache.
+    if (this.encCacheEntries > ENC_CACHE_MAX_ENTRIES) { this.encCache.clear(); this.encCacheEntries = 0; }
+    const enc = this.encCache;
     const record = (id: number, es: EntityState, old: EntityState | undefined): EncodedRecord | null => {
       let m = enc.get(es); if (!m) { m = new Map(); enc.set(es, m); }
       const k = old ?? NO_BASE; let r = m.get(k);
@@ -853,7 +881,7 @@ export class NetServer {
         const bw = new BitWriter();
         r = writeEntityRecord(bw, this.schema, id, es, old) ? { w: bw, bits: bw.bitLength, id } : null;
         if (r && r.id !== id) r = null;
-        m.set(k, r); this.perf.encoded++;
+        m.set(k, r); this.encCacheEntries++; this.perf.encoded++;
       } else this.perf.shared++;
       return r && r.id === id ? r : null;
     };
@@ -934,7 +962,7 @@ export class NetServer {
         let es = es0;
         if (scoped) { const e = this.netIds.entityOf(id); if (e !== undefined) es = this.filterFor(e, es0, s.clientId); }
         const old = base?.get(id);
-        if (old === es) { vset(id, es); return; }
+        if (old === es) { vset(id, es); if (id < s.firstDeferred.length) s.firstDeferred[id] = 0; return; } // ADR-898: change reverted to baseline — no longer deferred
         if (isMust) { must.push(id); mustEs.push(es); } else { rest.push(id); restEs.push(es); }
       };
       for (const e of owned.get(s.clientId) ?? []) { const id = this.netIds.netIdOf(e); if (id !== undefined) consider(id, true); }
@@ -991,14 +1019,15 @@ export class NetServer {
       writeHeader(bw, MsgType.Snapshot);
       bw.writeBits(tick, 32); bw.writeBits(base ? s.lastAckTick : NONE_U32, 32);
       bw.writeBits(s.lastProcessedSeq < 0 ? NONE_U32 : s.lastProcessedSeq, 32);
-      if (despawnsFused) { for (const id of despawns) { writeDespawn(bw, id); vdel(id); } }
-      else if (base) for (const id of base.keys()) if (stamp[id] !== seq || curArr[id] === undefined) { writeDespawn(bw, id); vdel(id); }
+      if (despawnsFused) { for (const id of despawns) { writeDespawn(bw, id); vdel(id); if (id < s.firstDeferred.length) s.firstDeferred[id] = 0; } }
+      else if (base) for (const id of base.keys()) if (stamp[id] !== seq || curArr[id] === undefined) { writeDespawn(bw, id); vdel(id); if (id < s.firstDeferred.length) s.firstDeferred[id] = 0; }
       for (let i = 0; i < must.length; i++) {
         const id = must[i]!, es = mustEs[i]!; const r = record(id, es, base?.get(id));
         if (r) bw.appendWriter(r.w); vset(id, es);
+        if (id < s.firstDeferred.length) s.firstDeferred[id] = 0; // ADR-898: owned/globals are unbudgeted — sent, deferral over
       }
       if (rest.length > 1 && bw.byteLength < this.budgetBytes) {
-        const order = this.prioritize(rest, s, owned.get(s.clientId) ?? [], tick, Math.min(rest.length, (this.budgetBytes >> 2) + 64));
+        const order = this.prioritize(rest, s, owned.get(s.clientId) ?? [], tick, Math.min(rest.length, (this.budgetBytes >> 3) + 64)); // ADR-898: realistic fit estimate (~8 B/record vs 4) — halves the fully-sorted head; tail still encodes in index order if budget remains
         // ADR-375: permute through reused scratch instead of rest.slice() / restEs.slice() copies.
         const tmpIds = this.prioTmpIds, tmpEs = this.prioTmpEs;
         tmpIds.length = rest.length; tmpEs.length = rest.length;
@@ -1006,6 +1035,7 @@ export class NetServer {
         for (let k = 0; k < order.length; k++) { rest[k] = tmpIds[order[k]!]!; restEs[k] = tmpEs[order[k]!]!; }
       }
       const budgetBits = this.budgetBytes * 8 - 2;
+      let deferredThisTick = 0; // ADR-898
       const thr = s.throttle === undefined ? this.opts.distantThrottle : (s.throttle ?? undefined); let vx: number[] | undefined, vy: number[] | undefined;
       if (thr && thr.interval > 1) {
         // ADR-375: no ownedIds Set — the owned entities are already in hand; netIdOf() is a Map lookup.
@@ -1023,16 +1053,38 @@ export class NetServer {
           }
         }
         const r = record(id, es, old);
-        if (!r) { vset(id, es); continue; }
+        if (!r) { vset(id, es); if (id < s.firstDeferred.length) s.firstDeferred[id] = 0; continue; }
         if (bw.bitLength + r.bits > budgetBits) {
           // defer this and everything after it: the client keeps its baseline value / does not get the spawn yet
-          for (let j = i; j < rest.length; j++) { const o = base?.get(rest[j]!); if (o) vset(rest[j]!, o); }
+          // ADR-898: stamp firstDeferred (once, until sent) so staleness ages from the first
+          // deferral — a never-sent entity no longer sits at stale=1 behind near churn forever.
+          // Supersede-safe: only the latest state vs the acked baseline is ever encoded/sent;
+          // the baseline view entry is kept exactly as before (viewMap invariant untouched).
+          for (let j = i; j < rest.length; j++) {
+            const did = rest[j]!; const o = base?.get(did); if (o) vset(did, o);
+            if (did >= s.firstDeferred.length) { const g = new Int32Array(Math.max(did + 1, s.firstDeferred.length * 2, 256)); g.set(s.firstDeferred); s.firstDeferred = g; }
+            if (!s.firstDeferred[did]) s.firstDeferred[did] = tick + 1;
+          }
           s.stats.deferred += rest.length - i;
+          deferredThisTick = rest.length - i;
           break;
         }
         bw.appendWriter(r.w); vset(id, es);
         if (id >= s.lastSent.length) { const g = new Int32Array(Math.max(id + 1, s.lastSent.length * 2)); g.set(s.lastSent); s.lastSent = g; }
         s.lastSent[id] = tick + 1;
+        if (id < s.firstDeferred.length) s.firstDeferred[id] = 0; // ADR-898: sent — deferral over
+      }
+      // ADR-898 live backlog telemetry: distinct outstanding + oldest age, pruned of the dead.
+      // Scans only while a backlog exists (firstDeferred is empty in the common case).
+      s.stats.deferredLastTick = deferredThisTick;
+      if (deferredThisTick > 0 || s.stats.deferredDistinct > 0) {
+        let distinct = 0, oldest = 0; const fd = s.firstDeferred;
+        for (let id = 0; id < fd.length; id++) {
+          const since = fd[id]!; if (!since) continue;
+          if (id >= curArr.length || curArr[id] === undefined) { fd[id] = 0; continue; } // died / went static while deferred
+          distinct++; const age = tick + 1 - since; if (age > oldest) oldest = age;
+        }
+        s.stats.deferredDistinct = distinct; s.stats.oldestDeferredAgeTicks = oldest;
       }
       writeEnd(bw);
       s.views.set(tick, viewMap ?? base ?? new Map<number, EntityState>());
@@ -1083,7 +1135,15 @@ export class NetServer {
         d2 = Infinity;
         for (let c = 0; c < cx.length; c++) { const dx = x - cx[c]!, dy = y - cy[c]!; const d = dx * dx + dy * dy; if (d < d2) d2 = d; }
       }
-      const ls = id < s.lastSent.length ? s.lastSent[id]! : 0; const stale = ls ? tick + 1 - ls : 1;
+      const ls = id < s.lastSent.length ? s.lastSent[id]! : 0;
+      const fd = id < s.firstDeferred.length ? s.firstDeferred[id]! : 0;
+      // ADR-898 starvation fix: staleness ages from the earlier of last-sent and first-deferred.
+      // A never-sent entity used to read stale=1 forever (lastSent only set on send), so far
+      // spawns deferred indefinitely under near churn; now score = d2/stale^2 falls without
+      // bound as the deferral ages, guaranteeing eventual head-of-queue (bounded age for any
+      // fixed churn distance/budget).
+      const basis = ls && fd ? Math.min(ls, fd) : ls || fd;
+      const stale = basis ? tick + 1 - basis : 1;
       score[k] = d2 / (stale * stale);
     }
     const order = this.prioOrder; order.length = n;

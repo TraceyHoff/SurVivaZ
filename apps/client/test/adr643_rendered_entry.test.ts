@@ -14,7 +14,7 @@ const harness = (opts: { pagesPending?: boolean } = {}) => {
   const warmed: number[][] = [];
   const atlas: FirstViewAtlasLike = {
     warmupKeysForSprites: (ids) => [...ids].map((id) => `page_${id}`),
-    warmupFirstView: async (keys) => { const ks = [...keys]; return { requested: ks.length, alreadyResident: 0, resident: ks.length, stillPending: 0, skipped: 0, ms: 0, timedOut: false }; },
+    warmupFirstView: async (keys) => { const ks = [...keys]; return { requested: ks.length, alreadyResident: 0, resident: ks.length, stillPending: 0, refused: 0, skipped: 0, ms: 0, timedOut: false }; },
     warmupDrain: async () => ({ pending: state.pages ? 2 : 0, ms: 0, drained: !state.pages }),
   };
   const timer = setInterval(() => { if (!state.settling) state.completeFrames++; }, 15);

@@ -60,7 +60,16 @@ export interface PersistTelemetry {
 }
 /** ADR-860/893: server diag telemetry (see GameServer.telemetry). */
 export interface ServerTelemetry {
-  tickWorstMs: number; tickMeanMs: number; deferred: number;
+  tickWorstMs: number; tickMeanMs: number;
+  /** ADR-898: CUMULATIVE deferral-events summed over sessions (never reset) — not a queue
+   *  depth; the live backlog is deferredLastTick/deferredDistinct/oldestDeferredAgeTicks. */
+  deferred: number;
+  /** ADR-898: entities budget-deferred last tick, summed over sessions. */
+  deferredLastTick?: number;
+  /** ADR-898: distinct entities currently outstanding-deferred, summed over sessions. */
+  deferredDistinct?: number;
+  /** ADR-898: oldest outstanding deferral age in ticks, max over sessions. */
+  oldestDeferredAgeTicks?: number;
   /** ADR-893: ms since the retained window's worst tick finished (-1 when no tick ran yet). */
   tickWorstAgeMs: number;
   /** ADR-893: slowest single system call since the last telemetry read ("" before arming). */
@@ -922,10 +931,10 @@ export function createGameServer(o: GameServerOptions): GameServer {
     if (world.profiler === undefined) world.profiler = (system, ms) => { if (ms > topSystemMs) { topSystemMs = ms; topSystem = system; } };
     let worst = 0, worstAt = -1, sum = 0;
     for (let i = 0; i < tickTimes.length; i++) { const t = tickTimes[i]!; if (t > worst) { worst = t; worstAt = tickEnds[i] ?? -1; } sum += t; }
-    let deferred = 0, inputDrops = 0, inputCatchUp = 0;
-    for (const s of net.sessions.values()) { deferred += s.stats.deferred; inputDrops += s.stats.inputDrops; inputCatchUp += s.stats.inputCatchUp; }
+    let deferred = 0, deferredLastTick = 0, deferredDistinct = 0, oldestDeferredAgeTicks = 0, inputDrops = 0, inputCatchUp = 0;
+    for (const s of net.sessions.values()) { deferred += s.stats.deferred; deferredLastTick += s.stats.deferredLastTick; deferredDistinct += s.stats.deferredDistinct; oldestDeferredAgeTicks = Math.max(oldestDeferredAgeTicks, s.stats.oldestDeferredAgeTicks); inputDrops += s.stats.inputDrops; inputCatchUp += s.stats.inputCatchUp; }
     const out: ServerTelemetry = {
-      tickWorstMs: worst, tickMeanMs: tickTimes.length ? sum / tickTimes.length : 0, deferred, inputDrops, inputCatchUp,
+      tickWorstMs: worst, tickMeanMs: tickTimes.length ? sum / tickTimes.length : 0, deferred, deferredLastTick, deferredDistinct, oldestDeferredAgeTicks, inputDrops, inputCatchUp,
       tickWorstAgeMs: worstAt >= 0 ? performance.now() - worstAt : -1,
       topSystem, topSystemMs,
     };

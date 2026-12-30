@@ -3483,7 +3483,13 @@ export class AtlasManager {
       lastFrame = this.frame;
     }
     const landed = want.filter((a) => a.lazy!.state === 2).length;
-    return { requested: want.length, alreadyResident, resident: alreadyResident + landed, stillPending: want.length - landed, skipped, ms: Date.now() - t0, timedOut: want.some((a) => a.lazy!.state !== 2) };
+    // ADR-898: refused = want pages neither resident, queued, nor in flight at exit. The wait
+    // loop above already exits early for these when pools exist (stillWorking only tracks
+    // state-1/queued), so without this count the caller could not tell "refused, draw the
+    // fallback" from "still landing" — and the entry drain waited on them to its safety bound
+    // (phone: 180 s at "(0 pages left)" with the generic queue empty).
+    const refused = want.filter((a) => a.lazy!.state === 0 && !this.queue.includes(a)).length;
+    return { requested: want.length, alreadyResident, resident: alreadyResident + landed, stillPending: want.length - landed, refused, skipped, ms: Date.now() - t0, timedOut: want.some((a) => a.lazy!.state !== 2) };
     } finally { this.loadingBoost = prevBoost; }
   }
   /** ADR-370: lazy page keys for sprites (deduped, first-seen order) — the caller passes the sprites in the first view so they sort tier 0 in warmupFirstView. */

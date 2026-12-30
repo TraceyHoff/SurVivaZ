@@ -90,7 +90,11 @@ describe("ADR-375 replicate byte-identical output", () => {
     // hashes to the pre-742 golden 0e5064c6…586222, so replicate output itself is unchanged.
     // ADR-867: Weather gains cloud + airWet (two f32 fields on the networked env component), so the
     // env record in every stream carries 2 more quantized bytes and the golden moves with it — replicate logic unchanged.
-    expect(hash).toBe("b57eb34e31d631715295f84ec82e960dcd2beb6f0fe6385099f3a84aa6b8d973");
+    // ADR-898: replicate ORDER deliberately changes — staleness ages from first-deferred (starvation
+    // fix) and the prioritize head cap drops to budgetBytes>>3+64 — so which records fit each
+    // 256 B snapshot changes and the golden moves. Record bytes themselves are unchanged
+    // (enc-cache hits are byte-identical by identity keying).
+    expect(hash).toBe("d891ed9f7444c7eeebc48a25e731523ff165d311e4778a75f1d96132f9bbb8e3");
   });
   it("nearest-first under a tiny budget, tail not starved", () => {
     const w: World = makeWorld(); const rng = new Rng(7);

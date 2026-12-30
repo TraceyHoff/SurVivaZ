@@ -97,6 +97,14 @@ export interface WarmupResult {
   resident: number;
   /** Requested pages still not resident when the window ended. */
   stillPending: number;
+  /**
+   * ADR-898: of stillPending, the pages that are neither resident, queued, nor in flight at
+   * window exit (state 0, unqueued) — the pool/budget refused them, they were evicted, or a
+   * generation change orphaned them. Nothing is coming for these pages in this window: they
+   * draw their fallback and retry in play, exactly like skipped pages. stillPending - refused
+   * is the count genuinely still in flight.
+   */
+  refused: number;
   /** Candidate keys not requested (unknown key, over the page budget). */
   skipped: number;
   /** Wall-clock ms the window took. */

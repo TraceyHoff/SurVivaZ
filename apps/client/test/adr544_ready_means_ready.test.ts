@@ -36,11 +36,11 @@ const fakeAtlas = (opts: { warmupLandMs?: number; drainLandMs?: number; warmupTh
       const budget = o.timeoutMs ?? 0;
       if (opts.warmupLandMs === undefined) {
         await sleep(budget);
-        return { requested: ks.length, alreadyResident: 0, resident: 0, stillPending: ks.length, skipped: 0, ms: budget, timedOut: true };
+        return { requested: ks.length, alreadyResident: 0, resident: 0, stillPending: ks.length, refused: 0, skipped: 0, ms: budget, timedOut: true };
       }
       await sleep(Math.min(opts.warmupLandMs, budget));
       const landed = opts.warmupLandMs <= budget;
-      return { requested: ks.length, alreadyResident: 0, resident: landed ? ks.length : 0, stillPending: landed ? 0 : ks.length, skipped: 0, ms: Math.min(opts.warmupLandMs, budget), timedOut: !landed };
+      return { requested: ks.length, alreadyResident: 0, resident: landed ? ks.length : 0, stillPending: landed ? 0 : ks.length, refused: 0, skipped: 0, ms: Math.min(opts.warmupLandMs, budget), timedOut: !landed };
     },
     warmupDrain: async (timeoutMs = 0) => {
       seen.drainTimeoutMs = timeoutMs;

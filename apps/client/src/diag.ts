@@ -94,7 +94,7 @@ export interface DiagHandle {
   markReady(): void;
   markFirstMove(): void;
   /** ADR-896: first-view drain outcome (settle/drain cap hits) for the counters section. */
-  noteDrain(r: { settleCapped: boolean; drained: boolean }): void;
+  noteDrain(r: { settleCapped: boolean; drained: boolean; refused?: number; waitReason?: string | undefined }): void;
   /** The current machine-readable dump (same object window.__survivazLongFrames returns). */
   dump(): LongFrameDump;
   /** Publish ?perf= scenario info into the dump and rewrite the dump node. */
@@ -112,10 +112,11 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
   // (startDiag runs at module scope in main.ts) so entry/loading pauses are captured and
   // each heartbeat sees the previous frame's completed phase split.
   let scenario: PerfScenarioInfo | null = null;
-  const drainCaps = { settleCaps: 0, drainCaps: 0, drains: 0 }; // ADR-896
+  const drainCaps = { settleCaps: 0, drainCaps: 0, drains: 0, drainRefused: 0, drainWaitReason: "" }; // ADR-896; ADR-898 refused/wait-reason
+  const noteDrain = (r: { settleCapped: boolean; drained: boolean; refused?: number; waitReason?: string | undefined }): void => { drainCaps.drains++; if (r.settleCapped) drainCaps.settleCaps++; if (!r.drained) drainCaps.drainCaps++; drainCaps.drainRefused += r.refused ?? 0; if (r.waitReason) drainCaps.drainWaitReason = r.waitReason; };
   const buildDump = (): LongFrameDump => {
     const c = src.counters?.() ?? {};
-    if (c.retier) { c.retier.settleCaps = drainCaps.settleCaps; c.retier.drainCaps = drainCaps.drainCaps; c.retier.drains = drainCaps.drains; }
+    if (c.retier) { c.retier.settleCaps = drainCaps.settleCaps; c.retier.drainCaps = drainCaps.drainCaps; c.retier.drains = drainCaps.drains; c.retier.drainRefused = drainCaps.drainRefused; c.retier.drainWaitReason = drainCaps.drainWaitReason; }
     else c.retier = { runs: 0, futile: 0, entry: 0, staged: 0, legacy: 0, legacyFirstBuild: 0, ...drainCaps };
     c.frame = longFrames.frameHistogram();
     c.entry = longFrames.entryMarkers();
@@ -159,7 +160,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
       markHide(): void { longFrames.markHide(); },
       markReady(): void { longFrames.markReady(); },
       markFirstMove(): void { longFrames.markFirstMove(); },
-      noteDrain(r): void { drainCaps.drains++; if (r.settleCapped) drainCaps.settleCaps++; if (!r.drained) drainCaps.drainCaps++; },
+      noteDrain,
       dump: buildDump,
       setScenario(info): void { scenario = info; dumpNode.update(); },
       afterRender(): void { feedFrameStats(); },
@@ -276,8 +277,12 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
       // stall from the client-side snapGap): a high srvTick worst with a low snapGap is a server
       // stall the client absorbed; matching spikes in both are the rubber-band signature; a
       // climbing deferred count with healthy srvTick points at the 16 KiB snapshot budget instead.
+      // ADR-898 semantics: deferredCum is the cumulative deferral-EVENT counter (never reset,
+      // not a queue); defTick/defDistinct/defAge are the live backlog; worstTickAge is how long
+      // ago the retained window's worst tick ran — neither was a queue age, despite the old
+      // "deferred/worstAge" labels reading that way in the phone incident.
       const srvT = src.serverTelemetry?.();
-      L.push(`hitch frameMax ${frameMax.toFixed(1)}ms terr ${terrBuilds} builds ${terrMs.toFixed(1)}ms visit ${visitBuilds} pages q${pagesQMax}+${pagesIMax} retier ${retierRuns} snapGap ${snapGapMax.toFixed(0)}ms${srvT ? ` srvTick worst ${srvT.tickWorstMs.toFixed(1)}ms avg ${srvT.tickMeanMs.toFixed(1)}ms deferred ${srvT.deferred} worstAge ${srvT.tickWorstAgeMs >= 0 ? `${(srvT.tickWorstAgeMs / 1000).toFixed(1)}s` : "-"} topSys ${srvT.topSystem || "-"} ${srvT.topSystemMs.toFixed(1)}ms` : ""}`);
+      L.push(`hitch frameMax ${frameMax.toFixed(1)}ms terr ${terrBuilds} builds ${terrMs.toFixed(1)}ms visit ${visitBuilds} pages q${pagesQMax}+${pagesIMax} retier ${retierRuns} snapGap ${snapGapMax.toFixed(0)}ms${srvT ? ` srvTick worst ${srvT.tickWorstMs.toFixed(1)}ms avg ${srvT.tickMeanMs.toFixed(1)}ms deferredCum ${srvT.deferred} defTick ${srvT.deferredLastTick ?? "-"} defDistinct ${srvT.deferredDistinct ?? "-"} defAge ${srvT.oldestDeferredAgeTicks ?? "-"}t worstTickAge ${srvT.tickWorstAgeMs >= 0 ? `${(srvT.tickWorstAgeMs / 1000).toFixed(1)}s` : "-"} topSys ${srvT.topSystem || "-"} ${srvT.topSystemMs.toFixed(1)}ms` : ""}`);
       // ADR-893: autosave attribution — round cadence vs pause cadence, encode vs commit.
       if (srvT?.persist) { const p = srvT.persist; L.push(`persist rounds ${p.rounds} last ${p.lastRoundChunks} chunks encode ${p.lastRoundEncodeMs.toFixed(1)}ms/${p.lastRoundTicks} ticks dirty ${p.dirtyChunks} maxTick ${p.maxTickMs.toFixed(1)}ms commit ${p.lastCommitMs.toFixed(1)}ms pending ${p.pendingBatches}`); }
       const lc = src.loadCost?.(); if (lc) L.push(lc);
@@ -321,7 +326,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     markHide(): void { longFrames.markHide(); },
     markReady(): void { longFrames.markReady(); },
     markFirstMove(): void { longFrames.markFirstMove(); },
-    noteDrain(r): void { drainCaps.drains++; if (r.settleCapped) drainCaps.settleCaps++; if (!r.drained) drainCaps.drainCaps++; },
+    noteDrain,
     dump: buildDump,
     setScenario(info): void { scenario = info; dumpNode.update(); },
     afterRender(): void {

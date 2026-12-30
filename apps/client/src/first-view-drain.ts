@@ -40,8 +40,16 @@ export interface FirstViewDrainResult {
   drain: { pending: number; ms: number; drained: boolean } | undefined;
   /** Wall-clock ms the whole drain took. */
   ms: number;
-  /** True when nothing is still pending: the first view actually landed. */
+  /**
+   * ADR-898 resident-or-refused convergence: true when the generic queue drained AND every
+   * non-resident first-view page is refused (stillPending <= refused — nothing in flight).
+   * Refused pages draw their fallback and retry in play like skipped pages already did;
+   * waiting on them cannot land them (pool-full refusal / eviction churn / orphaned state),
+   * which is how the phone sat at "(0 pages left)" until the 180 s safety bound fired.
+   */
   drained: boolean;
+  /** ADR-898: first-view pages accepted as refused fallbacks at convergence (0 when all landed). */
+  refusedOutstanding: number;
   /** The cap that bounded this drain. */
   capMs: number;
 }
@@ -88,10 +96,47 @@ export interface RenderedDrainResult extends FirstViewDrainResult {
   capped?: boolean;
   /** ADR-897: settles exhausted (ENTRY_SETTLE_MAX) with the planner still reporting retierDue (futile plan). */
   retierDueOutstanding?: boolean;
+  /** ADR-898: what the drain was actually waiting on at exit / converged through (never a guess). */
+  waitReason?: DrainWaitReason;
+  /** ADR-898: render-state sub-conditions at exit, for the honest load-cost note. */
+  terrainPending?: number;
+  settling?: boolean;
 }
 
-/** ADR-897: drain progress for the loading screen — a long honest wait must read as progress. */
-export interface DrainProgress { phase: "pages" | "settle" | "terrain" | "frame"; pending: number; settles: number; elapsedMs: number }
+/** ADR-898: the named sub-condition a drain waited on / converged through. */
+export type DrainWaitReason = "pages" | "refused" | "no-progress" | "terrain" | "settle" | "frame" | "clear";
+/** ADR-898: consecutive slices with no decrease in outstanding pages (queue empty) before the
+ *  no-progress backstop converges with fallbacks — covers generation-orphaned state-1 pages
+ *  the refused count cannot see (state 1 but nothing actually in flight). */
+export const DRAIN_NO_PROGRESS_SLICES = 3;
+
+/** ADR-897: drain progress for the loading screen — a long honest wait must read as progress.
+ *  ADR-898: pending counts BOTH the generic queue and the first-view want still not resident
+ *  (the phone read "(0 pages left)" for 180 s because only the queue was counted); refused /
+ *  want / landed let the label and fraction say what is actually outstanding. */
+export interface DrainProgress { phase: "pages" | "settle" | "terrain" | "frame"; pending: number; refused: number; want: number; landed: number; settles: number; elapsedMs: number }
+
+/**
+ * ADR-898: the honest one-line outcome for the load-cost note — names the actual outstanding
+ * sub-conditions with counts, never the old generic "(terrain/state still settling)" guess
+ * (which blamed terrain in an incident where terrain/settling/frames were all clear).
+ */
+export function describeDrainOutcome(r: RenderedDrainResult): string {
+  if (r.rendered) {
+    return r.refusedOutstanding > 0
+      ? `first view rendered in ${r.ms}ms with ${r.refusedOutstanding} refused page(s) on fallback (retry in play)`
+      : `first view fully rendered in ${r.ms}ms`;
+  }
+  const parts: string[] = [];
+  const stillPending = r.warmup?.stillPending ?? 0;
+  if (stillPending > 0) parts.push(`${stillPending} first-view page(s) not resident (${r.warmup?.refused ?? 0} refused)`);
+  if ((r.drain?.pending ?? 0) > 0) parts.push(`${r.drain!.pending} queued page(s)`);
+  if ((r.terrainPending ?? 0) > 0) parts.push(`${r.terrainPending} terrain build(s)`);
+  if (r.settling) parts.push("atlas settle in flight");
+  if (r.retierDueOutstanding) parts.push("re-tier still due");
+  if (!parts.length) parts.push(`waiting on a complete frame (${r.waitReason ?? "frame"})`);
+  return `first view NOT fully rendered after ${r.ms}ms: ${parts.join(", ")}`;
+}
 
 /**
  * ADR-643: wait until the first view is fully RENDERED, not merely paged in. ADR-544's drain only
@@ -113,19 +158,44 @@ export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: (
   const pollMs = Math.max(0, opts.pollMs ?? 100);
   const sliceMs = Math.max(50, opts.sliceMs ?? 4000);
   let t0 = Date.now(); const start = t0;
-  let last: FirstViewDrainResult = { warmup: undefined, drain: undefined, ms: 0, drained: false, capMs };
+  let last: FirstViewDrainResult = { warmup: undefined, drain: undefined, ms: 0, drained: false, refusedOutstanding: 0, capMs };
   let armedAt: number | undefined; // completeFrames count when every condition first held together
   let settles = 0; let settleCapped = false;
+  // ADR-898 no-progress backstop state: outstanding = stillPending + queue pending at slice end.
+  let prevOutstanding: number | undefined; let noProgressSlices = 0; let backstop = false;
+  let refusedOutstanding = 0; let waitReason: DrainWaitReason = "pages";
   for (;;) {
     const remaining = capMs - (Date.now() - t0);
     if (remaining <= 0) break;
     last = await drainFirstView(atlas, spriteIds(), { capMs: Math.min(remaining, sliceMs) });
     const st = renderState();
-    opts.onProgress?.({ phase: st.settling ? "settle" : !last.drained ? "pages" : st.terrainPending > 0 ? "terrain" : "frame", pending: last.drain?.pending ?? 0, settles, elapsedMs: Date.now() - start });
-    const clear = last.drained && st.terrainPending === 0 && !st.settling;
+    const stillPending = last.warmup?.stillPending ?? 0;
+    const queuePending = last.drain?.pending ?? 0;
+    const outstanding = stillPending + queuePending;
+    if (!last.drained && !backstop && queuePending === 0 && outstanding > 0) {
+      // Nothing queued/inflight generically, yet first-view pages are not resident and not
+      // counted refused (orphaned state-1 / churn): if that count stops decreasing, waiting
+      // cannot land them — converge with fallbacks instead of riding to the safety bound.
+      noProgressSlices = prevOutstanding !== undefined && outstanding >= prevOutstanding ? noProgressSlices + 1 : 1;
+      if (noProgressSlices >= DRAIN_NO_PROGRESS_SLICES) { backstop = true; refusedOutstanding = Math.max(refusedOutstanding, outstanding); }
+    } else if (last.drained) noProgressSlices = 0;
+    prevOutstanding = outstanding;
+    const pagesClear = last.drained || backstop;
+    if (last.drained) refusedOutstanding = Math.max(refusedOutstanding, last.refusedOutstanding);
+    waitReason = backstop ? "no-progress" : st.settling ? "settle" : !pagesClear ? "pages" : st.terrainPending > 0 ? "terrain" : refusedOutstanding > 0 ? "refused" : "frame";
+    opts.onProgress?.({
+      phase: st.settling ? "settle" : !pagesClear ? "pages" : st.terrainPending > 0 ? "terrain" : "frame",
+      pending: outstanding, refused: last.warmup?.refused ?? 0,
+      want: last.warmup ? last.warmup.requested + last.warmup.alreadyResident : 0,
+      landed: last.warmup?.resident ?? 0,
+      settles, elapsedMs: Date.now() - start,
+    });
+    const clear = pagesClear && st.terrainPending === 0 && !st.settling;
     if (clear && st.retierDue && opts.settle && !settleCapped && settles < ENTRY_SETTLE_MAX) {
       settles++; armedAt = undefined;
-      opts.onProgress?.({ phase: "settle", pending: 0, settles, elapsedMs: Date.now() - start });
+      // A settle rebuilds residency: pages refused/no-progress before it get a fresh chance after.
+      backstop = false; noProgressSlices = 0; prevOutstanding = undefined;
+      opts.onProgress?.({ phase: "settle", pending: 0, refused: 0, want: 0, landed: 0, settles, elapsedMs: Date.now() - start });
       // the settle is bounded work (one rebuild), not a pathological drain: its time does not count against the cap
       const s0 = Date.now();
       const cap = opts.settleCapMs ?? ENTRY_SETTLE_CAP_MS; let timer: ReturnType<typeof setTimeout> | undefined;
@@ -139,14 +209,15 @@ export async function drainUntilRendered(atlas: FirstViewAtlasLike, spriteIds: (
     }
     if (clear) {
       if (armedAt === undefined) armedAt = st.completeFrames;
-      else if (st.completeFrames > armedAt) return { ...last, ms: Date.now() - start, rendered: true, settles, settleCapped, capped: false, retierDueOutstanding: st.retierDue === true };
+      else if (st.completeFrames > armedAt) return { ...last, ms: Date.now() - start, rendered: true, settles, settleCapped, capped: false, retierDueOutstanding: st.retierDue === true, refusedOutstanding, waitReason: backstop ? "no-progress" : refusedOutstanding > 0 ? "refused" : "clear", terrainPending: st.terrainPending, settling: st.settling };
     } else armedAt = undefined;
     if (Date.now() - t0 >= capMs) break;
     await new Promise((r) => setTimeout(r, pollMs));
   }
   // ADR-897: reaching here means the safety bound fired — surface it, never enter silently unfinished.
-  console.warn(`entry drain safety bound (${capMs}ms) fired: entering with the first view unfinished (settles=${settles}, settleCapped=${settleCapped})`);
-  return { ...last, ms: Date.now() - start, rendered: false, settles, settleCapped, capped: true, retierDueOutstanding: renderState().retierDue === true };
+  const stEnd = renderState();
+  console.warn(`entry drain safety bound (${capMs}ms) fired: entering with the first view unfinished (settles=${settles}, settleCapped=${settleCapped}, waitReason=${waitReason}, refusedOutstanding=${refusedOutstanding})`);
+  return { ...last, ms: Date.now() - start, rendered: false, settles, settleCapped, capped: true, retierDueOutstanding: stEnd.retierDue === true, refusedOutstanding, waitReason, terrainPending: stEnd.terrainPending, settling: stEnd.settling };
 }
 
 export async function drainFirstView(atlas: FirstViewAtlasLike, spriteIds: Iterable<number>, opts: { capMs?: number } = {}): Promise<FirstViewDrainResult> {
@@ -159,6 +230,9 @@ export async function drainFirstView(atlas: FirstViewAtlasLike, spriteIds: Itera
   } catch (e) { console.warn("first-view warm-up failed", e); }
   const remaining = Math.max(0, capMs - (Date.now() - t0));
   const drain = await atlas.warmupDrain?.(remaining);
-  const drained = (warmup === undefined || warmup.stillPending === 0) && (drain === undefined || drain.drained);
-  return { warmup, drain, ms: Date.now() - t0, drained, capMs };
+  // ADR-898: resident-or-refused — drained when the queue drained and no first-view page is
+  // still in flight (stillPending <= refused). Refused pages fall back + retry in play.
+  const refused = warmup?.refused ?? 0;
+  const drained = (warmup === undefined || warmup.stillPending <= refused) && (drain === undefined || drain.drained);
+  return { warmup, drain, ms: Date.now() - t0, drained, refusedOutstanding: drained ? Math.min(refused, warmup?.stillPending ?? 0) : 0, capMs };
 }
