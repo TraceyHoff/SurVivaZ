@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 /**
  * ADR-609: a status icon floats over every generator and battery in view — a lightning bolt in the
  * ADR-212 disc (dark disc, gold ring) while the piece is powered, grey with a slash while it is off,
@@ -77,7 +78,7 @@ export function mountPowerIcons(root: HTMLElement, d: PowerIconDeps): { destroy(
   const cv = document.createElement("canvas"); cv.id = "power-icons";
   cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:4"; root.append(cv);
   let raf = 0; let drewLast = false; let lastCount = -1;
-  const tick = (): void => {
+  const tick = timedOverlay("power-icons", (): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     try {
@@ -92,7 +93,7 @@ export function mountPowerIcons(root: HTMLElement, d: PowerIconDeps): { destroy(
       for (const q of pts) drawPowerIcon(g, q.gx, q.gy, q.state);
       drewLast = pts.length > 0;
     } catch { /* the overlay must never break a frame */ }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy: () => { cancelAnimationFrame(raf); cv.remove(); } };
 }

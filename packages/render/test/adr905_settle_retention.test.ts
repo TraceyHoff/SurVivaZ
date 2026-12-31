@@ -26,7 +26,7 @@ describe("ADR-905 settle retention", () => {
     expect(am).toContain("rt.sideDone = true");
     expect(am).toContain("if (a.sideDone) return");
     expect(am).toContain("releaseRetained()");
-    expect(am).toContain("64 * 1048576");
+    expect(am).toContain("40 * 1048576"); // ADR-906: combined retention budget cut
     const main = readFileSync(new URL("../../../apps/client/src/main.ts", import.meta.url), "utf8");
     expect(main).toContain("reuse ${rt.reuseHits");
   });

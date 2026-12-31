@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 /** ADR-306: a downward drop arrow on camera-hidden ledges, colored by fall damage vs current HP. ADR-313: looks ahead along the travel heading (speed x 2 s) so a sprinting player sees the ledge in time to stop. */
 import { DEFAULT_TICK_HZ, PrevTransform, Transform, lerp, type Entity, type World } from "@engine/core";
 import { Dead, Health, StructureIndexRes, TerrainRes, ladderBetween, shaftAwareHeight, terrainFallDamage } from "@engine/gameplay";
@@ -240,7 +241,7 @@ export function mountLedgeWarning(root: HTMLElement, d: LedgeOverlayDeps): { des
   let raf = 0, drewLast = false, sig = "";
   const track = new LedgeMotionTracker();
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-  const tick = (): void => {
+  const tick = timedOverlay("ledge-warning", (): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     const cam = d.camera();
@@ -272,7 +273,7 @@ export function mountLedgeWarning(root: HTMLElement, d: LedgeOverlayDeps): { des
       g.fillStyle = color; g.fillText(String(h.drop), ax, ay - 6);
     }
     g.globalAlpha = 1;
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy: () => { cancelAnimationFrame(raf); cv.remove(); } };
 }

@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 /**
  * ADR-128 client overlays (renderer-agnostic DOM, positioned from the shared camera like ADR-126's tool hint, so WebGL2
  * and the Canvas2D fallback look the same):
@@ -267,7 +268,7 @@ export function mountGatherFx(root: HTMLElement, d: GatherFxDeps): { destroy(): 
   const hits = new NodeHits(); const creatures = new CreatureBars(); const stack = new ToastStack(); let parts: Particle[] = []; let raf = 0; let last = performance.now(); let player: Entity | undefined; let lastInv = 0;
   const label = (item: number): { name: string; icon: string } => { const it = gameplayDefs(d.world()).items.get(item); const key = it?.spriteKey ?? ""; return { name: it?.name ?? `#${item}`, icon: d.icon ? d.icon(item, key) : key }; };
   const coarsePtr = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-  const tick = (now: number): void => {
+  const tick = timedOverlay("gather-fx", (now: number): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return; const dt = Math.min(0.05, (now - last) / 1000); last = now;
     try {
@@ -325,7 +326,7 @@ export function mountGatherFx(root: HTMLElement, d: GatherFxDeps): { destroy(): 
       }
       g.globalAlpha = 1;
     } catch { /* overlays must never break a frame */ }
-  };
+  });
   const drawToasts = (now: number): void => {
     setData(box, "device", d.device?.() ?? "keyboardMouse"); setHidden(box, d.hidden());
     const keep = new Set(stack.toasts.map((t) => String(t.id)));

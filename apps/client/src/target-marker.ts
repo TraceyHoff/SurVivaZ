@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 /**
  * ADR-776: the target-lock chevron — a bobbing marker over the creature your attacks are locked
  * onto. Built like the name tags (ADR-173): one 2D overlay canvas (#target-marker, pointer-events
@@ -34,7 +35,7 @@ export interface TargetMarkerDeps { world(): World; camera(): CameraLike | undef
 export function mountTargetMarker(root: HTMLElement, d: TargetMarkerDeps): { destroy(): void } {
   const cv = document.createElement("canvas"); cv.id = "target-marker"; cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:4"; root.append(cv);
   let raf = 0, drewLast = false;
-  const tick = (): void => {
+  const tick = timedOverlay("target-marker", (): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     try {
@@ -54,7 +55,7 @@ export function mountTargetMarker(root: HTMLElement, d: TargetMarkerDeps): { des
         g.lineWidth = 2; g.strokeStyle = TARGET_MARK.stroke; g.stroke();
       }
     } catch { /* replica mid-swap */ }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy: () => { cancelAnimationFrame(raf); cv.remove(); } };
 }

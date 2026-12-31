@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 /**
  * Task 14: a small floating badge above each pet showing what it is currently doing (guarding, fighting,
  * returning, following, staying, eating). Built like the name tags (ADR-173): one 2D overlay canvas
@@ -58,7 +59,7 @@ export interface PetStatusDeps { world(): World; camera(): CameraLike | undefine
 export function mountPetStatus(root: HTMLElement, d: PetStatusDeps): { destroy(): void } {
   const cv = document.createElement("canvas"); cv.id = "pet-status"; cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:4"; root.append(cv);
   let raf = 0, drewLast = false, lastSig = "";
-  const tick = (): void => {
+  const tick = timedOverlay("pet-status", (): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     try {
@@ -78,7 +79,7 @@ export function mountPetStatus(root: HTMLElement, d: PetStatusDeps): { destroy()
         g.restore();
       }
     } catch { /* overlay must never break the frame */ }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy(): void { cancelAnimationFrame(raf); cv.remove(); } };
 }

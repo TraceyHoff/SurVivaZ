@@ -10,6 +10,7 @@
  * DOM hook: `#station-hint[data-show][data-kind][data-device]`.
  */
 import { Transform, type Entity, type World } from "@engine/core";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 import { BuildPiece, CraftingStation, gameplayDefs, isWeatherStationPowered, powerReadout, stationDisplayName, STATION_NAMES, type PowerReadout } from "@engine/gameplay";
 import { worldToScreen } from "@engine/world";
 import { setAttr, setData } from "./dom-diff.js";
@@ -99,7 +100,7 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
     if (img && f) g.drawImage(img, f.sx, f.sy, f.sw, f.sh, 5, 5, 22, 22); else { g.save(); g.translate(4, 4); g.scale(0.75, 0.75); drawToolPlaceholder(g, "hand"); g.restore(); }
   };
   let hudRects: DOMRect[] = [], hudRectsAt = -Infinity;
-  const tick = (now: number): void => {
+  const tick = timedOverlay("station-hint", (now: number): void => {
     raf = requestAnimationFrame(tick);
     try {
       if (now - lastScan >= STATION_HINT.scanMs) {
@@ -161,7 +162,7 @@ export function mountStationHint(root: HTMLElement, d: StationHintDeps): { destr
         setData(el, "below", String(below));
       }
     } catch { el.dataset["show"] = "false"; }
-  };
+  });
   el.addEventListener("click", (ev) => { ev.preventDefault(); if (hold.station !== undefined && d.device() === "touch") d.open(hold.station, hold.kind); });
   raf = requestAnimationFrame(tick);
   return { current: () => hold, destroy: () => { cancelAnimationFrame(raf); el.remove(); style.remove(); } };

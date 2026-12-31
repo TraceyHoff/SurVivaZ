@@ -3,6 +3,7 @@
  * keyboard-emulated pad keys, a source arbiter so one physical press never moves focus twice, and the ?padDebug=1 readout.
  */
 import { gamepadKeyControl, mergePads, readNavigatorPads, type NormPad, type PadControl, type RawPad } from "@engine/input";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 export { gamepadKeyControl, type PadControl };
 
 /** Merged standard-layout pad from `get` (default navigator.getGamepads()); undefined = no controller visible. */
@@ -48,7 +49,7 @@ export function mountPadDebug(doc: Document = document): () => void {
   const onKey = (e: KeyboardEvent): void => { const c = gamepadKeyControl(e); if (c !== undefined || /^Arrow|^Enter$|^Escape$|^ $/.test(e.key)) traceKey(e, c); };
   addEventListener("gamepadconnected", onConn); addEventListener("gamepaddisconnected", onConn); addEventListener("keydown", onKey, true); addEventListener("keyup", onKey, true);
   let raf = 0, last = "";
-  const tick = (): void => {
+  const tick = timedOverlay("pad-input", (): void => {
     const nv = navigator as Navigator & { gamepadInputEmulation?: string };
     const L: string[] = [`padDebug  gamepadInputEmulation: ${"gamepadInputEmulation" in nv ? `'${String(nv.gamepadInputEmulation)}'` : "(not supported)"}  getGamepads: ${typeof navigator.getGamepads === "function" ? "yes" : "NO"}`];
     let raw: readonly (Gamepad | null)[] = []; try { raw = navigator.getGamepads?.() ?? []; } catch (e) { L.push(`getGamepads threw ${String(e)}`); }
@@ -65,7 +66,7 @@ export function mountPadDebug(doc: Document = document): () => void {
     L.push("nav actions:", ...(padTrace.actions.length ? padTrace.actions.map((s) => `  ${s}`) : ["  none"]));
     const t = L.join("\n"); if (t !== last) { el.textContent = t; last = t; }
     raf = requestAnimationFrame(tick);
-  };
+  });
   raf = requestAnimationFrame(tick);
   return () => { cancelAnimationFrame(raf); el.remove(); removeEventListener("gamepadconnected", onConn); removeEventListener("gamepaddisconnected", onConn); removeEventListener("keydown", onKey, true); removeEventListener("keyup", onKey, true); };
 }

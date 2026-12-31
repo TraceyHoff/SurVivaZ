@@ -8,6 +8,7 @@
  * Settings: `toolHints` (on by default). DOM hook: `#tool-hint[data-icon][data-have][data-show]`.
  */
 import { setAttr, setData } from "./dom-diff.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 import type { Entity, World } from "@engine/core";
 import { toolHint, toolReqSpriteKey, type ToolHint, type ToolReqIcon } from "@engine/gameplay";
 
@@ -93,7 +94,7 @@ export function mountToolHint(root: HTMLElement, d: ToolHintDeps): { destroy(): 
     if (art) { if (v.grey) g.globalAlpha = 0.55; g.drawImage(art.im, art.f.sx, art.f.sy, art.f.sw, art.f.sh, 5, 5, 22, 22); g.globalAlpha = 1; } else { g.save(); g.translate(4, 4); g.scale(0.75, 0.75); drawToolPlaceholder(g, h.icon, v.grey ? "#B8B0A8" : "#FFFAF0"); g.restore(); }
     if (v.lock) drawLock(g);
   };
-  const tick = (now: number): void => {
+  const tick = timedOverlay("tool-hint", (now: number): void => {
     raf = requestAnimationFrame(tick);
     try {
       if (now - lastScan > 150) {
@@ -109,7 +110,7 @@ export function mountToolHint(root: HTMLElement, d: ToolHintDeps): { destroy(): 
       const s = isoToCss(cam, shown.x, shown.y); const lift = TOOL_HINT_LIFT * Math.max(0.6, Math.min(2, cam.drawZoom));
       const tf = `translate(${Math.round(s.x - size / 2)}px,${Math.round(s.y - lift - size)}px)`; if (tf !== lastTf) { lastTf = tf; el.style.transform = tf; }
     } catch { el.dataset["show"] = "false"; }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { current: () => cur, destroy: () => { cancelAnimationFrame(raf); el.remove(); style.remove(); } };
 }

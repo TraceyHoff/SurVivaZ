@@ -28,6 +28,10 @@ export interface LoopOptions {
   vsyncToleranceMs?: number;
   step: (dt: number) => void;
   render?: (alpha: number) => void;
+  /** ADR-906: diag-only interior split of advance() (sim steps vs render callback).
+   *  Both must be set; absent = no clock reads, byte-identical behaviour. */
+  phaseClock?: () => number;
+  onPhase?: (name: "step" | "draw", ms: number, steps: number) => void;
 }
 /**
  * Fixed-timestep accumulator loop. Time source is injected (advance(elapsedMs)),
@@ -49,9 +53,12 @@ export class FixedLoop {
     const dtMs = this.smoothVsync ? snapVsyncMs(elapsedMs, this.vsyncTolMs) : elapsedMs;
     this.acc += Math.max(0, dtMs);
     let n = 0;
+    const clock = this.opts.phaseClock, onPhase = this.opts.onPhase;
+    const t0 = clock && onPhase ? clock() : 0;
     while (this.acc >= this.dtMs && n < this.maxSteps) { this.opts.step(this.dt); this.acc -= this.dtMs; n++; this.ticks++; }
     if (n === this.maxSteps && this.acc >= this.dtMs) this.acc = 0; // drop backlog
-    this.opts.render?.(this.alpha);
+    if (clock && onPhase) { const t1 = clock(); onPhase("step", t1 - t0, n); this.opts.render?.(this.alpha); onPhase("draw", clock() - t1, n); }
+    else this.opts.render?.(this.alpha);
     return n;
   }
   get alpha(): number { return this.acc / this.dtMs; }
@@ -59,7 +66,7 @@ export class FixedLoop {
 
 /** Standard engine loop: world.step(dt) each fixed tick, then render(world, alpha) once per frame. */
 export function createGameLoop<W extends { step(dt: number): void }>(
-  world: W, opts: { tickHz?: number; maxStepsPerFrame?: number; smoothVsync?: boolean; vsyncToleranceMs?: number; render?: (world: W, alpha: number) => void } = {},
+  world: W, opts: { tickHz?: number; maxStepsPerFrame?: number; smoothVsync?: boolean; vsyncToleranceMs?: number; render?: (world: W, alpha: number) => void; phaseClock?: () => number; onPhase?: (name: "step" | "draw", ms: number, steps: number) => void } = {},
 ): FixedLoop {
   const r = opts.render;
   return new FixedLoop({
@@ -69,5 +76,7 @@ export function createGameLoop<W extends { step(dt: number): void }>(
     ...(opts.smoothVsync !== undefined && { smoothVsync: opts.smoothVsync }),
     ...(opts.vsyncToleranceMs !== undefined && { vsyncToleranceMs: opts.vsyncToleranceMs }),
     ...(r && { render: (a: number) => r(world, a) }),
+    ...(opts.phaseClock && { phaseClock: opts.phaseClock }),
+    ...(opts.onPhase && { onPhase: opts.onPhase }),
   });
 }

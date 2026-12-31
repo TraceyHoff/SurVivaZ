@@ -14,7 +14,7 @@ import type { ServerTelemetry } from "../src/local-worker-protocol.js";
 
 const rec = (gapMs: number): LongFrameRecord => ({
   atMs: gapMs, entryMs: undefined, gapMs, pumpMs: 1, advanceMs: 2, pollMs: 3, renderMs: 4,
-  tailMs: 0, timerMs: 0, warmMs: 0, otherMs: gapMs - 6, terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0,
+  tailMs: 0, timerMs: 0, warmMs: 0, stepMs: 0, drawMs: 0, steps: 0, overlayMs: 0, otherMs: gapMs - 6, terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0,
   retierDelta: 0, snapGapMs: 0, heapBeforeMB: undefined, heapAfterMB: undefined,
   longTaskMs: undefined, tags: ["idle"], phases: undefined,
 });

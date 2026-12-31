@@ -87,7 +87,7 @@ export async function copyDiagText(text: string, deps: DiagCopyDeps = {}): Promi
 /** ADR-894: the diag/perf handle main.ts feeds. dump()/setScenario() serve the ?perf= runner. */
 export interface DiagHandle {
   afterRender(): void;
-  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm", ms: number): void;
+  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm" | "step" | "draw" | "overlay", ms: number, steps?: number): void;
   markEntry(): void;
   /** ADR-896 entry markers (overlay hide / ready intent / first movement). */
   markHide(): void;
@@ -155,7 +155,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
   if (!diagOn) {
     // Perf-only: recorder + dump + phase/entry feeding, no panel/readout/structure UI.
     return {
-      phase(name, ms): void { longFrames.phase(name, ms); },
+      phase(name, ms, steps): void { longFrames.phase(name, ms, steps); },
       markEntry(): void { longFrames.markEntry(); },
       markHide(): void { longFrames.markHide(); },
       markReady(): void { longFrames.markReady(); },
@@ -321,7 +321,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
   }, 500);
   return {
     // ADR-893: main.ts feeds the frame body's phase timings + the entry stamp (diag/perf only).
-    phase(name, ms): void { longFrames.phase(name, ms); },
+    phase(name, ms, steps): void { longFrames.phase(name, ms, steps); },
     markEntry(): void { longFrames.markEntry(); },
     markHide(): void { longFrames.markHide(); },
     markReady(): void { longFrames.markReady(); },

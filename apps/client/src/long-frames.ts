@@ -47,6 +47,10 @@ export interface LongFrameRecord {
   timerMs: number;
   /** ADR-905: warm-queue one-shot/slice work (deferred icons, panel builds). */
   warmMs: number;
+  /** ADR-906: advance() interior — sim steps (with count) vs render callback. */
+  stepMs: number; drawMs: number; steps: number;
+  /** ADR-906: continuous overlay rAF ticks (name tags, loot labels, …), named out of other. */
+  overlayMs: number;
   /** gap − (pump+advance+poll+tail): vsync wait + timers + GC + decode + native + overlay rAFs. */
   otherMs: number;
   terrBuilds: number;
@@ -68,13 +72,14 @@ export interface LongFrameRecord {
 /** Per-frame accumulators main.ts / diag.ts feed between heartbeats. */
 export interface LongFrameAccum {
   pumpMs: number; advanceMs: number; pollMs: number; renderMs: number; tailMs: number; timerMs: number; warmMs: number;
+  stepMs: number; drawMs: number; steps: number; overlayMs: number;
   terrBuilds: number; terrMs: number; visitBuilds: number;
   pagesQ: number; pagesI: number; retierDelta: number; snapGapMs: number;
   phases: Record<string, number> | undefined;
 }
 
 const emptyAccum = (): LongFrameAccum => ({
-  pumpMs: 0, advanceMs: 0, pollMs: 0, renderMs: 0, tailMs: 0, timerMs: 0, warmMs: 0,
+  pumpMs: 0, advanceMs: 0, pollMs: 0, renderMs: 0, tailMs: 0, timerMs: 0, warmMs: 0, stepMs: 0, drawMs: 0, steps: 0, overlayMs: 0,
   terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0,
   retierDelta: 0, snapGapMs: 0, phases: undefined,
 });
@@ -177,13 +182,16 @@ export class LongFrameRecorder {
   }
 
   /** Feed one measured main-thread phase of the current frame (diag-only callers). */
-  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm", ms: number): void {
+  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm" | "step" | "draw" | "overlay", ms: number, steps = 0): void {
     if (name === "pump") this.accum.pumpMs += ms;
     else if (name === "advance") this.accum.advanceMs += ms;
     else if (name === "poll") this.accum.pollMs += ms;
     else if (name === "tail") this.accum.tailMs += ms;
     else if (name === "timer") this.accum.timerMs += ms;
     else if (name === "warm") this.accum.warmMs += ms;
+    else if (name === "step") { this.accum.stepMs += ms; this.accum.steps += steps; }
+    else if (name === "draw") this.accum.drawMs += ms;
+    else if (name === "overlay") this.accum.overlayMs += ms;
     else this.accum.renderMs += ms;
   }
 
@@ -223,8 +231,8 @@ export class LongFrameRecorder {
         atMs,
         entryMs: this.entryAt !== undefined ? now - this.entryAt : undefined,
         gapMs: gap,
-        pumpMs: a.pumpMs, advanceMs: a.advanceMs, pollMs: a.pollMs, renderMs: a.renderMs, tailMs: a.tailMs, timerMs: a.timerMs, warmMs: a.warmMs,
-        otherMs: Math.max(0, gap - (a.pumpMs + a.advanceMs + a.pollMs + a.tailMs + a.timerMs + a.warmMs)),
+        pumpMs: a.pumpMs, advanceMs: a.advanceMs, pollMs: a.pollMs, renderMs: a.renderMs, tailMs: a.tailMs, timerMs: a.timerMs, warmMs: a.warmMs, stepMs: a.stepMs, drawMs: a.drawMs, steps: a.steps, overlayMs: a.overlayMs,
+        otherMs: Math.max(0, gap - (a.pumpMs + a.advanceMs + a.pollMs + a.tailMs + a.timerMs + a.warmMs + a.overlayMs)), // ADR-906: step/draw are inside advance, not subtracted twice
         terrBuilds: a.terrBuilds, terrMs: a.terrMs, visitBuilds: a.visitBuilds,
         pagesQ: a.pagesQ, pagesI: a.pagesI, retierDelta: a.retierDelta, snapGapMs: a.snapGapMs,
         heapBeforeMB: this.lastHeap, heapAfterMB: heap,
@@ -258,7 +266,7 @@ export class LongFrameRecorder {
         ? ` heap ${r.heapBeforeMB.toFixed(0)}->${r.heapAfterMB.toFixed(0)}MB` : "";
       const lt = r.longTaskMs !== undefined ? ` longtask ${r.longTaskMs.toFixed(0)}ms` : "";
       const tags = r.tags.length ? ` [${r.tags.join(" ")}]` : "";
-      return `  ${when} gap ${r.gapMs.toFixed(0)}ms pump ${r.pumpMs.toFixed(1)} adv ${r.advanceMs.toFixed(1)} poll ${r.pollMs.toFixed(1)} render ${r.renderMs.toFixed(1)} tail ${r.tailMs.toFixed(1)} timer ${r.timerMs.toFixed(1)} warm ${r.warmMs.toFixed(1)} other ${r.otherMs.toFixed(0)} terr ${r.terrBuilds}/${r.terrMs.toFixed(1)}ms visit ${r.visitBuilds} pages q${r.pagesQ}+${r.pagesI} retier ${r.retierDelta} snapGap ${r.snapGapMs.toFixed(0)}ms${heap}${lt}${tags}`;
+      return `  ${when} gap ${r.gapMs.toFixed(0)}ms pump ${r.pumpMs.toFixed(1)} adv ${r.advanceMs.toFixed(1)} step ${r.stepMs.toFixed(1)}/${r.steps} draw ${r.drawMs.toFixed(1)} poll ${r.pollMs.toFixed(1)} render ${r.renderMs.toFixed(1)} tail ${r.tailMs.toFixed(1)} timer ${r.timerMs.toFixed(1)} warm ${r.warmMs.toFixed(1)} ovl ${r.overlayMs.toFixed(1)} other ${r.otherMs.toFixed(0)} terr ${r.terrBuilds}/${r.terrMs.toFixed(1)}ms visit ${r.visitBuilds} pages q${r.pagesQ}+${r.pagesI} retier ${r.retierDelta} snapGap ${r.snapGapMs.toFixed(0)}ms${heap}${lt}${tags}`;
     };
     const out = [`long frames (>${this.thresholdMs}ms, last ${this.last.length}, worst ${this.worst[0]!.gapMs.toFixed(0)}ms):`];
     for (const r of this.last) out.push(fmt(r));

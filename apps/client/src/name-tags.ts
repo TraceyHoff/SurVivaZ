@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 /**
  * ADR-173: small name tags over other players. Built like the loot labels (ADR-161): one 2D overlay canvas
  * (#name-tags, pointer-events none), redrawn only while tags are on screen, with no DOM nodes per tag and so no layout
@@ -91,7 +92,7 @@ export function mountNameTags(root: HTMLElement, d: NameTagDeps): { destroy(): v
   let plate: HTMLImageElement | undefined; // ADR-242
   if (d.artBase !== undefined && typeof Image !== "undefined") { const im = new Image(); im.onload = () => { plate = im; }; im.src = d.artBase + NAMEPLATE.url; }
   let raf = 0, drewLast = false, lastSig = ""; const widths = new Map<string, number>(); // measureText cache (names rarely change)
-  const tick = (): void => {
+  const tick = timedOverlay("name-tags", (): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     try {
@@ -124,7 +125,7 @@ export function mountNameTags(root: HTMLElement, d: NameTagDeps): { destroy(): v
       }
       g.globalAlpha = 1;
     } catch { /* replica mid-swap */ }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy: () => { cancelAnimationFrame(raf); cv.remove(); } };
 }

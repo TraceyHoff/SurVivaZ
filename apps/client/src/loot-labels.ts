@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-906
 /**
  * ADR-161 floating world labels for loot bags and dropped items. One 2D overlay canvas (#loot-labels, pointer-events
  * none) redrawn per frame only while labels are on screen: no DOM nodes per label, so no layout work at all (ADR-158).
@@ -51,7 +52,7 @@ export function mountLootLabels(root: HTMLElement, d: LootLabelDeps): { destroy(
   const cv = document.createElement("canvas"); cv.id = "loot-labels";
   cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:4"; root.append(cv);
   let raf = 0; let drewLast = false; let lastCount = -1;
-  const tick = (now: number): void => {
+  const tick = timedOverlay("loot-labels", (now: number): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     try {
@@ -86,7 +87,7 @@ export function mountLootLabels(root: HTMLElement, d: LootLabelDeps): { destroy(
       }
       g.globalAlpha = 1;
     } catch { /* replica mid-swap */ }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy: () => { cancelAnimationFrame(raf); cv.remove(); } };
 }

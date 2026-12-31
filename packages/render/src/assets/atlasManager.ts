@@ -48,6 +48,26 @@ export const NO_HEAD_OFFSET: Readonly<{ x: number; y: number }> = Object.freeze(
 /** Held-item hand anchor of one character frame (Art hands.json). */
 export interface HandAnchor { x: number; y: number; angle: number; len?: number; behind: boolean }
 export type MaskName = "sheen" | "sway" | "tintmask";
+/** ADR-906: may the settle fetch phase skip this atlas entirely? Only when the retained
+ *  bitmap provably came from the same sources this rebuild would fetch: same colour and
+ *  emissive URLs, emissive actually present when one is named, and the retained mask set
+ *  exactly covers every named mask with a URL among its candidates. Anything else takes
+ *  the normal fetch path (a failed boot fetch still gets its settle retry). */
+export function retainedFetchSkip(
+  r: { colourUrl: string; emisUrl: string | null; maskUrls: Partial<Record<MaskName, string>>; emis: unknown },
+  pageUrl: string, emisUrl: string | null,
+  masks: Partial<Record<MaskName, string | string[]>> | undefined,
+): boolean {
+  if (r.colourUrl !== pageUrl || r.emisUrl !== emisUrl) return false;
+  if (emisUrl && !r.emis) return false;
+  for (const m of ["sheen", "sway", "tintmask"] as const) {
+    const cands = masks?.[m] === undefined ? [] : Array.isArray(masks[m]) ? masks[m] as string[] : [masks[m] as string];
+    const kept = r.maskUrls[m];
+    if (!cands.length) { if (kept) return false; }
+    else if (!kept || !cands.includes(kept)) return false;
+  }
+  return true;
+}
 /** Frame-table flag bits (low 4 bits of the flags float; tint row = flags >> 4). */
 export const FrameBits = { Emissive: 1, Sheen: 2, Sway: 4, TintMask: 8 } as const;
 /**
@@ -1365,7 +1385,7 @@ export class AtlasManager {
     fitBudgetSearch: number; fitBudgetResizes: number; coldAtlasBytes: number; bodyPages: number;
     fetchDecodeWait: number; fetchDecodeLoads: number; fetchDecodeCacheHits: number; fetchDecodeNetwork: number; fetchDecodePeak: number;
     resizeChainWait: number; resizeChainRun: number; fetchDecodeDecodePeak: number;
-    retainedCount: number; retainedBytes: number; reuseHits: number; reuseDecodePx: number; blobHits: number } | undefined = undefined;
+    retainedCount: number; retainedBytes: number; reuseHits: number; reuseDecodePx: number; blobHits: number; fetchSkips: number } | undefined = undefined;
   /** Override the hot/cold budget tier per atlas key (default defaultAtlasTier). */
   atlasTier?: (key: string, info: { bodies: boolean; wearShare: number }) => AtlasTier;
   /** Atlas keys used recently (renderer marks them); always treated hot at the next rebuild. */
@@ -1583,8 +1603,8 @@ export class AtlasManager {
    *  sheets the entry drain drew — a sheet streaming in just after the overlay lifts otherwise
    *  re-armed the fast path and rebuilt ~5 s into play anyway. */
   /** ADR-905: decoded-bitmap retention, entry window only (boot -> settle). Exact-match reuse
-   *  only; budget 64 MiB at <=256 MB texture budgets, 192 MiB above, decode-density selection. */
-  private retained = new Map<string, { colourUrl: string; emisUrl: string | null; maskUrls: Partial<Record<MaskName, string>>; w: number; h: number; sideShift: number; img: ImageLike; emis: ImageLike | null; masks: Partial<Record<MaskName, ImageLike>>; bytes: number; decodePx: number }>();
+   *  only; budget 40 MiB at <=256 MB texture budgets, 128 MiB above (ADR-906), decode-density selection. */
+  private retained = new Map<string, { colourUrl: string; emisUrl: string | null; maskUrls: Partial<Record<MaskName, string>>; w: number; h: number; fullW: number; fullH: number; sideShift: number; img: ImageLike; emis: ImageLike | null; masks: Partial<Record<MaskName, ImageLike>>; bytes: number; decodePx: number }>();
   private releaseRetained(): void { if (!this.retained) { clearRetainedBlobs(); return; } for (const r of this.retained.values()) { freeImage(r.img); freeImage(r.emis); for (const m of Object.keys(r.masks) as MaskName[]) if (m !== "sheen") freeImage(r.masks[m]); } this.retained.clear(); clearRetainedBlobs(); }
   stampRetierClock(frame: number): void { this.releaseRetained(); if (frame > this.retierAt) this.retierAt = frame; const g = frame + RETIER_ENTRY_GRACE_FRAMES; if (g > this.retierGraceUntil) this.retierGraceUntil = g; this.warmHoldUntilFrame = Math.max(this.warmHoldUntilFrame, frame + WARM_ENTRY_HOLD_FRAMES); markLivePlaySlicing(); }
   /** ADR-860: fast-path re-tiers are suppressed until this frame (set by stampRetierClock). */
@@ -1861,7 +1881,7 @@ export class AtlasManager {
       fetchDecodeFetch: 0, fetchDecodeDecode: 0, uploadAlloc: 0, uploadCopies: 0, uploadMips: 0,
       fitBudgetSearch: 0, fitBudgetResizes: 0, coldAtlasBytes: 0, bodyPages: 0,
       fetchDecodeWait: 0, fetchDecodeLoads: 0, fetchDecodeCacheHits: 0, fetchDecodeNetwork: 0, fetchDecodePeak: 0,
-      resizeChainWait: 0, resizeChainRun: 0, fetchDecodeDecodePeak: 0, retainedCount: 0, retainedBytes: 0, reuseHits: 0, reuseDecodePx: 0, blobHits: 0 };
+      resizeChainWait: 0, resizeChainRun: 0, fetchDecodeDecodePeak: 0, retainedCount: 0, retainedBytes: 0, reuseHits: 0, reuseDecodePx: 0, blobHits: 0, fetchSkips: 0 };
     this.rebuildTimings = undefined;
     // ADR-557: resize-chain totals cover the whole rebuild (snapshot here, read at the end).
     const rzStats0 = { ...resizeStats };
@@ -1901,7 +1921,7 @@ export class AtlasManager {
     // returns already-decoded images (there is no blob to defer), so those rebuilds keep the
     // legacy load-then-resize flow below untouched, as do all direct fitBudget callers.
     const atScalePath = this.loader === defaultImageLoader && typeof createImageBitmap === "function";
-    type BlobImg = { blob: Blob; dims: { width: number; height: number } | null };
+    type BlobImg = { blob: Blob | null; dims: { width: number; height: number } | null }; // ADR-906: null blob = retained fetch-skip, fetched on demand only on reuse mismatch
     type PendingAtlas = { rt: AtlasRT; colour: BlobImg; emis: BlobImg | null; masks: Partial<Record<MaskName, BlobImg>>; legacy: boolean; decoded: boolean; colourUrl: string; emisUrl: string | null };
     const pending: PendingAtlas[] = [];
     const fetchOpt = async (url: string | null | undefined): Promise<Blob | null> => {
@@ -1932,6 +1952,28 @@ export class AtlasManager {
         // keep today's path by construction and are flagged `legacy` (or decoded early, for trim).
         let scale = this.pickScale(a, src);
         const pageUrl = scale === 1 ? src.url : src.pages!.find((p) => p.scale === scale)!.url;
+        // ADR-906: retained fetch-skip. ADR-905 reused the decoded bitmap but still
+        // re-fetched + re-dimmed every resident blob first (blobHits 397 inside the
+        // fetch window), so retention added memory pressure without removing fetch
+        // work. When the retained entry provably matches this rebuild's sources,
+        // skip fetch/dims entirely; blobs are fetched on demand only if the fit
+        // search then changes the fitted size (reuse mismatch, decode phase).
+        { const r = this.retained.get(a.key);
+          if (r && scale === 1 && retainedFetchSkip(r, pageUrl, src.emissiveUrl ?? null, src.masks)) {
+            const maskUrls: AtlasRT["maskUrls"] = { ...r.maskUrls };
+            const rt: AtlasRT = { key: a.key, id: a.id, source: src, img: { width: r.fullW, height: r.fullH } as ImageLike,
+              emis: r.emis ? ({ width: r.fullW, height: r.fullH } as ImageLike) : null, scale, masks: {}, maskUrls, base: 0,
+              count: src.rects ? src.rects.length : a.columns * a.rows, fw: a.frameW, fh: a.frameH, cols: a.columns, layer: 0, px: 0, py: 0 };
+            for (const m of Object.keys(maskUrls) as MaskName[]) rt.masks[m] = { width: r.fullW, height: r.fullH } as ImageLike;
+            list.push(rt);
+            const masks: Partial<Record<MaskName, BlobImg>> = {};
+            for (const m of Object.keys(maskUrls) as MaskName[]) masks[m] = { blob: null, dims: { width: r.fullW, height: r.fullH } };
+            pending.push({ rt, colour: { blob: null, dims: { width: r.fullW, height: r.fullH } },
+              emis: r.emis ? { blob: null, dims: { width: r.fullW, height: r.fullH } } : null, masks,
+              legacy: false, decoded: false, colourUrl: pageUrl, emisUrl: src.emissiveUrl ?? null });
+            ph.fetchSkips++;
+            return;
+          } }
         let fallback = false;
         const colourBlob = await fetchOpt(pageUrl); bail();
         if (!colourBlob && pageUrl === src.url) throw new Error(`image fetch failed: ${src.url}`);
@@ -1939,7 +1981,7 @@ export class AtlasManager {
         const colour: BlobImg = colourBlob
           ? { blob: colourBlob, dims: await pngImageDims(colourBlob) }
           : { blob: await fetchImageBlob(src.url), dims: null }; // the loadOpt fallback retry at scale 1 (throws like load())
-        if (fallback) colour.dims = await pngImageDims(colour.blob);
+        if (fallback) colour.dims = await pngImageDims(colour.blob!);
         const emisBlob = await fetchOpt(src.emissiveUrl);
         const emis: BlobImg | null = emisBlob ? { blob: emisBlob, dims: await pngImageDims(emisBlob) } : null;
         const maskBlobs: Partial<Record<MaskName, BlobImg>> = {}; const maskUrls: AtlasRT["maskUrls"] = {};
@@ -1960,9 +2002,9 @@ export class AtlasManager {
           // Trim needs real pixels at scale 1, and an unreadable colour header needs the real
           // decoded dims for the search: decode fully NOW, exactly as the legacy path does
           // (fitToPage first, then the trim repack), so the search sees the same dims as always.
-          bail(); let img = await decodeImageBlob(colour.blob);
-          let em = emis ? await decodeImageBlob(emis.blob) : null;
-          const mk: AtlasRT["masks"] = {}; for (const m of Object.keys(maskBlobs) as MaskName[]) mk[m] = await decodeImageBlob(maskBlobs[m]!.blob);
+          bail(); let img = await decodeImageBlob(colour.blob!);
+          let em = emis ? await decodeImageBlob(emis.blob!) : null;
+          const mk: AtlasRT["masks"] = {}; for (const m of Object.keys(maskBlobs) as MaskName[]) mk[m] = await decodeImageBlob(maskBlobs[m]!.blob!);
           const fitT0 = now();
           // ADR-752: these are fresh decodes owned by this rebuild: the pre-fit / pre-trim images are freed as soon as
           // their replacement exists (they used to wait for GC, ~1 page of RGBA each through the whole boot)
@@ -2179,8 +2221,14 @@ export class AtlasManager {
               }
               if (r) { this.retained.delete(rt.key); freeImage(r.img); freeImage(r.emis); for (const m of Object.keys(r.masks) as MaskName[]) if (m !== "sheen") freeImage(r.masks[m]); }
             }
+            // ADR-906: fetch-skip mismatch — fetch the blobs now (retained-blob/cache hit).
+            if (!p.colour.blob) { p.colour.blob = await fetchImageBlob(p.colourUrl); bail();
+              if (p.emis && !p.emis.blob) p.emis.blob = await fetchOpt(p.emisUrl);
+              for (const m of Object.keys(p.masks) as MaskName[]) if (!p.masks[m]!.blob) p.masks[m]!.blob = await fetchOpt(rt.maskUrls[m]);
+              if (p.emis && !p.emis.blob) p.emis = null;
+              for (const m of Object.keys(p.masks) as MaskName[]) if (!p.masks[m]!.blob) { delete p.masks[m]; delete rt.masks[m]; delete rt.maskUrls[m]; } }
             const decodeOpt = async (b: BlobImg, s?: { w: number; h: number; q: "high" | "pixelated" }): Promise<ImageLike | null> => {
-              try { return await decodeImageBlob(b.blob, s); } catch (e) { reportRenderError(`atlas optional layer ${rt.key}`, e); return null; }
+              try { return await decodeImageBlob(b.blob!, s); } catch (e) { reportRenderError(`atlas optional layer ${rt.key}`, e); return null; }
             };
             if (!p.legacy && k < 1) {
               // Decode at final scale: target dims are resizeBy's (floor(full * k)), qualities are
@@ -2205,7 +2253,7 @@ export class AtlasManager {
               }
               // Scaled decode failed: fall through to the scale-1 retry (the loadOpt fallback rule).
             }
-            const img = await decodeImageBlob(p.colour.blob); // colour is required: a failure fails the rebuild, as load() did
+            const img = await decodeImageBlob(p.colour.blob!); // colour is required: a failure fails the rebuild, as load() did
             rt.img = img;
             rt.emis = p.emis ? await decodeOpt(p.emis) : null;
             for (const m of Object.keys(p.masks) as MaskName[]) { const im = await decodeOpt(p.masks[m]!); if (im) rt.masks[m] = im; else { delete rt.masks[m]; delete rt.maskUrls[m]; } }
@@ -2299,7 +2347,7 @@ export class AtlasManager {
     if (this.releaseSources) {
       // ADR-905: retain upload-ready bitmaps for the entry settle (pre-entry only).
       const pendByKey = new Map(pending.map((p) => [p.rt.key, p]));
-      const budget = this.textureBudgetMB <= 256 ? 64 * 1048576 : 192 * 1048576;
+      const budget = this.textureBudgetMB <= 256 ? 40 * 1048576 : 128 * 1048576; // ADR-906: combined bitmap+blob cap (was 64+64 MiB held through settle)
       const cands = !livePlaySlicing ? list.filter((a) => { const p = pendByKey.get(a.key); return p && !p.legacy && !p.decoded && a.img && typeof (a.img as { close?: unknown }).close === "function"; }) : [];
       const scored = cands.map((a) => { const p = pendByKey.get(a.key)!;
         const bytes = (a.img!.width * a.img!.height + (a.emis ? a.emis.width * a.emis.height : 0) + (Object.values(a.masks) as ImageLike[]).reduce((t, m) => t + m.width * m.height, 0)) * 4;
@@ -2310,7 +2358,7 @@ export class AtlasManager {
       for (const [key, r] of [...this.retained]) if (!keep.has(key)) { this.retained.delete(key); freeImage(r.img); freeImage(r.emis); for (const m of Object.keys(r.masks) as MaskName[]) if (m !== "sheen") freeImage(r.masks[m]); }
       for (const a of list) {
         if (keep.has(a.key)) { const p = pendByKey.get(a.key)!; const c = scored.find((x) => x.a === a)!;
-          this.retained.set(a.key, { colourUrl: p.colourUrl, emisUrl: p.emisUrl, maskUrls: { ...a.maskUrls }, w: a.img!.width, h: a.img!.height, sideShift: this.sideShift, img: a.img!, emis: a.emis, masks: a.masks, bytes: c.bytes, decodePx: c.decodePx });
+          this.retained.set(a.key, { colourUrl: p.colourUrl, emisUrl: p.emisUrl, maskUrls: { ...a.maskUrls }, w: a.img!.width, h: a.img!.height, fullW: p.colour.dims?.width ?? a.img!.width, fullH: p.colour.dims?.height ?? a.img!.height, sideShift: this.sideShift, img: a.img!, emis: a.emis, masks: a.masks, bytes: c.bytes, decodePx: c.decodePx });
           a.img = { width: a.img!.width, height: a.img!.height } as ImageLike;
           if (a.emis) a.emis = { width: a.emis.width, height: a.emis.height } as ImageLike;
           for (const m of Object.keys(a.masks) as MaskName[]) if (m !== "sheen") a.masks[m] = { width: a.masks[m]!.width, height: a.masks[m]!.height } as ImageLike;

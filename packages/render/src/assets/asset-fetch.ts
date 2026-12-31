@@ -281,11 +281,11 @@ async function withCacheSlot<T>(job: () => Promise<T>): Promise<T> {
 }
 /**
  * ADR-905: bounded in-memory blob retention (entry window). The settle rebuild re-fetches
- * ~450 resident blobs boot just fetched; retaining the compressed bytes (64 MiB LRU by
+ * ~450 resident blobs boot just fetched; retaining the compressed bytes (24 MiB LRU by
  * size) makes changed-atlas decodes and restore fetch-free. Cleared at entry
  * (stampRetierClock via clearRetainedBlobs) so play holds nothing.
  */
-export const BLOB_RETENTION_BUDGET_BYTES = 64 * 1048576;
+export const BLOB_RETENTION_BUDGET_BYTES = 24 * 1048576; // ADR-906: was 64 MiB; combined with bitmap retention it held ~127 MiB through settle
 const retainedBlobs = new Map<string, Blob>();
 let retainedBlobBytes = 0;
 export const retainedBlobStats = { hits: 0, bytes: 0 };
