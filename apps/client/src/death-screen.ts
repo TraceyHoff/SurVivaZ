@@ -86,6 +86,8 @@ export interface DeathScreenOptions {
   getGamepads?: () => readonly (Gamepad | null)[];
   /** ADR-253: camera view quarter (0..3) for the bag compass arrow. */
   view?: () => number;
+  /** ADR-905: false while a loading screen is up — suppress render/input, keep tracking death. */
+  visible?: () => boolean;
 }
 export interface DeathScreen { frame(): void; readonly dead: boolean; readonly el: HTMLElement; readonly compass: HTMLElement; press(): boolean }
 
@@ -115,24 +117,27 @@ export function mountDeathScreen(root: HTMLElement, o: DeathScreenOptions): Deat
   let dead = false; let deadAt = 0; let deathSpot: { x: number; y: number } | undefined; let sentAt: number | undefined; let prevPad = false; let lastLabel = "";
   const isHardcore = (): boolean => { try { return o.hardcore?.() === true; } catch { return false; } };
   const bagEl = el.querySelector<HTMLElement>("p:not(.cause)")!;
+  const suppressed = (): boolean => o.visible !== undefined && !o.visible(); // ADR-905
   const press = (): boolean => {
+    if (suppressed()) return false; // ADR-905: never respawn from behind a loading screen
     if (isHardcore()) { o.onLeave?.(); return true; }
     const s = deathUiState(dead, deadAt, now(), sentAt); if (!s.ready) return false;
     sentAt = now(); const ok = o.respawn(); if (!ok) sentAt = undefined; update(); return ok;
   };
   btn.addEventListener("click", (e) => { e.preventDefault(); press(); });
   addEventListener("keydown", (e) => {
-    if (!dead) return;
+    if (!dead || suppressed()) return; // ADR-905: loading screen keeps its keys
     // ADR-213: Edge on Xbox sends the controller as keys (GamepadA / GamepadMenu / keyCode 195/207)
     const pk = padKeyEdge(e); if (pk !== undefined) { e.preventDefault(); e.stopImmediatePropagation(); if (pk === "A" || pk === "START") press(); return; }
     if (e.code === "Enter" || e.code === "Space" || e.code === "KeyR" || e.code === "NumpadEnter") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) press(); }
     else if (e.code === "Escape" || e.code === "Tab") { e.preventDefault(); e.stopPropagation(); } // nothing else to open while dead
   }, true);
-  addEventListener("keyup", (e) => { if (dead) padKeyEdge(e); }, true);
+  addEventListener("keyup", (e) => { if (dead && !suppressed()) padKeyEdge(e); }, true); // ADR-905
   const pads = (): readonly (Gamepad | null)[] => { try { return o.getGamepads?.() ?? (typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : []); } catch { return []; } };
   function update(): void {
     const s = deathUiState(dead, deadAt, now(), sentAt);
-    setHidden(el, !dead); setData(el, "ready", s.ready ? "1" : "0");
+    setHidden(el, !dead || suppressed()); // ADR-905
+    setData(el, "ready", s.ready ? "1" : "0");
     if (isHardcore()) {
       if (lastLabel !== "hardcore") {
         lastLabel = "hardcore"; btn.textContent = "Return to menu"; setDisabled(btn, false);
@@ -143,7 +148,7 @@ export function mountDeathScreen(root: HTMLElement, o: DeathScreenOptions): Deat
     const label = s.pending ? "Respawning…" : s.secondsLeft > 0 ? `Respawn in ${s.secondsLeft}` : "Respawn";
     if (label !== lastLabel) { btn.textContent = label; lastLabel = label; }
     setDisabled(btn, !s.ready);
-    if (s.ready && dead && document.activeElement !== btn) btn.focus();
+    if (s.ready && dead && !suppressed() && document.activeElement !== btn) btn.focus(); // ADR-905
   }
   function frame(): void {
     const w = o.world(); const p = o.player();
@@ -152,7 +157,7 @@ export function mountDeathScreen(root: HTMLElement, o: DeathScreenOptions): Deat
     else if (!isDead && dead) { dead = false; sentAt = undefined; (document.activeElement as HTMLElement | null)?.blur?.(); }
     if (dead) {
       const g = navPad(pads as never), pad = padHeld(g, "A") || padHeld(g, "START"); // ADR-213: merged + mapping "" normalised
-      if (pad && !prevPad) press();
+      if (pad && !prevPad && !suppressed()) press(); // ADR-905
       prevPad = pad;
     } else prevPad = false;
     update();
@@ -163,7 +168,7 @@ export function mountDeathScreen(root: HTMLElement, o: DeathScreenOptions): Deat
     // no bag is there (looted / despawned / nothing dropped), stop.
     if (!seen && deathSpot && t && Math.hypot(t.x - deathSpot.x, t.y - deathSpot.y) < 12 && !dead) deathSpot = undefined;
     const bag = seen ?? deathSpot;
-    if (!t || !bag) { setHidden(compass, true); return; }
+    if (!t || !bag || suppressed()) { setHidden(compass, true); return; } // ADR-905
     const b = bagBearing(t, bag, o.view?.() ?? 0); const d = Math.round(b.dist);
     setHidden(compass, d < 2 && !dead); setData(compass, "dist", String(d));
     setText(compass.querySelector(".dist")!, `${d} m`); setText(compass.querySelector(".lbl")!, seen ? "Your bag" : "Where you fell");

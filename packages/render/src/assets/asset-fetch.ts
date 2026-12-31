@@ -139,6 +139,7 @@ export function resetAssetFetchForTests(): void {
   cacheActive = 0; cacheWaiters.length = 0; // ADR-904
   decodeSlotStats.inFlight = 0; decodeSlotStats.peak = 0;
   cacheStoreMemo.clear(); // ADR-899
+  clearRetainedBlobs(); retainedBlobStats.hits = 0; retainedBlobStats.bytes = 0; // ADR-905
 }
 
 /**
@@ -278,8 +279,28 @@ async function withCacheSlot<T>(job: () => Promise<T>): Promise<T> {
   cacheActive++;
   try { return await job(); } finally { cacheActive--; cacheWaiters.shift()?.(); }
 }
+/**
+ * ADR-905: bounded in-memory blob retention (entry window). The settle rebuild re-fetches
+ * ~450 resident blobs boot just fetched; retaining the compressed bytes (64 MiB LRU by
+ * size) makes changed-atlas decodes and restore fetch-free. Cleared at entry
+ * (stampRetierClock via clearRetainedBlobs) so play holds nothing.
+ */
+export const BLOB_RETENTION_BUDGET_BYTES = 64 * 1048576;
+const retainedBlobs = new Map<string, Blob>();
+let retainedBlobBytes = 0;
+export const retainedBlobStats = { hits: 0, bytes: 0 };
+export function clearRetainedBlobs(): void { retainedBlobs.clear(); retainedBlobBytes = 0; retainedBlobStats.bytes = 0; }
+function retainBlob(url: string, b: Blob): void {
+  if (b.size > BLOB_RETENTION_BUDGET_BYTES) return;
+  const prev = retainedBlobs.get(url); if (prev) { retainedBlobBytes -= prev.size; retainedBlobs.delete(url); }
+  retainedBlobs.set(url, b); retainedBlobBytes += b.size;
+  while (retainedBlobBytes > BLOB_RETENTION_BUDGET_BYTES) { const k = retainedBlobs.keys().next().value as string; retainedBlobBytes -= retainedBlobs.get(k)!.size; retainedBlobs.delete(k); }
+  retainedBlobStats.bytes = retainedBlobBytes;
+}
 /** ADR-904: blob for `url` — Cache Storage hit on the cache lane, else the 8-slot fetch path. */
 export async function assetFetchBlob(url: string, onWorkMs?: (ms: number) => void): Promise<Blob> {
+  const kept = retainedBlobs.get(url);
+  if (kept) { retainedBlobs.delete(url); retainedBlobs.set(url, kept); retainedBlobStats.hits++; return kept; } // ADR-905 LRU touch
   if (!/^(blob|data):/i.test(url)) {
     const hit = await withCacheSlot(async () => {
       const w0 = nowMs();
@@ -287,7 +308,7 @@ export async function assetFetchBlob(url: string, onWorkMs?: (ms: number) => voi
       const cache = await cacheStore(url);
       try { const m = cache ? await cache.match(cacheKeyOf(url)) : undefined; const b = m ? await m.blob() : null; if (b) onWorkMs?.(nowMs() - w0); return b; } catch { return null; }
     });
-    if (hit) { assetSourceStats.cacheHits++; return hit; }
+    if (hit) { assetSourceStats.cacheHits++; retainBlob(url, hit); return hit; } // ADR-905
   }
   return withAssetSlot(async () => {
     const w0 = nowMs();
@@ -295,6 +316,7 @@ export async function assetFetchBlob(url: string, onWorkMs?: (ms: number) => voi
     if (!res.ok) throw new Error(`image fetch failed ${res.status}: ${url}`);
     const b = await res.blob();
     onWorkMs?.(nowMs() - w0);
+    retainBlob(url, b); // ADR-905
     return b;
   });
 }

@@ -57,6 +57,9 @@ export function defaultIdleSchedule(fn: (remainingMs: number, timedOut?: boolean
   else setTimeout(() => fn(0, true), 250);
 }
 /** Run the units in order, each in its own idle slot(s). Returns a cancel function. A failing unit is skipped, never thrown. */
+/** ADR-905: diag sink for warm work (long-frame `warm` phase); null in normal play. */
+let warmSink: ((name: string, ms: number) => void) | null = null;
+export function setWarmPhaseSink(fn: ((name: string, ms: number) => void) | null): void { warmSink = fn; }
 export function runWarmQueue(units: readonly WarmUnit[], o: WarmOptions = {}): () => void {
   const schedule = o.schedule ?? defaultIdleSchedule;
   const minIdle = o.minIdleMs ?? 8, slice = o.sliceMs ?? 4;
@@ -70,10 +73,12 @@ export function runWarmQueue(units: readonly WarmUnit[], o: WarmOptions = {}): (
       // ADR-860: a one-shot build needs a genuinely idle slot with room, or a timeout slot
       // while frames are in budget; anything else re-arms and waits (see the header).
       if (!timedOut && remaining < (u.minStartMs ?? 25)) { schedule(tick); return; }
-      if (timedOut && (o.overBudget?.() ?? false)) { schedule(tick); return; }
+      if (timedOut && (!o.overBudget || o.overBudget())) { schedule(tick); return; } // ADR-905: no probe = no timeout start
     } else if (!timedOut && remaining < minIdle) { schedule(tick); return; } // sliceable: a timeout slot still runs its bounded slice
     let done = true;
+    const w0 = warmSink ? performance.now() : 0;
     try { done = u.run(slice); } catch (e) { o.onError?.(u.name, e); done = true; }
+    if (warmSink) warmSink(u.name, performance.now() - w0); // ADR-905
     if (done) i++;
     if (i >= units.length) { o.onDone?.(); return; }
     schedule(tick);

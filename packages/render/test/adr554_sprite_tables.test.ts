@@ -20,6 +20,7 @@ vi.mock("../src/assets/asset-fetch.js", () => ({
     blob: async () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }),
   }),
   assetBytes: async (_url: string) => new ArrayBuffer(8),
+    retainedBlobStats: { hits: 0, bytes: 0 }, clearRetainedBlobs: () => {}, // ADR-905
   assetFetchBlob: async (_url: string, onWork?: (ms: number) => void) => { const t0 = performance.now(); const b = new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }); onWork?.(performance.now() - t0); return b; }, // ADR-904
   withAssetSlot: (fn: () => Promise<unknown>) => fn(),
   // ADR-559: atlasManager imports the decode slot + stats; identity stub, never updated.

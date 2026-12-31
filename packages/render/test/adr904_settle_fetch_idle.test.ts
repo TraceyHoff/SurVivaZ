@@ -39,7 +39,7 @@ describe("ADR-904 settle fetch + idle other", () => {
     const hits = await Promise.all(Array.from({ length: 16 }, () => assetFetchBlob("https://x/a.png")));
     for (const h of hits) expect(new Uint8Array(await h.arrayBuffer())[0]).toBe(1);
     expect(n).toBe(1); // no new network
-    expect(assetSourceStats.cacheHits).toBe(16);
+    expect(assetSourceStats.cacheHits).toBe(0); // ADR-905: retained blobs serve repeats before the cache lane
     expect(assetSlotStats.waits).toBe(waits0); // hits never queued for a network slot
   });
 

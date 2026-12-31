@@ -38,7 +38,7 @@ import { trimGridAtlas, type TrimFrame } from "./trimAtlas.js";
 import { PageLRU, PRIO_NEAR, VramAccountant, rgbaBytes, type VramStats } from "../gl/vram.js";
 import { blockBytes, GL_FORMAT, ktx2Target, loadKtx2, loadKtx2Rgba, type Ktx2Target } from "./ktx2.js";
 import { downscaleRgbaBox, encodePalette } from "./palette.js";
-import { assetFetchBlob, assetSlotStats, assetSourceStats, decodeSlotStats, isLazyDollPageKey, resetAssetSlotPeak, resetDecodeSlotPeak, withDecodeSlot } from "./asset-fetch.js";
+import { assetFetchBlob, assetSlotStats, assetSourceStats, clearRetainedBlobs, decodeSlotStats, isLazyDollPageKey, resetAssetSlotPeak, resetDecodeSlotPeak, retainedBlobStats, withDecodeSlot } from "./asset-fetch.js";
 import { WARMUP_MAX_PAGES, WARMUP_POLL_MS, WARMUP_PRIO, WARMUP_WINDOW_MS, isWarmupCandidate, sortWarmupKeys, warmupPageBudget, type WarmupResult } from "./warmup.js";
 import type { CompressedTextureSupport } from "../gl/capabilities.js";
 import type { AtlasGl } from "./atlasGl.js";
@@ -110,6 +110,7 @@ export interface AtlasRT { key: string; id: number; source: AtlasSource; img: Im
   /** budget tier: cold art is downscaled before hot art (see fitBudget) */ cold?: boolean;
   /** ADR-512: trim-repacked grid atlas: per frame, its rect in the packed page and its offset inside the grid cell (1x px) */ trim?: TrimFrame[];
   /** ADR-558: images were decoded ONCE at fitBudget's final scale (decode-at-scale); the fit resize pass skips this atlas. */ preScaled?: boolean;
+  /** ADR-905: side images already at side-array size (retained bitmap reuse); halveSide skips. */ sideDone?: boolean;
   /** ADR-558: the per-atlas scale planFit chose for this rebuild (1 = full res); set by planFit, read by the decode/resize step. */ fitK?: number;
   /** explicit dirFrames rects (deduped), frame-table entries n0.. after the grid/TexturePacker frames */ extra?: { n0: number; rects: DirFrameRect[]; byKey: Map<string, number>; /** ADR-190: same index by rect object (no string key per lookup) */ byRect: Map<DirFrameRect, number> } }
 /** One streaming pool (wearables, vehicles): own slot geometry, layers and LRU; all pools share the VRAM accountant. */
@@ -752,7 +753,7 @@ export async function resizeTintMask(im: ImageLike | ImageData, w: number, h: nu
 async function halveSide(list: AtlasRT[], shift: number = SIDE_SHIFT): Promise<boolean> {
   if (typeof createImageBitmap !== "function" || shift === 0) return false;
   const k = 1 / (1 << shift);
-  await Promise.all(list.map(async (a) => { if (a.emis) a.emis = await resizeBy(a.emis, k, "high"); for (const m of Object.keys(a.masks) as MaskName[]) { const src = a.masks[m]!; a.masks[m] = m === "tintmask" ? await resizeTintMask(src, Math.max(1, Math.floor(src.width * k)), Math.max(1, Math.floor(src.height * k))) : await resizeBy(src, k, "pixelated"); } }));
+  await Promise.all(list.map(async (a) => { if (a.sideDone) return; if (a.emis) a.emis = await resizeBy(a.emis, k, "high"); for (const m of Object.keys(a.masks) as MaskName[]) { const src = a.masks[m]!; a.masks[m] = m === "tintmask" ? await resizeTintMask(src, Math.max(1, Math.floor(src.width * k)), Math.max(1, Math.floor(src.height * k))) : await resizeBy(src, k, "pixelated"); } }));
   return true;
 }
 
@@ -1363,7 +1364,8 @@ export class AtlasManager {
     fetchDecodeFetch: number; fetchDecodeDecode: number; uploadAlloc: number; uploadCopies: number; uploadMips: number;
     fitBudgetSearch: number; fitBudgetResizes: number; coldAtlasBytes: number; bodyPages: number;
     fetchDecodeWait: number; fetchDecodeLoads: number; fetchDecodeCacheHits: number; fetchDecodeNetwork: number; fetchDecodePeak: number;
-    resizeChainWait: number; resizeChainRun: number; fetchDecodeDecodePeak: number } | undefined = undefined;
+    resizeChainWait: number; resizeChainRun: number; fetchDecodeDecodePeak: number;
+    retainedCount: number; retainedBytes: number; reuseHits: number; reuseDecodePx: number; blobHits: number } | undefined = undefined;
   /** Override the hot/cold budget tier per atlas key (default defaultAtlasTier). */
   atlasTier?: (key: string, info: { bodies: boolean; wearShare: number }) => AtlasTier;
   /** Atlas keys used recently (renderer marks them); always treated hot at the next rebuild. */
@@ -1580,7 +1582,11 @@ export class AtlasManager {
    *  stays off for one full min-gap window after entry, because settleForEntry only covers the
    *  sheets the entry drain drew — a sheet streaming in just after the overlay lifts otherwise
    *  re-armed the fast path and rebuilt ~5 s into play anyway. */
-  stampRetierClock(frame: number): void { if (frame > this.retierAt) this.retierAt = frame; const g = frame + RETIER_ENTRY_GRACE_FRAMES; if (g > this.retierGraceUntil) this.retierGraceUntil = g; this.warmHoldUntilFrame = Math.max(this.warmHoldUntilFrame, frame + WARM_ENTRY_HOLD_FRAMES); markLivePlaySlicing(); }
+  /** ADR-905: decoded-bitmap retention, entry window only (boot -> settle). Exact-match reuse
+   *  only; budget 64 MiB at <=256 MB texture budgets, 192 MiB above, decode-density selection. */
+  private retained = new Map<string, { colourUrl: string; emisUrl: string | null; maskUrls: Partial<Record<MaskName, string>>; w: number; h: number; sideShift: number; img: ImageLike; emis: ImageLike | null; masks: Partial<Record<MaskName, ImageLike>>; bytes: number; decodePx: number }>();
+  private releaseRetained(): void { if (!this.retained) { clearRetainedBlobs(); return; } for (const r of this.retained.values()) { freeImage(r.img); freeImage(r.emis); for (const m of Object.keys(r.masks) as MaskName[]) if (m !== "sheen") freeImage(r.masks[m]); } this.retained.clear(); clearRetainedBlobs(); }
+  stampRetierClock(frame: number): void { this.releaseRetained(); if (frame > this.retierAt) this.retierAt = frame; const g = frame + RETIER_ENTRY_GRACE_FRAMES; if (g > this.retierGraceUntil) this.retierGraceUntil = g; this.warmHoldUntilFrame = Math.max(this.warmHoldUntilFrame, frame + WARM_ENTRY_HOLD_FRAMES); markLivePlaySlicing(); }
   /** ADR-860: fast-path re-tiers are suppressed until this frame (set by stampRetierClock). */
   private retierGraceUntil = -Infinity;
   /** Rebuild so recently drawn atlases move to the hot (full-res) tier; at most once per `minGap` frames. */
@@ -1845,6 +1851,7 @@ export class AtlasManager {
     }
   }
   private async rebuildInner(registry: AssetRegistry, sources: Map<string, AtlasSource>, seq: number, liveSnap: ReturnType<AtlasManager["liveLayoutSnap"]>): Promise<void> {
+    this.retained ??= new Map(); // ADR-905 (prototype-created managers in tests)
     this.packMemo.clear(); // ADR-554: pack placements are memoised per rebuild only
     this.builtGroundPin = `${this.groundPinSeason}|${this.groundPinSeason2 ?? ""}`;
     // ADR-380: per-phase ms for the ?diag=1 boot split (fetchDecode = fetch + decode + fitToPage of the resident
@@ -1854,7 +1861,7 @@ export class AtlasManager {
       fetchDecodeFetch: 0, fetchDecodeDecode: 0, uploadAlloc: 0, uploadCopies: 0, uploadMips: 0,
       fitBudgetSearch: 0, fitBudgetResizes: 0, coldAtlasBytes: 0, bodyPages: 0,
       fetchDecodeWait: 0, fetchDecodeLoads: 0, fetchDecodeCacheHits: 0, fetchDecodeNetwork: 0, fetchDecodePeak: 0,
-      resizeChainWait: 0, resizeChainRun: 0, fetchDecodeDecodePeak: 0 };
+      resizeChainWait: 0, resizeChainRun: 0, fetchDecodeDecodePeak: 0, retainedCount: 0, retainedBytes: 0, reuseHits: 0, reuseDecodePx: 0, blobHits: 0 };
     this.rebuildTimings = undefined;
     // ADR-557: resize-chain totals cover the whole rebuild (snapshot here, read at the end).
     const rzStats0 = { ...resizeStats };
@@ -1888,13 +1895,14 @@ export class AtlasManager {
     // ADR-548: fetch/decode delta over exactly this rebuild's loads (imageLoadStats is module-global).
     const fdStats0 = { ...imageLoadStats }; let fitToPageMs = 0;
     // ADR-557: slot/source deltas over the same window; the peak window restarts here.
-    const slotStats0 = { ...assetSlotStats }; const srcStats0 = { ...assetSourceStats }; resetAssetSlotPeak(); resetDecodeSlotPeak(); // ADR-559: decode peak window restarts with the slot window
+    const slotStats0 = { ...assetSlotStats }; const srcStats0 = { ...assetSourceStats }; const blobHits0 = retainedBlobStats.hits; // ADR-905
+    resetAssetSlotPeak(); resetDecodeSlotPeak(); // ADR-559: decode peak window restarts with the slot window
     // ADR-558: decode-at-scale engages only on the production loader path. A custom imageLoader
     // returns already-decoded images (there is no blob to defer), so those rebuilds keep the
     // legacy load-then-resize flow below untouched, as do all direct fitBudget callers.
     const atScalePath = this.loader === defaultImageLoader && typeof createImageBitmap === "function";
     type BlobImg = { blob: Blob; dims: { width: number; height: number } | null };
-    type PendingAtlas = { rt: AtlasRT; colour: BlobImg; emis: BlobImg | null; masks: Partial<Record<MaskName, BlobImg>>; legacy: boolean; decoded: boolean };
+    type PendingAtlas = { rt: AtlasRT; colour: BlobImg; emis: BlobImg | null; masks: Partial<Record<MaskName, BlobImg>>; legacy: boolean; decoded: boolean; colourUrl: string; emisUrl: string | null };
     const pending: PendingAtlas[] = [];
     const fetchOpt = async (url: string | null | undefined): Promise<Blob | null> => {
       if (!url) return null;
@@ -1946,7 +1954,7 @@ export class AtlasManager {
         const sideMismatch = (emis !== null && (emis.dims === null || colour.dims === null || emis.dims.width !== colour.dims.width || emis.dims.height !== colour.dims.height))
           || (Object.values(maskBlobs) as BlobImg[]).some((s) => s.dims === null || colour.dims === null || s.dims.width !== colour.dims.width || s.dims.height !== colour.dims.height);
         const trimEligible = this.trimAtlases && TRIM_ATLAS_RE.test(a.key) && !src.rects && scale === 1 && !maskBlobs.sheen && !maskBlobs.sway && !dirRectAtlases.has(a.key);
-        const p: PendingAtlas = { rt, colour, emis, masks: maskBlobs, legacy: fallback || scale !== 1 || sideMismatch, decoded: false };
+        const p: PendingAtlas = { rt, colour, emis, masks: maskBlobs, legacy: fallback || scale !== 1 || sideMismatch, decoded: false, colourUrl: fallback ? src.url : pageUrl, emisUrl: src.emissiveUrl ?? null };
         pending.push(p);
         if (trimEligible || !colour.dims) {
           // Trim needs real pixels at scale 1, and an unreadable colour header needs the real
@@ -2006,7 +2014,7 @@ export class AtlasManager {
     ph.fetchDecodeLoads += imageLoadStats.loads - fdStats0.loads;
     ph.fetchDecodeCacheHits += assetSourceStats.cacheHits - srcStats0.cacheHits;
     ph.fetchDecodeNetwork += assetSourceStats.networkFetches - srcStats0.networkFetches;
-    ph.fetchDecodePeak = Math.max(ph.fetchDecodePeak, assetSlotStats.peak);
+    ph.fetchDecodePeak = Math.max(ph.fetchDecodePeak, assetSlotStats.peak); ph.blobHits += retainedBlobStats.hits - blobHits0; // ADR-905
     ph.fetchDecodeDecodePeak = Math.max(ph.fetchDecodeDecodePeak, decodeSlotStats.peak); // ADR-559
     const layT0 = now();
     list.sort((a, b) => a.id - b.id); lazyList.sort((a, b) => a.id - b.id);
@@ -2155,6 +2163,22 @@ export class AtlasManager {
             if (p.decoded) return; // trim / unreadable-header atlases were decoded in the load phase
             bail();
             const rt = p.rt; const k = rt.fitK ?? 1;
+            // ADR-905: exact-match retained reuse (non-legacy only); mismatch closes pre-decode.
+            { const r = this.retained.get(rt.key);
+              if (r && !p.legacy && p.colour.dims) {
+                const cw = k < 1 ? Math.max(1, Math.floor(p.colour.dims.width * k)) : p.colour.dims.width;
+                const ch = k < 1 ? Math.max(1, Math.floor(p.colour.dims.height * k)) : p.colour.dims.height;
+                const masksMatch = (Object.keys(p.masks) as MaskName[]).every((m) => r.maskUrls[m] === rt.maskUrls[m]) && Object.keys(r.maskUrls).length === Object.keys(rt.maskUrls).length;
+                if (r.colourUrl === p.colourUrl && r.emisUrl === p.emisUrl && masksMatch && r.w === cw && r.h === ch && r.sideShift === this.sideShift) {
+                  this.retained.delete(rt.key);
+                  rt.img = r.img; rt.emis = r.emis; rt.masks = r.masks; rt.sideDone = true;
+                  if (k < 1) { rt.scale *= k; rt.preScaled = true; }
+                  ph.reuseHits++; ph.reuseDecodePx += r.decodePx;
+                  return;
+                }
+              }
+              if (r) { this.retained.delete(rt.key); freeImage(r.img); freeImage(r.emis); for (const m of Object.keys(r.masks) as MaskName[]) if (m !== "sheen") freeImage(r.masks[m]); }
+            }
             const decodeOpt = async (b: BlobImg, s?: { w: number; h: number; q: "high" | "pixelated" }): Promise<ImageLike | null> => {
               try { return await decodeImageBlob(b.blob, s); } catch (e) { reportRenderError(`atlas optional layer ${rt.key}`, e); return null; }
             };
@@ -2272,7 +2296,28 @@ export class AtlasManager {
     // holding them in this.atlases until the next rebuild and leaving them to GC. Xbox Edge measured ~1 GB of unclosed
     // decoded bitmaps across the boot rebuilds. Every rebuild decodes fresh from blobs, so nothing reads them again;
     // the sheen mask stays (dripPoint reads its pixels lazily). Dims stay as {width, height} stubs.
-    if (this.releaseSources) for (const a of list) releaseAtlasImages(a);
+    if (this.releaseSources) {
+      // ADR-905: retain upload-ready bitmaps for the entry settle (pre-entry only).
+      const pendByKey = new Map(pending.map((p) => [p.rt.key, p]));
+      const budget = this.textureBudgetMB <= 256 ? 64 * 1048576 : 192 * 1048576;
+      const cands = !livePlaySlicing ? list.filter((a) => { const p = pendByKey.get(a.key); return p && !p.legacy && !p.decoded && a.img && typeof (a.img as { close?: unknown }).close === "function"; }) : [];
+      const scored = cands.map((a) => { const p = pendByKey.get(a.key)!;
+        const bytes = (a.img!.width * a.img!.height + (a.emis ? a.emis.width * a.emis.height : 0) + (Object.values(a.masks) as ImageLike[]).reduce((t, m) => t + m.width * m.height, 0)) * 4;
+        const decodePx = (p.colour.dims ? p.colour.dims.width * p.colour.dims.height : a.img!.width * a.img!.height) * (1 + (p.emis ? 1 : 0) + Object.keys(p.masks).length);
+        return { a, p, bytes, decodePx, score: decodePx / Math.max(1, bytes) }; }).sort((x, y) => y.score - x.score);
+      const keep = new Set<string>(); let keptBytes = 0;
+      for (const c of scored) { if (keptBytes + c.bytes > budget) continue; keep.add(c.a.key); keptBytes += c.bytes; }
+      for (const [key, r] of [...this.retained]) if (!keep.has(key)) { this.retained.delete(key); freeImage(r.img); freeImage(r.emis); for (const m of Object.keys(r.masks) as MaskName[]) if (m !== "sheen") freeImage(r.masks[m]); }
+      for (const a of list) {
+        if (keep.has(a.key)) { const p = pendByKey.get(a.key)!; const c = scored.find((x) => x.a === a)!;
+          this.retained.set(a.key, { colourUrl: p.colourUrl, emisUrl: p.emisUrl, maskUrls: { ...a.maskUrls }, w: a.img!.width, h: a.img!.height, sideShift: this.sideShift, img: a.img!, emis: a.emis, masks: a.masks, bytes: c.bytes, decodePx: c.decodePx });
+          a.img = { width: a.img!.width, height: a.img!.height } as ImageLike;
+          if (a.emis) a.emis = { width: a.emis.width, height: a.emis.height } as ImageLike;
+          for (const m of Object.keys(a.masks) as MaskName[]) if (m !== "sheen") a.masks[m] = { width: a.masks[m]!.width, height: a.masks[m]!.height } as ImageLike;
+        } else releaseAtlasImages(a);
+      }
+      ph.retainedCount = this.retained.size; ph.retainedBytes = [...this.retained.values()].reduce((t, r) => t + r.bytes, 0);
+    }
     list.push(...lazyList);
     // sprite runtime tables (ADR-380: buildSpriteTables — Map lookups, byte-identical to the old list.find loop)
     // ADR-554: cached across rebuilds with an unchanged registry (same object + same atlas-id list)
@@ -4531,7 +4576,7 @@ export class AtlasManager {
     return this.atlases.map((a) => ({ key: a.key, id: a.id, count: a.count, image: a.img, emissive: a.emis, ...(a.trim ? { rects: a.trim.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h, ax: -t.dx, ay: -t.dy })) } : a.source.rects ? { rects: a.source.rects } : {}), fw: a.fw, fh: a.fh, cols: a.cols, scale: a.scale, masks: { ...a.maskUrls } }));
   }
 
-  dispose(): void {
+  dispose(): void { this.releaseRetained(); // ADR-905
     if (this.isDisposed) return; // ADR-848: idempotent (an abort teardown and the owner's dispose may both land)
     this.isDisposed = true; this.gen++; this.queue = []; // in-flight page-ins finish as no-ops (gen check)
     if (this.ctxCanvas) { this.ctxCanvas.removeEventListener("webglcontextlost", this.onCtxLost); this.ctxCanvas.removeEventListener("webglcontextrestored", this.onCtxRestored); this.ctxCanvas = undefined; }

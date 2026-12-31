@@ -25,6 +25,7 @@ vi.mock("../src/assets/asset-fetch.js", () => {
       return { ok: true, status: 200, blob: async () => { await new Promise((r) => setTimeout(r, 1)); return new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }); } };
     },
     assetBytes: async (_url: string) => new ArrayBuffer(8),
+    retainedBlobStats: { hits: 0, bytes: 0 }, clearRetainedBlobs: () => {}, // ADR-905
     assetFetchBlob: async (url: string, onWork?: (ms: number) => void) => { const t0 = performance.now(); assetSourceStats.networkFetches++; fetched.push(url); await new Promise((r) => setTimeout(r, 1)); const b = new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }); onWork?.(performance.now() - t0); return b; }, // ADR-904
     withAssetSlot: async (fn: () => Promise<unknown>) => {
       const t0 = performance.now();

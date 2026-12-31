@@ -34,6 +34,7 @@ vi.mock("../src/assets/asset-fetch.js", () => {
       };
     },
     assetBytes: async (_url: string) => new ArrayBuffer(8),
+    retainedBlobStats: { hits: 0, bytes: 0 }, clearRetainedBlobs: () => {}, // ADR-905
     assetFetchBlob: async (_url: string, onWork?: (ms: number) => void) => { // ADR-904: mock is network-only, so slot-bound like production misses
       const w0 = performance.now();
       if (active >= 8) { assetSlotStats.waits++; await new Promise<void>((r) => waiters.push(r)); }

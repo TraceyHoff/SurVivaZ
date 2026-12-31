@@ -30,6 +30,7 @@ import { BUILD_HASH, errorLog, installGlobalErrorCapture, logRecoverable } from 
 import { dynImport, raceDeadline } from "./stale-build.js"; // ADR-681: lazy imports heal deploy skew by reloading once
 import { assetBytes, assetCacheName, assetHashGate, versionedAssetUrl, setAssetCacheVersion, loadAssetContentHashes, contentHashOf, setRenderErrorSink, Sprite, planCacheStats, packStats } from "@engine/render";
 import { startDiag } from "./diag.js";
+import { setWarmPhaseSink } from "./panel-warm.js"; // ADR-905
 import { PERF_DEFAULT_MS, PERF_SEED, PERF_SETUP_TIMEOUT_MS, markPerfError, parsePerfParam, perfDbName, perfMsOverride, perfSlot, runPerfScenario, type PerfScenario } from "./perf-scenarios.js"; // ADR-894
 import { installFullscreenRestore, exitFullscreen } from "./fullscreen.js";
 import { uiRoot, safeAreaInsets } from "./ui-root.js";
@@ -533,6 +534,7 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
         const t = world.get(e, Transform)!; const bp = world.get(e, BuildPiece)!;
         const def = defs.pieces.get(bp.type); if (!def) continue;
         pieces.push({ key: def.key, x: t.x, y: t.y, z: t.z, rot: bp.rot, tier: bp.tier, variant: bp.variant });
+if (diag) setWarmPhaseSink((_n, ms) => diag.phase("warm", ms)); // ADR-905
       }
       return structureDumpText({ center: { x: pt.x, y: pt.y }, view: iso?.renderer.camera.view ?? 0, pieces,
         heightAt: (tx, ty) => { const c = tiles.getChunk(tileToChunk(tx), tileToChunk(ty)); return c ? c.height[tileToLocal(ty) * CHUNK_SIZE + tileToLocal(tx)] : undefined; } });
@@ -597,7 +599,7 @@ function hotbarInput(): void {
 /** Per input update: build mode, and the shared Interact action (E / pad X / touch interact) opening stall / wardrobe panels. */
 function onUiFrame(): void {
   inGameplay = false;
-  { const t = performance.now(); if (t - hotbarT > 120) { hotbarT = t; hotbar.update(hotbarVisible()); compassHud.update(hotbarVisible()); } } // ADR-179 (rebuilds only on change)
+  { const t = performance.now(); if (t - hotbarT > 120) { hotbarT = t; hotbar.update(hotbarVisible()); compassHud.update(hotbarVisible() && enteredWorld && !document.querySelector(".boot")); } } // ADR-905: no compass on loading screens // ADR-179 (rebuilds only on change)
   if (input.pressed("ToggleMap")) menus?.toggle("map");
   if (deathUi?.dead) { buildMode.stop(); return; } // ADR-153: dead: only the death screen takes input
   maybeOpenEntryGuide(); // ADR-873
@@ -1073,7 +1075,7 @@ const drainFirstView = async (progress?: (fraction: number, label: string) => vo
   if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (SAFETY bound fired: settle stalled)" : ""}`);
   loadCost.note(`entry drain total ${r.ms}ms (settle ${r.settleMs ?? 0}ms, ${r.slices ?? 0} slice(s))`); // ADR-902 attribution
   { const rt = (iso?.renderer.atlas as unknown as { rebuildTimings?: Record<string, number> } | undefined)?.rebuildTimings; // ADR-903: settle interior (last rebuild)
-    if (rt && r.settles) loadCost.note(`settle phases fetch ${Math.round(rt.fetchDecode ?? 0)} fit ${Math.round(rt.fitBudget ?? 0)} (search ${Math.round(rt.fitBudgetSearch ?? 0)} resizes ${Math.round(rt.fitBudgetResizes ?? 0)}) layout ${Math.round(rt.layout ?? 0)} upload ${Math.round(rt.upload ?? 0)} tables ${Math.round(rt.tables ?? 0)} bodies ${Math.round(rt.bodies ?? 0)} restore ${Math.round(rt.restore ?? 0)} resizeWait ${Math.round(rt.resizeChainWait ?? 0)} resizeRun ${Math.round(rt.resizeChainRun ?? 0)} loads ${rt.fetchDecodeLoads ?? 0} cache ${rt.fetchDecodeCacheHits ?? 0} net ${rt.fetchDecodeNetwork ?? 0}`); }
+    if (rt && r.settles) loadCost.note(`settle phases fetch ${Math.round(rt.fetchDecode ?? 0)} fit ${Math.round(rt.fitBudget ?? 0)} (search ${Math.round(rt.fitBudgetSearch ?? 0)} resizes ${Math.round(rt.fitBudgetResizes ?? 0)}) layout ${Math.round(rt.layout ?? 0)} upload ${Math.round(rt.upload ?? 0)} tables ${Math.round(rt.tables ?? 0)} bodies ${Math.round(rt.bodies ?? 0)} restore ${Math.round(rt.restore ?? 0)} resizeWait ${Math.round(rt.resizeChainWait ?? 0)} resizeRun ${Math.round(rt.resizeChainRun ?? 0)} loads ${rt.fetchDecodeLoads ?? 0} cache ${rt.fetchDecodeCacheHits ?? 0} net ${rt.fetchDecodeNetwork ?? 0} retained ${rt.retainedCount ?? 0}/${Math.round((rt.retainedBytes ?? 0) / 1048576)}MB reuse ${rt.reuseHits ?? 0} blobHits ${rt.blobHits ?? 0}`); } // ADR-905
   if (r.capped) { loadCost.note("entry drain SAFETY bound fired: entered with the first view unfinished"); progress?.(1, "Loading took too long — entering anyway"); }
   if (r.retierDueOutstanding) loadCost.note("entry re-tier still due after max settles (futile plan); in-game re-tier will follow");
   diag?.noteDrain({ settleCapped: !!r.settleCapped, drained: !r.capped, refused: r.refusedOutstanding, waitReason: r.waitReason }); // ADR-896 cap-hit counters; ADR-898 refused/wait-reason
@@ -1430,7 +1432,7 @@ if (perfParse.kind === "error") {
 
 const promptDevice = (): PromptDevice => { const c = input.activeDevice?.deviceClass; return c === "gamepad" || c === "touch" ? c : "keyboardMouse"; };
 // ADR-153: death screen + Respawn (mouse / touch / keyboard / gamepad) and the death-bag compass; above the menus.
-deathUi = mountDeathScreen(root, { world: () => world, player: () => session.player,
+deathUi = mountDeathScreen(root, { world: () => world, player: () => session.player, visible: () => enteredWorld && !document.querySelector(".boot"), // ADR-905: no respawn screen on loading screens
   respawn: () => { const c = session.client; if (!c?.connected) return false; try { return c.sendCommand(gameplayNet(RespawnCmd), {} as never) !== false; } catch { return false; } },
   onDeath: () => { menus?.nav.closeAll(); buildMode.stop(); }, view: () => input.viewQuarter,
   hardcore: () => world.isRegistered(WorldRules) && world.has(world.environment, WorldRules) ? worldRules(world).hardcore : false, // ADR-720
