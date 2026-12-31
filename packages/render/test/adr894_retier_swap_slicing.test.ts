@@ -33,6 +33,7 @@ vi.mock("../src/assets/asset-fetch.js", () => ({
     blob: async () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }),
   }),
   assetBytes: async (_url: string) => new ArrayBuffer(8),
+  assetFetchBlob: async (_url: string, onWork?: (ms: number) => void) => { const t0 = performance.now(); const b = new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }); onWork?.(performance.now() - t0); return b; }, // ADR-904
   withAssetSlot: (fn: () => Promise<unknown>) => fn(),
   withDecodeSlot: (fn: () => Promise<unknown>) => fn(),
   decodeSlotStats: { inFlight: 0, peak: 0 },

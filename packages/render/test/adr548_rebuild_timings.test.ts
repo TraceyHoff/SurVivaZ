@@ -34,6 +34,14 @@ vi.mock("../src/assets/asset-fetch.js", () => {
       };
     },
     assetBytes: async (_url: string) => new ArrayBuffer(8),
+    assetFetchBlob: async (_url: string, onWork?: (ms: number) => void) => { // ADR-904: mock is network-only, so slot-bound like production misses
+      const w0 = performance.now();
+      if (active >= 8) { assetSlotStats.waits++; await new Promise<void>((r) => waiters.push(r)); }
+      assetSlotStats.waitMs += performance.now() - w0;
+      active++; assetSlotStats.inFlight = active; assetSlotStats.peak = Math.max(assetSlotStats.peak, active);
+      try { const t0 = performance.now(); assetSourceStats.networkFetches++; await new Promise((r) => setTimeout(r, 2)); const b = new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }); onWork?.(performance.now() - t0); return b; }
+      finally { active--; assetSlotStats.inFlight = active; waiters.shift()?.(); }
+    },
     withAssetSlot: async (fn: () => Promise<unknown>) => {
       const t0 = performance.now();
       if (active >= 8) { assetSlotStats.waits++; await new Promise<void>((r) => waiters.push(r)); }

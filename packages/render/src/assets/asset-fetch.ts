@@ -136,6 +136,7 @@ export function resetAssetFetchForTests(): void {
   assetSlotStats.waitMs = 0; assetSlotStats.waits = 0; assetSlotStats.inFlight = 0; assetSlotStats.peak = 0;
   assetSourceStats.cacheHits = 0; assetSourceStats.networkFetches = 0;
   decodeLimit = ASSET_DECODE_CONCURRENCY; decodeActive = 0; decodeWaiters.length = 0;
+  cacheActive = 0; cacheWaiters.length = 0; // ADR-904
   decodeSlotStats.inFlight = 0; decodeSlotStats.peak = 0;
   cacheStoreMemo.clear(); // ADR-899
 }
@@ -259,6 +260,43 @@ export async function assetFetch(url: string, init?: RequestInit): Promise<Respo
     void p.then(() => { if (inflight.get(url) === p) inflight.delete(url); }, () => { if (inflight.get(url) === p) inflight.delete(url); });
   }
   return (await p).clone();
+}
+
+/**
+ * ADR-904: Cache Storage hits do not need a network fetch slot. The settle rebuild re-reads
+ * ~400 resident atlas blobs, 342 of them cache hits on the phone, and every hit queued through
+ * the 8 network lanes (match + blob() inside withAssetSlot) — the fetch phase was 25.3 s of a
+ * 38.0 s settle. Hits now run on a wider cache lane (local IPC + disk, no transfer to bound);
+ * a miss falls through to the slot path unchanged (doFetch re-matches, then network + put).
+ * Counters keep their meaning: a hit counts once here, a miss counts once in doFetch.
+ */
+export const ASSET_CACHE_CONCURRENCY = 32;
+let cacheActive = 0;
+const cacheWaiters: Array<() => void> = [];
+async function withCacheSlot<T>(job: () => Promise<T>): Promise<T> {
+  if (cacheActive >= ASSET_CACHE_CONCURRENCY) await new Promise<void>((r) => cacheWaiters.push(r));
+  cacheActive++;
+  try { return await job(); } finally { cacheActive--; cacheWaiters.shift()?.(); }
+}
+/** ADR-904: blob for `url` — Cache Storage hit on the cache lane, else the 8-slot fetch path. */
+export async function assetFetchBlob(url: string, onWorkMs?: (ms: number) => void): Promise<Blob> {
+  if (!/^(blob|data):/i.test(url)) {
+    const hit = await withCacheSlot(async () => {
+      const w0 = nowMs();
+      if (contentHashesLoad) await contentHashesLoad;
+      const cache = await cacheStore(url);
+      try { const m = cache ? await cache.match(cacheKeyOf(url)) : undefined; const b = m ? await m.blob() : null; if (b) onWorkMs?.(nowMs() - w0); return b; } catch { return null; }
+    });
+    if (hit) { assetSourceStats.cacheHits++; return hit; }
+  }
+  return withAssetSlot(async () => {
+    const w0 = nowMs();
+    const res = await assetFetch(url);
+    if (!res.ok) throw new Error(`image fetch failed ${res.status}: ${url}`);
+    const b = await res.blob();
+    onWorkMs?.(nowMs() - w0);
+    return b;
+  });
 }
 
 const inflightText = new Map<string, Promise<string | undefined>>();

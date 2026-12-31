@@ -38,7 +38,7 @@ import { trimGridAtlas, type TrimFrame } from "./trimAtlas.js";
 import { PageLRU, PRIO_NEAR, VramAccountant, rgbaBytes, type VramStats } from "../gl/vram.js";
 import { blockBytes, GL_FORMAT, ktx2Target, loadKtx2, loadKtx2Rgba, type Ktx2Target } from "./ktx2.js";
 import { downscaleRgbaBox, encodePalette } from "./palette.js";
-import { assetFetch, assetSlotStats, assetSourceStats, decodeSlotStats, isLazyDollPageKey, resetAssetSlotPeak, resetDecodeSlotPeak, withAssetSlot, withDecodeSlot } from "./asset-fetch.js";
+import { assetFetchBlob, assetSlotStats, assetSourceStats, decodeSlotStats, isLazyDollPageKey, resetAssetSlotPeak, resetDecodeSlotPeak, withDecodeSlot } from "./asset-fetch.js";
 import { WARMUP_MAX_PAGES, WARMUP_POLL_MS, WARMUP_PRIO, WARMUP_WINDOW_MS, isWarmupCandidate, sortWarmupKeys, warmupPageBudget, type WarmupResult } from "./warmup.js";
 import type { CompressedTextureSupport } from "../gl/capabilities.js";
 import type { AtlasGl } from "./atlasGl.js";
@@ -882,14 +882,7 @@ export async function defaultImageLoader(url: string): Promise<ImageLike> {
   // with decodeImageBlob. Before this split a slot was held for the whole fetch+decode, so the
   // load wall was (summed fetch + summed decode) / 8 no matter how warm the cache was.
   let fetchMs = 0;
-  const blob = await withAssetSlot(async () => {
-    const f0 = now();
-    const res = await assetFetch(url);
-    if (!res.ok) throw new Error(`image fetch failed ${res.status}: ${url}`);
-    const b = await res.blob();
-    fetchMs = now() - f0;
-    return b;
-  });
+  const blob = await assetFetchBlob(url, (ms) => { fetchMs = ms; }); // ADR-904: cache hits bypass the 8 network slots
   let decodeMs = 0;
   const bmp = await withDecodeSlot(async () => {
     const d0 = now();
@@ -936,14 +929,8 @@ export async function pngImageDims(blob: Blob): Promise<{ width: number; height:
  *  holding 8 slots across it would starve the remaining fetches. ADR-559 owns the same split
  *  for the page-in path; here it is a structural requirement of decode-at-scale. */
 export async function fetchImageBlob(url: string): Promise<Blob> {
-  return withAssetSlot(async () => {
-    const f0 = now();
-    const res = await assetFetch(url);
-    if (!res.ok) throw new Error(`image fetch failed ${res.status}: ${url}`);
-    const blob = await res.blob();
-    imageLoadStats.fetchMs += now() - f0;
-    return blob;
-  });
+  const blob = await assetFetchBlob(url, (ms) => { imageLoadStats.fetchMs += ms; }); // ADR-904
+  return blob;
 }
 
 /**

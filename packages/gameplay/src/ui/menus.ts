@@ -643,10 +643,11 @@ export function nearestPowerSwitch(c: MenuCtx, r = gameplayDefs(c.world).buildin
   const defs = gameplayDefs(w); let best: { entity: Entity; d: number } | undefined;
   for (const e of w.query([Power, BuildPiece, Transform])) {
     if (w.has(e, Dead)) continue;
+    const t = w.get(e, Transform)!; const dx = t.x - me.x, dy = t.y - me.y; if (dx * dx + dy * dy > r * r) continue; // ADR-904: distance before def lookup (same pick)
     const def = defs.pieces.get(w.getField(e, BuildPiece, "type") ?? 0); const spec = def ? POWER.pieces[def.key] : undefined;
     if (!def || !spec || def.container > 0 || def.station !== StationKind.None || def.features.weatherStation) continue; // ADR-596: batteries switch too; weather stations read instead of toggling
-    const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y);
-    if (d <= r && (!best || d < best.d)) best = { entity: e, d };
+    const d = Math.hypot(dx, dy);
+    if (!best || d < best.d) best = { entity: e, d };
   }
   return best;
 }
@@ -660,11 +661,12 @@ export function nearestWeatherStation(c: MenuCtx, r = gameplayDefs(c.world).buil
   const defs = gameplayDefs(w); let best: { entity: Entity; tier: 1 | 2 | 3; d: number } | undefined;
   for (const e of w.query([BuildPiece, Transform])) {
     if (w.has(e, Dead)) continue;
+    const t = w.get(e, Transform)!; const dx = t.x - me.x, dy = t.y - me.y; if (dx * dx + dy * dy > r * r) continue; // ADR-904
     const def = defs.pieces.get(w.getField(e, BuildPiece, "type") ?? 0);
     const tier = def?.features.weatherStation;
     if (!tier) continue;
-    const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y);
-    if (d <= r && (!best || d < best.d)) best = { entity: e, tier, d };
+    const d = Math.hypot(dx, dy);
+    if (!best || d < best.d) best = { entity: e, tier, d };
   }
   return best;
 }
@@ -813,9 +815,10 @@ export function nearestDoor(c: MenuCtx, r = gameplayDefs(c.world).building.conta
   const defs = gameplayDefs(w); let best: { entity: Entity; d: number } | undefined;
   for (const e of w.query([BuildPiece, Transform])) {
     if (w.has(e, Dead)) continue;
+    const t = w.get(e, Transform)!; const dx = t.x - me.x, dy = t.y - me.y; if (dx * dx + dy * dy > r * r) continue; // ADR-904
     const def = defs.pieces.get(w.getField(e, BuildPiece, "type") ?? 0); if (!def?.door) continue;
-    const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y);
-    if (d <= r && (!best || d < best.d)) best = { entity: e, d };
+    const d = Math.hypot(dx, dy);
+    if (!best || d < best.d) best = { entity: e, d };
   }
   return best;
 }
@@ -840,9 +843,10 @@ export function nearestCrewStation(c: MenuCtx, r = 3): { entity: Entity; d: numb
   const defs = gameplayDefs(w); let best: { entity: Entity; d: number } | undefined;
   for (const e of w.query([BuildPiece, Transform])) {
     if (w.has(e, Dead)) continue;
+    const t = w.get(e, Transform)!; const dx = t.x - me.x, dy = t.y - me.y; if (dx * dx + dy * dy > r * r) continue; // ADR-904
     const def = defs.pieces.get(w.getField(e, BuildPiece, "type") ?? 0); if (!def?.features.crewStation) continue;
-    const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y);
-    if (d <= r && (!best || d < best.d)) best = { entity: e, d };
+    const d = Math.hypot(dx, dy);
+    if (!best || d < best.d) best = { entity: e, d };
   }
   return best;
 }
@@ -851,9 +855,10 @@ export function nearestWardrobePiece(c: MenuCtx, r = COSMETICS.wardrobeRange): {
   const defs = gameplayDefs(w); let best: { entity: Entity; d: number } | undefined;
   for (const e of w.query([BuildPiece, Transform])) {
     if (w.has(e, Dead)) continue;
+    const t = w.get(e, Transform)!; const dx = t.x - me.x, dy = t.y - me.y; if (dx * dx + dy * dy > r * r) continue; // ADR-904
     const def = defs.pieces.get(w.getField(e, BuildPiece, "type") ?? 0); if (!def?.features.wardrobe) continue;
-    const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y);
-    if (d <= r && (!best || d < best.d)) best = { entity: e, d };
+    const d = Math.hypot(dx, dy);
+    if (!best || d < best.d) best = { entity: e, d };
   }
   return best;
 }
@@ -862,7 +867,7 @@ export function nearestWardrobePiece(c: MenuCtx, r = COSMETICS.wardrobeRange): {
  *  server resolves it to its Storage attachment, so the client needs no replicated Container to offer it. */
 export function nearestStoragePiece(c: MenuCtx, r = gameplayDefs(c.world).building.containerReach): { entity: Entity; d: number } | undefined {
   const w = c.world; const me = w.get(c.player, Transform); if (!me || !w.isRegistered(BuildPiece)) return undefined; let best: { entity: Entity; d: number } | undefined;
-  for (const e of w.query([BuildPiece, Transform])) { if (w.has(e, Dead)) continue; const def = gameplayDefs(w).pieces.get(w.getField(e, BuildPiece, "type") ?? 0); if (!isContainerPiece(def)) continue; const t = w.get(e, Transform)!; const d = Math.hypot(t.x - me.x, t.y - me.y); if (d <= r && (!best || d < best.d)) best = { entity: e, d }; }
+  for (const e of w.query([BuildPiece, Transform])) { if (w.has(e, Dead)) continue; const t = w.get(e, Transform)!; const dx = t.x - me.x, dy = t.y - me.y; if (dx * dx + dy * dy > r * r) continue; const def = gameplayDefs(w).pieces.get(w.getField(e, BuildPiece, "type") ?? 0); if (!isContainerPiece(def)) continue; const d = Math.hypot(dx, dy); if (!best || d < best.d) best = { entity: e, d }; } // ADR-904
   return best;
 }
 /** ADR-160: nearest LootBag within container reach of the player (hand loot; no tool needed), with its distance. */

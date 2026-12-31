@@ -39,6 +39,7 @@ vi.mock("../src/assets/asset-fetch.js", () => {
       return { ok: true, status: 200, blob: async () => fixture };
     },
     assetBytes: async (_url: string) => new ArrayBuffer(8),
+    assetFetchBlob: async (_url: string, onWork?: (ms: number) => void) => { const t0 = performance.now(); assetSourceStats.networkFetches++; onWork?.(performance.now() - t0); return fixture; }, // ADR-904
     withAssetSlot: async (fn: () => Promise<unknown>) => {
       const t0 = performance.now();
       if (active >= 8) { assetSlotStats.waits++; await new Promise<void>((r) => waiters.push(r)); }
