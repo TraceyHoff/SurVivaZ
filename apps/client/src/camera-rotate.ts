@@ -14,6 +14,7 @@
  * The server and simulation never see the view.
  */
 import { rotateScreenVec } from "@engine/input";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-907
 
 const KEY = "engine-settings";
 type KV = Pick<Storage, "getItem" | "setItem">;
@@ -182,7 +183,7 @@ export function attachCameraRotate(o: CameraRotateOptions): CameraRotateControl 
   const poll = (): void => { rotate(rotateRequest(o.input)); sync(); };
   let raf = 0;
   if (box && typeof requestAnimationFrame !== "undefined") {
-    const tick = (): void => { raf = requestAnimationFrame(tick); const h = !o.target() || !!o.hidden?.(); if (box!.hidden !== h) box!.hidden = h; sync(); };
+    const tick = timedOverlay("camera-rotate", (): void => { raf = requestAnimationFrame(tick); const h = !o.target() || !!o.hidden?.(); if (box!.hidden !== h) box!.hidden = h; sync(); });
     raf = requestAnimationFrame(tick);
   }
   sync();

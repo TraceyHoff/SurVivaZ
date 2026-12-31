@@ -14,6 +14,7 @@ import { FocusManager, type Dir } from "@engine/input";
 import { BackHistory, focusVisible, markNavFocus, revealAboveFooter } from "./back-history.js";
 import { buildSignEditor } from "./sign-editor.js";
 import { gamepadKeyControl, navPad, padArbiter, traceAction, type PadControl, type PadSource } from "./pad-input.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-907
 
 export interface ContextStack { push(name: string): void; pop(name?: string): void; isActive?(name: string): boolean }
 /** Input contexts in which Esc belongs to the game (Build.Cancel / Road.Cancel, ADR-122), not the pause menu. */
@@ -105,7 +106,7 @@ export class UINav {
     // ADR-139: menus built mid-press (Start in the character creator enters the world) ignore buttons already held until released
     { const g = navPad(o.getGamepads); this.bootHold = !o.ignoreBoot && !!g?.buttons.some((x) => x.pressed); }
     this.backHistory = o.history === false ? undefined : new BackHistory(() => { this.close(); });
-    if (o.pollGamepads !== false && typeof requestAnimationFrame === "function") { const loop = (): void => { this.pollGamepad(); this.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop); }
+    if (o.pollGamepads !== false && typeof requestAnimationFrame === "function") { const loop = timedOverlay("ui-nav", (): void => { this.pollGamepad(); this.raf = requestAnimationFrame(loop); }); this.raf = requestAnimationFrame(loop); }
   }
   destroy(): void { removeEventListener("keydown", this.onKey, true); removeEventListener("keyup", this.onKeyUp, true); removeEventListener("blur", this.onBlur); if (this.raf) cancelAnimationFrame(this.raf); this.closeAll(); this.backHistory?.destroy(); }
 

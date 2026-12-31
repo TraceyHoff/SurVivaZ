@@ -87,7 +87,7 @@ export async function copyDiagText(text: string, deps: DiagCopyDeps = {}): Promi
 /** ADR-894: the diag/perf handle main.ts feeds. dump()/setScenario() serve the ?perf= runner. */
 export interface DiagHandle {
   afterRender(): void;
-  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm" | "step" | "draw" | "overlay", ms: number, steps?: number): void;
+  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm" | "step" | "draw" | "overlay" | "pre" | "sync" | "gl" | "fx" | "diag", ms: number, steps?: number): void;
   markEntry(): void;
   /** ADR-896 entry markers (overlay hide / ready intent / first movement). */
   markHide(): void;
@@ -247,6 +247,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
   // burst queued and drained inside the window), visible-path terrain builds, and re-tiers run.
   let pagesQMax = 0, pagesIMax = 0, visitBuilds = 0, retierRuns = 0;
   setInterval(() => {
+    const diagT0 = performance.now(); // ADR-907: diag's own readout cost, named into timer (not other)
     const now = performance.now(), k = src.tick(); rate = ((k - k0) * 1000) / (now - t0); t0 = now; k0 = k; want = (++wantN % 4 === 0);
     const r = src.renderer(); const L: string[] = [];
     // ADR-600: first, so a phone screenshot of the (long) overlay always carries it.
@@ -318,6 +319,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     L.push(`last error: ${lastError || "none"}`);
     readoutLines = L; paint(); // ADR-802: paint shows the summary line collapsed, the full readout expanded
     frameMax = 0; terrBuilds = 0; terrMs = 0; snapGapMax = 0; pagesQMax = 0; pagesIMax = 0; visitBuilds = 0; retierRuns = 0; // ADR-795/797: window counters restart
+    longFrames.phase("timer", performance.now() - diagT0); // ADR-907
   }, 500);
   return {
     // ADR-893: main.ts feeds the frame body's phase timings + the entry stamp (diag/perf only).

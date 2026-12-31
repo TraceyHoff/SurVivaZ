@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-907
 /**
  * ADR-351: visible rope between a holder and the animal they lead. A pointer-events-none 2D canvas (WebGL2
  * and Canvas2D alike, same CameraLike as the ADR-315 claim overlay) that draws one sagging procedural line
@@ -57,7 +58,7 @@ export interface RopeOverlayDeps {
 export function mountRopeOverlay(root: HTMLElement, d: RopeOverlayDeps): { destroy(): void } {
   const cv = document.createElement("canvas"); cv.id = "rope-overlay"; cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:2"; root.append(cv);
   let raf = 0, drew = false, sig = "", lastLeads = -1;
-  const tick = (): void => {
+  const tick = timedOverlay("rope-overlay", (): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     try {
@@ -83,7 +84,7 @@ export function mountRopeOverlay(root: HTMLElement, d: RopeOverlayDeps): { destr
       }
       g.globalAlpha = 1;
     } catch { /* replica mid-swap */ }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy: () => { cancelAnimationFrame(raf); cv.remove(); } };
 }

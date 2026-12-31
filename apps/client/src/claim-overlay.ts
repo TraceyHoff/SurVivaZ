@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-907
 /**
  * ADR-315: Claim Flag area overlay. A pointer-events-none 2D canvas (WebGL2 and Canvas2D alike, same CameraLike as the
  * ADR-196 snap overlay) that draws claim borders on the ground:
@@ -80,7 +81,7 @@ export interface ClaimOverlayDeps {
 export function mountClaimOverlay(root: HTMLElement, d: ClaimOverlayDeps): { destroy(): void } {
   const cv = document.createElement("canvas"); cv.id = "claim-overlay"; cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:2"; root.append(cv);
   let raf = 0, drew = false, sig = "", lastRings = "";
-  const tick = (now: number): void => {
+  const tick = timedOverlay("claim-overlay", (now: number): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     try {
@@ -104,7 +105,7 @@ export function mountClaimOverlay(root: HTMLElement, d: ClaimOverlayDeps): { des
       }
       g.setLineDash([]); g.globalAlpha = 1;
     } catch { /* replica mid-swap */ }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy: () => { cancelAnimationFrame(raf); cv.remove(); } };
 }

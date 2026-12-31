@@ -26,6 +26,7 @@ import { ExploredStore, type ChunkLike } from "./explored-map.js";
 import { loadMapView, loadShowMembers, loadShowStructures, saveMapView, saveShowMembers, saveShowStructures } from "./map-prefs.js";
 import { discoveredRuinsFor, siteKey } from "./discovery.js"; // ADR-731
 import { computeMapCanvasSize, isWideScreenViewport } from "./widescreen.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-907
 
 const WORLD_MAP_STYLE_ID = "world-map-style";
 const WORLD_MAP_CSS = `[data-role=world-map]{display:flex;flex-direction:column;gap:8px}
@@ -557,7 +558,7 @@ export function createWorldMap(src: WorldMapSource, doc: Document = document): {
       ctx.fillStyle = "#FFFAF0"; ctx.font = "bold 11px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("N", 0, -17); ctx.fillText("S", 0, 17); ctx.fillText("E", 17, 0); ctx.fillText("W", -17, 0);
       ctx.rotate(rose.heading * Math.PI / 180); ctx.fillStyle = "#ff6b5e"; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(4, 0); ctx.lineTo(-4, 0); ctx.closePath(); ctx.fill(); ctx.restore(); }
   };
-  let raf = 0; const loop = (): void => { if (!el.isConnected) return; draw(); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
+  let raf = 0; const loop = timedOverlay("world-map", (): void => { if (!el.isConnected) return; draw(); raf = requestAnimationFrame(loop); }); raf = requestAnimationFrame(loop);
   draw();
   return { el, destroy: () => { cancelAnimationFrame(raf); explored.save(); saveMapView(seed0, { x: state.centre.x, y: state.centre.y, scale: state.scale, following: state.following }); } };
 }

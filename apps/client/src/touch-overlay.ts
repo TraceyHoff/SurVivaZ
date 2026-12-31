@@ -5,6 +5,7 @@
  */
 import type { ElementGeometry } from "@engine/input";
 import { iconImg, iconUrl, isIconFile } from "./game-icons.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-907
 
 /** Icon + short caption per control (ADR-133): every visible control says what it does. */
 export const TOUCH_LABELS: Record<string, { icon: string; text: string }> = {
@@ -107,7 +108,7 @@ export function mountTouchOverlay(root: HTMLElement, geometry: () => ElementGeom
       }
     }
   };
-  let raf = 0; const loop = (): void => { draw(); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
+  let raf = 0; const loop = timedOverlay("touch-overlay", (): void => { draw(); raf = requestAnimationFrame(loop); }); raf = requestAnimationFrame(loop);
   return { draw, destroy: () => { cancelAnimationFrame(raf); layer.remove(); } };
 }
 

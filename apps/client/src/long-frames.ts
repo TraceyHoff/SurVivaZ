@@ -51,6 +51,9 @@ export interface LongFrameRecord {
   stepMs: number; drawMs: number; steps: number;
   /** ADR-906: continuous overlay rAF ticks (name tags, loot labels, …), named out of other. */
   overlayMs: number;
+  /** ADR-907: draw interior (inside drawMs, not subtracted from other): main pre-work,
+   *  IsoView mirror/sync, renderer wall, fx overlay draw, diag's own afterRender. */
+  preMs: number; syncMs: number; glMs: number; fxMs: number; diagMs: number;
   /** gap − (pump+advance+poll+tail): vsync wait + timers + GC + decode + native + overlay rAFs. */
   otherMs: number;
   terrBuilds: number;
@@ -73,13 +76,14 @@ export interface LongFrameRecord {
 export interface LongFrameAccum {
   pumpMs: number; advanceMs: number; pollMs: number; renderMs: number; tailMs: number; timerMs: number; warmMs: number;
   stepMs: number; drawMs: number; steps: number; overlayMs: number;
+  preMs: number; syncMs: number; glMs: number; fxMs: number; diagMs: number;
   terrBuilds: number; terrMs: number; visitBuilds: number;
   pagesQ: number; pagesI: number; retierDelta: number; snapGapMs: number;
   phases: Record<string, number> | undefined;
 }
 
 const emptyAccum = (): LongFrameAccum => ({
-  pumpMs: 0, advanceMs: 0, pollMs: 0, renderMs: 0, tailMs: 0, timerMs: 0, warmMs: 0, stepMs: 0, drawMs: 0, steps: 0, overlayMs: 0,
+  pumpMs: 0, advanceMs: 0, pollMs: 0, renderMs: 0, tailMs: 0, timerMs: 0, warmMs: 0, stepMs: 0, drawMs: 0, steps: 0, overlayMs: 0, preMs: 0, syncMs: 0, glMs: 0, fxMs: 0, diagMs: 0,
   terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0,
   retierDelta: 0, snapGapMs: 0, phases: undefined,
 });
@@ -182,7 +186,7 @@ export class LongFrameRecorder {
   }
 
   /** Feed one measured main-thread phase of the current frame (diag-only callers). */
-  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm" | "step" | "draw" | "overlay", ms: number, steps = 0): void {
+  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm" | "step" | "draw" | "overlay" | "pre" | "sync" | "gl" | "fx" | "diag", ms: number, steps = 0): void {
     if (name === "pump") this.accum.pumpMs += ms;
     else if (name === "advance") this.accum.advanceMs += ms;
     else if (name === "poll") this.accum.pollMs += ms;
@@ -192,6 +196,11 @@ export class LongFrameRecorder {
     else if (name === "step") { this.accum.stepMs += ms; this.accum.steps += steps; }
     else if (name === "draw") this.accum.drawMs += ms;
     else if (name === "overlay") this.accum.overlayMs += ms;
+    else if (name === "pre") this.accum.preMs += ms;
+    else if (name === "sync") this.accum.syncMs += ms;
+    else if (name === "gl") this.accum.glMs += ms;
+    else if (name === "fx") this.accum.fxMs += ms;
+    else if (name === "diag") this.accum.diagMs += ms;
     else this.accum.renderMs += ms;
   }
 
@@ -205,8 +214,10 @@ export class LongFrameRecorder {
     a.pagesI = Math.max(a.pagesI, s.pagesI ?? 0);
     a.retierDelta += s.retierDelta ?? 0;
     a.snapGapMs = Math.max(a.snapGapMs, s.snapGapMs ?? 0);
-    if (s.phases) a.phases = { ...s.phases };
-    if (s.renderMs !== undefined) a.renderMs = s.renderMs;
+    // ADR-907: keep the WORST render frame's cpuMs + phases in the window, not the
+    // last one's — a cheap frame after the spike must not overwrite its attribution.
+    if (s.renderMs !== undefined && s.renderMs >= a.renderMs) { a.renderMs = s.renderMs; if (s.phases) a.phases = { ...s.phases }; }
+    else if (s.renderMs === undefined && s.phases) a.phases = { ...s.phases };
   }
 
   private heartbeat(): void {
@@ -231,7 +242,7 @@ export class LongFrameRecorder {
         atMs,
         entryMs: this.entryAt !== undefined ? now - this.entryAt : undefined,
         gapMs: gap,
-        pumpMs: a.pumpMs, advanceMs: a.advanceMs, pollMs: a.pollMs, renderMs: a.renderMs, tailMs: a.tailMs, timerMs: a.timerMs, warmMs: a.warmMs, stepMs: a.stepMs, drawMs: a.drawMs, steps: a.steps, overlayMs: a.overlayMs,
+        pumpMs: a.pumpMs, advanceMs: a.advanceMs, pollMs: a.pollMs, renderMs: a.renderMs, tailMs: a.tailMs, timerMs: a.timerMs, warmMs: a.warmMs, stepMs: a.stepMs, drawMs: a.drawMs, steps: a.steps, overlayMs: a.overlayMs, preMs: a.preMs, syncMs: a.syncMs, glMs: a.glMs, fxMs: a.fxMs, diagMs: a.diagMs,
         otherMs: Math.max(0, gap - (a.pumpMs + a.advanceMs + a.pollMs + a.tailMs + a.timerMs + a.warmMs + a.overlayMs)), // ADR-906: step/draw are inside advance, not subtracted twice
         terrBuilds: a.terrBuilds, terrMs: a.terrMs, visitBuilds: a.visitBuilds,
         pagesQ: a.pagesQ, pagesI: a.pagesI, retierDelta: a.retierDelta, snapGapMs: a.snapGapMs,
@@ -266,7 +277,10 @@ export class LongFrameRecorder {
         ? ` heap ${r.heapBeforeMB.toFixed(0)}->${r.heapAfterMB.toFixed(0)}MB` : "";
       const lt = r.longTaskMs !== undefined ? ` longtask ${r.longTaskMs.toFixed(0)}ms` : "";
       const tags = r.tags.length ? ` [${r.tags.join(" ")}]` : "";
-      return `  ${when} gap ${r.gapMs.toFixed(0)}ms pump ${r.pumpMs.toFixed(1)} adv ${r.advanceMs.toFixed(1)} step ${r.stepMs.toFixed(1)}/${r.steps} draw ${r.drawMs.toFixed(1)} poll ${r.pollMs.toFixed(1)} render ${r.renderMs.toFixed(1)} tail ${r.tailMs.toFixed(1)} timer ${r.timerMs.toFixed(1)} warm ${r.warmMs.toFixed(1)} ovl ${r.overlayMs.toFixed(1)} other ${r.otherMs.toFixed(0)} terr ${r.terrBuilds}/${r.terrMs.toFixed(1)}ms visit ${r.visitBuilds} pages q${r.pagesQ}+${r.pagesI} retier ${r.retierDelta} snapGap ${r.snapGapMs.toFixed(0)}ms${heap}${lt}${tags}`;
+      // ADR-907: the spike frame's renderer phase split (ADR-381), printed on the
+      // long-frame line itself — it was recorded since ADR-893 but never shown there.
+      const ph = r.phases ? ` ph prep ${(r.phases.prep ?? 0).toFixed(1)} spr ${(r.phases.sprites ?? 0).toFixed(1)} upl ${(r.phases.upload ?? 0).toFixed(1)} lit ${(r.phases.lightsPrep ?? 0).toFixed(1)} scn ${(r.phases.scene ?? 0).toFixed(1)} lgt ${(r.phases.light ?? 0).toFixed(1)} blm ${(r.phases.bloom ?? 0).toFixed(1)} cmp ${(r.phases.composite ?? 0).toFixed(1)} wth ${(r.phases.weather ?? 0).toFixed(1)}` : "";
+      return `  ${when} gap ${r.gapMs.toFixed(0)}ms pump ${r.pumpMs.toFixed(1)} adv ${r.advanceMs.toFixed(1)} step ${r.stepMs.toFixed(1)}/${r.steps} draw ${r.drawMs.toFixed(1)} pre ${r.preMs.toFixed(1)} sync ${r.syncMs.toFixed(1)} gl ${r.glMs.toFixed(1)} fx ${r.fxMs.toFixed(1)} diag ${r.diagMs.toFixed(1)} poll ${r.pollMs.toFixed(1)} render ${r.renderMs.toFixed(1)} tail ${r.tailMs.toFixed(1)} timer ${r.timerMs.toFixed(1)} warm ${r.warmMs.toFixed(1)} ovl ${r.overlayMs.toFixed(1)} other ${r.otherMs.toFixed(0)} terr ${r.terrBuilds}/${r.terrMs.toFixed(1)}ms visit ${r.visitBuilds} pages q${r.pagesQ}+${r.pagesI} retier ${r.retierDelta} snapGap ${r.snapGapMs.toFixed(0)}ms${heap}${lt}${ph}${tags}`;
     };
     const out = [`long frames (>${this.thresholdMs}ms, last ${this.last.length}, worst ${this.worst[0]!.gapMs.toFixed(0)}ms):`];
     for (const r of this.last) out.push(fmt(r));

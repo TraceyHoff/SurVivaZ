@@ -121,6 +121,7 @@ import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTu
 import { stumpKeys, regrowStageAt, regrowProgress, regrowGrowScale } from "./stumps.js";
 import { RoofTiler, rfxStandIn, roofWallMaterial } from "./roof-tiler.js";
 import { runWarmQueue } from "./panel-warm.js"; // ADR-896: deferred icon painters ride the warm-queue rules
+import { drawMark, drawPhase } from "./draw-phase.js"; // ADR-907
 /** ADR-520: iso px past the screen edges that still count as on screen for vehicle page streaming (the largest sheets ~1000 px). */
 const VEH_VIEW_MARGIN = 600;
 /** `?cam=animal`: debug camera that follows the first ambient animal instead of the player. */
@@ -1095,6 +1096,7 @@ export class IsoView {
   /** Mirror `net` into the view World and draw. */
   /** `dayFrac`: the shared smoothed day clock (day-clock.ts, server-tick driven); falls back to net's tick-derived time. */
   render(net: World, tiles: TileMap | undefined, player: Entity | undefined, alpha: number, dayFrac?: number): void {
+    const drawT0 = drawMark(); // ADR-907: sync segment (no clock read without diag)
     const v = this.view, r = this.renderer;
     r.tilemap = tiles;
     v.tick = net.tick;
@@ -1496,10 +1498,12 @@ export class IsoView {
       this.swimFx.scale = r.quality?.tier.particles ?? 1;
       this.swimFx.update(r.vfx, this.spriteIdOf, this.swimSamples, this.swimN, sdt);
     } else if (this.swimLastMs) { this.swimFx.clear(undefined); this.swimLastMs = 0; }
-    try { r.render(v, alpha); } catch (e) { showRenderError("Renderer exception", `${e instanceof Error ? e.stack ?? e.message : String(e)}\n${glInfo(r.gl)}`); return; }
+    const glT0 = drawPhase("sync", drawT0); // ADR-907: mirror/sync ends, renderer wall begins
+    try { r.render(v, alpha); } catch (e) { drawPhase("gl", glT0); showRenderError("Renderer exception", `${e instanceof Error ? e.stack ?? e.message : String(e)}\n${glInfo(r.gl)}`); return; }
     // all-black self-check over the first frames (daytime only, where black means a broken pass)
     // ADR-148: async readback (no pipeline stall during startup); the default framebuffer is read right after the frame
     blackFrameStep(this, r, held0);
+    drawPhase("gl", glT0); // ADR-907
   }
   private camZ: number | undefined; private camZAt = 0;
   private camXY: { x: number; y: number } | undefined;

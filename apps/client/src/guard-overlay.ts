@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-907
 /** ADR-291: a world-space guard cue, including v1 dolls which have no dedicated block frames.
  * This is combat UI, not a substitute action sprite. Read authoritative Stance, never the raw button:
  * exhausted/ranged/carrying/dead characters must not advertise protection they don't have. */
@@ -40,7 +41,7 @@ export function mountGuardOverlay(root: HTMLElement, d: GuardOverlayDeps): { des
   const cv = document.createElement("canvas"); cv.id = "guard-overlay";
   cv.setAttribute("aria-hidden", "true"); cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:4"; root.append(cv);
   let raf = 0, drewLast = false, count = -1;
-  const tick = (): void => {
+  const tick = timedOverlay("guard-overlay", (): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     const cam = d.camera(); const cues = !cam || d.hidden() ? [] : guardCues(d.world(), cam, d.alpha(), d.ground);
@@ -59,7 +60,7 @@ export function mountGuardOverlay(root: HTMLElement, d: GuardOverlayDeps): { des
       g.fillStyle = "#14262e"; g.beginPath(); g.roundRect(q.x - 30, q.y - 10, 60, 20, 5); g.fill();
       g.strokeStyle = "#8cecff"; g.lineWidth = 1.5; g.stroke(); g.fillStyle = "#c6f7ff"; g.fillText("GUARD", q.x, q.y);
     }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy: () => { cancelAnimationFrame(raf); cv.remove(); } };
 }

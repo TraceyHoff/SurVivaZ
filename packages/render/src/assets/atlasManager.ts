@@ -588,7 +588,7 @@ function planStore(): { getItem(k: string): string | null; setItem(k: string, v:
  *  (drawn set = tier seed) in the same session, so the next warm boot missed by
  *  construction (search 1.133 s vs 0.406 s hit). Keep the last few fingerprints. */
 export const PLAN_CACHE_MAX = 6;
-interface PlanCacheEntry { fp?: string; h?: number; c?: number; pin?: number; demoted?: number; keptReserve?: number; coldKeys?: string[]; pinnedKeys?: string[] }
+interface PlanCacheEntry { fp?: string; h?: number; c?: number; pin?: number; demoted?: number; keptReserve?: number; coldKeys?: string[]; pinnedKeys?: string[]; baseSub?: number }
 function planCacheEntries(raw: string | null): PlanCacheEntry[] {
   try {
     const v = JSON.parse(raw ?? "null") as { entries?: unknown } & PlanCacheEntry | null;
@@ -1385,7 +1385,9 @@ export class AtlasManager {
     fitBudgetSearch: number; fitBudgetResizes: number; coldAtlasBytes: number; bodyPages: number;
     fetchDecodeWait: number; fetchDecodeLoads: number; fetchDecodeCacheHits: number; fetchDecodeNetwork: number; fetchDecodePeak: number;
     resizeChainWait: number; resizeChainRun: number; fetchDecodeDecodePeak: number;
-    retainedCount: number; retainedBytes: number; reuseHits: number; reuseDecodePx: number; blobHits: number; fetchSkips: number } | undefined = undefined;
+    retainedCount: number; retainedBytes: number; reuseHits: number; reuseDecodePx: number; blobHits: number; fetchSkips: number;
+    fitPlanCacheHit: number; fitPackRuns: number; fitPackHits: number; fitResizeCount: number; fitResizePx: number; reuseLegacyHits: number;
+    layoutGroups: number; layoutPack: number; restorePages: number } | undefined = undefined;
   /** Override the hot/cold budget tier per atlas key (default defaultAtlasTier). */
   atlasTier?: (key: string, info: { bodies: boolean; wearShare: number }) => AtlasTier;
   /** Atlas keys used recently (renderer marks them); always treated hot at the next rebuild. */
@@ -1604,7 +1606,12 @@ export class AtlasManager {
    *  re-armed the fast path and rebuilt ~5 s into play anyway. */
   /** ADR-905: decoded-bitmap retention, entry window only (boot -> settle). Exact-match reuse
    *  only; budget 40 MiB at <=256 MB texture budgets, 128 MiB above (ADR-906), decode-density selection. */
-  private retained = new Map<string, { colourUrl: string; emisUrl: string | null; maskUrls: Partial<Record<MaskName, string>>; w: number; h: number; fullW: number; fullH: number; sideShift: number; img: ImageLike; emis: ImageLike | null; masks: Partial<Record<MaskName, ImageLike>>; bytes: number; decodePx: number }>();
+  private retained = new Map<string, { colourUrl: string; emisUrl: string | null; maskUrls: Partial<Record<MaskName, string>>; w: number; h: number; fullW: number; fullH: number; sideShift: number; img: ImageLike; emis: ImageLike | null; masks: Partial<Record<MaskName, ImageLike>>; bytes: number; decodePx: number;
+    /** ADR-907: legacy retention (trim / @2x page / side-mismatch atlases were excluded, so
+     *  settle re-decoded + re-resized them — the fit resizes bucket). planW/H are the dims
+     *  planFit saw at boot (trimmed page for trim atlases, page dims otherwise); reuse is
+     *  exact-match on fitted dims like ADR-905, so the uploaded bitmaps are the same objects. */
+    planW: number; planH: number; pickScale: number; legacy: boolean; trim?: TrimFrame[]; grid: string }>();
   private releaseRetained(): void { if (!this.retained) { clearRetainedBlobs(); return; } for (const r of this.retained.values()) { freeImage(r.img); freeImage(r.emis); for (const m of Object.keys(r.masks) as MaskName[]) if (m !== "sheen") freeImage(r.masks[m]); } this.retained.clear(); clearRetainedBlobs(); }
   stampRetierClock(frame: number): void { this.releaseRetained(); if (frame > this.retierAt) this.retierAt = frame; const g = frame + RETIER_ENTRY_GRACE_FRAMES; if (g > this.retierGraceUntil) this.retierGraceUntil = g; this.warmHoldUntilFrame = Math.max(this.warmHoldUntilFrame, frame + WARM_ENTRY_HOLD_FRAMES); markLivePlaySlicing(); }
   /** ADR-860: fast-path re-tiers are suppressed until this frame (set by stampRetierClock). */
@@ -1881,7 +1888,8 @@ export class AtlasManager {
       fetchDecodeFetch: 0, fetchDecodeDecode: 0, uploadAlloc: 0, uploadCopies: 0, uploadMips: 0,
       fitBudgetSearch: 0, fitBudgetResizes: 0, coldAtlasBytes: 0, bodyPages: 0,
       fetchDecodeWait: 0, fetchDecodeLoads: 0, fetchDecodeCacheHits: 0, fetchDecodeNetwork: 0, fetchDecodePeak: 0,
-      resizeChainWait: 0, resizeChainRun: 0, fetchDecodeDecodePeak: 0, retainedCount: 0, retainedBytes: 0, reuseHits: 0, reuseDecodePx: 0, blobHits: 0, fetchSkips: 0 };
+      resizeChainWait: 0, resizeChainRun: 0, fetchDecodeDecodePeak: 0, retainedCount: 0, retainedBytes: 0, reuseHits: 0, reuseDecodePx: 0, blobHits: 0, fetchSkips: 0,
+      fitPlanCacheHit: 0, fitPackRuns: 0, fitPackHits: 0, fitResizeCount: 0, fitResizePx: 0, reuseLegacyHits: 0, layoutGroups: 0, layoutPack: 0, restorePages: 0 };
     this.rebuildTimings = undefined;
     // ADR-557: resize-chain totals cover the whole rebuild (snapshot here, read at the end).
     const rzStats0 = { ...resizeStats };
@@ -1922,7 +1930,7 @@ export class AtlasManager {
     // legacy load-then-resize flow below untouched, as do all direct fitBudget callers.
     const atScalePath = this.loader === defaultImageLoader && typeof createImageBitmap === "function";
     type BlobImg = { blob: Blob | null; dims: { width: number; height: number } | null }; // ADR-906: null blob = retained fetch-skip, fetched on demand only on reuse mismatch
-    type PendingAtlas = { rt: AtlasRT; colour: BlobImg; emis: BlobImg | null; masks: Partial<Record<MaskName, BlobImg>>; legacy: boolean; decoded: boolean; colourUrl: string; emisUrl: string | null };
+    type PendingAtlas = { rt: AtlasRT; colour: BlobImg; emis: BlobImg | null; masks: Partial<Record<MaskName, BlobImg>>; legacy: boolean; decoded: boolean; colourUrl: string; emisUrl: string | null; planW?: number | undefined; planH?: number | undefined; pickScale: number; trimEligible: boolean };
     const pending: PendingAtlas[] = [];
     const fetchOpt = async (url: string | null | undefined): Promise<Blob | null> => {
       if (!url) return null;
@@ -1959,18 +1967,24 @@ export class AtlasManager {
         // skip fetch/dims entirely; blobs are fetched on demand only if the fit
         // search then changes the fitted size (reuse mismatch, decode phase).
         { const r = this.retained.get(a.key);
-          if (r && scale === 1 && retainedFetchSkip(r, pageUrl, src.emissiveUrl ?? null, src.masks)) {
+          // ADR-907: legacy entries fetch-skip too — same pickScale (an @2x page stays @2x),
+          // same grid when a trim plan rides along, trim still enabled and no dir-rect frame
+          // has appeared (either would make the retained trim plan the wrong layout).
+          const grid = `${a.columns}x${a.rows}x${a.frameW}x${a.frameH}x${src.rects ? src.rects.length : a.columns * a.rows}`;
+          if (r && r.pickScale === scale && (!r.trim || (r.grid === grid && this.trimAtlases && !dirRectAtlases.has(a.key))) && retainedFetchSkip(r, pageUrl, src.emissiveUrl ?? null, src.masks)) {
             const maskUrls: AtlasRT["maskUrls"] = { ...r.maskUrls };
-            const rt: AtlasRT = { key: a.key, id: a.id, source: src, img: { width: r.fullW, height: r.fullH } as ImageLike,
-              emis: r.emis ? ({ width: r.fullW, height: r.fullH } as ImageLike) : null, scale, masks: {}, maskUrls, base: 0,
-              count: src.rects ? src.rects.length : a.columns * a.rows, fw: a.frameW, fh: a.frameH, cols: a.columns, layer: 0, px: 0, py: 0 };
-            for (const m of Object.keys(maskUrls) as MaskName[]) rt.masks[m] = { width: r.fullW, height: r.fullH } as ImageLike;
+            const rt: AtlasRT = { key: a.key, id: a.id, source: src, img: { width: r.planW, height: r.planH } as ImageLike,
+              emis: r.emis ? ({ width: r.planW, height: r.planH } as ImageLike) : null, scale, masks: {}, maskUrls, base: 0,
+              count: src.rects ? src.rects.length : a.columns * a.rows, fw: a.frameW, fh: a.frameH, cols: a.columns, layer: 0, px: 0, py: 0,
+              ...(r.trim ? { trim: r.trim } : {}) };
+            for (const m of Object.keys(maskUrls) as MaskName[]) rt.masks[m] = { width: r.planW, height: r.planH } as ImageLike;
             list.push(rt);
             const masks: Partial<Record<MaskName, BlobImg>> = {};
-            for (const m of Object.keys(maskUrls) as MaskName[]) masks[m] = { blob: null, dims: { width: r.fullW, height: r.fullH } };
-            pending.push({ rt, colour: { blob: null, dims: { width: r.fullW, height: r.fullH } },
-              emis: r.emis ? { blob: null, dims: { width: r.fullW, height: r.fullH } } : null, masks,
-              legacy: false, decoded: false, colourUrl: pageUrl, emisUrl: src.emissiveUrl ?? null });
+            for (const m of Object.keys(maskUrls) as MaskName[]) masks[m] = { blob: null, dims: { width: r.planW, height: r.planH } };
+            pending.push({ rt, colour: { blob: null, dims: { width: r.planW, height: r.planH } },
+              emis: r.emis ? { blob: null, dims: { width: r.planW, height: r.planH } } : null, masks,
+              legacy: r.legacy, decoded: false, colourUrl: pageUrl, emisUrl: src.emissiveUrl ?? null,
+              planW: r.planW, planH: r.planH, pickScale: scale, trimEligible: !!r.trim });
             ph.fetchSkips++;
             return;
           } }
@@ -1996,7 +2010,7 @@ export class AtlasManager {
         const sideMismatch = (emis !== null && (emis.dims === null || colour.dims === null || emis.dims.width !== colour.dims.width || emis.dims.height !== colour.dims.height))
           || (Object.values(maskBlobs) as BlobImg[]).some((s) => s.dims === null || colour.dims === null || s.dims.width !== colour.dims.width || s.dims.height !== colour.dims.height);
         const trimEligible = this.trimAtlases && TRIM_ATLAS_RE.test(a.key) && !src.rects && scale === 1 && !maskBlobs.sheen && !maskBlobs.sway && !dirRectAtlases.has(a.key);
-        const p: PendingAtlas = { rt, colour, emis, masks: maskBlobs, legacy: fallback || scale !== 1 || sideMismatch, decoded: false, colourUrl: fallback ? src.url : pageUrl, emisUrl: src.emissiveUrl ?? null };
+        const p: PendingAtlas = { rt, colour, emis, masks: maskBlobs, legacy: fallback || scale !== 1 || sideMismatch, decoded: false, colourUrl: fallback ? src.url : pageUrl, emisUrl: src.emissiveUrl ?? null, planW: colour.dims?.width, planH: colour.dims?.height, pickScale: scale, trimEligible };
         pending.push(p);
         if (trimEligible || !colour.dims) {
           // Trim needs real pixels at scale 1, and an unreadable colour header needs the real
@@ -2017,7 +2031,7 @@ export class AtlasManager {
             if (t) { img = replaced(img, t.img); em = replaced(em, t.emis); for (const m of Object.keys(mk) as MaskName[]) mk[m] = replaced(mk[m]!, t.masks[m]!); rt.trim = t.plan.frames; }
             p.legacy = true; // a trimmed page is resized by the fit pass if demoted, as today
           }
-          rt.img = img; rt.emis = em; rt.masks = mk; p.decoded = true;
+          rt.img = img; rt.emis = em; rt.masks = mk; p.decoded = true; p.planW = img.width; p.planH = img.height; // ADR-907: dims planFit sees (trimmed page)
           return;
         }
         // Provisional dims-only images: planFit/pack/dims read width/height + side presence only
@@ -2192,22 +2206,22 @@ export class AtlasManager {
     // buildings must not starve vehicles / the stream floor (furniture, decor): they hold veh 1x + STREAM_FLOOR_SLOTS at 1x
     const bldHold = groups.reduce((t, g, i) => t + (g.cls === "veh" ? visHold[i]! : g.cls === "stream" && !g.shared ? this.poolReserveBytes(g.lazy, Math.min(g.minSlots, STREAM_FLOOR_SLOTS), list, 1, g.cls) : 0), 0);
     bail(); // ADR-848: every fetch / decode of the resident set is done: a cancelled build stops before the resize + upload work
-    ph.layout += now() - layT0; // sort + rect tables + pool-group planning, before the rescale steps
+    ph.layoutGroups += now() - layT0; ph.layout += ph.layoutGroups; // ADR-907: layout interior (groups vs pack); sort + rect tables + pool-group planning
     this.registryForTier = registry;
-        const fbT0 = now();
+        const fbT0 = now(); const packStats0 = { ...packStats }; // ADR-907: search interior
         if (pending.length) {
           // ADR-558: search on dims first, decode each demoted image ONCE at its final scale,
           // then the resize pass — which has nothing left to do for preScaled atlases.
           const plan = await this.planFit(list, reserve, keep, Math.max(0, keepVis + wearFloor - reinvest));
-          ph.fitBudgetSearch += plan.search;
+          ph.fitBudgetSearch += plan.search; ph.fitPlanCacheHit = plan.cacheHit ? 1 : 0;
           const fdStats1 = { ...imageLoadStats }; const decT0 = now(); let fitToPageMs2 = 0;
           await Promise.all(pending.map(async (p) => {
             if (p.decoded) return; // trim / unreadable-header atlases were decoded in the load phase
             bail();
             const rt = p.rt; const k = rt.fitK ?? 1;
-            // ADR-905: exact-match retained reuse (non-legacy only); mismatch closes pre-decode.
+            // ADR-905/907: exact-match retained reuse (legacy included); mismatch closes pre-decode.
             { const r = this.retained.get(rt.key);
-              if (r && !p.legacy && p.colour.dims) {
+              if (r && p.colour.dims) { // ADR-907: legacy entries reuse on the same exact fitted-dims match
                 const cw = k < 1 ? Math.max(1, Math.floor(p.colour.dims.width * k)) : p.colour.dims.width;
                 const ch = k < 1 ? Math.max(1, Math.floor(p.colour.dims.height * k)) : p.colour.dims.height;
                 const masksMatch = (Object.keys(p.masks) as MaskName[]).every((m) => r.maskUrls[m] === rt.maskUrls[m]) && Object.keys(r.maskUrls).length === Object.keys(rt.maskUrls).length;
@@ -2215,7 +2229,7 @@ export class AtlasManager {
                   this.retained.delete(rt.key);
                   rt.img = r.img; rt.emis = r.emis; rt.masks = r.masks; rt.sideDone = true;
                   if (k < 1) { rt.scale *= k; rt.preScaled = true; }
-                  ph.reuseHits++; ph.reuseDecodePx += r.decodePx;
+                  ph.reuseHits++; ph.reuseDecodePx += r.decodePx; if (p.legacy) ph.reuseLegacyHits++;
                   return;
                 }
               }
@@ -2261,14 +2275,22 @@ export class AtlasManager {
             if (rt.emis) rt.emis = replaced(rt.emis, await fitToPage(rt.emis, img.width, img.height)); // ADR-752: fresh decodes
             for (const m of Object.keys(rt.masks) as MaskName[]) { const f = await fitToPage(rt.masks[m]!, img.width, img.height, m === "tintmask"); if (f) rt.masks[m] = replaced(rt.masks[m]!, f); else { freeImage(rt.masks[m]); delete rt.masks[m]; delete rt.maskUrls[m]; } }
             fitToPageMs2 += now() - fitT0;
+            if (p.trimEligible) { // ADR-907: fetch-skip mismatch on a trim atlas redoes the trim repack exactly as the load phase does
+              await yieldStartupSlice();
+              const t = trimGridAtlas(rt.img!, rt.emis, rt.masks as Record<string, ImageLike>, rt.cols, Math.round(rt.count / rt.cols), rt.fw, rt.fh);
+              if (t) { rt.img = replaced(rt.img!, t.img); rt.emis = replaced(rt.emis, t.emis); for (const m of Object.keys(rt.masks) as MaskName[]) rt.masks[m] = replaced(rt.masks[m]!, t.masks[m]!); rt.trim = t.plan.frames; }
+              else delete rt.trim;
+              p.planW = rt.img!.width; p.planH = rt.img!.height;
+            }
           }));
           ph.fetchDecode += now() - decT0;
           ph.fetchDecodeDecode += imageLoadStats.decodeMs - fdStats1.decodeMs + fitToPageMs2;
           ph.fetchDecodeLoads += imageLoadStats.loads - fdStats1.loads;
           ph.fetchDecodeDecodePeak = Math.max(ph.fetchDecodeDecodePeak, decodeSlotStats.peak); // ADR-559: the at-scale decodes run in this phase
           const rz = await this.applyFitResizes(list);
-          ph.fitBudgetResizes += rz; ph.fitBudget += plan.search + rz;
-        } else { const fb = await this.fitBudget(list, reserve, keep, Math.max(0, keepVis + wearFloor - reinvest)); ph.fitBudget += now() - fbT0; ph.fitBudgetSearch += fb.search; ph.fitBudgetResizes += fb.resizes; }
+          ph.fitBudgetResizes += rz.ms; ph.fitResizeCount += rz.count; ph.fitResizePx += rz.px; ph.fitBudget += plan.search + rz.ms;
+        } else { const fb = await this.fitBudget(list, reserve, keep, Math.max(0, keepVis + wearFloor - reinvest)); ph.fitBudget += now() - fbT0; ph.fitBudgetSearch += fb.search; ph.fitBudgetResizes += fb.resizes; ph.fitPlanCacheHit = fb.cacheHit ? 1 : 0; ph.fitResizeCount += fb.resizeCount; ph.fitResizePx += fb.resizePx; }
+        ph.fitPackRuns = packStats.runs - packStats0.runs; ph.fitPackHits = packStats.hits - packStats0.hits;
     bail();
     const hsT0 = now(); this.sideScale = (await halveSide(list, this.sideShift)) ? 1 / (1 << this.sideShift) : 1; ph.halveSide += now() - hsT0;
     bail(); // ADR-848: never upload into a torn-down preview
@@ -2311,7 +2333,7 @@ export class AtlasManager {
       this.refusalBackoff?.clear(); // ADR-896: new layout/budget — refused pages re-evaluate
       for (const [k, pr] of staged.resident) wasResident.set(k, pr);
       carryQueued = staged.queued;
-      ph.layout += staged.layoutMs;
+      ph.layout += staged.layoutMs; ph.layoutPack += staged.layoutMs;
       ph.uploadAlloc += staged.alloc; ph.uploadCopies += staged.copies; ph.uploadMips += staged.mips;
       ph.upload += staged.alloc + staged.copies + staged.mips; // active work; slice yields excluded
       const lim = this.limitProblem(); if (lim) { this.uploadErrors.push(lim); console.error("[render] " + lim); this.onError?.({ kind: "limits", message: lim }); }
@@ -2325,7 +2347,7 @@ export class AtlasManager {
       this.settling = true; this.settlingOwner = seq;
       this.gen++; this.queue = []; this.layoutVersion++; this.fallbackCache.clear(); this.lArmCache.clear();
       layout();
-      ph.layout += now() - layT1;
+      ph.layoutPack += now() - layT1; ph.layout += ph.layoutPack;
       const up = this.upload(list, computeTintRows(), all);
       ph.uploadAlloc += up.alloc; ph.uploadCopies += up.copies; ph.uploadMips += up.mips;
       const lim = this.limitProblem(); if (lim) { this.uploadErrors.push(lim); console.error("[render] " + lim); this.onError?.({ kind: "limits", message: lim }); }
@@ -2348,17 +2370,30 @@ export class AtlasManager {
       // ADR-905: retain upload-ready bitmaps for the entry settle (pre-entry only).
       const pendByKey = new Map(pending.map((p) => [p.rt.key, p]));
       const budget = this.textureBudgetMB <= 256 ? 40 * 1048576 : 128 * 1048576; // ADR-906: combined bitmap+blob cap (was 64+64 MiB held through settle)
-      const cands = !livePlaySlicing ? list.filter((a) => { const p = pendByKey.get(a.key); return p && !p.legacy && !p.decoded && a.img && typeof (a.img as { close?: unknown }).close === "function"; }) : [];
+      // ADR-907: legacy atlases (trim / @2x / side-mismatch) retain too — they were the
+      // whole fit-resizes bucket. A trim page at fitK 1 is a canvas (no close()); a
+      // dims-only stub has neither close nor getContext and stays excluded.
+      const cands = !livePlaySlicing ? list.filter((a) => { const p = pendByKey.get(a.key); return p && p.planW !== undefined && a.img && (typeof (a.img as { close?: unknown }).close === "function" || typeof (a.img as { getContext?: unknown }).getContext === "function"); }) : [];
       const scored = cands.map((a) => { const p = pendByKey.get(a.key)!;
         const bytes = (a.img!.width * a.img!.height + (a.emis ? a.emis.width * a.emis.height : 0) + (Object.values(a.masks) as ImageLike[]).reduce((t, m) => t + m.width * m.height, 0)) * 4;
-        const decodePx = (p.colour.dims ? p.colour.dims.width * p.colour.dims.height : a.img!.width * a.img!.height) * (1 + (p.emis ? 1 : 0) + Object.keys(p.masks).length);
-        return { a, p, bytes, decodePx, score: decodePx / Math.max(1, bytes) }; }).sort((x, y) => y.score - x.score);
+        const sides = 1 + (p.emis ? 1 : 0) + Object.keys(p.masks).length;
+        const sheetPx = Math.max(p.colour.dims ? p.colour.dims.width * p.colour.dims.height : 0, (p.planW ?? a.img!.width) * (p.planH ?? a.img!.height));
+        const decodePx = sheetPx * sides;
+        // ADR-907 score: work actually saved per retained byte — legacy reuse also skips
+        // the fit resize (plan px per image) and a trim atlas skips the trim scan/repack.
+        const savedPx = decodePx + (p.legacy && (a.fitK ?? 1) < 1 ? (p.planW! * p.planH!) * sides : 0) + (p.trimEligible ? sheetPx : 0);
+        return { a, p, bytes, decodePx, score: savedPx / Math.max(1, bytes) }; }).sort((x, y) => y.score - x.score);
       const keep = new Set<string>(); let keptBytes = 0;
       for (const c of scored) { if (keptBytes + c.bytes > budget) continue; keep.add(c.a.key); keptBytes += c.bytes; }
       for (const [key, r] of [...this.retained]) if (!keep.has(key)) { this.retained.delete(key); freeImage(r.img); freeImage(r.emis); for (const m of Object.keys(r.masks) as MaskName[]) if (m !== "sheen") freeImage(r.masks[m]); }
       for (const a of list) {
         if (keep.has(a.key)) { const p = pendByKey.get(a.key)!; const c = scored.find((x) => x.a === a)!;
-          this.retained.set(a.key, { colourUrl: p.colourUrl, emisUrl: p.emisUrl, maskUrls: { ...a.maskUrls }, w: a.img!.width, h: a.img!.height, fullW: p.colour.dims?.width ?? a.img!.width, fullH: p.colour.dims?.height ?? a.img!.height, sideShift: this.sideShift, img: a.img!, emis: a.emis, masks: a.masks, bytes: c.bytes, decodePx: c.decodePx });
+          const old = this.retained.get(a.key); // a superseded entry (source changed) frees instead of leaking
+          if (old && old.img !== a.img) { freeImage(old.img); freeImage(old.emis); for (const m of Object.keys(old.masks) as MaskName[]) if (m !== "sheen") freeImage(old.masks[m]); }
+          // ADR-907: masks copied — sharing a.masks let the stubbing below replace the
+          // retained mask bitmaps with dims-only stubs in the retained entry itself.
+          this.retained.set(a.key, { colourUrl: p.colourUrl, emisUrl: p.emisUrl, maskUrls: { ...a.maskUrls }, w: a.img!.width, h: a.img!.height, fullW: p.colour.dims?.width ?? p.planW!, fullH: p.colour.dims?.height ?? p.planH!, sideShift: this.sideShift, img: a.img!, emis: a.emis, masks: { ...a.masks }, bytes: c.bytes, decodePx: c.decodePx,
+            planW: p.planW!, planH: p.planH!, pickScale: p.pickScale, legacy: p.legacy, ...(a.trim ? { trim: a.trim } : {}), grid: `${a.cols}x${Math.round(a.count / a.cols)}x${a.fw}x${a.fh}x${a.count}` });
           a.img = { width: a.img!.width, height: a.img!.height } as ImageLike;
           if (a.emis) a.emis = { width: a.emis.width, height: a.emis.height } as ImageLike;
           for (const m of Object.keys(a.masks) as MaskName[]) if (m !== "sheen") a.masks[m] = { width: a.masks[m]!.width, height: a.masks[m]!.height } as ImageLike;
@@ -2399,7 +2434,7 @@ export class AtlasManager {
     const rsT0 = now();
     await this.driveRestore(Promise.all(back.map(async (a) => { const pr = wasResident.get(a.key)!; a.lazy!.prio = pr; if (!this.poolOn(this.poolOfA(a)!, pr)) return; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch { /* re-requested by pageReady */ } if ((a.lazy!.state as number) !== 2) a.lazy!.state = 0; })));
     bail();
-    ph.restore += now() - rsT0;
+    ph.restore += now() - rsT0; ph.restorePages = back.length; // ADR-907: restore interior (pages restored)
     // ADR-651: background warm — every deferred/zombie page is requested at background prios
     // (below the interactive distance prios, so real view traffic always pre-empts: request()
     // re-prioritizes a queued page when a nearer draw asks for it). Order: door/gate swings (a
@@ -2689,7 +2724,7 @@ export class AtlasManager {
    * once at the chosen scale. Records the per-atlas choice on a.fitK and the tier globals
    * (downscale / coldDownscale / pinnedKeys / fitInfo) exactly as the combined fitBudget did.
    */
-  private async planFit(list: AtlasRT[], reserveBytes = 0, keepBytes = 0, floorBytes = 0): Promise<{ search: number }> {
+  private async planFit(list: AtlasRT[], reserveBytes = 0, keepBytes = 0, floorBytes = 0): Promise<{ search: number; cacheHit: boolean }> {
     this.plannedUsedEmpty = this.recentlyUsed.size === 0; // ADR-899: see liftKind
     const s0 = now(); // ADR-548: trial packings are the search; the final scaleList resizes are timed separately
     const S = this.layerSize; const full = this.textureBudgetMB * 1048576;
@@ -2742,19 +2777,28 @@ export class AtlasManager {
     // drawn set, per-atlas key/dims/count/scale/cold/side flags) — all fingerprinted
     // here. A hit replays the identical (h, c, pin, demoted cold set, pinned set) and
     // packs once; any input change misses and searches exactly as before.
+    // ADR-907: fingerprint the drawn set CANONICALLY. planFit reads recentlyUsed only via
+    // classify (already in the cold flag), the fidelity pin, idle demotion eligibility and
+    // empty-vs-not — a drawn sheet that is none of those (pinned ground/furniture/core, or
+    // a key outside the resident list) cannot change the outcome, but the old whole-set
+    // fingerprint missed the persisted plan whenever entry drew one more such sheet.
+    const drawnRelevant = list.map((a, i) => !a.cold && this.recentlyUsed.has(a.key) && (FIDELITY_ATLAS_RE.test(a.key) || !(visPin[i] || basePin[i] || corePin[i] || CRISP_ATLAS_RE.test(a.key))) ? 1 : 0);
     const planFp = hashPlanFingerprint(JSON.stringify([this.textureBudgetMB, S, reserveBytes, keepBytes, floorBytes,
-      this.groundPinSeason, this.groundPinSeason2 ?? "", [...this.recentlyUsed].sort(),
-      list.map((a) => [a.key, a.img!.width, a.img!.height, a.count, a.scale, a.cold ? 1 : 0, a.emis ? 1 : 0,
-        a.masks.sheen ? 1 : 0, a.masks.sway ? 1 : 0, a.masks.tintmask ? 1 : 0])]));
+      this.groundPinSeason, this.groundPinSeason2 ?? "", this.recentlyUsed.size ? 1 : 0,
+      list.map((a, i) => [a.key, a.img!.width, a.img!.height, a.count, a.scale, a.cold ? 1 : 0, a.emis ? 1 : 0,
+        a.masks.sheen ? 1 : 0, a.masks.sway ? 1 : 0, a.masks.tintmask ? 1 : 0, drawnRelevant[i]])]));
     const store901 = planStore();
     if (store901) {
       try {
         const cached = planCacheEntries(store901.getItem(PLAN_CACHE_KEY)).find((e) => e.fp === planFp) ?? null;
-        if (cached && cached.fp === planFp && typeof cached.h === "number" && typeof cached.c === "number") {
+        // ADR-907: a pin=4 entry without its winning base subset (pre-907 entries) cannot
+        // replay exactly — scaleOf would pin the FULL base set — so it misses and searches.
+        if (cached && cached.fp === planFp && typeof cached.h === "number" && typeof cached.c === "number" && (cached.pin !== 4 || typeof cached.baseSub === "number")) {
           planCacheStats.hits++;
           const coldSet = new Set(cached.coldKeys ?? []);
           for (const a of list) if (coldSet.has(a.key)) a.cold = true;
           pin = cached.pin ?? 0;
+          if (pin === 4) baseCorePin = baseSub(BASE_PIN_SUBSETS[cached.baseSub!] ?? BASE_PIN_RE); // ADR-907: replay the winning subset, not the full base set
           this.downscale = cached.h; this.coldDownscale = cached.c;
           this.pinnedKeys = new Set(cached.pinnedKeys ?? []);
           const keptReserve901 = cached.keptReserve ?? reserveBytes;
@@ -2762,7 +2806,7 @@ export class AtlasManager {
             demoted: cached.demoted ?? 0, pinned: [...this.pinnedKeys], keepMB: Math.round(keepBytes / 1048576), floorMB: Math.round(floorBytes / 1048576) };
           await yieldStartupSlice(); this.pack(dims(cached.h, cached.c));
           list.forEach((a, i) => { a.fitK = scaleOf(i, cached.h!, cached.c!); });
-          return { search: now() - s0 };
+          return { search: now() - s0, cacheHit: true };
         }
         planCacheStats.misses++;
       } catch { planCacheStats.misses++; }
@@ -2892,7 +2936,8 @@ export class AtlasManager {
     // ADR-901: persist the searched plan for the next warm boot (see fingerprint above).
     if (store901) {
       try {
-        const entry = { fp: planFp, h, c, pin, demoted, keptReserve,
+        const baseSubIdx = pin === 4 ? BASE_PIN_SUBSETS.findIndex((re) => { const sub = baseSub(re); return sub.every((v, i) => v === baseCorePin[i]); }) : -1;
+        const entry = { fp: planFp, h, c, pin, demoted, keptReserve, ...(baseSubIdx >= 0 ? { baseSub: baseSubIdx } : {}),
           coldKeys: list.filter((a) => a.cold).map((a) => a.key), pinnedKeys: [...this.pinnedKeys] };
         const entries = [entry, ...planCacheEntries(store901.getItem(PLAN_CACHE_KEY)).filter((e) => e.fp !== planFp)].slice(0, PLAN_CACHE_MAX);
         store901.setItem(PLAN_CACHE_KEY, JSON.stringify({ entries }));
@@ -2902,19 +2947,19 @@ export class AtlasManager {
     const searchMs = now() - s0; // every trial packing + the final pack, before any image is resized
     // ADR-558: the per-atlas final scale, for the decode-at-scale step (and applyFitResizes).
     list.forEach((a, i) => { a.fitK = scaleOf(i, h, c); });
-    return { search: searchMs };
+    return { search: searchMs, cacheHit: false };
   }
   /** ADR-558: the fit resize pass, for atlases NOT already decoded at their final scale. Returns ms. */
-  private async applyFitResizes(list: AtlasRT[]): Promise<number> {
-    const r0 = now();
-    await Promise.all(list.map((a) => { const k = a.fitK ?? 1; return k < 1 && !a.preScaled ? scaleList([a], k) : undefined; }));
-    return now() - r0;
+  private async applyFitResizes(list: AtlasRT[]): Promise<{ ms: number; count: number; px: number }> {
+    const r0 = now(); let count = 0, px = 0; // ADR-907: resize interior (atlases + colour plan px)
+    await Promise.all(list.map((a) => { const k = a.fitK ?? 1; if (k < 1 && !a.preScaled) { count++; px += a.img!.width * a.img!.height; return scaleList([a], k); } return undefined; }));
+    return { ms: now() - r0, count, px };
   }
   /** Hot/cold budget fit: planFit (search) + the resize pass for atlases not already at final scale. */
-  private async fitBudget(list: AtlasRT[], reserveBytes = 0, keepBytes = 0, floorBytes = 0): Promise<{ search: number; resizes: number }> {
+  private async fitBudget(list: AtlasRT[], reserveBytes = 0, keepBytes = 0, floorBytes = 0): Promise<{ search: number; resizes: number; cacheHit: boolean; resizeCount: number; resizePx: number }> {
     const plan = await this.planFit(list, reserveBytes, keepBytes, floorBytes);
-    const resizes = await this.applyFitResizes(list);
-    return { search: plan.search, resizes };
+    const rz = await this.applyFitResizes(list);
+    return { search: plan.search, resizes: rz.ms, cacheHit: plan.cacheHit, resizeCount: rz.count, resizePx: rz.px };
   }
   /** Tier every resident atlas (see defaultAtlasTier / atlasTier / recentlyUsed). */
   private classify(list: AtlasRT[]): void {

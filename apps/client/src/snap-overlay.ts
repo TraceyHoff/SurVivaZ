@@ -1,4 +1,5 @@
 import { cachedViewportSize, isDocumentHidden } from "./viewport-size.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-907
 /**
  * ADR-196: build-ghost validity outline + magnet snap-edge highlight, a pointer-events-none 2D canvas over the game
  * (WebGL2 and the Canvas2D/debug fallback alike, same CameraLike). The ghost footprint is outlined green (valid) or
@@ -32,7 +33,7 @@ export interface SnapOverlayDeps { preview(): BuildPreview | undefined; target?(
 export function mountSnapOverlay(root: HTMLElement, d: SnapOverlayDeps): { destroy(): void } {
   const cv = document.createElement("canvas"); cv.id = "snap-overlay"; cv.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3"; root.append(cv);
   let raf = 0, drew = false, sig = "", lineSig = "", redraws = 0;
-  const tick = (): void => {
+  const tick = timedOverlay("snap-overlay", (): void => {
     raf = requestAnimationFrame(tick);
     if (isDocumentHidden()) return;
     try {
@@ -50,7 +51,7 @@ export function mountSnapOverlay(root: HTMLElement, d: SnapOverlayDeps): { destr
       g.lineCap = "round";
       for (const l of lines) { g.strokeStyle = l.color; g.lineWidth = l.width; g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = l.width > 2 ? 6 : 2; g.beginPath(); g.moveTo(l.x0, l.y0); g.lineTo(l.x1, l.y1); g.stroke(); }
     } catch { /* replica mid-swap */ }
-  };
+  });
   raf = requestAnimationFrame(tick);
   return { destroy: () => { cancelAnimationFrame(raf); cv.remove(); } };
 }

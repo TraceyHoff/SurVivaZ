@@ -20,6 +20,7 @@
  * `#road-preview`, `#road-cursor`.
  */
 import { setAttr, setDisabled } from "./dom-diff.js";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-907
 import { iconImg } from "./game-icons.js";
 import { Transform, type Entity, type World } from "@engine/core";
 import { worldToScreen, renderTileHeight, tileToChunk, tileToLocal, CHUNK_SIZE, DEFAULT_ISO, type IsoConfig, type TileMap } from "@engine/world";
@@ -318,7 +319,7 @@ export function mountWorldTools(root: HTMLElement, d: WorldToolsDeps): WorldTool
     const p = document.createElementNS(SVGNS, "polygon"); p.setAttribute("points", pts); if (cls) p.setAttribute("class", cls); return p;
   };
   let raf = 0, slow = 0; let placeLabel = "";
-  const frame = (): void => {
+  const frame = timedOverlay("world-tools", (): void => {
     raf = requestAnimationFrame(frame);
     try {
       const w = d.world(), p = d.player(), cam = d.camera(); const hide = d.hidden() || p === undefined || !cam;
@@ -379,7 +380,7 @@ export function mountWorldTools(root: HTMLElement, d: WorldToolsDeps): WorldTool
         d.sound?.(cue === "warning" ? "horde.warning" : cue === "active" ? "horde.spawn" : "horde.defeated");
       }
     } catch { /* overlay must never break a frame */ }
-  };
+  });
   raf = requestAnimationFrame(frame);
   return {
     tool: rt, update, road, placeSign, editSign, editNearestSign,

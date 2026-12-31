@@ -22,7 +22,7 @@ describe("ADR-905 settle retention", () => {
   });
   it("source pins: exact-match reuse, sideDone, entry-window release", () => {
     const am = readFileSync(new URL("../src/assets/atlasManager.ts", import.meta.url), "utf8");
-    expect(am).toContain("ADR-905: exact-match retained reuse");
+    expect(am).toContain("ADR-905/907: exact-match retained reuse");
     expect(am).toContain("rt.sideDone = true");
     expect(am).toContain("if (a.sideDone) return");
     expect(am).toContain("releaseRetained()");

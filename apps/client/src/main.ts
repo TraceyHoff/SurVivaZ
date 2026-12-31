@@ -32,6 +32,7 @@ import { assetBytes, assetCacheName, assetHashGate, versionedAssetUrl, setAssetC
 import { startDiag } from "./diag.js";
 import { setWarmPhaseSink } from "./panel-warm.js"; // ADR-905
 import { setOverlayPhaseSink } from "./overlay-phase.js"; // ADR-906
+import { drawMark, drawPhase, setDrawPhaseSink } from "./draw-phase.js"; // ADR-907
 import { PERF_DEFAULT_MS, PERF_SEED, PERF_SETUP_TIMEOUT_MS, markPerfError, parsePerfParam, perfDbName, perfMsOverride, perfSlot, runPerfScenario, type PerfScenario } from "./perf-scenarios.js"; // ADR-894
 import { installFullscreenRestore, exitFullscreen } from "./fullscreen.js";
 import { uiRoot, safeAreaInsets } from "./ui-root.js";
@@ -535,7 +536,7 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
         const t = world.get(e, Transform)!; const bp = world.get(e, BuildPiece)!;
         const def = defs.pieces.get(bp.type); if (!def) continue;
         pieces.push({ key: def.key, x: t.x, y: t.y, z: t.z, rot: bp.rot, tier: bp.tier, variant: bp.variant });
-if (diag) { setWarmPhaseSink((_n, ms) => diag.phase("warm", ms)); setOverlayPhaseSink((_n, ms) => diag.phase("overlay", ms)); } // ADR-905/906
+if (diag) { setWarmPhaseSink((_n, ms) => diag.phase("warm", ms)); setOverlayPhaseSink((_n, ms) => diag.phase("overlay", ms)); setDrawPhaseSink((n, ms) => diag.phase(n, ms)); } // ADR-905/906/907
       }
       return structureDumpText({ center: { x: pt.x, y: pt.y }, view: iso?.renderer.camera.view ?? 0, pieces,
         heightAt: (tx, ty) => { const c = tiles.getChunk(tileToChunk(tx), tileToChunk(ty)); return c ? c.height[tileToLocal(ty) * CHUNK_SIZE + tileToLocal(tx)] : undefined; } });
@@ -654,6 +655,7 @@ function inviteNotices(): void {
 let indoorT = 0;
 let renderAlpha = 1; // ADR-173: name tags follow the same interpolated position as the sprites
 function render(w: World, alpha: number): void {
+  const drawT0 = drawMark(); // ADR-907: pre segment (no clock read without diag)
   renderAlpha = alpha;
   wireChat();
   try { deathUi?.frame(); } catch { /* never break a frame */ }
@@ -670,10 +672,11 @@ function render(w: World, alpha: number): void {
     try { syncPrecipTemp(iso.renderer as { precipTempC: number | undefined }, w, session.player); } catch { /* never break a frame */ } // ADR-867: precipitation type follows the player's local air temperature
     iso.corrections = session.client; fxLayer.pre();
     const before = iso.renderer.completeFrames;
+    drawPhase("pre", drawT0); // ADR-907: HUD/audio/ghost/camZoom/fx.pre end; sync+gl timed in IsoView
     iso.render(w, session.client?.tiles.tiles, session.player, alpha, dayFrac);
     if (iso.renderer.completeFrames !== before) camRot?.frameComplete();
-    try { fxLayer.draw(sunFrac); } catch { /* effects must never break a frame */ }
-    diag?.afterRender(); return;
+    { const fxT0 = drawMark(); try { fxLayer.draw(sunFrac); } catch { /* effects must never break a frame */ } drawPhase("fx", fxT0); } // ADR-907
+    { const diagT0 = drawMark(); diag?.afterRender(); drawPhase("diag", diagT0); } return; // ADR-907: diag's own cost
   }
   if (!ctx) return;
   const canvas = debugCanvas;
@@ -1078,7 +1081,7 @@ const drainFirstView = async (progress?: (fraction: number, label: string) => vo
   if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (SAFETY bound fired: settle stalled)" : ""}`);
   loadCost.note(`entry drain total ${r.ms}ms (settle ${r.settleMs ?? 0}ms, ${r.slices ?? 0} slice(s))`); // ADR-902 attribution
   { const rt = (iso?.renderer.atlas as unknown as { rebuildTimings?: Record<string, number> } | undefined)?.rebuildTimings; // ADR-903: settle interior (last rebuild)
-    if (rt && r.settles) loadCost.note(`settle phases fetch ${Math.round(rt.fetchDecode ?? 0)} fit ${Math.round(rt.fitBudget ?? 0)} (search ${Math.round(rt.fitBudgetSearch ?? 0)} resizes ${Math.round(rt.fitBudgetResizes ?? 0)}) layout ${Math.round(rt.layout ?? 0)} upload ${Math.round(rt.upload ?? 0)} tables ${Math.round(rt.tables ?? 0)} bodies ${Math.round(rt.bodies ?? 0)} restore ${Math.round(rt.restore ?? 0)} resizeWait ${Math.round(rt.resizeChainWait ?? 0)} resizeRun ${Math.round(rt.resizeChainRun ?? 0)} loads ${rt.fetchDecodeLoads ?? 0} cache ${rt.fetchDecodeCacheHits ?? 0} net ${rt.fetchDecodeNetwork ?? 0} retained ${rt.retainedCount ?? 0}/${Math.round((rt.retainedBytes ?? 0) / 1048576)}MB reuse ${rt.reuseHits ?? 0} blobHits ${rt.blobHits ?? 0} skip ${rt.fetchSkips ?? 0}`); } // ADR-905/906
+    if (rt && r.settles) loadCost.note(`settle phases fetch ${Math.round(rt.fetchDecode ?? 0)} fit ${Math.round(rt.fitBudget ?? 0)} (search ${Math.round(rt.fitBudgetSearch ?? 0)} resizes ${Math.round(rt.fitBudgetResizes ?? 0)}) layout ${Math.round(rt.layout ?? 0)} upload ${Math.round(rt.upload ?? 0)} tables ${Math.round(rt.tables ?? 0)} bodies ${Math.round(rt.bodies ?? 0)} restore ${Math.round(rt.restore ?? 0)} resizeWait ${Math.round(rt.resizeChainWait ?? 0)} resizeRun ${Math.round(rt.resizeChainRun ?? 0)} loads ${rt.fetchDecodeLoads ?? 0} cache ${rt.fetchDecodeCacheHits ?? 0} net ${rt.fetchDecodeNetwork ?? 0} retained ${rt.retainedCount ?? 0}/${Math.round((rt.retainedBytes ?? 0) / 1048576)}MB reuse ${rt.reuseHits ?? 0} blobHits ${rt.blobHits ?? 0} skip ${rt.fetchSkips ?? 0} halve ${Math.round(rt.halveSide ?? 0)} planHit ${rt.fitPlanCacheHit ?? 0} pack ${rt.fitPackRuns ?? 0}/${rt.fitPackHits ?? 0} rz ${rt.fitResizeCount ?? 0}/${Math.round((rt.fitResizePx ?? 0)/1e6)}Mpx legacyReuse ${rt.reuseLegacyHits ?? 0} layoutG ${Math.round(rt.layoutGroups ?? 0)} layoutP ${Math.round(rt.layoutPack ?? 0)} restorePages ${rt.restorePages ?? 0}`); } // ADR-905/906/907
   if (r.capped) { loadCost.note("entry drain SAFETY bound fired: entered with the first view unfinished"); progress?.(1, "Loading took too long — entering anyway"); }
   if (r.retierDueOutstanding) loadCost.note("entry re-tier still due after max settles (futile plan); in-game re-tier will follow");
   diag?.noteDrain({ settleCapped: !!r.settleCapped, drained: !r.capped, refused: r.refusedOutstanding, waitReason: r.waitReason }); // ADR-896 cap-hit counters; ADR-898 refused/wait-reason
