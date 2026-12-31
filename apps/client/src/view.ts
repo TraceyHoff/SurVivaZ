@@ -680,6 +680,12 @@ export class IsoView {
     const packBase = `${base}art/pack/`;
     const { registry, deferredWearShards, wearIO } = await loadMergedManifest(`${base}art/`);
     let bootWearShards = deferredWearShards;
+    // ADR-903: start wear shard loads at manifest end (was after painted setup; warm painted
+    // left only ~0.24s overlap, wearWait paid 2.995s serially before setRegistry).
+    const wearPreload = bootWearShards.length && q0.get("cz") !== "0"
+      ? Promise.all([...new Set(bootWearShards.map((s) => s.category))].map((c) => loadWearShard(registry, c, wearIO))).then(() => true, (e) => { console.warn("[view] boot wear shards failed; deferring", e); return false; })
+      : Promise.resolve(false);
+    void wearPreload.then(() => { ov.onCatalogReady?.(registry.cosmetics?.size ? registry.cosmetics : undefined); });
     onStage("atlases", 0);
     const sources = sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false });
     phase("manifest", t0); t0 = performance.now();
@@ -723,10 +729,6 @@ export class IsoView {
     // character-creator always call ensureWearShards() immediately after boot, which previously
     // forced a SECOND full 417-image setRegistry() rebuild. Overlapping shard JSON loads with
     // painted keeps boot manifest excludeWearShards: true (ADR-555) while avoiding the 2nd rebuild.
-    const wearPreload = bootWearShards.length && q0.get("cz") !== "0"
-      ? Promise.all([...new Set(bootWearShards.map((s) => s.category))].map((c) => loadWearShard(registry, c, wearIO))).then(() => true, (e) => { console.warn("[view] boot wear shards failed; deferring", e); return false; })
-      : Promise.resolve(false);
-    void wearPreload.then(() => { ov.onCatalogReady?.(registry.cosmetics?.size ? registry.cosmetics : undefined); });
     const paintPool = createPaintWorkerPool();
     try {
       await Promise.all([

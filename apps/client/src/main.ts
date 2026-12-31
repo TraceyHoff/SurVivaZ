@@ -3,7 +3,7 @@ import { rfxFormsWithArt } from "./roof-menu.js";
 import { trackNoteQueue } from "./footprints.js"; // ADR-724
 import { discoveryFeed, discoveryText, siteDistance } from "./discovery.js"; // ADR-731/732
 import { markNavFocus } from "./back-history.js";
-import { HeapTrend, MEMORY_BUDGETS, memoryProfileFor } from "./memory-budget.js";
+import { HeapTrend, MEMORY_BUDGETS, isConsoleHost, menuHostCap, memoryProfileFor } from "./memory-budget.js";
 import { debugCamera, mountLootLabels } from "./loot-labels.js";
 import { mountPowerIcons } from "./power-icons.js";
 import { mountGuardOverlay } from "./guard-overlay.js";
@@ -190,7 +190,7 @@ const wantIso = glLevel !== "debug" && typeof WebGL2RenderingContext !== "undefi
  * awaits isoReady, so a world is never entered before the renderer lands; non-menu entries
  * (?menu=0, ?server=, ?offline=1, creator shots) start the build immediately as before.
  */
-let isoStarted = false; let isoResolve: () => void = () => {};
+let isoStarted = false; let isoStartMs: number | undefined; let isoResolve: () => void = () => {};
 const isoReady: Promise<void> = new Promise<void>((res) => { isoResolve = res; });
 let bootCatalogResolve: (c: import("@engine/core").CosmeticCatalogLike | undefined) => void = () => {};
 const bootCatalogReady: Promise<import("@engine/core").CosmeticCatalogLike | undefined> = new Promise((res) => { bootCatalogResolve = res; });
@@ -198,7 +198,7 @@ const bootCatalogReady: Promise<import("@engine/core").CosmeticCatalogLike | und
  *  every frame, so the ADR-894 retier scenario can step `season` mid-run. */
 const viewOv: ViewOverrides = { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi, intensity: num("intensity") ?? 1 } : {}), ...seasonOv, onCatalogReady: (c) => bootCatalogResolve(c) };
 const startIso = (): void => {
-  if (isoStarted) return; isoStarted = true;
+  if (isoStarted) return; isoStarted = true; isoStartMs = Math.round(performance.now() - bootT0);
   void (wantIso ? (async () => {
   const v = await IsoView.create(canvas, import.meta.env.BASE_URL, viewOv, onStage);
   const onResize = (): void => v.resize(innerWidth, innerHeight, devicePixelRatio || 1); addEventListener("resize", onResize);
@@ -1072,6 +1072,8 @@ const drainFirstView = async (progress?: (fraction: number, label: string) => vo
   }
   if (r.settles) loadCost.note(`entry re-tier: ${r.settles} settle(s) behind the loading screen${r.settleCapped ? " (SAFETY bound fired: settle stalled)" : ""}`);
   loadCost.note(`entry drain total ${r.ms}ms (settle ${r.settleMs ?? 0}ms, ${r.slices ?? 0} slice(s))`); // ADR-902 attribution
+  { const rt = (iso?.renderer.atlas as unknown as { rebuildTimings?: Record<string, number> } | undefined)?.rebuildTimings; // ADR-903: settle interior (last rebuild)
+    if (rt && r.settles) loadCost.note(`settle phases fetch ${Math.round(rt.fetchDecode ?? 0)} fit ${Math.round(rt.fitBudget ?? 0)} layout ${Math.round(rt.layout ?? 0)} upload ${Math.round(rt.upload ?? 0)} tables ${Math.round(rt.tables ?? 0)} bodies ${Math.round(rt.bodies ?? 0)} restore ${Math.round(rt.restore ?? 0)} resizeWait ${Math.round(rt.resizeChainWait ?? 0)} resizeRun ${Math.round(rt.resizeChainRun ?? 0)} loads ${rt.fetchDecodeLoads ?? 0} cache ${rt.fetchDecodeCacheHits ?? 0} net ${rt.fetchDecodeNetwork ?? 0}`); }
   if (r.capped) { loadCost.note("entry drain SAFETY bound fired: entered with the first view unfinished"); progress?.(1, "Loading took too long — entering anyway"); }
   if (r.retierDueOutstanding) loadCost.note("entry re-tier still due after max settles (futile plan); in-game re-tier will follow");
   diag?.noteDrain({ settleCapped: !!r.settleCapped, drained: !r.capped, refused: r.refusedOutstanding, waitReason: r.waitReason }); // ADR-896 cap-hit counters; ADR-898 refused/wait-reason
@@ -1282,6 +1284,7 @@ if (perfParse.kind === "error") {
       for (const p of iso.bootPhases) { loadCost.recordSub("boot", p.name, p.ms); if (!p.parent) sub += p.ms; }
       const other = Math.round(bootMs - sub);
       if (other > 0) loadCost.recordSub("boot", "other", other);
+      if (isoStartMs !== undefined) loadCost.note(`boot defer: renderer start at ${isoStartMs}ms (other includes defer+tail)`); // ADR-903
     }
     if (iso?.warmupResult) { const w = iso.warmupResult; loadCost.note(`boot warm-up: ${w.resident}/${w.requested + w.alreadyResident} first-view pages resident in ${w.ms}ms${w.refused ? ` (${w.refused} refused, fallback + retry in play)` : w.timedOut ? ` (timed out, ${w.stillPending} pending)` : ""}`); }
     // ADR-548: cold-atlas bytes + body-page count (registry note, not ms) and the painted PNG total
@@ -1296,11 +1299,11 @@ if (perfParse.kind === "error") {
     // screen forever. Race it: the only value needed pre-menu is the host-cap label, which
     // is display-only (the real cap is computed from p2p.js again when a host starts), so
     // on timeout/failure the menu proceeds with the desktop default label and a diag note.
-    const p2pT0 = performance.now();
-    const p2pMod = await raceDeadline(dynImport(() => import("./p2p.js")), P2P_MENU_IMPORT_MS);
-    if (p2pMod) loadCost.note(`p2p import ${Math.round(performance.now() - p2pT0)}ms`);
-    else loadCost.note(`p2p import not ready in ${P2P_MENU_IMPORT_MS}ms (menu proceeded with the default host-cap label; hosting re-imports it)`);
-    const hc = p2pMod ? p2pMod.hostPlayerCap(p2pMod.detectDevice(), settings.hostCap) : { cap: 12, mobile: false };
+    // ADR-903: host-cap label computed synchronously (menuHostCap mirrors p2p.hostPlayerCap);
+    // the p2p chunk import was starved 6.752s behind boot work on the phone for a display-only
+    // label. Real cap still recomputed from p2p.js when a host starts.
+    const hc = menuHostCap((navigator as { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile === true || (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches), isConsoleHost(), settings.hostCap);
+    loadCost.note("p2p label sync (ADR-903)");
     menuShownMs = Math.round(performance.now() - bootT0);
     loadCost.record("menu", menuShownMs);
     // ADR-851: a pending in-game "Edit character" (session flag or ?editchar=1) opens the roster
@@ -1524,7 +1527,7 @@ mountToolHint(root, { world: () => world, player: () => session.player, camera: 
 // water collision match the server; nearWater / "Drink water" read it too. Declared before the HUD mount (ADR-674)
 // so the altitude row can read the same lookup.
 const replicaTerrainRes = replicaTerrain(() => session.client?.tiles.tiles);
-if (params.get("hud") !== "0") mountMinimap(() => world, () => session.player, () => session.client?.tiles.tiles);
+if (params.get("hud") !== "0") mountMinimap(() => world, () => session.player, () => session.client?.tiles.tiles, document, diag ? (ms) => diag.phase("timer", ms) : undefined);
 if (params.get("hud") !== "0" && settings.showHud) mountHud(() => world, () => session.player, { ...(num("time") !== undefined ? { hours: num("time")! } : {}), ...(wi >= 0 ? { weather: wi } : {}), ...seasonOv, heightAt: (x, y) => replicaTerrainRes.heightAt(x, y) }, () => menus?.toggle("character"));
 
 const framePacer = new FramePacer(performance.now());

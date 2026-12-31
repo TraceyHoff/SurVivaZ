@@ -50,9 +50,9 @@ describe("ADR-810 prefetch warm deferral (source pins)", () => {
 
 describe("ADR-810 main menu path (source pins)", () => {
   const src = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
-  it("the p2p import is raced off the menu's critical path with a display-only fallback", () => {
-    expect(src).toContain('raceDeadline(dynImport(() => import("./p2p.js")), P2P_MENU_IMPORT_MS)');
-    expect(src).toContain("P2P_MENU_IMPORT_MS = 3000");
+  it("the p2p import is off the menu's critical path (ADR-903 sync label)", () => {
+    expect(src).toContain("menuHostCap(");
+    expect(src).not.toContain('raceDeadline(dynImport(() => import("./p2p.js")), P2P_MENU_IMPORT_MS)');
   });
   it("time-to-menu and the hash gate are recorded for ?diag=1", () => {
     expect(src).toContain('loadCost.record("menu", menuShownMs)');

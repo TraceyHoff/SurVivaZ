@@ -84,7 +84,7 @@ export function minimapViewHash(tm: TileMap, cx: number, cy: number): number {
 
 export interface MinimapHandle { destroy(): void; el: HTMLElement }
 
-export function mountMinimap(world: () => World, player: () => Entity | undefined, tiles: () => TileMap | undefined, doc: Document = document): MinimapHandle {
+export function mountMinimap(world: () => World, player: () => Entity | undefined, tiles: () => TileMap | undefined, doc: Document = document, onDrawMs?: (ms: number) => void): MinimapHandle {
   const wrap = doc.createElement("div");
   wrap.id = "game-minimap";
   wrap.setAttribute("aria-hidden", "true");
@@ -107,15 +107,18 @@ export function mountMinimap(world: () => World, player: () => Entity | undefine
   let lastSig = "";
   let lastTiles: TileMap | undefined;
   let imgBuf: ImageData | undefined;
-  const draw = (): void => {
+  const draw = (): void => { const drawT0 = onDrawMs ? performance.now() : 0; try { drawInner(); } finally { if (onDrawMs) onDrawMs(performance.now() - drawT0); } };
+  const drawInner = (): void => {
     const w = world(); const p = player(); const tm = tiles();
     // ADR-769: the map belongs to the game, not the boot menu — it shows only while a world
     // is up (player + streamed tiles); the menubar offset follows the same condition, so the
     // top-right buttons never float under an empty gap.
     { const n = performance.now(); if (n >= minimapSettingAt) { minimapSettingAt = n + 1000; minimapOn = loadSettings().minimap !== false; } }
     const show = minimapOn && p !== undefined && tm !== undefined;
-    wrap.style.display = show ? "" : "none";
-    doc.documentElement.style.setProperty("--mmh", show ? `${MINIMAP_CSS_PX + 8}px` : "0px");
+    // ADR-903: style writes only on change (unconditional --mmh invalidated style 5x/s)
+    const disp = show ? "" : "none"; if (wrap.style.display !== disp) wrap.style.display = disp;
+    const mmh = show ? `${MINIMAP_CSS_PX + 8}px` : "0px";
+    if (doc.documentElement.style.getPropertyValue("--mmh") !== mmh) doc.documentElement.style.setProperty("--mmh", mmh);
     if (!show || !ctx) return;
     if (!w.has(p, Transform)) return;
     const t = w.get(p, Transform)!;

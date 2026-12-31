@@ -6,6 +6,12 @@
  * and P2P host slots. Picked from the UA (Xbox / PlayStation / Nintendo browsers) or forced with `?profile=console`.
  */
 export type MemoryProfileName = "desktop" | "console" | "mobile";
+/** ADR-903: synchronous menu host-cap label (mirrors p2p.hostPlayerCap) so the menu never
+ *  awaits the p2p chunk for a display-only label (phone: import starved 6.752s behind boot). */
+export function menuHostCap(mobile: boolean, consoleHost: boolean, desktopCap = 12): { cap: number; mobile: boolean } {
+  const max = consoleHost ? MEMORY_BUDGETS.console.hostPlayerCap : 32;
+  return { cap: mobile ? 6 : Math.max(2, Math.min(max, Math.floor(desktopCap) || 12)), mobile };
+}
 export interface MemoryBudget {
   readonly name: MemoryProfileName;
   /** live virtual players in singleplayer (each = own replica world + agent) */ readonly maxBots: number;
