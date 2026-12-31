@@ -1387,7 +1387,9 @@ export class AtlasManager {
     resizeChainWait: number; resizeChainRun: number; fetchDecodeDecodePeak: number;
     retainedCount: number; retainedBytes: number; reuseHits: number; reuseDecodePx: number; blobHits: number; fetchSkips: number;
     fitPlanCacheHit: number; fitPackRuns: number; fitPackHits: number; fitResizeCount: number; fitResizePx: number; reuseLegacyHits: number;
-    layoutGroups: number; layoutPack: number; restorePages: number } | undefined = undefined;
+    layoutGroups: number; layoutPack: number; restorePages: number; layoutRect: number; rectSkip: number } | undefined = undefined;
+  /** ADR-908: last completed dir-rect indexing signature (registry identity + atlas id/base/rects). */
+  private rectSig: { registry: AssetRegistry; sig: string; extras: Map<number, NonNullable<AtlasRT["extra"]>> } | undefined = undefined;
   /** Override the hot/cold budget tier per atlas key (default defaultAtlasTier). */
   atlasTier?: (key: string, info: { bodies: boolean; wearShare: number }) => AtlasTier;
   /** Atlas keys used recently (renderer marks them); always treated hot at the next rebuild. */
@@ -1889,7 +1891,7 @@ export class AtlasManager {
       fitBudgetSearch: 0, fitBudgetResizes: 0, coldAtlasBytes: 0, bodyPages: 0,
       fetchDecodeWait: 0, fetchDecodeLoads: 0, fetchDecodeCacheHits: 0, fetchDecodeNetwork: 0, fetchDecodePeak: 0,
       resizeChainWait: 0, resizeChainRun: 0, fetchDecodeDecodePeak: 0, retainedCount: 0, retainedBytes: 0, reuseHits: 0, reuseDecodePx: 0, blobHits: 0, fetchSkips: 0,
-      fitPlanCacheHit: 0, fitPackRuns: 0, fitPackHits: 0, fitResizeCount: 0, fitResizePx: 0, reuseLegacyHits: 0, layoutGroups: 0, layoutPack: 0, restorePages: 0 };
+      fitPlanCacheHit: 0, fitPackRuns: 0, fitPackHits: 0, fitResizeCount: 0, fitResizePx: 0, reuseLegacyHits: 0, layoutGroups: 0, layoutPack: 0, restorePages: 0, layoutRect: 0, rectSkip: 0 };
     this.rebuildTimings = undefined;
     // ADR-557: resize-chain totals cover the whole rebuild (snapshot here, read at the end).
     const rzStats0 = { ...resizeStats };
@@ -2074,7 +2076,22 @@ export class AtlasManager {
     ph.fetchDecodeDecodePeak = Math.max(ph.fetchDecodeDecodePeak, decodeSlotStats.peak); // ADR-559
     const layT0 = now();
     list.sort((a, b) => a.id - b.id); lazyList.sort((a, b) => a.id - b.id);
-    await addDirFrameRectsSliced(registry, [...list, ...lazyList]);
+    // ADR-908: dir-rect indexing is a pure function of (registry, atlas ids, base counts);
+    // the settle rebuild re-ran it identically (layoutG 9.279 s on the phone, sliced yields
+    // included). Skip when the signature matches the last completed run on this manager —
+    // extras/counts already hold the identical result. Any id/base/rect-count change re-runs.
+    { const rectT0 = now(); const all = [...list, ...lazyList];
+      // Fresh AtlasRTs each rebuild carry no extra, so the signature is id:baseCount and
+      // a hit reapplies the cached extras (shared read-only) + counts in O(atlases).
+      const sig = all.map((a) => `${a.id}:${a.extra?.n0 ?? a.count}`).join(",");
+      if (this.rectSig?.registry === registry && this.rectSig.sig === sig) {
+        ph.rectSkip = 1;
+        for (const a of all) { const e = this.rectSig.extras.get(a.id); if (e) { a.extra = e; a.count = e.n0 + e.rects.length; } }
+      } else { await addDirFrameRectsSliced(registry, all);
+        const extras = new Map<number, NonNullable<AtlasRT["extra"]>>();
+        for (const a of all) if (a.extra) extras.set(a.id, a.extra);
+        this.rectSig = { registry, sig, extras }; }
+      ph.layoutRect += now() - rectT0; }
     // ADR-220: the live layout (pools, LRUs, frame entries, fallback caches) stays intact while the new one is planned:
     // fitBudget/halveSide take seconds (image rescales), and clearing `pools` here left the renderer drawing the old
     // arrays with no pool residency for that whole window (undressed bodies, held frames from a dead layout, a stranger's
