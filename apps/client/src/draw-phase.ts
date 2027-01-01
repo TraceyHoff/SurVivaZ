@@ -15,11 +15,21 @@
  * Sink registered only under ?diag=1/?perf= (main.ts); absent sink = no clock
  * reads, byte-identical behaviour (the ADR-906 overlay-phase pattern).
  */
-export type DrawPhaseName = "pre" | "sync" | "gl" | "fx" | "diag";
+export type DrawPhaseName = "pre" | "sync" | "gl" | "fx" | "diag"
+  // ADR-911: sync interior (inside syncMs, not subtracted from other): piece/light
+  // pass, entity mirror loop, destroy sweep + roofs/clutter/vehicles, tail fx/spatial.
+  | "syPiece" | "syMirror" | "sySweep" | "syTail";
 let sink: ((name: DrawPhaseName, ms: number) => void) | null = null;
 export function setDrawPhaseSink(fn: ((name: DrawPhaseName, ms: number) => void) | null): void { sink = fn; }
 /** Segment start mark: 0 (and no clock read) when no sink is registered. */
 export function drawMark(): number { return sink ? performance.now() : 0; }
+/** ADR-911: view entities created/destroyed by the mirror sync this frame (diag only;
+ *  the spike frames are suspected chunk stream-in classify/create bursts). */
+export const syncCounts = { created: 0, destroyed: 0 };
+export function noteSyncCounts(created: number, destroyed: number): void {
+  if (!sink) return;
+  syncCounts.created += created; syncCounts.destroyed += destroyed;
+}
 /** Close a segment opened by drawMark/drawPhase; returns the next segment's mark. */
 export function drawPhase(name: DrawPhaseName, t0: number): number {
   if (!sink) return 0;

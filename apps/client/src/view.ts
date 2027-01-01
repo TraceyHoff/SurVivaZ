@@ -111,7 +111,7 @@ import { adr636AtlasSources, installAdr636MenuIcons, ADR636_ATLAS_KEYS } from ".
 import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale painted-PNG hashes after boot
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
 import { createPaletteEncoder } from "./palette-parallel.js"; // ADR-649: palette page-ins encode in a worker pool
-import { LightPassageIndex, isLightRelevant } from "./light-passage.js"; // ADR-650: light-travel provider fed from the piece pass
+import { LightPassageIndex, isLightRelevant, lightTileKey } from "./light-passage.js"; // ADR-650: light-travel provider fed from the piece pass; ADR-911 numeric hatch keys
 import { installGuideArt } from "./task364-art.js";
 import { bloodAtlasSources, footprintAtlasSources, trackAtlasSources, BLOOD_SPRITE_KEY, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
 import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-721: sky-event light pools
@@ -121,7 +121,7 @@ import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTu
 import { stumpKeys, regrowStageAt, regrowProgress, regrowGrowScale } from "./stumps.js";
 import { RoofTiler, rfxStandIn, roofWallMaterial } from "./roof-tiler.js";
 import { runWarmQueue } from "./panel-warm.js"; // ADR-896: deferred icon painters ride the warm-queue rules
-import { drawMark, drawPhase } from "./draw-phase.js"; // ADR-907
+import { drawMark, drawPhase, noteSyncCounts } from "./draw-phase.js"; // ADR-907; ADR-911 counts
 /** ADR-520: iso px past the screen edges that still count as on screen for vehicle page streaming (the largest sheets ~1000 px). */
 const VEH_VIEW_MARGIN = 600;
 /** `?cam=animal`: debug camera that follows the first ambient animal instead of the player. */
@@ -943,7 +943,7 @@ export class IsoView {
   rotationPivot(): { x: number; y: number; z: number } | undefined { return this.presentedPivot; }
   private ladderSections = new Map<Entity, Entity[]>();
   /** ADR-299: tiles where someone is InShaft, so the hatch lid uses Art's open state. */
-  private openHatchTiles = new Set<string>();
+  private openHatchTiles = new Set<number>(); // ADR-911: numeric tile keys, no per-frame string allocs
   /** ADR-299: pit-floor landing companion for each shaft hatch (net entity -> view entity). */
   private hatchBottoms = new Map<Entity, Entity>();
   syncGhost(p: import("@engine/gameplay").BuildPreview | undefined, net: World): void {
@@ -1097,6 +1097,7 @@ export class IsoView {
   /** `dayFrac`: the shared smoothed day clock (day-clock.ts, server-tick driven); falls back to net's tick-derived time. */
   render(net: World, tiles: TileMap | undefined, player: Entity | undefined, alpha: number, dayFrac?: number): void {
     const drawT0 = drawMark(); // ADR-907: sync segment (no clock read without diag)
+    let syT = drawT0; let syCreated = 0, syDestroyed = 0; // ADR-911: sync interior + burst counts
     const v = this.view, r = this.renderer;
     r.tilemap = tiles;
     v.tick = net.tick;
@@ -1123,7 +1124,7 @@ export class IsoView {
     // top meets the roof — the Canvas2D fallback reads the same lifted Transform.z (canvas2d.ts gatherPieces), so
     // this one lift covers WebGL2, Canvas2D/Xbox and the ghost; no second, Canvas2D-only fix exists.
     const groundBoundaryPiece = (x: number, y: number, z: number): number => pieceBoundaryGroundZ(tiles, x, y, z, lhv, this.deckKeys);
-    const hatchTiles = new Set<string>();
+    const hatchTiles = new Set<number>(); // ADR-911
     this.lightIndex.begin(); // ADR-650: the light-travel index rebuilds with this same pass
     if (defs && net.isRegistered(GPiece)) {
       for (const pe of net.query([GPiece, Transform])) {
@@ -1139,11 +1140,11 @@ export class IsoView {
         if (pd && isLightRelevant(pd)) {
           let doorOpen: boolean | undefined, hatchOpen: boolean | undefined;
           if (pd.door) { const att = resolveAttachment(net, pe, AttachKind.Door); doorOpen = att !== undefined ? (net.getField(att, DoorState, "open") ?? 0) !== 0 : false; }
-          if (pd.features.shaftHatch) hatchOpen = this.openHatchTiles.has(`${Math.floor(pt.x)},${Math.floor(pt.y)}`);
+          if (pd.features.shaftHatch) hatchOpen = this.openHatchTiles.has(lightTileKey(Math.floor(pt.x), Math.floor(pt.y), 0));
           this.lightIndex.addPiece(pd, pt.x, pt.y, pt.z, net.getField(pe, GPiece, "rot") ?? 0, lhv, doorOpen, hatchOpen);
         }
         if (!pd?.features.shaftHatch) continue;
-        hatchTiles.add(`${Math.floor(pt.x)},${Math.floor(pt.y)}`);
+        hatchTiles.add(lightTileKey(Math.floor(pt.x), Math.floor(pt.y), 0));
       }
     }
     this.lightIndex.end();
@@ -1152,7 +1153,7 @@ export class IsoView {
       for (const te of net.query([InShaft, Transform])) {
         if (!net.getField(te, InShaft, "down")) continue;
         const tt = net.get(te, Transform)!;
-        const k = `${Math.floor(tt.x)},${Math.floor(tt.y)}`;
+        const k = lightTileKey(Math.floor(tt.x), Math.floor(tt.y), 0);
         if (hatchTiles.has(k)) this.openHatchTiles.add(k);
       }
     }
@@ -1198,6 +1199,7 @@ export class IsoView {
     const hasHitSeen = this.hitSeen.size > 0;
     const hasNodeHit = this.nodeHit.size > 0;
     const sCur = this.sCur, sPrev = this.sPrev;
+    syT = drawPhase("syPiece", syT); // ADR-911: env + piece/light pass + store hoist ends
     for (let ts = netTf.size - 1; ts >= 0; ts--) {
       const e = netTf.dense[ts]!;
       if (e === net.environment) continue;
@@ -1210,11 +1212,11 @@ export class IsoView {
       else prev = cur;
       const isPiece = netPiece !== undefined && netPiece.has(ei), isAnim = !isPiece && netAnim !== undefined && netAnim.has(ei);
       const grBase = isPiece ? groundBoundaryPiece : isAnim ? groundPiece : ground; // ADR-212: walkers on a deck keep their stand height over terrain steps
-      const pinToRim = hatchTiles.size > 0 && hatchTiles.has(`${Math.floor(cur.x)},${Math.floor(cur.y)}`) && (isPiece || !(netInShaft !== undefined && netInShaft.has(ei) && netInShaft.data.down[netInShaft.slot(ei)]));
+      const pinToRim = hatchTiles.size > 0 && hatchTiles.has(lightTileKey(Math.floor(cur.x), Math.floor(cur.y), 0)) && (isPiece || !(netInShaft !== undefined && netInShaft.has(ei) && netInShaft.data.down[netInShaft.slot(ei)]));
       const gr = pinToRim ? (isPiece || (netAnim !== undefined && netAnim.has(ei)) ? rimPiece : shaftRimGroundZ.bind(null, tiles)) : grBase;
       if (this.corrections && net.predicted.has(e)) prev = this.corrSampler.apply(this.corrections, e, net.tick, cur, prev, sPrev);
       let ve = this.map.get(e);
-      const created = ve === undefined;
+      const created = ve === undefined; if (created) syCreated++; // ADR-911
       if (ve === undefined) {
         const spec = this.classify(net, e, defs, e === player);
         if (!spec) continue;
@@ -1334,9 +1336,10 @@ export class IsoView {
       if (vPiece.has(vei)) { this.syncPieceState(net, e, ve, defs); this.syncWeatherStation(net, e, ve, defs); this.syncPieceTint(net, e, ve); this.syncRaid(net, e, ve); }
       if (vFuel.has(vei)) { const f = net.get(e, Fuel); if (f) { v.set(ve, VFuel, { lit: f.lit, burnUntilTick: f.burnUntilTick }); if (hasVSprite) { const sp = v.get(ve, Sprite)!; const fid = this.fireFrame(sp.spriteId, f.lit !== 0); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } } }
     }
+    syT = drawPhase("syMirror", syT); // ADR-911: entity mirror loop ends
     this.lastTileGen = tiles && !tiles.hasPendingEdits ? tileGen : -1;
     if (r.vfx) this.raid.step(this.registry, r.vfx, this.raidPieces, performance.now() / 1000); this.raidPieces.length = 0; // ADR-242 (Canvas2D: no vfx layer)
-    for (const [ne, ve] of this.map) if (!seen.has(ne)) { this.roofs.remove(ve); if (ve === this.focusVe) { r.setFocusEntity(-1); this.focusVe = -1; } v.destroy(ve); this.map.delete(ne); this.corrSampler.forget(ne); this.lastFace.delete(ne); this.characters.delete(ve); this.movingVe.delete(ve); this.driverVe.delete(ve); this.bedOf.delete(ve); this.carriedOf.delete(ve); this.lightOf.delete(ne); this.dropHeldLight(ve); this.pieceStates.delete(ve); this.doors.forget(ve); this.pieceScales.delete(ve); this.pieceLit.delete(ve); this.weatherStations.delete(ve); this.litHearths.delete(ve); this.pieceTintPairs.delete(ve); this.pieceTintIdx.delete(ve); this.nodeAmt.delete(ne); this.nodeHit.delete(ne); this.animalHp.delete(ne); this.animalPrev.delete(ne); this.scales.delete(ve); this.hitSeen.delete(ne); this.hitPoseOf.delete(ve); this.gearOf.delete(ve); }
+    for (const [ne, ve] of this.map) if (!seen.has(ne)) { syDestroyed++; this.roofs.remove(ve); if (ve === this.focusVe) { r.setFocusEntity(-1); this.focusVe = -1; } v.destroy(ve); this.map.delete(ne); this.corrSampler.forget(ne); this.lastFace.delete(ne); this.characters.delete(ve); this.movingVe.delete(ve); this.driverVe.delete(ve); this.bedOf.delete(ve); this.carriedOf.delete(ve); this.lightOf.delete(ne); this.dropHeldLight(ve); this.pieceStates.delete(ve); this.doors.forget(ve); this.pieceScales.delete(ve); this.pieceLit.delete(ve); this.weatherStations.delete(ve); this.litHearths.delete(ve); this.pieceTintPairs.delete(ve); this.pieceTintIdx.delete(ve); this.nodeAmt.delete(ne); this.nodeHit.delete(ne); this.animalHp.delete(ne); this.animalPrev.delete(ne); this.scales.delete(ve); this.hitSeen.delete(ne); this.hitPoseOf.delete(ve); this.gearOf.delete(ve); }
 
     this.roofs.refreshWalls((x, y, l) => roofWallMaterial(net, x, y, l)); // ADR-402: wall material changes reach the roof
     this.roofs.flush(); // ADR-397: re-picks only levels where a roof was placed / removed
@@ -1373,6 +1376,7 @@ export class IsoView {
     else if (camNow >= this.camPanSettleAt) r.camera.panMoving = false;
     r.sceneDiag = { entities: this.map.size, playerEid: player, cameraTarget: tgt, localServer: st?.localServer, snapshots: st?.snapshots, lastError: st?.error ?? this.camGuard.error };
     v.runPhase("renderPrep", 0);
+    syT = drawPhase("sySweep", syT); // ADR-911: sweep/roofs/clutter/vehicles/camera ends
     const held0 = r.heldFrames;
     this.syncGrazed(net, tiles); // ADR-256: grazed grass art on the tilemap
     // ADR-455: footprints in snow and mud (client-side transient decals). Sample mover positions from
@@ -1498,6 +1502,7 @@ export class IsoView {
       this.swimFx.scale = r.quality?.tier.particles ?? 1;
       this.swimFx.update(r.vfx, this.spriteIdOf, this.swimSamples, this.swimN, sdt);
     } else if (this.swimLastMs) { this.swimFx.clear(undefined); this.swimLastMs = 0; }
+    drawPhase("syTail", syT); noteSyncCounts(syCreated, syDestroyed); // ADR-911: tail fx/spatial ends
     const glT0 = drawPhase("sync", drawT0); // ADR-907: mirror/sync ends, renderer wall begins
     try { r.render(v, alpha); } catch (e) { drawPhase("gl", glT0); showRenderError("Renderer exception", `${e instanceof Error ? e.stack ?? e.message : String(e)}\n${glInfo(r.gl)}`); return; }
     // all-black self-check over the first frames (daytime only, where black means a broken pass)
@@ -1690,7 +1695,7 @@ export class IsoView {
     const pieceDef = defs.pieces.get(p0.type);
     if (pieceDef?.features.shaftHatch) {
       const t = net.get(e, Transform)!;
-      const open = this.openHatchTiles.has(`${Math.floor(t.x)},${Math.floor(t.y)}`);
+      const open = this.openHatchTiles.has(lightTileKey(Math.floor(t.x), Math.floor(t.y), 0));
       // ADR-632: a powered-tier hatch carries Power like any tier-5 piece: show the lit / unlit form of the pose
       const powered = net.isRegistered(GPower) && net.has(e, GPower);
       const active = powered && net.getField(e, GPower, "active") === 1;

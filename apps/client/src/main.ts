@@ -562,7 +562,8 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
 // ADR-908: phase sinks register at module scope right after startDiag. ADR-905/906/907
 // placed this line inside the structureDump callback, so warm/ovl/draw-split read 0.0
 // on the phone until a structure dump happened to run.
-if (diag) { setWarmPhaseSink((_n, ms) => diag.phase("warm", ms)); setOverlayPhaseSink((_n, ms) => diag.phase("overlay", ms)); setDrawPhaseSink((n, ms) => diag.phase(n, ms)); }
+// ADR-911: worker onmessage named msg out of other
+if (diag) { setWarmPhaseSink((_n, ms) => diag.phase("warm", ms)); setOverlayPhaseSink((n, ms) => diag.phase(n === "worker-msg" ? "msg" : "overlay", ms)); setDrawPhaseSink((n, ms) => diag.phase(n, ms)); }
 // Ground: replicated tiles from the server (net TileClient, `session.client.tiles.tiles`) once connected;
 // a placeholder ground is drawn only while offline.
 const placeholder = new TileMap();

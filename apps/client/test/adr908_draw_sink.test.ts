@@ -13,7 +13,7 @@ import { drawMark, drawPhase, setDrawPhaseSink } from "../src/draw-phase.js";
 describe("ADR-908 draw-phase sink production wiring", () => {
   it("registration is module-scope, right after startDiag, not inside structureDump", () => {
     const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
-    const reg = 'if (diag) { setWarmPhaseSink((_n, ms) => diag.phase("warm", ms)); setOverlayPhaseSink((_n, ms) => diag.phase("overlay", ms)); setDrawPhaseSink((n, ms) => diag.phase(n, ms)); }';
+    const reg = 'if (diag) { setWarmPhaseSink((_n, ms) => diag.phase("warm", ms)); setOverlayPhaseSink((n, ms) => diag.phase(n === "worker-msg" ? "msg" : "overlay", ms));'; // ADR-911: worker-msg routing
     expect(main.split(reg).length - 1).toBe(1); // exactly one registration site
     const regAt = main.indexOf(reg);
     const diagAt = main.indexOf("const diag = startDiag(");

@@ -9,6 +9,7 @@ import type { CosmeticCatalogLike } from "@engine/core";
 import type { FromWorker, ServerTelemetry, ToWorker, WorkerInit } from "./local-worker-protocol.js";
 import type { HandoffTicket } from "./seed-handoff.js";
 import { regionPlanBuffers } from "@engine/world";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-911: name worker-message handling out of long-frame other
 
 export interface LocalServerHandle {
   createTransport(): ClientTransport;
@@ -45,7 +46,7 @@ export async function startWorkerServer(o: { dbName: string; bots: number; devSa
   const call = (t: "save" | "stop"): Promise<void> => new Promise((res, rej) => { const req = nextReq++; reqs.set(req, { res, rej }); post({ t, req }); });
   const treqs = new Map<number, (t: ServerTelemetry | undefined) => void>();
   let settle: ((ok: boolean, err?: string) => void) | undefined;
-  worker.onmessage = (ev: MessageEvent<FromWorker>) => {
+  worker.onmessage = timedOverlay("worker-msg", (ev: MessageEvent<FromWorker>) => { // ADR-911
     const m = ev.data;
     switch (m.t) {
       case "status": o.status.state = m.state; o.status.store = m.store; o.status.error = m.error; break;
@@ -58,7 +59,7 @@ export async function startWorkerServer(o: { dbName: string; bots: number; devSa
       case "telemetry": { const r = treqs.get(m.req); treqs.delete(m.req); const { t: _t, req: _req, ...telemetry } = m; r?.(telemetry); break; }
       case "log": o.log?.(m.msg); break;
     }
-  };
+  });
   worker.onerror = (ev) => { o.log?.(`worker error: ${ev.message}`); settle?.(false, ev.message || "worker error"); };
   const ok = await new Promise<boolean>((resolve) => {
     const to = setTimeout(() => { o.log?.("worker start timed out"); resolve(false); }, o.timeoutMs ?? 45000);

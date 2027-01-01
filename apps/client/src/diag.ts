@@ -13,6 +13,7 @@ import { backendLine, navigatorGpu, startGpuProbe } from "./gpu-probe.js";
 import { webGpuSelectLine } from "./webgpu-select.js";
 import { parityLine } from "./webgpu-parity.js";
 import { LongFrameRecorder } from "./long-frames.js";
+import { syncCounts } from "./draw-phase.js"; // ADR-911: mirror create/destroy counts
 import { buildLongFrameDump, installLongFrameDump, type LongFrameDump, type PerfCounters, type PerfScenarioInfo } from "./perf-scenarios.js";
 import type { ServerTelemetry } from "./local-worker-protocol.js";
 import { AsyncReadback, type IsoRenderer } from "@engine/render"; // ADR-909: centre pixel via PBO+fence, never a sync readPixels stall
@@ -87,7 +88,7 @@ export async function copyDiagText(text: string, deps: DiagCopyDeps = {}): Promi
 /** ADR-894: the diag/perf handle main.ts feeds. dump()/setScenario() serve the ?perf= runner. */
 export interface DiagHandle {
   afterRender(): void;
-  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm" | "step" | "draw" | "overlay" | "pre" | "sync" | "gl" | "fx" | "diag", ms: number, steps?: number): void;
+  phase(name: "pump" | "advance" | "poll" | "render" | "tail" | "timer" | "warm" | "step" | "draw" | "overlay" | "pre" | "sync" | "gl" | "fx" | "diag" | "syPiece" | "syMirror" | "sySweep" | "syTail" | "msg", ms: number, steps?: number): void;
   markEntry(): void;
   /** ADR-896 entry markers (overlay hide / ready intent / first movement). */
   markHide(): void;
@@ -149,7 +150,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
       terrBuilds: fs?.terrainBuilds ?? 0, terrMs: fs?.terrainBuildMs ?? 0, visitBuilds: fs?.terrainVisitBuilds ?? 0,
       pagesQ: at?.pageInBacklog?.queue ?? 0, pagesI: at?.pageInBacklog?.inflight ?? 0, retierDelta, snapGap,
     };
-    longFrames.frameStats({ ...f, snapGapMs: snapGap, renderMs: fs?.cpuMs, phases: fs?.phases });
+    longFrames.frameStats({ ...f, snapGapMs: snapGap, renderMs: fs?.cpuMs, phases: fs?.phases, syNew: syncCounts.created, syDel: syncCounts.destroyed }); syncCounts.created = 0; syncCounts.destroyed = 0; // ADR-911
     return f;
   };
   if (!diagOn) {

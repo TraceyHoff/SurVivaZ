@@ -99,8 +99,15 @@ export class LightPassageIndex implements LightOcclusionProvider {
   private next = new Map<number, TileRec>();
   private fp = 0; private nextFp = 0;
   private building = false;
+  // ADR-911: tile records pooled across frames — the per-frame rebuild allocated a
+  // fresh TileRec per lit tile per frame (GC churn inside the sync spike window).
+  // Answers and epoch are byte-identical; only object lifetime changes.
+  private pool: TileRec[] = [];
 
-  begin(): void { this.next.clear(); this.nextFp = 0; this.building = true; }
+  begin(): void {
+    for (const rec of this.next.values()) this.pool.push(rec);
+    this.next.clear(); this.nextFp = 0; this.building = true;
+  }
   end(): void {
     this.building = false;
     const t = this.cur; this.cur = this.next; this.next = t;
@@ -124,7 +131,11 @@ export class LightPassageIndex implements LightOcclusionProvider {
     for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) {
       const tx = ax + i, ty = ay + j, k = lightTileKey(tx, ty, level);
       let rec = this.next.get(k);
-      if (!rec) { rec = newRec(); this.next.set(k, rec); }
+      if (!rec) { rec = this.pool.pop() ?? newRec();
+        rec.wallOpening = 0; rec.doorInsert = -1; rec.shutter = -1; rec.doorAlone = -1;
+        rec.solidWall = false; rec.lowOrFence = false; rec.deck = false; rec.stairwell = false;
+        rec.stair = false; rec.hatchDoor = -1; rec.shaftHatch = -1;
+        this.next.set(k, rec); }
       this.applyDef(rec, def, open, hatchOpen);
       this.nextFp = (Math.imul(this.nextFp, 31) ^ k ^ this.recCode(rec)) >>> 0;
     }

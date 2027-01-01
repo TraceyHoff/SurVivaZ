@@ -2025,9 +2025,15 @@ export class AtlasManager {
           // Trim needs real pixels at scale 1, and an unreadable colour header needs the real
           // decoded dims for the search: decode fully NOW, exactly as the legacy path does
           // (fitToPage first, then the trim repack), so the search sees the same dims as always.
-          bail(); let img = await decodeImageBlob(colour.blob!);
-          let em = emis ? await decodeImageBlob(emis.blob!) : null;
-          const mk: AtlasRT["masks"] = {}; for (const m of Object.keys(maskBlobs) as MaskName[]) mk[m] = await decodeImageBlob(maskBlobs[m]!.blob!);
+          bail();
+          // ADR-911: colour/emissive/mask decodes overlap (they were a serial await
+          // chain per atlas; the decode cap still bounds total concurrency).
+          const maskNames0 = Object.keys(maskBlobs) as MaskName[];
+          const [img0, em0, ...mk0] = await Promise.all([decodeImageBlob(colour.blob!),
+            emis ? decodeImageBlob(emis.blob!) : Promise.resolve(null),
+            ...maskNames0.map((m) => decodeImageBlob(maskBlobs[m]!.blob!))]);
+          let img = img0; let em = em0;
+          const mk: AtlasRT["masks"] = {}; maskNames0.forEach((m, i) => { mk[m] = mk0[i]!; });
           const fitT0 = now();
           // ADR-752: these are fresh decodes owned by this rebuild: the pre-fit / pre-trim images are freed as soon as
           // their replacement exists (they used to wait for GC, ~1 page of RGBA each through the whole boot)
@@ -2260,9 +2266,13 @@ export class AtlasManager {
               if (r) { this.retained.delete(rt.key); freeImage(r.img); freeImage(r.emis); for (const m of Object.keys(r.masks) as MaskName[]) if (m !== "sheen") freeImage(r.masks[m]); }
             }
             // ADR-906: fetch-skip mismatch — fetch the blobs now (retained-blob/cache hit).
-            if (!p.colour.blob) { p.colour.blob = await fetchImageBlob(p.colourUrl); bail();
-              if (p.emis && !p.emis.blob) p.emis.blob = await fetchOpt(p.emisUrl);
-              for (const m of Object.keys(p.masks) as MaskName[]) if (!p.masks[m]!.blob) p.masks[m]!.blob = await fetchOpt(rt.maskUrls[m]);
+            if (!p.colour.blob) { // ADR-911: side fetches overlap the colour fetch (ADR-909 pattern)
+              const sideFetch = Promise.all([p.emis && !p.emis.blob ? fetchOpt(p.emisUrl) : Promise.resolve(undefined),
+                ...(Object.keys(p.masks) as MaskName[]).map((m) => !p.masks[m]!.blob ? fetchOpt(rt.maskUrls[m]) : Promise.resolve(undefined))]);
+              p.colour.blob = await fetchImageBlob(p.colourUrl); bail();
+              const [emisBlob2, ...maskBlobs2] = await sideFetch;
+              if (p.emis && !p.emis.blob) p.emis.blob = emisBlob2 ?? null;
+              (Object.keys(p.masks) as MaskName[]).forEach((m, i) => { if (!p.masks[m]!.blob) p.masks[m]!.blob = maskBlobs2[i] ?? null; });
               if (p.emis && !p.emis.blob) p.emis = null;
               for (const m of Object.keys(p.masks) as MaskName[]) if (!p.masks[m]!.blob) { delete p.masks[m]; delete rt.masks[m]; delete rt.maskUrls[m]; } }
             const decodeOpt = async (b: BlobImg, s?: { w: number; h: number; q: "high" | "pixelated" }): Promise<ImageLike | null> => {
@@ -2274,27 +2284,36 @@ export class AtlasManager {
               // same-size as the colour page, so they land exactly on the decoded colour size —
               // the fitToPage ordering is preserved with nothing left to fit.
               const cw = Math.max(1, Math.floor(p.colour.dims!.width * k)), ch = Math.max(1, Math.floor(p.colour.dims!.height * k));
-              const img = await decodeOpt(p.colour, { w: cw, h: ch, q: "high" });
+              // ADR-911: colour/emissive/mask decodes overlap per atlas (serial chain
+              // before; decode cap bounds total). Same images, same fallback order.
+              const maskNames = Object.keys(p.masks) as MaskName[];
+              const [img, emisImg, ...maskImgs] = await Promise.all([decodeOpt(p.colour, { w: cw, h: ch, q: "high" }),
+                p.emis ? decodeOpt(p.emis, { w: cw, h: ch, q: "high" }) : Promise.resolve(null),
+                ...maskNames.map((m) => m === "tintmask" ? decodeOpt(p.masks[m]!) : decodeOpt(p.masks[m]!, { w: cw, h: ch, q: "pixelated" }))]);
               if (img) {
                 rt.img = img;
-                rt.emis = p.emis ? await decodeOpt(p.emis, { w: cw, h: ch, q: "high" }) : null;
-                for (const m of Object.keys(p.masks) as MaskName[]) {
+                rt.emis = emisImg;
+                for (let i = 0; i < maskNames.length; i++) {
+                  const m = maskNames[i]!, im = maskImgs[i]!;
                   if (m === "tintmask") {
-                    const full = await decodeOpt(p.masks[m]!);
-                    if (full) { const rz = await resizeTintMask(full, cw, ch); rt.masks[m] = replaced(full, rz); } else { delete rt.masks[m]; delete rt.maskUrls[m]; }
-                  } else {
-                    const im = await decodeOpt(p.masks[m]!, { w: cw, h: ch, q: "pixelated" }); if (im) rt.masks[m] = im; else { delete rt.masks[m]; delete rt.maskUrls[m]; }
-                  }
+                    if (im) { const rz = await resizeTintMask(im, cw, ch); rt.masks[m] = replaced(im, rz); } else { delete rt.masks[m]; delete rt.maskUrls[m]; }
+                  } else if (im) rt.masks[m] = im; else { delete rt.masks[m]; delete rt.maskUrls[m]; }
                 }
                 rt.scale *= k; rt.preScaled = true;
                 return;
               }
+              // Scaled colour failed: free the side decodes before the scale-1 retry.
+              freeImage(emisImg); for (const im of maskImgs) freeImage(im);
               // Scaled decode failed: fall through to the scale-1 retry (the loadOpt fallback rule).
             }
-            const img = await decodeImageBlob(p.colour.blob!); // colour is required: a failure fails the rebuild, as load() did
+            // ADR-911: side decodes overlap the required colour decode.
+            const maskNamesL = Object.keys(p.masks) as MaskName[];
+            const [img, emisL, ...maskImgsL] = await Promise.all([decodeImageBlob(p.colour.blob!), // colour is required: a failure fails the rebuild, as load() did
+              p.emis ? decodeOpt(p.emis) : Promise.resolve(null),
+              ...maskNamesL.map((m) => decodeOpt(p.masks[m]!))]);
             rt.img = img;
-            rt.emis = p.emis ? await decodeOpt(p.emis) : null;
-            for (const m of Object.keys(p.masks) as MaskName[]) { const im = await decodeOpt(p.masks[m]!); if (im) rt.masks[m] = im; else { delete rt.masks[m]; delete rt.maskUrls[m]; } }
+            rt.emis = emisL;
+            maskNamesL.forEach((m, i) => { const im = maskImgsL[i]!; if (im) rt.masks[m] = im; else { delete rt.masks[m]; delete rt.maskUrls[m]; } });
             const fitT0 = now();
             if (rt.emis) rt.emis = replaced(rt.emis, await fitToPage(rt.emis, img.width, img.height)); // ADR-752: fresh decodes
             for (const m of Object.keys(rt.masks) as MaskName[]) { const f = await fitToPage(rt.masks[m]!, img.width, img.height, m === "tintmask"); if (f) rt.masks[m] = replaced(rt.masks[m]!, f); else { freeImage(rt.masks[m]); delete rt.masks[m]; delete rt.maskUrls[m]; } }
