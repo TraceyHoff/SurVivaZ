@@ -1387,7 +1387,8 @@ export class AtlasManager {
     resizeChainWait: number; resizeChainRun: number; fetchDecodeDecodePeak: number;
     retainedCount: number; retainedBytes: number; reuseHits: number; reuseDecodePx: number; blobHits: number; fetchSkips: number;
     fitPlanCacheHit: number; fitPackRuns: number; fitPackHits: number; fitResizeCount: number; fitResizePx: number; reuseLegacyHits: number;
-    layoutGroups: number; layoutPack: number; restorePages: number; layoutRect: number; rectSkip: number } | undefined = undefined;
+    layoutGroups: number; layoutPack: number; restorePages: number; layoutRect: number; rectSkip: number;
+    fetchLoadMs: number; fetchDecPhaseMs: number; restoreRefused: number } | undefined = undefined;
   /** ADR-908: last completed dir-rect indexing signature (registry identity + atlas id/base/rects). */
   private rectSig: { registry: AssetRegistry; sig: string; extras: Map<number, NonNullable<AtlasRT["extra"]>> } | undefined = undefined;
   /** Override the hot/cold budget tier per atlas key (default defaultAtlasTier). */
@@ -1891,7 +1892,8 @@ export class AtlasManager {
       fitBudgetSearch: 0, fitBudgetResizes: 0, coldAtlasBytes: 0, bodyPages: 0,
       fetchDecodeWait: 0, fetchDecodeLoads: 0, fetchDecodeCacheHits: 0, fetchDecodeNetwork: 0, fetchDecodePeak: 0,
       resizeChainWait: 0, resizeChainRun: 0, fetchDecodeDecodePeak: 0, retainedCount: 0, retainedBytes: 0, reuseHits: 0, reuseDecodePx: 0, blobHits: 0, fetchSkips: 0,
-      fitPlanCacheHit: 0, fitPackRuns: 0, fitPackHits: 0, fitResizeCount: 0, fitResizePx: 0, reuseLegacyHits: 0, layoutGroups: 0, layoutPack: 0, restorePages: 0, layoutRect: 0, rectSkip: 0 };
+      fitPlanCacheHit: 0, fitPackRuns: 0, fitPackHits: 0, fitResizeCount: 0, fitResizePx: 0, reuseLegacyHits: 0, layoutGroups: 0, layoutPack: 0, restorePages: 0, layoutRect: 0, rectSkip: 0,
+      fetchLoadMs: 0, fetchDecPhaseMs: 0, restoreRefused: 0 }; // ADR-909: fetch wall split (load phase vs post-search decode phase) + restore refusals
     this.rebuildTimings = undefined;
     // ADR-557: resize-chain totals cover the whole rebuild (snapshot here, read at the end).
     const rzStats0 = { ...resizeStats };
@@ -1991,6 +1993,11 @@ export class AtlasManager {
             return;
           } }
         let fallback = false;
+        // ADR-909: colour/emissive/mask blob fetches run concurrently per atlas (they were
+        // a serial await chain; the fetch lanes still bound total concurrency). Same blobs,
+        // same fallback order — only the waiting overlaps.
+        const sideP = Promise.all([fetchOpt(src.emissiveUrl),
+          ...(["sheen", "sway", "tintmask"] as const).map((m) => firstBlobOf(src.masks?.[m]))]);
         const colourBlob = await fetchOpt(pageUrl); bail();
         if (!colourBlob && pageUrl === src.url) throw new Error(`image fetch failed: ${src.url}`);
         if (!colourBlob) { scale = 1; fallback = true; }
@@ -1998,10 +2005,10 @@ export class AtlasManager {
           ? { blob: colourBlob, dims: await pngImageDims(colourBlob) }
           : { blob: await fetchImageBlob(src.url), dims: null }; // the loadOpt fallback retry at scale 1 (throws like load())
         if (fallback) colour.dims = await pngImageDims(colour.blob!);
-        const emisBlob = await fetchOpt(src.emissiveUrl);
+        const [emisBlob, ...maskFirst] = await sideP;
         const emis: BlobImg | null = emisBlob ? { blob: emisBlob, dims: await pngImageDims(emisBlob) } : null;
         const maskBlobs: Partial<Record<MaskName, BlobImg>> = {}; const maskUrls: AtlasRT["maskUrls"] = {};
-        for (const m of ["sheen", "sway", "tintmask"] as const) { const [bi, u] = await firstBlobOf(src.masks?.[m]); if (bi && u) { maskBlobs[m] = bi; maskUrls[m] = u; } }
+        (["sheen", "sway", "tintmask"] as const).forEach((m, i) => { const [bi, u] = maskFirst[i]!; if (bi && u) { maskBlobs[m] = bi; maskUrls[m] = u; } });
         const rt: AtlasRT = { key: a.key, id: a.id, source: src, img: null, emis: null, scale, masks: {}, maskUrls, base: 0, count: src.rects ? src.rects.length : a.columns * a.rows, fw: a.frameW, fh: a.frameH, cols: a.columns, layer: 0, px: 0, py: 0 };
         list.push(rt);
         // Legacy exclusions: the scale-1 fallback retry; a pre-scaled pickScale page (scale !== 1
@@ -2064,7 +2071,7 @@ export class AtlasManager {
       }
       list.push({ key: a.key, id: a.id, source: src, img, emis, scale, masks, maskUrls, base: 0, count: src.rects ? src.rects.length : a.columns * a.rows, fw: a.frameW, fh: a.frameH, cols: a.columns, layer: 0, px: 0, py: 0, ...(trim ? { trim } : {}) });
     }));
-    ph.fetchDecode += now() - ldT0;
+    ph.fetchDecode += now() - ldT0; ph.fetchLoadMs += now() - ldT0; // ADR-909
     ph.fetchDecodeFetch += imageLoadStats.fetchMs - fdStats0.fetchMs;
     ph.fetchDecodeDecode += imageLoadStats.decodeMs - fdStats0.decodeMs + fitToPageMs;
     // ADR-557: slot-wait + load/source counts + in-flight peak over the same window.
@@ -2300,7 +2307,7 @@ export class AtlasManager {
               p.planW = rt.img!.width; p.planH = rt.img!.height;
             }
           }));
-          ph.fetchDecode += now() - decT0;
+          ph.fetchDecode += now() - decT0; ph.fetchDecPhaseMs += now() - decT0; // ADR-909
           ph.fetchDecodeDecode += imageLoadStats.decodeMs - fdStats1.decodeMs + fitToPageMs2;
           ph.fetchDecodeLoads += imageLoadStats.loads - fdStats1.loads;
           ph.fetchDecodeDecodePeak = Math.max(ph.fetchDecodeDecodePeak, decodeSlotStats.peak); // ADR-559: the at-scale decodes run in this phase
@@ -2451,7 +2458,7 @@ export class AtlasManager {
     const rsT0 = now();
     await this.driveRestore(Promise.all(back.map(async (a) => { const pr = wasResident.get(a.key)!; a.lazy!.prio = pr; if (!this.poolOn(this.poolOfA(a)!, pr)) return; a.lazy!.state = 1; try { await this.pageIn(a, g0); } catch { /* re-requested by pageReady */ } if ((a.lazy!.state as number) !== 2) a.lazy!.state = 0; })));
     bail();
-    ph.restore += now() - rsT0; ph.restorePages = back.length; // ADR-907: restore interior (pages restored)
+    ph.restore += now() - rsT0; ph.restorePages = back.length; ph.restoreRefused = back.filter((a) => (a.lazy!.state as number) !== 2).length; // ADR-907/909: restore interior (pages restored / refused)
     // ADR-651: background warm — every deferred/zombie page is requested at background prios
     // (below the interactive distance prios, so real view traffic always pre-empts: request()
     // re-prioritizes a queued page when a nearer draw asks for it). Order: door/gate swings (a

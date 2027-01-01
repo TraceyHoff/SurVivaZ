@@ -15,7 +15,7 @@ import { parityLine } from "./webgpu-parity.js";
 import { LongFrameRecorder } from "./long-frames.js";
 import { buildLongFrameDump, installLongFrameDump, type LongFrameDump, type PerfCounters, type PerfScenarioInfo } from "./perf-scenarios.js";
 import type { ServerTelemetry } from "./local-worker-protocol.js";
-import type { IsoRenderer } from "@engine/render";
+import { AsyncReadback, type IsoRenderer } from "@engine/render"; // ADR-909: centre pixel via PBO+fence, never a sync readPixels stall
 
 export interface DiagSources { renderer(): IsoRenderer | undefined; entities(): number; tick(): number; snapshot(): { received: boolean; latestTick: number; snapshots: number } | undefined; player(): unknown;
   /** ADR-370: client load-cost breakdown (boot / world-ready / warm-up timings). */
@@ -237,7 +237,8 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     });
     mountUi(btn);
   }
-  let t0 = performance.now(), k0 = src.tick(), rate = 0, pixel = "?", glErr = 0, want = true, wantN = 0; // ADR-901: readPixels sync-flush only every 4th readout (2 s), not 500 ms
+  let t0 = performance.now(), k0 = src.tick(), rate = 0, pixel = "?", glErr = 0, want = true, wantN = 0; // ADR-901: centre read only every 4th readout (2 s); ADR-909: queued async (PBO+fence), collected on a later frame — measuring must not pause the game (phone diag 159-278 ms spikes were the sync readPixels itself)
+  let centreRb: AsyncReadback | undefined, centreGl: WebGL2RenderingContext | undefined;
   // ADR-795: hitch attribution per readout window — worst single frame time (afterRender deltas, not
   // the 500 ms average the rate line smooths away), terrain builds accumulated per frame, atlas page-in
   // backlog, and the worst snapshot inter-arrival gap: the client-visible proxy for sim-worker stalls
@@ -340,12 +341,17 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     terrBuilds += f.terrBuilds; terrMs += f.terrMs; visitBuilds += f.visitBuilds;
     pagesQMax = Math.max(pagesQMax, f.pagesQ); pagesIMax = Math.max(pagesIMax, f.pagesI);
     retierRuns += f.retierDelta; snapGapMax = Math.max(snapGapMax, f.snapGap);
-    if (!want) return; want = false; const r = src.renderer(); if (!r) return;
+    const r = src.renderer(); if (!r) return;
     // ADR-652: Canvas2D sessions have no GL (r.gl is undefined there) — the error/pixel
     // readback is WebGL-only; reading it unguarded threw a frame error every tick on Xbox.
     const gl = r.gl as WebGL2RenderingContext | undefined; if (!gl) return;
+    // ADR-909: collect a queued centre read (clientWaitSync 0 — never blocks; the pixel
+    // is a frame or two old, which a 2 s-cadence readout cannot tell apart).
+    if (centreRb && centreGl === gl) { const px = centreRb.poll(); if (px?.[0]) pixel = hex(px[0][0], px[0][1], px[0][2]); }
+    if (!want) return; want = false;
     glErr = gl.getError();
-    const px = new Uint8Array(4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    pixel = hex(px[0]!, px[1]!, px[2]!);
+    if (centreGl !== gl) { centreRb?.dispose(); centreRb = new AsyncReadback(gl); centreGl = gl; }
+    const rb = centreRb!;
+    if (!rb.pending && !rb.collecting) rb.start([{ fbo: null, pts: [[gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1]] }]);
   } };
 }
