@@ -371,9 +371,9 @@ for key, slot in ADR702_ITEMS:
         w_bytes += st["png1"] + st["ktx1"] + st["png2"] + st["ktx2"]
         staged_atlases.append({
             "key": akey,
-            "image": f"customization/{akey}.png",
-            "ktx2": f"customization/{akey}.ktx2",
-            "pages": [{"scale": 2, "image": f"customization/{akey}@2x.png", "ktx2": f"customization/{akey}@2x.ktx2"}],
+            "image": f"{akey}.png",
+            "ktx2": f"{akey}.ktx2",
+            "pages": [{"scale": 2, "image": f"{akey}@2x.png", "ktx2": f"{akey}@2x.ktx2"}],
             "frameW": pim.width, "frameH": pim.height, "columns": 1, "rows": 1,
             "residency": "stream",
         })
