@@ -66,8 +66,8 @@ uniform highp sampler2D uFrames;
 uniform vec3 uIso; uniform float uZFactor, uTime;
 uniform vec2 uRot; // ADR-253 view rotation (cos, sin): instances are view-space; vWorld rotates back for the world-anchored noise
 ${TERRAIN_TILE_TABLE_GLSL}
-out vec2 vView;
-out vec3 vUvRaw; flat out int vLayer; flat out vec4 vRect; out vec2 vLocal; out vec2 vWorld; flat out vec4 vInfo; flat out vec4 vCorn; flat out vec2 vOrg; flat out vec3 vArt; flat out float vKey; // vInfo: w, h, skirtMask, water; vArt: anchor px, art mode
+highp out vec2 vView; // ADR-912: world-scale varyings stay highp under the mediump rewrite (see FS)
+out vec3 vUvRaw; flat out int vLayer; flat out vec4 vRect; out vec2 vLocal; highp out vec2 vWorld; flat out vec4 vInfo; flat out vec4 vCorn; flat highp out vec2 vOrg; flat out vec3 vArt; flat highp out float vKey; // vInfo: w, h, skirtMask, water; vArt: anchor px, art mode
 flat out vec4 vOv1; flat out vec4 vOv2; flat out float vOvL; // ADR-750: folded transition overlay uv rects + their page layer
 void main() {
   int frames = max(1, int(aB.x + 0.5));
@@ -128,7 +128,12 @@ void main() {
  */
 const FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
-in vec2 vView; in vec3 vUvRaw; flat in int vLayer; flat in vec4 vRect; in vec2 vLocal; in vec2 vWorld; flat in vec4 vInfo; flat in vec4 vCorn; flat in vec2 vOrg; flat in vec3 vArt; flat in float vKey;
+// ADR-912: vView/vWorld/vOrg/vKey are world-scale (player at (-1070,-1359): vKey ~ -2430).
+// Under the lowend/safe mediump rewrite they quantized to fp16 (spacing 2 at |vKey|, 1 at
+// |vWorld|) — depth key parity flips tile to tile, the black-checkerboard ground on the
+// ADR-911 phone dump. Explicit highp (like the uniforms toMediump already keeps) restores
+// the exact key/world the VS computed; colour/uv varyings stay mediump.
+highp in vec2 vView; in vec3 vUvRaw; flat in int vLayer; flat in vec4 vRect; in vec2 vLocal; highp in vec2 vWorld; flat in vec4 vInfo; flat in vec4 vCorn; flat highp in vec2 vOrg; flat in vec3 vArt; flat highp in float vKey;
 flat in vec4 vOv1; flat in vec4 vOv2; flat in float vOvL;
 uniform vec2 uDepth;
 uniform highp sampler2DArray uAtlas;
@@ -153,7 +158,11 @@ vec4 sxOv(vec4 r, vec2 fr, vec2 dfx, vec2 dfy) {
   if (r.x < 0.0) return vec4(0.0); vec2 span = r.zw - r.xy;
   if (span.x <= 0.0 || span.y <= 0.0) return vec4(0.0); // ADR-899: evicted/refused page = zeroed frame row; never sample (0,0) as opaque black
   vec2 uv = clamp(crispUv(vec3(r.xy + fr * span, vOvL), (abs(dfx) + abs(dfy)) * span).xy, r.xy, r.zw);
-  return textureGrad(uAtlas, vec3(uv, vOvL), dfx * span, dfy * span);
+  vec4 s = textureGrad(uAtlas, vec3(uv, vOvL), dfx * span, dfy * span);
+  // ADR-912: a resident-but-unuploaded / incomplete layer samples (0,0,0,1) on Mali — opaque
+  // black over the base, quadrant-parity checkerboard when only q1/q2 rows hit it. gt_sx art
+  // has no pure-black opaque pixel (pack-checked), so exact black = missing: fall to the base.
+  return (s.a >= 0.5 && s.rgb == vec3(0.0)) ? vec4(0.0) : s;
 }
 void main() {
   vec2 uv = clamp(crispUv(vec3(vUv.xy, vUv.z), fwidth(vUv.xy)).xy, vRect.xy, vRect.zw);
@@ -169,6 +178,10 @@ void main() {
   // over the coloured mesh. Discard and let the mesh / legacy row underneath show; a resident
   // folded overlay still draws. Fallback is never black.
   if (ovc.a < 0.5 && (vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0)) discard;
+  // ADR-912: same never-black guard for the gt base/decal sample (art 1/2; gt pack art has no
+  // pure-black opaque pixel): a black-opaque sample is an unuploaded/incomplete layer, so
+  // discard and let the coloured mesh / legacy row underneath show.
+  if (ovc.a < 0.5 && (artEarly == 1 || artEarly == 2) && t.a >= 0.5 && t.rgb == vec3(0.0)) discard;
   if (artEarly != 5 && ovc.a < 0.5 && t.a < (artEarly == 4 || artEarly == 7 ? 0.01 : 0.5)) discard;
   // ADR-249: per-pixel ground-plane depth. The clamp (skirt = front-corner key) is not linear over the frame quad, so the
   // per-vertex key interpolated to ~0.35 tile behind the true ground plane mid-diamond: the vertex-colour mesh won the

@@ -98,7 +98,7 @@ ${GLSL_COMMON}
 uniform vec3 uIso; // tileW/2, tileH/2, zStep
 uniform float uZFactor;
 uniform vec2 uRot; // ADR-253 view rotation (cos, sin) of the quarter turn: world (x, y) -> view (u, v)
-out vec3 vColor; out vec2 vWorld; flat out int vFlags; out float vZ; // ADR-386: vZ is the tile height (levels) the falls streaks scroll down
+out vec3 vColor; highp out vec2 vWorld; flat out int vFlags; out float vZ; // ADR-386: vZ is the tile height (levels) the falls streaks scroll down; ADR-912: vWorld highp (world-scale, mediump quantizes to whole tiles far from origin)
 void main() {
   vec2 w = vec2(uRot.x * aPos.x - uRot.y * aPos.y, uRot.y * aPos.x + uRot.x * aPos.y);
   vec2 iso = vec2((w.x - w.y) * uIso.x, (w.x + w.y) * uIso.y - aPos.z * uIso.z);
@@ -117,7 +117,7 @@ void main() {
 
 const FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
-in vec3 vColor; in vec2 vWorld; flat in int vFlags; in float vZ; // ADR-386: vZ is the tile height (levels) the falls streaks scroll down
+in vec3 vColor; highp in vec2 vWorld; flat in int vFlags; in float vZ; // ADR-386: vZ is the tile height (levels) the falls streaks scroll down; ADR-912: vWorld highp
 uniform float uTime, uWet, uSnow, uPuddles, uWetDarken, uIce, uWaterfallArt;
 uniform vec3 uSkyRefl, uSeason;
 layout(location=0) out vec4 oColor;

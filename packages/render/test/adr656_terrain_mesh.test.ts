@@ -1,6 +1,7 @@
 /**
  * ADR-656 (terrain mesh): TilemapRenderer's CPU half (meshUniforms + meshDraws, the chunk vertex/index bytes) is what
  * draw() submits; the GL call stream of one sync + draw is pinned to a golden recorded from the pre-split code.
+ * ADR-912 re-recorded: mesh vWorld explicit highp; only the embedded VS/FS strings changed.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";

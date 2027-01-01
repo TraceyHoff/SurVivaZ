@@ -362,6 +362,39 @@ export function applyVehicleRiderPlacements(net: World, view: World, map: Map<En
     if (view.has(ve, PrevTransform)) view.set(ve, PrevTransform, { x: p.x, y: p.y, z: p.z, facing: p.facing });
   }
 }
+/**
+ * ADR-912: negative classify cache. Entities classify() returns undefined for (vehicles drawn
+ * elsewhere, non-light piece attachments, hidden regrow markers, sprite-less kinds) were
+ * re-classified EVERY frame — the phone read new 304/0 on every long frame and syMirror paid
+ * the full probe + sibling scans for all 304. A negative is cached against a signature of the
+ * component set classify() probes (plus defs/own bits): any component gain/loss re-classifies
+ * the same frame (no pop-in delay), while value-only changes (regrow stage turning, a light
+ * sibling appearing, emitter kind) are caught by a staggered recheck, 1/64 of the cached set
+ * per frame. Entries not seen for 256 frames are pruned (despawned / streamed out).
+ */
+export class NoVisualCache {
+  private m = new Map<number, { sig: number; seen: number }>();
+  private frame = 0;
+  beginFrame(): void {
+    this.frame++;
+    if ((this.frame & 255) === 0) for (const [e, v] of this.m) if (this.frame - v.seen > 256) this.m.delete(e);
+  }
+  /** True when this entity's cached negative still holds and this is not its recheck frame. */
+  skip(e: number, sig: number): boolean {
+    const v = this.m.get(e); if (!v || v.sig !== sig) return false;
+    v.seen = this.frame;
+    return ((this.frame + (e & 63)) & 63) !== 0;
+  }
+  note(e: number, sig: number): void { this.m.set(e, { sig, seen: this.frame }); }
+  forget(e: number): void { this.m.delete(e); }
+  get size(): number { return this.m.size; }
+}
+/** ADR-912: signature of the component set classify() probes, from hoisted stores (bit per store). */
+export function noVisualSig(stores: readonly ({ has(i: number): boolean } | undefined)[], ei: number, seed: number): number {
+  let sig = seed;
+  for (let i = 0; i < stores.length; i++) { const s = stores[i]; if (s && s.has(ei)) sig |= 1 << (i + 2); }
+  return sig;
+}
 export class IsoView {
   readonly view = new World({ seed: 1 });
   /** ADR-735: chunked spatial index over the view world's Sprite entities, fed from the
@@ -369,6 +402,8 @@ export class IsoView {
   private readonly spatialIndex = new ChunkedSpatialIndex();
   private spatialOn = false;
   private map = new Map<Entity, Entity>();
+  /** ADR-912: cached classify() negatives (see NoVisualCache). */
+  private noVisual = new NoVisualCache();
   /** ADR-397: continuous roofs (Art's rfx scheme): per-level region picks, cached until a roof on that level changes. */
   private roofs = new RoofTiler({ roofSpriteId: (key) => { const id = this.sid(key); if (id === undefined) return undefined; const sp = this.registry.sprite(id); return sp.building && (sp.building.piece ?? sp.key).startsWith("roof") ? id : undefined; } });
   private roofPreview: { sig: string; fx: import("@engine/render").RoofFxBinding | undefined } | undefined;
@@ -1193,6 +1228,10 @@ export class IsoView {
     const vApp = v.isRegistered(Appearance) ? v.store(Appearance) : undefined;
     const vOffHand = v.isRegistered(VOffHand) ? v.store(VOffHand) : undefined;
     const vSlotDye = v.isRegistered(VSlotDye) ? v.store(VSlotDye) : undefined;
+    // ADR-912: hoisted classify-probe stores for the no-visual signature (registered ones only).
+    const probeStores = [GVehicle, Animal, Mount, Survival, Zombie, PlayerId, Appearance, Health, GAnim, LootBag, LiveExplosive, NodeRegrow, ResourceNode, Road, Sign, Crop, PieceLink, Emitter, Fuel, CraftingStation, GPiece]
+      .map((d) => net.isRegistered(d) ? net.store(d) : undefined);
+    this.noVisual.beginFrame();
     const tileGen = tiles ? tiles.structureGen : -1;
     const tilesStable = tiles !== undefined && tileGen === this.lastTileGen && !tiles.hasPendingEdits && hatchTiles.size === 0;
     const hasLightOf = this.lightOf.size > 0;
@@ -1216,10 +1255,16 @@ export class IsoView {
       const gr = pinToRim ? (isPiece || (netAnim !== undefined && netAnim.has(ei)) ? rimPiece : shaftRimGroundZ.bind(null, tiles)) : grBase;
       if (this.corrections && net.predicted.has(e)) prev = this.corrSampler.apply(this.corrections, e, net.tick, cur, prev, sPrev);
       let ve = this.map.get(e);
-      const created = ve === undefined; if (created) syCreated++; // ADR-911
+      const created = ve === undefined;
       if (ve === undefined) {
+        // ADR-912: cached negative (signature unchanged, not its recheck frame) skips classify;
+        // syCreated counts only real creates (ADR-911 counted every map miss, incl. the 304
+        // permanently-unclassifiable entities re-probed each frame).
+        const sig = noVisualSig(probeStores, ei, (defs ? 2 : 0) | (e === player ? 1 : 0));
+        if (this.noVisual.skip(e, sig)) continue;
         const spec = this.classify(net, e, defs, e === player);
-        if (!spec) continue;
+        if (!spec) { this.noVisual.note(e, sig); continue; }
+        this.noVisual.forget(e); syCreated++;
         ve = v.create(); this.map.set(e, ve);
         v.add(ve, Transform, { x: cur.x, y: cur.y, z: gr(cur.x, cur.y, cur.z), facing: cur.facing }).add(ve, PrevTransform, { x: prev.x, y: prev.y, z: gr(prev.x, prev.y, prev.z), facing: prev.facing });
         if (spec.pieceVisual !== undefined && spec.roofRot !== undefined && spec.pieceKey) { const wm = roofWallMaterial(net, Math.floor(cur.x), Math.floor(cur.y), (spec.level ?? 0) - 1); this.roofs.add({ ve, x: Math.floor(cur.x), y: Math.floor(cur.y), level: spec.level ?? 0, key: spec.pieceKey, rot: spec.roofRot, tier: spec.roofTier ?? 0, ...(wm !== undefined ? { wallMaterial: wm } : {}) }); }
