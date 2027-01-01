@@ -44,19 +44,19 @@ describe("ADR-912: mediump world-scale varyings quantized by parity (the defect)
 describe("ADR-912: highp world varyings survive the mediump rewrite", () => {
   it("terrain VS+FS declare vView/vWorld/vOrg/vKey highp; mesh vWorld highp", () => {
     for (const src of [TERRAIN_TILES_GLSL.vs, TERRAIN_TILES_GLSL.fs]) {
-      expect(src).toContain("highp"); expect(src).toMatch(/highp (?:out|in) vec2 vView/);
-      expect(src).toMatch(/highp (?:out|in) vec2 vWorld/);
-      expect(src).toMatch(/flat highp (?:out|in) vec2 vOrg/);
-      expect(src).toMatch(/flat highp (?:out|in) float vKey/);
+      expect(src).toContain("highp"); expect(src).toMatch(/(?:out|in) highp vec2 vView/);
+      expect(src).toMatch(/(?:out|in) highp vec2 vWorld/);
+      expect(src).toMatch(/flat (?:out|in) highp vec2 vOrg/);
+      expect(src).toMatch(/flat (?:out|in) highp float vKey/);
     }
-    expect(TILEMAP_GLSL.vs).toContain("highp out vec2 vWorld");
-    expect(TILEMAP_GLSL.fs).toContain("highp in vec2 vWorld");
+    expect(TILEMAP_GLSL.vs).toContain("out highp vec2 vWorld");
+    expect(TILEMAP_GLSL.fs).toContain("in highp vec2 vWorld");
   });
   it("toMediump drops the default precision but keeps explicit highp varyings + uniforms", () => {
     const m = toMediump(TERRAIN_TILES_GLSL.fs);
     expect(m).toContain("precision mediump float;");
-    expect(m).toContain("highp in vec2 vView");
-    expect(m).toContain("flat highp in float vKey");
+    expect(m).toContain("in highp vec2 vView");
+    expect(m).toContain("flat in highp float vKey");
     expect(m).toContain("uniform highp vec2 uDepth");
   });
 });

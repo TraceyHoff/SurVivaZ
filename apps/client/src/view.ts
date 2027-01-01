@@ -681,7 +681,10 @@ export class IsoView {
     const probe = (k: "webgl2" | "2d"): unknown => { const c = document.createElement("canvas"); const ctx = c.getContext(k, k === "webgl2" ? { powerPreference: "default" } : undefined); if (ctx && k === "webgl2") (ctx as WebGL2RenderingContext).getExtension("WEBGL_lose_context")?.loseContext(); return !!ctx; };
     const kind = chooseRenderer(probe, { forceCanvas: q0.get("renderer") === "canvas" });
     const lightIndex = new LightPassageIndex(); // ADR-650: one provider instance shared by whichever renderer is built
-    const make2d = (): IsoRenderer => { console.warn("[view] WebGL2 unavailable: Canvas2D sprite renderer"); const r2 = new Canvas2DRenderer(canvas); r2.occlusion = lightIndex; return r2 as unknown as IsoRenderer; };
+    // ADR-913: #game may already own a WebGL2 context (IsoRenderer got far enough to claim it, then threw) —
+    // getContext("2d") on it returns null, so the sprite fallback draws on an overlay canvas (input stays on
+    // #game, as main.ts's debug fallback does) instead of dying into the debug dots.
+    const make2d = (): IsoRenderer => { console.warn("[view] WebGL2 unavailable: Canvas2D sprite renderer"); let r2: Canvas2DRenderer; try { r2 = new Canvas2DRenderer(canvas); } catch { const c = document.createElement("canvas"); c.id = "game-canvas2d"; c.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none"; canvas.after(c); r2 = new Canvas2DRenderer(c); } r2.occlusion = lightIndex; return r2 as unknown as IsoRenderer; };
     let renderer: IsoRenderer;
     const glFlags = levelFlags(effectiveLevel(location.search)) ?? (q0.get("safe") === "1" && !q0.get("gl") ? ["lowend" as const] : undefined);
     const onRenderError = (e: RenderError): void => { if (e.kind !== "context-restored" && e.kind !== "context-lost") /* ADR-199: gl-recovery already reports the loss (one overlay, not two) */ showRenderError(`Renderer: ${e.kind}`, `${e.message}${e.detail ? `\n${e.detail.slice(0, 300)}` : ""}\nTry ?gl=lowend or ?safe=1 — please report this text.`); };
@@ -705,7 +708,7 @@ export class IsoView {
       // after a context loss gl-recovery.ts steps the level down (sessionStorage) so a reload starts lower and never loops
       ...(levelFlags(effectiveLevel(location.search)) ? { gl: levelFlags(effectiveLevel(location.search))! } : q0.get("safe") === "1" && !q0.get("gl") ? { gl: ["lowend" as const] } : {}),
       onError: onRenderError });
-    } catch (e) { console.warn("[view] IsoRenderer failed", e); renderer = make2d(); }
+    } catch (e) { console.warn("[view] IsoRenderer failed", e); try { renderer = make2d(); } catch { throw e; } } // ADR-913: surface the original GL failure, never the secondary Canvas2D one
     if (parity && renderer instanceof IsoRenderer) parity.attach(renderer);
     if (renderer instanceof IsoRenderer && q0.get("sun") === "off") renderer.sunShadows = false; // ADR-664 A/B: the pre-sun blob shadows
     if (renderer instanceof IsoRenderer && q0.get("sun") === "on") renderer.sunForce = true; // ADR-664 QA: sun shadows even past the low-tier budget fallback

@@ -66,8 +66,8 @@ uniform highp sampler2D uFrames;
 uniform vec3 uIso; uniform float uZFactor, uTime;
 uniform vec2 uRot; // ADR-253 view rotation (cos, sin): instances are view-space; vWorld rotates back for the world-anchored noise
 ${TERRAIN_TILE_TABLE_GLSL}
-highp out vec2 vView; // ADR-912: world-scale varyings stay highp under the mediump rewrite (see FS)
-out vec3 vUvRaw; flat out int vLayer; flat out vec4 vRect; out vec2 vLocal; highp out vec2 vWorld; flat out vec4 vInfo; flat out vec4 vCorn; flat highp out vec2 vOrg; flat out vec3 vArt; flat highp out float vKey; // vInfo: w, h, skirtMask, water; vArt: anchor px, art mode
+out highp vec2 vView; // ADR-912: world-scale varyings stay highp under the mediump rewrite (see FS)
+out vec3 vUvRaw; flat out int vLayer; flat out vec4 vRect; out vec2 vLocal; out highp vec2 vWorld; flat out vec4 vInfo; flat out vec4 vCorn; flat out highp vec2 vOrg; flat out vec3 vArt; flat out highp float vKey; // vInfo: w, h, skirtMask, water; vArt: anchor px, art mode
 flat out vec4 vOv1; flat out vec4 vOv2; flat out float vOvL; // ADR-750: folded transition overlay uv rects + their page layer
 void main() {
   int frames = max(1, int(aB.x + 0.5));
@@ -133,7 +133,7 @@ precision highp float; precision highp int;
 // |vWorld|) — depth key parity flips tile to tile, the black-checkerboard ground on the
 // ADR-911 phone dump. Explicit highp (like the uniforms toMediump already keeps) restores
 // the exact key/world the VS computed; colour/uv varyings stay mediump.
-highp in vec2 vView; in vec3 vUvRaw; flat in int vLayer; flat in vec4 vRect; in vec2 vLocal; highp in vec2 vWorld; flat in vec4 vInfo; flat in vec4 vCorn; flat highp in vec2 vOrg; flat in vec3 vArt; flat highp in float vKey;
+in highp vec2 vView; in vec3 vUvRaw; flat in int vLayer; flat in vec4 vRect; in vec2 vLocal; in highp vec2 vWorld; flat in vec4 vInfo; flat in vec4 vCorn; flat in highp vec2 vOrg; flat in vec3 vArt; flat in highp float vKey;
 flat in vec4 vOv1; flat in vec4 vOv2; flat in float vOvL;
 uniform vec2 uDepth;
 uniform highp sampler2DArray uAtlas;
