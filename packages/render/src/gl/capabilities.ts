@@ -28,6 +28,8 @@ export interface RenderCapabilities {
   /** Filtering used on float textures (data tables are always texelFetch / NEAREST). */
   floatFilter: "LINEAR" | "NEAREST";
   precision: { fragmentHighp: boolean; fragment: "highp" | "mediump"; vertex: "highp" | "mediump"; fragmentHighpBits: number };
+  /** ADR-915: fragment shaders compile at mediump default precision (mobile policy or no highp). World/uv/depth varyings + uniforms stay explicit highp. */
+  fragmentMediump: boolean;
   limits: { maxTextureSize: number; maxArrayLayers: number; maxRenderbufferSize: number; maxViewport: [number, number]; maxTextureUnits: number; maxVertexTextureUnits: number; maxCombinedTextureUnits: number; maxVertexAttribs: number; maxFragmentUniformVectors: number; maxVertexUniformVectors: number; maxDrawBuffers: number; maxColorAttachments: number };
   /** Atlas page size (min(2048 or requested, MAX_TEXTURE_SIZE)) and GPU memory budget for atlas arrays. */
   atlasLayerSize: number; textureBudgetMB: number;
@@ -159,7 +161,14 @@ export function detectCapabilities(gl: WebGL2RenderingContext, opts: { flags?: G
     renderer, vendor, mobile, lowEnd, basicAdapter: basic, console: console_, flags, ext, compressed: probeCompressedTextures(gl, flags.includes("safe")),
     formats: { scene: "RGBA8", emissive: "RGBA8", lightmap: "RGBA8", bloom: "RGBA8", lightmapEncode: 0.5, dataTables: "RGBA32F", lut: "RGBA8-2D-strip" },
     floatFilter: ext.floatLinear ? "LINEAR" : "NEAREST",
-    precision: { fragmentHighp, fragment: fragmentHighp ? "highp" : "mediump", vertex: vp && vp.precision >= 23 ? "highp" : "mediump", fragmentHighpBits },
+    // ADR-915: mobile GPUs (Mali/Adreno/PowerVR) run fp16 fragment ALU at ~2x fp32; the phone
+    // dump's other 76-128 ms with adv 12-20 ms + governor ema 65.7 ms is GPU/vsync wait, and
+    // every fragment shader defaulted to highp. Mobile (not console) compiles mediump-default;
+    // world/uv/depth varyings, uniforms and noise inputs stay explicit highp (ADR-912), and the
+    // atlas layer stays 2048 because atlas UV varyings are highp (the 1024 cap below is only
+    // for GPUs with no fragment highp at all / forced ?gl=mediump).
+    precision: { fragmentHighp, fragment: (!fragmentHighp || (mobile && !console_)) ? "mediump" : "highp", vertex: vp && vp.precision >= 23 ? "highp" : "mediump", fragmentHighpBits },
+    fragmentMediump: !fragmentHighp || (mobile && !console_),
     limits, atlasLayerSize, textureBudgetMB, maxDpr, maxPixels, fallbacks, problems, safe: flags.includes("safe"), device,
   };
 }

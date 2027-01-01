@@ -8,6 +8,8 @@
  * never black); verified scoped: only the four embedded FS source strings changed, call streams identical.
  * ADR-912 re-recorded: highp world varyings + exact-black gt sample guard; only the embedded
  * VS/FS source strings changed (4 each), call streams identical.
+ * ADR-915 re-recorded: highp uv/rect varyings + wet/snow noise guard; only the 8 embedded
+ * VS/FS source strings changed, call streams identical (verified scoped).
  * flood-sheet fallback in drainFlowAt now gives its byte-less falls tiles and its isolated pond tile a flood
  * direction (flow surfaces + runoff dressing where the old code left them still). Verified scoped: art 0 is
  * byte-identical, art 1 keeps identical call counts and stats — only the drain instance rows on those tiles moved.

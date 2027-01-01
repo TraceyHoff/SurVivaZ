@@ -107,7 +107,7 @@ fn scr(uv: vec2f) -> vec2f { return select(vec2f(uv.x, 1.0 - uv.y), uv, u.d.y > 
   let uStorm = u.a2.w;
   col = mix(col, vec3f(l), 0.35 * uStorm) * (1.0 - 0.3 * uStorm);
   let wp = wpx / 380.0;
-  let n = fbm(wp + vec2f(uTime * (0.04 + 0.12 * u.a5.w), uTime * 0.015));
+  let n = select(0.0, fbm(wp + vec2f(uTime * (0.04 + 0.12 * u.a5.w), uTime * 0.015)), u.a0.w > 0.0 || u.d.z > 0.0); // ADR-915 fog-noise guard (GLSL twin)
   var fogAmt = clamp(u.a0.w * (0.45 + 0.75 * n), 0.0, 0.92);
   let fogCol = u.a1.xyz * (0.3 + 0.7 * clamp(dot(u.a0.xyz, vec3f(0.33)), 0.0, 1.0)) + light * 0.06;
   // three fog densities (u.e.y; u.e.z = fog-tier blend): non-fog weather keeps the

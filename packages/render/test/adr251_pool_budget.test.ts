@@ -41,7 +41,7 @@ describe("ADR-251: atlas pool rebalancing", () => {
   });
   it("the sprite shader clamps atlas taps inside the frame rect (no neighbouring-slot bleed)", async () => {
     const src = (await import("node:fs")).readFileSync(new URL("../src/sprites.ts", import.meta.url), "utf8");
-    expect(src).toContain("vec2 rectClamp(vec2 uv, int l, vec2 fw)");
+    expect(src).toContain("highp vec2 rectClamp(highp vec2 uv, int l, highp vec2 fw)");
     expect(src).toContain("vec3 su = inUv(uv, cw)");
     expect(src).not.toMatch(/texture\(uTintM, uv\)/);
   });

@@ -70,7 +70,7 @@ describe("ADR-510 sideWindow / sideIndex", () => {
   });
   it("the sprite shader applies the same mapping (sideUv) to every side lookup", () => {
     const src = readFileSync(join(__dirname, "../src/sprites.ts"), "utf8");
-    expect(src).toMatch(/vec3 sideUv\(vec3 uv, ivec3 w\)/);
+    expect(src).toMatch(/highp vec3 sideUv\(highp vec3 uv, ivec3 w\)/);
     for (const u of ["uWinE", "uWinS", "uWinW", "uWinT"]) expect(src).toContain(u);
   });
 });

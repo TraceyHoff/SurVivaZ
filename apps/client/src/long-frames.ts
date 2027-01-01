@@ -62,6 +62,8 @@ export interface LongFrameRecord {
   msgMs: number;
   /** gap − (pump+advance+poll+tail): vsync wait + timers + GC + decode + native + overlay rAFs. */
   otherMs: number;
+  /** ADR-915: window-max GPU timer ms (last completed render) — other is gpu/vsync wait when this tracks the gap. */
+  gpuMs: number;
   terrBuilds: number;
   terrMs: number;
   visitBuilds: number;
@@ -85,13 +87,13 @@ export interface LongFrameAccum {
   preMs: number; syncMs: number; glMs: number; fxMs: number; diagMs: number;
   syPieceMs: number; syMirrorMs: number; sySweepMs: number; syTailMs: number; syNew: number; syDel: number; syXf: number; sySkip: number; syAnim: number; syPieceN: number; msgMs: number;
   terrBuilds: number; terrMs: number; visitBuilds: number;
-  pagesQ: number; pagesI: number; retierDelta: number; snapGapMs: number;
+  pagesQ: number; pagesI: number; retierDelta: number; snapGapMs: number; gpuMs: number;
   phases: Record<string, number> | undefined;
 }
 
 const emptyAccum = (): LongFrameAccum => ({
   pumpMs: 0, advanceMs: 0, pollMs: 0, renderMs: 0, tailMs: 0, timerMs: 0, warmMs: 0, stepMs: 0, drawMs: 0, steps: 0, overlayMs: 0, preMs: 0, syncMs: 0, glMs: 0, fxMs: 0, diagMs: 0, syPieceMs: 0, syMirrorMs: 0, sySweepMs: 0, syTailMs: 0, syNew: 0, syDel: 0, syXf: 0, sySkip: 0, syAnim: 0, syPieceN: 0, msgMs: 0,
-  terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0,
+  terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0, gpuMs: 0,
   retierDelta: 0, snapGapMs: 0, phases: undefined,
 });
 
@@ -227,6 +229,7 @@ export class LongFrameRecorder {
     a.pagesI = Math.max(a.pagesI, s.pagesI ?? 0);
     a.retierDelta += s.retierDelta ?? 0;
     a.snapGapMs = Math.max(a.snapGapMs, s.snapGapMs ?? 0);
+    a.gpuMs = Math.max(a.gpuMs, s.gpuMs ?? 0); // ADR-915
     // ADR-907: keep the WORST render frame's cpuMs + phases in the window, not the
     // last one's — a cheap frame after the spike must not overwrite its attribution.
     if (s.renderMs !== undefined && s.renderMs >= a.renderMs) { a.renderMs = s.renderMs; if (s.phases) a.phases = { ...s.phases }; }
@@ -257,7 +260,7 @@ export class LongFrameRecorder {
         gapMs: gap,
         pumpMs: a.pumpMs, advanceMs: a.advanceMs, pollMs: a.pollMs, renderMs: a.renderMs, tailMs: a.tailMs, timerMs: a.timerMs, warmMs: a.warmMs, stepMs: a.stepMs, drawMs: a.drawMs, steps: a.steps, overlayMs: a.overlayMs, preMs: a.preMs, syncMs: a.syncMs, glMs: a.glMs, fxMs: a.fxMs, diagMs: a.diagMs, syPieceMs: a.syPieceMs, syMirrorMs: a.syMirrorMs, sySweepMs: a.sySweepMs, syTailMs: a.syTailMs, syNew: a.syNew, syDel: a.syDel, syXf: a.syXf, sySkip: a.sySkip, syAnim: a.syAnim, syPieceN: a.syPieceN, msgMs: a.msgMs,
         otherMs: Math.max(0, gap - (a.pumpMs + a.advanceMs + a.pollMs + a.tailMs + a.timerMs + a.warmMs + a.overlayMs + a.msgMs)), // ADR-906: step/draw are inside advance, not subtracted twice; ADR-911: msg named out
-        terrBuilds: a.terrBuilds, terrMs: a.terrMs, visitBuilds: a.visitBuilds,
+        terrBuilds: a.terrBuilds, terrMs: a.terrMs, visitBuilds: a.visitBuilds, gpuMs: a.gpuMs,
         pagesQ: a.pagesQ, pagesI: a.pagesI, retierDelta: a.retierDelta, snapGapMs: a.snapGapMs,
         heapBeforeMB: this.lastHeap, heapAfterMB: heap,
         longTaskMs,
@@ -293,7 +296,7 @@ export class LongFrameRecorder {
       // ADR-907: the spike frame's renderer phase split (ADR-381), printed on the
       // long-frame line itself — it was recorded since ADR-893 but never shown there.
       const ph = r.phases ? ` ph prep ${(r.phases.prep ?? 0).toFixed(1)} spr ${(r.phases.sprites ?? 0).toFixed(1)} upl ${(r.phases.upload ?? 0).toFixed(1)} lit ${(r.phases.lightsPrep ?? 0).toFixed(1)} scn ${(r.phases.scene ?? 0).toFixed(1)} lgt ${(r.phases.light ?? 0).toFixed(1)} blm ${(r.phases.bloom ?? 0).toFixed(1)} cmp ${(r.phases.composite ?? 0).toFixed(1)} wth ${(r.phases.weather ?? 0).toFixed(1)}` : "";
-      return `  ${when} gap ${r.gapMs.toFixed(0)}ms pump ${r.pumpMs.toFixed(1)} adv ${r.advanceMs.toFixed(1)} step ${r.stepMs.toFixed(1)}/${r.steps} draw ${r.drawMs.toFixed(1)} pre ${r.preMs.toFixed(1)} sync ${r.syncMs.toFixed(1)} gl ${r.glMs.toFixed(1)} fx ${r.fxMs.toFixed(1)} diag ${r.diagMs.toFixed(1)} sy ${r.syPieceMs.toFixed(1)}/${r.syMirrorMs.toFixed(1)}/${r.sySweepMs.toFixed(1)}/${r.syTailMs.toFixed(1)} new ${r.syNew}/${r.syDel} mir ${r.syXf}/${r.sySkip}/${r.syAnim}/${r.syPieceN} msg ${r.msgMs.toFixed(1)} poll ${r.pollMs.toFixed(1)} render ${r.renderMs.toFixed(1)} tail ${r.tailMs.toFixed(1)} timer ${r.timerMs.toFixed(1)} warm ${r.warmMs.toFixed(1)} ovl ${r.overlayMs.toFixed(1)} other ${r.otherMs.toFixed(0)} terr ${r.terrBuilds}/${r.terrMs.toFixed(1)}ms visit ${r.visitBuilds} pages q${r.pagesQ}+${r.pagesI} retier ${r.retierDelta} snapGap ${r.snapGapMs.toFixed(0)}ms${heap}${lt}${ph}${tags}`;
+      return `  ${when} gap ${r.gapMs.toFixed(0)}ms pump ${r.pumpMs.toFixed(1)} adv ${r.advanceMs.toFixed(1)} step ${r.stepMs.toFixed(1)}/${r.steps} draw ${r.drawMs.toFixed(1)} pre ${r.preMs.toFixed(1)} sync ${r.syncMs.toFixed(1)} gl ${r.glMs.toFixed(1)} fx ${r.fxMs.toFixed(1)} diag ${r.diagMs.toFixed(1)} sy ${r.syPieceMs.toFixed(1)}/${r.syMirrorMs.toFixed(1)}/${r.sySweepMs.toFixed(1)}/${r.syTailMs.toFixed(1)} new ${r.syNew}/${r.syDel} mir ${r.syXf}/${r.sySkip}/${r.syAnim}/${r.syPieceN} msg ${r.msgMs.toFixed(1)} poll ${r.pollMs.toFixed(1)} render ${r.renderMs.toFixed(1)} tail ${r.tailMs.toFixed(1)} timer ${r.timerMs.toFixed(1)} warm ${r.warmMs.toFixed(1)} ovl ${r.overlayMs.toFixed(1)} other ${r.otherMs.toFixed(0)} gpu ${r.gpuMs.toFixed(0)} terr ${r.terrBuilds}/${r.terrMs.toFixed(1)}ms visit ${r.visitBuilds} pages q${r.pagesQ}+${r.pagesI} retier ${r.retierDelta} snapGap ${r.snapGapMs.toFixed(0)}ms${heap}${lt}${ph}${tags}`;
     };
     const out = [`long frames (>${this.thresholdMs}ms, last ${this.last.length}, worst ${this.worst[0]!.gapMs.toFixed(0)}ms):`];
     for (const r of this.last) out.push(fmt(r));

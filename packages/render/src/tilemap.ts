@@ -122,8 +122,8 @@ uniform float uTime, uWet, uSnow, uPuddles, uWetDarken, uIce, uWaterfallArt;
 uniform vec3 uSkyRefl, uSeason;
 layout(location=0) out vec4 oColor;
 layout(location=1) out vec4 oEmissive;
-float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+float h21(highp vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(highp vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 ${SEASON_GROUND_GLSL}
 void main() {
@@ -137,7 +137,7 @@ void main() {
     // drop; flag 6 spans at most WATERFALL_ART_MAX_DROP levels, so its band phase is bounded.
     if (uWaterfallArt < 0.5) {
       if (vFlags == 6) {
-        float along = vWorld.x + vWorld.y;
+        highp float along = vWorld.x + vWorld.y; // ADR-915 world-scale
         float streak = vnoise(vec2(along * 2.0, vZ * 1.5 + uTime * 1.0));
         float band = 0.5 + 0.5 * sin(vZ * 9.0 + uTime * 6.0 + along * 2.0);
         c *= 0.85 + 0.3 * streak * band;
@@ -155,7 +155,7 @@ void main() {
   } else if (vFlags == 2) {
     // ADR-839: horizontal geological strata + rock/earth grain on tall/fallback mesh cliff faces
     // so drops deeper than GROUND_SIDE_MAX_LEVELS never read as smooth vertical solid-color streaks.
-    float along = vWorld.x + vWorld.y;
+    highp float along = vWorld.x + vWorld.y;
     float band = fract(vZ);
     float ledge = mix(0.84, 1.06, smoothstep(0.0, 0.22, band) * (1.0 - smoothstep(0.82, 1.0, band)));
     float strata = 0.90 + 0.20 * vnoise(vec2(along * 1.5, floor(vZ) * 0.75 + vZ * 0.35));
@@ -169,7 +169,8 @@ void main() {
   if (vFlags != 1 && vFlags != 6 && vFlags != 7) c = seasonGround(c, vWorld, uSeason); // ADR-239 (ADR-569: quiet faces treated like waterfall faces)
   if (vFlags != 1 && vFlags != 6 && vFlags != 7) {
     // surface overlays (procedural fallback for the 64x32 overlay tiles): wet ground, puddles, snow cover
-    float m = vnoise(vWorld * 0.9) * 0.65 + vnoise(vWorld * 3.1 + 11.0) * 0.35;
+    // ADR-915: wet/snow noise only when it can show (see terrainTiles) — byte-identical dry/snowless.
+    float m = (uWet > 0.001 || max(uSnow, uSeason.z) >= 0.001) ? vnoise(vWorld * 0.9) * 0.65 + vnoise(vWorld * 3.1 + 11.0) * 0.35 : 0.0;
     if (uWet > 0.001) {
       c *= mix(1.0, uWetDarken, uWet);
       float pud = smoothstep(1.0 - 0.30 * uWet * uPuddles, 1.06 - 0.30 * uWet * uPuddles, m) * float(vFlags == 0);

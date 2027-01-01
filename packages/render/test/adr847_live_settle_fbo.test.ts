@@ -42,6 +42,7 @@ describe("ADR-847 IsoRenderer mid-play SettleHold & incomplete FBO guard", () =>
       lastCss: [800, 600, 1],
       canvas: { clientWidth: 800, clientHeight: 600 },
       resize: () => { fake.w = 800; fake.h = 600; },
+      gpuTimerBegin: () => {}, gpuTimerEnd: () => {}, // ADR-915: render() brackets the frame with the GPU timer query
     };
 
     // Before stampRetierClock (behind loading overlay): SettleHold holds the frame

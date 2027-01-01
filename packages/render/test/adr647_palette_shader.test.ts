@@ -17,16 +17,16 @@ const batch = src.slice(src.indexOf("export class SpriteBatch"));
 describe("ADR-647 sprite-shader palette routing", () => {
   it("the vertex shader fetches the routing texel per frame entry and passes it flat", () => {
     expect(vs).toContain("uniform highp sampler2D uPalInfo;");
-    expect(vs).toContain("flat out vec4 vPalInfo;");
+    expect(vs).toContain("flat out highp vec4 vPalInfo;");
     expect(vs).toContain("vPalInfo = texelFetch(uPalInfo, ivec2(entry % 1024, entry / 1024), 0);");
     // fetched before the shadow-pass early return, so shadows of palette sprites route too
     expect(vs.indexOf("vPalInfo = texelFetch")).toBeLessThan(vs.indexOf("uShadowPass == 1"));
   });
 
   it("the fragment routes atlasAt and atlasAtBias through palFetch for palette sprites only", () => {
-    expect(fs).toContain("flat in vec4 vPalInfo;");
-    expect(fs).toContain("vec4 atlasAt(vec3 uv) { if (vPalInfo.w >= 0.0) return palFetch(uv, 0.0);");
-    expect(fs).toContain("vec4 atlasAtBias(vec3 uv, float b) { if (vPalInfo.w >= 0.0) return palFetch(uv, b);");
+    expect(fs).toContain("flat in highp vec4 vPalInfo;");
+    expect(fs).toContain("vec4 atlasAt(highp vec3 uv) { if (vPalInfo.w >= 0.0) return palFetch(uv, 0.0);");
+    expect(fs).toContain("vec4 atlasAtBias(highp vec3 uv, float b) { if (vPalInfo.w >= 0.0) return palFetch(uv, b);");
   });
 
   it("palFetch: exact texel at lod <= 0, MID at lod >= 1, trilinear crossfade between; index never filtered", () => {

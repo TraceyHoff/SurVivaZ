@@ -265,6 +265,10 @@ export class IsoRenderer implements Renderer {
   style: StyleConfig;
   stats: FrameStats = newStats(); private prevTiles = 0; // ADR-749: last frame's ground tile count
   private prevTerrainBuilds = 0; private prevTerrainBuildMs = 0; private prevTerrainVisitBuilds = 0; // ADR-795/797: TileTerrain cumulative counters at the last frame
+  /** ADR-915: GPU timer query (other-spike subdivision): the phone's other 76-128 ms with adv
+   *  12-20 ms, flat heap and no longtask is main-thread idle — GPU/vsync wait. One query in
+   *  flight, polled (never sync-read) at the next render; disjoint results dropped. */
+  private gpuTimer: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }; q: WebGLQuery | null; active: boolean; ms: number | undefined } | undefined;
   /** ADR-381: per-phase render CPU (last frame, ms) — reused record, attached to stats each frame for ?diag=1. */
   readonly phaseTimer = new PhaseTimer();
   lighting: DayLighting = computeDayLighting(0.5, undefined, newDayLighting());
@@ -439,7 +443,7 @@ export class IsoRenderer implements Renderer {
     if (opts.onError) this.onError = opts.onError;
     const flags = opts.gl ?? parseGlFlags(typeof location !== "undefined" ? location.search : undefined);
     const caps = (this.capabilities = opts.capabilities ?? detectCapabilities(gl, { flags, ...(opts.atlasLayerSize !== undefined ? { layerSize: opts.atlasLayerSize } : {}) }));
-    setFragmentMediump(gl, !caps.precision.fragmentHighp);
+    setFragmentMediump(gl, caps.fragmentMediump); // ADR-915: mobile mediump-default fragment policy
     this.diagState = caps.diag = newDiag(opts.diag ?? parseDiagFlag(typeof location !== "undefined" ? location.search : undefined), caps.safe);
     console.info(`[render] ${caps.renderer} | frag ${caps.precision.fragment} | atlas ${caps.atlasLayerSize}px budget ${caps.textureBudgetMB}MB | dpr<=${caps.maxDpr}` + (caps.fallbacks.length ? `\n  fallbacks: ${caps.fallbacks.join("; ")}` : ""));
     if (caps.problems.length) { console.error("[render] GPU limits: " + caps.problems.join("; ")); }
@@ -667,6 +671,7 @@ export class IsoRenderer implements Renderer {
     // re-layout after an atlas rebuild / fallback: keep the caller's CSS size + DPR (a hard-coded 1 here dropped phones to a DPR-1 backbuffer = blurry)
     if (this.w === 0) this.resize(this.lastCss[0] || this.canvas.clientWidth || 800, this.lastCss[1] || this.canvas.clientHeight || 600, this.lastCss[2]);
     if (this.w === 0 || this.h === 0) return; // ADR-847: incomplete FBO after resize — skip drawing instead of issuing 0x0 viewport draws
+    this.gpuTimerBegin(); // ADR-915
     this.vfx.update(this.time); this.statusDt = dt;
     // ADR-465: smoke drifts with the wind — world-space wind vector, scaled by windSpeed/refSpeed
     // (same fallback as the sway wind below: Weather wind when set, else the style default). The 0.6
@@ -972,12 +977,31 @@ export class IsoRenderer implements Renderer {
     stats.terrainBuildMs = this.tiles.buildMsTotal - this.prevTerrainBuildMs; this.prevTerrainBuildMs = this.tiles.buildMsTotal;
     stats.terrainVisitBuilds = this.tiles.visitTotal - this.prevTerrainVisitBuilds; this.prevTerrainVisitBuilds = this.tiles.visitTotal; // ADR-797: visible-path builds this frame
     const pq = this.atlas.pageInBacklog; stats.pageQueue = pq.queue; stats.pageInflight = pq.inflight;
+    this.gpuTimerEnd(); if (this.gpuTimer?.ms !== undefined) stats.gpuMs = this.gpuTimer.ms; // ADR-915: last completed frame's GPU ms
     stats.cpuMs = performance.now() - t0;
     this.atlas.noteFrameTime(stats.cpuMs); // ADR-545: page-in runs boosted while frames leave headroom (<= PAGE_IN_FRAME_BUDGET_MS), base 2 while busy
     stats.phases = pt.ms; // ADR-381: shared record — the diag overlay reads the last frame's splits
     if (this.tilemap && this.w > 0 && this.h > 0 && !this.atlas.settling && !gl.isContextLost() && submitted) { this.prepareQuarter = false; this.completeFrames++; }
   }
 
+
+  /** ADR-915: start this frame's GPU timer query; collect the previous frame's if ready. */
+  private gpuTimerBegin(): void {
+    const gl = this.glc;
+    if (this.gpuTimer === undefined) {
+      const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2") as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
+      this.gpuTimer = { ext: ext ?? { TIME_ELAPSED_EXT: 0, GPU_DISJOINT_EXT: 0 }, q: null, active: false, ms: undefined };
+      if (!ext) return;
+    }
+    const gt = this.gpuTimer; if (!gt.ext.TIME_ELAPSED_EXT) return;
+    if (gt.q) {
+      if (gl.getQueryParameter(gt.q, gl.QUERY_RESULT_AVAILABLE) && !gl.getParameter(gt.ext.GPU_DISJOINT_EXT)) gt.ms = Number(gl.getQueryParameter(gt.q, gl.QUERY_RESULT)) / 1e6;
+      else if (!gl.getQueryParameter(gt.q, gl.QUERY_RESULT_AVAILABLE)) return; // still in flight: keep it, skip this frame
+      gl.deleteQuery(gt.q); gt.q = null;
+    }
+    gt.q = gl.createQuery(); if (gt.q) { gl.beginQuery(gt.ext.TIME_ELAPSED_EXT, gt.q); gt.active = true; }
+  }
+  private gpuTimerEnd(): void { const gt = this.gpuTimer; if (gt?.active && gt.ext.TIME_ELAPSED_EXT) { this.glc.endQuery(gt.ext.TIME_ELAPSED_EXT); gt.active = false; } }
 
   /** Blank-frame watchdog check (whole session): flat scene + output while instances were drawn -> fallback step. */
   private watch(stats: FrameStats): void {

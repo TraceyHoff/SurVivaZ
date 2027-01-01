@@ -2,6 +2,7 @@
  * ADR-657 (composite): CompositePass's CPU half (compositeUniforms) is exactly what draw() binds; its GL call streams
  * (minimal and fully-featured params, safe mode) are pinned to a golden recorded from the pre-split code.
  * ADR-756: the golden gains exactly two calls (uVis / uVisRadius, at their no-op defaults) — verified by regeneration.
+ * ADR-915 re-recorded safe only: FULLSCREEN_VS/SAFE_FS highp vUv; only the 2 embedded shader strings changed.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";

@@ -186,14 +186,15 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f, @builtin(
   }
   if (v.vInfo.w < 0.5 && art == 0) { c = seasonGround(c, v.vWorld, uSeason); } // ADR-239
   if (inDiamond && v.vInfo.w < 0.5 && art < 2) {
-    let m = vnoise(v.vWorld * 0.9) * 0.65 + vnoise(v.vWorld * 3.1 + 11.0) * 0.35;
+    let snowAmt = select(max(uSnow, uSeason.z), uArtSnow, art == 1);
+    let m = select(0.0, vnoise(v.vWorld * 0.9) * 0.65 + vnoise(v.vWorld * 3.1 + 11.0) * 0.35, uWet > 0.001 || snowAmt >= 0.001); // ADR-915 noise guard (GLSL twin)
     if (uWet > 0.001) {
       c *= mix(1.0, uWetDarken, uWet);
       let pud = smoothstep(1.0 - 0.30 * uWet * uPuddles, 1.06 - 0.30 * uWet * uPuddles, m);
       let ripple = 0.5 + 0.5 * sin(length(fract(v.vWorld * 2.0) - 0.5) * 40.0 - uTime * 8.0);
       c = mix(c, uSkyRefl * 0.55 * (0.85 + 0.15 * ripple), pud * 0.4);
     }
-    c = seasonSnow(c, v.vWorld, m, select(max(uSnow, uSeason.z), uArtSnow, art == 1)); // weather snow + ADR-239 snowpack (ADR-246)
+    c = seasonSnow(c, v.vWorld, m, snowAmt); // weather snow + ADR-239 snowpack (ADR-246)
   }
   // ADR-276: drop-edge relief on the textured high surface
   if (inDiamond && v.vInfo.w == 0.0 && any(v.vCorn > vec4f(0.5))) {

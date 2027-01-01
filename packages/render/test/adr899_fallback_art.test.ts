@@ -25,7 +25,7 @@ describe("ADR-899: degenerate frame rect discards (GLSL + WGSL twins)", () => {
   });
   it("sprite FS discards a zeroed row (glass quad + blob shadow exempt); inRect reads empty", () => {
     expect(SPRITE_GLSL.fs).toContain("(vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0)");
-    expect(SPRITE_GLSL.fs).toContain("float inRect(vec2 uv) { if (vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0) return 0.0;");
+    expect(SPRITE_GLSL.fs).toContain("float inRect(highp vec2 uv) { if (vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0) return 0.0;");
     expect(SPRITE_WGSL).toContain("(vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0)");
     expect(SPRITE_WGSL).toContain("fn inRect(uv: vec2f) -> f32 { if (vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0) { return 0.0; }");
   });

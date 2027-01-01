@@ -138,7 +138,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
   let lastSnapAt = 0, lastSnapN = -1, lastRetierRuns = -1;
   const feedFrameStats = (): { terrBuilds: number; terrMs: number; visitBuilds: number; pagesQ: number; pagesI: number; retierDelta: number; snapGap: number } => {
     const nowA = performance.now();
-    const fs = src.renderer()?.stats as unknown as { terrainBuilds?: number; terrainBuildMs?: number; terrainVisitBuilds?: number; cpuMs?: number; phases?: Record<string, number> } | undefined;
+    const fs = src.renderer()?.stats as unknown as { terrainBuilds?: number; terrainBuildMs?: number; terrainVisitBuilds?: number; cpuMs?: number; gpuMs?: number; phases?: Record<string, number> } | undefined;
     // ADR-797: sample the page-in backlog + re-tier count every frame (cheap getters), keep deltas.
     const at = src.renderer()?.atlas as unknown as { pageInBacklog?: { queue: number; inflight: number }; retierStats?: { runs: number } } | undefined;
     let retierDelta = 0;
@@ -150,7 +150,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
       terrBuilds: fs?.terrainBuilds ?? 0, terrMs: fs?.terrainBuildMs ?? 0, visitBuilds: fs?.terrainVisitBuilds ?? 0,
       pagesQ: at?.pageInBacklog?.queue ?? 0, pagesI: at?.pageInBacklog?.inflight ?? 0, retierDelta, snapGap,
     };
-    longFrames.frameStats({ ...f, snapGapMs: snapGap, renderMs: fs?.cpuMs, phases: fs?.phases, syNew: syncCounts.created, syDel: syncCounts.destroyed, syXf: syncCounts.xf, sySkip: syncCounts.skip, syAnim: syncCounts.anim, syPieceN: syncCounts.piece }); syncCounts.created = 0; syncCounts.destroyed = 0; syncCounts.xf = 0; syncCounts.skip = 0; syncCounts.anim = 0; syncCounts.piece = 0; // ADR-911/914
+    longFrames.frameStats({ ...f, snapGapMs: snapGap, renderMs: fs?.cpuMs, gpuMs: fs?.gpuMs, phases: fs?.phases, syNew: syncCounts.created, syDel: syncCounts.destroyed, syXf: syncCounts.xf, sySkip: syncCounts.skip, syAnim: syncCounts.anim, syPieceN: syncCounts.piece }); syncCounts.created = 0; syncCounts.destroyed = 0; syncCounts.xf = 0; syncCounts.skip = 0; syncCounts.anim = 0; syncCounts.piece = 0; // ADR-911/914
     return f;
   };
   if (!diagOn) {

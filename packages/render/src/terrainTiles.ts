@@ -67,8 +67,8 @@ uniform vec3 uIso; uniform float uZFactor, uTime;
 uniform vec2 uRot; // ADR-253 view rotation (cos, sin): instances are view-space; vWorld rotates back for the world-anchored noise
 ${TERRAIN_TILE_TABLE_GLSL}
 out highp vec2 vView; // ADR-912: world-scale varyings stay highp under the mediump rewrite (see FS)
-out vec3 vUvRaw; flat out int vLayer; flat out vec4 vRect; out vec2 vLocal; out highp vec2 vWorld; flat out vec4 vInfo; flat out vec4 vCorn; flat out highp vec2 vOrg; flat out vec3 vArt; flat out highp float vKey; // vInfo: w, h, skirtMask, water; vArt: anchor px, art mode
-flat out vec4 vOv1; flat out vec4 vOv2; flat out float vOvL; // ADR-750: folded transition overlay uv rects + their page layer
+out highp vec3 vUvRaw; flat out int vLayer; flat out highp vec4 vRect; // ADR-915: atlas uv/rect highp under mobile mediump (2048 layer kept) out vec2 vLocal; out highp vec2 vWorld; flat out vec4 vInfo; flat out vec4 vCorn; flat out highp vec2 vOrg; flat out vec3 vArt; flat out highp float vKey; // vInfo: w, h, skirtMask, water; vArt: anchor px, art mode
+flat out highp vec4 vOv1; flat out highp vec4 vOv2; flat out float vOvL; // ADR-750: folded transition overlay uv rects + their page layer
 void main() {
   int frames = max(1, int(aB.x + 0.5));
   int entry = int(aA.w + 0.5) + int(mod(floor(uTime * aB.y + aB.w), float(frames)));
@@ -133,28 +133,28 @@ precision highp float; precision highp int;
 // |vWorld|) — depth key parity flips tile to tile, the black-checkerboard ground on the
 // ADR-911 phone dump. Explicit highp (like the uniforms toMediump already keeps) restores
 // the exact key/world the VS computed; colour/uv varyings stay mediump.
-in highp vec2 vView; in vec3 vUvRaw; flat in int vLayer; flat in vec4 vRect; in vec2 vLocal; in highp vec2 vWorld; flat in vec4 vInfo; flat in vec4 vCorn; flat in highp vec2 vOrg; flat in vec3 vArt; flat in highp float vKey;
-flat in vec4 vOv1; flat in vec4 vOv2; flat in float vOvL;
+in highp vec2 vView; in highp vec3 vUvRaw; flat in int vLayer; flat in highp vec4 vRect; in vec2 vLocal; in highp vec2 vWorld; flat in vec4 vInfo; flat in vec4 vCorn; flat in highp vec2 vOrg; flat in vec3 vArt; flat in highp float vKey;
+flat in highp vec4 vOv1; flat in highp vec4 vOv2; flat in float vOvL;
 uniform vec2 uDepth;
 uniform highp sampler2DArray uAtlas;
 #define vUv vec3(vUvRaw.xy, float(vLayer)) // flat int array layer (no interpolated layer index)
 uniform vec3 uIso; uniform float uTime, uWet, uSnow, uPuddles, uWetDarken, uIce, uArtSnow; uniform vec3 uSkyRefl, uSeason;
 layout(location=0) out vec4 oColor; layout(location=1) out vec4 oEmissive;
-float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+float h21(highp vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(highp vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 ${SEASON_GROUND_GLSL}
 ${DROP_EDGE_GLSL}
 // Sharp bilinear, same as the sprite shader's crispUv (ADR-145): ground was the one world surface with no
 // crisp path at all -- plain LINEAR magnification of a 68x52 cell at ~3x phone scale is the smeared ground
 // in the screenshot, on every preset. Minified (>= 1 texel/px) it is a no-op, so zoomed-out ground is unchanged.
-vec3 crispUv(vec3 uv, vec2 w) {
+highp vec3 crispUv(highp vec3 uv, highp vec2 w) {
   vec2 sz = vec2(textureSize(uAtlas, 0).xy);
   vec2 p = uv.xy * sz, d = w * sz; if (max(d.x, d.y) >= 1.0) return uv;
   vec2 f = fract(p) - 0.5; p = floor(p) + 0.5 + clamp(f / max(d, vec2(1e-4)), -0.5, 0.5); return vec3(p / sz, uv.z);
 }
 // ADR-750: one folded overlay sample (explicit gradients: callable after the host's discard decision, WGSL twin)
-vec4 sxOv(vec4 r, vec2 fr, vec2 dfx, vec2 dfy) {
+vec4 sxOv(highp vec4 r, vec2 fr, highp vec2 dfx, highp vec2 dfy) {
   if (r.x < 0.0) return vec4(0.0); vec2 span = r.zw - r.xy;
   if (span.x <= 0.0 || span.y <= 0.0) return vec4(0.0); // ADR-899: evicted/refused page = zeroed frame row; never sample (0,0) as opaque black
   vec2 uv = clamp(crispUv(vec3(r.xy + fr * span, vOvL), (abs(dfx) + abs(dfy)) * span).xy, r.xy, r.zw);
@@ -165,9 +165,9 @@ vec4 sxOv(vec4 r, vec2 fr, vec2 dfx, vec2 dfy) {
   return (s.a >= 0.5 && s.rgb == vec3(0.0)) ? vec4(0.0) : s;
 }
 void main() {
-  vec2 uv = clamp(crispUv(vec3(vUv.xy, vUv.z), fwidth(vUv.xy)).xy, vRect.xy, vRect.zw);
-  vec2 spB = vec2((vView.x - vView.y) * 32.0, (vView.x + vView.y) * 16.0); // ADR-744: derivatives before any discard (WGSL twin)
-  vec2 dSpX = dFdx(spB), dSpY = dFdy(spB), dLx = dFdx(vLocal), dLy = dFdy(vLocal);
+  highp vec2 uv = clamp(crispUv(vec3(vUv.xy, vUv.z), fwidth(vUv.xy)).xy, vRect.xy, vRect.zw);
+  highp vec2 spB = vec2((vView.x - vView.y) * 32.0, (vView.x + vView.y) * 16.0); // ADR-744: derivatives before any discard (WGSL twin); ADR-915 highp (world-px scale)
+  highp vec2 dSpX = dFdx(spB), dSpY = dFdy(spB); vec2 dLx = dFdx(vLocal), dLy = dFdy(vLocal);
   vec4 t = texture(uAtlas, vec3(uv, vUv.z), -0.5);
   int artEarly = int(vArt.z + 0.5);
   vec4 ovc = vec4(0.0); // ADR-750: folded transition overlays, topmost first (they sit over this row's art)
@@ -186,7 +186,7 @@ void main() {
   // ADR-249: per-pixel ground-plane depth. The clamp (skirt = front-corner key) is not linear over the frame quad, so the
   // per-vertex key interpolated to ~0.35 tile behind the true ground plane mid-diamond: the vertex-colour mesh won the
   // depth test almost everywhere (hid gt water/land art; only small triangles near the front corners showed).
-  { float hp = vArt.y - vLocal.y; float key = vKey - max(hp, -uIso.y) / uIso.y;
+  { float hp = vArt.y - vLocal.y; highp float key = vKey - max(hp, -uIso.y) / uIso.y; // ADR-915: depth key highp — mediump key quantizes by tile parity (ADR-912 checkerboard)
     gl_FragDepth = 0.5 + 0.5 * (1.0 - 2.0 * clamp((key - uDepth.x) * uDepth.y, 0.0, 1.0) * 0.999); }
   // skirt pixels (below the diamond): keep only on sides whose neighbour is lower
   float tw = uIso.x * 2.0, th = uIso.y * 2.0;
@@ -205,7 +205,7 @@ void main() {
   // ADR-744 drainage: 5 = flow surface (128x64 tileable, view-space screen px scrolled along the flow), 6 = vertical
   // face scrolled downward in its 16 px period (silhouette from the unscrolled sample), 7 = wet-soil darkening mask.
   if (art == 5) {
-    vec2 sp = vec2((vView.x - vView.y) * 32.0, (vView.x + vView.y) * 16.0) - vCorn.xy * uTime;
+    highp vec2 sp = vec2((vView.x - vView.y) * 32.0, (vView.x + vView.y) * 16.0) - vCorn.xy * uTime;
     vec2 span = (vRect.zw - vRect.xy) / vec2(128.0, 64.0);
     vec4 sc = textureGrad(uAtlas, vec3(vRect.xy + mod(sp, vec2(128.0, 64.0)) * span, float(vLayer)), dSpX * span, dSpY * span);
     if (!inDiamond || sc.a < 0.01) discard; // a blended streak overlay on the water / ice cell
@@ -238,14 +238,17 @@ void main() {
   }
   if (vInfo.w < 0.5 && art == 0) c = seasonGround(c, vWorld, uSeason); // ADR-239 (skirts too, so cliff faces match); gt art is seasonal already
   if (inDiamond && vInfo.w < 0.5 && art < 2) {
-    float m = vnoise(vWorld * 0.9) * 0.65 + vnoise(vWorld * 3.1 + 11.0) * 0.35;
+    float snowAmt = art == 1 ? uArtSnow : max(uSnow, uSeason.z);
+    // ADR-915: puddle/snow noise (8 highp sin/px) only when wet or snow can use it — dry snowless
+    // ground paid it every pixel; seasonSnow early-outs below 0.001 and the wet block below 0.001.
+    float m = (uWet > 0.001 || snowAmt >= 0.001) ? vnoise(vWorld * 0.9) * 0.65 + vnoise(vWorld * 3.1 + 11.0) * 0.35 : 0.0;
     if (uWet > 0.001) {
       c *= mix(1.0, uWetDarken, uWet);
       float pud = smoothstep(1.0 - 0.30 * uWet * uPuddles, 1.06 - 0.30 * uWet * uPuddles, m);
       float ripple = 0.5 + 0.5 * sin(length(fract(vWorld * 2.0) - 0.5) * 40.0 - uTime * 8.0);
       c = mix(c, uSkyRefl * 0.55 * (0.85 + 0.15 * ripple), pud * 0.4);
     }
-    c = seasonSnow(c, vWorld, m, art == 1 ? uArtSnow : max(uSnow, uSeason.z)); // weather snow + ADR-239 winter snowpack (ADR-246: turned down on gt art)
+    c = seasonSnow(c, vWorld, m, snowAmt); // weather snow + ADR-239 winter snowpack (ADR-246: turned down on gt art)
   }
   // ADR-276: the old mesh lip is UNDER this opaque art. Shade the actual textured high surface,
   // after snow / puddles so the rim survives weather. vCorn is depths only on land, never water / ice.

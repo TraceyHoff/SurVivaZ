@@ -143,7 +143,7 @@ export function seasonName(i: number): string { return SEASON_NAMES[i] ?? "summe
 // ---- shared recolour maths (GLSL + CPU mirror) ----
 /** GLSL: needs h21 + vnoise in scope. uSeason = (fall, winter, groundSnow); uIce = ice cover. */
 export const SEASON_GROUND_GLSL = /* glsl */ `
-vec3 seasonGround(vec3 c, vec2 w, vec3 s) {
+vec3 seasonGround(vec3 c, highp vec2 w, vec3 s) // ADR-915: world-scale input stays highp under mobile mediump {
   if (s.x + s.y < 0.002) return c;
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
   float green = smoothstep(0.01, 0.09, c.g - max(c.r, c.b) * 0.92);
@@ -157,12 +157,12 @@ vec3 seasonGround(vec3 c, vec2 w, vec3 s) {
   c = mix(c, vec3(g2) * vec3(0.92, 0.97, 1.08), s.y * 0.28); // winter: cold, desaturated light
   return c;
 }
-vec3 seasonSnow(vec3 c, vec2 w, float m, float snow) {
+vec3 seasonSnow(vec3 c, highp vec2 w, float m, float snow) {
   if (snow < 0.001) return c;
   float cover = smoothstep(1.0 - snow, 1.0 - snow + 0.15, m * 0.6 + 0.2 * h21(floor(w * 6.0)) + 0.2);
   return mix(c, vec3(0.9, 0.93, 0.98) * (0.94 + 0.06 * h21(floor(w * 16.0))), cover);
 }
-vec3 seasonIce(vec3 c, vec2 w, float ice, float shore) {
+vec3 seasonIce(vec3 c, highp vec2 w, float ice, float shore) {
   if (ice < 0.001) return c;
   float n = vnoise(w * 0.6) * 0.6 + vnoise(w * 2.3 + 3.0) * 0.4;
   float cover = smoothstep(1.0 - ice * 1.15, 1.0 - ice * 1.15 + 0.12, n * 0.55 + shore * 0.45 + 0.05);
@@ -173,7 +173,7 @@ vec3 seasonIce(vec3 c, vec2 w, float ice, float shore) {
 
 /** GLSL for sprites (self-contained hash sHash): needs alphaAt/uTexel. uSeason = (fall, winter, snowCap). */
 export const SEASON_SPRITE_GLSL = /* glsl */ `
-float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float sHash(highp vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 seasonSprite(vec3 c, int fl, vec2 uv, float seed, vec2 px) {
   if (uSeason.x + uSeason.y < 0.002) return c;
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
@@ -207,7 +207,7 @@ vec3 seasonSprite(vec3 c, int fl, vec2 uv, float seed, vec2 px) {
 }
 // ADR-399: whole-roof snow. w = drawn iso position (world px), continuous across neighbouring roof tiles; brighter (sky-
 // facing) roof faces hold more snow, darker eave / gable faces less. uSeason.z = snow cover 0..1.
-vec3 roofSnow(vec3 c, vec2 w) {
+vec3 roofSnow(vec3 c, highp vec2 w) {
   if (uSeason.z < 0.001) return c;
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
   float n = sHash(floor(w / 9.0) + 5.0) * 0.6 + sHash(floor(w / 3.0) + 11.0) * 0.4;

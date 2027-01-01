@@ -664,12 +664,12 @@
   [
    "shaderSource",
    "Shader#7",
-   "#version 300 es\nout vec2 vUv;\nvoid main() {\n  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n  vUv = p;\n  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n}"
+   "#version 300 es\nout highp vec2 vUv; // ADR-915: matches FS highp vUv under mobile mediump\nvoid main() {\n  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n  vUv = p;\n  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n}"
   ],
   [
    "shaderSource",
    "Shader#8",
-   "#version 300 es\nprecision highp float; precision highp int;\nin vec2 vUv; uniform highp sampler2D uScene, uEmissive, uLight; uniform int uTransparent; out vec4 o;\nvec3 lightKnee(vec3 l) { float m = max(l.r, max(l.g, l.b)); if (m <= 1.0) return l; float k = 1.0 + (m - 1.0) / (1.0 + (m - 1.0) * 1.6); return l * (k / m); }\nvoid main() {\n  vec4 s4 = texture(uScene, vUv); vec3 scene = s4.rgb; float a = uTransparent == 1 ? s4.a : 1.0; float emis = clamp(texture(uEmissive, vUv).r, 0.0, 1.0);\n  vec3 light = lightKnee(texture(uLight, vUv).rgb * 2.0);\n  // premultiplied scene stays premultiplied: scene*light <= a*light, clamp to a\n  o = vec4(min(mix(scene * light, scene, emis), vec3(a)), a);\n}"
+   "#version 300 es\nprecision highp float; precision highp int;\nin highp vec2 vUv; uniform highp sampler2D uScene, uEmissive, uLight; uniform int uTransparent; out vec4 o;\nvec3 lightKnee(vec3 l) { float m = max(l.r, max(l.g, l.b)); if (m <= 1.0) return l; float k = 1.0 + (m - 1.0) / (1.0 + (m - 1.0) * 1.6); return l * (k / m); }\nvoid main() {\n  vec4 s4 = texture(uScene, vUv); vec3 scene = s4.rgb; float a = uTransparent == 1 ? s4.a : 1.0; float emis = clamp(texture(uEmissive, vUv).r, 0.0, 1.0);\n  vec3 light = lightKnee(texture(uLight, vUv).rgb * 2.0);\n  // premultiplied scene stays premultiplied: scene*light <= a*light, clamp to a\n  o = vec4(min(mix(scene * light, scene, emis), vec3(a)), a);\n}"
   ],
   [
    "activeTexture",

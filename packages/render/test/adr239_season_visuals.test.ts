@@ -54,6 +54,6 @@ describe("ADR-239 season visuals", () => {
 describe("ADR-239 sprite shader season block", () => {
   it("declares every helper it calls (sprite fs has no h21/vnoise of its own)", async () => {
     const { SEASON_SPRITE_GLSL: g } = await import("../src/season.js");
-    expect(g).toMatch(/float sHash\(vec2 p\)/); expect(g).not.toMatch(/\bh21\(|\bvnoise\(/);
+    expect(g).toMatch(/float sHash\(highp vec2 p\)/); expect(g).not.toMatch(/\bh21\(|\bvnoise\(/);
   });
 });

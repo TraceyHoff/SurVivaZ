@@ -305,8 +305,8 @@ uniform float uZPerPx, uHH, uHW, uTime, uWind, uOutline;
 uniform int uShadowPass, uShadowMode, uShadowQ;
 uniform vec2 uShadowDir; uniform float uBlobAspect; uniform vec2 uWindVec; // screen-x wind direction, effective strength
 uniform vec4 uWindDir; // normalized screen wind (sx, sy), seasonal freqMul, seasonal stiffBias
-out vec4 vFx; out vec3 vUvRaw; flat out int vLayer; out float vAlpha; flat out int vFlags; flat out vec4 vRect; out vec3 vTint; flat out vec3 vMisc; out vec2 vLocal; out vec2 vScr; flat out float vOcc; flat out ivec2 vFB; flat out vec4 vTint2; flat out vec2 vSwayUv; flat out vec4 vLT; out vec2 vDeck; flat out ivec2 vDeckM; flat out float vSeed; out vec2 vRoofClip; flat out vec3 vRoofLine; flat out float vWinGlass; // ADR-522: rider seen through a window (aJ.w > 0, not Flat)
-flat out vec4 vPalInfo; // ADR-647: palette routing for this sprite's frame entry
+out vec4 vFx; out highp vec3 vUvRaw; flat out int vLayer; out float vAlpha; flat out int vFlags; flat out highp vec4 vRect; out vec3 vTint; flat out vec3 vMisc; out vec2 vLocal; out highp vec2 vScr; flat out float vOcc; flat out ivec2 vFB; flat out vec4 vTint2; flat out vec2 vSwayUv; flat out vec4 vLT; out vec2 vDeck; flat out ivec2 vDeckM; flat out highp float vSeed; // ADR-915: atlas uv/rect, screen px, seed highp under mobile mediump out vec2 vRoofClip; flat out vec3 vRoofLine; flat out float vWinGlass; // ADR-522: rider seen through a window (aJ.w > 0, not Flat)
+flat out highp vec4 vPalInfo; // ADR-647: palette routing for this sprite's frame entry (ADR-915: page-origin texels to 2048 need highp)
 uniform vec2 uViewPx; // drawing-buffer size (device px): sprite pivots snap to whole device pixels (no shimmer / half-texel blur)
 vec2 snapPivot(vec2 p) {
   if (uViewPx.x <= 0.0) return p;
@@ -390,7 +390,7 @@ void main() {
 export const PAINT_MASK_ONLY = 9;
 const FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
-in vec4 vFx; in vec3 vUvRaw; flat in int vLayer; in float vAlpha; flat in int vFlags; flat in vec4 vRect; in vec3 vTint; flat in vec3 vMisc; in vec2 vLocal; in vec2 vScr; flat in float vOcc; flat in ivec2 vFB; flat in vec4 vTint2; flat in vec2 vSwayUv; flat in vec4 vLT; in vec2 vDeck; flat in ivec2 vDeckM; flat in float vSeed; in vec2 vRoofClip; flat in vec3 vRoofLine; flat in float vWinGlass; flat in vec4 vPalInfo;
+in vec4 vFx; in highp vec3 vUvRaw; flat in int vLayer; in float vAlpha; flat in int vFlags; flat in highp vec4 vRect; in vec3 vTint; flat in vec3 vMisc; in vec2 vLocal; in highp vec2 vScr; flat in float vOcc; flat in ivec2 vFB; flat in vec4 vTint2; flat in vec2 vSwayUv; flat in vec4 vLT; in vec2 vDeck; flat in ivec2 vDeckM; flat in highp float vSeed; in vec2 vRoofClip; flat in vec3 vRoofLine; flat in float vWinGlass; flat in highp vec4 vPalInfo;
 uniform vec3 uSeason; // ADR-239: fall, winter, snow cap
 uniform highp sampler2DArray uAtlas, uPoolTex, uEmis, uSheenM, uSwayM, uTintM; uniform highp sampler2D uTints;
 // ADR-647: palette pools (wear = 8-bit index, body = 16-bit): index + palette + MID per class
@@ -403,7 +403,7 @@ vec4 palTexel(ivec2 tc, int slot, bool body) {
   uint idx = body ? raw.r + raw.g * 256u : raw.r;
   return body ? texelFetch(uPalPaletteB, ivec3(int(idx & 255u), int(idx >> 8u), slot), 0) : texelFetch(uPalPaletteW, ivec3(int(idx & 255u), 0, slot), 0);
 }
-vec4 palFetch(vec3 uv, float bias) {
+vec4 palFetch(highp vec3 uv, float bias) {
   bool body = vPalInfo.w > 0.5; int slot = int(vPalInfo.z + 0.5);
   float S = float(textureSize(uAtlas, 0).x);
   vec2 lp = uv.xy * S - vPalInfo.xy; // page-local texel coords (the page sits at its slot's origin)
@@ -426,33 +426,33 @@ uniform int uOccMode, uSilhouette; uniform float uOccAlpha, uOccRadius; uniform 
 const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 layout(location=0) out vec4 oColor;
 layout(location=1) out vec4 oEmissive;
-float inRect(vec2 uv) { if (vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0) return 0.0; return step(vRect.x, uv.x) * step(uv.x, vRect.z) * step(vRect.y, uv.y) * step(uv.y, vRect.w); } // ADR-899: zeroed row (evicted/refused page) samples nothing — never opaque black/white
+float inRect(highp vec2 uv) { if (vRect.z - vRect.x <= 0.0 || vRect.w - vRect.y <= 0.0) return 0.0; return step(vRect.x, uv.x) * step(uv.x, vRect.z) * step(vRect.y, uv.y) * step(uv.y, vRect.w); } // ADR-899: zeroed row (evicted/refused page) samples nothing — never opaque black/white
 uniform int uPoolFirst;
 // ADR-510: side arrays (emissive / sheen / sway / tint mask) store only their layer windows: (split, off0, off1)
 uniform ivec3 uWinE, uWinS, uWinW, uWinT;
-vec3 sideUv(vec3 uv, ivec3 w) { int l = int(uv.z + 0.5); return vec3(uv.xy, float(l < w.x ? l - w.y : l - w.z)); }
-vec4 atlasAt(vec3 uv) { if (vPalInfo.w >= 0.0) return palFetch(uv, 0.0); int l = int(uv.z + 0.5); return l >= uPoolFirst ? texture(uPoolTex, vec3(uv.xy, float(l - uPoolFirst))) : texture(uAtlas, uv); }
+highp vec3 sideUv(highp vec3 uv, ivec3 w) { int l = int(uv.z + 0.5); return vec3(uv.xy, float(l < w.x ? l - w.y : l - w.z)); }
+vec4 atlasAt(highp vec3 uv) { if (vPalInfo.w >= 0.0) return palFetch(uv, 0.0); int l = int(uv.z + 0.5); return l >= uPoolFirst ? texture(uPoolTex, vec3(uv.xy, float(l - uPoolFirst))) : texture(uAtlas, uv); }
 // face/eyes layers: negative LOD bias so 1-3 px pupils/lashes are not averaged away in the minified mips
-vec4 atlasAtBias(vec3 uv, float b) { if (vPalInfo.w >= 0.0) return palFetch(uv, b); int l = int(uv.z + 0.5); return l >= uPoolFirst ? texture(uPoolTex, vec3(uv.xy, float(l - uPoolFirst)), b) : texture(uAtlas, uv, b); }
+vec4 atlasAtBias(highp vec3 uv, float b) { if (vPalInfo.w >= 0.0) return palFetch(uv, b); int l = int(uv.z + 0.5); return l >= uPoolFirst ? texture(uPoolTex, vec3(uv.xy, float(l - uPoolFirst)), b) : texture(uAtlas, uv, b); }
 // ADR-145 sharp bilinear: inside a texel sample its centre, blend only across a ~1 device px seam (crisp at any
 // non-integer magnification, no shimmer); minified (>= 1 texel per px) it is left to the mips.
-vec3 crispUv(vec3 uv, vec2 w) {
+highp vec3 crispUv(highp vec3 uv, highp vec2 w) {
   int l = int(uv.z + 0.5); vec2 sz = vec2(l >= uPoolFirst ? textureSize(uPoolTex, 0).xy : textureSize(uAtlas, 0).xy);
   vec2 p = uv.xy * sz, d = w * sz; if (max(d.x, d.y) >= 1.0) return uv;
   vec2 f = fract(p) - 0.5; p = floor(p) + 0.5 + clamp(f / max(d, vec2(1e-4)), -0.5, 0.5); return vec3(p / sz, uv.z);
 }
 // ADR-251 bleed fix: sample inside the frame rect inset by half a texel of the sampled footprint (>= half a base texel), so
 // bilinear / mip taps never reach a neighbouring slot or frame (the magenta fringes); inRect still masks the unclamped uv.
-vec2 rectClamp(vec2 uv, int l, vec2 fw) {
+highp vec2 rectClamp(highp vec2 uv, int l, highp vec2 fw) {
   vec2 sz = vec2(l >= uPoolFirst ? textureSize(uPoolTex, 0).xy : textureSize(uAtlas, 0).xy);
   vec2 h = min(max(0.5 / sz, 0.5 * fw), 0.5 * max(vRect.zw - vRect.xy, vec2(0.0)));
   return clamp(uv, vRect.xy + h, vRect.zw - h);
 }
-vec3 inUv(vec3 uv, vec2 fw) { return vec3(rectClamp(uv.xy, int(uv.z + 0.5), fw), uv.z); }
-float alphaAt(vec2 uv) { return atlasAt(vec3(rectClamp(uv, int(vUv.z + 0.5), vec2(0.0)), vUv.z)).a * inRect(uv); }
+highp vec3 inUv(highp vec3 uv, highp vec2 fw) { return vec3(rectClamp(uv.xy, int(uv.z + 0.5), fw), uv.z); }
+float alphaAt(highp vec2 uv) { return atlasAt(vec3(rectClamp(uv, int(vUv.z + 0.5), vec2(0.0)), vUv.z)).a * inRect(uv); }
 // ADR-664: one cheap tap for a shadow silhouette — palette pages read their half-res mid texture (1 fetch instead of
 // 4 index + 4 palette fetches), RGBA pages one mip down. A soft shadow never needs the full-res texel.
-float shadowAt(vec2 uv) { vec3 c = vec3(rectClamp(uv, int(vUv.z + 0.5), vec2(0.0)), vUv.z); return (vPalInfo.w >= 0.0 ? palFetch(c, 8.0) : atlasAtBias(c, 1.0)).a * inRect(uv); }
+float shadowAt(highp vec2 uv) { vec3 c = vec3(rectClamp(uv, int(vUv.z + 0.5), vec2(0.0)), vUv.z); return (vPalInfo.w >= 0.0 ? palFetch(c, 8.0) : atlasAtBias(c, 1.0)).a * inRect(uv); }
 ${SEASON_SPRITE_GLSL}
 // status tint row (AtlasManager tint table: per sprite SpriteDef.tints, row 0 = render_tuning globals)
 vec3 statusTint(vec3 c, int idx, float amount) {
@@ -473,7 +473,7 @@ vec3 layerTint(vec3 c, vec3 tc, int mode, float k, float sat) {
   r = clamp(r, 0.0, 1.0);
   return sat == 1.0 ? r : clamp(mix(vec3(dot(r, vec3(0.299, 0.587, 0.114))), r, mix(1.0, sat, k)), 0.0, 1.0);
 }
-float ringW(vec2 uv, float w) {
+float ringW(highp vec2 uv, float w) {
   float o = 0.0; vec2 d = vec2(w * uTexel);
   o = max(o, alphaAt(uv + vec2(d.x, 0.0))); o = max(o, alphaAt(uv - vec2(d.x, 0.0)));
   o = max(o, alphaAt(uv + vec2(0.0, d.y))); o = max(o, alphaAt(uv - vec2(0.0, d.y)));
@@ -481,8 +481,8 @@ float ringW(vec2 uv, float w) {
   o = max(o, alphaAt(uv + vec2(d.x, -d.y) * 0.7071)); o = max(o, alphaAt(uv + vec2(-d.x, d.y) * 0.7071));
   return o;
 }
-float ringAt(vec2 uv) { return ringW(uv, uOutline); }
-float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float ringAt(highp vec2 uv) { return ringW(uv, uOutline); }
+float h21(highp vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
   if (uShadowPass == 1 && uShadowMode == 1 && uShadowSoft > 0.0) { // ADR-664: soft sun silhouette, first and alone — skips the colour prologue (derivatives, palette LOD, roof/deck clips; all inactive in the shadow pass). Smooth alpha threshold (+ a 5-tap blur on high, not inside the solid core), lighter toward the far tip
     float a0 = shadowAt(vUv.xy);
@@ -491,9 +491,9 @@ void main() {
     if (a <= 0.01) discard;
     oColor = vec4(uShadowColor, a * uShadowAlpha * vAlpha); oEmissive = vec4(0.0); return;
   }
-  vec2 cw = fwidth(vUvRaw.xy); // uniform control flow: crispUv's footprint (ADR-145)
+  highp vec2 cw = fwidth(vUvRaw.xy); // uniform control flow: crispUv's footprint (ADR-145)
   palLodBase = log2(max(max(cw.x, cw.y) * float(textureSize(uAtlas, 0).x), 1e-4)); // ADR-647: palette fetch LOD, from the same uniform-flow footprint
-  mat2 deckJu = mat2(dFdx(vUvRaw.xy), dFdy(vUvRaw.xy)), deckJd = mat2(dFdx(vDeck), dFdy(vDeck)); // ADR-210 seam remap Jacobians
+  highp mat2 deckJu = mat2(dFdx(vUvRaw.xy), dFdy(vUvRaw.xy)); mat2 deckJd = mat2(dFdx(vDeck), dFdy(vDeck)); // ADR-210 seam remap Jacobians
   // ADR-899: degenerate frame rect = zeroed row (page evicted/refused after the instance was
   // built). Discard rather than sample texture (0,0,0) — opaque black on some drivers, and a
   // tintmask bit over a zero mask read as a greyscale-white ghost. The glass quad (flat tint,
@@ -525,7 +525,7 @@ void main() {
     oEmissive = vec4(0.0, 0.0, 0.0, ga);
     return;
   }
-  vec3 uv = vUv;
+  highp vec3 uv = vUv;
   if ((vFB.x & 4) != 0 && (vSwayUv.x != 0.0 || vSwayUv.y != 0.0)) { // sway mask (R = weight): sample shifted against 2D wind
     float w = texture(uSwayM, sideUv(vUv, uWinW)).r; uv.xy = clamp(uv.xy - vSwayUv * w, vRect.xy, vRect.zw);
   }
@@ -537,7 +537,7 @@ void main() {
     if ((sh.x != 0.0 || sh.y != 0.0) && abs(det) > 1e-12) uv.xy += deckJu * (inverse(deckJd) * sh);
   }
   if ((vFlags & 1024) != 0) uv = crispUv(uv, cw);
-  vec3 su = inUv(uv, cw); vec4 t = ((vFlags & 512) != 0 ? atlasAtBias(su, uFaceBias) : (vFlags & 1024) != 0 ? atlasAtBias(su, ${CRISP_LOD_BIAS}) : atlasAt(su)) * inRect(uv.xy);
+  highp vec3 su = inUv(uv, cw); vec4 t = ((vFlags & 512) != 0 ? atlasAtBias(su, uFaceBias) : (vFlags & 1024) != 0 ? atlasAtBias(su, ${CRISP_LOD_BIAS}) : atlasAt(su)) * inRect(uv.xy);
   if (uSilhouette == 1) { // focus drawn through occluders (depth GREATER)
     if (t.a < 0.35) discard;
     oColor = uSilColor; oEmissive = vec4(0.8, 0.0, 0.0, uSilColor.a); return;

@@ -14,7 +14,7 @@ import type { ServerTelemetry } from "../src/local-worker-protocol.js";
 
 const rec = (gapMs: number): LongFrameRecord => ({
   atMs: gapMs, entryMs: undefined, gapMs, pumpMs: 1, advanceMs: 2, pollMs: 3, renderMs: 4,
-  tailMs: 0, timerMs: 0, warmMs: 0, stepMs: 0, drawMs: 0, steps: 0, overlayMs: 0, preMs: 0, syncMs: 0, glMs: 0, fxMs: 0, diagMs: 0, syPieceMs: 0, syMirrorMs: 0, sySweepMs: 0, syTailMs: 0, syNew: 0, syDel: 0, syXf: 0, sySkip: 0, syAnim: 0, syPieceN: 0, msgMs: 0, otherMs: gapMs - 6, terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0,
+  tailMs: 0, timerMs: 0, warmMs: 0, stepMs: 0, drawMs: 0, steps: 0, overlayMs: 0, preMs: 0, syncMs: 0, glMs: 0, fxMs: 0, diagMs: 0, syPieceMs: 0, syMirrorMs: 0, sySweepMs: 0, syTailMs: 0, syNew: 0, syDel: 0, syXf: 0, sySkip: 0, syAnim: 0, syPieceN: 0, msgMs: 0, otherMs: gapMs - 6, gpuMs: 0, terrBuilds: 0, terrMs: 0, visitBuilds: 0, pagesQ: 0, pagesI: 0,
   retierDelta: 0, snapGapMs: 0, heapBeforeMB: undefined, heapAfterMB: undefined,
   longTaskMs: undefined, tags: ["idle"], phases: undefined,
 });

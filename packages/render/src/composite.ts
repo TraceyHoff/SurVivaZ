@@ -29,7 +29,7 @@ export function cloudShadowAlpha(maxAlpha: number, cloud: number, daylight: numb
 
 const FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
-in vec2 vUv;
+in highp vec2 vUv; // ADR-915: uv stays highp under mobile mediump (half-texel at 1754px otherwise)
 uniform highp sampler2D uScene, uEmissive, uLight, uBloom, uLutA, uLutB, uShimmerTex; uniform int uHasShimmerTex;
 uniform vec3 uAmbient, uFogColor, uNightTint, uLift, uGain, uFlashColor;
 uniform float uFog, uHaze, uStorm, uTime, uNight, uWind, uBands, uBandMix, uNightMin, uSat, uContrast;
@@ -41,15 +41,15 @@ uniform float uFogTier; // 1 = fog weather tier, 0 = original haze of non-fog we
 uniform vec2 uWorldOrigin, uWorldSize, uWindDir, uCloudOffset;
 uniform vec4 uHeat[${MAX_HEAT}]; uniform int uHeatCount; uniform int uTransparent;
 out vec4 o;
-float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+float h21(highp vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(highp vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
-float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+float fbm(highp vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
 ${GLSL_LUT}
 ${LIGHT_KNEE_GLSL}
 void main() {
-  vec2 wpx = uWorldOrigin + vUv * uWorldSize; // world-anchored screen pixels
-  vec2 uv = vUv;
+  highp vec2 wpx = uWorldOrigin + vUv * uWorldSize; // ADR-915: world-px scale, mediump would quantize fog/cloud noise // world-anchored screen pixels
+  highp vec2 uv = vUv;
   // heat shimmer: scrolled RG offset noise, strongest just above the emitter, fading with distance/height
   if (uShimmer > 0.0) {
     float amt = 0.0;
@@ -95,8 +95,10 @@ void main() {
   vec3 col = mix(scene * light, scene, emis);
   float l = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, vec3(l), 0.35 * uStorm) * (1.0 - 0.3 * uStorm);
-  vec2 wp = wpx / 380.0;
-  float n = fbm(wp + vec2(uTime * (0.04 + 0.12 * uWind), uTime * 0.015));
+  highp vec2 wp = wpx / 380.0;
+  // ADR-915: fog fbm (16 highp sin/px full-screen) only when fog/visibility can use it;
+  // at uFog=0 fogAmt is exactly 0 and n is unread when uVis=0 — byte-identical, no noise paid.
+  float n = (uFog > 0.0 || uVis > 0.0) ? fbm(wp + vec2(uTime * (0.04 + 0.12 * uWind), uTime * 0.015)) : 0.0;
   float fogAmt = clamp(uFog * (0.45 + 0.75 * n), 0.0, 0.92);
   vec3 fogCol = uFogColor * (0.3 + 0.7 * clamp(dot(uAmbient, vec3(0.33)), 0.0, 1.0)) + light * 0.06;
   // three fog densities: non-fog weather keeps the original fog math; Heavy Fog (2) is the densest tier;
@@ -158,7 +160,7 @@ void main() {
 /** `?gl=safe` composite: scene x lightmap (emissive bypass) straight to the screen; no bloom, LUT, fog or noise. */
 const SAFE_FS = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
-in vec2 vUv; uniform highp sampler2D uScene, uEmissive, uLight; uniform int uTransparent; out vec4 o;
+in highp vec2 vUv; uniform highp sampler2D uScene, uEmissive, uLight; uniform int uTransparent; out vec4 o;
 ${LIGHT_KNEE_GLSL}
 void main() {
   vec4 s4 = texture(uScene, vUv); vec3 scene = s4.rgb; float a = uTransparent == 1 ? s4.a : 1.0; float emis = clamp(texture(uEmissive, vUv).r, 0.0, 1.0);

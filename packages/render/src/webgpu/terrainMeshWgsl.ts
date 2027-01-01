@@ -85,7 +85,7 @@ struct FOut { @location(0) color: vec4f, @location(1) emissive: vec4f };
   if (v.vFlags != 1 && v.vFlags != 6 && v.vFlags != 7) { c = seasonGround(c, v.vWorld, uSeason); } // ADR-239
   if (v.vFlags != 1 && v.vFlags != 6 && v.vFlags != 7) {
     // surface overlays (procedural fallback for the 64x32 overlay tiles): wet ground, puddles, snow cover
-    let m = vnoise(v.vWorld * 0.9) * 0.65 + vnoise(v.vWorld * 3.1 + 11.0) * 0.35;
+    let m = select(0.0, vnoise(v.vWorld * 0.9) * 0.65 + vnoise(v.vWorld * 3.1 + 11.0) * 0.35, uWet > 0.001 || max(uSnow, uSeason.z) >= 0.001); // ADR-915 noise guard (GLSL twin)
     if (uWet > 0.001) {
       c *= mix(1.0, uWetDarken, uWet);
       let pud = smoothstep(1.0 - 0.30 * uWet * uPuddles, 1.06 - 0.30 * uWet * uPuddles, m) * f32(v.vFlags == 0);
