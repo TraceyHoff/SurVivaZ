@@ -857,6 +857,7 @@ export class TileTerrain {
         this.visitBuilds++; this.visitTotal++; this.versionBuiltThisFrame++;
       }
     }
+    let inlineBuilds = 0; // ADR-914: one inline rebuild per visit; further stale-but-drawable chunks draw old rows
     for (const c of map.loadedChunks()) {
       if (activeKeys && !activeKeys.has(c.key)) continue;
       let t = cur.get(c);
@@ -877,7 +878,13 @@ export class TileTerrain {
           // budgets): after STAMP_DEFER_MAX frames the chunk rebuilds inline like before.
           t!.deferrals = (t!.deferrals ?? 0) + 1; this.queueStamp(c);
         }
-        else { if (this.sxStaleOnly(map, c, atlas, t, art)) { this.sxBudget--; this.sxRebuilds++; } t = this.buildTimed(map, c, atlas, t, art, q); this.visitBuilds++; this.visitTotal++; cur.set(c, t); }
+        else if (inlineBuilds >= 1 && (t as TileChunk | undefined) && (t!.deferrals ?? 0) < STAMP_DEFER_MAX) { // fresh() guard narrows t; cast restores it
+          // ADR-914: phone scene spike terr 3 builds/99 ms in one frame. A chunk with existing
+          // rows draws them one more frame (never black, no pop-in hole); a chunk with NO rows
+          // still builds inline below. Deferral cap bounds staleness if builds keep queueing.
+          t!.deferrals = (t!.deferrals ?? 0) + 1;
+        }
+        else { if (this.sxStaleOnly(map, c, atlas, t, art)) { this.sxBudget--; this.sxRebuilds++; } t = this.buildTimed(map, c, atlas, t, art, q); inlineBuilds++; this.visitBuilds++; this.visitTotal++; cur.set(c, t); }
       }
       if (!t) continue;
       if (!warm && this.prewarm && this.prewarmRotations && (!this.fresh(map, c, atlas, this.views[(q + 1) & 3]!.get(c), art) || !this.fresh(map, c, atlas, this.views[(q + 3) & 3]!.get(c), art))) warm = c;

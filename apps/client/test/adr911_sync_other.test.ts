@@ -30,7 +30,7 @@ describe("ADR-911 sync interior + other naming", () => {
     expect(r.msgMs).toBe(40);
     expect(r.otherMs).toBe(200 - 120 - 40);
     const line = rec.lines().join("\n");
-    expect(line).toContain("sy 10.0/60.0/15.0/5.0 new 300/12 msg 40.0");
+    expect(line).toContain("sy 10.0/60.0/15.0/5.0 new 300/12 mir 0/0/0/0 msg 40.0");
   });
 
   it("light index pooled records: identical answers + epoch across rebuilds", () => {
@@ -69,7 +69,7 @@ describe("ADR-911 sync interior + other naming", () => {
   it("source pins: sync marks in view, worker-msg naming, numeric hatch keys", () => {
     const view = readFileSync(new URL("../src/view.ts", import.meta.url), "utf8");
     for (const seg of ["syPiece", "syMirror", "sySweep", "syTail"]) expect(view).toContain(`drawPhase("${seg}", syT)`);
-    expect(view).toContain("noteSyncCounts(syCreated, syDestroyed)");
+    expect(view).toContain("noteSyncCounts(syCreated, syDestroyed, syXf, sySkip, syAnim, syPieceN)");
     expect(view).toContain("const hatchTiles = new Set<number>()"); // hatch keys numeric (ADR-911)
     expect(view).not.toContain("openHatchTiles = new Set<string>()");
     const bridge = readFileSync(new URL("../src/local-bridge.ts", import.meta.url), "utf8");

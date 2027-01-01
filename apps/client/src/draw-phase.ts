@@ -25,10 +25,11 @@ export function setDrawPhaseSink(fn: ((name: DrawPhaseName, ms: number) => void)
 export function drawMark(): number { return sink ? performance.now() : 0; }
 /** ADR-911: view entities created/destroyed by the mirror sync this frame (diag only;
  *  the spike frames are suspected chunk stream-in classify/create bursts). */
-export const syncCounts = { created: 0, destroyed: 0 };
-export function noteSyncCounts(created: number, destroyed: number): void {
+export const syncCounts = { created: 0, destroyed: 0, xf: 0, skip: 0, anim: 0, piece: 0 }; // ADR-914: mirror interior counts
+export function noteSyncCounts(created: number, destroyed: number, xf = 0, skip = 0, anim = 0, piece = 0): void {
   if (!sink) return;
   syncCounts.created += created; syncCounts.destroyed += destroyed;
+  syncCounts.xf += xf; syncCounts.skip += skip; syncCounts.anim += anim; syncCounts.piece += piece; // ADR-914
 }
 /** Close a segment opened by drawMark/drawPhase; returns the next segment's mark. */
 export function drawPhase(name: DrawPhaseName, t0: number): number {

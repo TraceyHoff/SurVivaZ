@@ -150,7 +150,7 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
       terrBuilds: fs?.terrainBuilds ?? 0, terrMs: fs?.terrainBuildMs ?? 0, visitBuilds: fs?.terrainVisitBuilds ?? 0,
       pagesQ: at?.pageInBacklog?.queue ?? 0, pagesI: at?.pageInBacklog?.inflight ?? 0, retierDelta, snapGap,
     };
-    longFrames.frameStats({ ...f, snapGapMs: snapGap, renderMs: fs?.cpuMs, phases: fs?.phases, syNew: syncCounts.created, syDel: syncCounts.destroyed }); syncCounts.created = 0; syncCounts.destroyed = 0; // ADR-911
+    longFrames.frameStats({ ...f, snapGapMs: snapGap, renderMs: fs?.cpuMs, phases: fs?.phases, syNew: syncCounts.created, syDel: syncCounts.destroyed, syXf: syncCounts.xf, sySkip: syncCounts.skip, syAnim: syncCounts.anim, syPieceN: syncCounts.piece }); syncCounts.created = 0; syncCounts.destroyed = 0; syncCounts.xf = 0; syncCounts.skip = 0; syncCounts.anim = 0; syncCounts.piece = 0; // ADR-911/914
     return f;
   };
   if (!diagOn) {

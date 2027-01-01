@@ -69,8 +69,9 @@ export class RaidFx {
   }
 
   /** Feed every replicated piece once per frame (`now` in seconds). */
+  private readonly seenScratch = new Set<number>(); // ADR-914: reused, was a fresh Set per frame
   step(art: RaidArt | undefined, vfx: VfxSink, pieces: Iterable<RaidPiece>, now: number): void {
-    const seen = new Set<number>();
+    const seen = this.seenScratch; seen.clear();
     for (const p of pieces) {
       seen.add(p.e); const was = this.last.get(p.e);
       if (!was) { if (this.last.size < this.cfg.maxPieces) this.last.set(p.e, { hp: p.hp, x: p.x, y: p.y, z: p.z, tier: p.tier, hitAt: -1e9 }); continue; }

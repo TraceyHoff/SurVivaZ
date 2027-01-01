@@ -1135,7 +1135,8 @@ export class IsoView {
   /** `dayFrac`: the shared smoothed day clock (day-clock.ts, server-tick driven); falls back to net's tick-derived time. */
   render(net: World, tiles: TileMap | undefined, player: Entity | undefined, alpha: number, dayFrac?: number): void {
     const drawT0 = drawMark(); // ADR-907: sync segment (no clock read without diag)
-    let syT = drawT0; let syCreated = 0, syDestroyed = 0; // ADR-911: sync interior + burst counts
+    let syT = drawT0; let syCreated = 0, syDestroyed = 0, syXf = 0, sySkip = 0, syAnim = 0, syPieceN = 0; // ADR-911/914: sync interior + burst/mirror counts
+    this.raidN = 0; // ADR-914: pooled raid pieces refilled this frame
     const v = this.view, r = this.renderer;
     r.tilemap = tiles;
     v.tick = net.tick;
@@ -1226,6 +1227,13 @@ export class IsoView {
     const netRoad = net.isRegistered(Road) ? net.store(Road) : undefined;
     const netSign = net.isRegistered(Sign) ? net.store(Sign) : undefined;
     const netInShaft = net.isRegistered(InShaft) ? net.store(InShaft) : undefined;
+    // ADR-914: hoisted animated-branch stores (was ~8 net.has/getField per animated entity per frame).
+    const netDead = net.isRegistered(Dead) ? net.store(Dead) : undefined;
+    const netZombie = net.isRegistered(Zombie) ? net.store(Zombie) : undefined;
+    const netAnimal = net.isRegistered(Animal) ? net.store(Animal) : undefined;
+    const netDriver = net.isRegistered(Driver) ? net.store(Driver) : undefined;
+    const netWet = net.isRegistered(Wetness) ? net.store(Wetness) : undefined;
+    const netBurning = net.isRegistered(Burning) ? net.store(Burning) : undefined;
     const vTf = v.store(Transform); const vPrev = v.store(PrevTransform);
     const vAnim = v.store(VAnim); const vSprite = v.store(Sprite); const vPiece = v.store(VPiece); const vFuel = v.store(VFuel);
     const vApp = v.isRegistered(Appearance) ? v.store(Appearance) : undefined;
@@ -1296,20 +1304,29 @@ export class IsoView {
       const facing = travel.facing;
       // ADR-834: stationary non-animated entities (trees, rocks, buildings, props) skip redundant groundZ + writeXform when tiles & coords haven't changed.
       const vtfSlot = vTf.slot(vei), vpSlot = vPrev.slot(vei);
-      const canSkipXform = !created && !moving && !hasVAnim && tilesStable && cur.z === prev.z
+      // ADR-914: a chunk insert/delete bumps structureGen, so tilesStable went false and EVERY
+      // stationary entity paid gr() twice + two writeXform checks that frame (the 85-112 ms
+      // syMirror spikes while moving, new 0/0). Stationary prev==cur, so one gr() settles it:
+      // if the view already holds that exact x/y/z/facing in both transforms, skip — identical
+      // output, no dependence on the global gen. tilesStable keeps the zero-gr fast path.
+      const stationary = !created && !moving && !hasVAnim && cur.x === prev.x && cur.y === prev.y && cur.z === prev.z
         && (!hasNodeHit || !this.nodeHit.has(e)) && (!hasHitSeen || !this.hitSeen.has(e))
         && vtfSlot >= 0 && vpSlot >= 0
         && vTf.data.x[vtfSlot] === cur.x && vTf.data.y[vtfSlot] === cur.y && vTf.data.facing[vtfSlot] === facing
         && vPrev.data.x[vpSlot] === cur.x && vPrev.data.y[vpSlot] === cur.y && vPrev.data.facing[vpSlot] === facing;
-      if (!canSkipXform) {
+      if (stationary && tilesStable) sySkip++;
+      else if (stationary && vTf.data.z[vtfSlot] === Math.fround(gr(cur.x, cur.y, cur.z)) && vPrev.data.z[vpSlot] === vTf.data.z[vtfSlot]) sySkip++;
+      else {
+        syXf++;
         const curFacing = vtfSlot >= 0 ? vTf.data.facing[vtfSlot]! : facing;
-        writeXform(v, ve, PrevTransform, prev.x, prev.y, gr(prev.x, prev.y, prev.z), curFacing);
-        writeXform(v, ve, Transform, cur.x, cur.y, gr(cur.x, cur.y, cur.z), facing);
+        if (!moving && cur.x === prev.x && cur.y === prev.y && cur.z === prev.z) { const gz2 = gr(cur.x, cur.y, cur.z); writeXform(v, ve, PrevTransform, prev.x, prev.y, gz2, curFacing); writeXform(v, ve, Transform, cur.x, cur.y, gz2, facing); }
+        else { writeXform(v, ve, PrevTransform, prev.x, prev.y, gr(prev.x, prev.y, prev.z), curFacing); writeXform(v, ve, Transform, cur.x, cur.y, gr(cur.x, cur.y, cur.z), facing); }
       }
       if (hasVAnim) {
-        const ga = net.getInto(e, GAnim, this.sAnim); const dead = net.has(e, Dead);
-        let state = dead ? 5 : ga && ga.anim > 1 ? animMap(ga.anim) : moving ? (net.has(e, Zombie) ? 6 : 1) : 0;
-        const an = net.has(e, Animal) ? net.get(e, Animal) : undefined;
+        syAnim++;
+        const ga = net.getInto(e, GAnim, this.sAnim); const dead = netDead !== undefined && netDead.has(ei);
+        let state = dead ? 5 : ga && ga.anim > 1 ? animMap(ga.anim) : moving ? (netZombie !== undefined && netZombie.has(ei) ? 6 : 1) : 0;
+        const an = netAnimal !== undefined && netAnimal.has(ei) ? net.get(e, Animal) : undefined;
         if (an) state = this.animalAnim(net, e, an, moving, dead, player);
         // ADR-107: anything on a swim tile at ground level swims (players have no replicated AnimState; locomotion only)
         // ADR-181: only DEEP water swims; shallow water wades (walk anim, body sunk to the shins, splashy wet particles)
@@ -1320,9 +1337,9 @@ export class IsoView {
         if (v.getField(ve, VAnim, "state") !== state) v.set(ve, VAnim, { state, startTick: v.tick });
         if (state === 14 && !dead) this.noteSwimmer(e as number, prev.x, prev.y, cur.x, cur.y, gr(cur.x, cur.y, cur.z), facing, alpha); // Pack 1A swim VFX
         if (moving) this.movingVe.add(ve); else this.movingVe.delete(ve); // ADR-241 crouch/carry walk
-        if (net.has(e, Driver)) this.driverVe.add(ve); else this.driverVe.delete(ve);
+        if (netDriver !== undefined && netDriver.has(ei)) this.driverVe.add(ve); else this.driverVe.delete(ve);
         this.syncStance(net, e, ve); // ADR-244
-        const wet = net.getField(e, Wetness, "level"); if (wet !== undefined && v.getField(ve, VWet, "level") !== wet && !(depth === WaterDepth.Shallow && moving && wet < WADE_WET)) v.set(ve, VWet, { level: wet });
+        const wet = netWet !== undefined && netWet.has(ei) ? netWet.data.level[netWet.slot(ei)] : undefined; if (wet !== undefined && v.getField(ve, VWet, "level") !== wet && !(depth === WaterDepth.Shallow && moving && wet < WADE_WET)) v.set(ve, VWet, { level: wet });
         const bt = net.getInto(e, BodyTemp, this.sTemp); if (bt && (v.getField(ve, VTemp, "cold") !== bt.cold || v.getField(ve, VTemp, "heat") !== bt.heat || v.getField(ve, VTemp, "shivering") !== bt.shivering)) v.set(ve, VTemp, { cold: bt.cold, heat: bt.heat, shivering: bt.shivering });
       }
       if (hasVSprite && netRes !== undefined && netRes.has(ei)) { // depleted nodes fade out
@@ -1381,12 +1398,12 @@ export class IsoView {
       if (hasVSprite && netCrop !== undefined && netCrop.size > 0 && netCrop.has(ei)) { const c = net.get(e, Crop)!; const r = this.rs(cropSpriteKey(c.kind, c.stage)); if (r && (v.get(ve, Sprite)!.spriteId !== r.id || v.get(ve, Sprite)!.scale !== r.scale)) { v.set(ve, Sprite, { spriteId: r.id, scale: r.scale, tint: r.tint }); this.scales.set(ve, r.scale); } }
       if (hasVSprite && netRoad !== undefined && netRoad.size > 0 && netRoad.has(ei)) { const r0 = net.get(e, Road)!; const r = this.roadSprite(r0.surface, r0.mask); if (r && v.get(ve, Sprite)!.spriteId !== r.id) v.set(ve, Sprite, { spriteId: r.id }); } // neighbours placed / removed
       if (hasVSprite && netSign !== undefined && netSign.size > 0 && netSign.has(ei)) { const sp = v.get(ve, Sprite)!; const fid = this.signFrame(sp.spriteId, net.get(e, Sign)!.rot); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } // rotated
-      if (vPiece.has(vei)) { this.syncPieceState(net, e, ve, defs); this.syncWeatherStation(net, e, ve, defs); this.syncPieceTint(net, e, ve); this.syncRaid(net, e, ve); }
+      if (vPiece.has(vei)) { syPieceN++; this.syncPieceState(net, e, ve, defs); this.syncWeatherStation(net, e, ve, defs); this.syncPieceTint(net, e, ve); this.syncRaid(net, e, ve, netPiece, netBurning, vTf, vPiece); }
       if (vFuel.has(vei)) { const f = net.get(e, Fuel); if (f) { v.set(ve, VFuel, { lit: f.lit, burnUntilTick: f.burnUntilTick }); if (hasVSprite) { const sp = v.get(ve, Sprite)!; const fid = this.fireFrame(sp.spriteId, f.lit !== 0); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } } }
     }
     syT = drawPhase("syMirror", syT); // ADR-911: entity mirror loop ends
     this.lastTileGen = tiles && !tiles.hasPendingEdits ? tileGen : -1;
-    if (r.vfx) this.raid.step(this.registry, r.vfx, this.raidPieces, performance.now() / 1000); this.raidPieces.length = 0; // ADR-242 (Canvas2D: no vfx layer)
+    this.raidPieces.length = this.raidN; if (r.vfx) this.raid.step(this.registry, r.vfx, this.raidPieces, performance.now() / 1000); // ADR-242/914 pooled (Canvas2D: no vfx layer)
     for (const [ne, ve] of this.map) if (!seen.has(ne)) { syDestroyed++; this.roofs.remove(ve); if (ve === this.focusVe) { r.setFocusEntity(-1); this.focusVe = -1; } v.destroy(ve); this.map.delete(ne); this.corrSampler.forget(ne); this.lastFace.delete(ne); this.characters.delete(ve); this.movingVe.delete(ve); this.driverVe.delete(ve); this.bedOf.delete(ve); this.carriedOf.delete(ve); this.lightOf.delete(ne); this.dropHeldLight(ve); this.pieceStates.delete(ve); this.doors.forget(ve); this.pieceScales.delete(ve); this.pieceLit.delete(ve); this.weatherStations.delete(ve); this.litHearths.delete(ve); this.pieceTintPairs.delete(ve); this.pieceTintIdx.delete(ve); this.nodeAmt.delete(ne); this.nodeHit.delete(ne); this.animalHp.delete(ne); this.animalPrev.delete(ne); this.scales.delete(ve); this.hitSeen.delete(ne); this.hitPoseOf.delete(ve); this.gearOf.delete(ve); }
 
     this.roofs.refreshWalls((x, y, l) => roofWallMaterial(net, x, y, l)); // ADR-402: wall material changes reach the roof
@@ -1550,7 +1567,7 @@ export class IsoView {
       this.swimFx.scale = r.quality?.tier.particles ?? 1;
       this.swimFx.update(r.vfx, this.spriteIdOf, this.swimSamples, this.swimN, sdt);
     } else if (this.swimLastMs) { this.swimFx.clear(undefined); this.swimLastMs = 0; }
-    drawPhase("syTail", syT); noteSyncCounts(syCreated, syDestroyed); // ADR-911: tail fx/spatial ends
+    drawPhase("syTail", syT); noteSyncCounts(syCreated, syDestroyed, syXf, sySkip, syAnim, syPieceN); // ADR-911: tail fx/spatial ends
     const glT0 = drawPhase("sync", drawT0); // ADR-907: mirror/sync ends, renderer wall begins
     try { r.render(v, alpha); } catch (e) { drawPhase("gl", glT0); showRenderError("Renderer exception", `${e instanceof Error ? e.stack ?? e.message : String(e)}\n${glInfo(r.gl)}`); return; }
     // all-black self-check over the first frames (daytime only, where black means a broken pass)
@@ -1609,7 +1626,7 @@ export class IsoView {
     }
   }
   /** ADR-242: raid hit / repair / collapse fx input + Burning mirror for one piece. */
-  private readonly raid = new RaidFx(); private readonly raidPieces: RaidPiece[] = [];
+  private readonly raid = new RaidFx(); private readonly raidPieces: RaidPiece[] = []; private raidN = 0; // ADR-914 pooled slots
   /** ADR-455: client-side transient footprints (snow/mud) + their one-frame VFX overlay (reused scratch). */
   private readonly footprints = new FootprintStore(); private readonly footprintOverlays: VfxSpawn[] = [];
   /** ADR-808: jumping-fish driver + the FishCaught subscription (per net world) and its queue. */
@@ -1656,11 +1673,22 @@ export class IsoView {
   private readonly skyPoolScratch: SkyPool[] = [];
   /** ADR-807: the eyeshine glint sprite id (undefined until resolved, like skyGlowSpriteId). */
   private eyeshineSpriteId: number | undefined;
-  private syncRaid(net: World, e: Entity, ve: Entity): void {
-    const v = this.view; const bp = net.get(e, GPiece); const t = v.get(ve, Transform); if (!bp || !t) return;
-    this.raidPieces.push({ e, x: Math.floor(t.x) + 0.5, y: Math.floor(t.y) + 0.5, z: floorToTerrainZ(v.getField(ve, VPiece, "level") ?? 0, t.z), hp: bp.hp, tier: bp.tier });
-    const b = net.isRegistered(Burning) ? net.get(e, Burning) : undefined; const has = v.has(ve, VBurn);
-    if (b && b.lit) { if (!has) v.add(ve, VBurn, { lit: 1, intensity: b.intensity, startTick: b.startTick }); else if (v.getField(ve, VBurn, "intensity") !== b.intensity) v.set(ve, VBurn, { intensity: b.intensity }); }
+  private syncRaid(net: World, e: Entity, ve: Entity, netPiece: ReturnType<World["store"]> | undefined, netBurning: ReturnType<World["store"]> | undefined, vTf: ReturnType<World["store"]>, vPiece: ReturnType<World["store"]>): void {
+    // ADR-914: was net.get/v.get allocs + a fresh RaidPiece object per piece per frame.
+    // Hoisted store reads + pooled slots; same values into RaidFx.step and VBurn.
+    const v = this.view; const ei = entityIndex(e), vei = entityIndex(ve);
+    if (!netPiece || !netPiece.has(ei) || !vTf.has(vei)) return;
+    const ps = netPiece.slot(ei), ts = vTf.slot(vei);
+    const tx = (vTf.data.x as Float32Array)[ts]!, ty = (vTf.data.y as Float32Array)[ts]!, tz = (vTf.data.z as Float32Array)[ts]!;
+    const level = vPiece.has(vei) ? (vPiece.data.level as Uint8Array)[vPiece.slot(vei)]! : 0;
+    let rp = this.raidPieces[this.raidN];
+    if (!rp) { rp = { e: 0, x: 0, y: 0, z: 0, hp: 0, tier: 0 }; this.raidPieces[this.raidN] = rp; }
+    rp.e = e; rp.x = Math.floor(tx) + 0.5; rp.y = Math.floor(ty) + 0.5; rp.z = floorToTerrainZ(level, tz);
+    rp.hp = (netPiece.data.hp as Uint16Array)[ps]!; rp.tier = (netPiece.data.tier as Uint8Array)[ps]!;
+    this.raidN++;
+    const bs = netBurning !== undefined && netBurning.has(ei) ? netBurning.slot(ei) : -1;
+    const lit = bs >= 0 ? (netBurning!.data.lit as Uint8Array)[bs]! : 0; const has = v.has(ve, VBurn);
+    if (lit) { const inten = (netBurning!.data.intensity as Uint8Array)[bs]!; if (!has) v.add(ve, VBurn, { lit: 1, intensity: inten, startTick: (netBurning!.data.startTick as Uint32Array)[bs]! }); else if (v.getField(ve, VBurn, "intensity") !== inten) v.set(ve, VBurn, { intensity: inten }); }
     else if (has) v.remove(ve, VBurn);
   }
   /** ADR-134: replicated HitReact -> flinch (knockback nudge on the view Transform, squash on Sprite.scale, flash/tilt bindings). */
