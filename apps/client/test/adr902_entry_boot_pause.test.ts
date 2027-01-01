@@ -63,7 +63,7 @@ describe("ADR-902: long-frame tail", () => {
 describe("ADR-902: source pins", () => {
   it("multi-entry plan cache, boot residual phases, geo warm cache", () => {
     const am = src("../../../packages/render/src/assets/atlasManager.ts");
-    expect(am).toContain("PLAN_CACHE_MAX = 6");
+    expect(am).toContain("PLAN_CACHE_MAX = 24"); // ADR-910: 6 churned across drawn-set variants
     expect(am).toContain("planCacheEntries(store901.getItem(PLAN_CACHE_KEY)).find");
     const view = src("../src/view.ts");
     expect(view).toContain('"wearWait"');

@@ -6,6 +6,7 @@
  */
 import { FARM_FAIL_TEXT, FarmFail, cropInspection, farmPrompt, husbandryPrompt, TameFail, treesOf, treeShortName, type FarmPrompt } from "@engine/gameplay";
 import type { Entity, World } from "@engine/core";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-910
 
 /** "key.KeyX" -> "X", "pad.b" -> "B", "mouse.left" -> "LMB". */
 export function controlLabel(control: string | undefined): string {
@@ -94,6 +95,6 @@ export function mountFarmPrompt(root: HTMLElement, d: FarmPromptDeps): { destroy
     btn.textContent = promptText(cur, d.key(cur.action === "Harvest" ? "Interact" : "QuickUse"), dev);
   };
   btn.addEventListener("click", (ev) => { ev.preventDefault(); trigger(); });
-  const timer = setInterval(update, 200); update();
+  const timer = setInterval(timedOverlay("farm-prompt", update), 200); update(); // ADR-910
   return { toast, trigger, destroy: () => { clearInterval(timer); clearTimeout(toastTimer); inspect.remove(); toastEl.remove(); style.remove(); } };
 }

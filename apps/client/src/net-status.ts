@@ -5,6 +5,7 @@
  * connecting, or high ping. It never takes input (pointer-events:none, not focusable) and tucks under the vitals
  * HUD (`#hud`, top-left), a spot no other HUD element uses at any viewport. Hook: `#net-status[data-level=warn|bad]`.
  */
+import { timedOverlay } from "./overlay-phase.js"; // ADR-910: name the 500 ms layout-reading update out of long-frame other
 export const HIGH_PING_MS = 250;
 /** A fresh connect shows nothing for this long (a normal connect is quicker); after that, "Connecting…". */
 export const CONNECTING_GRACE_MS = 3000;
@@ -51,6 +52,6 @@ export function mountNetStatus(src: NetLike, parent: HTMLElement, now: () => num
     root.style.top = hr && hr.height ? `${Math.round(hr.bottom - pr.top + 4)}px` : "calc(6px + var(--sat,0px))";
     root.style.display = "block";
   };
-  update(); const t = setInterval(update, 500);
+  update(); const t = setInterval(timedOverlay("net-status", update), 500); // ADR-910
   return { root, update, destroy: () => { clearInterval(t); root.remove(); } };
 }

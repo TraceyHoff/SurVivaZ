@@ -21,6 +21,9 @@ export class AsyncReadback {
   get collecting(): boolean { return this.collectP !== null || this.collected !== null; }
   /** Set after one async fetch failed (the sync path is used from then on); exposed for tests. */
   get asyncFailed(): boolean { return this.asyncBroken; }
+  /** ADR-910: true when poll() can collect without the synchronous getBufferSubData
+   *  round trip (the async extension is present and has not failed). */
+  get asyncCollect(): boolean { return this.asyncExt() !== null; }
   private asyncExt(): BufferSubDataAsyncExt | null { if (this.asyncBroken) return null; try { return this.gl.getExtension("WEBGL_get_buffer_sub_data_async") as BufferSubDataAsyncExt | null; } catch { return null; } }
   private unpack(px: Uint8Array): Rgba[] { const out: Rgba[] = []; for (let i = 0; i < this.n; i++) out.push([px[i * 4]!, px[i * 4 + 1]!, px[i * 4 + 2]!, px[i * 4 + 3]!]); return out; }
   /** Queue reads of 1x1 pixels at `pts` (device px) from the bound read framebuffer(s); `reads` = one entry per FBO. */
@@ -40,8 +43,13 @@ export class AsyncReadback {
     if (!this.fence) return false;
     return true;
   }
-  /** The pixels of the queued read once the GPU has finished it (never blocks), else null. */
-  poll(): Rgba[] | null {
+  /** The pixels of the queued read once the GPU has finished it (never blocks), else null.
+   *  ADR-910: syncFetch=false drops the read instead of falling back to the synchronous
+   *  getBufferSubData when the async extension is absent — that fetch waits behind every
+   *  queued frame (ADR-848: 169-369 ms), and diag's centre pixel still spiked 82-186 ms
+   *  on the phone after ADR-909 queued the read itself async. Callers that would rather
+   *  have no pixel than a stall (diag) pass false; the watchdog keeps the sync default. */
+  poll(syncFetch = true): Rgba[] | null {
     const gl = this.gl;
     if (this.collected) { const px = this.collected; this.collected = null; return this.unpack(px); }
     if (this.collectP) return null;
@@ -58,6 +66,7 @@ export class AsyncReadback {
       this.collectP = p.then(() => { if (g === this.gen) this.collected = px; }, () => { this.asyncBroken = true; }).then(() => { this.collectP = null; });
       return null;
     }
+    if (!syncFetch) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); return null; } // ADR-910: drop, never stall
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     return this.unpack(px);
   }

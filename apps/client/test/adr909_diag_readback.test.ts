@@ -13,7 +13,7 @@ describe("ADR-909 diag readPixels gating", () => {
   it("centre pixel is async; no sync readPixels in diag.ts", () => {
     const dg = readFileSync(new URL("../src/diag.ts", import.meta.url), "utf8");
     expect(dg).toContain("new AsyncReadback(gl)");
-    expect(dg).toContain("centreRb.poll()");
+    expect(dg).toContain("centreRb.poll(view.expanded)"); // ADR-910: sync collect only while expanded
     expect(dg).toContain("rb.start(");
     expect(dg).not.toContain(".readPixels(");
     // Cadence unchanged: still only every 4th readout (ADR-901 pin).

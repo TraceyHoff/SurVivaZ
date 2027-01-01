@@ -239,6 +239,11 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
   }
   let t0 = performance.now(), k0 = src.tick(), rate = 0, pixel = "?", glErr = 0, want = true, wantN = 0; // ADR-901: centre read only every 4th readout (2 s); ADR-909: queued async (PBO+fence), collected on a later frame — measuring must not pause the game (phone diag 159-278 ms spikes were the sync readPixels itself)
   let centreRb: AsyncReadback | undefined, centreGl: WebGL2RenderingContext | undefined;
+  // ADR-910: diag interior split — afterRender's GL ops are the only sync candidates in
+  // the draw `diag` segment (readout build/DOM/diagReport run in the interval, already
+  // timer-named and ≤6 ms on the phone). Window maxima, printed on the readout so the
+  // next phone dump settles poll vs start vs getError vs feed.
+  const diagCost = { poll: 0, start: 0, err: 0, feed: 0 };
   // ADR-795: hitch attribution per readout window — worst single frame time (afterRender deltas, not
   // the 500 ms average the rate line smooths away), terrain builds accumulated per frame, atlas page-in
   // backlog, and the worst snapshot inter-arrival gap: the client-visible proxy for sim-worker stalls
@@ -317,9 +322,11 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     L.push(`sim tick ${src.tick()} @ ${rate.toFixed(1)}/s`);
     const sp = src.spawnPoints?.(); if (sp) L.push(`spawns (seed ${sp.seed}) ${sp.points.map((p) => `${p.x.toFixed(0)},${p.y.toFixed(0)}`).join("  ")}`);
     if (src.structureDump) L.push("structure dump: tap [Dump structure] (bottom-left) or __survivazStructureDump()");
+    L.push(`diagCost poll ${diagCost.poll.toFixed(1)} start ${diagCost.start.toFixed(1)} err ${diagCost.err.toFixed(1)} feed ${diagCost.feed.toFixed(1)}`); // ADR-910
     L.push(`last error: ${lastError || "none"}`);
     readoutLines = L; paint(); // ADR-802: paint shows the summary line collapsed, the full readout expanded
     frameMax = 0; terrBuilds = 0; terrMs = 0; snapGapMax = 0; pagesQMax = 0; pagesIMax = 0; visitBuilds = 0; retierRuns = 0; // ADR-795/797: window counters restart
+    diagCost.poll = 0; diagCost.start = 0; diagCost.err = 0; diagCost.feed = 0; // ADR-910
     longFrames.phase("timer", performance.now() - diagT0); // ADR-907
   }, 500);
   return {
@@ -337,7 +344,9 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     const nowA = performance.now();
     if (lastFrameAt) frameMax = Math.max(frameMax, nowA - lastFrameAt);
     lastFrameAt = nowA;
+    const feedT0 = performance.now();
     const f = feedFrameStats(); // ADR-893: recorder counters + this frame's deltas for the window
+    diagCost.feed = Math.max(diagCost.feed, performance.now() - feedT0); // ADR-910
     terrBuilds += f.terrBuilds; terrMs += f.terrMs; visitBuilds += f.visitBuilds;
     pagesQMax = Math.max(pagesQMax, f.pagesQ); pagesIMax = Math.max(pagesIMax, f.pagesI);
     retierRuns += f.retierDelta; snapGapMax = Math.max(snapGapMax, f.snapGap);
@@ -347,11 +356,18 @@ export function startDiag(src: DiagSources): DiagHandle | undefined {
     const gl = r.gl as WebGL2RenderingContext | undefined; if (!gl) return;
     // ADR-909: collect a queued centre read (clientWaitSync 0 — never blocks; the pixel
     // is a frame or two old, which a 2 s-cadence readout cannot tell apart).
-    if (centreRb && centreGl === gl) { const px = centreRb.poll(); if (px?.[0]) pixel = hex(px[0][0], px[0][1], px[0][2]); }
+    // ADR-910: never the synchronous getBufferSubData collect while the panel is
+    // collapsed — diag spikes stayed 82-186 ms after ADR-909, and that fetch waits
+    // behind every queued frame (ADR-848). Expanded (user reading/copying) may sync-
+    // collect so the centre pixel still refreshes on extension-less devices; collapsed
+    // play drops the read instead of stalling. diagCost names poll/start/err maxima.
+    if (centreRb && centreGl === gl) { const pT0 = performance.now(); const px = centreRb.poll(view.expanded); diagCost.poll = Math.max(diagCost.poll, performance.now() - pT0); if (px?.[0]) pixel = hex(px[0][0], px[0][1], px[0][2]); }
     if (!want) return; want = false;
-    glErr = gl.getError();
+    const eT0 = performance.now(); glErr = gl.getError(); diagCost.err = Math.max(diagCost.err, performance.now() - eT0); // ADR-910
     if (centreGl !== gl) { centreRb?.dispose(); centreRb = new AsyncReadback(gl); centreGl = gl; }
     const rb = centreRb!;
-    if (!rb.pending && !rb.collecting) rb.start([{ fbo: null, pts: [[gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1]] }]);
+    // ADR-910: don't queue a read nobody will collect (collapsed + no async collect):
+    // readPixels from the default framebuffer can itself force a tile resolve.
+    if (!rb.pending && !rb.collecting && (view.expanded || rb.asyncCollect)) { const sT0 = performance.now(); rb.start([{ fbo: null, pts: [[gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1]] }]); diagCost.start = Math.max(diagCost.start, performance.now() - sT0); }
   } };
 }

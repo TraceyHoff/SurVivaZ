@@ -13,6 +13,7 @@ import { sunFractionFor } from "@engine/core";
 import { activeDiseases, diseasePresentation, infectionTier, Diseases, Exposure, Health, RoomHeat, Survival, temperatureTier, damagingTemperatureTier, wetnessStage } from "@engine/gameplay";
 import { conditionIconImg, iconImg, iconUrl } from "./game-icons.js";
 import { seasonAtDays } from "@engine/core";
+import { timedOverlay } from "./overlay-phase.js"; // ADR-910: name the 250 ms HUD update out of long-frame other
 import { formatBodyTemp, formatTemp, gaugeFrac, TEMP_UNIT_EVENT, GAUGE_GRADIENT, hudAirTemp, hudShelteredTemp, loadTempUnit, SEASON_LABEL, tempBand, type TempUnit } from "./hud-temp.js";
 
 export const WEATHER_LABEL = ["Clear", "Rain", "Storm", "Snow", "Light Fog", "Overcast", "Heat", "Blizzard", "Windy", "Cold snap", "Heat Lightning", "Medium Fog", "Heavy Fog"];
@@ -243,7 +244,7 @@ ${HUD_FOG_CSS}
       }
     } catch { /* replica without Diseases yet */ }
   };
-  const timer = setInterval(update, 250); update();
+  const timer = setInterval(timedOverlay("hud", update), 250); update(); // ADR-910
   // ADR-282: a unit change in Settings re-renders the gauge at once (the 1 s poll stays as a cross-tab fallback)
   const onUnit = (): void => { if (!ov.unit) { unit = loadTempUnit(); unitAt = Date.now(); try { update(); } catch { /* never break the HUD */ } } };
   addEventListener(TEMP_UNIT_EVENT, onUnit);

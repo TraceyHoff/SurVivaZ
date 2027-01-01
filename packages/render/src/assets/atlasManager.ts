@@ -587,7 +587,7 @@ function planStore(): { getItem(k: string): string | null; setItem(k: string, v:
  *  the entry settle / in-game re-tier (drawn set = recentlyUsed) evicted the boot plan
  *  (drawn set = tier seed) in the same session, so the next warm boot missed by
  *  construction (search 1.133 s vs 0.406 s hit). Keep the last few fingerprints. */
-export const PLAN_CACHE_MAX = 6;
+export const PLAN_CACHE_MAX = 24; // ADR-910: was 6 — boot/settle/re-tier variants (cold flags follow the first-view drawn set) churned 6 slots across sessions; an entry is ~1 KB at fixture scale, ~6-8 KB at phone registry scale, so 24 stays ~200 KB of localStorage
 interface PlanCacheEntry { fp?: string; h?: number; c?: number; pin?: number; demoted?: number; keptReserve?: number; coldKeys?: string[]; pinnedKeys?: string[]; baseSub?: number }
 function planCacheEntries(raw: string | null): PlanCacheEntry[] {
   try {
@@ -3053,15 +3053,21 @@ export class AtlasManager {
     const place = (fr: R[], w: number, h: number): R | null => { let best: R | null = null, bs = Infinity, bl = Infinity;
       for (const f of fr) if (w <= f.w && h <= f.h) { const ss = Math.min(f.w - w, f.h - h), ls = Math.max(f.w - w, f.h - h); if (ss < bs || (ss === bs && ls < bl)) { bs = ss; bl = ls; best = { x: f.x, y: f.y, w, h }; } }
       return best; };
-    const split = (fr: R[], u: R): R[] => { const out: R[] = [];
+    const split = (fr: R[], u: R): R[] => { const out: R[] = []; const fresh: boolean[] = [];
       for (const f of fr) {
-        if (u.x >= f.x + f.w || u.x + u.w <= f.x || u.y >= f.y + f.h || u.y + u.h <= f.y) { out.push(f); continue; }
-        if (u.x > f.x) out.push({ x: f.x, y: f.y, w: u.x - f.x, h: f.h });
-        if (u.x + u.w < f.x + f.w) out.push({ x: u.x + u.w, y: f.y, w: f.x + f.w - u.x - u.w, h: f.h });
-        if (u.y > f.y) out.push({ x: f.x, y: f.y, w: f.w, h: u.y - f.y });
-        if (u.y + u.h < f.y + f.h) out.push({ x: f.x, y: u.y + u.h, w: f.w, h: f.y + f.h - u.y - u.h });
+        if (u.x >= f.x + f.w || u.x + u.w <= f.x || u.y >= f.y + f.h || u.y + u.h <= f.y) { out.push(f); fresh.push(false); continue; }
+        if (u.x > f.x) { out.push({ x: f.x, y: f.y, w: u.x - f.x, h: f.h }); fresh.push(true); }
+        if (u.x + u.w < f.x + f.w) { out.push({ x: u.x + u.w, y: f.y, w: f.x + f.w - u.x - u.w, h: f.h }); fresh.push(true); }
+        if (u.y > f.y) { out.push({ x: f.x, y: f.y, w: f.w, h: u.y - f.y }); fresh.push(true); }
+        if (u.y + u.h < f.y + f.h) { out.push({ x: f.x, y: u.y + u.h, w: f.w, h: f.y + f.h - u.y - u.h }); fresh.push(true); }
       }
-      return out.filter((r, i) => !out.some((o, j) => j !== i && o.x <= r.x && o.y <= r.y && o.x + o.w >= r.x + r.w && o.y + o.h >= r.y + r.h && (j < i || o.w !== r.w || o.h !== r.h || o.x !== r.x || o.y !== r.y))); };
+      // ADR-910: containment prune, byte-identical placements. The old filter was
+      // O(F^2) per placement (F = free rects) and fit search packs ~47x at phone
+      // registry scale. Only fresh sub-rects can newly be contained: carried rects
+      // were already pruned against each other, and a carried rect contained in a
+      // fresh sub-rect would already have been contained in its parent. Same
+      // predicate + tie-break, applied to fresh rects only.
+      return out.filter((r, i) => !out.some((o, j) => j !== i && (fresh[i] || fresh[j]) && o.x <= r.x && o.y <= r.y && o.x + o.w >= r.x + r.w && o.y + o.h >= r.y + r.h && (j < i || o.w !== r.w || o.h !== r.h || o.x !== r.x || o.y !== r.y))); };
     for (const a of order) {
       const w = a.img!.width, h = a.img!.height;
       if (w > S || h > S) throw new Error(`atlas ${a.key} (${w}x${h}) exceeds layer size ${S}`);
