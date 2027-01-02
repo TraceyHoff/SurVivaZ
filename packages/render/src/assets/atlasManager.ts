@@ -1210,6 +1210,7 @@ export class AtlasManager {
     const seq = [...charPalette, ...tail].sort((x, y) => x.first - y.first);
     if (!seq.length) return;
     if (this.pools.some((p) => isShared(p) && p.first >= seq[0]!.first)) return;
+    if (tail.length && charPalette.some((p) => p.first >= tail[0]!.first)) return; // ADR-923: tail must stay contiguous at the end
     let at = seq[0]!.first; for (const p of seq) { if (p.first !== at) return; at += p.layers; } if (at !== this.layers) return;
     for (const p of charPalette) {
       const bpi = PALETTE_POOL_BPI[p.cls]!;
@@ -1286,7 +1287,7 @@ export class AtlasManager {
     if (!this.phoneMemory || !this.pools.length) return;
     this.budgetTrimmedLayers = 0;
     const pools = this.pools;
-    const start = pools[0]!.first;
+    const start = Math.min(...pools.map((p) => p.first)); // ADR-923: never assume pools[0] has the lowest first
     const relayout = (): void => { let at = start; for (const p of [...pools].sort((a, b) => a.first - b.first)) { p.first = at; at += p.layers; } this.layers = at; };
     const order = (seq: Pool[]): void => {
       // Assign to the same contiguous range occupied by seq, in the requested order.
@@ -3485,7 +3486,8 @@ export class AtlasManager {
     // set is deleted first so a rebuild never holds old + new at once (peak, like poolTex below).
     this.deletePaletteTextures();
     for (const p of this.pools) if (p.own?.palette) this.allocPaletteTextures(p, p.own.palette);
-    const owned = this.pools.filter((p) => p.own && !p.own.palette); const own = owned[0]; // ADR-647: palette pools bind their own textures, never poolTex
+    // ADR-923: enforcePhoneBudget reorders pool.first without reordering this.pools; sort by first so poolFirst is the lowest owned layer.
+    const owned = this.pools.filter((p) => p.own && !p.own.palette).sort((x, y) => x.first - y.first); const own = owned[0]; // ADR-647: palette pools bind their own textures, never poolTex
     const ownLayers = owned.reduce((t, p) => t + p.layers, 0);
     const palLayers = this.pools.reduce((t, p) => t + (p.own?.palette ? p.layers : 0), 0); // ADR-647: palette layers live in the palette textures, not the main array
     const colourLayers = Math.max(1, this.layers - ownLayers - palLayers);
@@ -3671,7 +3673,8 @@ export class AtlasManager {
         tintRows = computeTintRows(); stagedTintRows = this.tintRows;
       } finally { this.restoreLiveLayout(snap); }
       const layoutMs = now() - layT0;
-      const owned = pools.filter((p) => p.own && !p.own.palette); const own = owned[0];
+      // ADR-923: enforcePhoneBudget reorders pool.first without reordering pools; sort by first so poolFirst is the lowest owned layer.
+      const owned = pools.filter((p) => p.own && !p.own.palette).sort((x, y) => x.first - y.first); const own = owned[0];
       const ownLayers = owned.reduce((t, p) => t + p.layers, 0);
       const palLayers = pools.reduce((t, p) => t + (p.own?.palette ? p.layers : 0), 0);
       const colourLayers = Math.max(1, layers - ownLayers - palLayers);
