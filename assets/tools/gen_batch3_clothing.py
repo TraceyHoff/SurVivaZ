@@ -207,25 +207,56 @@ def draw_wearable_on_ctx(c, key, slot):
         parts.band(c, m, 1.6, 12.0, 1.6, "oilskin_strap")
 
     elif key == "balaclava":
-        # Snug charcoal knit hood covering head + neck, leaving face oval open when front-facing
-        m = parts.crown(c, [((0, -0.2, -9.5), 9.0), ((0, -0.2, -4.5), 11.2), ((0, -0.2, 2.0), 11.8), ((0, -0.2, 8.0), 10.2), ((0, -0.2, 12.0), 5.5)], "wool_char")
-        if fv > -0.15:
-            # Cut out face opening cleanly via mask-free warm face ring rim
-            p, v = c.sph(0, -12, 1.08)
-            if v > 0.0:
-                cv.part(circle(p, 5.4, 3.8), "wool_char", lw=0.7, shade=0.2, hl=0.1)
+        # Snug charcoal knit hood; the opening is centered on the live face and eyes.
+        from PIL import ImageChops
+        K = c.K
+        hr = K["hr"]
+        hp = c.p(c.hoff(0, 0, .3))
+        capm = cv.mask_from(circle(hp, hr * 1.10, hr * 1.08, wob=0))
+        capm = ImageChops.lighter(capm, cv.mask_from(c.solid([(c.hoff(0, 0, -10.5), hr * .65), (c.hoff(0, 0, -5), hr * .90)])))
+        if fv > -.3:
+            fc, _ = c.sph(0, -16, .55)
+            fc = (fc[0], fc[1] - parts.FACE_LIFT.get(K["d"], 0) * .7)
+            rx = hr * (.48 + .34 * max(0.0, fv))
+            capm = ImageChops.subtract(capm, cv.mask_from(circle(fc, rx, hr * .72, wob=0)))
+        cv.part(None, "wool_char", mask=capm, lw=.9, shade=.24, hl=.12)
 
     elif key == "snow_goggles":
-        # Strapped arctic goggles around brow + twin icy-blue reflective lenses
-        if fv < 0.85:
-            strap = [c.p(parts.hz(c, math.cos(2*math.pi*i/16)*11.4, math.sin(2*math.pi*i/16)*11.4, -1.5)) for i in range(16)]
-            cv.part(strap, "wool_char", lw=0.75, shade=0.2, hl=0.1)
-        if fv > -0.25:
-            for sd in (-1, 1):
-                p, v = c.sph(sd * 26, -6, 1.10)
-                if v > -0.1:
-                    cv.part(circle(p, 3.4, 2.8), "wool_char", lw=0.8, shade=0.2, hl=0.1)
-                    cv.part(circle(p, 2.3, 1.9), "goggle_ice", lw=0.5, shade=0.15, hl=0.25)
+        # Dark-framed arctic goggles aligned with the live customization eyes.
+        K = c.K
+        lift = parts.FACE_LIFT.get(K["d"], 0.0)
+        pts = []
+        for sd in (-1, 1):
+            ep, v = c.sph(sd * 29, -6, 1.0)
+            pts.append(((ep[0], ep[1] - lift), v))
+        visible = [ep for ep, v in pts if v > .12]
+        # Follow the surface around the head, drawing only the visible half.
+        strap = []
+        for i in range(49):
+            az = -180 + i * 360 / 48
+            q, v = c.sph(az, -5, 1.02)
+            strap.append(((q[0], q[1] - lift * max(0.0, v)), v))
+        segments = []
+        current = []
+        for q, v in strap:
+            if v >= -.02:
+                current.append(q)
+            elif current:
+                segments.append(current)
+                current = []
+        if current:
+            segments.append(current)
+        for seg in segments:
+            if len(seg) > 1:
+                cv.line(seg, "#38261e", 2.4)
+                cv.line(seg, "#505661", 1.3)
+        if len(visible) == 2:
+            cv.line(visible, "#38261e", 1.8)
+        for ep, v in pts:
+            if v > .12:
+                sq = max(.45, min(1.0, v * 1.2))
+                cv.part(circle(ep, 3.4 * sq, 3.0, wob=0), "wool_char", lw=.75, shade=.2, hl=.1)
+                cv.part(circle(ep, 2.3 * sq, 1.9, wob=0), "goggle_ice", lw=.5, shade=.15, hl=.25)
 
     elif key == "desert_robe":
         parts.draw_top(c, {"style": "tunic", "remap": {"P": "desert_cream", "S": "desert_teal"}})
@@ -248,7 +279,8 @@ def draw_wearable_on_ctx(c, key, slot):
         parts.draw_bottom(c, {"style": "pants", "remap": {"P": "parka_slate", "S": "parka_fur"}})
 
     elif key == "oilskin_gloves":
-        parts.draw_acc(c, {"style": "gloves", "remap": {"P": "oilskin_yel", "S": "oilskin_strap"}})
+        parts.GLOVES["oilskin_gloves_staged"] = ("oilskin_yel", "oilskin_strap", .38, .75, .5, ())
+        parts.draw_gloves(c, "oilskin_gloves_staged")
 
     elif key == "mukluks":
         parts.draw_shoes(c, {"style": "boots", "remap": {"P": "mukluk_tan", "S": "parka_fur"}})
@@ -287,7 +319,7 @@ def render_wearable_frame(bt, key, slot, d, anim, fi, n):
     if key in remap_map:
         parts.gear_parts.apply_remap(c, {"remap": remap_map[key]})
     draw_wearable_on_ctx(c, key, slot)
-    c.run(armcut=(slot != "body"), extra=c.extra); im1, _im2, _m1, _m2 = c.out()
+    c.run(armcut=(slot not in ("body", "hands", "accessory")), extra=c.extra); im1, _im2, _m1, _m2 = c.out()
     return finalize_binary_alpha(im1)
 
 
@@ -386,8 +418,8 @@ for key, slot in ADR702_ITEMS:
         anims_meta = {}
         for anim, n, fps, loop in ALL_22_ANIMS:
             df = []
-            for d in range(8):
-                for fi in range(n):
+            for fi in range(n):
+                for d in range(8):
                     ref = frame_refs[(bt, anim, d, fi)]
                     if ref is None:
                         df.append({"atlas": f"staged_cz_{key}_p0", "rect": {"x": 0, "y": 0, "w": 1, "h": 1}, "anchor": {"x": 0.5, "y": 0.5}})
@@ -398,9 +430,14 @@ for key, slot in ADR702_ITEMS:
                         ay = round((FEET - oy) / ph, 5)
                         df.append({"atlas": f"staged_cz_{key}_p{pi}", "rect": {"x": px, "y": py, "w": pw, "h": ph}, "anchor": {"x": ax, "y": ay}})
             anims_meta[anim] = {"frames": list(range(n)), "fps": fps, "directions": 8, "dirStride": n, "loop": loop, "dirFrames": df}
+        if slot == "hat" or key == "snow_goggles":
+            head_group = {"group": "head"}
+        else:
+            head_group = {}
         staged_sprites.append({
             "key": skey,
             "category": "character",
+            **head_group,
             "atlas": f"staged_cz_{key}_p0",
             "anchor": {"x": 0.5, "y": 0.925},
             "animations": anims_meta,
@@ -418,61 +455,7 @@ with open(f"{OUT_CUST}/manifest.staged_adr702_wearables.json", "w") as f:
 print(f"Total Batch 3 wearable pages size: {total_cust_bytes/1048576:.2f} MB")
 
 # ==============================================================================
-# PART 3: Labeled Preview Contact Sheet (Male + Female Front / Side / Back @ 3x)
+# PART 3: Labeled Preview Contact Sheet on the live customization characters
 # ==============================================================================
-def render_dressed_preview(bt, d, outfit_keys):
-    """Render real body base + weather outfit layered cleanly."""
-    K = pose(bt, d, "idle", 0, 4)
-    c = Ctx(K)
-    c.extra = None
-    c.cv.cel = True
-    c.cv.pal = []
-    # Base body
-    parts.body(c, {"skin": "medium"})
-    c.run(armcut=False, extra=c.extra); body_im, _, _, _ = c.out()
-    comp = finalize_binary_alpha(body_im)
-    # Layer order: bottom -> shoes -> top -> hands -> hat -> accessory
-    order = {"bottom": 1, "shoes": 2, "top": 3, "hands": 4, "hat": 5, "accessory": 6}
-    slot_of = dict(ADR702_ITEMS)
-    for k in sorted(outfit_keys, key=lambda x: order.get(slot_of[x], 9)):
-        layer = render_wearable_frame(bt, k, slot_of[k], d, "idle", 0, 4)
-        comp.alpha_composite(layer)
-    return comp
-
-
-PW, PH = 1160, 860
-prev = Image.new("RGBA", (PW, PH), (86, 118, 72, 255))
-pdr = ImageDraw.Draw(prev)
-pdr.rectangle([0, 0, PW, 34], fill=(42, 32, 26, 255))
-pdr.text((12, 10), "SurVivaZ Batch 3 — ADR-702 Weather Clothing (11 Icons @ 2x + Male & Female Front / Side / Back Outfits @ 2x)", fill=(248, 240, 224, 255))
-
-# Top row: all 11 icons at 2x
-pdr.text((16, 44), "11 Weather Clothing Inventory Icons (32x32 @ 2x)", fill=(255, 248, 220, 255))
-for i, (k, _) in enumerate(ADR702_ITEMS):
-    ic = icons_702.crop(((i % 8) * 32, (i // 8) * 32, (i % 8 + 1) * 32, (i // 8 + 1) * 32)).resize((64, 64), Image.Resampling.NEAREST)
-    prev.alpha_composite(ic, (16 + i * 102, 64))
-    pdr.text((14 + i * 102, 132), k[:12], fill=(230, 245, 210, 255))
-
-# 3 themed outfit rows: Male (Front, Right, Back) | Female (Front, Right, Back)
-outfits = [
-    ("Desert Set (sun_hat + desert_robe + desert_wraps)", ["sun_hat", "desert_robe", "desert_wraps"]),
-    ("Storm / Rain Set (souwester_hat + oilskin_leggings + oilskin_gloves)", ["souwester_hat", "oilskin_leggings", "oilskin_gloves"]),
-    ("Arctic Set (balaclava + snow_goggles + arctic_parka + arctic_trousers + mukluks)", ["balaclava", "snow_goggles", "arctic_parka", "arctic_trousers", "mukluks"]),
-]
-y = 166
-for title, okeys in outfits:
-    pdr.text((16, y), title, fill=(255, 248, 220, 255))
-    y += 20
-    x = 24
-    for bt in ("male", "female"):
-        pdr.text((x, y), bt.upper(), fill=(255, 232, 170, 255))
-        for d, dlab in [(1, "Front"), (7, "Side"), (5, "Back")]:
-            im = render_dressed_preview(bt, d, okeys).resize((FW * 2, FH * 2), Image.Resampling.NEAREST)
-            prev.alpha_composite(im, (x + 48, y))
-            pdr.text((x + 76, y + FH * 2 + 2), dlab, fill=(230, 245, 210, 255))
-            x += 155
-        x += 80
-    y += 205
-
-prev.save(f"{PREVIEW_DIR}/code_drawn_clothing.png")
-print("Saved preview:", f"{PREVIEW_DIR}/code_drawn_clothing.png")
+import subprocess
+subprocess.run([sys.executable, f"{WT}/assets/tools/preview_code_art_clothing.py"], check=True)

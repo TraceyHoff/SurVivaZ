@@ -6,11 +6,12 @@
 - fx_butterfly, fx_dragonfly, fx_moth, fx_eyeshine (adr807_insects: 32x32, 4x1 + adr807_insects_anim: 32x32, 4x4)
 """
 import os, sys, math
+import numpy as np
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(__file__))
 from gen_code_art_common import (
     OUTLINE, DIRS8, DIR_NAMES, rgba, shade_rgb, add_outline,
-    finalize_binary_alpha, save_atlas_set, ell, poly, line_thick
+    finalize_binary_alpha, save_atlas_set, save_indexed_png, ell, poly, line_thick
 )
 
 WT = "/workspace/wt-code-art-replace"
@@ -18,6 +19,63 @@ OUT_DIR = f"{WT}/packages/assets/pack/staged/atlases"
 PREVIEW_DIR = "/workspace/assets/preview"
 os.makedirs(OUT_DIR, exist_ok=True)
 os.makedirs(PREVIEW_DIR, exist_ok=True)
+
+
+def finish_predator(im, d_idx, anim, frame, hx, hy, small=False):
+    """Outline the body, then overlay one solid cel claw-swipe crescent."""
+    body = finalize_binary_alpha(add_outline(im))
+    if anim != "attack" or frame % 2 != 1:
+        return body
+    dx, dy = DIRS8[d_idx]
+    W, H = im.size
+    # Half-extents and centre of the crescent; every direction is drawn in its own orientation.
+    scale = 0.82 if small else 1.0
+    vertical = abs(dx) < 0.3
+    if vertical:
+        hw, hh = (7.0 if not small else 5.8), (3.8 if not small else 3.2)
+    else:
+        hw, hh = 4.6 * scale if small else 4.6, 6.5 * scale
+    sx = hx + dx * (8.0 if small else 9.0)
+    sy = hy + (2.0 if small else 3.0) + dy * (5.0 if small else 6.0)
+    sx = max(hw + 3, min(W - hw - 4, sx))
+    sy = max(hh + 3, min(H - hh - 4, sy))
+    fx = -1.0 if dx < 0 else 1.0
+
+    def point(t, inner=False):
+        outer_x = (1.0 - t * t) * 5.0 - 2.0
+        thickness = 3.3 * (1.0 - t * t)
+        x = outer_x - (thickness if inner else 0.0)
+        y = t * 6.4
+        x *= scale
+        y *= scale
+        if vertical:
+            return (sx + y * 1.05, sy + (x if dy > 0 else -x) * 1.05)
+        tilt = fy = dy * 0.35
+        return (sx + fx * x, sy + y + tilt * fx * x)
+
+    ts = [-1 + 2 * i / 24 for i in range(25)]
+    outer = [point(t) for t in ts]
+    inner = [point(t, True) for t in reversed(ts)]
+    fx_im = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    dr = ImageDraw.Draw(fx_im)
+    poly(dr, outer + inner, rgba("#f2d9a6"))
+    # One hard highlight along the outer leading edge, and one hard shade at the lower tip.
+    mid = []
+    for t in ts:
+        a, b = point(t), point(t, True)
+        mid.append((a[0] * 0.48 + b[0] * 0.52, a[1] * 0.48 + b[1] * 0.52))
+    poly(dr, outer[:21] + list(reversed(mid[:21])), rgba("#fff8e6"))
+    mask = Image.new("L", im.size, 0)
+    ImageDraw.Draw(mask).polygon([(round(x), round(y)) for x, y in outer + inner], fill=255)
+    shade = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    st = [t for t in ts if t >= 0.48]
+    poly(ImageDraw.Draw(shade), [point(t) for t in st] + [point(t, True) for t in reversed(st)], rgba("#d8aa70"))
+    fx_im.alpha_composite(shade)
+    arr = np.array(fx_im)
+    arr[np.array(mask) == 0] = 0
+    fx_im = add_outline(finalize_binary_alpha(Image.fromarray(arr, "RGBA")))
+    body.alpha_composite(fx_im)
+    return finalize_binary_alpha(body)
 
 
 def draw_cougar_cell(d_idx, anim, frame):
@@ -191,12 +249,7 @@ def draw_cougar_cell(d_idx, anim, frame):
         if anim == "attack" and frame % 2 == 1:
             ell(dr, mx + dx * 0.8, my + 1.5, 2.0, 1.4, rgba("#8c2d32"))
             dr.point((round(mx + dx * 1.6), round(my + 0.8)), fill=claw)
-            # Crisp cel crescent swipe (solid 2px arc, no checkerboard)
-            sx, sy = hx + dx * 8.5, hy + 3 + dy * 4
-            arc_pts = [(sx - 2, sy - 5), (sx + 2, sy - 1), (sx + 1, sy + 4), (sx - 1, sy + 1), (sx - 1, sy - 3)]
-            poly(dr, arc_pts, claw)
-
-    return finalize_binary_alpha(add_outline(im))
+    return finish_predator(im, d_idx, anim, frame, hx, hy, small=False)
 
 
 def draw_wolverine_cell(d_idx, anim, frame):
@@ -313,11 +366,7 @@ def draw_wolverine_cell(d_idx, anim, frame):
                 dr.point((round(hx + sgn * 2.2 + dx * 0.8), round(hy - 0.6 + dy * 0.4)), fill=eye)
         if anim == "attack" and frame % 2 == 1:
             ell(dr, mx + dx * 0.8, my + 1.4, 2.0, 1.2, rgba("#963038"))
-            sx, sy = hx + dx * 7.5, hy + 2 + dy * 4
-            arc_pts = [(sx - 1.5, sy - 4), (sx + 2, sy - 0.5), (sx + 1, sy + 3.5), (sx - 1, sy + 0.5)]
-            poly(dr, arc_pts, claw)
-
-    return finalize_binary_alpha(add_outline(im))
+    return finish_predator(im, d_idx, anim, frame, hx, hy, small=True)
 
 
 def draw_bee_cell(d_idx, walk, frame):
@@ -498,3 +547,220 @@ def draw_owl_cell(d_idx, walk, frame):
                 else:
                     ell(dr, ex, ey, 2.3, 2.3, eye_gold)
                     ell(dr, ex, ey, 1.2, 1.2, pupil)
+                    dr.point((round(ex - 0.7), round(ey - 0.8)), fill=rgba("#ffffff"))
+        # Hooked golden beak
+        poly(dr, [(fx - 1.6, fy + 1.0), (fx + 1.6, fy + 1.0), (fx + dx * 0.8, fy + 4.2)], beak)
+
+    return finalize_binary_alpha(add_outline(im))
+
+
+def draw_insect_cell(kind, frame=0):
+    """32x32 detailed ambient insect / eyeshine (frame 0..3 for wing flap)."""
+    im = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(im)
+    flap = [1.0, 0.68, 0.42, 0.72][frame % 4]
+
+    if kind == "butterfly":
+        w_out = rgba("#38261e")
+        w_or = rgba("#f5862b")
+        w_hi = rgba("#ffc247")
+        spot = rgba("#fff6d6")
+        cx, cy = 16, 16
+        spread = 8.5 * flap
+        for sgn in (-1, 1):
+            ell(dr, cx + sgn * (spread * 0.68), cy - 3, spread * 0.68, 5.2, w_out)
+            ell(dr, cx + sgn * (spread * 0.62), cy - 3, spread * 0.52, 3.8, w_or)
+            ell(dr, cx + sgn * (spread * 0.52), cy - 4, spread * 0.28, 2.0, w_hi)
+            dr.point((round(cx + sgn * (spread * 0.95)), round(cy - 4)), fill=spot)
+            ell(dr, cx + sgn * (spread * 0.52), cy + 4, spread * 0.52, 4.0, w_out)
+            ell(dr, cx + sgn * (spread * 0.48), cy + 4, spread * 0.36, 2.8, w_or)
+        ell(dr, cx, cy + 1, 1.8, 6.2, w_out)
+        for sgn in (-1, 1):
+            dr.line([(cx, cy - 5), (cx + sgn * 3, cy - 10)], fill=w_out, width=1)
+        return finalize_binary_alpha(add_outline(im))
+
+    elif kind == "dragonfly":
+        teal = rgba("#2ec4b6")
+        teal_hi = rgba("#7ef2e6")
+        em = rgba("#1e8a7c")
+        wing = rgba("#dff5ff")
+        wing_sh = rgba("#a8d8f0")
+        cx, cy = 16, 16
+        wy_off = [0, -2, -3, -1][frame % 4]
+        for dy_w, wlen in [(-1, 9), (2, 7.5)]:
+            for sgn in (-1, 1):
+                ell(dr, cx + sgn * (wlen * 0.6), cy + dy_w + wy_off * 0.5, wlen * 0.6, 2.0 * flap + 0.8, wing_sh)
+                ell(dr, cx + sgn * (wlen * 0.55), cy + dy_w + wy_off * 0.5 - 0.3, wlen * 0.42, 1.1 * flap + 0.5, wing)
+        line_thick(dr, (cx, cy + 1), (cx, cy + 11), em, width=2)
+        for ty in range(cy + 2, cy + 11, 2):
+            dr.point((cx, ty), fill=teal_hi)
+        ell(dr, cx, cy - 1, 2.6, 3.2, teal)
+        ell(dr, cx, cy - 5, 2.8, 2.2, teal_hi)
+        dr.point([(cx - 2, cy - 5), (cx + 2, cy - 5)], fill=rgba("#261a14"))
+        return finalize_binary_alpha(add_outline(im))
+
+    elif kind == "moth":
+        wing = rgba("#d8cbe0")
+        wing_hi = rgba("#f2ebfa")
+        wing_sh = rgba("#a896b8")
+        eye_sp = rgba("#e8b856")
+        body = rgba("#7d688a")
+        cx, cy = 16, 17
+        spread = 8.5 * flap
+        for sgn in (-1, 1):
+            ell(dr, cx + sgn * (spread * 0.65), cy + 1, spread * 0.65, 4.8, wing_sh)
+            ell(dr, cx + sgn * (spread * 0.60), cy, spread * 0.52, 3.6, wing)
+            ell(dr, cx + sgn * (spread * 0.50), cy - 1, spread * 0.25, 1.8, wing_hi)
+            ell(dr, cx + sgn * (spread * 0.65), cy + 1, 1.5, 1.5, eye_sp)
+        ell(dr, cx, cy + 1, 2.8, 6.0, body)
+        ell(dr, cx, cy - 5, 2.4, 2.2, wing_hi)
+        for sgn in (-1, 1):
+            dr.line([(cx, cy - 6), (cx + sgn * 4, cy - 11)], fill=OUTLINE, width=1)
+            dr.point((cx + sgn * 3, cy - 9), fill=wing_hi)
+        return finalize_binary_alpha(add_outline(im))
+
+    else:  # eyeshine
+        core = rgba("#fff9d6")
+        mid = rgba("#ffd966")
+        cx, cy = 16, 16
+        for dx_p, dy_p in [(0, -3), (0, -2), (0, 2), (0, 3), (-3, 0), (-2, 0), (2, 0), (3, 0)]:
+            dr.point((cx + dx_p, cy + dy_p), fill=mid)
+        ell(dr, cx, cy, 1.6, 1.6, core)
+        return finalize_binary_alpha(im)
+
+
+def build_predator_atlas(fn, cell_sz):
+    atlas = Image.new("RGBA", (cell_sz * 8, cell_sz * 32), (0, 0, 0, 0))
+    specs = [("idle", 0, 4), ("walk", 8, 4), ("attack", 16, 2), ("death", 24, 2)]
+    for anim, row0, nframes in specs:
+        for d in range(8):
+            for f in range(nframes):
+                cell = fn(d, anim, f)
+                atlas.paste(cell, (f * cell_sz, (row0 + d) * cell_sz))
+    return atlas
+
+
+def build_pet_atlas(fn, cell_sz=64):
+    atlas = Image.new("RGBA", (cell_sz * 8, cell_sz * 16), (0, 0, 0, 0))
+    for walk_i, walk in enumerate([False, True]):
+        row0 = walk_i * 8
+        for d in range(8):
+            for f in range(4):
+                cell = fn(d, walk, f)
+                atlas.paste(cell, (f * cell_sz, (row0 + d) * cell_sz))
+    return atlas
+
+
+print("Generating Batch 1 creatures...")
+cougar_atlas = build_predator_atlas(draw_cougar_cell, 56)
+wolverine_atlas = build_predator_atlas(draw_wolverine_cell, 48)
+bee_atlas = build_pet_atlas(draw_bee_cell, 64)
+owl_atlas = build_pet_atlas(draw_owl_cell, 64)
+
+insects_static = Image.new("RGBA", (128, 32), (0, 0, 0, 0))
+insects_anim = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+for i, kind in enumerate(["butterfly", "dragonfly", "moth", "eyeshine"]):
+    insects_static.paste(draw_insect_cell(kind, 0), (i * 32, 0))
+    for f in range(4):
+        insects_anim.paste(draw_insect_cell(kind, f), (f * 32, i * 32))
+
+import subprocess
+for name, im in [
+    ("pred_cougar", cougar_atlas),
+    ("pred_wolverine", wolverine_atlas),
+    ("pets_bee", bee_atlas),
+    ("pets_owl", owl_atlas),
+    ("adr807_insects", insects_static),
+    ("adr807_insects_anim", insects_anim),
+]:
+    base = f"{OUT_DIR}/{name}"
+    for suffix, frame_im in [("", im), ("@2x", im.resize((im.width * 2, im.height * 2), Image.Resampling.NEAREST))]:
+        path = base + suffix + ".png"
+        if os.path.exists(path) and Image.open(path).convert("RGBA").tobytes() == frame_im.convert("RGBA").tobytes():
+            continue
+        save_indexed_png(frame_im, path)
+
+subprocess.run(["oxipng", "-o", "max", "--strip", "safe", "-q"] + [
+    f"{OUT_DIR}/{name}{suffix}.png"
+    for name in ("pred_cougar", "pred_wolverine") for suffix in ("", "@2x")
+], check=True)
+subprocess.run([sys.executable, f"{WT}/assets/tools/ktx2.py", f"{WT}/packages/assets/pack/staged/code_drawn_replacements.manifest.json"], check=True)
+
+# ---- Preview contact sheet on grass (1x + 3x, 8 dirs) ----
+# ---- Preview contact sheet on grass (1x + 3x, 8 dirs) ----
+bg = (96, 138, 72, 255)
+PW, PH = 1200, 1060
+prev = Image.new("RGBA", (PW, PH), bg)
+pdr = ImageDraw.Draw(prev)
+pdr.rectangle([0, 0, PW, 34], fill=(42, 32, 26, 255))
+pdr.text((12, 10), "SurVivaZ Batch 1 — Code-Drawn Creature Replacements (8-Dir 1x + 3x Hero Zoom on Grass)", fill=(248, 240, 224, 255))
+
+rows_cfg = [
+    ("animal_cougar (56x56)", cougar_atlas, 56, 0, 8, 16),
+    ("animal_wolverine (48x48)", wolverine_atlas, 48, 0, 8, 16),
+    ("animal_bee (64x64)", bee_atlas, 64, 0, 8, None),
+    ("animal_owl (64x64)", owl_atlas, 64, 0, 8, None),
+]
+
+y = 44
+for label, atl, sz, r_idle, r_walk, r_atk in rows_cfg:
+    pdr.text((12, y), label, fill=(255, 248, 220, 255))
+    y += 18
+    for d in range(8):
+        cell = atl.crop((0, (r_idle + d) * sz, sz, (r_idle + d + 1) * sz))
+        prev.alpha_composite(cell, (12 + d * 70, y + (120 - sz) // 2))
+        pdr.text((12 + d * 70, y + (120 - sz) // 2 + sz + 4), DIR_NAMES[d], fill=(230, 245, 210, 255))
+    hero_frames = [
+        atl.crop((0, (r_idle + 1) * sz, sz, (r_idle + 2) * sz)),
+        atl.crop((sz, (r_walk + 7) * sz, sz * 2, (r_walk + 8) * sz)),
+    ]
+    if r_atk is not None:
+        hero_frames.append(atl.crop((sz, (r_atk + 7) * sz, sz * 2, (r_atk + 8) * sz)))
+    else:
+        hero_frames.append(atl.crop((sz * 2, (r_idle + 7) * sz, sz * 3, (r_idle + 8) * sz)))
+    for i, hf in enumerate(hero_frames):
+        z = hf.resize((sz * 3, sz * 3), Image.Resampling.NEAREST)
+        prev.alpha_composite(z, (590 + i * 200, y))
+    y += sz * 3 + 14
+
+pdr.text((12, y), "adr807_insects (32x32): butterfly, dragonfly, moth, eyeshine — 1x & 3x", fill=(255, 248, 220, 255))
+y += 20
+if y + 116 > prev.height:
+    grown = Image.new("RGBA", (PW, y + 124), bg)
+    grown.alpha_composite(prev)
+    prev = grown
+    pdr = ImageDraw.Draw(prev)
+for i, nm in enumerate(["fx_butterfly", "fx_dragonfly", "fx_moth", "fx_eyeshine"]):
+    cell = insects_static.crop((i * 32, 0, (i + 1) * 32, 32))
+    prev.alpha_composite(cell, (20 + i * 240, y + 32))
+    prev.alpha_composite(cell.resize((96, 96), Image.Resampling.NEAREST), (64 + i * 240, y))
+    pdr.text((64 + i * 240, y + 98), nm, fill=(230, 245, 210, 255))
+prev = prev.crop((0, 0, PW, y + 120))
+prev.save(f"{PREVIEW_DIR}/code_drawn_creatures.png")
+
+# ---- Animated GIF of creature loops (3x zoom on grass) ----
+gif_frames = []
+for f in range(8):
+    fr = Image.new("RGBA", (1260, 250), bg)
+    gdr = ImageDraw.Draw(fr)
+    gdr.rectangle([0, 0, 1260, 26], fill=(42, 32, 26, 255))
+    gdr.text((10, 7), "SurVivaZ Batch 1 Creatures — Walk / Attack / Hover / Wing-Flap Loops (3x)", fill=(248, 240, 224, 255))
+
+    def put(atl, sz, col, row, x):
+        c = atl.crop((col * sz, row * sz, (col + 1) * sz, (row + 1) * sz))
+        fr.alpha_composite(c.resize((sz * 3, sz * 3), Image.Resampling.NEAREST), (x, 35 + (192 - sz * 3)))
+
+    for atl, sz, d, x in [(cougar_atlas, 56, 7, 10), (wolverine_atlas, 48, 0, 230)]:
+        if f < 4:
+            put(atl, sz, f, 8 + d, x)
+        else:
+            put(atl, sz, f % 2, 16 + d, x)
+    b_col = f % 4
+    put(bee_atlas, 64, b_col, 0, 430)
+    put(owl_atlas, 64, b_col, 1 if f < 4 else 9, 650)
+    for i in range(3):
+        fr.alpha_composite(insects_anim.crop((b_col * 32, i * 32, (b_col + 1) * 32, (i + 1) * 32)).resize((96, 96), Image.Resampling.NEAREST), (880 + i * 124, 90))
+    gif_frames.append(fr.convert("P", palette=Image.Palette.ADAPTIVE))
+
+gif_frames[0].save(f"{PREVIEW_DIR}/code_drawn_creatures.gif", save_all=True, append_images=gif_frames[1:], duration=160, loop=0)
+print("Saved previews:", f"{PREVIEW_DIR}/code_drawn_creatures.png", f"{PREVIEW_DIR}/code_drawn_creatures.gif")
