@@ -3907,6 +3907,64 @@ export class AtlasManager {
 
   // ---- wearable page streaming -------------------------------------------------------------------------------------
 
+  /** ADR-921: cumulative frame-table / slot mismatches found (and repaired) by auditPageMappings. */
+  pageMapMismatches = 0;
+  pageMapRepairs = 0;
+  /** ADR-921: bumped whenever a streamed page is dropped or relocated by the audit. */
+  pageMapGeneration = 0;
+  /**
+   * ADR-921: a streamed page's frame-table rows must name the slot that actually holds it.
+   * Eviction and relocation already clear or rewrite those rows; this audit catches a row that
+   * survived with a stale layer/slot (or a non-resident page whose rows were not zeroed) and
+   * repairs it before the table upload, so the page cannot sample whatever now occupies the old
+   * layer. Cheap: one pass over lazy atlases.
+   */
+  auditPageMappings(): void {
+    if (!this.table?.length || !this.atlases?.length) return;
+    for (const a of this.atlases) {
+      if (!a.lazy || a.lazy.pool < 0) continue;
+      const p = this.poolOfA(a);
+      const resident = a.lazy.state === 2;
+      if (!resident) {
+        if (a.lazy.state === 1) continue; // upload in flight: rows stay as they were until it lands
+        let dirty = false;
+        for (let f = 0; f < a.count; f++) {
+          const o = (a.base + f) * 8;
+          if (this.table[o] || this.table[o + 1] || this.table[o + 2] || this.table[o + 3] || this.table[o + 4] || this.table[o + 5] || this.table[o + 6]) { dirty = true; break; }
+        }
+        if (dirty) {
+          this.pageMapMismatches++;
+          a.layer = -1;
+          this.writeFrames(a, this.table, this.tintRowMap, true);
+          this.pageMapRepairs++;
+          this.pageMapGeneration++;
+        }
+        continue;
+      }
+      // A resident page missing from its LRU is counted, not dropped: restore paths can mark a
+      // page resident before the slot is re-registered, and dropping it would unload valid art.
+      if (!p || !p.lru.has(a.key)) { this.pageMapMismatches++; continue; }
+      const slot = p.lru.slotOf(a.key);
+      const layer = p.first + Math.floor(slot / Math.max(1, p.perLayer));
+      const si = slot % Math.max(1, p.perLayer);
+      const px = (si % Math.max(1, p.cols)) * p.pw;
+      const py = Math.floor(si / Math.max(1, p.cols)) * p.ph;
+      let bad = a.layer !== layer || a.px !== px || a.py !== py;
+      if (!bad) {
+        for (let f = 0; f < a.count; f++) {
+          const o = (a.base + f) * 8;
+          if (this.table[o + 6] !== a.layer && (this.table[o + 4] !== 0 || this.table[o + 5] !== 0)) { bad = true; break; }
+        }
+      }
+      if (!bad) continue;
+      this.pageMapMismatches++;
+      a.layer = layer; a.px = px; a.py = py;
+      this.writeFrames(a, this.table, this.tintRowMap);
+      this.pageMapRepairs++;
+      this.pageMapGeneration++;
+    }
+  }
+
   /** Once per frame before drawing: advances the LRU clock and uploads frame-table rows patched by page-ins/evictions. */
   beginFrame(): void {
     this.lastBeginFrameMs = now();
@@ -3918,6 +3976,7 @@ export class AtlasManager {
     if (this.entryWindowOpen() && !this.queue.some((q) => this.poolOfA(q)?.cls === "stream") && !this.atlases.some((a) => a.lazy?.state === 1 && this.poolOfA(a)?.cls === "stream")) this.entryWindowEnd = 0;
     while (this.uploadWaiters?.length && this.uploadsThisFrame < this.pageUploadsPerFrame() && (this.uploadMsThisFrame ?? 0) < PAGE_IN_UPLOAD_BUDGET_MS) { this.uploadsThisFrame++; this.uploadWaiters.shift()!(); }
     if ((this.frame & 15) === 0) this.unloadIdleStream();
+    this.auditPageMappings(); // ADR-921: repair stale streamed frame-table rows before the table upload
     if (this.queue.length) this.pump();
     this.releaseWarm(); // ADR-797: advance the gated background warm once per frame
     // ADR-647: palette routing rows upload with the frame rows (a palette page-in dirties both)
@@ -4296,8 +4355,8 @@ export class AtlasManager {
   pageKey(spriteId: number): string | null { return this.lazyOf(spriteId)?.key ?? null; }
   /** Streamed wearable atlases resident / known. */
   isStreamed(spriteId: number): boolean { return !!this.lazyOf(spriteId); }
-  get vramStats(): VramStats & { pools: { cls: PoolClass; scale: number; slots: number; layers: number; resident: number; slotMB: number; /** ADR-900: measured MB of the pool's layers at its storage class + side layers */ mb: number; storage: PoolStorage }[]; poolScale: number; layerSize: number; downscale: number; coldDownscale: number; hotAtlases: number; coldAtlases: number; /** ADR-548: cold-tier resident bytes at fitted scale (see coldAtlasBytes). ADR-553: bodyPages is the last rebuild's eager body-page count, not the pool size. */ coldAtlasBytes: number; bodyPages: number } {
-    return { ...this.vram.stats(), poolScale: this.pools[0]?.k ?? 0, pools: this.pools.map((p) => ({ cls: p.cls, scale: p.k, slots: p.lru.capacity, layers: p.layers, resident: p.lru.size, slotMB: +(p.slotBytes / 1048576).toFixed(1), mb: this.poolMB(p), storage: p.own?.palette ? "palette" as const : p.shared ? "shared" as const : p.own?.fmt != null ? "comp" as const : p.own ? "rgbaOwn" as const : "shared" as const })), layerSize: this.layerSize, downscale: this.downscale, coldDownscale: this.coldDownscale, hotAtlases: this.tiers.hot.length, coldAtlases: this.tiers.cold.length, coldAtlasBytes: this.coldAtlasBytes(), bodyPages: this.eagerBodyPages };
+  get vramStats(): VramStats & { pools: { cls: PoolClass; scale: number; slots: number; layers: number; resident: number; slotMB: number; /** ADR-900: measured MB of the pool's layers at its storage class + side layers */ mb: number; storage: PoolStorage }[]; poolScale: number; layerSize: number; downscale: number; coldDownscale: number; hotAtlases: number; coldAtlases: number; /** ADR-548: cold-tier resident bytes at fitted scale (see coldAtlasBytes). ADR-553: bodyPages is the last rebuild's eager body-page count, not the pool size. */ coldAtlasBytes: number; bodyPages: number; pageMapMismatches: number; pageMapRepairs: number; pageMapGeneration: number } {
+    return { ...this.vram.stats(), poolScale: this.pools[0]?.k ?? 0, pageMapMismatches: this.pageMapMismatches ?? 0, pageMapRepairs: this.pageMapRepairs ?? 0, pageMapGeneration: this.pageMapGeneration ?? 0, pools: this.pools.map((p) => ({ cls: p.cls, scale: p.k, slots: p.lru.capacity, layers: p.layers, resident: p.lru.size, slotMB: +(p.slotBytes / 1048576).toFixed(1), mb: this.poolMB(p), storage: p.own?.palette ? "palette" as const : p.shared ? "shared" as const : p.own?.fmt != null ? "comp" as const : p.own ? "rgbaOwn" as const : "shared" as const })), layerSize: this.layerSize, downscale: this.downscale, coldDownscale: this.coldDownscale, hotAtlases: this.tiers.hot.length, coldAtlases: this.tiers.cold.length, coldAtlasBytes: this.coldAtlasBytes(), bodyPages: this.eagerBodyPages };
   }
   private request(a: AtlasRT, prio = Infinity): void {
     if (this.ctxLost) return;
