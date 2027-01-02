@@ -67,7 +67,7 @@ uniform vec3 uIso; uniform float uZFactor, uTime;
 uniform vec2 uRot; // ADR-253 view rotation (cos, sin): instances are view-space; vWorld rotates back for the world-anchored noise
 ${TERRAIN_TILE_TABLE_GLSL}
 out highp vec2 vView; // ADR-912: world-scale varyings stay highp under the mediump rewrite (see FS)
-out highp vec3 vUvRaw; flat out int vLayer; flat out highp vec4 vRect; // ADR-915: atlas uv/rect highp under mobile mediump (2048 layer kept) out vec2 vLocal; out highp vec2 vWorld; flat out vec4 vInfo; flat out vec4 vCorn; flat out highp vec2 vOrg; flat out vec3 vArt; flat out highp float vKey; // vInfo: w, h, skirtMask, water; vArt: anchor px, art mode
+out highp vec3 vUvRaw; flat out int vLayer; flat out highp vec4 vRect; out vec2 vLocal; out highp vec2 vWorld; flat out vec4 vInfo; flat out vec4 vCorn; flat out highp vec2 vOrg; flat out vec3 vArt; flat out highp float vKey; // ADR-915: atlas uv/rect highp under mobile mediump (2048 layer kept) // vInfo: w, h, skirtMask, water; vArt: anchor px, art mode
 flat out highp vec4 vOv1; flat out highp vec4 vOv2; flat out float vOvL; // ADR-750: folded transition overlay uv rects + their page layer
 void main() {
   int frames = max(1, int(aB.x + 0.5));

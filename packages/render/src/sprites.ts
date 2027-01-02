@@ -305,7 +305,7 @@ uniform float uZPerPx, uHH, uHW, uTime, uWind, uOutline;
 uniform int uShadowPass, uShadowMode, uShadowQ;
 uniform vec2 uShadowDir; uniform float uBlobAspect; uniform vec2 uWindVec; // screen-x wind direction, effective strength
 uniform vec4 uWindDir; // normalized screen wind (sx, sy), seasonal freqMul, seasonal stiffBias
-out vec4 vFx; out highp vec3 vUvRaw; flat out int vLayer; out float vAlpha; flat out int vFlags; flat out highp vec4 vRect; out vec3 vTint; flat out vec3 vMisc; out vec2 vLocal; out highp vec2 vScr; flat out float vOcc; flat out ivec2 vFB; flat out vec4 vTint2; flat out vec2 vSwayUv; flat out vec4 vLT; out vec2 vDeck; flat out ivec2 vDeckM; flat out highp float vSeed; // ADR-915: atlas uv/rect, screen px, seed highp under mobile mediump out vec2 vRoofClip; flat out vec3 vRoofLine; flat out float vWinGlass; // ADR-522: rider seen through a window (aJ.w > 0, not Flat)
+out vec4 vFx; out highp vec3 vUvRaw; flat out int vLayer; out float vAlpha; flat out int vFlags; flat out highp vec4 vRect; out vec3 vTint; flat out vec3 vMisc; out vec2 vLocal; out highp vec2 vScr; flat out float vOcc; flat out ivec2 vFB; flat out vec4 vTint2; flat out vec2 vSwayUv; flat out vec4 vLT; out vec2 vDeck; flat out ivec2 vDeckM; flat out highp float vSeed; out vec2 vRoofClip; flat out vec3 vRoofLine; flat out float vWinGlass; // ADR-915: atlas uv/rect, screen px, seed highp under mobile mediump // ADR-522: rider seen through a window (aJ.w > 0, not Flat)
 flat out highp vec4 vPalInfo; // ADR-647: palette routing for this sprite's frame entry (ADR-915: page-origin texels to 2048 need highp)
 uniform vec2 uViewPx; // drawing-buffer size (device px): sprite pivots snap to whole device pixels (no shimmer / half-texel blur)
 vec2 snapPivot(vec2 p) {

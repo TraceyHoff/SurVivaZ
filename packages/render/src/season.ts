@@ -143,7 +143,7 @@ export function seasonName(i: number): string { return SEASON_NAMES[i] ?? "summe
 // ---- shared recolour maths (GLSL + CPU mirror) ----
 /** GLSL: needs h21 + vnoise in scope. uSeason = (fall, winter, groundSnow); uIce = ice cover. */
 export const SEASON_GROUND_GLSL = /* glsl */ `
-vec3 seasonGround(vec3 c, highp vec2 w, vec3 s) // ADR-915: world-scale input stays highp under mobile mediump {
+vec3 seasonGround(vec3 c, highp vec2 w, vec3 s) { // ADR-915: world-scale input stays highp under mobile mediump
   if (s.x + s.y < 0.002) return c;
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
   float green = smoothstep(0.01, 0.09, c.g - max(c.r, c.b) * 0.92);
