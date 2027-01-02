@@ -429,6 +429,9 @@ export class IsoView {
   } private litHearths = new Map<number, number>();
   /** ADR-230: clan-tinted piece view entity -> [primary, secondary] RGBA8 (tintmask R/G) + the tint index it was built from. */
   private pieceTintPairs = new Map<number, readonly [number, number]>(); private pieceTintIdx = new Map<number, number>();
+  /** ADR-919: cached per-piece-type dynamic-state flag so static walls/floors/roofs skip syncPieceState + syncWeatherStation. */
+  private dynamicPieceDefs: ReturnType<typeof gameplayDefs> | undefined;
+  private dynamicPieceTypes = new Map<number, boolean>();
   /** ADR-125: character view entities (players/human bots); their Walk plays at walkAnimRate so feet match ground speed. */
   private characters = new Set<number>(); private walkRate = 1;
   /** ADR-305: last nonzero travel heading per net entity, used so idle does not snap to north. */
@@ -1239,6 +1242,24 @@ export class IsoView {
     const hasLightOf = this.lightOf.size > 0;
     const hasHitSeen = this.hitSeen.size > 0;
     const hasNodeHit = this.nodeHit.size > 0;
+    // ADR-919: hoist non-empty store flags outside the 3,300+ entity loop so empty/rare stores cost 1 boolean test.
+    const hasNetRes = netRes !== undefined && netRes.size > 0;
+    const hasNetHit = netHit !== undefined && netHit.size > 0;
+    const hasNetLoot = netLoot !== undefined && netLoot.size > 0;
+    const hasNetRegrow = netRegrow !== undefined && netRegrow.size > 0;
+    const hasNetApp = (netApp !== undefined && netApp.size > 0) || (vApp !== undefined && vApp.size > 0);
+    const hasNetEquip = netEquip !== undefined && netEquip.size > 0;
+    const hasNetWorn = (netWorn !== undefined && netWorn.size > 0) || (vOffHand !== undefined && vOffHand.size > 0);
+    const hasNetCrop = netCrop !== undefined && netCrop.size > 0;
+    const hasNetRoad = netRoad !== undefined && netRoad.size > 0;
+    const hasNetSign = netSign !== undefined && netSign.size > 0;
+    const hasVPiece = vPiece.size > 0;
+    const hasVFuel = vFuel.size > 0;
+    const netPower = net.isRegistered(GPower) ? net.store(GPower) : undefined;
+    const netWorking = net.isRegistered(GWorking) ? net.store(GWorking) : undefined;
+    const hasNetPower = netPower !== undefined && netPower.size > 0;
+    const hasNetWorking = netWorking !== undefined && netWorking.size > 0;
+    if (defs !== this.dynamicPieceDefs) { this.dynamicPieceDefs = defs; this.dynamicPieceTypes.clear(); }
     const sCur = this.sCur, sPrev = this.sPrev;
     syT = drawPhase("syPiece", syT); // ADR-911: env + piece/light pass + store hoist ends
     for (let ts = netTf.size - 1; ts >= 0; ts--) {
@@ -1290,9 +1311,15 @@ export class IsoView {
       // ADR-293: zero is a valid world heading, not an unset facing.
       // ADR-305: when they stop, keep the last travel heading so a southbound walk does not snap to north.
       const dx = cur.x - prev.x, dy = cur.y - prev.y, moving = dx * dx + dy * dy > 1e-6;
-      const travel = facingAfterTravel(cur.facing, dx, dy, this.lastFace.get(e));
-      if (travel.last !== undefined) this.lastFace.set(e, travel.last);
-      const facing = travel.facing;
+      // ADR-919: inline facingAfterTravel without allocating 3,300+ { facing, last } objects per frame.
+      let facing: number;
+      if (moving) {
+        this.lastFace.set(e, Math.atan2(dy, dx));
+        facing = cur.facing;
+      } else {
+        const lf = this.lastFace.size > 0 ? this.lastFace.get(e) : undefined;
+        facing = lf !== undefined ? lf : cur.facing;
+      }
       // ADR-834: stationary non-animated entities (trees, rocks, buildings, props) skip redundant groundZ + writeXform when tiles & coords haven't changed.
       const vtfSlot = vTf.slot(vei), vpSlot = vPrev.slot(vei);
       // ADR-914: a chunk insert/delete bumps structureGen, so tilesStable went false and EVERY
@@ -1333,18 +1360,23 @@ export class IsoView {
         const wet = netWet !== undefined && netWet.has(ei) ? netWet.data.level[netWet.slot(ei)] : undefined; if (wet !== undefined && v.getField(ve, VWet, "level") !== wet && !(depth === WaterDepth.Shallow && moving && wet < WADE_WET)) v.set(ve, VWet, { level: wet });
         const bt = net.getInto(e, BodyTemp, this.sTemp); if (bt && (v.getField(ve, VTemp, "cold") !== bt.cold || v.getField(ve, VTemp, "heat") !== bt.heat || v.getField(ve, VTemp, "shivering") !== bt.shivering)) v.set(ve, VTemp, { cold: bt.cold, heat: bt.heat, shivering: bt.shivering });
       }
-      if (hasVSprite && netRes !== undefined && netRes.has(ei)) { // depleted nodes fade out
-        const amt = netRes.data.amount[netRes.slot(ei)]!; const empty = amt === 0;
-        // ADR-128: replicated node hp dropped -> short damped wiggle away from the local player (every client sees it)
-        const was = this.nodeAmt.get(e); this.nodeAmt.set(e, amt);
-        if (was !== undefined && amt < was) { const pt = player !== undefined ? net.get(player, Transform) : undefined; const ang = pt ? Math.atan2(cur.y - pt.y, cur.x - pt.x) : 0; this.nodeHit.set(e, { at: performance.now(), dx: Math.cos(ang), dy: Math.sin(ang) }); }
-        const hit = this.nodeHit.get(e);
-        if (hit) { const o = nodeWiggle(performance.now() - hit.at); if (o === undefined) this.nodeHit.delete(e); else v.set(ve, Transform, { x: cur.x + hit.dx * o, y: cur.y + hit.dy * o }); }
-        const want = empty ? 0.0001 : this.baseScale(ve); if (vSprite.data.scale[vSprite.slot(vei)] !== want) v.set(ve, Sprite, { scale: want });
+      if (hasVSprite && hasNetRes && netRes!.has(ei)) { // depleted nodes fade out
+        const amt = netRes!.data.amount[netRes!.slot(ei)]!;
+        // ADR-128 / ADR-919: skip Map write, nodeHit lookup and Sprite.scale check when a resource node's amount is unchanged.
+        const was = this.nodeAmt.get(e);
+        if (was !== amt) {
+          this.nodeAmt.set(e, amt);
+          if (was !== undefined && amt < was) { const pt = player !== undefined ? net.get(player, Transform) : undefined; const ang = pt ? Math.atan2(cur.y - pt.y, cur.x - pt.x) : 0; this.nodeHit.set(e, { at: performance.now(), dx: Math.cos(ang), dy: Math.sin(ang) }); }
+          const want = amt === 0 ? 0.0001 : this.baseScale(ve); if (vSprite.data.scale[vSprite.slot(vei)] !== want) v.set(ve, Sprite, { scale: want });
+        }
+        if (hasNodeHit) {
+          const hit = this.nodeHit.get(e);
+          if (hit) { const o = nodeWiggle(performance.now() - hit.at); if (o === undefined) this.nodeHit.delete(e); else v.set(ve, Transform, { x: cur.x + hit.dx * o, y: cur.y + hit.dy * o }); }
+        }
       }
-      if ((netHit !== undefined && netHit.has(ei)) || (hasHitSeen && this.hitSeen.has(e))) this.syncHitReact(net, e, ve, cur);
-      if (hasVSprite && netLoot !== undefined && netLoot.size > 0 && netLoot.has(ei)) this.syncLootFade(net, e, ve, alpha); // ADR-238: gentle fade of the bag itself before it despawns
-      if (hasVSprite && netRegrow !== undefined && netRegrow.size > 0 && netRegrow.has(ei)) { // ADR-799: the marker's stage follows its timestamps — stump, then the growing young tree, then gone (the Crop stage-sync pattern)
+      if ((hasNetHit && netHit!.has(ei)) || (hasHitSeen && this.hitSeen.has(e))) this.syncHitReact(net, e, ve, cur);
+      if (hasVSprite && hasNetLoot && netLoot && netLoot.has(ei)) this.syncLootFade(net, e, ve, alpha); // ADR-238: gentle fade of the bag itself before it despawns
+      if (hasVSprite && hasNetRegrow && netRegrow!.has(ei)) { // ADR-799: the marker's stage follows its timestamps — stump, then the growing young tree, then gone (the Crop stage-sync pattern)
         const vis = this.regrowVisual(net, e, defs, 0); const spCur = v.get(ve, Sprite)!;
         if (!vis) { if (spCur.scale !== 0.0001) v.set(ve, Sprite, { scale: 0.0001 }); }
         else if (spCur.spriteId !== vis.sprite || spCur.scale !== vis.scale) { v.set(ve, Sprite, { spriteId: vis.sprite, scale: vis.scale, ...(vis.tint ? { tint: vis.tint } : {}) }); this.scales.set(ve, vis.scale); }
@@ -1356,7 +1388,7 @@ export class IsoView {
         const want = on ? lo.spec.intensity : 0; const L = v.get(ve, LightSource)!; if (L.intensity !== want) v.set(ve, LightSource, { intensity: want });
         if (em?.kind === 2 && em.radius > 0 && L.radius !== em.radius) v.set(ve, LightSource, { radius: em.radius }); // ADR-216: radius follows the replicated Emitter
       }
-      if (netApp !== undefined && (netApp.has(ei) || (vApp !== undefined && vApp.has(vei)))) { // paper-doll look (server-assigned, replicated)
+      if (hasNetApp && netApp !== undefined && (netApp.has(ei) || (vApp !== undefined && vApp.has(vei)))) { // paper-doll look (server-assigned, replicated)
         const a = dressed && !dressed.has(e) ? undefined : net.get(e, Appearance);
         if (!a && vApp !== undefined && vApp.has(vei)) v.remove(ve, Appearance); const va = a ? v.get(ve, Appearance) : undefined;
         if (a && (!va || va.version !== a.version)) { const init = { bodyType: a.bodyType, skinTone: a.skinTone, version: a.version, parts: [...a.parts], primary: [...a.primary], secondary: [...a.secondary] }; if (va) v.set(ve, Appearance, init); else v.add(ve, Appearance, init); }
@@ -1365,7 +1397,7 @@ export class IsoView {
         // body-only until the load lands and the atlas rebuilds, then dresses on the next sync).
         if (a && this.deferredWearShards.length && a.parts.some((id) => id !== 0 && !this.registry.cosmetics?.wearable(id))) { this.wearLoadInWorld = true; void this.ensureWearShards(); }
       }
-      if (netEquip !== undefined && netEquip.has(ei)) { // ADR-135 held item + worn gear
+      if (hasNetEquip && netEquip!.has(ei)) { // ADR-135 held item + worn gear
         this.netRef = net; const eq = net.get(e, Equipment); const mh = eq?.mainHandItem ?? 0; const ms = eq?.mainHandSlot ?? 255;
         if (eq && !v.has(ve, VEquip)) v.add(ve, VEquip, { mainHandItem: mh, mainHandSlot: ms }); else if (v.has(ve, VEquip) && (v.getField(ve, VEquip, "mainHandItem") !== mh || v.getField(ve, VEquip, "mainHandSlot") !== ms)) v.set(ve, VEquip, { mainHandItem: mh, mainHandSlot: ms });
         const cat = this.registry.cosmetics; const gear = cat ? wornCosmetics(net, e, (k) => cat.byKey(k) !== undefined) : [];
@@ -1373,7 +1405,7 @@ export class IsoView {
           if (parts.length) this.gearOf.set(ve, { salt: salt + 1, parts }); else this.gearOf.delete(ve); }
         else this.gearOf.delete(ve);
       }
-      if (netWorn !== undefined && (netWorn.has(ei) || (vOffHand !== undefined && vOffHand.has(vei)))) { // ADR-135 off-hand worn slot
+      if (hasNetWorn && netWorn !== undefined && (netWorn.has(ei) || (vOffHand !== undefined && vOffHand.has(vei)))) { // ADR-135 off-hand worn slot
         const oh = netWorn.has(ei) ? (net.get(e, Worn)?.item[OFFHAND_SLOT] ?? 0) : 0;
         if (oh) { this.netRef = net; if (vOffHand === undefined || !vOffHand.has(vei)) v.add(ve, VOffHand, { offHandItem: oh }); else if (v.getField(ve, VOffHand, "offHandItem") !== oh) v.set(ve, VOffHand, { offHandItem: oh }); }
         else if (vOffHand !== undefined && vOffHand.has(vei)) v.remove(ve, VOffHand);
@@ -1386,11 +1418,30 @@ export class IsoView {
         else if (vSlotDye !== undefined && vSlotDye.has(vei)) v.remove(ve, VSlotDye);
       }
       if (hasVAnim) this.syncHeldLight(net, e, ve); // ADR-216: a held torch/lantern/candle lights the area around its bearer
-      if (hasVSprite && netCrop !== undefined && netCrop.size > 0 && netCrop.has(ei)) { const c = net.get(e, Crop)!; const r = this.rs(cropSpriteKey(c.kind, c.stage)); if (r && (v.get(ve, Sprite)!.spriteId !== r.id || v.get(ve, Sprite)!.scale !== r.scale)) { v.set(ve, Sprite, { spriteId: r.id, scale: r.scale, tint: r.tint }); this.scales.set(ve, r.scale); } }
-      if (hasVSprite && netRoad !== undefined && netRoad.size > 0 && netRoad.has(ei)) { const r0 = net.get(e, Road)!; const r = this.roadSprite(r0.surface, r0.mask); if (r && v.get(ve, Sprite)!.spriteId !== r.id) v.set(ve, Sprite, { spriteId: r.id }); } // neighbours placed / removed
-      if (hasVSprite && netSign !== undefined && netSign.size > 0 && netSign.has(ei)) { const sp = v.get(ve, Sprite)!; const fid = this.signFrame(sp.spriteId, net.get(e, Sign)!.rot); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } // rotated
-      if (vPiece.has(vei)) { syPieceN++; this.syncPieceState(net, e, ve, defs); this.syncWeatherStation(net, e, ve, defs); this.syncPieceTint(net, e, ve); this.syncRaid(net, e, ve, netPiece, netBurning, vTf, vPiece); }
-      if (vFuel.has(vei)) { const f = net.get(e, Fuel); if (f) { v.set(ve, VFuel, { lit: f.lit, burnUntilTick: f.burnUntilTick }); if (hasVSprite) { const sp = v.get(ve, Sprite)!; const fid = this.fireFrame(sp.spriteId, f.lit !== 0); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } } }
+      if (hasVSprite && hasNetCrop && netCrop!.has(ei)) { const c = net.get(e, Crop)!; const r = this.rs(cropSpriteKey(c.kind, c.stage)); if (r && (v.get(ve, Sprite)!.spriteId !== r.id || v.get(ve, Sprite)!.scale !== r.scale)) { v.set(ve, Sprite, { spriteId: r.id, scale: r.scale, tint: r.tint }); this.scales.set(ve, r.scale); } }
+      if (hasVSprite && hasNetRoad && netRoad!.has(ei)) { const r0 = net.get(e, Road)!; const r = this.roadSprite(r0.surface, r0.mask); if (r && v.get(ve, Sprite)!.spriteId !== r.id) v.set(ve, Sprite, { spriteId: r.id }); } // neighbours placed / removed
+      if (hasVSprite && hasNetSign && netSign!.has(ei)) { const sp = v.get(ve, Sprite)!; const fid = this.signFrame(sp.spriteId, net.get(e, Sign)!.rot); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } // rotated
+      if (hasVPiece && vPiece.has(vei)) {
+        syPieceN++;
+        // ADR-919: static structural pieces (plain walls/floors/roofs/pillars without power/working)
+        // skip syncPieceState and syncWeatherStation — avoids 500+ net.get(GPiece) allocs per frame.
+        let dynPiece = (hasNetPower && netPower!.has(ei)) || (hasNetWorking && netWorking!.has(ei));
+        if (!dynPiece && defs && netPiece !== undefined && netPiece.has(ei)) {
+          const pType = (netPiece.data.type as Uint16Array)[netPiece.slot(ei)]!;
+          let cached = this.dynamicPieceTypes.get(pType);
+          if (cached === undefined) {
+            const pd = defs.pieces.get(pType);
+            const pdf = pd as { fired?: boolean } | undefined;
+            cached = !!(pd && (pd.features.shaftHatch || pd.door || pd.features.trap || pd.features.floodBarrier || isStorePieceKey(pd.key) || pdf?.fired || pd.key === "weather_station"));
+            this.dynamicPieceTypes.set(pType, cached);
+          }
+          dynPiece = cached;
+        }
+        if (dynPiece) { this.syncPieceState(net, e, ve, defs); this.syncWeatherStation(net, e, ve, defs); }
+        this.syncPieceTint(net, e, ve, netPiece);
+        this.syncRaid(net, e, ve, netPiece, netBurning, vTf, vPiece);
+      }
+      if (hasVFuel && vFuel.has(vei)) { const f = net.get(e, Fuel); if (f) { v.set(ve, VFuel, { lit: f.lit, burnUntilTick: f.burnUntilTick }); if (hasVSprite) { const sp = v.get(ve, Sprite)!; const fid = this.fireFrame(sp.spriteId, f.lit !== 0); if (sp.frameId !== fid) v.set(ve, Sprite, { frameId: fid }); } } }
     }
     syT = drawPhase("syMirror", syT); // ADR-911: entity mirror loop ends
     this.lastTileGen = tiles && !tiles.hasPendingEdits ? tileGen : -1;
@@ -1750,9 +1801,12 @@ export class IsoView {
     this.pieceTintPairs.set(ve, t); return true;
   }
   /** ADR-230: repaint / clan change -> retint (staggered every 15 ticks; only a changed index touches VPiece, so static chunks stay cached). */
-  private syncPieceTint(net: World, e: Entity, ve: Entity): void {
-    if ((net.tick + entityIndex(e)) % 15 !== 0) return;
-    const p = net.get(e, GPiece); if (!p) return; const idx = p.paint || p.tint;
+  private syncPieceTint(net: World, e: Entity, ve: Entity, netPiece?: ReturnType<World["store"]>): void {
+    const ei = entityIndex(e);
+    if ((net.tick + ei) % 15 !== 0) return;
+    let idx: number;
+    if (netPiece !== undefined && netPiece.has(ei)) { const ps = netPiece.slot(ei); idx = (netPiece.data.paint as Uint8Array)[ps]! || (netPiece.data.tint as Uint8Array)[ps]!; }
+    else { const p = net.get(e, GPiece); if (!p) return; idx = p.paint || p.tint; }
     if ((this.pieceTintIdx.get(ve) ?? 0) === idx) return;
     const vid = this.view.get(ve, VPiece)!.visualId; this.setPieceTint(ve, vid, idx);
     const t = this.pieceTintPairs.get(ve); this.view.set(ve, VPiece, { tint: t ? t[0] : 0 });

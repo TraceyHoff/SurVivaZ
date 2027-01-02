@@ -591,7 +591,7 @@ const RESIZE_CACHE_PER_SOURCE = 2;
 const resizeCache = new WeakMap<object, Map<string, Promise<ImageLike>>>();
 let sliceStart = -1; let pendingJobs = 0;
 const resizeQueue: (() => void)[] = []; let resizeActive = 0; let resizeQueuedStart = 0; let resizePumpScheduled = false;
-export const LOADING_RESIZE_CONCURRENCY = 3;
+export const LOADING_RESIZE_CONCURRENCY = 6;
 function pumpResizes(): void {
   resizePumpScheduled = false;
   const limit = !livePlaySlicing && !slicingEnabled ? LOADING_RESIZE_CONCURRENCY : 1;
@@ -2807,7 +2807,11 @@ export class AtlasManager {
     if (lazy.length && (this.bodyPageKeys?.has(lazy[0]!.key) || isBodyAtlasKey(lazy[0]!.key))) {
       // Magnified characters (footprint > 1 device px per 1x texel: desktop default zoom, phones, zoom-in) also take the
       // @2x pages on any preset, so a close-up doll samples 2x art instead of magnifying 1x texels.
-      const b2 = (this.pageScale >= 2 || this.charFootprint > 1) && lazy.every((a) => { const p2 = a.source.pages?.find((q) => q.scale === 2); return !!p2 && (!!p2.ktx2 || this.palettePools) && (!!p2.masksKtx2?.tintmask || !!a.source.masks?.tintmask); });
+      // ADR-919: on phoneMemory (256 MB budget), wearables already run at 1x; keeping body at 2x
+      // consumed 3 RGBA8 layers (37.7 MB) and forced enforcePhoneBudget to starve bld (1 slot) and
+      // zombie (2 slots), driving 98k streaming misses. At 1x all 3 body sheets pack into 1 layer
+      // (4 slots = 12.6 MB), reclaiming ~25 MB for bld/zombie pools while matching wear 1x resolution.
+      const b2 = !this.phoneMemory && (this.pageScale >= 2 || this.charFootprint > 1) && lazy.every((a) => { const p2 = a.source.pages?.find((q) => q.scale === 2); return !!p2 && (!!p2.ktx2 || this.palettePools) && (!!p2.masksKtx2?.tintmask || !!a.source.masks?.tintmask); });
       return (b2 ? [2, 1] : [1]).filter((k) => this.poolGeom(lazy, k).perLayer > 0);
     }
     // vehicles: 2x when any sheet has a 2x page (1x-only sheets are stored at 1x in their 2x slot, a.scale = 1)

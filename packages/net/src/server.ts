@@ -801,8 +801,9 @@ export class NetServer {
     // load before the first replication, so that pass gives every initial node its no-cache NetId.
     const deferred = this.deferredNetIds; deferred.length = 0;
     for (const st of this.schema.stores) for (const index of st.changedIndices()) {
+      if (ns.has(index)) continue;
       const e = st.dense[st.slot(index)]!;
-      if (!w.has(e, NetId)) { if (this.opts.deferNetId?.(w, e)) deferred.push(e); else this.netIds.assign(e); }
+      if (this.opts.deferNetId?.(w, e)) deferred.push(e); else this.netIds.assign(e);
     }
     for (const e of deferred) if (!w.has(e, NetId)) this.netIds.assign(e);
     this.positions.record();

@@ -19,6 +19,7 @@ export interface ServerTelemetry {
   deferred: number;
   deferredLastTick?: number; deferredDistinct?: number; oldestDeferredAgeTicks?: number;
   tickWorstAgeMs: number; topSystem: string; topSystemMs: number;
+  worstTickSystems?: string;
   persist?: PersistTelemetry;
   /** ADR-896: server input-queue drops summed over sessions (diag). */
   inputDrops?: number;

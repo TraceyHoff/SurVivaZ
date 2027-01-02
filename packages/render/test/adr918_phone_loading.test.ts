@@ -87,7 +87,7 @@ describe("ADR-918 phone loading", () => {
       expect(out[6]).toEqual({ status: "fulfilled", value: 6 });
       return peak;
     };
-    expect(await measure(false)).toBe(3);
+    expect(await measure(false)).toBe(6);
     expect(await measure(true)).toBe(1);
   });
 

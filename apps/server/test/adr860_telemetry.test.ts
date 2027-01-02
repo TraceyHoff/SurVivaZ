@@ -27,7 +27,7 @@ describe("ADR-860 server telemetry", () => {
       // backlog (deferredLastTick/deferredDistinct/oldestDeferredAgeTicks — `deferred` itself
       // is the cumulative event counter). ADR-900 added NetServer.perf (netCaptureMs/netSendMs/
       // netEncoded/netShared). No store here, so no persist key.
-      expect(Object.keys(t).sort()).toEqual(["deferred", "deferredDistinct", "deferredLastTick", "inputCatchUp", "inputDrops", "netCaptureMs", "netEncoded", "netSendMs", "netShared", "oldestDeferredAgeTicks", "tickMeanMs", "tickWorstAgeMs", "tickWorstMs", "topSystem", "topSystemMs"]);
+      expect(Object.keys(t).sort()).toEqual(["deferred", "deferredDistinct", "deferredLastTick", "inputCatchUp", "inputDrops", "netCaptureMs", "netEncoded", "netSendMs", "netShared", "oldestDeferredAgeTicks", "tickMeanMs", "tickWorstAgeMs", "tickWorstMs", "topSystem", "topSystemMs", "worstTickSystems"]);
       expect(t.deferredLastTick).toBe(0); expect(t.deferredDistinct).toBe(0); expect(t.oldestDeferredAgeTicks).toBe(0);
       expect(t.inputDrops).toBe(0); // no clients connected: nothing dropped
       expect(t.inputCatchUp).toBe(0); // ADR-897: nothing caught up either

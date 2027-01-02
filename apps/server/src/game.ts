@@ -74,6 +74,8 @@ export interface ServerTelemetry {
   tickWorstAgeMs: number;
   /** ADR-893: slowest single system call since the last telemetry read ("" before arming). */
   topSystem: string; topSystemMs: number;
+  /** ADR-919: top systems that ran inside the retained window's worst tick (recorded from tick 0). */
+  worstTickSystems?: string;
   persist?: PersistTelemetry;
   /** ADR-896: server input-queue drops summed over sessions (diag). */
   inputDrops?: number;
@@ -924,16 +926,43 @@ export function createGameServer(o: GameServerOptions): GameServer {
 
   const tickTimes: number[] = [];
   const tickEnds: number[] = []; // ADR-893: performance.now() at each retained tick's end (worst-tick age)
-  const step = (dt: number): void => { const t0 = performance.now(); world.step(dt); const t1 = performance.now(); tickTimes.push(t1 - t0); tickEnds.push(t1); if (tickTimes.length > 4096) { tickTimes.splice(0, 2048); tickEnds.splice(0, 2048); } };
-  // ADR-893: slowest single system since the last telemetry read. The profiler hook is armed
-  // on the first telemetry() call — the client polls only under ?diag=1, so production pays
-  // the one undefined-branch in World.runEntry and nothing else.
+  const tickTops: (string | undefined)[] = []; // ADR-919: top-3 systems for slow/record ticks
   let topSystem = "", topSystemMs = 0;
+  // ADR-919: arm world.profiler from tick 0 so the worst tick's culprit is captured even when
+  // it happens before ?diag=1 polls or minutes before a screenshot. Zero per-tick allocations
+  // on fast ticks: only tracks 3 scalar slots per tick and formats a string when a tick >= 15 ms.
+  let s1Name = "", s1Ms = 0, s2Name = "", s2Ms = 0, s3Name = "", s3Ms = 0;
+  world.profiler = (system, ms) => {
+    if (ms > topSystemMs) { topSystemMs = ms; topSystem = system; }
+    if (ms > s1Ms) { s3Name = s2Name; s3Ms = s2Ms; s2Name = s1Name; s2Ms = s1Ms; s1Name = system; s1Ms = ms; }
+    else if (ms > s2Ms) { s3Name = s2Name; s3Ms = s2Ms; s2Name = system; s2Ms = ms; }
+    else if (ms > s3Ms) { s3Name = system; s3Ms = ms; }
+  };
+  let retainedWorst = 0;
+  const step = (dt: number): void => {
+    s1Name = ""; s1Ms = 0; s2Name = ""; s2Ms = 0; s3Name = ""; s3Ms = 0;
+    const t0 = performance.now(); world.step(dt); const t1 = performance.now();
+    const dur = t1 - t0;
+    tickTimes.push(dur); tickEnds.push(t1);
+    if (dur >= 15 || dur > retainedWorst) {
+      if (dur > retainedWorst) retainedWorst = dur;
+      let summary = s1Name ? `${s1Name}:${s1Ms.toFixed(1)}ms` : "";
+      if (s2Name && s2Ms >= 0.5) summary += `,${s2Name}:${s2Ms.toFixed(1)}ms`;
+      if (s3Name && s3Ms >= 0.5) summary += `,${s3Name}:${s3Ms.toFixed(1)}ms`;
+      tickTops.push(summary || undefined);
+    } else {
+      tickTops.push(undefined);
+    }
+    if (tickTimes.length > 4096) {
+      tickTimes.splice(0, 2048); tickEnds.splice(0, 2048); tickTops.splice(0, 2048);
+      retainedWorst = 0;
+      for (let i = 0; i < tickTimes.length; i++) if (tickTimes[i]! > retainedWorst) retainedWorst = tickTimes[i]!;
+    }
+  };
   // ADR-860: read-only rollup of the tickTimes ring + NetServer deferrals (see the interface note).
   const telemetry = (): ServerTelemetry => {
-    if (world.profiler === undefined) world.profiler = (system, ms) => { if (ms > topSystemMs) { topSystemMs = ms; topSystem = system; } };
-    let worst = 0, worstAt = -1, sum = 0;
-    for (let i = 0; i < tickTimes.length; i++) { const t = tickTimes[i]!; if (t > worst) { worst = t; worstAt = tickEnds[i] ?? -1; } sum += t; }
+    let worst = 0, worstAt = -1, worstIdx = -1, sum = 0;
+    for (let i = 0; i < tickTimes.length; i++) { const t = tickTimes[i]!; if (t > worst) { worst = t; worstAt = tickEnds[i] ?? -1; worstIdx = i; } sum += t; }
     let deferred = 0, deferredLastTick = 0, deferredDistinct = 0, oldestDeferredAgeTicks = 0, inputDrops = 0, inputCatchUp = 0;
     for (const s of net.sessions.values()) { deferred += s.stats.deferred; deferredLastTick += s.stats.deferredLastTick; deferredDistinct += s.stats.deferredDistinct; oldestDeferredAgeTicks = Math.max(oldestDeferredAgeTicks, s.stats.oldestDeferredAgeTicks); inputDrops += s.stats.inputDrops; inputCatchUp += s.stats.inputCatchUp; }
     const out: ServerTelemetry = {
@@ -941,6 +970,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
       netCaptureMs: net.perf.captureMs, netSendMs: net.perf.sendMs, netEncoded: net.perf.encoded, netShared: net.perf.shared,
       tickWorstAgeMs: worstAt >= 0 ? performance.now() - worstAt : -1,
       topSystem, topSystemMs,
+      ...(worstIdx >= 0 && tickTops[worstIdx] !== undefined ? { worstTickSystems: tickTops[worstIdx]! } : {}),
     };
     topSystem = ""; topSystemMs = 0; // per-read window: the next poll reports its own slowest system
     if (persist) {

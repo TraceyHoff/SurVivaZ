@@ -557,8 +557,10 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
     } catch { return undefined; }
   },
   snapshot: () => session.client ? { received: session.client.latestTick >= 0, latestTick: session.client.latestTick, snapshots: session.client.stats.snapshots } : undefined,
-  // ADR-254: ?seed= pins the preview (and a remote join); otherwise 1234 until the local server reports its seed.
-  spawnPoints: (() => { let c: { seed: number; points: { x: number; y: number }[] } | undefined; return () => (c ??= (() => { const seed = Number(params.get("seed") ?? 1234); return { seed, points: computeSpawnPoints(new ProceduralGenerator({ seed })) }; })()); })() });
+  // ADR-254 / ADR-919: never run synchronous full-map computeSpawnPoints() on the main thread while
+  // the menu or boot screen is up (froze Galaxy A16 for ~5 s and delayed startIso to 6.1 s under ?diag=1).
+  // Compute lazily only after enteredWorld so the menu and renderer startup stay unblocked.
+  spawnPoints: (() => { let c: { seed: number; points: { x: number; y: number }[] } | undefined; return () => { if (!enteredWorld) return undefined; return (c ??= (() => { const seed = Number(params.get("seed") ?? menuWorldSeed ?? 1234); return { seed, points: computeSpawnPoints(new ProceduralGenerator({ seed })) }; })()); }; })() });
 // ADR-908: phase sinks register at module scope right after startDiag. ADR-905/906/907
 // placed this line inside the structureDump callback, so warm/ovl/draw-split read 0.0
 // on the phone until a structure dump happened to run.
@@ -1322,7 +1324,7 @@ if (perfParse.kind === "error") {
     // ADR-918: a busy phone menu may never reach an idle slot before the 5 s timeout.
     // After the menu has painted, start the same renderer build sooner. Console keeps its existing timing.
     if (typeof navigator !== "undefined" && /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent) && !isConsoleHost() && typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => requestAnimationFrame(() => { setTimeout(() => startIso(), 1000); }));
+      requestAnimationFrame(() => requestAnimationFrame(() => { setTimeout(() => startIso(), 250); }));
     }
     // ADR-851: a pending in-game "Edit character" (session flag or ?editchar=1) opens the roster
     // edit for the character used at the last entry, once, on the main menu.

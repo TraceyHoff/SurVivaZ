@@ -553,8 +553,14 @@ export class WorldPersistence {
       this.unloadScanAt = t + this.tickHz;
       for (const c of this.chunks.loadedChunks()) if (!this.chunks.isActive(c.key) && (this.dirty.has(c.key) || this.versionChanged(c.key))) { this.beginRound(); break; }
     }
-    if (this.round) this.continueRound(this.budget);
-    if (this.mc && this.mapCacheTicks > 0 && !this.round && t >= this.nextMapFlush) { this.nextMapFlush = t + this.mapCacheTicks; void this.flushMapCache(false); }
+    // ADR-919: never stack chunk encoding on top of a heavy persist.track() tick (e.g. world entry
+    // or bulk chunk spawn) — subtract track() time from this tick's encode budget and defer encoding
+    // to the next tick when track() already used the budget.
+    if (this.round) {
+      const rem = this.budget - this.tickMs;
+      if (!Number.isFinite(this.budget) || rem > 0.5) this.continueRound(Number.isFinite(this.budget) ? rem : this.budget);
+    }
+    if (this.mc && this.mapCacheTicks > 0 && !this.round && t >= this.nextMapFlush && (!Number.isFinite(this.budget) || this.tickMs < this.budget)) { this.nextMapFlush = t + this.mapCacheTicks; void this.flushMapCache(false); }
   }
   /**
    * ADR-827: queues the region plans built since the last flush (one per call unless `all`, so the structured-clone
@@ -613,7 +619,7 @@ export class WorldPersistence {
     r.encodeMs += this.now() - t0;
     // ADR-918: if encoding the last chunk(s) already used this tick's budget, encode the
     // shared metadata/social tail on the next tick. The round stays open and atomic.
-    if (!r.queue.length && n > 0 && Number.isFinite(budgetMs) && this.now() - t0 >= budgetMs) {
+    if (!r.queue.length && n > 0 && Number.isFinite(budgetMs) && this.now() - t0 >= budgetMs * 0.5) {
       if (part.length || records.length || deletes.length) r.batch.append({ chunks: part, ...(records.length ? { records } : {}), ...(deletes.length ? { deleteRecords: deletes } : {}) });
       return undefined;
     }
