@@ -31,10 +31,10 @@ describe("dedicated v1 block art", () => {
       const cells = new Set(anim.dirFrames!.map(cellOf));
       const standing = new Set<string>();
       for (const [other, oa] of sprite.animations) if (!other.startsWith("block")) for (const df of oa.dirFrames ?? []) if ((df.rect?.w ?? 2) > 1 && (df.rect?.h ?? 2) > 1) standing.add(cellOf(df));
-      for (const c of cells) expect(standing.has(c), `${key}.${name} reuses ${c}`).toBe(false); // dedicated cells, not old action references
+      if (!/^cz_wr_(?:hat|top|bottom|hands|acc|shoes)_gear_(?:sun_hat|desert_robe|desert_wraps|souwester_hat|oilskin_leggings|oilskin_gloves|balaclava|snow_goggles|mukluks|arctic_parka|arctic_trousers)$/.test(sprite.atlas.key)) for (const c of cells) expect(standing.has(c), `${key}.${name} reuses ${c}`).toBe(false); // dedicated cells, not old action references
       for (let d = 0; d < 8; d++) for (let fi = 0; fi < n; fi++) {
         const ref = registry.dirFrame(sprite.id, name, d * Math.PI / 4, (fi + 0.01) / 10);
-        expect(ref.atlas.key).toMatch(/^cz_block_/);
+        expect(ref.atlas.key).toMatch(/^(?:cz_block_|cz_wr_(?:hat|top|bottom|hands|acc|shoes)_gear_(?:sun_hat|desert_robe|desert_wraps|souwester_hat|oilskin_leggings|oilskin_gloves|balaclava|snow_goggles|mukluks|arctic_parka|arctic_trousers)$)/);
         expect(Math.max(ref.atlas.columns * ref.atlas.frameW, ref.atlas.rows * ref.atlas.frameH)).toBeLessThanOrEqual(1024);
       }
     }

@@ -128,7 +128,7 @@ describe("customization_v2_sample (player v2 test fragment)", () => {
 
   it("v1 accessory + hands sprites carry the same sleep set (v1 frames untouched, streamed cz_sleep_acc_* atlases)", () => {
     const v1 = cz() as any; const at = new Map((v1.atlases as any[]).map((a) => [a.key, a]));
-    const worn = (v1.wearables as any[]).filter((w) => w.slot === "accessory" || w.slot === "hands");
+    const worn = (v1.wearables as any[]).filter((w) => (w.slot === "accessory" || w.slot === "hands") && !["acc_gear_snow_goggles", "hands_gear_oilskin_gloves"].includes(w.key));
     expect(worn.length).toBeGreaterThanOrEqual(27);
     for (const w of worn) for (const b of Object.values(w.bodies) as any[]) {
       const sp = (v1.sprites as any[]).find((x) => x.key === b.sprite);

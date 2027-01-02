@@ -31,7 +31,7 @@ describe("ADR-555 wear shards out of the boot manifest", () => {
     const bootReg = boot.result.registry, fullReg = full.result.registry;
     expect(bootReg.ids.sprites.tryId("cz_top_tee_male")).toBeUndefined();
     expect(bootReg.ids.sprites.tryId("cz_face_smile_male")).toBeUndefined();
-    expect(bootReg.size).toBe(fullReg.size - 596); // ADR-713: wear-sprite delta was 428 before the 14 facial-hair sprites were removed
+    expect(bootReg.size).toBe(fullReg.size - 618); // ADR-713: wear-sprite delta was 428 before the 14 facial-hair sprites were removed
     for (const s of bootReg.allSprites()) expect(fullReg.ids.sprites.tryId(s.key)).toBe(s.id);
     expect(bootReg.ids.sprites.tryId("body_male")).toBe(fullReg.ids.sprites.tryId("body_male"));
     expect(bootReg.ids.sprites.tryId("body_female")).toBe(fullReg.ids.sprites.tryId("body_female"));
@@ -52,10 +52,10 @@ describe("ADR-555 wear shards out of the boot manifest", () => {
     const full = await loadMergedPackManifest();
     const io = { get: nodeGet, artUrl: ART_URL, lock: boot.result.lock };
     const top = await loadWearShard(boot.result.registry, "top", io);
-    expect(top).toMatchObject({ category: "top", sprites: 128, atlases: 44, wearables: 33 });
+    expect(top).toMatchObject({ category: "top", sprites: 132, atlases: 46, wearables: 35 });
     const bootReg = boot.result.registry, fullReg = full.result.registry;
     expect(bootReg.ids.sprites.tryId("cz_top_tee_male")).toBe(fullReg.ids.sprites.tryId("cz_top_tee_male"));
-    expect(bootReg.cosmetics!.size).toBe(33);
+    expect(bootReg.cosmetics!.size).toBe(35);
     expect(bootReg.cosmetics!.byKey("top_tee")).toBeDefined();
     // The remaining eight shards converge exactly: every sprite id, the cosmetics catalog
     // (size + hash) and the registry hash all equal the full merge.
@@ -63,7 +63,7 @@ describe("ADR-555 wear shards out of the boot manifest", () => {
     expect(bootReg.size).toBe(fullReg.size);
     for (const s of fullReg.allSprites()) expect(bootReg.ids.sprites.tryId(s.key)).toBe(s.id);
     expect(bootReg.cosmetics!.size).toBe(fullReg.cosmetics!.size);
-    expect(bootReg.cosmetics!.size).toBe(229); // ADR-713: 170 wearables before the 7 facial-hair faces were removed
+    expect(bootReg.cosmetics!.size).toBe(240); // ADR-713: 170 wearables before the 7 facial-hair faces were removed
     expect(cosmeticsHashes(bootReg.cosmetics)).toEqual(cosmeticsHashes(fullReg.cosmetics));
     expect(bootReg.hash).toBe(fullReg.hash);
     // Wear atlas images resolve exactly as the full merge resolves them (absolute pathnames).

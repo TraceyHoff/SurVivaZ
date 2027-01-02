@@ -23,8 +23,8 @@
   {
    "category": "hat",
    "file": "manifest.customization.hat.json",
-   "bytes": 11534877,
-   "sha": "6e1fba1c8a2b68f30ee0bcb926eda91739c427ec833ad9436bcb50e76eff1c5b"
+   "bytes": 12655251,
+   "sha": "886c1f2f100a24ab9b87eb0efb10a2315c3ae913ce70fc40c990edf8b1b2d484"
   },
   {
    "category": "top",
@@ -35,26 +35,26 @@
   {
    "category": "top",
    "file": "manifest.customization.top.2.json",
-   "bytes": 2997557,
-   "sha": "f3765422d4650c6b651ba881539686c261c1c5cfa7399ee26f1a801721fef52a"
+   "bytes": 3750325,
+   "sha": "710524415580c4602ab44f0cc420fc671f6554f0e821019f5ac1fbf97cc836ee"
   },
   {
    "category": "bottom",
    "file": "manifest.customization.bottom.json",
-   "bytes": 10779295,
-   "sha": "0fd209e9c867061820a48db3d2f718431c6769f0fbf3b2a329ac697520c86ed4"
+   "bytes": 11939301,
+   "sha": "3b78139f76010a325b043110cfe2c2c407e38ff3edff30874312b2d5d0b7b1c8"
   },
   {
    "category": "shoes",
    "file": "manifest.customization.shoes.json",
-   "bytes": 10789930,
-   "sha": "f0ea879d44ee1c25e8abb797ba3756615673ea916c153f857ac72f90b646a8d7"
+   "bytes": 11161798,
+   "sha": "3214223cf7ef5bffce909340b228bc12a9a4fa462dea171548b3e13520fa1359"
   },
   {
    "category": "accessory",
    "file": "manifest.customization.accessory.json",
-   "bytes": 6159336,
-   "sha": "ae2ed8e2d8048d417568b553d6921dfb56015a8edc433a2d025553e3fcc265dd"
+   "bytes": 6533893,
+   "sha": "b8831db535068a2b5d3c3908ebf56121921e0db77743822cf5045645385d2c28"
   },
   {
    "category": "face",
@@ -71,8 +71,8 @@
   {
    "category": "hands",
    "file": "manifest.customization.hands.json",
-   "bytes": 6749564,
-   "sha": "b30c37d573c70876cf360e9cf7f48e758ddfd27512d01d00f7dd668a1314c29c"
+   "bytes": 7132575,
+   "sha": "1e997f1f250ee0cbc7a20a97c2929e4bc650458507f903cc6ebb36e82a0f2fe4"
   }
  ]
 }

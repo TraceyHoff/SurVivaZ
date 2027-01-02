@@ -1,1 +1,180 @@
-{"$comment":"ADR-790: fermentation barrel. Layout only — the atlas is painted at runtime by apps/client/src/adr790-art.ts (no binary ships through the snapshot route). Cells are 64x128 (the ADR-608 geometry: anchor 0.5/0.859375, ground line 110, 53px = 1.75m); frames are [rotation][damage stage], row 4 the idle alt frames (the tap drip falls).","atlases":[{"columns":4,"frameH":128,"frameW":64,"image":"../nature/atlases/nature_icons.png","key":"adr790_barrel","ktx2":"../nature/atlases/nature_icons.ktx2","rows":5}],"sprites":[{"anchor":{"x":0.5,"y":0.859375},"animations":{"idle":{"fps":2,"frames":[0,16],"loop":true,"rotations":[[0,16],[4,17],[8,18],[12,19]]}},"atlas":"adr790_barrel","building":{"footprint":{"h":1,"w":1},"frames":[[0,1,2,3],[4,5,6,7],[8,9,10,11],[12,13,14,15]],"layer":2,"piece":"fermentation_barrel"},"category":"building","key":"fermentation_barrel","rotationArt":"unique4"}]}
+{
+  "$comment": "ADR-790: fermentation barrel. Layout only — the atlas is painted at runtime by apps/client/src/adr790-art.ts (no binary ships through the snapshot route). Cells are 64x128 (the ADR-608 geometry: anchor 0.5/0.859375, ground line 110, 53px = 1.75m); frames are [rotation][damage stage], row 4 the idle alt frames (the tap drip falls).",
+  "atlases": [
+    {
+      "columns": 4,
+      "frameH": 128,
+      "frameW": 64,
+      "image": "atlases/adr790_barrel.png",
+      "key": "adr790_barrel",
+      "ktx2": "atlases/adr790_barrel.ktx2",
+      "rows": 5,
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/adr790_barrel@2x.png",
+          "ktx2": "atlases/adr790_barrel@2x.ktx2"
+        }
+      ]
+    },
+    {
+      "key": "adr790_icons",
+      "image": "atlases/adr790_icons.png",
+      "ktx2": "atlases/adr790_icons.ktx2",
+      "pages": [
+        {
+          "scale": 2,
+          "image": "atlases/adr790_icons@2x.png",
+          "ktx2": "atlases/adr790_icons@2x.ktx2"
+        }
+      ],
+      "frameW": 32,
+      "frameH": 32,
+      "columns": 8,
+      "rows": 1,
+      "residency": "stream"
+    }
+  ],
+  "sprites": [
+    {
+      "anchor": {
+        "x": 0.5,
+        "y": 0.859375
+      },
+      "animations": {
+        "idle": {
+          "fps": 2,
+          "frames": [
+            0,
+            16
+          ],
+          "loop": true,
+          "rotations": [
+            [
+              0,
+              16
+            ],
+            [
+              4,
+              17
+            ],
+            [
+              8,
+              18
+            ],
+            [
+              12,
+              19
+            ]
+          ]
+        }
+      },
+      "atlas": "adr790_barrel",
+      "building": {
+        "footprint": {
+          "h": 1,
+          "w": 1
+        },
+        "frames": [
+          [
+            0,
+            1,
+            2,
+            3
+          ],
+          [
+            4,
+            5,
+            6,
+            7
+          ],
+          [
+            8,
+            9,
+            10,
+            11
+          ],
+          [
+            12,
+            13,
+            14,
+            15
+          ]
+        ],
+        "layer": 2,
+        "piece": "fermentation_barrel"
+      },
+      "category": "building",
+      "key": "fermentation_barrel",
+      "rotationArt": "unique4"
+    },
+    {
+      "key": "berry_wine",
+      "category": "item",
+      "atlas": "adr790_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "fps": 1,
+          "frames": [
+            0
+          ]
+        }
+      }
+    },
+    {
+      "key": "ale",
+      "category": "item",
+      "atlas": "adr790_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "fps": 1,
+          "frames": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "key": "apple_cider",
+      "category": "item",
+      "atlas": "adr790_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "fps": 1,
+          "frames": [
+            2
+          ]
+        }
+      }
+    },
+    {
+      "key": "mead",
+      "category": "item",
+      "atlas": "adr790_icons",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "animations": {
+        "idle": {
+          "fps": 1,
+          "frames": [
+            3
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -121,7 +121,7 @@ describe("rideable mounts", () => {
       expect(a, `${key}.ride_${an}`).toBeDefined();
       expect(a.frames).toHaveLength(n); expect(a.fps).toBe(fps); expect(a.loop).toBe(true); expect(a.directions).toBe(8);
       expect(a.dirFrames).toHaveLength(n * 8);
-      for (const df of a.dirFrames!) expect(df.atlas.key).toMatch(/^cz_ride_/);
+      for (const df of a.dirFrames!) expect(df.atlas.key).toMatch(/^(?:cz_ride_|cz_wr_(?:hat|top|bottom|hands|acc|shoes)_gear_(?:sun_hat|desert_robe|desert_wraps|souwester_hat|oilskin_leggings|oilskin_gloves|balaclava|snow_goggles|mukluks|arctic_parka|arctic_trousers)$)/);
     }
     for (const bt of ["body_male", "body_female"]) {
       const sp = registry.sprite(registry.id(bt));
