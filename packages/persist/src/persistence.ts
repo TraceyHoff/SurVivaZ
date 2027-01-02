@@ -211,6 +211,8 @@ export class WorldPersistence {
   private online = new Map<string, { entity: Entity; name: string }>();
   private quiet = false;
   private tickMs = 0;
+  private deferredEncodes = 0;
+  private deferredMapFlushes = 0;
   /** Encode cost model for the per-tick budget: ms ~= msBase + msPerPiece * anchored pieces + msPerEntity *
    *  persistent entities (all EWMAs, conservative starts). ADR-795: the entity term is new — encode()
    *  serialises every persistent entity in the chunk, so an entity-dense chunk (ruin, herd, base) with
@@ -558,9 +560,26 @@ export class WorldPersistence {
     // to the next tick when track() already used the budget.
     if (this.round) {
       const rem = this.budget - this.tickMs;
-      if (!Number.isFinite(this.budget) || rem > 0.5) this.continueRound(Number.isFinite(this.budget) ? rem : this.budget);
+      if (!Number.isFinite(this.budget) || this.budget <= 0.5) {
+        // A zero budget is the minimum-progress mode: encode one chunk per tick.
+        this.deferredEncodes = 0;
+        this.continueRound(this.budget);
+      } else if (rem > 0.5) {
+        this.deferredEncodes = 0;
+        this.continueRound(rem);
+      } else if (++this.deferredEncodes > 3) {
+        // Sustained heavy tracking must not starve an autosave forever.
+        this.deferredEncodes = 0;
+        this.continueRound(0);
+      }
     }
-    if (this.mc && this.mapCacheTicks > 0 && !this.round && t >= this.nextMapFlush && (!Number.isFinite(this.budget) || this.tickMs < this.budget)) { this.nextMapFlush = t + this.mapCacheTicks; void this.flushMapCache(false); }
+    if (this.mc && this.mapCacheTicks > 0 && !this.round && t >= this.nextMapFlush) {
+      if (!Number.isFinite(this.budget) || this.tickMs < this.budget || ++this.deferredMapFlushes > 3) {
+        this.deferredMapFlushes = 0;
+        this.nextMapFlush = t + this.mapCacheTicks;
+        void this.flushMapCache(false);
+      }
+    }
   }
   /**
    * ADR-827: queues the region plans built since the last flush (one per call unless `all`, so the structured-clone

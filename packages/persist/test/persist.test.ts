@@ -98,7 +98,9 @@ describe("chunk round trip", () => {
     for (let cy = -1; cy <= 1; cy++) for (let cx = -1; cx <= 1; cx++) a.chunks.setTile(cx * 32 + 1, cy * 32 + 1, 50);
     const c = spawnCrate(a.world, 16, 16, 1); step(a.world);
     expect(a.persist.beginRound()).toBe(true);
-    while (!store.readChunk("0,0")) step(a.world); // encoded chunk by chunk; stop right after 0,0 (with the crate)
+    let ticks = 0;
+    while (!store.readChunk("0,0") && ticks++ < 100) step(a.world); // encoded chunk by chunk; stop right after 0,0 (with the crate)
+    expect(store.readChunk("0,0")).toBeDefined();
     expect(a.persist.roundInProgress).toBe(true);
     const done = ["-1,-1", "0,-1", "1,-1", "-1,0", "1,0", "-1,1", "0,1", "1,1"].find((k) => store.readChunk(k));
     const dest = done ? WorldPersistenceCoords(done) : { cx: 1, cy: 1 };
