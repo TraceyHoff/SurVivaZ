@@ -222,11 +222,28 @@ function legacySameFeature(seed: number, h: Discovery, id: string): boolean {
   return !!f && f.id === id;
 }
 
-/** ADR-892: authority-side visit watcher — checks each player a few times a second. */
+const lastGeoVisitPos = new WeakMap<World, Map<Entity, { x: number; y: number; tick: number }>>();
+const GEO_VISIT_RECHECK_DIST2 = 4 * 4; // 4 tiles (GEO_VISIT_MARGIN is 20 tiles)
+/** ADR-917: a player who moved < 4 tiles is still re-checked this often (ticks), so standing still inside a
+ *  feature is discovered even when the first check ran before its region was warm (cold regions read as no feature). */
+const GEO_VISIT_STATIONARY_RECHECK_TICKS = 20;
+
+/** ADR-892/917: authority-side visit watcher — skips players who moved < 4 tiles since their last check,
+ *  unless that check is >= 1 s old. */
 export function geologicalDiscoveryVisitSystem(world: World): void {
   if (!isAuthority(world) || world.isReplaying || !world.isRegistered(Discoveries)) return;
+  let seen = lastGeoVisitPos.get(world);
+  if (!seen) { seen = new Map(); lastGeoVisitPos.set(world, seen); }
   for (const e of world.query([Transform, Progression])) {
     const t = world.get(e, Transform)!;
+    const prev = seen.get(e);
+    if (prev) {
+      const dx = t.x - prev.x, dy = t.y - prev.y;
+      if (dx * dx + dy * dy < GEO_VISIT_RECHECK_DIST2 && world.tick - prev.tick < GEO_VISIT_STATIONARY_RECHECK_TICKS) continue;
+      prev.x = t.x; prev.y = t.y; prev.tick = world.tick;
+    } else {
+      seen.set(e, { x: t.x, y: t.y, tick: world.tick });
+    }
     recordVisitedGeologicalDiscoveries(world, e, t.x, t.y);
   }
 }

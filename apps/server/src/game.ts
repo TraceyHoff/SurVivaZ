@@ -1,4 +1,4 @@
-import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes, Dead, CraftCompleted, PiecePlaced, ItemConsumed, Died, DiscoveryMade, Respawned, CHRONICLE, CHRONICLE_ONCE, worldDays, hasDisease, maxSkillLevelOf, worldSeason, VitalsState, isBedKey, AbandonedSite, Health, Worker, type ChronicleEntry } from "@engine/gameplay";
+import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes, bindGeologicalGenerator, Dead, CraftCompleted, PiecePlaced, ItemConsumed, Died, DiscoveryMade, Respawned, CHRONICLE, CHRONICLE_ONCE, worldDays, hasDisease, maxSkillLevelOf, worldSeason, VitalsState, isBedKey, AbandonedSite, Health, Worker, type ChronicleEntry } from "@engine/gameplay";
 import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
@@ -244,6 +244,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // regions the player's streaming / ADR-546 precompute warmed — and never build a cold region mid-tick (a 1536-tile
   // region build is ~1 s on a desktop core, seconds on a phone, and froze the singleplayer worker server).
   world.setResource(SharedWorldGenRes, { gen: generator, noColdBuilds: true });
+  bindGeologicalGenerator(seed, generator); // ADR-917: reuse warmed region plans in geologicalDiscoveryVisits
   // ADR-845: the seed screen already computed this seed's spawn points + region plans (off the UI thread): install them first, so the
   // cache below and computeSpawnPoints / the first chunk reads find them. Only a matching seed + plan-compatible generator takes them.
   const handoff = o.worldgenHandoff?.take();

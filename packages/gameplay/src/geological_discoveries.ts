@@ -77,15 +77,35 @@ interface SeedCtx {
   tileFeature: Map<string, string | null>;
   microByChunk: Map<string, GeologicalFeature[]>;
   /** ADR-902: warm-tile micro-biome id cache (mbIdAt was uncached; crag probe grid re-sampled ~289 tiles per visit check). */
-  mbId: Map<string, number>;
+  mbId: Map<number, number>;
 }
 const seeds = new Map<number, SeedCtx>();
+const boundGens = new Map<number, ProceduralGenerator>();
+
+/**
+ * ADR-917: bind the world's already-warmed ProceduralGenerator so geological discovery checks
+ * reuse its cached starter/region plans instead of constructing a duplicate cold generator and
+ * re-planning region (0, 0) (~1–2 s server tick spike on phone).
+ */
+export function bindGeologicalGenerator(seed: number, gen: ProceduralGenerator): void {
+  const s = seed >>> 0;
+  boundGens.set(s, gen);
+  const existing = seeds.get(s);
+  if (existing && existing.gen !== gen) {
+    existing.gen = gen;
+    existing.layouts.clear();
+    existing.unsited.clear();
+    existing.water.clear();
+    existing.mbId.clear();
+  }
+}
+
 function ctxFor(seed: number): SeedCtx {
   const s = seed >>> 0;
   let c = seeds.get(s);
   if (!c) {
     if (seeds.size >= 4) seeds.delete(seeds.keys().next().value!);
-    c = { gen: new ProceduralGenerator({ seed: s }), layouts: new Map(), unsited: new Set(), water: new Map(), micro: new Map(), tileFeature: new Map(), microByChunk: new Map(), mbId: new Map() };
+    c = { gen: boundGens.get(s) ?? new ProceduralGenerator({ seed: s }), layouts: new Map(), unsited: new Set(), water: new Map(), micro: new Map(), tileFeature: new Map(), microByChunk: new Map(), mbId: new Map() };
     seeds.set(s, c);
   }
   return c;
@@ -176,7 +196,7 @@ function mbIdAt(seed: number, tx: number, ty: number): number {
   // The visit check probes a 17x17 crag grid + margin ring every run; uncached
   // sampleMicroBiome per probe was the 101.6 ms geologicalDiscoveryVisits spike.
   if (!gen.regionWarm(tx, ty)) return 0;
-  const key = `${tx},${ty}`;
+  const key = (tx + 0x100000) * 0x200000 + (ty + 0x100000);
   const hit = c.mbId.get(key); if (hit !== undefined) return hit;
   const t = gen.tileAt(tx, ty);
   let id = 0;
@@ -257,25 +277,6 @@ function microFeaturesInChunk(seed: number, cx: number, cy: number): GeologicalF
   return out;
 }
 
-/** Candidate micro-biome features near a point: planned pockets in the surrounding cells, plus ridge crags. */
-function microFeaturesNear(seed: number, px: number, py: number, range: number): GeologicalFeature[] {
-  const out: GeologicalFeature[] = [];
-  const ids = new Set<string>();
-  const add = (f: GeologicalFeature | undefined): void => { if (f && !ids.has(f.id)) { ids.add(f.id); out.push(f); } };
-  const c0x = Math.floor((px - range) / MICRO_BIOME_CELL), c1x = Math.floor((px + range) / MICRO_BIOME_CELL);
-  const c0y = Math.floor((py - range) / MICRO_BIOME_CELL), c1y = Math.floor((py + range) / MICRO_BIOME_CELL);
-  for (let cy = c0y; cy <= c1y; cy++) for (let cx = c0x; cx <= c1x; cx++) {
-    const p = microBiomePocketAt(seed, cx, cy);
-    if (!p || p.id === MicroBiomeId.HotSprings) continue;
-    add(microFeatureAt(seed, p.px, p.py, p.id));
-  }
-  // Ridge crags (noise pockets on high ground) are not planned pockets: probe a coarse grid.
-  for (let y = Math.floor(py - range); y <= py + range; y += 6) for (let x = Math.floor(px - range); x <= px + range; x += 6) {
-    add(microFeatureAt(seed, x, y, MicroBiomeId.HighlandCrag));
-  }
-  return out;
-}
-
 /** Visiting a micro-biome: standing in it, or within the margin of one of its tiles. */
 function microNear(seed: number, f: GeologicalFeature, px: number, py: number): boolean {
   const id = KIND_MICRO[f.kind]!;
@@ -305,11 +306,34 @@ export function isVisitingFeature(seed: number, f: GeologicalFeature, px: number
 /** Major geological features the player at (px, py) is currently visiting. */
 export function visitedGeologicalFeatures(seed: number, px: number, py: number): GeologicalFeature[] {
   const out: GeologicalFeature[] = [];
+  const seen = new Set<string>();
   const r0x = regionOfTile(px - 420), r1x = regionOfTile(px + 420), r0y = regionOfTile(py - 420), r1y = regionOfTile(py + 420);
   for (let ry = r0y; ry <= r1y; ry++) for (let rx = r0x; rx <= r1x; rx++) {
     for (const f of regionWaterFeatures(seed, rx, ry)) if (isVisitingFeature(seed, f, px, py)) out.push(f);
   }
-  for (const f of microFeaturesNear(seed, px, py, 48)) if (isVisitingFeature(seed, f, px, py)) out.push(f);
+  // Planned micro-biome pockets (cheap cell hash): check surrounding cells within 48 tiles.
+  const c0x = Math.floor((px - 48) / MICRO_BIOME_CELL), c1x = Math.floor((px + 48) / MICRO_BIOME_CELL);
+  const c0y = Math.floor((py - 48) / MICRO_BIOME_CELL), c1y = Math.floor((py + 48) / MICRO_BIOME_CELL);
+  for (let cy = c0y; cy <= c1y; cy++) for (let cx = c0x; cx <= c1x; cx++) {
+    const p = microBiomePocketAt(seed, cx, cy);
+    if (!p || p.id === MicroBiomeId.HotSprings) continue;
+    const f = microFeatureAt(seed, p.px, p.py, p.id);
+    if (f && !seen.has(f.id) && isVisitingFeature(seed, f, px, py)) { seen.add(f.id); out.push(f); }
+  }
+  // ADR-917: Ridge crags only qualify as visited when a crag tile lies within GEO_VISIT_MARGIN (20)
+  // tiles of (px, py). Probing a circular radius of GEO_VISIT_MARGIN at step 4 (~81 points vs the
+  // old 17x17 = 289-point box over 48 tiles) avoids ~3.5x probe overhead and never flood-fills crags
+  // outside the visit margin; any qualifying crag hit here is already within GEO_VISIT_MARGIN.
+  const R = GEO_VISIT_MARGIN, R2 = R * R;
+  const fx = Math.floor(px), fy = Math.floor(py);
+  // Same lattice as microNear (step 4), so a crag tile microNear would accept is never skipped by the probe.
+  for (let dy = -R; dy <= R; dy += MB_STEP) for (let dx = -R; dx <= R; dx += MB_STEP) {
+    if (dx * dx + dy * dy > R2) continue;
+    const f = microFeatureAt(seed, fx + dx, fy + dy, MicroBiomeId.HighlandCrag);
+    if (f && !seen.has(f.id)) { seen.add(f.id); out.push(f); }
+  }
+  const ownCrag = microFeatureAt(seed, fx, fy, MicroBiomeId.HighlandCrag);
+  if (ownCrag && !seen.has(ownCrag.id)) { seen.add(ownCrag.id); out.push(ownCrag); }
   return out;
 }
 
