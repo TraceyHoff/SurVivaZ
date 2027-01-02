@@ -20,6 +20,8 @@ export interface ServerTelemetry {
   deferredLastTick?: number; deferredDistinct?: number; oldestDeferredAgeTicks?: number;
   tickWorstAgeMs: number; topSystem: string; topSystemMs: number;
   worstTickSystems?: string;
+  /** ADR-924: worst single server.chunks tick (ms), its sub-timer breakdown, and cumulative incremental prep slices. */
+  chunksWorstMs?: number; chunksWorstDetail?: string; chunkPrepSlices?: number;
   persist?: PersistTelemetry;
   /** ADR-896: server input-queue drops summed over sessions (diag). */
   inputDrops?: number;

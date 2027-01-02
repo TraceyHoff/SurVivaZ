@@ -1222,6 +1222,10 @@ export const SPAWN_BUILDING_CLEAR = 96;
 /** The seed's real spawn points, computed once per seed (the same plain-generator points the menu and
  * the authority install — see ai/travel.ts's seededGenerator precedent). */
 const spawnPointsBySeed = new Map<number, readonly { x: number; y: number }[]>();
+/** ADR-924: share the authority's already-computed spawn points so nearSpawn never builds a cold ProceduralGenerator inside server.chunks. */
+export function bindAbandonedSpawnPoints(seed: number, pts: readonly { x: number; y: number }[]): void {
+  spawnPointsBySeed.set(seed, pts);
+}
 function spawnPointsForSeed(seed: number): readonly { x: number; y: number }[] {
   let pts = spawnPointsBySeed.get(seed);
   if (!pts) { pts = computeSpawnPoints(new ProceduralGenerator({ seed })); spawnPointsBySeed.set(seed, pts); }
@@ -1711,6 +1715,10 @@ export const _abandonedStampsInternal = {
  * the worldgen already seeds for them.
  */
 const benchGensBySeed = new Map<number, ProceduralGenerator>();
+/** ADR-924: share the authority's warmed ProceduralGenerator so stampAbandonedChunk / planAbandonedChunk / benchOriginRanges never rebuild cold 1536-tile regions synchronously inside server.chunks. */
+export function bindAbandonedGenerator(seed: number, gen: ProceduralGenerator): void {
+  benchGensBySeed.set(seed, gen);
+}
 function benchGenForSeed(seed: number): ProceduralGenerator {
   let g = benchGensBySeed.get(seed);
   if (!g) { g = new ProceduralGenerator({ seed }); benchGensBySeed.set(seed, g); }

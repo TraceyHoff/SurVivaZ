@@ -53,6 +53,8 @@ export type ChunkUnloadHook = (chunk: Chunk) => void;
 export class ChunkManager extends TileMap {
   readonly loadRadius: number; readonly unloadMargin: number; readonly cacheSize: number; readonly maxLoads: number;
   readonly playerChunksPerBotChunk: number;
+  /** ADR-924: per-update() sub-timers (updated in-place, zero allocations) for ?diag=1 chunk attribution. */
+  readonly lastUpdateStats = { installCount: 0, installMs: 0, prepCalled: 0, prepMs: 0, loadCount: 0, loadMs: 0, evictCount: 0, evictMs: 0 };
   private sources = new Map<number, InterestSource>();
   private active = new Set<ChunkKey>();
   /** ADR-546: last seen position per source + the movement heading derived from it (unit vector,
@@ -206,6 +208,8 @@ export class ChunkManager extends TileMap {
     let n = 0; const started = performance.now();
     const budgetMs = this.opts.maxLoadTimeMs ?? Infinity;
     let lastChunkMs = 0; // wall time the chunk just loaded this update cost
+    const us = this.lastUpdateStats;
+    us.installCount = 0; us.installMs = 0; us.prepCalled = 0; us.prepMs = 0; us.loadCount = 0; us.loadMs = 0; us.evictCount = 0; us.evictMs = 0;
     // ADR-894: drain resolved async installs first, FIFO by resolution order, under the SAME budget
     // (shared n/started/lastChunkMs, same ADR-379 after-install + predictive checks) the dispatch
     // loop below uses — an install counts toward maxLoads like a sync load, and its onLoad hook cost
@@ -219,6 +223,7 @@ export class ChunkManager extends TileMap {
       const e = this.takeInstall(); if (!e) continue;
       this.install(e.k, e.cx, e.cy, e.g); n++;
       lastChunkMs = performance.now() - t0;
+      us.installCount++; us.installMs += lastChunkMs;
     }
     while (this.pending.length && n < this.maxLoads) {
       const elapsed = performance.now() - started;
@@ -227,11 +232,18 @@ export class ChunkManager extends TileMap {
       const k = this.pending.shift()!; if (!want.has(k) || this.chunks.has(k) || this.inflight.has(k) || this.installQueued.has(k)) continue;
       const { cx, cy } = parseChunkKey(k);
       const t0 = performance.now();
-      if (this.opts.prepareChunk && !this.opts.prepareChunk(cx, cy)) {
-        this.pending.unshift(k);
-        lastChunkMs = performance.now() - t0;
-        break;
+      if (this.opts.prepareChunk) {
+        const pt0 = performance.now();
+        const ready = this.opts.prepareChunk(cx, cy);
+        const pdt = performance.now() - pt0;
+        us.prepCalled++; us.prepMs += pdt;
+        if (!ready) {
+          this.pending.unshift(k);
+          lastChunkMs = performance.now() - t0;
+          break;
+        }
       }
+      const lt0 = performance.now();
       const g = this.opts.provider.load(cx, cy); n++;
       if (g instanceof Promise) {
         const tok = ++this.token; this.inflight.set(k, tok);
@@ -247,15 +259,18 @@ export class ChunkManager extends TileMap {
         lastChunkMs = performance.now() - t0; // async dispatch is cheap; it must not block further dispatches
       } else {
         this.install(k, cx, cy, g);
+        us.loadCount++; us.loadMs += performance.now() - lt0;
         lastChunkMs = performance.now() - t0;
       }
     }
     const maxEvict = this.opts.maxEvictionsPerUpdate ?? Infinity;
     let evicted = 0;
+    const et0 = this.lru.size > this.cacheSize ? performance.now() : 0;
     while (this.lru.size > this.cacheSize && (evicted < maxEvict || this.lru.size > this.cacheSize + 32)) {
       this.evict(this.lru.keys().next().value!);
       evicted++;
     }
+    if (evicted > 0) { us.evictCount = evicted; us.evictMs = performance.now() - et0; }
   }
   /** Force-unload a chunk (fires onUnload). */
   evict(k: ChunkKey): void {

@@ -1,4 +1,4 @@
-import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes, bindGeologicalGenerator, Dead, CraftCompleted, PiecePlaced, ItemConsumed, Died, DiscoveryMade, Respawned, CHRONICLE, CHRONICLE_ONCE, worldDays, hasDisease, maxSkillLevelOf, worldSeason, VitalsState, isBedKey, AbandonedSite, Health, Worker, type ChronicleEntry } from "@engine/gameplay";
+import { dismountOnLeave, installMountCommands, installRopeCommands, MountEvent, SharedWorldGenRes, bindGeologicalGenerator, bindAbandonedGenerator, bindAbandonedSpawnPoints, Dead, CraftCompleted, PiecePlaced, ItemConsumed, Died, DiscoveryMade, Respawned, CHRONICLE, CHRONICLE_ONCE, worldDays, hasDisease, maxSkillLevelOf, worldSeason, VitalsState, isBedKey, AbandonedSite, Health, Worker, type ChronicleEntry } from "@engine/gameplay";
 import { MountEventEvt, ChronicleEvt } from "./protocol.js";
 import { friendSpawn } from "./friend-spawn.js";
 import { giveSandboxKit, sandboxPetKit, sandboxPetCorner, sandboxSpawn } from "./sandbox.js";
@@ -76,6 +76,8 @@ export interface ServerTelemetry {
   topSystem: string; topSystemMs: number;
   /** ADR-919: top systems that ran inside the retained window's worst tick (recorded from tick 0). */
   worstTickSystems?: string;
+  /** ADR-924: worst single server.chunks tick (ms), its sub-timer breakdown, and cumulative incremental prep slices. */
+  chunksWorstMs?: number; chunksWorstDetail?: string; chunkPrepSlices?: number;
   persist?: PersistTelemetry;
   /** ADR-896: server input-queue drops summed over sessions (diag). */
   inputDrops?: number;
@@ -247,6 +249,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // region build is ~1 s on a desktop core, seconds on a phone, and froze the singleplayer worker server).
   world.setResource(SharedWorldGenRes, { gen: generator, noColdBuilds: true });
   bindGeologicalGenerator(seed, generator); // ADR-917: reuse warmed region plans in geologicalDiscoveryVisits
+  bindAbandonedGenerator(seed, generator); // ADR-924: reuse warmed region plans in stampAbandonedChunk / planAbandonedChunk
   // ADR-845: the seed screen already computed this seed's spawn points + region plans (off the UI thread): install them first, so the
   // cache below and computeSpawnPoints / the first chunk reads find them. Only a matching seed + plan-compatible generator takes them.
   const handoff = o.worldgenHandoff?.take();
@@ -258,6 +261,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
   const worldSpawn = o.spawnPoints?.length ? o.spawnPoints : computeSpawnPoints(generator);
   if (!o.spawnPoints?.length) warm.noteSpawnPoints(worldSpawn);
   setSpawnPoints(world, worldSpawn);
+  if (!o.spawnPoints?.length) bindAbandonedSpawnPoints(seed, worldSpawn); // ADR-924: reuse computed spawn points in nearSpawn
   // ADR-325: AI humans spawn over world-wide seeded points (built lazily on the first bot spawn); explicit spawnPoints
   // (tests / custom maps) keep AI humans on those points.
   const worldAiSpawn = o.aiSpawn !== "starters"; // ADR-325 (fixtures may keep the ADR-106 starter placement)
@@ -303,7 +307,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // fairness floor of one bot chunk per DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK player chunks, so bots
   // still load — ADR-370's nearest-first stays reverted: within each class the order is heading-ahead
   // first, then FIFO). The server chunk budget itself is unchanged (that's ADR-547's surface).
-  const chunks = new ChunkManager({ provider: persist?.provider ?? generator, loadRadius, unloadMargin: 1, cacheSize: 64, maxLoadsPerUpdate: 4, maxLoadTimeMs: 2, playerChunksPerBotChunk: DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, prepareChunk: (cx, cy) => generator.prepareChunkRegionStep(cx, cy), maxEvictionsPerUpdate: 4 });
+  const chunks = new ChunkManager({ provider: persist?.provider ?? generator, loadRadius, unloadMargin: 1, cacheSize: 64, maxLoadsPerUpdate: 4, maxLoadTimeMs: 2, playerChunksPerBotChunk: DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, prepareChunk: (cx, cy) => generator.prepareChunkRegionStep(cx, cy, 6), maxEvictionsPerUpdate: 4 });
   // ADR-428: node kinds are resource ids (worldgenBands), so spawn every kind the defs know — the old
   // 7-entry NODE_RESOURCES allowlist silently dropped every wild crop and fruit tree the generator
   // placed. Abandoned-site stamping on chunk load is preserved.
@@ -849,19 +853,43 @@ export function createGameServer(o: GameServerOptions): GameServer {
     return best;
   }
 
+  // ADR-924: per-tick sub-timer breakdown for the worst server.chunks tick (zero alloc on fast ticks).
+  let chunksWorstMs = 0, chunksWorstDetail = "", chunkPrepSlices = 0;
   // Streaming: players are the interest sources. Runs before persist.track (registered by attach below).
   world.addSystem("postSim", "server.chunks", () => {
+    const sysT0 = performance.now();
     // A watchtower's AOI bonus widens streaming too, so the extra chunks exist to be sent.
     // ADR-546: bots are deprioritised sources (priority 1) — the player's chunks drain first.
     for (const [cid, p] of players) { if (offStream.has(cid)) { chunks.removeSource(cid); continue; } const t = world.get(p.entity, Transform); if (t) chunks.setSource({ id: cid, x: t.x, y: t.y, radius: loadRadius + net.viewRadiusBonus(cid), priority: p.bot ? 1 : 0 }); }
+    generator.lastPreparedPiece = "";
     const chunkT0 = performance.now();
     chunks.update();
     const chunkMs = performance.now() - chunkT0;
-    // ADR-546/920: warm the siting plans of the regions the real players are about to enter (bots are
+    const us = chunks.lastUpdateStats;
+    const updPiece = generator.lastPreparedPiece;
+    if (us.prepCalled > 0 && us.prepMs > 0.1) chunkPrepSlices++;
+    // ADR-546/920/924: warm the siting plans of the regions the real players are about to enter (bots are
     // world-wide — warming around all of them would be wasted work). Skip on ticks where chunks.update()
     // already spent its load/warm budget so a region-plan piece never stacks on top of chunk work.
+    let preMs = 0, prePiece = "";
     if (chunkMs < 2) {
-      for (const p of players.values()) { if (p.bot) continue; const t = world.get(p.entity, Transform); if (t) generator.precomputeRegionPlans(t.x, t.y); }
+      const preT0 = performance.now();
+      generator.lastPreparedPiece = "";
+      for (const p of players.values()) {
+        if (p.bot) continue;
+        const rem = 4 - (performance.now() - preT0);
+        if (rem <= 0.2) break;
+        const t = world.get(p.entity, Transform);
+        if (t) generator.precomputeRegionPlans(t.x, t.y, rem);
+      }
+      preMs = performance.now() - preT0;
+      prePiece = generator.lastPreparedPiece;
+      if (prePiece && preMs > 0.1) chunkPrepSlices++;
+    }
+    const totalMs = performance.now() - sysT0;
+    if (totalMs > chunksWorstMs) {
+      chunksWorstMs = totalMs;
+      chunksWorstDetail = `upd=${chunkMs.toFixed(1)}(inst=${us.installCount}/${us.installMs.toFixed(1)} prep=${us.prepMs.toFixed(1)}${updPiece ? ":" + updPiece : ""} load=${us.loadCount}/${us.loadMs.toFixed(1)} ev=${us.evictCount}/${us.evictMs.toFixed(1)}) pre=${preMs.toFixed(1)}${prePiece ? ":" + prePiece : ""}`;
     }
   });
   persist?.attach(chunks);
@@ -975,6 +1003,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
       tickWorstAgeMs: worstAt >= 0 ? performance.now() - worstAt : -1,
       topSystem, topSystemMs,
       ...(worstIdx >= 0 && tickTops[worstIdx] !== undefined ? { worstTickSystems: tickTops[worstIdx]! } : {}),
+      ...(chunksWorstMs > 0 ? { chunksWorstMs, chunksWorstDetail, chunkPrepSlices } : {}),
     };
     topSystem = ""; topSystemMs = 0; // per-read window: the next poll reports its own slowest system
     if (persist) {

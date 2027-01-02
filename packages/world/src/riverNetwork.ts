@@ -179,6 +179,7 @@ const keyOf = (x: number, y: number): string => `${x},${y}`;
  * approach burned 427 steps and died 9 tiles short of the lake), while the corridor's line
  * was pre-checked clear — so the walk stays in viable terrain and arrives.
  */
+export type WalkStreamResult = { path: { x: number; y: number }[]; levels: number[]; end: { x: number; y: number }; endKind: "water" | "channel"; endLevel: number; boxedIn: boolean; boxedDetail?: WalkBoxedDetail };
 export function walkStream(o: {
   start: { x: number; y: number }; target: { x: number; y: number };
   maxSteps: number; minNatural: number; floor: number;
@@ -188,11 +189,22 @@ export function walkStream(o: {
   isBlocked(x: number, y: number): boolean;
   inWindow(x: number, y: number): boolean;
   corridor?: { x1: number; y1: number; x2: number; y2: number; half: number };
-  // ADR-534 feeders only: on exactly flat ground prefer the neighbour closest to the target.
-  // The default (first-N4 tie-break) is kept for every other walk, so the ADR-533 mains and
-  // the region-zero starter river stay byte-identical.
   preferTargetOnTie?: boolean;
-}): { path: { x: number; y: number }[]; levels: number[]; end: { x: number; y: number }; endKind: "water" | "channel"; endLevel: number; boxedIn: boolean; boxedDetail?: WalkBoxedDetail } {
+}): WalkStreamResult {
+  const g = walkStreamGen(o, () => false);
+  for (;;) { const r = g.next(); if (r.done) return r.value; }
+}
+function* walkStreamGen(o: {
+  start: { x: number; y: number }; target: { x: number; y: number };
+  maxSteps: number; minNatural: number; floor: number;
+  heightAt(x: number, y: number): number;
+  isLowWater(x: number, y: number): boolean;
+  channelAt(x: number, y: number): { level: number } | undefined;
+  isBlocked(x: number, y: number): boolean;
+  inWindow(x: number, y: number): boolean;
+  corridor?: { x1: number; y1: number; x2: number; y2: number; half: number };
+  preferTargetOnTie?: boolean;
+}, shouldYield: () => boolean, prepareTile?: (x: number, y: number) => boolean): Generator<void, WalkStreamResult, void> {
   const { target, maxSteps, minNatural, floor } = o;
   const distTo = (x: number, y: number): number => Math.hypot(x - target.x, y - target.y);
   // Perpendicular distance from (x, y) to the corridor's start→target line.
@@ -201,12 +213,17 @@ export function walkStream(o: {
     const len = Math.hypot(x2 - x1, y2 - y1) || 1;
     return Math.abs((x - x1) * (y2 - y1) - (y - y1) * (x2 - x1)) / len;
   } : undefined;
+  if (prepareTile) while (!prepareTile(o.start.x, o.start.y)) yield;
   const path: { x: number; y: number }[] = [{ ...o.start }];
   const levels: number[] = [Math.max(floor, o.heightAt(o.start.x, o.start.y) - 1)];
   const seen = new Set<string>([keyOf(o.start.x, o.start.y)]);
   let cur = o.start;
   let level = levels[0]!;
   for (let step = 0; step < maxSteps; step++) {
+    if ((step & 15) === 15 && shouldYield()) yield;
+    if (prepareTile) {
+      for (const [dx, dy] of N4) while (!prepareTile(cur.x + dx, cur.y + dy)) yield;
+    }
     // End when a neighbour is water (the mouth — a high cliff-top shore makes a waterfall
     // mouth, which is real geography: the stream reaches the water, it just is not a
     // boat-enterable one) or a channel we can flow into (at or below our level).
@@ -295,19 +312,22 @@ function ringPerimeter(cx: number, cy: number, ring: number): [number, number][]
  *  tiles away lets the mouth reach a boat-enterable level (a nearer lake makes a waterfall
  *  mouth instead); (2) a low shore (a land neighbour at height <= LOW_SHORE); (3) distance. */
 export const LOW_SHORE = 8;
-function nearestWaterTargets(ctx: RiverNetworkContext, ax: number, ay: number, sourceHeight: number, want: number, minApart: number, exclude?: (x: number, y: number) => boolean): { x: number; y: number }[] {
+function* nearestWaterTargetsGen(ctx: RiverNetworkContext, ax: number, ay: number, sourceHeight: number, want: number, minApart: number, shouldYield: () => boolean, prepareTile?: (x: number, y: number) => boolean, exclude?: (x: number, y: number) => boolean): Generator<void, { x: number; y: number }[], void> {
   const lx0 = ax - ctx.ox, ly0 = ay - ctx.oy;
   const found: { x: number; y: number; shore: number; dist: number }[] = [];
   /** Collect one ring's water tiles as targets (same stride/minApart/shore logic as the
    *  spillway's scan). Returns true when `want` targets are collected. */
-  const collectRing = (ring: number): boolean => {
+  const collectRing = function*(ring: number): Generator<void, boolean, void> {
     // Stride 2 along the perimeter: any water body spanning >= 2 consecutive perimeter
     // tiles (the sine river is 2–3 wide, lakes wider) is still caught, at half the layout
     // lookups. A 1-tile pond missed here is no loss — it is a poor target anyway.
     const perim = ringPerimeter(lx0, ly0, ring);
+    if (shouldYield()) yield;
     for (let pi = 0; pi < perim.length; pi += 2) {
+      if (pi > 0 && (pi & 31) === 0 && shouldYield()) yield;
       const [x, y] = perim[pi]!;
       if (Math.abs(x) > RIVER_WINDOW || Math.abs(y) > RIVER_WINDOW) continue;
+      if (prepareTile) while (!prepareTile(ctx.ox + x, ctx.oy + y)) yield;
       if (!ctx.isLowWater(x, y)) continue;
       if (exclude && exclude(ctx.ox + x, ctx.oy + y)) continue;
       if (found.some((t) => Math.hypot(t.x - (ctx.ox + x), t.y - (ctx.oy + y)) < minApart)) continue;
@@ -334,11 +354,11 @@ function nearestWaterTargets(ctx: RiverNetworkContext, ax: number, ay: number, s
   const geoD = nearestWaterDist(ctx, ax, ay);
   const ringStart = Number.isFinite(geoD) ? Math.max(1, Math.floor(geoD) - 8) : 1;
   for (let ring = ringStart; ring <= RIVER_TARGET_RANGE; ring++) {
-    if (collectRing(ring)) break;
+    if (yield* collectRing(ring)) break;
   }
   if (found.length < want) {
     for (let ring = ringStart - 1; ring >= 1; ring--) {
-      if (collectRing(ring)) break;
+      if (yield* collectRing(ring)) break;
     }
   }
   const room = (dist: number): number => (dist >= Math.max(0, sourceHeight - BOAT_ENTERABLE_MOUTH_LEVEL) ? 0 : 1);
@@ -465,6 +485,11 @@ export function profileChannelLevels(levels: readonly number[], ground: readonly
  *  where heights never consult the region shore grid (building it cost 1.7-2.2 s at world creation). */
 export const DRAIN_CREEK_ZONE = 150;
 export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
+  const g = planRiverNetworkGen(ctxIn, () => false);
+  for (;;) { const r = g.next(); if (r.done) return r.value; }
+}
+/** ADR-924: incremental generator version of planRiverNetwork; yields when shouldYield() is true or prepareTile(x, y) warms an adjacent region slice. Output is byte-identical. */
+export function* planRiverNetworkGen(ctxIn: RiverNetworkContext, shouldYield: () => boolean, prepareTile?: (x: number, y: number) => boolean): Generator<void, RiverNetwork, void> {
   // ADR-742: for the starter creek the ground outside DRAIN_CREEK_ZONE reads as an impassable wall, so no source,
   // walk or ring scan ever samples there (the walk follows the lowest ground and never climbs into it).
   const ctx: RiverNetworkContext = ctxIn.drainage?.starter
@@ -553,32 +578,30 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
   };
 
   /** Build one channel from a source: walk to the nearest water (up to 3 targets), else sink. */
-  const buildMain = (sx: number, sy: number, kind: "spring" | "snowmelt"): RiverChannel | undefined => {
+  const buildMain = function*(sx: number, sy: number, kind: "spring" | "snowmelt"): Generator<void, RiverChannel | undefined, void> {
+    if (prepareTile) while (!prepareTile(sx, sy)) yield;
     const sourceHeight = heightAt(sx, sy);
-    const tryTargets = (targets: { x: number; y: number }[]): ReturnType<typeof walkStream> | undefined => {
-      let best: ReturnType<typeof walkStream> | undefined;
-      for (const t of targets) {
-        const w = walkStream({
-          start: { x: sx, y: sy }, target: t,
-          maxSteps: Math.min(RIVER_MAX_LEN, 3 * Math.ceil(Math.hypot(t.x - sx, t.y - sy)) + 40),
-          minNatural: 0, floor: 1,
-          heightAt: (x, y) => tileInfo(x, y).h,
-          isLowWater: (x, y) => tileInfo(x, y).water,
-          channelAt, isBlocked: (x, y) => tileInfo(x, y).blocked, inWindow,
-        });
-        if (!w.boxedIn) return w;
-        if (!best || w.path.length > best.path.length) best = w;
-      }
-      return best;
-    };
-    const targets = nearestWaterTargets(ctx, sx, sy, sourceHeight, 3, 12);
-    const best = tryTargets(targets);
+    const targets = yield* nearestWaterTargetsGen(ctx, sx, sy, sourceHeight, 3, 12, shouldYield, prepareTile);
+    let best: WalkStreamResult | undefined;
+    for (const t of targets) {
+      if (shouldYield()) yield;
+      const w = yield* walkStreamGen({
+        start: { x: sx, y: sy }, target: t,
+        maxSteps: Math.min(RIVER_MAX_LEN, 3 * Math.ceil(Math.hypot(t.x - sx, t.y - sy)) + 40),
+        minNatural: 0, floor: 1,
+        heightAt: (x, y) => tileInfo(x, y).h,
+        isLowWater: (x, y) => tileInfo(x, y).water,
+        channelAt, isBlocked: (x, y) => tileInfo(x, y).blocked, inWindow,
+      }, shouldYield, prepareTile);
+      if (!w.boxedIn) { best = w; break; }
+      if (!best || w.path.length > best.path.length) best = w;
+    }
     if (!best) return undefined; // no water in range at all — no channel, no ditch
     return finishChannel(kind, { x: sx, y: sy }, best);
   };
 
   /** Build a tributary into `parent` at centreline index `atIndex` (parent level P there). */
-  const buildTributary = (parent: number, atIndex: number): RiverChannel | undefined => {
+  const buildTributary = function*(parent: number, atIndex: number): Generator<void, RiverChannel | undefined, void> {
     const p = channels[parent]!;
     const join = p.centreline[atIndex]!;
     const P = join.level;
@@ -586,6 +609,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       // Source: the highest ground 15..45 tiles from the join point, at least P+8 up.
       let sx = 0, sy = 0, sh = -Infinity;
       for (let i = 0; i < 12; i++) {
+        if (shouldYield()) yield;
         const a = rng.next() * Math.PI * 2;
         const d = TRIBUTARY_MIN_DIST + rng.next() * (TRIBUTARY_MAX_DIST - TRIBUTARY_MIN_DIST);
         const x = Math.round(join.x + Math.cos(a) * d), y = Math.round(join.y + Math.sin(a) * d);
@@ -594,14 +618,15 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
         if (h > sh) { sh = h; sx = x; sy = y; }
       }
       if (sh === -Infinity) continue;
-      const w = walkStream({
+      if (shouldYield()) yield;
+      const w = yield* walkStreamGen({
         start: { x: sx, y: sy }, target: { ...join },
         maxSteps: Math.min(RIVER_MAX_LEN, 3 * Math.ceil(Math.hypot(join.x - sx, join.y - sy)) + 40),
         minNatural: P, floor: P + 1,
         heightAt: (x, y) => tileInfo(x, y).h,
         isLowWater: (x, y) => tileInfo(x, y).water,
         channelAt, isBlocked: (x, y) => tileInfo(x, y).blocked, inWindow,
-      });
+      }, shouldYield, prepareTile);
       if (w.boxedIn) continue;
       // The walk must end at (or next to) the intended parent: another channel's tile at a
       // higher level would have been rejected as an end, so a channel end here is the parent
@@ -705,6 +730,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     // Spring: the highest sampled point on the flank (40–70% of the disc radius out).
     const cands: { x: number; y: number; h: number }[] = [];
     for (let i = 0; i < 10; i++) {
+      if (shouldYield()) yield;
       const a = rng.next() * Math.PI * 2;
       const d = m.radius * (0.4 + rng.next() * 0.3);
       const x = Math.round(m.cx + Math.cos(a) * d), y = Math.round(m.cy + Math.sin(a) * d);
@@ -712,18 +738,21 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       cands.push({ x, y, h: heightAt(x, y) });
     }
     const pick = pickSource(cands);
-    if (pick) { const ch = buildMain(pick.x, pick.y, "spring"); if (ch) proper.add(ch); }
+    if (shouldYield()) yield;
+    if (pick) { const ch = yield* buildMain(pick.x, pick.y, "spring"); if (ch) proper.add(ch); }
   }
   const snowmelt = 1 + (rng.next() < 0.5 ? 1 : 0);
   for (let s = 0; s < snowmelt; s++) {
     const cands: { x: number; y: number; h: number }[] = [];
     for (let i = 0; i < 24; i++) {
+      if (shouldYield()) yield;
       const x = Math.round(ctx.ox + rng.range(-600, 600)), y = Math.round(ctx.oy + rng.range(-600, 600));
       if (!isSourceGround(ctx, channelAt, x, y, SRC_SNOWMELT)) continue;
       cands.push({ x, y, h: heightAt(x, y) });
     }
     const pick = pickSource(cands);
-    if (pick) { const ch = buildMain(pick.x, pick.y, "snowmelt"); if (ch) proper.add(ch); }
+    if (shouldYield()) yield;
+    if (pick) { const ch = yield* buildMain(pick.x, pick.y, "snowmelt"); if (ch) proper.add(ch); }
   }
   // ---- tributaries: join a main mid-course (guaranteed confluences) ----
   // ADR-863: linked plans grow a denser web — up to 4 tributaries (the extra confluences
@@ -739,7 +768,8 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     // downstream course to widen).
     const lo = Math.floor(p.centreline.length * 0.2), hi = Math.floor(p.centreline.length * 0.8);
     const atIndex = lo + Math.floor(rng.next() * Math.max(1, hi - lo));
-    buildTributary(parent, atIndex);
+    if (shouldYield()) yield;
+    yield* buildTributary(parent, atIndex);
   }
 
   // ---- ADR-534: huge-lake connections — >= 2 feeders in, >= 1 outflow out per huge lake ----
@@ -760,7 +790,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
   const hasOutflow = (lake: { x: number; y: number; r: number }): boolean =>
     channels.some((c) => c.source.kind === "outflow" && c.endKind === "water"
       && Math.hypot(c.centreline[0]!.x + 0.5 - lake.x, c.centreline[0]!.y + 0.5 - lake.y) <= lake.r + 3);
-  const buildFeeder = (lake: { x: number; y: number; r: number }): boolean => {
+  const buildFeeder = function*(lake: { x: number; y: number; r: number }): Generator<void, boolean, void> {
     // Candidates: the highest sampled ground in a ring r+8..r+110 out, best first. Each
     // candidate needs a CLEAR corridor to the lake — the straight line from the source to
     // the lake's edge must be dry land with no other water and no earlier channel on it.
@@ -772,6 +802,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     // until one walks to the lake.
     const cands: { x: number; y: number; h: number }[] = [];
     for (let i = 0; i < 64; i++) {
+      if ((i & 3) === 3 && shouldYield()) yield;
       const a = rng.next() * Math.PI * 2;
       const d = lake.r + 8 + rng.next() * 102;
       const x = Math.round(lake.x + Math.cos(a) * d), y = Math.round(lake.y + Math.sin(a) * d);
@@ -782,6 +813,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       for (let s = 4; s < sd - lake.r - 2; s += 2) {
         const px = Math.round(lake.x + ux * (lake.r + s)), py = Math.round(lake.y + uy * (lake.r + s));
         if (channelAt(px, py)) { clear = false; break; }
+        if (prepareTile) while (!prepareTile(px, py)) yield;
         const info = tileInfo(px, py);
         // ADR-534: the corridor must also stay at or above sea level — the walk's minNatural
         // is 0, so a corridor dipping into a sub-0 basin boxes the walk in at the basin's edge
@@ -798,23 +830,17 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       const { x: sx, y: sy } = cand;
       const sd = Math.hypot(sx - lake.x, sy - lake.y) || 1;
       const target = { x: Math.round(lake.x + ((sx - lake.x) / sd) * (lake.r - 1)), y: Math.round(lake.y + ((sy - lake.y) / sd) * (lake.r - 1)) };
-      const w = walkStream({
+      if (shouldYield()) yield;
+      const w = yield* walkStreamGen({
         start: { x: sx, y: sy }, target,
-        // The greedy-lowest walk meanders (it follows valleys, not the beeline), so a
-        // 3x budget runs out 10-18 tiles short of the lake on winding approaches; 6x
-        // lets it arrive. A long meandering feeder is a real river, not a defect.
         maxSteps: Math.min(RIVER_MAX_LEN, 6 * Math.ceil(Math.hypot(target.x - sx, target.y - sy)) + 60),
         minNatural: 0, floor: 1,
         heightAt: (x, y) => tileInfo(x, y).h,
-        // Only lake water ends this walk; every other water is blocked ground the walk
-        // routes around (a pond or sea patch beside the corridor must not steal it).
         isLowWater: (x, y) => tileInfo(x, y).water && inHugeLake(x, y),
         channelAt, isBlocked: (x, y) => tileInfo(x, y).blocked || (tileInfo(x, y).water && !inHugeLake(x, y)), inWindow,
-        // Stay in a band around the source→edge line: the corridor check verified this line
-        // clear, so the walk stays in viable terrain instead of following valleys off-line.
         corridor: { x1: sx, y1: sy, x2: target.x, y2: target.y, half: 20 },
         preferTargetOnTie: true,
-      });
+      }, shouldYield, prepareTile);
       if (w.boxedIn) {
         continue;
       }
@@ -829,7 +855,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     }
     return false;
   };
-  const buildOutflow = (lake: { x: number; y: number; r: number }, inBody: (x: number, y: number) => boolean): boolean => {
+  const buildOutflow = function*(lake: { x: number; y: number; r: number }, inBody: (x: number, y: number) => boolean): Generator<void, boolean, void> {
     // Outlet starts: a dense scan of the shore ring (every degree, r+1..r+3) for the LOWEST
     // land tiles adjacent to lake water — the lake's natural outlet. Random sampling misses
     // them: seed 1's shore has only 12/1080 tiles at height 1..4 (the boat-enterable band —
@@ -845,6 +871,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     // shoreHeightAt and keep the pre-network read + h >= 1 rule exactly.
     const spotH = (x: number, y: number): number => ctx.shoreHeightAt ? ctx.shoreHeightAt(x, y) : heightAt(x, y);
     for (let a = 0; a < 360; a++) {
+      if ((a & 3) === 3 && shouldYield()) yield;
       const th = (a * Math.PI) / 180;
       for (let d = lake.r + 1; d <= lake.r + 3; d++) {
         const x = Math.round(lake.x + Math.cos(th) * d), y = Math.round(lake.y + Math.sin(th) * d);
@@ -878,23 +905,20 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       starts.push({ x: s.x, y: s.y });
     }
     for (const start of starts) {
+      if (shouldYield()) yield;
       // Nearest OTHER water (the lake itself excluded from the target scan).
-      const targets = nearestWaterTargets(ctx, start.x, start.y, heightAt(start.x, start.y), 3, 12, (x, y) => inBody(x, y));
+      const targets = yield* nearestWaterTargetsGen(ctx, start.x, start.y, heightAt(start.x, start.y), 3, 12, shouldYield, prepareTile, (x, y) => inBody(x, y));
       if (!targets.length) continue;
       for (const t of targets) {
-        const w = walkStream({
+        if (shouldYield()) yield;
+        const w = yield* walkStreamGen({
           start, target: t,
           maxSteps: Math.min(RIVER_MAX_LEN, 3 * Math.ceil(Math.hypot(t.x - start.x, t.y - start.y)) + 40),
           minNatural: 0, floor: 1,
-          // ADR-862: plains outflow walks read the realised field too (see spotH above) —
-          // on the pre-network field the bowl's basin ring is sub-0 and minNatural boxes
-          // every walk in at the shore.
           heightAt: (x, y) => ctx.shoreHeightAt ? ctx.shoreHeightAt(x, y) : tileInfo(x, y).h,
-          // Lake tiles are neither water nor steps for this walk (the blocked wrapper below
-          // covers steps; the end check must not fire on the lake the outlet leaves).
           isLowWater: (x, y) => tileInfo(x, y).water && !inBody(x, y),
           channelAt, isBlocked: (x, y) => tileInfo(x, y).blocked || inBody(x, y), inWindow,
-        });
+        }, shouldYield, prepareTile);
         if (w.boxedIn) {
           continue;
         }
@@ -910,9 +934,9 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
   };
   for (const lake of ctx.hugeLakes ?? []) {
     for (let n = feedersInto(lake); n < 2; n++) {
-      if (!buildFeeder(lake)) break;
+      if (!(yield* buildFeeder(lake))) break;
     }
-    if (!hasOutflow(lake)) buildOutflow(lake, inHugeLake);
+    if (!hasOutflow(lake)) yield* buildOutflow(lake, inHugeLake);
   }
 
   // ---- ADR-863: lake/pond connections — every ordinary body gets an outflow ----
@@ -929,7 +953,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
   // shore first) is not given a second one.
   if (ctx.linked) {
     for (const body of ctx.lakes ?? []) {
-      if (!hasOutflow(body)) buildOutflow(body, inDisc(body));
+      if (!hasOutflow(body)) yield* buildOutflow(body, inDisc(body));
     }
   }
 
@@ -943,7 +967,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
   // would end at its OWN parent channel is rejected (a loop back into the pond's feeder
   // connects nothing). Runs after the huge-lake pass so every channel is a live confluence
   // target, and before the widths pass so outlets widen and paint like any channel.
-  const sinkOutlet = (sinkCh: RiverChannel): boolean => {
+  const sinkOutlet = function*(sinkCh: RiverChannel): Generator<void, boolean, void> {
     const sink = sinkCh.sink!;
     const besidePond = (x: number, y: number): boolean =>
       N4.some(([dx, dy]) => Math.hypot(x + dx - sink.x, y + dy - sink.y) <= sink.r + 0.5); // the sinkWater paint disc
@@ -964,23 +988,24 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     }
     const ownTiles = new Set(sinkCh.centreline.map((t) => keyOf(t.x, t.y)));
     for (const start of starts) {
-      const targets = nearestWaterTargets(ctx, start.x, start.y, heightAt(start.x, start.y), 3, 12);
+      const targets = yield* nearestWaterTargetsGen(ctx, start.x, start.y, heightAt(start.x, start.y), 3, 12, shouldYield, prepareTile);
       for (const t of targets) {
-        const w = walkStream({
+        if (shouldYield()) yield;
+        const w = yield* walkStreamGen({
           start, target: t,
           maxSteps: Math.min(RIVER_MAX_LEN, 3 * Math.ceil(Math.hypot(t.x - start.x, t.y - start.y)) + 40),
           minNatural: 0, floor: 1,
           heightAt: (x, y) => tileInfo(x, y).h,
           isLowWater: (x, y) => tileInfo(x, y).water,
           channelAt, isBlocked: (x, y) => tileInfo(x, y).blocked, inWindow,
-        });
+        }, shouldYield, prepareTile);
         if (w.boxedIn) continue;
         if (w.endKind === "channel" && ownTiles.has(keyOf(w.end.x, w.end.y))) continue; // a loop into its own feeder is not an outlet
         const ch = finishChannel("outflow", { ...start }, w);
         if (ch) return true;
       }
     }
-    return saddleOutlet(sinkCh, ownTiles);
+    return yield* saddleOutlet(sinkCh, ownTiles);
   };
   /** ADR-671 saddle fallback: the greedy outlet walk descends, so it cannot cross even a
    * low rim around the pond's own basin — a minimax (lowest-saddle) search can. It finds
@@ -994,7 +1019,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
    * 0 would decode as natural water). Those ponds are landlocked by the same rule that
    * shapes every other channel, and stay ponds. Water and existing channels are
    * terminals, never steps; the sink's own feeder is neither (a loop connects nothing). */
-  const saddleOutlet = (sinkCh: RiverChannel, ownTiles: Set<string>): boolean => {
+  const saddleOutlet = function*(sinkCh: RiverChannel, ownTiles: Set<string>): Generator<void, boolean, void> {
     const sink = sinkCh.sink!;
     const R = 128; // tiles from the pond — beyond this it is not a local outlet
     // Search cost is a pair: (highest tile on the path, lowest tile on the path), best =
@@ -1050,12 +1075,14 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       const stored = cost.get(keyOf(x, y));
       if (!stored || stored[0] !== cMax || stored[1] !== -negMin) continue;
       if (++visited > 60000) { break; }
+      if ((visited & 31) === 0 && shouldYield()) yield;
       const c: [number, number] = [cMax, -negMin];
       for (const [dx, dy] of N4) {
         const nx = x + dx, ny = y + dy;
         if (Math.abs(nx - sink.x) > R || Math.abs(ny - sink.y) > R || !inWindow(nx, ny)) { continue; }
         const k = keyOf(nx, ny);
         if (ownTiles.has(k)) { continue; }
+        if (prepareTile) while (!prepareTile(nx, ny)) yield;
         const info = tileInfo(nx, ny);
         const ch = channelAt(nx, ny);
         if (info.water || ch) {
@@ -1088,7 +1115,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     return false;
   };
   // Snapshot first: successful outlets are appended to `channels` as the pass runs.
-  for (const ch of channels.filter((c) => c.endKind === "sink" && c.sink)) sinkOutlet(ch);
+  for (const ch of channels.filter((c) => c.endKind === "sink" && c.sink)) { if (shouldYield()) yield; yield* sinkOutlet(ch); }
 
   // ---- foothill guarantee: at least one boat-enterable mouth per region ----
   // A region whose springs all end at cliff mouths gets one low foothill spring (a spring at
@@ -1099,6 +1126,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
   if (!hasEnterable) {
     const cands: { x: number; y: number; h: number }[] = [];
     for (let i = 0; i < 40 && cands.length < 8; i++) {
+      if (shouldYield()) yield;
       const x = Math.round(ctx.ox + rng.range(-600, 600)), y = Math.round(ctx.oy + rng.range(-600, 600));
       const h = heightAt(x, y);
       if (h < 8 || h > 20) continue;
@@ -1107,7 +1135,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       cands.push({ x, y, h });
     }
     const pick = cands[0];
-    if (pick) { const ch = buildMain(pick.x, pick.y, "spring"); if (ch) proper.add(ch); }
+    if (pick) { if (shouldYield()) yield; const ch = yield* buildMain(pick.x, pick.y, "spring"); if (ch) proper.add(ch); }
   }
 
   } else {
@@ -1117,6 +1145,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     // and kept only when it reaches water (no sink pond beside spawn) with a fall of DRAIN_MIN_FALL+ levels.
     const cands: { x: number; y: number; h: number }[] = [];
     for (let i = 0; i < 64; i++) {
+      if (shouldYield()) yield;
       const a = rng.next() * Math.PI * 2, d = 40 + rng.next() * 100;
       const x = Math.round(ctx.ox + Math.cos(a) * d), y = Math.round(ctx.oy + Math.sin(a) * d);
       if (!isSourceGround(ctx, channelAt, x, y, DRAIN_MIN_FALL + 1)) continue;
@@ -1125,7 +1154,8 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     cands.sort((a, b) => b.h - a.h || a.x - b.x || a.y - b.y);
     for (const c of cands.slice(0, 12)) {
       const before = channels.length;
-      const ch = buildMain(c.x, c.y, "spring");
+      if (shouldYield()) yield;
+      const ch = yield* buildMain(c.x, c.y, "spring");
       if (!ch) continue;
       const cl = ch.centreline; let maxDrop = 0;
       for (let i = 1; i < cl.length; i++) maxDrop = Math.max(maxDrop, cl[i - 1]!.level - cl[i]!.level);
@@ -1175,6 +1205,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     if (y > ch.bbox.y1) ch.bbox.y1 = y;
   };
   for (let ci = 0; ci < channels.length; ci++) {
+    if (shouldYield()) yield;
     const ch = channels[ci]!;
     const chJoins = joins.filter((j) => j.parent === ci).sort((a, b) => a.atIndex - b.atIndex);
     // Order: 1 + the number of tributaries feeding it (a channel fed by a tributary is order 2+).
@@ -1182,6 +1213,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     const widthAt = (i: number): number => widthAtFor(ch, chJoins, i);
     ch.widthAtMouth = widthAt(ch.centreline.length - 1);
     for (let i = 0; i < ch.centreline.length; i++) {
+      if ((i & 31) === 31 && shouldYield()) yield;
       const t = ch.centreline[i]!;
       const next = ch.centreline[i + 1] ?? ch.end;
       let dx = next.x - t.x, dy = next.y - t.y;
@@ -1194,6 +1226,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
     if (ctx.drainage && ch.source.kind === "outflow") { const o = tiles.get(keyOf(ch.centreline[0]!.x, ch.centreline[0]!.y)); if (o && o.kind === "channel") o.outlet = true; }
   }
   for (let ci = 0; ci < channels.length; ci++) {
+    if (shouldYield()) yield;
     const ch = channels[ci]!;
     const chJoins = joins.filter((j) => j.parent === ci).sort((a, b) => a.atIndex - b.atIndex);
     // The widening side at tile i is the side of the first join at or upstream of it.
@@ -1212,6 +1245,7 @@ export function planRiverNetwork(ctxIn: RiverNetworkContext): RiverNetwork {
       if (y > ch.bbox.y1) ch.bbox.y1 = y;
     };
     for (let i = 0; i < ch.centreline.length; i++) {
+      if ((i & 31) === 31 && shouldYield()) yield;
       const t = ch.centreline[i]!;
       const next = ch.centreline[i + 1] ?? ch.end;
       let dx = next.x - t.x, dy = next.y - t.y;

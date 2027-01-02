@@ -24,7 +24,7 @@ export interface ChunkProvider {
 export { hash2, valueNoise } from "./noise.js";
 import { hash2, valueNoise } from "./noise.js";
 import { isForcedWater, forcedFlatWaterDist, waterFeatureAt, waterFeatureLayout, riverPoint, REGION_FEATURE_SCALE, scaleElevatedLakeOptions, elevatedLakeDist, ELEVATED_LAKE_DEFAULTS, GREAT_LAKE_MIN_DIST, GREAT_LAKE_MAX_DIST, islandAt, type ElevatedLakeOptions, type Spillway, type WaterFeatureLayout } from "./waterFeatures.js";
-import { planRiverNetwork, EMPTY_RIVER_NETWORK, type NetTileInfo, type RiverNetwork, type RiverNetworkContext } from "./riverNetwork.js";
+import { planRiverNetwork, planRiverNetworkGen, EMPTY_RIVER_NETWORK, type NetTileInfo, type RiverNetwork, type RiverNetworkContext } from "./riverNetwork.js";
 import { flowWaterRaw, isWaterId, waterDepthAt, WaterDepth, WATER_TILE } from "./waterDepth.js";
 import { sampleMicroBiome, type MicroBiomeNodeTable, type MicroBiomeSample } from "./microBiomes.js";
 
@@ -72,7 +72,7 @@ export interface RegionPlanEntry { rx: number; ry: number; plan: RegionPlanSnaps
 /** ADR-546: one region's siting plan, in dependency order — water first (massifs/canyons/rivers
  *  all read the sited water layout), then massifs, canyons, river network. */
 export type RegionPlanPiece = "water" | "massifs" | "canyons" | "rivers" | "shore";
-export const REGION_PLAN_PIECES: readonly RegionPlanPiece[] = ["water", "massifs", "canyons", "rivers", "shore"];
+export const REGION_PLAN_PIECES: readonly RegionPlanPiece[] = ["shore", "water", "massifs", "canyons", "rivers"];
 /** ADR-546: the edge-adjacent regions whose siting plans should be precomputed for a player at
  *  (x, y) — the regions across a boundary the player is within REGION_PRECOMPUTE_DISTANCE_TILES
  *  of, nearest boundary first, capped at REGION_PRECOMPUTE_MAX_REGIONS. Pure (no generator
@@ -673,19 +673,21 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (rx === 0 && ry === 0) return { layout: this.water, lx: tx, ly: ty, seed: this.opts.seed };
     const lx = tx - rx * REGION_SIZE, ly = ty - ry * REGION_SIZE;
     const key = `${rx},${ry}`; let region = this.regionWater.get(key);
+    if (!region && this.sitingWater.size > 0) {
+      // Only the active siting computation may see its in-progress layout (re-entrancy).
+      // Between slices, finish the suspended job before returning a layout to any reader.
+      if (this.activeWaterSiting.has(key) || !this.planJobs.has(`${key}:water`)) region = this.sitingWater.get(key);
+    }
     if (!region) {
-      const seed = fnv1a(key, this.opts.seed >>> 0);
-      // ADR-423: scaled feature layout (x3 distances/radii) + scaled elevated-lake knobs for siting.
-      const elevated = this.elevated ? scaleElevatedLakeOptions(this.elevated, REGION_FEATURE_SCALE) : undefined;
-      region = { seed, layout: waterFeatureLayout(seed, this.elevated, REGION_FEATURE_SCALE) };
-      if (this.regionWater.size >= REGION_CACHE_CAP) this.regionWater.delete(this.regionWater.keys().next().value!);
-      this.regionWater.set(key, region);
-      // ADR-534: site the great lake where its shore works, BEFORE the elevated lake is sited
-      // (the elevated siting's great-lake clearance then sees the final lake position).
-      this.siteGreatLake(rx * REGION_SIZE, ry * REGION_SIZE, region.layout);
-      // ADR-386: noise-aware siting + spillway for this region's elevated lake (stored in the map
-      // first, so a re-entrant lookup during siting sees the in-progress region).
-      this.siteElevatedLake(rx * REGION_SIZE, ry * REGION_SIZE, seed, region.layout, elevated, REGION_FEATURE_SCALE);
+      if (this.planJobs.has(`${key}:water`)) {
+        this.drainPlanJob(`${key}:water`);
+        region = this.regionWater.get(key);
+      }
+      if (!region) {
+        const it = this.waterLayoutGen(rx, ry, () => false);
+        while (!it.next().done) { /* sync drain */ }
+        region = this.regionWater.get(key)!;
+      }
     }
     return { layout: region.layout, lx, ly, seed: region.seed };
   }
@@ -717,12 +719,20 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (rx === 0 && ry === 0) return [];
     const key = `${rx},${ry}`;
     const hit = this.regionMassifs.get(key); if (hit) return hit;
+    if (this.planJobs.has(`${key}:massifs`)) {
+      this.drainPlanJob(`${key}:massifs`);
+      const done = this.regionMassifs.get(key); if (done) return done;
+    }
     const ms = this.computeMassifs(rx, ry);
     if (this.regionMassifs.size >= REGION_CACHE_CAP) this.regionMassifs.delete(this.regionMassifs.keys().next().value!);
     this.regionMassifs.set(key, ms);
     return ms;
   }
   private computeMassifs(rx: number, ry: number): Massif[] {
+    const it = this.computeMassifsGen(rx, ry, () => false);
+    for (;;) { const r = it.next(); if (r.done) return r.value; }
+  }
+  private *computeMassifsGen(rx: number, ry: number, shouldYield: () => boolean): Generator<void, Massif[], void> {
     const seed = fnv1a(`${rx},${ry}`, this.opts.seed >>> 0);
     const rng = new Rng(seed);
     const n = 1 + rng.int(0, 3);
@@ -822,6 +832,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       // side; the approach path then jogs around scattered steps inside the wide wedge.
       let slopeDir = 0, bestScore = Infinity;
       for (let k = 0; k < 16; k++) {
+        if ((k & 3) === 3 && shouldYield()) yield;
         const th = (k / 16) * 2 * Math.PI;
         const elongTh = 1 + (ridgeElongation - 1) * Math.cos(th - ridgeDir) ** 2;
         const rTh = amp * wSlope * elongTh;
@@ -893,12 +904,20 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (this.opts.canyons === false) return [];
     const key = `${rx},${ry}`;
     const hit = this.regionCanyons.get(key); if (hit) return hit;
+    if (this.planJobs.has(`${key}:canyons`)) {
+      this.drainPlanJob(`${key}:canyons`);
+      const done = this.regionCanyons.get(key); if (done) return done;
+    }
     const cs = this.computeCanyons(rx, ry);
     if (this.regionCanyons.size >= REGION_CACHE_CAP) this.regionCanyons.delete(this.regionCanyons.keys().next().value!);
     this.regionCanyons.set(key, cs);
     return cs;
   }
   private computeCanyons(rx: number, ry: number): Canyon[] {
+    const it = this.computeCanyonsGen(rx, ry, () => false);
+    for (;;) { const r = it.next(); if (r.done) return r.value; }
+  }
+  private *computeCanyonsGen(rx: number, ry: number, shouldYield: () => boolean): Generator<void, Canyon[], void> {
     const seed = fnv1a(`canyon:${rx},${ry}`, this.opts.seed >>> 0);
     const rng = new Rng(seed);
     const ox = rx * REGION_SIZE, oy = ry * REGION_SIZE;
@@ -919,6 +938,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       // (see tryCanyonCandidate). A missing canyon is a rarer world, not a broken one.
       for (let tier = 0; tier < 2 && !best; tier++) {
         for (let attempt = 0; attempt < 12; attempt++) {
+          if (attempt > 0 && shouldYield()) yield;
           const cand = this.tryCanyonCandidate(rx, ry, ox, oy, rng, sited, massifs, H, L, tier, picked);
           if (cand && (!best || cand.score < best.score)) best = cand;
         }
@@ -1201,9 +1221,19 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (rx === 0 && ry === 0 && this.opts.drainage === false) return EMPTY_RIVER_NETWORK; // ADR-742: v2 region zero = starter creek
     if (this.opts.rivers === false) return EMPTY_RIVER_NETWORK;
     const key = `${rx},${ry}`;
+    if (this.riversInProgress.has(key)) return EMPTY_RIVER_NETWORK;
     const hit = this.regionRivers.get(key); if (hit) return hit;
-    this.regionRivers.set(key, EMPTY_RIVER_NETWORK);
-    const net = this.computeRivers(rx, ry);
+    if (this.planJobs.has(`${key}:rivers`)) {
+      this.drainPlanJob(`${key}:rivers`);
+      const done = this.regionRivers.get(key); if (done) return done;
+    }
+    this.riversInProgress.add(key);
+    let net: RiverNetwork;
+    try {
+      net = this.computeRivers(rx, ry);
+    } finally {
+      this.riversInProgress.delete(key);
+    }
     if (this.regionRivers.size >= REGION_CACHE_CAP) this.regionRivers.delete(this.regionRivers.keys().next().value!);
     this.regionRivers.set(key, net);
     return net;
@@ -1229,7 +1259,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    * player is near is warm). Region zero is skipped — its plan is the constructor's starter
    * layout (water) and empty massif/canyon/river plans, already warm.
    */
-  precomputeRegionPlans(x: number, y: number): number {
+  precomputeRegionPlans(x: number, y: number, budgetMs?: number): number {
     for (const [rx, ry] of regionsToPrecompute(x, y)) {
       if (rx === 0 && ry === 0) continue;
       for (const piece of REGION_PLAN_PIECES) {
@@ -1239,26 +1269,40 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
         this.precomputeQueue.push({ rx, ry, piece });
       }
     }
-    // Slice across calls: warm at most PIECES_PER_CALL pieces per call, in queue order
-    // (dependency order within each region, nearest-boundary region first).
-    for (let n = 0; n < REGION_PRECOMPUTE_PIECES_PER_CALL; n++) {
-      const next = this.precomputeQueue.shift();
-      if (!next) break;
-      this.precomputeQueued.delete(`${next.rx},${next.ry}:${next.piece}`);
-      this.warmPlanPiece(next.piece, next.rx, next.ry);
+    if (budgetMs === undefined) {
+      // Legacy / test API: warm at most PIECES_PER_CALL whole pieces per call.
+      for (let n = 0; n < REGION_PRECOMPUTE_PIECES_PER_CALL; n++) {
+        const next = this.precomputeQueue.shift();
+        if (!next) break;
+        this.precomputeQueued.delete(`${next.rx},${next.ry}:${next.piece}`);
+        this.warmPlanPiece(next.piece, next.rx, next.ry);
+      }
+      return this.precomputeQueue.length;
+    }
+    // ADR-924: time-sliced incremental warming within budgetMs.
+    const deadline = performance.now() + budgetMs;
+    while (this.precomputeQueue.length) {
+      const next = this.precomputeQueue[0]!;
+      const rem = deadline - performance.now();
+      if (rem <= 0) break;
+      this.lastPreparedPiece = next.piece;
+      if (this.stepPlanPiece(next.piece, next.rx, next.ry, rem)) {
+        this.precomputeQueue.shift();
+        this.precomputeQueued.delete(`${next.rx},${next.ry}:${next.piece}`);
+      } else {
+        break;
+      }
     }
     return this.precomputeQueue.length;
   }
   /**
-   * ADR-920: time-slice cold-region siting before ProceduralGenerator.load(cx, cy) runs.
-   * A single cold chunk load near a region boundary can touch 2-3 regions and build all 5
-   * siting pieces synchronously (~680 ms desktop / ~2.5 s Galaxy A16 inside server.chunks).
-   * Checks the chunk's own region plus any adjacent region within 192 tiles of chunk center;
-   * returns true immediately (O(1)) when all pieces are warm, else warms ONE piece and returns
-   * false so ChunkManager defers the chunk to the next tick (5 ticks = 0.25 s worst case).
-   * Worldgen output is byte-identical because warmPlanPiece calls the exact same memoised accessors.
+   * ADR-920 / ADR-924: time-slice cold-region siting before ProceduralGenerator.load(cx, cy) runs.
+   * Without budgetMs, warms ONE whole piece per call (legacy ADR-920 contract).
+   * With budgetMs (production server), advances missing pieces incrementally using generators
+   * within the wall-clock budget so no single server tick stalls on shore, water, canyons, or rivers.
+   * Worldgen output is byte-identical.
    */
-  prepareChunkRegionStep(cx: number, cy: number): boolean {
+  prepareChunkRegionStep(cx: number, cy: number, budgetMs?: number): boolean {
     const tx = cx * CHUNK_SIZE + (CHUNK_SIZE >> 1), ty = cy * CHUNK_SIZE + (CHUNK_SIZE >> 1);
     const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
     const lx = tx - rx * REGION_SIZE, ly = ty - ry * REGION_SIZE;
@@ -1269,13 +1313,23 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     if (dx !== 0) regions.push([rx + dx, ry]);
     if (dy !== 0) regions.push([rx, ry + dy]);
     if (dx !== 0 && dy !== 0) regions.push([rx + dx, ry + dy]);
+    const deadline = budgetMs !== undefined ? performance.now() + budgetMs : Infinity;
+    let didWork = false;
     for (const [rrx, rry] of regions) {
       for (const piece of REGION_PLAN_PIECES) {
-        if (rrx === 0 && rry === 0 && piece !== "shore") continue;
+        if (rrx === 0 && rry === 0 && piece !== "shore" && !(piece === "rivers" && this.opts.drainage !== false)) continue;
         if (piece === "shore" && rrx === 0 && rry === 0 && Math.max(Math.abs(tx), Math.abs(ty)) <= 160) continue;
         if (!this.isPlanPieceWarm(piece, rrx, rry)) {
-          this.warmPlanPiece(piece, rrx, rry);
-          return false;
+          this.lastPreparedPiece = piece;
+          if (budgetMs === undefined) {
+            this.warmPlanPiece(piece, rrx, rry);
+            return false;
+          }
+          const rem = deadline - performance.now();
+          if (didWork && rem <= 0) return false;
+          didWork = true;
+          const done = this.stepPlanPiece(piece, rrx, rry, Math.max(0.5, rem));
+          if (!done || performance.now() >= deadline) return false;
         }
       }
     }
@@ -1284,6 +1338,13 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   /** ADR-546: the pieces of one region's siting plan, in dependency order. */
   private readonly precomputeQueue: Array<{ rx: number; ry: number; piece: RegionPlanPiece }> = [];
   private readonly precomputeQueued = new Set<string>();
+  /** ADR-924: in-progress incremental generator jobs for region plan pieces, keyed by "rx,ry:piece". */
+  private readonly planJobs = new Map<string, { it: Generator<void, void, void>; budget: { deadline: number } }>();
+  private readonly sitingWater = new Map<string, { seed: number; layout: WaterFeatureLayout }>();
+  private readonly riversInProgress = new Set<string>();
+  private readonly activeWaterSiting = new Set<string>();
+  /** ADR-924: last piece stepped by prepareChunkRegionStep / precomputeRegionPlans (for ?diag=1 sub-timers). */
+  lastPreparedPiece: RegionPlanPiece | "" = "";
   private isPlanPieceWarm(piece: RegionPlanPiece, rx: number, ry: number): boolean {
     const key = `${rx},${ry}`;
     // Pieces whose accessor returns early without memoising (feature off) count as warm —
@@ -1324,11 +1385,12 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   importRegionPlan(rx: number, ry: number, plan: RegionPlanSnapshot): number {
     const key = `${rx},${ry}`; let n = 0;
     const put = <V>(map: Map<string, V>, v: V): void => { if (map.size >= REGION_CACHE_CAP) map.delete(map.keys().next().value!); map.set(key, v); n++; };
-    if (plan.water && this.water && !(rx === 0 && ry === 0) && !this.regionWater.has(key)) put(this.regionWater, plan.water);
-    if (plan.massifs && !this.regionMassifs.has(key)) put(this.regionMassifs, plan.massifs);
-    if (plan.canyons && this.opts.canyons !== false && !this.regionCanyons.has(key)) put(this.regionCanyons, plan.canyons);
-    if (plan.rivers && this.opts.rivers !== false && !this.regionRivers.has(key)) put(this.regionRivers, plan.rivers);
+    if (plan.water && this.water && !(rx === 0 && ry === 0) && !this.regionWater.has(key)) { this.planJobs.delete(`${key}:water`); this.sitingWater.delete(key); put(this.regionWater, plan.water); }
+    if (plan.massifs && !this.regionMassifs.has(key)) { this.planJobs.delete(`${key}:massifs`); put(this.regionMassifs, plan.massifs); }
+    if (plan.canyons && this.opts.canyons !== false && !this.regionCanyons.has(key)) { this.planJobs.delete(`${key}:canyons`); put(this.regionCanyons, plan.canyons); }
+    if (plan.rivers && this.opts.rivers !== false && !this.regionRivers.has(key)) { this.planJobs.delete(`${key}:rivers`); put(this.regionRivers, plan.rivers); }
     if (plan.shore && !this.regionShoreDist.has(key)) {
+      this.planJobs.delete(`${key}:shore`);
       if (this.regionShoreDist.size >= REGION_CACHE_CAP) { const k0 = this.regionShoreDist.keys().next().value!; this.regionShoreDist.delete(k0); this.regionSpeckFlip.delete(k0); }
       this.regionShoreDist.set(key, plan.shore.dist); this.regionSpeckFlip.set(key, plan.shore.flip); n++;
     }
@@ -1360,7 +1422,143 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       case "shore": this.shoreDistInRegion(rx, ry); break;
     }
   }
+  private advancePlanJob(jobKey: string, job: { it: Generator<void, void, void> }): IteratorResult<void, void> {
+    if (!jobKey.endsWith(":water")) return job.it.next();
+    const key = jobKey.slice(0, -6);
+    const wasActive = this.activeWaterSiting.has(key);
+    this.activeWaterSiting.add(key);
+    try { return job.it.next(); }
+    finally { if (!wasActive) this.activeWaterSiting.delete(key); }
+  }
+  private drainPlanJob(jobKey: string): void {
+    const job = this.planJobs.get(jobKey);
+    if (!job) return;
+    job.budget.deadline = Infinity;
+    const isRivers = jobKey.endsWith(":rivers");
+    const regKey = isRivers ? jobKey.slice(0, -7) : "";
+    if (isRivers) this.riversInProgress.add(regKey);
+    try {
+      while (!this.advancePlanJob(jobKey, job).done) { /* drain synchronously */ }
+    } finally {
+      if (isRivers) this.riversInProgress.delete(regKey);
+      this.planJobs.delete(jobKey);
+    }
+  }
+  /** ADR-924: advance one region plan piece incrementally for up to budgetMs; returns true when warm. */
+  private stepPlanPiece(piece: RegionPlanPiece, rx: number, ry: number, budgetMs: number): boolean {
+    if (this.isPlanPieceWarm(piece, rx, ry)) return true;
+    const key = `${rx},${ry}`;
+    const jobKey = `${key}:${piece}`;
+    let job = this.planJobs.get(jobKey);
+    if (!job) {
+      const budget = { deadline: Infinity };
+      const shouldYield = (): boolean => performance.now() >= budget.deadline;
+      let it: Generator<void, void, void>;
+      switch (piece) {
+        case "shore":
+          it = this.shoreDistInRegionGen(rx, ry, shouldYield);
+          break;
+        case "water":
+          it = this.waterLayoutGen(rx, ry, shouldYield);
+          break;
+        case "massifs": {
+          const self = this;
+          it = (function* () {
+            if (!self.isPlanPieceWarm("shore", rx, ry)) while (!self.stepPlanPiece("shore", rx, ry, Math.max(0.5, budget.deadline - performance.now()))) yield;
+            if (self.water && !self.isPlanPieceWarm("water", rx, ry)) while (!self.stepPlanPiece("water", rx, ry, Math.max(0.5, budget.deadline - performance.now()))) yield;
+            const ms = yield* self.computeMassifsGen(rx, ry, shouldYield);
+            if (self.regionMassifs.size >= REGION_CACHE_CAP) self.regionMassifs.delete(self.regionMassifs.keys().next().value!);
+            self.regionMassifs.set(key, ms);
+          })();
+          break;
+        }
+        case "canyons": {
+          const self = this;
+          it = (function* () {
+            if (!self.isPlanPieceWarm("shore", rx, ry)) while (!self.stepPlanPiece("shore", rx, ry, Math.max(0.5, budget.deadline - performance.now()))) yield;
+            if (self.water && !self.isPlanPieceWarm("water", rx, ry)) while (!self.stepPlanPiece("water", rx, ry, Math.max(0.5, budget.deadline - performance.now()))) yield;
+            if (!self.isPlanPieceWarm("massifs", rx, ry)) while (!self.stepPlanPiece("massifs", rx, ry, Math.max(0.5, budget.deadline - performance.now()))) yield;
+            const cs = yield* self.computeCanyonsGen(rx, ry, shouldYield);
+            if (self.regionCanyons.size >= REGION_CACHE_CAP) self.regionCanyons.delete(self.regionCanyons.keys().next().value!);
+            self.regionCanyons.set(key, cs);
+          })();
+          break;
+        }
+        case "rivers": {
+          const self = this;
+          it = (function* () {
+            if (!(rx === 0 && ry === 0)) {
+              if (!self.isPlanPieceWarm("shore", rx, ry)) while (!self.stepPlanPiece("shore", rx, ry, Math.max(0.5, budget.deadline - performance.now()))) yield;
+              if (self.water && !self.isPlanPieceWarm("water", rx, ry)) while (!self.stepPlanPiece("water", rx, ry, Math.max(0.5, budget.deadline - performance.now()))) yield;
+              if (!self.isPlanPieceWarm("massifs", rx, ry)) while (!self.stepPlanPiece("massifs", rx, ry, Math.max(0.5, budget.deadline - performance.now()))) yield;
+              if (!self.isPlanPieceWarm("canyons", rx, ry)) while (!self.stepPlanPiece("canyons", rx, ry, Math.max(0.5, budget.deadline - performance.now()))) yield;
+            }
+            const prepareTile = (tx: number, ty: number): boolean => {
+              const trx = Math.floor((tx + REGION_HALF) / REGION_SIZE), try_ = Math.floor((ty + REGION_HALF) / REGION_SIZE);
+              const tlx = tx - trx * REGION_SIZE, tly = ty - try_ * REGION_SIZE;
+              const M = 64;
+              if (trx === rx && try_ === ry && Math.abs(tlx) <= REGION_HALF - M && Math.abs(tly) <= REGION_HALF - M) return true;
+              const checkReg = (arx: number, ary: number): boolean => {
+                if (arx === 0 && ary === 0) return true;
+                if (!self.isPlanPieceWarm("shore", arx, ary)) { self.stepPlanPiece("shore", arx, ary, Math.max(0.5, budget.deadline - performance.now())); return false; }
+                if (self.water && !self.isPlanPieceWarm("water", arx, ary)) { self.stepPlanPiece("water", arx, ary, Math.max(0.5, budget.deadline - performance.now())); return false; }
+                if (!self.isPlanPieceWarm("massifs", arx, ary)) { self.stepPlanPiece("massifs", arx, ary, Math.max(0.5, budget.deadline - performance.now())); return false; }
+                return true;
+              };
+              if (!checkReg(trx, try_)) return false;
+              if (tlx > REGION_HALF - M && !checkReg(trx + 1, try_)) return false;
+              if (tlx < -REGION_HALF + M && !checkReg(trx - 1, try_)) return false;
+              if (tly > REGION_HALF - M && !checkReg(trx, try_ + 1)) return false;
+              if (tly < -REGION_HALF + M && !checkReg(trx, try_ - 1)) return false;
+              return true;
+            };
+            const net = yield* self.computeRiversGen(rx, ry, shouldYield, prepareTile);
+            if (self.regionRivers.size >= REGION_CACHE_CAP) self.regionRivers.delete(self.regionRivers.keys().next().value!);
+            self.regionRivers.set(key, net);
+          })();
+          break;
+        }
+      }
+      job = { it, budget };
+      this.planJobs.set(jobKey, job);
+    }
+    job.budget.deadline = performance.now() + budgetMs;
+    if (piece === "rivers") this.riversInProgress.add(key);
+    try {
+      const r = this.advancePlanJob(jobKey, job);
+      if (r.done) {
+        this.planJobs.delete(jobKey);
+        return true;
+      }
+      return false;
+    } finally {
+      if (piece === "rivers") this.riversInProgress.delete(key);
+    }
+  }
+  private *waterLayoutGen(rx: number, ry: number, shouldYield: () => boolean): Generator<void, void, void> {
+    if (!this.water || (rx === 0 && ry === 0)) return;
+    const key = `${rx},${ry}`;
+    if (this.regionWater.has(key)) return;
+    // Ensure shore is warm first (siteGreatLake / siteElevatedLake read shoreBlend)
+    if (!this.regionShoreDist.has(key)) yield* this.shoreDistInRegionGen(rx, ry, shouldYield);
+    const seed = fnv1a(key, this.opts.seed >>> 0);
+    const elevated = this.elevated ? scaleElevatedLakeOptions(this.elevated, REGION_FEATURE_SCALE) : undefined;
+    const region = { seed, layout: waterFeatureLayout(seed, this.elevated, REGION_FEATURE_SCALE) };
+    this.sitingWater.set(key, region);
+    try {
+      yield* this.siteGreatLakeGen(rx * REGION_SIZE, ry * REGION_SIZE, region.layout, shouldYield);
+      yield* this.siteElevatedLakeGen(rx * REGION_SIZE, ry * REGION_SIZE, seed, region.layout, elevated, REGION_FEATURE_SCALE, shouldYield);
+    } finally {
+      this.sitingWater.delete(key);
+    }
+    if (this.regionWater.size >= REGION_CACHE_CAP) this.regionWater.delete(this.regionWater.keys().next().value!);
+    this.regionWater.set(key, region);
+  }
   private computeRivers(rx: number, ry: number): RiverNetwork {
+    const it = this.computeRiversGen(rx, ry, () => false);
+    for (;;) { const r = it.next(); if (r.done) return r.value; }
+  }
+  private *computeRiversGen(rx: number, ry: number, shouldYield: () => boolean, prepareTile?: (x: number, y: number) => boolean): Generator<void, RiverNetwork, void> {
     const ox = rx * REGION_SIZE, oy = ry * REGION_SIZE;
     if (!this.water) return EMPTY_RIVER_NETWORK;
     const reg = this.layoutFor(ox, oy);
@@ -1441,7 +1639,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
         ],
       } : {}),
     };
-    return planRiverNetwork(ctx);
+    return yield* planRiverNetworkGen(ctx, shouldYield, prepareTile);
   }
   /** ADR-533: the base height without networks (massifs + benches + canyons included). Network
    *  siting reads this, so a stream never sits on its own carve; every other siting probe
@@ -1834,6 +2032,17 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
   private shoreDistInRegion(rx: number, ry: number): Uint8Array {
     const key = `${rx},${ry}`;
     const hit = this.regionShoreDist.get(key); if (hit) return hit;
+    if (this.planJobs.has(`${key}:shore`)) {
+      this.drainPlanJob(`${key}:shore`);
+      const done = this.regionShoreDist.get(key); if (done) return done;
+    }
+    const it = this.shoreDistInRegionGen(rx, ry, () => false);
+    while (!it.next().done) { /* sync drain */ }
+    return this.regionShoreDist.get(key)!;
+  }
+  private *shoreDistInRegionGen(rx: number, ry: number, shouldYield: () => boolean): Generator<void, void, void> {
+    const key = `${rx},${ry}`;
+    if (this.regionShoreDist.has(key)) return;
     // The grid runs at half resolution: one cell per 2x2 tiles. CS covers the region plus
     // the SHORE_HALO apron. A cell records hasSea / hasLand over its 4 tiles of the
     // isBiomeSea mask, evaluated through LatticeField samplers (bit-identical noise,
@@ -1886,7 +2095,9 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     };
     // Quarter pre-pass (4x4 tiles per quarter cell; ADR-829: uses precomputed 1D LatticeField tables via atLocal).
     const QS = CS / 2;
-    for (let qj = 0; qj < QS; qj++) for (let qi = 0; qi < QS; qi++) {
+    for (let qj = 0; qj < QS; qj++) {
+      if ((qj & 7) === 7 && shouldYield()) yield;
+      for (let qi = 0; qi < QS; qi++) {
       const dx = qi * 4, dy = qj * 4, x = gx0 + dx, y = gy0 + dy;
       const nA = 0.65 * n48.atLocal(dx, dy) + 0.35 * n12.atLocal(dx, dy);
       let thrA = seaMax, uniformQ = false;
@@ -1908,6 +2119,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       }
       const ci = qi * 2, cj = qj * 2;
       maskCell(ci, cj); maskCell(ci + 1, cj); maskCell(ci, cj + 1); maskCell(ci + 1, cj + 1);
+      }
     }
     // Speck cleanup: typed-array two-pass CCL (ADR-829: Int32Array avoids boxed JS array growth).
     const label = new Int32Array(CS * CS);
@@ -1915,6 +2127,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     let parent = new Int32Array(cap), compSize = new Int32Array(cap);
     const find = (a: number): number => { let r = a; while (parent[r] !== r) r = parent[r]!; while (parent[a] !== r) { const n = parent[a]!; parent[a] = r; a = n; } return r; };
     for (let cj = 0; cj < CS; cj++) {
+      if ((cj & 15) === 15 && shouldYield()) yield;
       const row = cj * CS;
       for (let ci = 0; ci < CS; ci++) {
         const k = row + ci, sea = hasSea[k]!;
@@ -1937,8 +2150,12 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       }
     }
     const small = new Uint8Array(nLabs);
-    for (let l = 0; l < nLabs; l++) if (compSize[find(l)]! < SHORE_SPECK_CELLS) small[l] = 1;
+    for (let l = 0; l < nLabs; l++) {
+      if ((l & 8191) === 8191 && shouldYield()) yield;
+      if (compSize[find(l)]! < SHORE_SPECK_CELLS) small[l] = 1;
+    }
     for (let k = 0; k < CS * CS; k++) {
+      if ((k & 16383) === 16383 && shouldYield()) yield;
       if (!small[label[k]!]) continue;
       if (hasSea[k] === 1) { hasSea[k] = 0; hasLand[k] = 1; } else { hasSea[k] = 1; hasLand[k] = 0; }
     }
@@ -1946,6 +2163,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // 4-neighbour cell's (the waterline runs between the two cells).
     const dist = new Uint8Array(CS * CS).fill(255);
     for (let cj = 0; cj < CS; cj++) for (let ci = 0; ci < CS; ci++) {
+      if (ci === 0 && (cj & 15) === 0 && shouldYield()) yield;
       const k = cj * CS + ci;
       if ((hasSea[k] && hasLand[k])
         || (ci > 0 && hasSea[k - 1] !== hasSea[k]) || (ci < CS - 1 && hasSea[k + 1] !== hasSea[k])
@@ -1954,22 +2172,26 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     // Two-pass chamfer with weights (1,1): exact Chebyshev distance (in cells) to the
     // nearest boundary cell. (A multi-source BFS was tried and was slower in practice —
     // in coastal regions almost every tile is within reach of some waterline.)
-    for (let cj = 0; cj < CS; cj++) for (let ci = 0; ci < CS; ci++) {
+    for (let cj = 0; cj < CS; cj++) {
+      if ((cj & 15) === 15 && shouldYield()) yield;
+      for (let ci = 0; ci < CS; ci++) {
       const k = cj * CS + ci; let d = dist[k]!;
       if (ci > 0) d = Math.min(d, dist[k - 1]! + 1);
       if (cj > 0) d = Math.min(d, dist[k - CS]! + 1);
       if (ci > 0 && cj > 0) d = Math.min(d, dist[k - CS - 1]! + 1);
       if (ci < CS - 1 && cj > 0) d = Math.min(d, dist[k - CS + 1]! + 1);
       dist[k] = d > 255 ? 255 : d;
-    }
-    for (let cj = CS - 1; cj >= 0; cj--) for (let ci = CS - 1; ci >= 0; ci--) {
+    } }
+    for (let cj = CS - 1; cj >= 0; cj--) {
+      if ((cj & 15) === 0 && shouldYield()) yield;
+      for (let ci = CS - 1; ci >= 0; ci--) {
       const k = cj * CS + ci; let d = dist[k]!;
       if (ci < CS - 1) d = Math.min(d, dist[k + 1]! + 1);
       if (cj < CS - 1) d = Math.min(d, dist[k + CS]! + 1);
       if (ci < CS - 1 && cj < CS - 1) d = Math.min(d, dist[k + CS + 1]! + 1);
       if (ci > 0 && cj < CS - 1) d = Math.min(d, dist[k + CS - 1]! + 1);
       dist[k] = d > 255 ? 255 : d;
-    }
+    } }
     // Store the region's own cells plus a 1-cell ring (shoreDistAt smooths over the
     // 3x3 neighbourhood), distances converted to tiles (2 per cell + 1: a tile in a
     // boundary cell is ~1 tile from the opposite class). The rest of the halo did its
@@ -1990,7 +2212,6 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     }
     if (this.regionShoreDist.size >= REGION_CACHE_CAP) { const k0 = this.regionShoreDist.keys().next().value!; this.regionShoreDist.delete(k0); this.regionSpeckFlip.delete(k0); }
     this.regionShoreDist.set(key, out); this.regionSpeckFlip.set(key, flip);
-    return out;
   }
   private benchHeight(tx: number, ty: number, natural: number, final: boolean): number {
     const o = this.benchOpts; if (!o) return natural;
@@ -2032,7 +2253,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    * is already in the map, so a re-entrant layoutFor during probing sees the in-progress region.
    * (originX, originY) is the region's absolute origin; all layout coords are region-local.
    */
-  private siteGreatLake(originX: number, originY: number, layout: WaterFeatureLayout): void {
+  private *siteGreatLakeGen(originX: number, originY: number, layout: WaterFeatureLayout, shouldYield: () => boolean): Generator<void, void, void> {
     const g = layout.greatLake; if (!g) return;
     const baseHeight = (lx: number, ly: number): number =>
       this.heightFromNoise(originX + lx, originY + ly, this.noiseAt(originX + lx, originY + ly), null, null, undefined, false, false, false, null, false);
@@ -2069,6 +2290,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     }
     let best = cands[0]!, bestScore = -1;
     for (const c of cands) {
+      if (shouldYield()) yield;
       const s = shoreScore(c.x, c.y);
       if (s > bestScore) { bestScore = s; best = c; }
       if (s >= 0.5) break;
@@ -2096,8 +2318,12 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
    * (originX, originY) is the region's absolute origin; all layout coords are region-local.
    */
   private siteElevatedLake(originX: number, originY: number, regionSeed: number, layout: WaterFeatureLayout,
-    /** ADR-423: the region's effective elevated-lake knobs (scaled x3 outside region zero). */
     elevated: Required<ElevatedLakeOptions> | undefined, scale: number): void {
+    const it = this.siteElevatedLakeGen(originX, originY, regionSeed, layout, elevated, scale, () => false);
+    while (!it.next().done) { /* sync drain */ }
+  }
+  private *siteElevatedLakeGen(originX: number, originY: number, regionSeed: number, layout: WaterFeatureLayout,
+    elevated: Required<ElevatedLakeOptions> | undefined, scale: number, shouldYield: () => boolean): Generator<void, void, void> {
     if (!elevated) return;
     const el = layout.elevatedLake; if (!el) return;
     const opts = elevated;
@@ -2117,6 +2343,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       for (const off of SITING_DIST_STEPS) {
         const d = d0 + off;
         if (d < opts.minDistance || d > opts.maxDistance) continue;
+        if (shouldYield()) yield;
         const cx = Math.round(dx * d) + 0.5, cy = Math.round(dy * d) + 0.5;
         // One pass: valid only when no biome sea lies within disc + margin; score is the MEAN base
         // height of the shelf ring (disc+1 .. disc+2 — all land by validity). The mean, not the min:
@@ -2162,6 +2389,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       for (let order = 0; order < fallbackCardinals.length; order++) {
         const ci = fallbackCardinals[order]!; const [dx, dy] = cardinals[ci]!;
         for (const d of fallbackDists) {
+          if (shouldYield()) yield;
           const cx = Math.round(dx * d) + 0.5, cy = Math.round(dy * d) + 0.5;
           const R = el.r + SITING_SEA_MARGIN;
           let ok = true, ringSum = 0, ringN = 0;
@@ -2193,6 +2421,7 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
       const [dx, dy] = cardinals[hashCard]!;
       best = { x: Math.round(dx * d0) + 0.5, y: Math.round(dy * d0) + 0.5, ringMean: hashScore, dOff: 0, order: 0 };
     }
+    if (shouldYield()) yield;
     layout.elevatedLake = { x: best.x, y: best.y, r: el.r, level: el.level };
     layout.spillway = this.spillwayFor(originX, originY, regionSeed, layout, scale);
   }
