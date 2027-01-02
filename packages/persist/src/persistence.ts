@@ -611,6 +611,12 @@ export class WorldPersistence {
       r.encoded.add(k); n++; if (rec) { part.push(rec); r.count++; }
     }
     r.encodeMs += this.now() - t0;
+    // ADR-918: if encoding the last chunk(s) already used this tick's budget, encode the
+    // shared metadata/social tail on the next tick. The round stays open and atomic.
+    if (!r.queue.length && n > 0 && Number.isFinite(budgetMs) && this.now() - t0 >= budgetMs) {
+      if (part.length || records.length || deletes.length) r.batch.append({ chunks: part, ...(records.length ? { records } : {}), ...(deletes.length ? { deleteRecords: deletes } : {}) });
+      return undefined;
+    }
     const batch: SaveBatch = { chunks: part, ...(records.length ? { records } : {}), ...(deletes.length ? { deleteRecords: deletes } : {}) };
     if (!r.queue.length) {
       batch.meta = this.meta(); const sp = this.socialPart();

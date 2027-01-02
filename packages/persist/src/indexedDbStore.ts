@@ -73,6 +73,9 @@ class IdbMapCacheDisk implements MapCacheDisk {
   }
 }
 
+/** ADR-918: main-thread time spent issuing one slice of a save transaction. */
+export const IDB_COMMIT_SLICE_MS = 4;
+
 interface Pending { parts: SaveBatch[]; committed: boolean; done: Promise<void>; resolve: () => void; reject: (e: Error) => void }
 
 const req = <T>(r: IdbRequest<T>): Promise<T> => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error ?? new Error("IndexedDB request failed")); });
@@ -207,18 +210,44 @@ export class IndexedDbWorldStore implements WorldStore {
       let tx: IdbTransaction;
       try { tx = this.db.transaction([...STORES], "readwrite"); } catch (e) { this.settle(rec, e instanceof Error ? e : new Error(String(e))); resolve(); return; }
       const cs = tx.objectStore("chunks"), ps = tx.objectStore("players"), bs = tx.objectStore("blobs"), ms = tx.objectStore("meta"), rs = tx.objectStore("records");
-      try {
+      // ADR-918: queue large saves in short slices inside ONE transaction, preserving atomicity.
+      // An IndexedDB request's success callback is still active, so more requests may be issued there.
+      const requests = (function* (): Generator<IdbRequest | undefined> {
         for (const part of rec.parts) {
-          for (const k of part.deleteChunks ?? []) cs.delete(k);
-          for (const c of part.chunks ?? []) { cs.put({ key: c.key, format: c.format, bytes: c.bytes, tick: c.tick }); bytes += c.bytes.length; chunks++; }
-          for (const t of part.deletePlayers ?? []) ps.delete(t);
-          for (const p of part.players ?? []) { ps.put({ token: p.token, name: p.name, format: p.format, bytes: p.bytes, tick: p.tick }); bytes += p.bytes.length; players++; }
-          for (const b of part.blobs ?? []) { bs.put({ key: b.key, format: b.format, bytes: b.bytes, tick: b.tick }); bytes += b.bytes.length; }
-          for (const d of part.deleteRecords ?? []) rs.delete([d.ns, d.id]);
-          for (const r of part.records ?? []) { rs.put({ ns: r.ns, id: r.id, format: r.format, bytes: r.bytes, tick: r.tick, ownerKind: r.ownerKind, ownerId: r.ownerId, chunk: r.chunk }); bytes += r.bytes.length; }
-          if (part.meta) ms.put({ ...part.meta }, "world");
+          for (const k of part.deleteChunks ?? []) yield cs.delete(k);
+          for (const c of part.chunks ?? []) { yield cs.put({ key: c.key, format: c.format, bytes: c.bytes, tick: c.tick }); bytes += c.bytes.length; chunks++; }
+          for (const t of part.deletePlayers ?? []) yield ps.delete(t);
+          for (const p of part.players ?? []) { yield ps.put({ token: p.token, name: p.name, format: p.format, bytes: p.bytes, tick: p.tick }); bytes += p.bytes.length; players++; }
+          for (const b of part.blobs ?? []) { yield bs.put({ key: b.key, format: b.format, bytes: b.bytes, tick: b.tick }); bytes += b.bytes.length; }
+          for (const d of part.deleteRecords ?? []) yield rs.delete([d.ns, d.id]);
+          for (const r of part.records ?? []) { yield rs.put({ ns: r.ns, id: r.id, format: r.format, bytes: r.bytes, tick: r.tick, ownerKind: r.ownerKind, ownerId: r.ownerId, chunk: r.chunk }); bytes += r.bytes.length; }
+          if (part.meta) yield ms.put({ ...part.meta }, "world");
         }
-      } catch (e) { try { tx.abort(); } catch { /* already finished */ } this.settle(rec, e instanceof Error ? e : new Error(String(e))); resolve(); return; }
+      })();
+      const abort = (e: unknown): void => {
+        if (this.settled.has(rec)) return;
+        try { tx.abort(); } catch { /* already finished */ }
+        this.settle(rec, e instanceof Error ? e : new Error(String(e))); resolve();
+      };
+      const issue = (): void => {
+        if (this.settled.has(rec)) return;
+        try {
+          const start = performance.now();
+          let n = 0;
+          for (;;) {
+            const next = requests.next();
+            if (next.done) return;
+            n++;
+            const r = next.value;
+            if (n % 4 === 0 && r && performance.now() - start >= IDB_COMMIT_SLICE_MS) {
+              r.onsuccess = () => { r.onsuccess = null; issue(); };
+              return;
+            }
+          }
+        } catch (e) { abort(e); }
+      };
+      issue();
+      if (this.settled.has(rec)) return;
       tx.oncomplete = () => { this.settle(rec, undefined, { bytes, chunks, players, ms: performance.now() - t0 }); resolve(); };
       const fail = (): void => { this.settle(rec, new Error(`IndexedDB write failed: ${String(tx.error ?? "aborted")}`)); resolve(); };
       tx.onabort = fail; tx.onerror = (ev) => { ev.preventDefault?.(); };

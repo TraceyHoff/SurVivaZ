@@ -20,6 +20,7 @@ vi.mock("../src/assets/asset-fetch.js", () => {
   const decodeSlotStats = { inFlight: 0, peak: 0 };
   let dActive = 0; const dWaiters: Array<() => void> = [];
   return {
+    assetMetadataReady: async () => {}, contentImageDims: () => null, // ADR-918
     assetFetch: async (url: string) => {
       assetSourceStats.networkFetches++; fetched.push(url);
       return { ok: true, status: 200, blob: async () => { await new Promise((r) => setTimeout(r, 1)); return new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }); } };

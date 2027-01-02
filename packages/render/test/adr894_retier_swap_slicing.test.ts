@@ -28,6 +28,7 @@ import { recordingGl } from "./webgpu/spriteGlRecorder.js";
 import { tileAtlas, TILE_SURFACE, TILE_PER_CHUNK, TILE_STYLE } from "./webgpu/terrainGlRecorder.js";
 
 vi.mock("../src/assets/asset-fetch.js", () => ({
+  assetMetadataReady: async () => {}, contentImageDims: () => null, // ADR-918: mocked assets carry no shipped dimensions
   assetFetch: async (_url: string) => ({
     ok: true, status: 200,
     blob: async () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }),

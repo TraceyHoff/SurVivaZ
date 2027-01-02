@@ -18,6 +18,7 @@ export const CHUNK_VERSION = 2;
  * ADR-411: v2 widens heights to i16 because absolute terrain levels now span -100..100 (ADR-529: was -300..326; v1's byte held -60..75).
  * v1 blobs still decode (heights read as u8 and sign-extended; legacy flow-water bytes decode as before).
  */
+const chunkSchemaHashes = new WeakMap<object, number>();
 let scratch = new ArrayBuffer(1 << 16); let scratchView = new DataView(scratch);
 function ensureScratch(n: number): void { if (scratch.byteLength >= n) return; let c = scratch.byteLength; while (c < n) c *= 2; scratch = new ArrayBuffer(c); scratchView = new DataView(scratch); }
 /** Header + tiles + height + buildings written straight into a reused DataView (no per-piece/per-run allocation). */
@@ -41,19 +42,65 @@ function encodeStatic(chunk: Chunk, buildings: BuildingGrid | undefined): number
 export function encodeChunk(chunk: Chunk, opts: { world?: World; entities?: Iterable<Entity>; buildings?: BuildingGrid } = {}): Uint8Array {
   const head = encodeStatic(chunk, opts.buildings);
   if (!opts.world) { const out = new Uint8Array(head + 5); out.set(new Uint8Array(scratch, 0, head)); return out; } // u8 0 comps + u32 0 ents
-  const w = new BinaryWriter(256);
+    const w = new BinaryWriter(1024);
   const world = opts.world;
-  const stores = world ? world.componentStores.filter((s) => s.def.persistent) : [];
-  const ents = world ? [...(opts.entities ?? [])].filter((e) => world.isAlive(e) && stores.some((s) => s.has(entityIndex(e)))) : [];
-  const used = stores.filter((s) => ents.some((e) => s.has(entityIndex(e))));
-  w.write("u8", used.length); for (const s of used) { w.write("u16", s.id); w.write("u32", schemaHash(s.def.schema)); }
-  w.write("u32", ents.length);
+  const alive: Entity[] = [];
+  for (const e of opts.entities ?? []) if (world.isAlive(e)) alive.push(e);
+  // ADR-918: collect each entity's persistent components in one pass. Empty stores are skipped,
+  // and sparse stores are scanned through their dense list instead of once per chunk entity.
+  const stores = world.componentStores;
+  const per: number[][] = alive.map(() => []);
+  const slots: number[][] = alive.map(() => []);
+  const used: ComponentStore[] = [];
+  let byIndex: Map<number, number[]> | null = null;
+  for (let si = 0; si < stores.length && alive.length; si++) {
+    const s = stores[si]!;
+    if (!s.def.persistent || s.size === 0) continue;
+    const ti = used.length;
+    let found = false;
+    if (s.size * 4 < alive.length) {
+      if (!byIndex) {
+        byIndex = new Map();
+        for (let j = 0; j < alive.length; j++) {
+          const i = entityIndex(alive[j]!); const l = byIndex.get(i);
+          if (l) l.push(j); else byIndex.set(i, [j]);
+        }
+      }
+      const matches: number[] = [];
+      for (let k = 0; k < s.size; k++) {
+        const l = byIndex.get(entityIndex(s.dense[k]! as Entity));
+        if (l) for (const j of l) matches.push(j);
+      }
+      matches.sort((x, y) => x - y);
+      for (const j of matches) {
+        const slot = s.slot(entityIndex(alive[j]!));
+        if (slot >= 0) { per[j]!.push(ti); slots[j]!.push(slot); found = true; }
+      }
+    } else {
+      const sp = s.sparse;
+      for (let j = 0; j < alive.length; j++) {
+        const i = entityIndex(alive[j]!); const slot = i < sp.length ? sp[i]! : -1;
+        if (slot >= 0) { per[j]!.push(ti); slots[j]!.push(slot); found = true; }
+      }
+    }
+    if (found) used.push(s);
+  }
+  const kept: number[] = [];
+  for (let j = 0; j < alive.length; j++) if (per[j]!.length) kept.push(j);
+  w.write("u8", used.length);
+  for (const s of used) {
+    let h = chunkSchemaHashes.get(s.def);
+    if (h === undefined) { h = schemaHash(s.def.schema); chunkSchemaHashes.set(s.def, h); }
+    w.write("u16", s.id); w.write("u32", h);
+  }
+  w.write("u32", kept.length);
   const ox = chunk.cx * CHUNK_SIZE, oy = chunk.cy * CHUNK_SIZE;
-  for (const e of ents) {
-    const i = entityIndex(e); const have = used.map((s, ti) => [s, ti] as const).filter(([s]) => s.has(i));
+  for (const j of kept) {
+    const have = per[j]!, at = slots[j]!;
     w.write("u8", have.length);
-    for (const [s, ti] of have) {
-      w.write("u8", ti); const slot = s.slot(i);
+    for (let k = 0; k < have.length; k++) {
+      const ti = have[k]!, s = used[ti]!, slot = at[k]!;
+      w.write("u8", ti);
       if (s.def === (Transform as unknown)) { // chunk-relative position
         const t = s as unknown as ComponentStore<typeof Transform.schema>;
         for (const f of t.fields) w.write("f32", f === "x" ? t.data.x[slot]! - ox : f === "y" ? t.data.y[slot]! - oy : t.data[f][slot]!);

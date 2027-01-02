@@ -21,6 +21,7 @@ import { PACK_DIR, readManifestJson } from "@engine/assets/node";
  * the opposite-sex sheet: 1 page.
  */
 vi.mock("../src/assets/asset-fetch.js", () => ({
+  assetMetadataReady: async () => {}, contentImageDims: () => null, // ADR-918: mocked assets carry no shipped dimensions
   assetFetch: async (_url: string) => ({
     ok: true, status: 200,
     blob: async () => { await new Promise((r) => setTimeout(r, 2)); return new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }); },

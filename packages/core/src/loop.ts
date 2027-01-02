@@ -23,6 +23,8 @@ export function snapVsyncMs(elapsedMs: number, toleranceMs = VSYNC_TOLERANCE_MS)
 export interface LoopOptions {
   tickHz?: number;
   maxStepsPerFrame?: number; // spiral-of-death guard
+  /** ADR-918: stop catch-up for this frame once stepping has spent this long; keep pending ticks for later frames. */
+  maxStepMsPerFrame?: number;
   /** ADR-825: snap rAF deltas within vsyncToleranceMs of standard refresh rates (default false for deterministic tests; enabled by the client). */
   smoothVsync?: boolean;
   vsyncToleranceMs?: number;
@@ -55,24 +57,34 @@ export class FixedLoop {
     let n = 0;
     const clock = this.opts.phaseClock, onPhase = this.opts.onPhase;
     const t0 = clock && onPhase ? clock() : 0;
-    while (this.acc >= this.dtMs && n < this.maxSteps) { this.opts.step(this.dt); this.acc -= this.dtMs; n++; this.ticks++; }
+    const budget = this.opts.maxStepMsPerFrame;
+    const stepStart = budget !== undefined ? performance.now() : 0;
+    while (this.acc >= this.dtMs && n < this.maxSteps) {
+      this.opts.step(this.dt); this.acc -= this.dtMs; n++; this.ticks++;
+      if (budget !== undefined && this.acc >= this.dtMs && n < this.maxSteps && performance.now() - stepStart >= budget) {
+        const cap = this.maxSteps * this.dtMs;
+        if (this.acc >= cap) this.acc = (this.maxSteps - 1) * this.dtMs + this.acc % this.dtMs;
+        break;
+      }
+    }
     if (n === this.maxSteps && this.acc >= this.dtMs) this.acc = 0; // drop backlog
     if (clock && onPhase) { const t1 = clock(); onPhase("step", t1 - t0, n); this.opts.render?.(this.alpha); onPhase("draw", clock() - t1, n); }
     else this.opts.render?.(this.alpha);
     return n;
   }
-  get alpha(): number { return this.acc / this.dtMs; }
+  get alpha(): number { const a = this.acc / this.dtMs; return this.opts.maxStepMsPerFrame !== undefined ? Math.min(1, a) : a; }
 }
 
 /** Standard engine loop: world.step(dt) each fixed tick, then render(world, alpha) once per frame. */
 export function createGameLoop<W extends { step(dt: number): void }>(
-  world: W, opts: { tickHz?: number; maxStepsPerFrame?: number; smoothVsync?: boolean; vsyncToleranceMs?: number; render?: (world: W, alpha: number) => void; phaseClock?: () => number; onPhase?: (name: "step" | "draw", ms: number, steps: number) => void } = {},
+  world: W, opts: { tickHz?: number; maxStepsPerFrame?: number; maxStepMsPerFrame?: number; smoothVsync?: boolean; vsyncToleranceMs?: number; render?: (world: W, alpha: number) => void; phaseClock?: () => number; onPhase?: (name: "step" | "draw", ms: number, steps: number) => void } = {},
 ): FixedLoop {
   const r = opts.render;
   return new FixedLoop({
     step: (dt) => world.step(dt),
     ...(opts.tickHz !== undefined && { tickHz: opts.tickHz }),
     ...(opts.maxStepsPerFrame !== undefined && { maxStepsPerFrame: opts.maxStepsPerFrame }),
+    ...(opts.maxStepMsPerFrame !== undefined && { maxStepMsPerFrame: opts.maxStepMsPerFrame }),
     ...(opts.smoothVsync !== undefined && { smoothVsync: opts.smoothVsync }),
     ...(opts.vsyncToleranceMs !== undefined && { vsyncToleranceMs: opts.vsyncToleranceMs }),
     ...(r && { render: (a: number) => r(world, a) }),

@@ -1,5 +1,5 @@
 import { createLogger, defineConfig, type Plugin, type Connect } from "vite";
-import { cpSync, createReadStream, existsSync, readFileSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, closeSync, createReadStream, openSync, readSync, existsSync, readFileSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execSync } from "node:child_process";
@@ -111,7 +111,7 @@ function art(): Plugin {
       optimizeDistPngs(outDir, { cacheDir: join(root, ".cache/oxipng/png"), toolDir: join(root, ".cache/oxipng/tools") });
       // ADR-661: content hash of every shipped art file (after oxipng: the bytes players actually download)
       const hashes = artContentHashes(join(outDir, "art"));
-      writeFileSync(join(outDir, "art", ARTHASH_FILE), JSON.stringify({ v: 1, files: hashes }));
+      writeFileSync(join(outDir, "art", ARTHASH_FILE), JSON.stringify({ v: 1, files: hashes, dims: artImageDims(join(outDir, "art"), hashes) }));
       console.log(`[art] ${ARTHASH_FILE}: ${Object.keys(hashes).length} content hashes`);
     },
   };
@@ -120,6 +120,23 @@ function art(): Plugin {
 /** ADR-661: `<dist>/art/hashes.json` — path under art/ -> first 12 hex of the file's SHA-256 (the client fetches
  *  `<url>?h=<hash>` and keeps it in a persistent content-addressed cache: a deploy re-downloads only changed art). */
 export const ARTHASH_FILE = "hashes.json";
+/** ADR-918: PNG dimensions shipped beside the content hashes, so atlas planning can overlap image fetches. */
+export function artImageDims(artDir: string, files: Record<string, string>): Record<string, [number, number]> {
+  const out: Record<string, [number, number]> = {};
+  const b = Buffer.alloc(33);
+  for (const r of Object.keys(files)) {
+    if (!/\.png$/i.test(r)) continue;
+    const fd = openSync(join(artDir, r), "r");
+    try {
+      if (readSync(fd, b, 0, 33, 0) !== 33) continue;
+      if (b.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" || b.toString("ascii", 12, 16) !== "IHDR") continue;
+      const w = b.readUInt32BE(16), h = b.readUInt32BE(20);
+      if (w > 0 && h > 0) out[r] = [w, h];
+    } finally { closeSync(fd); }
+  }
+  return out;
+}
+
 export function artContentHashes(artDir: string): Record<string, string> {
   const out: Record<string, string> = {};
   const walk = (dir: string, rel: string): void => {

@@ -672,6 +672,17 @@ export class IsoView {
     let t0 = performance.now();
     onStage("renderer", 0);
     const q0 = new URLSearchParams(location.search);
+    // ADR-918: manifest and wearable metadata do not depend on the graphics context.
+    // Start their downloads now so they overlap renderer creation and shader setup.
+    setPrefetchPaused(true);
+    const manifestEarly = loadMergedManifest(base + "art/").then((m) => {
+      const { registry, deferredWearShards, wearIO } = m;
+      const wearPreload = deferredWearShards.length && q0.get("cz") !== "0"
+        ? Promise.all([...new Set(deferredWearShards.map((s) => s.category))].map((c) => loadWearShard(registry, c, wearIO))).then(() => true, (e) => { console.warn("[view] boot wear shards failed; deferring", e); return false; })
+        : Promise.resolve(false);
+      return { m, wearPreload };
+    });
+    void manifestEarly.catch(() => undefined); // rethrown where the manifest is awaited
     // WebGL2 -> Canvas2D sprites -> (main.ts) debug. Probe a FRESH canvas: a lost/blocked context on #game must not decide.
     const probe = (k: "webgl2" | "2d"): unknown => { const c = document.createElement("canvas"); const ctx = c.getContext(k, k === "webgl2" ? { powerPreference: "default" } : undefined); if (ctx && k === "webgl2") (ctx as WebGL2RenderingContext).getExtension("WEBGL_lose_context")?.loseContext(); return !!ctx; };
     const kind = chooseRenderer(probe, { forceCanvas: q0.get("renderer") === "canvas" });
@@ -712,13 +723,11 @@ export class IsoView {
     onStage("manifest", 0);
     setPrefetchPaused(true);
     const packBase = `${base}art/pack/`;
-    const { registry, deferredWearShards, wearIO } = await loadMergedManifest(`${base}art/`);
+    const early = await manifestEarly; const { registry, deferredWearShards, wearIO } = early.m; const earlyWearPreload = early.wearPreload;
     let bootWearShards = deferredWearShards;
     // ADR-903: start wear shard loads at manifest end (was after painted setup; warm painted
     // left only ~0.24s overlap, wearWait paid 2.995s serially before setRegistry).
-    const wearPreload = bootWearShards.length && q0.get("cz") !== "0"
-      ? Promise.all([...new Set(bootWearShards.map((s) => s.category))].map((c) => loadWearShard(registry, c, wearIO))).then(() => true, (e) => { console.warn("[view] boot wear shards failed; deferring", e); return false; })
-      : Promise.resolve(false);
+    const wearPreload = earlyWearPreload;
     void wearPreload.then(() => { ov.onCatalogReady?.(registry.cosmetics?.size ? registry.cosmetics : undefined); });
     onStage("atlases", 0);
     const sources = sourcesFromManifest(registry, packBase + "manifest.json", {}, { probeSiblings: false });

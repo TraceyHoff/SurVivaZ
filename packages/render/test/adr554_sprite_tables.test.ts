@@ -15,6 +15,7 @@ import { PACK_DIR } from "@engine/assets/node";
  * with every repack — it still runs on every rebuild.
  */
 vi.mock("../src/assets/asset-fetch.js", () => ({
+  assetMetadataReady: async () => {}, contentImageDims: () => null, // ADR-918: mocked assets carry no shipped dimensions
   assetFetch: async (_url: string) => ({
     ok: true, status: 200,
     blob: async () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }),

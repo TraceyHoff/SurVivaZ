@@ -45,6 +45,15 @@ export function versionedAssetUrl(url: string, ver: string = version): string {
 export const ASSET_CONTENT_CACHE = "survivaz-artc-v1";
 let contentHashes: Map<string, string> | null = null;
 let contentHashesLoad: Promise<void> | null = null;
+let contentDims = new Map<string, [number, number]>();
+/** ADR-918: wait for the already-started content table; never starts a request of its own. */
+export async function assetMetadataReady(): Promise<void> { if (contentHashesLoad) await contentHashesLoad; }
+/** ADR-918: dimensions of a shipped, content-hashed PNG (undefined on dev / older builds). */
+export function contentImageDims(url: string): { width: number; height: number } | null {
+  if (!contentHashOf(url)) return null;
+  const r = artRelPath(url); const d = r ? contentDims.get(r) : undefined;
+  return d ? { width: d[0], height: d[1] } : null;
+}
 /**
  * ADR-810: EVERY art fetch (doFetch / gzText below) awaits this one gate, so the gate must
  * always settle. The hashes fetch itself is a plain `fetch` with no deadline: a stalled
@@ -74,7 +83,13 @@ export function contentHashOf(url: string): string | undefined {
   if (!contentHashes) return undefined; const r = artRelPath(url); return r ? contentHashes.get(r) : undefined;
 }
 /** ADR-661: install the hash table directly (tests, and the loader below). null clears it. */
-export function setAssetContentHashes(table: Record<string, string> | null): void { contentHashes = table ? new Map(Object.entries(table)) : null; }
+export function setAssetContentHashes(table: Record<string, string> | null, dims?: Record<string, [number, number]>): void {
+  contentHashes = table ? new Map(Object.entries(table)) : null;
+  contentDims = new Map();
+  if (table && dims && typeof dims === "object") for (const [k, d] of Object.entries(dims)) {
+    if (Array.isArray(d) && Number.isInteger(d[0]) && Number.isInteger(d[1]) && d[0] > 0 && d[1] > 0) contentDims.set(k, [d[0], d[1]]);
+  }
+}
 /**
  * ADR-661: load `<artBase>hashes.json` once (idempotent; every caller shares the one load). The table itself is
  * build-versioned (?v=<build>), so a deploy's table is never served stale. Missing (dev server) or unreadable:
@@ -89,13 +104,13 @@ export function loadAssetContentHashes(artBase: string, opts?: { timeoutMs?: num
   contentHashesLoad = new Promise<void>((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const settle = (state: AssetHashGateState, table?: Record<string, string>): void => {
+    const settle = (state: AssetHashGateState, table?: Record<string, string>, dims?: Record<string, [number, number]>): void => {
       if (settled) return; // ADR-810: a late fetch after the deadline is dropped (see gate note)
       settled = true;
       if (timer !== undefined) clearTimeout(timer);
       hashGateState = state;
       hashGateMs = Math.round(nowMs() - t0);
-      if (table) setAssetContentHashes(table);
+      if (table) setAssetContentHashes(table, dims);
       resolve();
     };
     timer = setTimeout(() => settle("timed-out"), timeoutMs);
@@ -104,8 +119,8 @@ export function loadAssetContentHashes(artBase: string, opts?: { timeoutMs?: num
         const v = version && version !== "dev" ? `?v=${encodeURIComponent(version)}` : "";
         const r = await fetch(url + v, { cache: v ? "force-cache" : "no-store" });
         if (!r.ok) { settle("unavailable"); return; }
-        const t = await r.json() as { files?: Record<string, string> };
-        if (t && typeof t === "object" && t.files && typeof t.files === "object") settle("loaded", t.files);
+        const t = await r.json() as { files?: Record<string, string>; dims?: Record<string, [number, number]> };
+        if (t && typeof t === "object" && t.files && typeof t.files === "object") settle("loaded", t.files, t.dims);
         else settle("unavailable");
       } catch { settle("unavailable"); /* no table: build-versioned URLs */ }
     })();
@@ -131,12 +146,13 @@ export async function pruneAssetContentCache(max = ASSET_CONTENT_PRUNE_MAX): Pro
 export function setAssetCacheVersion(v: string): Promise<void> { version = v || "dev"; return dropOldAssetCaches(); }
 export function setAssetFetchConcurrency(n: number): void { limit = Math.max(1, n | 0); }
 export function resetAssetFetchForTests(): void {
-  version = "dev"; limit = ASSET_FETCH_CONCURRENCY; active = 0; waiters.length = 0; inflight.clear(); inflightText.clear(); contentHashes = null; contentHashesLoad = null;
+  version = "dev"; limit = ASSET_FETCH_CONCURRENCY; active = 0; waiters.length = 0; inflight.clear(); inflightText.clear(); contentHashes = null; contentHashesLoad = null; contentDims = new Map();
   hashGateState = "pending"; hashGateMs = 0;
   assetSlotStats.waitMs = 0; assetSlotStats.waits = 0; assetSlotStats.inFlight = 0; assetSlotStats.peak = 0;
   assetSourceStats.cacheHits = 0; assetSourceStats.networkFetches = 0;
   decodeLimit = ASSET_DECODE_CONCURRENCY; decodeActive = 0; decodeWaiters.length = 0;
   cacheActive = 0; cacheWaiters.length = 0; // ADR-904
+  inflightBlobs.clear();
   decodeSlotStats.inFlight = 0; decodeSlotStats.peak = 0;
   cacheStoreMemo.clear(); // ADR-899
   clearRetainedBlobs(); retainedBlobStats.hits = 0; retainedBlobStats.bytes = 0; // ADR-905
@@ -228,33 +244,70 @@ async function cacheStore(url?: string): Promise<Cache | null> {
 const cacheKeyOf = (url: string): string => (contentHashOf(url) ? versionedAssetUrl(url) : url);
 
 /** ADR-405: evict one entry from this deploy's asset cache (a poisoned manifest entry must not survive). */
+/** ADR-918: bounded background writes let image decoding start before Cache Storage finishes writing. */
+export const ASSET_CACHE_WRITE_BACKLOG = 12;
+const pendingCacheWrites = new Map<Cache, Map<string, { blob: Promise<Blob>; write: Promise<void> }>>();
+let pendingCacheWriteCount = 0;
+function pendingWrite(cache: Cache, key: string): { blob: Promise<Blob>; write: Promise<void> } | undefined {
+  return pendingCacheWrites.get(cache)?.get(key);
+}
+async function matchImageCache(cache: Cache, key: string): Promise<Response | undefined> {
+  const p = pendingWrite(cache, key);
+  if (p) return new Response(await p.blob);
+  return cache.match(key);
+}
+
 export async function dropAssetCacheEntry(url: string): Promise<void> {
   if (contentHashesLoad) await contentHashesLoad;
   const cache = await cacheStore(url);
+  if (cache) await pendingWrite(cache, cacheKeyOf(url))?.write;
   try { await cache?.delete(cacheKeyOf(url)); } catch { /* private mode */ }
   // ADR-661: a manifest's decoded-text entry (gzText) is keyed by its hashed .gz URL in the content bucket
   if (contentHashOf(url + ".gz")) { const c = await cacheStore(url + ".gz"); try { await c?.delete(`${versionedAssetUrl(url + ".gz")}&gztext=1`); } catch { /* private mode */ } }
 }
 
-async function doFetch(url: string, init?: RequestInit): Promise<Response> {
+async function doFetch(url: string, init?: RequestInit, checkedCache = false): Promise<Response> {
   if (contentHashesLoad) await contentHashesLoad; // ADR-661: the URL / cache key depend on the table
   const cache = await cacheStore(url); const key = cacheKeyOf(url);
-  try { const hit = cache ? await cache.match(key) : undefined; if (hit) { assetSourceStats.cacheHits++; return hit; } } catch { /* ignore */ }
+  try { const hit = cache && (!checkedCache || pendingWrite(cache, key)) ? await matchImageCache(cache, key) : undefined; if (hit) { assetSourceStats.cacheHits++; return hit; } } catch { /* ignore */ }
   let res: Response;
   const netUrl = versionedAssetUrl(url);
   try { res = await fetch(netUrl, { cache: "force-cache", ...init }); if (!res.ok) throw new Error(String(res.status)); }
   catch { res = await fetch(netUrl, init); }
   assetSourceStats.networkFetches++;
-  if (res.ok && cache) { try { await cache.put(key, res.clone()); } catch { /* quota / private mode */ } }
+  if (res.ok && cache) {
+    if (checkedCache && contentHashOf(url) && /\.png(?:[?#]|$)/i.test(url) && pendingCacheWriteCount < ASSET_CACHE_WRITE_BACKLOG) {
+      const c = cache;
+      let m = pendingCacheWrites.get(c);
+      if (!m) { m = new Map(); pendingCacheWrites.set(c, m); }
+      const entries = m;
+      const blob = res.clone().blob();
+      void blob.catch(() => undefined);
+      const entry = { blob, write: Promise.resolve() };
+      entries.set(key, entry);
+      entries.set(key, entry);
+      pendingCacheWriteCount++;
+      entry.write = blob.then((b) => c.put(key, new Response(b, { status: res.status, headers: res.headers }))).catch(() => undefined).finally(() => {
+        pendingCacheWriteCount--;
+        if (entries.get(key) === entry) entries.delete(key);
+        if (!entries.size) pendingCacheWrites.delete(c);
+      });
+    } else {
+      try { await pendingWrite(cache, key)?.write; await cache.put(key, res.clone()); } catch { /* quota / private mode */ }
+    }
+  }
   return res;
 }
 
 /** Fetch `url`, preferring a same-deploy Cache Storage hit, then the HTTP cache, then the network. */
 export async function assetFetch(url: string, init?: RequestInit): Promise<Response> {
+  return assetFetchInner(url, init, false);
+}
+async function assetFetchInner(url: string, init: RequestInit | undefined, checkedCache: boolean): Promise<Response> {
   if (/^(blob|data):/i.test(url)) { assetSourceStats.networkFetches++; return fetch(url, init); }
   let p = inflight.get(url);
   if (!p) {
-    p = doFetch(url, init);
+    p = doFetch(url, init, checkedCache);
     inflight.set(url, p);
     // `.then(cleanup, cleanup)`, not `.finally(cleanup)`: a finally-derived promise re-rejects when `p`
     // rejects, which would surface as an unhandled rejection (ADR-405: gzText now throws on real failures).
@@ -298,21 +351,32 @@ function retainBlob(url: string, b: Blob): void {
   retainedBlobStats.bytes = retainedBlobBytes;
 }
 /** ADR-904: blob for `url` — Cache Storage hit on the cache lane, else the 8-slot fetch path. */
+const inflightBlobs = new Map<string, Promise<Blob>>();
 export async function assetFetchBlob(url: string, onWorkMs?: (ms: number) => void): Promise<Blob> {
   const kept = retainedBlobs.get(url);
   if (kept) { retainedBlobs.delete(url); retainedBlobs.set(url, kept); retainedBlobStats.hits++; return kept; } // ADR-905 LRU touch
+  // ADR-918: concurrent readers of one image share a single cache lookup / transfer.
+  const joined = inflightBlobs.get(url);
+  if (joined) return joined;
+  const p = loadAssetBlob(url, onWorkMs);
+  inflightBlobs.set(url, p);
+  void p.then(() => { if (inflightBlobs.get(url) === p) inflightBlobs.delete(url); }, () => { if (inflightBlobs.get(url) === p) inflightBlobs.delete(url); });
+  return p;
+}
+async function loadAssetBlob(url: string, onWorkMs?: (ms: number) => void): Promise<Blob> {
+  let checkedCache = false;
   if (!/^(blob|data):/i.test(url)) {
     const hit = await withCacheSlot(async () => {
       const w0 = nowMs();
       if (contentHashesLoad) await contentHashesLoad;
       const cache = await cacheStore(url);
-      try { const m = cache ? await cache.match(cacheKeyOf(url)) : undefined; const b = m ? await m.blob() : null; if (b) onWorkMs?.(nowMs() - w0); return b; } catch { return null; }
+      try { const m = cache ? await matchImageCache(cache, cacheKeyOf(url)) : undefined; checkedCache = !m; const b = m ? await m.blob() : null; if (b) onWorkMs?.(nowMs() - w0); return b; } catch { return null; }
     });
     if (hit) { assetSourceStats.cacheHits++; retainBlob(url, hit); return hit; } // ADR-905
   }
   return withAssetSlot(async () => {
     const w0 = nowMs();
-    const res = await assetFetch(url);
+    const res = await assetFetchInner(url, undefined, checkedCache);
     if (!res.ok) throw new Error(`image fetch failed ${res.status}: ${url}`);
     const b = await res.blob();
     onWorkMs?.(nowMs() - w0);

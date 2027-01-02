@@ -26,6 +26,7 @@ vi.mock("../src/assets/asset-fetch.js", () => {
   const decodeSlotStats = { inFlight: 0, peak: 0 };
   let dActive = 0; const dWaiters: Array<() => void> = [];
   return {
+    assetMetadataReady: async () => {}, contentImageDims: () => null, // ADR-918
     assetFetch: async (_url: string) => {
       assetSourceStats.networkFetches++;
       return {

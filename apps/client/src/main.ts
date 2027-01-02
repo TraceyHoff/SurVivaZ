@@ -708,10 +708,11 @@ function render(w: World, alpha: number): void {
 // ADR-831: on touch/mobile devices cap client catch-up steps to 2 per frame so a single slow frame
 // cannot trigger a 5-step spiral of death (the singleplayer server runs in its own Web Worker at 20 Hz).
 const mobileMaxSteps = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 2 : 5;
+const mobileStepBudget = /android|iphone|ipad|ipod|mobile/i.test(typeof navigator !== "undefined" ? navigator.userAgent : "") && !isConsoleHost() ? { maxStepMsPerFrame: 32 } : {};
 // ADR-906: diag-only advance() interior split (step vs draw); absent diag = no clock.
 const loopPhase = diag ? { phaseClock: () => performance.now(), onPhase: (name: "step" | "draw", ms: number, steps: number) => diag.phase(name, ms, steps) } : {};
-let loop: FixedLoop = createGameLoop(world, { render, smoothVsync: true, maxStepsPerFrame: mobileMaxSteps, ...loopPhase });
-function useWorld(w: World): void { world = w; loop = createGameLoop(w, { render, smoothVsync: true, maxStepsPerFrame: mobileMaxSteps, ...loopPhase }); sendStoredLook(); }
+let loop: FixedLoop = createGameLoop(world, { render, smoothVsync: true, maxStepsPerFrame: mobileMaxSteps, ...mobileStepBudget, ...loopPhase });
+function useWorld(w: World): void { world = w; loop = createGameLoop(w, { render, smoothVsync: true, maxStepsPerFrame: mobileMaxSteps, ...mobileStepBudget, ...loopPhase }); sendStoredLook(); }
 
 // ---- ADR-114 character creator (?creator=shot harness only since ADR-851 moved it to the menu roster) ----
 async function runCreatorShot(shot: NonNullable<typeof creatorShot>): Promise<void> {
@@ -1318,6 +1319,11 @@ if (perfParse.kind === "error") {
     loadCost.note("p2p label sync (ADR-903)");
     menuShownMs = Math.round(performance.now() - bootT0);
     loadCost.record("menu", menuShownMs);
+    // ADR-918: a busy phone menu may never reach an idle slot before the 5 s timeout.
+    // After the menu has painted, start the same renderer build sooner. Console keeps its existing timing.
+    if (typeof navigator !== "undefined" && /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent) && !isConsoleHost() && typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => requestAnimationFrame(() => { setTimeout(() => startIso(), 1000); }));
+    }
     // ADR-851: a pending in-game "Edit character" (session flag or ?editchar=1) opens the roster
     // edit for the character used at the last entry, once, on the main menu.
     let rosterEditId: string | undefined;

@@ -38,7 +38,7 @@ import { trimGridAtlas, type TrimFrame } from "./trimAtlas.js";
 import { PageLRU, PRIO_NEAR, VramAccountant, rgbaBytes, type VramStats } from "../gl/vram.js";
 import { blockBytes, GL_FORMAT, ktx2Target, loadKtx2, loadKtx2Rgba, type Ktx2Target } from "./ktx2.js";
 import { downscaleRgbaBox, encodePalette } from "./palette.js";
-import { assetFetchBlob, assetSlotStats, assetSourceStats, clearRetainedBlobs, decodeSlotStats, isLazyDollPageKey, resetAssetSlotPeak, resetDecodeSlotPeak, retainedBlobStats, withDecodeSlot } from "./asset-fetch.js";
+import { assetFetchBlob, assetMetadataReady, contentImageDims, assetSlotStats, assetSourceStats, clearRetainedBlobs, decodeSlotStats, isLazyDollPageKey, resetAssetSlotPeak, resetDecodeSlotPeak, retainedBlobStats, withDecodeSlot } from "./asset-fetch.js";
 import { WARMUP_MAX_PAGES, WARMUP_POLL_MS, WARMUP_PRIO, WARMUP_WINDOW_MS, isWarmupCandidate, sortWarmupKeys, warmupPageBudget, type WarmupResult } from "./warmup.js";
 import type { CompressedTextureSupport } from "../gl/capabilities.js";
 import type { AtlasGl } from "./atlasGl.js";
@@ -408,6 +408,27 @@ export function sideWindowHas(w: SideWindow, l: number): boolean {
   return (l >= w.off0 && l < w.split) || (l >= w.off1 + n0 && l < w.off1 + w.count);
 }
 export type SideArray = "emis" | "sheen" | "sway" | "tint";
+/** ADR-918: phones store only the side-mask channels the sprite shader reads. WebGL samples a missing
+ *  green/blue channel as 0 and alpha as 1, so the existing emissive expression returns the stored scalar. */
+export function sideChannels(kind: SideArray, compact: boolean | undefined): number {
+  if (!compact) return 4;
+  return kind === "tint" ? 2 : kind === "emis" || kind === "sway" ? 1 : 4;
+}
+
+export function packSidePixels(rgba: ArrayLike<number>, kind: SideArray): Uint8Array {
+  const n = Math.floor(rgba.length / 4);
+  if (kind === "tint") {
+    const out = new Uint8Array(n * 2);
+    for (let i = 0; i < n; i++) { out[i * 2] = rgba[i * 4]!; out[i * 2 + 1] = rgba[i * 4 + 1]!; }
+    return out;
+  }
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    out[i] = kind === "emis" ? Math.round(Math.max(rgba[o]!, rgba[o + 1]!, rgba[o + 2]!) * rgba[o + 3]! / 255) : rgba[o]!;
+  }
+  return out;
+}
 
 /** 1x1 transparent array (stands in for unused emissive / mask arrays). */
 function dummyArray(gl: AtlasGl): WebGLTexture {
@@ -568,7 +589,18 @@ export const RETIER_FAST_GAP_FRAMES = 300;
 export const RETIER_ENTRY_GRACE_FRAMES = RETIER_MIN_GAP_FRAMES;
 const RESIZE_CACHE_PER_SOURCE = 2;
 const resizeCache = new WeakMap<object, Map<string, Promise<ImageLike>>>();
-let resizeChain: Promise<unknown> = Promise.resolve(); let sliceStart = -1; let pendingJobs = 0;
+let sliceStart = -1; let pendingJobs = 0;
+const resizeQueue: (() => void)[] = []; let resizeActive = 0; let resizeQueuedStart = 0; let resizePumpScheduled = false;
+export const LOADING_RESIZE_CONCURRENCY = 3;
+function pumpResizes(): void {
+  resizePumpScheduled = false;
+  const limit = !livePlaySlicing && !slicingEnabled ? LOADING_RESIZE_CONCURRENCY : 1;
+  while (resizeQueuedStart < resizeQueue.length && resizeActive < limit) {
+    resizeActive++;
+    resizeQueue[resizeQueuedStart++]!();
+  }
+  if (resizeQueuedStart === resizeQueue.length) { resizeQueue.length = 0; resizeQueuedStart = 0; }
+}
 /** stats for tests / diag: resizes actually run, cache hits, frame yields.
  *  ADR-557: waitMs / runMs split a sliced job's chain-WAIT (queued behind earlier resizes) from its
  *  RUN time (the job itself, including any ADR-190 slice yield it takes) — diag only. */
@@ -634,7 +666,23 @@ export const STARTUP_SLICE_MS = 8;
 let startupSliceStart = -1;
 let livePlaySlicing = false;
 let macrotaskSliceDepth = 0;
-const yieldMacrotask = (): Promise<void> => new Promise<void>((r) => { setTimeout(r, 0); });
+// ADR-918: nested timer yields are clamped by browsers (typically 4 ms). A message-channel
+// macrotask still lets the browser handle input and paint, without that repeated timer delay.
+let startupChannel: MessageChannel | null = null;
+const startupWaiters: (() => void)[] = [];
+const yieldMacrotask = (): Promise<void> => {
+  if (typeof window !== "undefined" && typeof MessageChannel !== "undefined") {
+    return new Promise<void>((r) => {
+      if (!startupChannel) {
+        startupChannel = new MessageChannel();
+        startupChannel.port1.onmessage = () => { const batch = startupWaiters.splice(0); for (const r of batch) r(); };
+      }
+      if (!startupWaiters.length) startupChannel.port2.postMessage(null);
+      startupWaiters.push(r);
+    });
+  }
+  return new Promise<void>((r) => { setTimeout(r, 0); });
+};
 /** Mark live gameplay (entry overlay lifted). Re-enables resize slicing if a capped entry
  *  re-tier turned it off, and makes later startup slices yield to the next frame. */
 export function markLivePlaySlicing(): void { livePlaySlicing = true; setResizeSlicing(true); }
@@ -648,7 +696,8 @@ export async function yieldStartupSlice(): Promise<void> {
   else await yieldMacrotask();
   startupSliceStart = sliceClock();
 }
-/** Run `job` serialized behind earlier jobs; yields one frame first once the current slice spent RESIZE_SLICE_MS. */
+/** ADR-918: behind the loading screen up to LOADING_RESIZE_CONCURRENCY independent jobs overlap, because
+ *  createImageBitmap does most of its work off the main thread. Live play remains strictly serial and frame-sliced. */
 export function sliced<T>(job: () => Promise<T> | T): Promise<T> {
   pendingJobs++;
   const enqueuedAt = now(); // ADR-557: chain-wait is measured from enqueue to run start
@@ -664,7 +713,13 @@ export function sliced<T>(job: () => Promise<T> | T): Promise<T> {
       return await job();
     } finally { resizeStats.runMs += now() - runT0; if (--pendingJobs === 0) sliceStart = -1; }
   };
-  const p = resizeChain.then(run, run); resizeChain = p.catch(() => undefined); return p;
+  return new Promise<T>((resolve, reject) => {
+    resizeQueue.push(() => {
+      const done = (): void => { resizeActive--; pumpResizes(); };
+      run().then((v) => { done(); resolve(v); }, (e) => { done(); reject(e); });
+    });
+    if (!resizePumpScheduled) { resizePumpScheduled = true; queueMicrotask(pumpResizes); }
+  });
 }
 export function resizeImage(im: ImageLike, w: number, h: number, q: "high" | "pixelated"): Promise<ImageLike> {
   const key = `${w}x${h}:${q}`; let m = resizeCache.get(im as object); if (!m) resizeCache.set(im as object, (m = new Map()));
@@ -1095,7 +1150,7 @@ export class AtlasManager {
   /** ADR-900: pool share of gpuBytes — each pool's colour layers at its storage class plus its side layers. */
   private poolAllocBytes(pools: Pool[]): number {
     const side1 = rgbaBytes(Math.max(1, this.layerSize >> this.sideShift), Math.max(1, this.layerSize >> this.sideShift), true);
-    return pools.reduce((t, p) => t + p.layers * ((p.own ? this.ownLayerBytes(p.own) : rgbaBytes(this.layerSize, this.layerSize, true)) + side1 * ((p.tint ? 1 : 0) + (p.emis ? 1 : 0))), 0);
+    return pools.reduce((t, p) => t + p.layers * ((p.own ? this.ownLayerBytes(p.own) : rgbaBytes(this.layerSize, this.layerSize, true)) + side1 * ((p.tint ? sideChannels("tint", this.phoneMemory) / 4 : 0) + (p.emis ? sideChannels("emis", this.phoneMemory) / 4 : 0))), 0);
   }
   private ownSaving(): number { return this.pools.reduce((t, p) => t + (p.own ? p.layers * (rgbaBytes(this.layerSize, this.layerSize, true) - this.ownLayerBytes(p.own)) : 0), 0); }
   /**
@@ -1180,6 +1235,108 @@ export class AtlasManager {
   emisTex: WebGLTexture | null = null;
   /** ADR-510: layer windows of the side arrays (sprites.ts binds them as uWinE / uWinS / uWinW / uWinT). */
   sideWindows: Record<SideArray, SideWindow> = { emis: NO_SIDE_WINDOW, sheen: NO_SIDE_WINDOW, sway: NO_SIDE_WINDOW, tint: NO_SIDE_WINDOW };
+  /** ADR-918: mobile WebGL only; desktop, console and WebGPU keep their existing storage. */
+  phoneMemory = false;
+  budgetTrimmedLayers = 0;
+
+  private sideUpload(kind: SideArray, level: number, x: number, y: number, z: number, w: number, h: number, depth: number, format: number, type: number, source: TexImageSource | ArrayBufferView): void {
+    const gl = this.gl;
+    const ch = sideChannels(kind, this.phoneMemory);
+    if (ch === 4) {
+      if (ArrayBuffer.isView(source)) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, x, y, z, w, h, depth, format, type, source as Uint8Array);
+      else gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, x, y, z, w, h, depth, format, type, source as TexImageSource);
+      return;
+    }
+    const compactFormat = ch === 2 ? 0x8227 /* RG */ : 0x1903 /* RED */;
+    if (!ArrayBuffer.isView(source) && kind !== "emis") {
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, x, y, z, w, h, depth, compactFormat, type, source as TexImageSource);
+      return;
+    }
+    let packed: Uint8Array;
+    if (ArrayBuffer.isView(source)) packed = packSidePixels(source as unknown as Uint8Array, kind);
+    else {
+      const px = readPixelsForTint(source as unknown as ImageLike);
+      if (px) packed = packSidePixels(px.data, kind);
+      else {
+        this.uploadErrors.push("compact emissive image could not be read");
+        packed = new Uint8Array(w * h);
+      }
+    }
+    const alignment = 0x0cf5; // UNPACK_ALIGNMENT
+    // Avoid a synchronous getParameter per upload. Every other upload path leaves the default 4.
+    gl.pixelStorei(alignment, 1);
+    try { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, x, y, z, w, h, depth, compactFormat, type, packed); }
+    finally { gl.pixelStorei(alignment, 4); }
+  }
+
+  private actualLayoutBytes(list: readonly AtlasRT[]): number {
+    const S = this.layerSize, side1 = rgbaBytes(Math.max(1, S >> this.sideShift), Math.max(1, S >> this.sideShift), true);
+    const sw = this.planSideWindows(list);
+    let bytes = this.tableAllocBytes(this.totalFrames);
+    for (const k of ["emis", "sheen", "sway", "tint"] as const) bytes += sw[k].count * side1 * sideChannels(k, this.phoneMemory) / 4;
+    const poolLayers = this.pools.reduce((t, p) => t + p.layers, 0);
+    bytes += Math.max(1, this.layers - poolLayers) * rgbaBytes(S, S, true);
+    for (const p of this.pools) bytes += p.layers * this.poolColourLayerBytes(p.storage ?? (p.shared ? "shared" : "comp"), p.cls, undefined, p.k, p);
+    return bytes;
+  }
+
+  /** ADR-918: enforce the phone budget on the complete layout. Spare LRU layers are removed last;
+   *  texture resolution, resident art, character bodies and wearable pools are preserved. */
+  private enforcePhoneBudget(list: readonly AtlasRT[]): void {
+    if (!this.phoneMemory || !this.pools.length) return;
+    this.budgetTrimmedLayers = 0;
+    const pools = this.pools;
+    const start = pools[0]!.first;
+    const relayout = (): void => { let at = start; for (const p of [...pools].sort((a, b) => a.first - b.first)) { p.first = at; at += p.layers; } this.layers = at; };
+    const order = (seq: Pool[]): void => {
+      // Assign to the same contiguous range occupied by seq, in the requested order.
+      let at = Math.min(...seq.map((p) => p.first));
+      for (const p of seq) { p.first = at; at += p.layers; }
+    };
+
+    // Group compressed pools by the side arrays they use, removing unsampled gaps between windows.
+    const tail = pools.filter((p) => p.storage === "comp" || p.storage === "rgbaOwn").sort((a, b) => a.first - b.first);
+    if (tail.length > 1) {
+      const rank = (p: Pool, mode: number): number => mode === 0
+        ? (p.tint && p.emis ? 0 : p.emis ? 1 : p.tint ? 2 : 3)
+        : (p.tint && p.emis ? 0 : p.tint ? 1 : p.emis ? 2 : 3);
+      const score = (): number => {
+        const sw = this.planSideWindows(list);
+        return (["emis", "sheen", "sway", "tint"] as const).reduce((t, k) => t + sw[k].count * sideChannels(k, true), 0);
+      };
+      let best = tail, bestScore = score();
+      for (const mode of [0, 1]) {
+        const candidate = [...tail].sort((a, b) => rank(a, mode) - rank(b, mode));
+        order(candidate);
+        const sc = score();
+        if (sc < bestScore) { best = candidate; bestScore = sc; }
+      }
+      order(best);
+    }
+
+    const budget = this.textureBudgetMB * 1048576;
+    let total = this.actualLayoutBytes(list);
+    for (const floor of [2, 1]) {
+      while (total > budget) {
+        const candidates = pools.filter((p) => p.cls !== "body" && p.cls !== "wear" && p.layers > floor && p.lru.size === 0);
+        if (!candidates.length) break;
+        const excess = total - budget;
+        const cost = (p: Pool): number => this.poolColourLayerBytes(p.storage ?? (p.shared ? "shared" : "comp"), p.cls, undefined, p.k, p)
+          + rgbaBytes(Math.max(1, this.layerSize >> this.sideShift), Math.max(1, this.layerSize >> this.sideShift), true)
+          * ((p.tint ? 0.5 : 0) + (p.emis ? 0.25 : 0));
+        // Balance the cache capacities; for the last removal prefer the smallest layer that closes the gap.
+        const sufficient = candidates.filter((p) => cost(p) >= excess).sort((a, b) => cost(a) - cost(b) || b.layers - a.layers);
+        const victim = sufficient.length ? sufficient[0]! : [...candidates].sort((a, b) => b.layers - a.layers || cost(b) - cost(a))[0]!;
+        victim.layers--;
+        victim.lru.shrink(victim.layers * victim.perLayer);
+        this.budgetTrimmedLayers++;
+        relayout();
+        total = this.actualLayoutBytes(list);
+      }
+      if (total <= budget) break;
+    }
+  }
+
   /** Side-array windows for the packed resident `list` and the planned pools (see sideWindow). */
   private planSideWindows(list: readonly AtlasRT[]): Record<SideArray, SideWindow> {
     const need: Record<SideArray, number[]> = { emis: [], sheen: [], sway: [], tint: [] };
@@ -1711,7 +1868,8 @@ export class AtlasManager {
     }
   }
 
-  constructor(private gl: AtlasGl, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number; palettePixels?: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null>; paletteEncoder?: PaletteEncoder } = {}) {
+  constructor(private gl: AtlasGl, private assets: AssetManager, opts: { layerSize?: number; imageLoader?: (url: string) => Promise<ImageLike>; textureBudgetMB?: number; palettePixels?: (im: ImageLike, w: number, h: number) => Promise<Uint8Array | null>; paletteEncoder?: PaletteEncoder; phoneMemory?: boolean } = {}) {
+    this.phoneMemory = !!opts.phoneMemory;
     const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     this.layerSize = Math.min(opts.layerSize ?? 2048, max || 2048);
     this.textureBudgetMB = opts.textureBudgetMB ?? 768;
@@ -1934,7 +2092,7 @@ export class AtlasManager {
     // legacy load-then-resize flow below untouched, as do all direct fitBudget callers.
     const atScalePath = this.loader === defaultImageLoader && typeof createImageBitmap === "function";
     type BlobImg = { blob: Blob | null; dims: { width: number; height: number } | null }; // ADR-906: null blob = retained fetch-skip, fetched on demand only on reuse mismatch
-    type PendingAtlas = { rt: AtlasRT; colour: BlobImg; emis: BlobImg | null; masks: Partial<Record<MaskName, BlobImg>>; legacy: boolean; decoded: boolean; colourUrl: string; emisUrl: string | null; planW?: number | undefined; planH?: number | undefined; pickScale: number; trimEligible: boolean };
+    type PendingAtlas = { rt: AtlasRT; colour: BlobImg; emis: BlobImg | null; masks: Partial<Record<MaskName, BlobImg>>; legacy: boolean; decoded: boolean; colourUrl: string; emisUrl: string | null; planW?: number | undefined; planH?: number | undefined; pickScale: number; trimEligible: boolean; prefetch?: Promise<void> };
     const pending: PendingAtlas[] = [];
     const fetchOpt = async (url: string | null | undefined): Promise<Blob | null> => {
       if (!url) return null;
@@ -1992,6 +2150,46 @@ export class AtlasManager {
             ph.fetchSkips++;
             return;
           } }
+        // ADR-918: shipped dimensions let the fit search run while ordinary (untrimmed)
+        // images are fetched. The same blobs are decoded at the same sizes afterwards.
+        if (scale === 1) {
+          await assetMetadataReady(); bail();
+          const known = contentImageDims(pageUrl);
+          if (known) {
+            const same = (d: { width: number; height: number } | null): boolean => !!d && d.width === known.width && d.height === known.height;
+            let ok = !src.emissiveUrl || same(contentImageDims(src.emissiveUrl));
+            const km: Partial<Record<MaskName, BlobImg>> = {}; const ku: AtlasRT["maskUrls"] = {};
+            for (const m of ["sheen", "sway", "tintmask"] as const) {
+              const c = src.masks?.[m]; if (c === undefined) continue;
+              const first = Array.isArray(c) ? c[0] : c;
+              if (first === undefined) continue;
+              const d = Array.isArray(c) && c.length > 1 ? null : contentImageDims(first);
+              if (!d || !same(d)) { ok = false; break; }
+              km[m] = { blob: null, dims: d }; ku[m] = first;
+            }
+            const trims = this.trimAtlases && TRIM_ATLAS_RE.test(a.key) && !src.rects && !km.sheen && !km.sway && !dirRectAtlases.has(a.key);
+            if (ok && !trims) {
+              const copy = (): { width: number; height: number } => ({ width: known.width, height: known.height });
+              const ke: BlobImg | null = src.emissiveUrl ? { blob: null, dims: copy() } : null;
+              const rt: AtlasRT = { key: a.key, id: a.id, source: src, img: copy() as ImageLike, emis: ke ? copy() as ImageLike : null, scale, masks: {}, maskUrls: ku, base: 0,
+                count: src.rects ? src.rects.length : a.columns * a.rows, fw: a.frameW, fh: a.frameH, cols: a.columns, layer: 0, px: 0, py: 0 };
+              for (const m of Object.keys(km) as MaskName[]) rt.masks[m] = copy() as ImageLike;
+              const kp: PendingAtlas = { rt, colour: { blob: null, dims: copy() }, emis: ke, masks: km, legacy: false, decoded: false, colourUrl: pageUrl, emisUrl: src.emissiveUrl ?? null,
+                planW: known.width, planH: known.height, pickScale: scale, trimEligible: false };
+              const pm: { url: string; b: BlobImg; required: boolean }[] = [{ url: pageUrl, b: kp.colour, required: true }];
+              if (ke && src.emissiveUrl) pm.push({ url: src.emissiveUrl, b: ke, required: false });
+              for (const m of Object.keys(km) as MaskName[]) pm.push({ url: ku[m]!, b: km[m]!, required: false });
+              kp.prefetch = Promise.all(pm.map(async (q) => {
+                if (this.aborted || seq !== this.rebuildSeq) return;
+                if (q.required) q.b.blob = await fetchImageBlob(q.url);
+                else q.b.blob = await fetchOpt(q.url);
+              })).then(() => undefined);
+              void kp.prefetch.catch(() => undefined); // observed again before decoding
+              list.push(rt); pending.push(kp);
+              return;
+            }
+          }
+        }
         let fallback = false;
         // ADR-909: colour/emissive/mask blob fetches run concurrently per atlas (they were
         // a serial await chain; the fetch lanes still bound total concurrency). Same blobs,
@@ -2248,6 +2446,12 @@ export class AtlasManager {
           await Promise.all(pending.map(async (p) => {
             if (p.decoded) return; // trim / unreadable-header atlases were decoded in the load phase
             bail();
+            if (p.prefetch) {
+              await p.prefetch; bail();
+              // Same optional-layer outcome as a failed side fetch in the original load phase.
+              if (p.emis && !p.emis.blob) { p.emis = null; p.rt.emis = null; }
+              for (const m of Object.keys(p.masks) as MaskName[]) if (!p.masks[m]!.blob) { delete p.masks[m]; delete p.rt.masks[m]; delete p.rt.maskUrls[m]; }
+            }
             const rt = p.rt; const k = rt.fitK ?? 1;
             // ADR-905/907: exact-match retained reuse (legacy included); mismatch closes pre-decode.
             { const r = this.retained.get(rt.key);
@@ -2338,7 +2542,7 @@ export class AtlasManager {
     const hsT0 = now(); this.sideScale = (await halveSide(list, this.sideShift)) ? 1 / (1 << this.sideShift) : 1; ph.halveSide += now() - hsT0;
     bail(); // ADR-848: never upload into a torn-down preview
     const layT1 = now();
-    const layout = (): void => { this.pack(list); this.pools = []; groups.forEach((g, i) => this.planPool(g.lazy, g.minSlots, list, g.cls, g.cap, g.share, g.cls === "wear" ? visHold.slice(i + 1).reduce((t, b) => t + b, 0) : g.cls === "bld" ? bldHold : 0, g.shared)); let b = this.totalFrames; for (const a of lazyList) { a.base = b; b += a.count; } this.totalFrames = b; };
+    const layout = (): void => { this.pack(list); this.pools = []; groups.forEach((g, i) => this.planPool(g.lazy, g.minSlots, list, g.cls, g.cap, g.share, g.cls === "wear" ? visHold.slice(i + 1).reduce((t, b) => t + b, 0) : g.cls === "bld" ? bldHold : 0, g.shared)); let b = this.totalFrames; for (const a of lazyList) { a.base = b; b += a.count; } this.totalFrames = b; this.enforcePhoneBudget(list); };
     if (this.planningOwner === seq) { this.planningRebuild = false; this.planningOwner = 0; }
     const all = [...list, ...lazyList];
     try {
@@ -2363,7 +2567,11 @@ export class AtlasManager {
     // keeps the legacy path — nothing to keep drawing, and entry latency is unchanged.
     let staged: { alloc: number; copies: number; mips: number; layoutMs: number; resident: Map<string, number>; queued: [string, number][] } | null = null;
     const hadTex = !!this.tex; // ADR-896: distinguishes a legacy swap (old arrays live) from the first build
-    if (this.tex && !this.oomFlag) {
+    // ADR-918: phones behind the initial loading screen delete the old arrays first, as the
+    // previous over-budget phone layout did. Staging would hold two generations at once.
+    // Live play keeps the staged swap so visible gameplay does not freeze.
+    const phoneLoadingSwap = this.phoneMemory && !livePlaySlicing;
+    if (this.tex && !this.oomFlag && !phoneLoadingSwap) {
       try { staged = await this.uploadStaged(list, computeTintRows, all, layout, seq, bootWarmed, liveSnap); }
       catch (e) { for (const [k, u] of held) this.assets.release(k, u); held.length = 0; throw e; } // ADR-894: superseded/aborted mid-staging frees this build's loads, like bail()
     }
@@ -3070,8 +3278,8 @@ export class AtlasManager {
     type R = { x: number; y: number; w: number; h: number };
     const free: R[][] = [];
     const place = (fr: R[], w: number, h: number): R | null => { let best: R | null = null, bs = Infinity, bl = Infinity;
-      for (const f of fr) if (w <= f.w && h <= f.h) { const ss = Math.min(f.w - w, f.h - h), ls = Math.max(f.w - w, f.h - h); if (ss < bs || (ss === bs && ls < bl)) { bs = ss; bl = ls; best = { x: f.x, y: f.y, w, h }; } }
-      return best; };
+      for (let i = 0; i < fr.length; i++) { const f = fr[i]!; if (w <= f.w && h <= f.h) { const dw = f.w - w, dh = f.h - h; const ss = dw < dh ? dw : dh, ls = dw > dh ? dw : dh; if (ss < bs || (ss === bs && ls < bl)) { bs = ss; bl = ls; best = f; } } }
+      return best ? { x: best.x, y: best.y, w, h } : null; };
     const split = (fr: R[], u: R): R[] => { const out: R[] = []; const fresh: boolean[] = [];
       for (const f of fr) {
         if (u.x >= f.x + f.w || u.x + u.w <= f.x || u.y >= f.y + f.h || u.y + u.h <= f.y) { out.push(f); fresh.push(false); continue; }
@@ -3086,7 +3294,24 @@ export class AtlasManager {
       // were already pruned against each other, and a carried rect contained in a
       // fresh sub-rect would already have been contained in its parent. Same
       // predicate + tie-break, applied to fresh rects only.
-      return out.filter((r, i) => !out.some((o, j) => j !== i && (fresh[i] || fresh[j]) && o.x <= r.x && o.y <= r.y && o.x + o.w >= r.x + r.w && o.y + o.h >= r.y + r.h && (j < i || o.w !== r.w || o.h !== r.h || o.x !== r.x || o.y !== r.y))); };
+      // ADR-918: carried rectangles can only be contained by a fresh one, so compare them
+      // against the few fresh rectangles instead of rescanning the whole list.
+      const freshIdx: number[] = [];
+      for (let j = 0; j < out.length; j++) if (fresh[j]) freshIdx.push(j);
+      const kept: R[] = [];
+      for (let i = 0; i < out.length; i++) {
+        const r = out[i]!, rx = r.x, ry = r.y, rr = r.x + r.w, rb = r.y + r.h;
+        let contained = false;
+        const n = fresh[i] ? out.length : freshIdx.length;
+        for (let k = 0; k < n; k++) {
+          const j = fresh[i] ? k : freshIdx[k]!;
+          if (j === i) continue;
+          const o = out[j]!;
+          if (o.x <= rx && o.y <= ry && o.x + o.w >= rr && o.y + o.h >= rb && (j < i || o.w !== r.w || o.h !== r.h || o.x !== rx || o.y !== ry)) { contained = true; break; }
+        }
+        if (!contained) kept.push(r);
+      }
+      return kept; };
     for (const a of order) {
       const w = a.img!.width, h = a.img!.height;
       if (w > S || h > S) throw new Error(`atlas ${a.key} (${w}x${h}) exceeds layer size ${S}`);
@@ -3120,13 +3345,17 @@ export class AtlasManager {
     }
     packStats.runs++;
     const bySize = (a: AtlasRT, b: AtlasRT) => Math.max(b.img!.width, b.img!.height) - Math.max(a.img!.width, a.img!.height) || b.img!.width * b.img!.height - a.img!.width * a.img!.height || a.id - b.id;
-    let best = this.maxRects([...list].sort(bySize));
+    const plainOrder = [...list].sort(bySize);
+    let best = this.maxRects(plainOrder);
     // ADR-510: atlases that sample a side array (emissive / sheen / sway / tint mask) are placed first, so those arrays
     // only store the few leading layers they live in (sideWindow) instead of one side layer per colour layer. Kept only
     // when it packs into no more layers than the plain largest-first order.
     if (list.some(side) && list.some((a) => !side(a))) {
-      const two = this.maxRects([...list.filter(side).sort(bySize), ...list.filter((a) => !side(a)).sort(bySize)]);
-      if (two.layers <= best.layers) best = two;
+      const sideOrder = [...list.filter(side).sort(bySize), ...list.filter((a) => !side(a)).sort(bySize)];
+      if (!sideOrder.every((a, i) => a === plainOrder[i])) {
+        const two = this.maxRects(sideOrder);
+        if (two.layers <= best.layers) best = two;
+      }
     }
     for (const [a, r] of best.at) { a.layer = r.layer; a.px = r.x; a.py = r.y; }
     this.layers = Math.max(1, best.layers); this.packedLayers = this.layers;
@@ -3219,10 +3448,10 @@ export class AtlasManager {
     const mip = (): void => { const m0 = now(); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); mipsMs += now() - m0; };
     this.tintRowMap = tintRows;
     // side arrays (emissive/masks) at half size: images were halved in halveSide(); offsets shift with them
-    const sub = (im: ImageLike, a: AtlasRT, win: SideWindow) => { const x = a.px >> this.sideShift, y = a.py >> this.sideShift, H = this.layerSize >> this.sideShift;
+    const sub = (im: ImageLike, a: AtlasRT, win: SideWindow, kind: SideArray = "emis") => { const x = a.px >> this.sideShift, y = a.py >> this.sideShift, H = this.layerSize >> this.sideShift;
       const w = Math.min(im.width, H - x), h = Math.min(im.height, H - y); if (w <= 0 || h <= 0) return;
       if (w !== im.width || h !== im.height) { this.uploadErrors.push(`side image ${a.key} ${im.width}x${im.height} clipped`); return; }
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, x, y, sideIndex(win, a.layer), w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource); };
+      this.sideUpload(kind, 0, x, y, sideIndex(win, a.layer), w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource); };
     this.streamPets = all.some((a) => !!a.lazy && PET_SHEET_RE.test(a.key)); this.planOwn();
     // ADR-647 stage B: (re)allocate each palette pool's three textures with the rebuild; the old
     // set is deleted first so a rebuild never holds old + new at once (peak, like poolTex below).
@@ -3237,11 +3466,11 @@ export class AtlasManager {
     // lookup is gated by the frame's flag bit, so the layers left out were never sampled.
     const sw = this.sideWindows = this.planSideWindows(list);
     let alloc = 0;
-    const mk = (side = false, nLayers?: number): WebGLTexture => {
+    const mk = (side = false, nLayers?: number, kind: SideArray = "sheen"): WebGLTexture => {
       const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
-      const S = side ? Math.max(1, this.layerSize >> this.sideShift) : this.layerSize;
+      const S = side ? Math.max(1, this.layerSize >> this.sideShift) : this.layerSize; const channels = side ? sideChannels(kind, this.phoneMemory) : 4;
       const levels = Math.floor(Math.log2(S)) + 1; const n = nLayers ?? (side ? this.layers : colourLayers);
-      { const a0 = now(); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, S, S, n); allocMs += now() - a0; } if (!side) this.texLevels = levels; alloc += n * rgbaBytes(S, S, true);
+      { const a0 = now(); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, channels === 1 ? 0x8229 /* R8 */ : channels === 2 ? 0x822b /* RG8 */ : gl.RGBA8, S, S, n); allocMs += now() - a0; } if (!side) this.texLevels = levels; alloc += n * rgbaBytes(S, S, true) * channels / 4;
       const err = gl.getError(); if (err !== gl.NO_ERROR) { this.uploadErrors.push(`texStorage3D ${S}x${S}x${this.layers} levels ${levels}: 0x${err.toString(16)}`); if (err === gl.OUT_OF_MEMORY) this.oomFlag = true; }
       setLevelRange(gl, gl.TEXTURE_2D_ARRAY, levels, this.magNearest);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -3266,7 +3495,7 @@ export class AtlasManager {
     for (const a of list) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, a.px, a.py, a.layer, a.img!.width, a.img!.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, a.img as TexImageSource);
     mip();
     this.hasEmissive = list.some((a) => a.emis) || this.pools.some((p) => p.emis);
-    this.emisTex = this.hasEmissive && sw.emis.count ? mk(true, sw.emis.count) : dummyArray(gl); // emissive is gated by a frame flag: no array when unused
+    this.emisTex = this.hasEmissive && sw.emis.count ? mk(true, sw.emis.count, "emis") : dummyArray(gl); // emissive is gated by a frame flag: no array when unused
     for (const a of list) if (a.emis) sub(a.emis, a, sw.emis);
     if (this.hasEmissive && sw.emis.count) mip();
     // mask arrays: the window's layers only when some atlas / pool has that mask, else a 1x1 dummy (never sampled: flag bit unset)
@@ -3279,8 +3508,8 @@ export class AtlasManager {
         setLevelRange(gl, gl.TEXTURE_2D_ARRAY, 1);
         return t;
       }
-      const t = mk(true, win.count);
-      for (const a of list) { const im = a.masks[m]; if (im) sub(im, a, win); }
+      const t = mk(true, win.count, m === "tintmask" ? "tint" : m);
+      for (const a of list) { const im = a.masks[m]; if (im) sub(im, a, win, m === "tintmask" ? "tint" : m); }
       if (m === "tintmask") {
         const sideS = Math.max(1, this.layerSize >> this.sideShift);
         const sideLevels = Math.floor(Math.log2(sideS)) + 1;
@@ -3301,7 +3530,7 @@ export class AtlasManager {
               const mx = a.px >> (l + this.sideShift), my = a.py >> (l + this.sideShift);
               const mw = Math.min(ml.w, ls - mx), mh = Math.min(ml.h, ls - my);
               if (mw <= 0 || mh <= 0 || mw !== ml.w || mh !== ml.h) continue;
-              gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, mx, my, z, mw, mh, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(ml.data.buffer, ml.data.byteOffset, ml.data.byteLength));
+              this.sideUpload("tint", l, mx, my, z, mw, mh, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(ml.data.buffer, ml.data.byteOffset, ml.data.byteLength));
             }
           }
           mipsMs += now() - m0;
@@ -3427,7 +3656,7 @@ export class AtlasManager {
       {
         const rowsEst = Math.ceil(Math.max(1, totalFrames) / TABLE_W);
         const newBytes = colourLayers * rgbaBytes(this.layerSize, this.layerSize, true)
-          + (sw.emis.count + sw.sheen.count + sw.sway.count + sw.tint.count) * side1
+          + ((["emis", "sheen", "sway", "tint"] as const).reduce((t, k) => t + sw[k].count * sideChannels(k, this.phoneMemory) / 4, 0)) * side1
           + (own ? ownLayers * this.ownLayerBytes(own.own!) : 0)
           + pools.reduce((t, p) => t + (p.own?.palette ? p.layers * this.paletteLayerBytes(p, p.own.palette) : 0), 0)
           + rowsEst * TABLE_W * 3 * 16;
@@ -3435,15 +3664,15 @@ export class AtlasManager {
         if (oldBytes + newBytes > 2 * this.textureBudgetMB * 1048576) return null;
       }
       let alloc = 0; let texLevels = this.texLevels; let allocError = false;
-      const sub = (im: ImageLike, a: AtlasRT, win: SideWindow) => { const x = a.px >> this.sideShift, y = a.py >> this.sideShift, H = this.layerSize >> this.sideShift;
+      const sub = (im: ImageLike, a: AtlasRT, win: SideWindow, kind: SideArray = "emis") => { const x = a.px >> this.sideShift, y = a.py >> this.sideShift, H = this.layerSize >> this.sideShift;
         const w = Math.min(im.width, H - x), h = Math.min(im.height, H - y); if (w <= 0 || h <= 0) return;
         if (w !== im.width || h !== im.height) { this.uploadErrors.push(`side image ${a.key} ${im.width}x${im.height} clipped`); return; }
-        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, x, y, sideIndex(win, a.layer), w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource); };
-      const mk = (side = false, nLayers?: number): WebGLTexture => {
+        this.sideUpload(kind, 0, x, y, sideIndex(win, a.layer), w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource); };
+      const mk = (side = false, nLayers?: number, kind: SideArray = "sheen"): WebGLTexture => {
         const t = track(gl.createTexture()!); bindArray(t);
-        const S = side ? Math.max(1, this.layerSize >> this.sideShift) : this.layerSize;
+        const S = side ? Math.max(1, this.layerSize >> this.sideShift) : this.layerSize; const channels = side ? sideChannels(kind, this.phoneMemory) : 4;
         const levels = Math.floor(Math.log2(S)) + 1; const n = nLayers ?? (side ? layers : colourLayers);
-        { const a0 = now(); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, S, S, n); allocMs += now() - a0; } if (!side) texLevels = levels; alloc += n * rgbaBytes(S, S, true);
+        { const a0 = now(); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, channels === 1 ? 0x8229 /* R8 */ : channels === 2 ? 0x822b /* RG8 */ : gl.RGBA8, S, S, n); allocMs += now() - a0; } if (!side) texLevels = levels; alloc += n * rgbaBytes(S, S, true) * channels / 4;
         const err = gl.getError(); if (err !== gl.NO_ERROR) { allocError = true; this.uploadErrors.push(`texStorage3D ${S}x${S}x${layers} levels ${levels}: 0x${err.toString(16)}`); if (err === gl.OUT_OF_MEMORY) this.oomFlag = true; }
         setLevelRange(gl, gl.TEXTURE_2D_ARRAY, levels, this.magNearest);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -3477,7 +3706,7 @@ export class AtlasManager {
       if (batchError("colour copies")) return fallback();
       work(() => mip(tex)); if (batchError("colour mips")) return fallback(); await slice();
       const hasEmissive = list.some((a) => a.emis) || pools.some((p) => p.emis);
-      let emisTex!: WebGLTexture; work(() => { emisTex = hasEmissive && sw.emis.count ? mk(true, sw.emis.count) : mkDummy(); });
+      let emisTex!: WebGLTexture; work(() => { emisTex = hasEmissive && sw.emis.count ? mk(true, sw.emis.count, "emis") : mkDummy(); });
       if (allocError || this.oomFlag || batchError("emissive alloc")) return fallback();
       await slice();
       if (hasEmissive && sw.emis.count) {
@@ -3488,10 +3717,10 @@ export class AtlasManager {
       const maskArray = async (m: MaskName): Promise<WebGLTexture | null> => {
         const win = sw[m === "tintmask" ? "tint" : m];
         if (!win.count) { let t!: WebGLTexture; work(() => { t = mkDummy(); }); if (batchError(`${m} dummy`)) return null; await slice(); return t; }
-        let t!: WebGLTexture; work(() => { t = mk(true, win.count); });
+        let t!: WebGLTexture; work(() => { t = mk(true, win.count, m === "tintmask" ? "tint" : m); });
         if (allocError || this.oomFlag || batchError(`${m} alloc`)) return null;
         await slice();
-        for (const a of list) { const im = a.masks[m]; if (im) { work(() => { bindArray(t); sub(im, a, win); }); await slice(); } }
+        for (const a of list) { const im = a.masks[m]; if (im) { work(() => { bindArray(t); sub(im, a, win, m === "tintmask" ? "tint" : m); }); await slice(); } }
         if (batchError(`${m} copies`)) return null;
         if (m === "tintmask") {
           const sideS = Math.max(1, this.layerSize >> this.sideShift);
@@ -3516,7 +3745,7 @@ export class AtlasManager {
                   const mx = a.px >> (l + this.sideShift), my = a.py >> (l + this.sideShift);
                   const mw = Math.min(ml.w, ls - mx), mh = Math.min(ml.h, ls - my);
                   if (mw <= 0 || mh <= 0 || mw !== ml.w || mh !== ml.h) continue;
-                  gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, mx, my, z, mw, mh, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(ml.data.buffer, ml.data.byteOffset, ml.data.byteLength));
+                  this.sideUpload("tint", l, mx, my, z, mw, mh, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(ml.data.buffer, ml.data.byteOffset, ml.data.byteLength));
                 }
                 mipsMs += now() - m0;
               });
@@ -4195,9 +4424,9 @@ export class AtlasManager {
         gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> l, py >> l, layer, im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource);
       }
     }
-    if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.slice(this.sideShift, this.sideShift + Math.max(1, maxL - this.sideShift)).forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.slice(this.sideShift, this.sideShift + Math.max(1, maxL - this.sideShift)).forEach((im, l) => this.sideUpload("tint", l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     // emissive (vehicle lights): cold tier, stored like the tint mask at side resolution (layerSize >> this.sideShift)
-    if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.slice(this.sideShift, this.sideShift + Math.max(1, maxL - this.sideShift)).forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.slice(this.sideShift, this.sideShift + Math.max(1, maxL - this.sideShift)).forEach((im, l) => this.sideUpload("emis", l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     accountUpload();
     for (const im of [...cc, ...(tc ?? []), ...(ec ?? [])]) if (im !== img && im !== tint && im !== emi && typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
     for (const im of [img, tint, emi]) if (im && typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
@@ -4287,8 +4516,8 @@ export class AtlasManager {
         gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> l, py >> l, layer - this.poolFirst, w4, h4, 1, o.fmt!, data);
       }
     } else col.levels.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> l, py >> l, layer - this.poolFirst, im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource));
-    if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
-    if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.forEach((im, l) => this.sideUpload("tint", l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.forEach((im, l) => this.sideUpload("emis", l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     this.uploadMsThisFrame += now() - upT0;
     for (const im of [...col.levels, ...(tc ?? []), ...(ec ?? [])]) if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
     if (this.droppedByLoss(a, p)) { if (checkErr) gl.getError(); return; }
@@ -4377,8 +4606,8 @@ export class AtlasManager {
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot.slot, 256, palH, 1, gl.RGBA, gl.UNSIGNED_BYTE, full);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, pal.midTex);
     page.mid.forEach((m, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, slot.slot, m.w, m.h, 1, gl.RGBA, gl.UNSIGNED_BYTE, m.data));
-    if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
-    if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.forEach((im, l) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    if (tc && this.tintMaskTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tintMaskTex); tc.forEach((im, l) => this.sideUpload("tint", l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.tint, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
+    if (ec && this.emisTex) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emisTex); ec.forEach((im, l) => this.sideUpload("emis", l, px >> (l + this.sideShift), py >> (l + this.sideShift), sideIndex(this.sideWindows.emis, layer), im.width, im.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, im as TexImageSource)); }
     for (const im of [...(tc ?? []), ...(ec ?? [])]) if (typeof (im as ImageBitmap).close === "function") (im as ImageBitmap).close();
     if (this.droppedByLoss(a, p)) { if (checkErr) gl.getError(); return; }
     const err = checkErr ? gl.getError() : gl.NO_ERROR;
@@ -4409,7 +4638,7 @@ export class AtlasManager {
     const perResLayer = rgbaBytes(S, S, true) + sideLayer * sides; let used = 0;
     for (const a of resident) { const share = (a.img!.width * a.img!.height) / (S * S); used += share; out.push({ name: a.key, mb: share * perResLayer }); }
     out.push({ name: "(resident layer slack)", mb: Math.max(0, firstPool - used) * perResLayer });
-    const sideFor = (p: Pool) => (p.tint ? 1 : 0) + (p.emis ? 1 : 0);
+    const sideFor = (p: Pool) => (p.tint ? sideChannels("tint", this.phoneMemory) / 4 : 0) + (p.emis ? sideChannels("emis", this.phoneMemory) / 4 : 0);
     for (const p of this.pools) {
       const colour = p.own ? this.ownLayerBytes(p.own) : rgbaBytes(S, S, true);
       out.push({ name: `pool:${p.cls} x${p.k} ${p.layers}L ${p.lru.capacity} slots${p.own?.fmt != null ? " ktx2" : ""} ${p.own ? p.own.levels + "lvl" : ""}`.trim(), mb: p.layers * (colour + sideLayer * sideFor(p)) });

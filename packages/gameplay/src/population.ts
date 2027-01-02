@@ -1243,7 +1243,11 @@ export function animalAISystem(world: World, dt: number): void {
   // ADR-475: live grazed tiles (key "tx,ty" -> regrowTick), one query per run, shared by the herd
   // graze checks below (the map is updated in place when a wild graze creates/refreshes a tile).
   const grazed = new Map<string, number>();
-  for (const g of world.query([GrazedTile])) { const v = world.get(g, GrazedTile)!; grazed.set(`${v.tx},${v.ty}`, v.regrowTick); }
+  const grazedStore = world.isRegistered(GrazedTile) ? world.store(GrazedTile) : null;
+  if (grazedStore && grazedStore.size > 0) for (const g of world.query([GrazedTile])) {
+    const gi = grazedStore.slot(entityIndex(g));
+    grazed.set(String(grazedStore.data.tx[gi]) + "," + String(grazedStore.data.ty[gi]), grazedStore.data.regrowTick[gi]!);
+  }
   const hStore = world.store(Health); const anStore = world.store(AnimState);
   const mountReg = world.isRegistered(Mount);
   // ADR-368: the living-zombie list, built once per run (lazily, on the first tame defender that needs

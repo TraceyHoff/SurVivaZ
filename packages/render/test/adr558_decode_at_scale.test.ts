@@ -34,6 +34,7 @@ vi.mock("../src/assets/asset-fetch.js", () => {
   new DataView(header.buffer).setUint32(16, 128); new DataView(header.buffer).setUint32(20, 128);
   const fixture = new Blob([header, new Uint8Array(128 * 128 * 4)], { type: "image/png" });
   return {
+    assetMetadataReady: async () => {}, contentImageDims: () => null, // ADR-918
     assetFetch: async (_url: string) => {
       assetSourceStats.networkFetches++;
       return { ok: true, status: 200, blob: async () => fixture };

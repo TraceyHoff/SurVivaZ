@@ -53,7 +53,7 @@ export function formatDiagReport(d: RenderDiag, head: { renderer: string; mobile
   L.push(`fbo: ${Object.entries(d.fbo).map(([k, v]) => `${k}=${v}`).join(" ") || "(not checked)"}`);
   L.push(`gl errors: ${Object.entries(d.passErrors).map(([k, v]) => `${k}=${v}`).join(" ") || "(none recorded)"}`);
   for (const r of d.readbacks) {
-    L.push(`frame ${r.frame}: instances=${r.instances} draws=${r.drawCalls} clear=${hex(r.clear)} ${r.empty ? "SCENE EMPTY" : "scene ok"}`);
+    L.push(`frame ${r.frame}: instances=${r.instances} draws=${r.drawCalls} clear=${hex(r.clear)} ${r.empty ? "SCENE EMPTY" + (r.instances === 0 ? " (no instances submitted in this early probe)" : "") : "scene ok"}`);
     L.push(`  scene  ${r.scene.map(hex).join(" ")}`); L.push(`  light  ${r.light.map(hex).join(" ")}`); L.push(`  output ${r.output.map(hex).join(" ")}`);
   }
   if (head.fallbacks.length) L.push(`fallbacks: ${head.fallbacks.join("; ")}`);

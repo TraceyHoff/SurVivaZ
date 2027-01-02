@@ -73,7 +73,13 @@ export class PageLRU<K = string> {
   private free: number[];
   /** `protectFrames`: pages used within this many frames before the current one are not evicted either (no thrash
    *  between characters on screen when the working set exceeds the pool: the overflow just draws its fallback). */
-  constructor(readonly capacity: number, readonly protectFrames = 0) { this.free = Array.from({ length: capacity }, (_, i) => capacity - 1 - i); }
+  constructor(public capacity: number, readonly protectFrames = 0) { this.free = Array.from({ length: capacity }, (_, i) => capacity - 1 - i); }
+  /** ADR-918: reduce an empty pool before its first upload, retaining reference counts. */
+  shrink(capacity: number): void {
+    if (this.pages.size || capacity < 0 || capacity > this.capacity) throw new Error("cannot shrink a populated page pool");
+    this.capacity = capacity;
+    this.free = Array.from({ length: capacity }, (_, i) => capacity - 1 - i);
+  }
   get size(): number { return this.pages.size; }
   has(k: K): boolean { return this.pages.has(k); }
   slotOf(k: K): number { return this.pages.get(k)?.slot ?? -1; }

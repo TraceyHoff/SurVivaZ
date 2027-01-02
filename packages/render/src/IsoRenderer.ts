@@ -466,7 +466,7 @@ export class IsoRenderer implements Renderer {
     this.tickHz = opts.tickHz ?? 20;
     this.pieceAnchor = opts.pieceAnchor ?? "center";
     this.style = mergeStyle(DEFAULT_STYLE, opts.style ?? {});
-    this.atlas = new AtlasManager(opts.atlasGl ? opts.atlasGl(gl) : gl, opts.assets ?? new AssetManager(), { layerSize: caps.atlasLayerSize, textureBudgetMB: caps.textureBudgetMB, ...(opts.paletteEncoder ? { paletteEncoder: opts.paletteEncoder } : {}) });
+    this.atlas = new AtlasManager(opts.atlasGl ? opts.atlasGl(gl) : gl, opts.assets ?? new AssetManager(), { layerSize: caps.atlasLayerSize, textureBudgetMB: caps.textureBudgetMB, ...(caps.mobile && !opts.atlasGl && caps.textureBudgetMB <= 256 ? { phoneMemory: true } : {}), ...(opts.paletteEncoder ? { paletteEncoder: opts.paletteEncoder } : {}) });
     // Preset's page scale before the first setRegistry, so a persisted Full / Ultra preset does
     // not first build at 1x and only switch after the user re-picks it in Settings. setPageScale
     // with no registry yet just records the scale; the first rebuild then uses it.
