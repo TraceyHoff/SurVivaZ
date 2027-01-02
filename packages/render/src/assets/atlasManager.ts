@@ -1318,8 +1318,11 @@ export class AtlasManager {
     let total = this.actualLayoutBytes(list);
     for (const floor of [2, 1]) {
       while (total > budget) {
-        const candidates = pools.filter((p) => p.cls !== "body" && p.cls !== "wear" && p.layers > floor && p.lru.size === 0);
-        if (!candidates.length) break;
+        const allCandidates = pools.filter((p) => p.cls !== "body" && p.cls !== "wear" && p.layers > floor && p.lru.size === 0);
+        if (!allCandidates.length) break;
+        // ADR-920: keep regular stream@1 at >= 3 layers (12 slots) while other pools still have spare layers above floor.
+        const nonStream = allCandidates.filter((p) => !(p.cls === "stream" && p.perLayer > 1 && p.layers <= 3));
+        const candidates = nonStream.length ? nonStream : allCandidates;
         const excess = total - budget;
         const cost = (p: Pool): number => this.poolColourLayerBytes(p.storage ?? (p.shared ? "shared" : "comp"), p.cls, undefined, p.k, p)
           + rgbaBytes(Math.max(1, this.layerSize >> this.sideShift), Math.max(1, this.layerSize >> this.sideShift), true)
@@ -2323,7 +2326,7 @@ export class AtlasManager {
         const share = small.length / wear.length, big = wear.filter((a) => !small.includes(a));
         const ms = Math.max(1, Math.min(small.length, Math.round(min * share))), mb = Math.max(1, Math.min(big.length, min - ms));
         // small first: it covers all its pages in a few layers (faces/eyes never miss), the large pool takes what is left
-        groups.push({ cls: "wear", lazy: small, minSlots: ms, cap: false, share }, { cls: "wear", lazy: big, minSlots: mb, cap: false, share: 1 - share });
+        groups.push({ cls: "wear", lazy: small, minSlots: ms, cap: false, share }, { cls: "wear", lazy: big, minSlots: this.phoneMemory ? Math.min(mb, 4) : mb, cap: this.phoneMemory, share: 1 - share });
       } else groups.push({ cls: "wear", lazy: wear, minSlots: min, cap: false });
     }
     // ADR-797: the zombie group plans WITH the character pools (after body/wear, before the tail
@@ -2350,7 +2353,9 @@ export class AtlasManager {
     // bike take a whole car slot, so 7+ vehicles on screen at a 1024 layer (6 slots) left the last ones (often the bike)
     // undrawn in WebGL2. Small slots tile 2x2+ per layer and never compete with car / truck pages.
     const vehSmall = vehSmallPages(veh), vehBig = veh.filter((a) => !vehSmall.includes(a));
-    if (vehBig.length) groups.push({ cls: "veh", lazy: vehBig, minSlots: Math.min(vehBig.length, lowMem ? VEH_POOL_SLOTS_LOWMEM : VEH_POOL_SLOTS_DESKTOP), cap: true });
+    // ADR-920: on phoneMemory (256 MB), cap big vehicles to 4 slots (1 layer = 5 MB; vehSmall still keeps 16 slots = 20 total)
+    // so stream@1 keeps 12 slots (3 layers) within 256 MB instead of starving at 8/8. Desktop/Xbox (!phoneMemory) untouched.
+    if (vehBig.length) groups.push({ cls: "veh", lazy: vehBig, minSlots: Math.min(vehBig.length, this.phoneMemory ? 4 : (lowMem ? VEH_POOL_SLOTS_LOWMEM : VEH_POOL_SLOTS_DESKTOP)), cap: true });
     if (vehSmall.length) groups.push({ cls: "veh", lazy: vehSmall, minSlots: Math.min(vehSmall.length, VEH_SMALL_SLOTS), cap: true });
     // manifest stream sheets: visible art (kept at 1x, counted in keepVis like vehicles), a small LRU working set
     if (strm.length) {
@@ -3066,9 +3071,26 @@ export class AtlasManager {
         planCacheStats.misses++;
       } catch { planCacheStats.misses++; }
     }
+    // ADR-920: exact O(N) pixel-area lower bound on packed layer count. MaxRects can never pack
+    // atlases into fewer layers than ceil(sum(w*h) / S^2), so any (h, c) whose lower-bound bytes
+    // already exceed budget is mathematically impossible to fit — skip yield + pack completely.
+    const minLayersFor = (d: AtlasRT[]): number => {
+      let area = 0;
+      for (let i = 0; i < d.length; i++) { const im = d[i]!.img!; area += im.width * im.height; }
+      return Math.max(1, Math.ceil(area / (S * S)));
+    };
+    const realPack = this.pack === AtlasManager.prototype.pack && this.planEstimate === AtlasManager.prototype.planEstimate;
+    const lbLayerBytes = this.layerBytes(list);
+    const lbColorLayerBytes = rgbaBytes(S, S, true);
     const fits1 = async (h: number, budget: number): Promise<number | null> => {
       const anyCold = list.some((a) => a.cold);
-      for (let c = h; c >= MIN_ATLAS_DOWNSCALE; c /= 2) { await yieldStartupSlice(); this.pack(dims(h, c)); if (this.planEstimate(list) <= budget) return c; if (!anyCold) break; }
+      for (let c = h; c >= MIN_ATLAS_DOWNSCALE; c /= 2) {
+        const d = dims(h, c);
+        if (realPack && minLayersFor(d) * lbLayerBytes > budget) { if (!anyCold) break; continue; }
+        await yieldStartupSlice(); this.pack(d);
+        if (this.planEstimate(list) <= budget) return c;
+        if (!anyCold) break;
+      }
       return null;
     };
     /**
@@ -3083,7 +3105,9 @@ export class AtlasManager {
     const fitsPacked = async (h: number, budget: number): Promise<number | null> => {
       const anyCold = list.some((a) => a.cold);
       for (let c = h; c >= MIN_ATLAS_DOWNSCALE; c /= 2) {
-        const d = dims(h, c); await yieldStartupSlice(); this.pack(d);
+        const d = dims(h, c);
+        if (realPack && minLayersFor(d) * lbColorLayerBytes > budget) { if (!anyCold) break; continue; }
+        await yieldStartupSlice(); this.pack(d);
         // pack() sets this.layers to the MaxRects count; a stubbed pack (unit tests) leaves it 0 — fall back
         // to the planning estimate there, so the core tier cannot spuriously "fit" without a real packing.
         // ADR-512: charged like upload() allocates since ADR-510 (RGBA8 colour layers + only the side layers whose

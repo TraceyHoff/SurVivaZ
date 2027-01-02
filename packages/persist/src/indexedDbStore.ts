@@ -207,9 +207,26 @@ export class IndexedDbWorldStore implements WorldStore {
     const t0 = performance.now();
     return new Promise<void>((resolve) => {
       let bytes = 0, chunks = 0, players = 0;
+      // ADR-920: scope the readwrite transaction strictly to object stores touched by rec.parts
+      // so player/blob/meta writes never lock the chunks store against concurrent chunk reads.
+      const needStores: string[] = [];
+      let needC = false, needP = false, needB = false, needM = false, needR = false;
+      for (const part of rec.parts) {
+        if (part.chunks?.length || part.deleteChunks?.length) needC = true;
+        if (part.players?.length || part.deletePlayers?.length) needP = true;
+        if (part.blobs?.length) needB = true;
+        if (part.meta) needM = true;
+        if (part.records?.length || part.deleteRecords?.length) needR = true;
+      }
+      if (needC) needStores.push("chunks");
+      if (needP) needStores.push("players");
+      if (needB) needStores.push("blobs");
+      if (needM) needStores.push("meta");
+      if (needR) needStores.push("records");
+      if (!needStores.length) { this.settle(rec, undefined, { bytes: 0, chunks: 0, players: 0, ms: performance.now() - t0 }); resolve(); return; }
       let tx: IdbTransaction;
-      try { tx = this.db.transaction([...STORES], "readwrite"); } catch (e) { this.settle(rec, e instanceof Error ? e : new Error(String(e))); resolve(); return; }
-      const cs = tx.objectStore("chunks"), ps = tx.objectStore("players"), bs = tx.objectStore("blobs"), ms = tx.objectStore("meta"), rs = tx.objectStore("records");
+      try { tx = this.db.transaction(needStores, "readwrite"); } catch (e) { this.settle(rec, e instanceof Error ? e : new Error(String(e))); resolve(); return; }
+      const cs = needC ? tx.objectStore("chunks") : undefined!, ps = needP ? tx.objectStore("players") : undefined!, bs = needB ? tx.objectStore("blobs") : undefined!, ms = needM ? tx.objectStore("meta") : undefined!, rs = needR ? tx.objectStore("records") : undefined!;
       // ADR-918: queue large saves in short slices inside ONE transaction, preserving atomicity.
       // An IndexedDB request's success callback is still active, so more requests may be issued there.
       const requests = (function* (): Generator<IdbRequest | undefined> {

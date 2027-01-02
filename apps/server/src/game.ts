@@ -303,7 +303,7 @@ export function createGameServer(o: GameServerOptions): GameServer {
   // fairness floor of one bot chunk per DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK player chunks, so bots
   // still load — ADR-370's nearest-first stays reverted: within each class the order is heading-ahead
   // first, then FIFO). The server chunk budget itself is unchanged (that's ADR-547's surface).
-  const chunks = new ChunkManager({ provider: persist?.provider ?? generator, loadRadius, unloadMargin: 1, cacheSize: 64, maxLoadsPerUpdate: 4, maxLoadTimeMs: 2, playerChunksPerBotChunk: DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK });
+  const chunks = new ChunkManager({ provider: persist?.provider ?? generator, loadRadius, unloadMargin: 1, cacheSize: 64, maxLoadsPerUpdate: 4, maxLoadTimeMs: 2, playerChunksPerBotChunk: DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK, prepareChunk: (cx, cy) => generator.prepareChunkRegionStep(cx, cy), maxEvictionsPerUpdate: 4 });
   // ADR-428: node kinds are resource ids (worldgenBands), so spawn every kind the defs know — the old
   // 7-entry NODE_RESOURCES allowlist silently dropped every wild crop and fruit tree the generator
   // placed. Abandoned-site stamping on chunk load is preserved.
@@ -854,11 +854,15 @@ export function createGameServer(o: GameServerOptions): GameServer {
     // A watchtower's AOI bonus widens streaming too, so the extra chunks exist to be sent.
     // ADR-546: bots are deprioritised sources (priority 1) — the player's chunks drain first.
     for (const [cid, p] of players) { if (offStream.has(cid)) { chunks.removeSource(cid); continue; } const t = world.get(p.entity, Transform); if (t) chunks.setSource({ id: cid, x: t.x, y: t.y, radius: loadRadius + net.viewRadiusBonus(cid), priority: p.bot ? 1 : 0 }); }
+    const chunkT0 = performance.now();
     chunks.update();
-    // ADR-546: warm the siting plans of the regions the real players are about to enter (bots are
-    // world-wide — warming around all of them would be wasted work). One plan piece per player per
-    // tick, after this tick's chunk loads, so precompute never delays the current region's streaming.
-    for (const p of players.values()) { if (p.bot) continue; const t = world.get(p.entity, Transform); if (t) generator.precomputeRegionPlans(t.x, t.y); }
+    const chunkMs = performance.now() - chunkT0;
+    // ADR-546/920: warm the siting plans of the regions the real players are about to enter (bots are
+    // world-wide — warming around all of them would be wasted work). Skip on ticks where chunks.update()
+    // already spent its load/warm budget so a region-plan piece never stacks on top of chunk work.
+    if (chunkMs < 2) {
+      for (const p of players.values()) { if (p.bot) continue; const t = world.get(p.entity, Transform); if (t) generator.precomputeRegionPlans(t.x, t.y); }
+    }
   });
   persist?.attach(chunks);
   // ADR-176/178: the authority's TerrainRes reads ChunkManager. It was never set, so every TerrainRes user silently fell

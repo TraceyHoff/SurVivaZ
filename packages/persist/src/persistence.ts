@@ -213,6 +213,7 @@ export class WorldPersistence {
   private tickMs = 0;
   private deferredEncodes = 0;
   private deferredMapFlushes = 0;
+  private deferredPlayerSaves = 0;
   /** Encode cost model for the per-tick budget: ms ~= msBase + msPerPiece * anchored pieces + msPerEntity *
    *  persistent entities (all EWMAs, conservative starts). ADR-795: the entity term is new — encode()
    *  serialises every persistent entity in the chunk, so an entity-dense chunk (ruin, herd, base) with
@@ -540,7 +541,14 @@ export class WorldPersistence {
 
   private autosaveStep(): void {
     const t = this.world.tick;
-    if (this.playerTicks > 0 && t >= this.nextPlayerSave) { this.nextPlayerSave = t + this.playerTicks; if (this.online.size) void this.savePlayers().catch((e) => this.opts.log?.(`persist: player save failed: ${String(e)}`)); }
+    // ADR-920: defer periodic player saves off heavy persist.track() or active chunk-round ticks (bounded to 3 ticks so saves never starve).
+    if (this.playerTicks > 0 && t >= this.nextPlayerSave) {
+      if ((!this.round && (!Number.isFinite(this.budget) || this.tickMs < this.budget * 0.5)) || ++this.deferredPlayerSaves > 3) {
+        this.deferredPlayerSaves = 0;
+        this.nextPlayerSave = t + this.playerTicks;
+        if (this.online.size) void this.savePlayers().catch((e) => this.opts.log?.(`persist: player save failed: ${String(e)}`));
+      }
+    }
     if (!this.round && this.autosaveTicks > 0 && t >= this.nextAutosave) {
       this.nextAutosave = t + this.autosaveTicks;
       if (!this.beginRound() && !this.round) void this.saveSocial().catch((e) => this.opts.log?.(`persist: social save failed: ${String(e)}`));

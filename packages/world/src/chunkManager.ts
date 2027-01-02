@@ -35,6 +35,12 @@ export interface ChunkManagerOptions {
   /** ADR-546: player chunks drained per bot chunk (fairness floor, default
    *  DEFAULT_PLAYER_CHUNKS_PER_BOT_CHUNK). Only affects the drain order, never the active set. */
   playerChunksPerBotChunk?: number;
+  /** ADR-920: optional pre-load region warm step. When it returns false (one region piece was
+   *  warmed this tick), the chunk stays at the front of pending and this update stops loading. */
+  prepareChunk?: (cx: number, cy: number) => boolean;
+  /** ADR-920: soft cap on LRU evictions per update() (prevents a burst of synchronous onUnload
+   *  encodes in one tick); bypassed if lru overflow exceeds cacheSize + 32. */
+  maxEvictionsPerUpdate?: number;
 }
 export type ChunkLoadHook = (chunk: Chunk, nodes: readonly NodePlacement[]) => void;
 export type ChunkUnloadHook = (chunk: Chunk) => void;
@@ -221,6 +227,11 @@ export class ChunkManager extends TileMap {
       const k = this.pending.shift()!; if (!want.has(k) || this.chunks.has(k) || this.inflight.has(k) || this.installQueued.has(k)) continue;
       const { cx, cy } = parseChunkKey(k);
       const t0 = performance.now();
+      if (this.opts.prepareChunk && !this.opts.prepareChunk(cx, cy)) {
+        this.pending.unshift(k);
+        lastChunkMs = performance.now() - t0;
+        break;
+      }
       const g = this.opts.provider.load(cx, cy); n++;
       if (g instanceof Promise) {
         const tok = ++this.token; this.inflight.set(k, tok);
@@ -239,7 +250,12 @@ export class ChunkManager extends TileMap {
         lastChunkMs = performance.now() - t0;
       }
     }
-    while (this.lru.size > this.cacheSize) this.evict(this.lru.keys().next().value!);
+    const maxEvict = this.opts.maxEvictionsPerUpdate ?? Infinity;
+    let evicted = 0;
+    while (this.lru.size > this.cacheSize && (evicted < maxEvict || this.lru.size > this.cacheSize + 32)) {
+      this.evict(this.lru.keys().next().value!);
+      evicted++;
+    }
   }
   /** Force-unload a chunk (fires onUnload). */
   evict(k: ChunkKey): void {

@@ -1249,6 +1249,38 @@ export class ProceduralGenerator implements ChunkProvider, BaseClimateSource {
     }
     return this.precomputeQueue.length;
   }
+  /**
+   * ADR-920: time-slice cold-region siting before ProceduralGenerator.load(cx, cy) runs.
+   * A single cold chunk load near a region boundary can touch 2-3 regions and build all 5
+   * siting pieces synchronously (~680 ms desktop / ~2.5 s Galaxy A16 inside server.chunks).
+   * Checks the chunk's own region plus any adjacent region within 192 tiles of chunk center;
+   * returns true immediately (O(1)) when all pieces are warm, else warms ONE piece and returns
+   * false so ChunkManager defers the chunk to the next tick (5 ticks = 0.25 s worst case).
+   * Worldgen output is byte-identical because warmPlanPiece calls the exact same memoised accessors.
+   */
+  prepareChunkRegionStep(cx: number, cy: number): boolean {
+    const tx = cx * CHUNK_SIZE + (CHUNK_SIZE >> 1), ty = cy * CHUNK_SIZE + (CHUNK_SIZE >> 1);
+    const rx = Math.floor((tx + REGION_HALF) / REGION_SIZE), ry = Math.floor((ty + REGION_HALF) / REGION_SIZE);
+    const lx = tx - rx * REGION_SIZE, ly = ty - ry * REGION_SIZE;
+    const regions: Array<[number, number]> = [[rx, ry]];
+    const MARGIN = 192;
+    const dx = lx > REGION_HALF - MARGIN ? 1 : lx < -REGION_HALF + MARGIN ? -1 : 0;
+    const dy = ly > REGION_HALF - MARGIN ? 1 : ly < -REGION_HALF + MARGIN ? -1 : 0;
+    if (dx !== 0) regions.push([rx + dx, ry]);
+    if (dy !== 0) regions.push([rx, ry + dy]);
+    if (dx !== 0 && dy !== 0) regions.push([rx + dx, ry + dy]);
+    for (const [rrx, rry] of regions) {
+      for (const piece of REGION_PLAN_PIECES) {
+        if (rrx === 0 && rry === 0 && piece !== "shore") continue;
+        if (piece === "shore" && rrx === 0 && rry === 0 && Math.max(Math.abs(tx), Math.abs(ty)) <= 160) continue;
+        if (!this.isPlanPieceWarm(piece, rrx, rry)) {
+          this.warmPlanPiece(piece, rrx, rry);
+          return false;
+        }
+      }
+    }
+    return true;
+  }
   /** ADR-546: the pieces of one region's siting plan, in dependency order. */
   private readonly precomputeQueue: Array<{ rx: number; ry: number; piece: RegionPlanPiece }> = [];
   private readonly precomputeQueued = new Set<string>();
