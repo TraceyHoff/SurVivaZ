@@ -72,26 +72,16 @@ describe("ADR-899: painted caches.open memo + counters", () => {
   });
 });
 
-describe("ADR-899: adr784/adr790/adr807/sky/blood registered", () => {
-  it("worker registry paints them (no unknown-group fallback) in view start order", () => {
-    for (const name of ["adr784", "adr790", "adr807", "sky", "blood"] as const) {
-      expect(PAINTED_GROUP_NAMES).toContain(name);
+describe("ADR-899 / ADR-916: remaining painter groups registered in worker registry", () => {
+  it("worker registry paints every remaining P2/P3 group in view start order", () => {
+    for (const name of PAINTED_GROUP_NAMES) {
       const variants = paintGroupVariants(name);
-      expect(variants.length).toBeGreaterThan(0);
-      expect(variants[0]!.pixels.length).toBe(variants[0]!.width * variants[0]!.height * 4);
+      expect(variants.length, name).toBeGreaterThanOrEqual(1);
     }
-    const order = [...PAINTED_GROUP_NAMES];
-    expect(order.indexOf("adr784")).toBeLessThan(order.indexOf("footprint"));
-    expect(order.indexOf("blood")).toBeLessThan(order.indexOf("sky"));
-    expect(order.indexOf("adr807")).toBe(order.length - 1);
-  });
-  it("parallel defs carry the same five groups with their own spec functions", () => {
-    const names = paintedGroupDefs().map((d) => d.name);
-    expect(names).toEqual([...PAINTED_GROUP_NAMES]);
-    for (const name of ["adr784", "adr790", "adr807", "sky", "blood"]) {
+    expect(paintedGroupDefs().map((d) => d.name)).toEqual([...PAINTED_GROUP_NAMES]);
+    for (const name of PAINTED_GROUP_NAMES) {
       const def = paintedGroupDef(name);
-      expect(def.specs().size).toBeGreaterThan(0);
-      expect(def.paint().length).toBe(def.specs().size);
+      expect(def.paint().length, name).toBe(def.specs().size);
     }
   });
 });

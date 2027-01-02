@@ -13,7 +13,9 @@ import { BootUI } from "../src/menu.js";
 import { GameMenus, GAME_MENUS } from "../src/game-menus.js";
 import { buildGuidePanel, guideIconKey } from "../src/guide-panel.js";
 import { ICON_DATA } from "../src/game-icons-data.js";
-import { GUIDE_BOOK_ICON_FILE, guideBookIconDataUrl, installGuideMenuIcon, paintGuideBookPixels } from "../src/guide-art.js";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+const GUIDE_BOOK_ICON_FILE = "guide_book.png";
 
 (globalThis as { matchMedia?: unknown }).matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 
@@ -24,42 +26,12 @@ const sectionButton = (root: ParentNode, id: string): HTMLButtonElement =>
   root.querySelector<HTMLButtonElement>(`[data-guide-section="${id}"]`)!;
 const detailText = (root: ParentNode): string =>
   root.querySelector("[data-role=guide-detail]")?.textContent ?? "";
-const pxAt = (pixels: Uint8ClampedArray, x: number, y: number): readonly [number, number, number, number] => {
-  const i = (y * 128 + x) * 4;
-  return [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!, pixels[i + 3]!];
-};
 
-describe("ADR-387 the Guide book icon (guide-art.ts)", () => {
-  test("the painter draws a book: leather cover, gilt medallion, spine, page block, ribbon", () => {
-    const { width, height, pixels } = paintGuideBookPixels();
-    expect(width).toBe(128); expect(height).toBe(128);
-    expect(pxAt(pixels, 64, 20)).toEqual([122, 59, 46, 255]); // cover
-    expect(pxAt(pixels, 50, 50)).toEqual([146, 74, 56, 255]); // inset cover panel
-    expect(pxAt(pixels, 65, 56)).toEqual([201, 162, 39, 255]); // gilt medallion ring
-    expect(pxAt(pixels, 65, 64)).toEqual([122, 59, 46, 255]); // medallion centre
-    expect(pxAt(pixels, 32, 60)).toEqual([88, 40, 32, 255]); // spine
-    expect(pxAt(pixels, 101, 60)).toEqual([242, 230, 200, 255]); // page block
-    expect(pxAt(pixels, 101, 52)).toEqual([214, 196, 160, 255]); // page line
-    expect(pxAt(pixels, 64, 112)).toEqual([201, 162, 39, 255]); // bookmark ribbon
-    expect(pxAt(pixels, 10, 10)).toEqual([0, 0, 0, 0]); // transparent corner
-    expect(pxAt(pixels, 40, 116)).toEqual([0, 0, 0, 70]); // ground shadow
-  });
-
-  test("install is a safe no-op without a canvas and registers the icon with the test seam", () => {
-    document.body.innerHTML = "";
-    expect(guideBookIconDataUrl(document)).toBeUndefined(); // jsdom has no 2d canvas
-    expect(installGuideMenuIcon(document)).toBe(false);
-    expect(ICON_DATA[GUIDE_BOOK_ICON_FILE]).toBeUndefined();
-    expect(installGuideMenuIcon(document, new Map([[GUIDE_BOOK_ICON_FILE, TEST_URL]]))).toBe(true);
-    expect(ICON_DATA[GUIDE_BOOK_ICON_FILE]).toBe(TEST_URL);
-    const style = document.getElementById("guide-menu-icons");
-    expect(style?.textContent).toContain("[data-icon=\"guide_book\"]");
-    expect(style?.textContent).toContain(TEST_URL);
-    // idempotent: a second install replaces the rule, it does not duplicate the style element
-    expect(installGuideMenuIcon(document, new Map([[GUIDE_BOOK_ICON_FILE, TEST_URL]]))).toBe(true);
-    expect(document.querySelectorAll("#guide-menu-icons")).toHaveLength(1);
-    delete ICON_DATA[GUIDE_BOOK_ICON_FILE];
-    document.getElementById("guide-menu-icons")?.remove();
+describe("ADR-387 the Guide book icon (ADR-815 / ADR-916 binary art)", () => {
+  test("ships guide_book.png in public/icons and static [data-icon=guide_book] CSS", () => {
+    expect(existsSync(resolve(__dirname, "../public/icons", GUIDE_BOOK_ICON_FILE))).toBe(true);
+    const css = readFileSync(resolve(__dirname, "../src/gameplay-panels.css"), "utf8");
+    expect(css).toContain('[data-icon="guide_book"]');
   });
 });
 
@@ -153,7 +125,7 @@ describe("ADR-387 the Guide's entry buttons and page headers show the book, not 
 
   const openMenus = (): GameMenus => {
     document.body.innerHTML = `<div id="game-root"></div>`;
-    installGuideMenuIcon(document, new Map([[GUIDE_BOOK_ICON_FILE, TEST_URL]]));
+    ICON_DATA[GUIDE_BOOK_ICON_FILE] = TEST_URL;
     menus = new GameMenus({
       root: document.getElementById("game-root")!,
       onQuit: () => {},
@@ -195,7 +167,7 @@ describe("ADR-387 the Guide's entry buttons and page headers show the book, not 
     ui = new BootUI("/");
     const choice = ui.menu({ hostedStatic: true, defaultUrl: "" });
     let resolved = false; void choice.then(() => { resolved = true; });
-    installGuideMenuIcon(document, new Map([[GUIDE_BOOK_ICON_FILE, TEST_URL]]));
+    ICON_DATA[GUIDE_BOOK_ICON_FILE] = TEST_URL;
     const button = (text: string): HTMLButtonElement =>
       Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === text)!;
     expect(button("Guide")).not.toBeUndefined();

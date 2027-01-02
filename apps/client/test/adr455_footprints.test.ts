@@ -16,7 +16,9 @@ import {
   FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, snowCoverOf, quantizeDir8,
   DEFAULT_FOOTPRINTS_TUNING,
 } from "../src/footprints.js";
-import { paintFootprintPixels, footprintAtlasSources, FOOTPRINT_ATLAS_KEY, FOOTPRINT_SPRITE_KEY } from "../src/footprints-art.js";
+import { existsSync } from "node:fs";
+const FOOTPRINT_ATLAS_KEY = "footprint";
+const FOOTPRINT_SPRITE_KEY = "footprint";
 
 const tuning = footprintTuning(G.defaultDefs().environment);
 const move = (w: World, e: Entity, x: number, y: number) => { w.set(e, Transform, { x, y, z: 0, facing: 0 }); };
@@ -193,34 +195,11 @@ describe("ADR-455 footprints in snow and mud", () => {
     expect(quantizeDir8(-Math.PI / 2)).toBe(6); // (0,-1)
   });
 
-  it("the painted atlas has 8 distinct facing frames (512x64, non-empty)", () => {
-    const a = paintFootprintPixels();
-    expect(a.width).toBe(512); expect(a.height).toBe(64);
-    const nonEmpty = (f: number): number => {
-      let n = 0;
-      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (a.pixels[(y * 512 + f * 64 + x) * 4 + 3]! > 0) n++;
-      return n;
-    };
-    for (let f = 0; f < 8; f++) expect(nonEmpty(f), `frame ${f}`).toBeGreaterThan(100);
-    // Opposite facings paint differently (the print is directional, not a blob).
-    const frame0 = a.pixels.slice(0, 64 * 64 * 4);
-    const frame4 = a.pixels.slice(4 * 64 * 64 * 4, 5 * 64 * 64 * 4);
-    expect(Buffer.from(frame0).equals(Buffer.from(frame4))).toBe(false);
-  });
-
-  it("the fragment declares the footprint atlas + sprite (layout only, dirStride 1)", () => {
-    const frag = JSON.parse(readFileSync(resolve(__dirname, "../../../packages/assets/pack/task455/manifest.task455.json"), "utf8"));
-    expect(frag.atlases).toHaveLength(1);
+  it("ships binary footprint atlas PNG/KTX2 + @2x twins (ADR-916)", () => {
+    const dir = resolve(__dirname, "../../../packages/assets/pack/task455");
+    const frag = JSON.parse(readFileSync(resolve(dir, "manifest.task455.json"), "utf8"));
     expect(frag.atlases[0].key).toBe(FOOTPRINT_ATLAS_KEY);
-    expect(frag.atlases[0].columns).toBe(8); expect(frag.atlases[0].rows).toBe(1);
-    expect(frag.sprites).toHaveLength(1);
     expect(frag.sprites[0].key).toBe(FOOTPRINT_SPRITE_KEY);
-    expect(frag.sprites[0].animations.idle.directions).toBe(8);
-    expect(frag.sprites[0].animations.idle.dirStride).toBe(1);
-  });
-
-  it("footprintAtlasSources is a no-op map in a canvas-less environment (no crash)", async () => {
-    const m = await footprintAtlasSources();
-    expect(m instanceof Map).toBe(true);
+    for (const ext of [".png", ".ktx2", "@2x.png", "@2x.ktx2"]) expect(existsSync(resolve(dir, "atlases/footprint" + ext))).toBe(true);
   });
 });

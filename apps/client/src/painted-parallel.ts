@@ -44,25 +44,14 @@ import {
   defaultAssemble,
 } from "./painted-core.js";
 export type { PaintWorkerPool } from "./painted-core.js";
-import { paintTask34Atlases, task34Specs } from "./task34-art.js";
-import { paintTask256Atlases, task256Specs } from "./task256-art.js";
 import { paintTask355Atlases, task355Specs } from "./task355-art.js";
 import { paintTask361Atlases, task361Specs } from "./task361-art.js";
 import { TASK410_ATLAS_KEYS, paintTask410Variants, task410Specs } from "./task410-art.js";
 import { paintTask420Atlases, task420Specs } from "./task420-art.js";
 import { paintTask421Atlases, paintTask422Atlases, paintTask479Atlases, task421Specs, task422Specs, task479Specs } from "./task421-art.js";
-import { paintTask540Atlases, task540Specs } from "./task540-art.js";
 import { paintAdr608Atlases, adr608Specs } from "./adr608-art.js";
 import { paintAdr636Atlases, adr636Specs } from "./adr636-art.js";
-import { paintAdr702Atlases, adr702Specs } from "./adr702-art.js";
-import { paintAdr763Atlases, adr763Specs } from "./adr763-art.js";
 import { paintAdr707Atlases, adr707Specs } from "./adr707-art.js";
-import { BLOOD_ATLAS_KEY, FOOTPRINT_ATLAS_KEY, TRACK_ATLAS_KEY, bloodSpecs, footprintSpecs, paintBloodPixels, paintFootprintPixels, paintTrackPixels, trackSpecs } from "./footprints-art.js";
-import { adr784Specs, paintAdr784Atlases } from "./adr784-art.js"; // ADR-899: registered (was main-thread fallback)
-import { adr790Specs, paintAdr790Atlases } from "./adr790-art.js";
-import { ADR807_ATLAS_KEY, adr807Specs, paintAdr807Pixels } from "./adr807-art.js";
-import { SKY_GLOW_ATLAS_KEY, paintSkyGlowPixels, skyGlowSpecs } from "./sky-art.js";
-import { paintWeaponAtlases, weaponSpecs } from "./adr774-art.js";
 import type { PaintedCacheEnv } from "./painted-cache.js";
 import type { PaintedAtlasInput } from "./painted-cache.js";
 import type { PaintCloseRequest, PaintClosedAck, PaintWorkerRequest, PaintWorkerResponse } from "./paint-worker.js";
@@ -92,8 +81,6 @@ export function paintedGroupDefs(): PaintedGroupDef[] {
     paint: () => PaintedAtlasInput[],
   ): PaintedGroupDef => ({ name, specs, paint, assemble: defaultAssemble });
   cachedDefs = [
-    def("task34", task34Specs, paintTask34Atlases),
-    def("task256", task256Specs, paintTask256Atlases),
     def("task355", task355Specs, paintTask355Atlases),
     def("task361", task361Specs, paintTask361Atlases),
     { name: "task410", specs: task410Specs, paint: paintTask410Variants, groupOf: (k) => k.replace(/@2x$/, ""), assemble: assembleTask410Sources },
@@ -101,20 +88,9 @@ export function paintedGroupDefs(): PaintedGroupDef[] {
     def("task421", task421Specs, paintTask421Atlases),
     def("task422", task422Specs, paintTask422Atlases),
     def("task479", task479Specs, paintTask479Atlases),
-    def("task540", task540Specs, paintTask540Atlases),
     def("adr608", adr608Specs, paintAdr608Atlases),
     def("adr636", adr636Specs, paintAdr636Atlases),
-    def("adr702", adr702Specs, paintAdr702Atlases),
     def("adr707", adr707Specs, paintAdr707Atlases),
-    def("adr763", adr763Specs, paintAdr763Atlases),
-    def("adr784", adr784Specs, paintAdr784Atlases),
-    def("adr790", adr790Specs, paintAdr790Atlases),
-    def("footprint", footprintSpecs, () => [{ key: FOOTPRINT_ATLAS_KEY, ...paintFootprintPixels() }]),
-    def("track", trackSpecs, () => [{ key: TRACK_ATLAS_KEY, ...paintTrackPixels() }]),
-    def("blood", bloodSpecs, () => [{ key: BLOOD_ATLAS_KEY, ...paintBloodPixels() }]),
-    def("sky", skyGlowSpecs, () => [{ key: SKY_GLOW_ATLAS_KEY, ...paintSkyGlowPixels() }]),
-    def("adr774", weaponSpecs, paintWeaponAtlases),
-    def("adr807", adr807Specs, () => [{ key: ADR807_ATLAS_KEY, ...paintAdr807Pixels() }]),
   ];
   return cachedDefs;
 }

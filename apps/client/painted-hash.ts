@@ -29,8 +29,6 @@ import { dirname, join, relative, resolve } from "node:path";
 
 /** Painter group -> entry art files (relative to apps/client/src). Mirrors PAINTED_GROUP_NAMES. */
 export const PAINTED_GROUP_FILES: Record<string, readonly string[]> = {
-  task34: ["task34-art.ts"],
-  task256: ["task256-art.ts"],
   task355: ["task355-art.ts"],
   task361: ["task361-art.ts"],
   task410: ["task410-art.ts"],
@@ -38,20 +36,9 @@ export const PAINTED_GROUP_FILES: Record<string, readonly string[]> = {
   task421: ["task421-art.ts"],
   task422: ["task421-art.ts"],
   task479: ["task421-art.ts"],
-  task540: ["task540-art.ts"],
   adr608: ["adr608-art.ts"],
   adr636: ["adr636-art.ts"],
-  adr702: ["adr702-art.ts"],
   adr707: ["adr707-art.ts"],
-  adr763: ["adr763-art.ts"],
-  adr784: ["adr784-art.ts"],
-  adr790: ["adr790-art.ts"],
-  footprint: ["footprints-art.ts"],
-  track: ["footprints-art.ts"],
-  blood: ["footprints-art.ts"],
-  sky: ["sky-art.ts"],
-  adr774: ["adr774-art.ts"],
-  adr807: ["adr807-art.ts"],
 };
 
 /** Non-relative value dependencies, hashed by content (paths relative to the repo root). */

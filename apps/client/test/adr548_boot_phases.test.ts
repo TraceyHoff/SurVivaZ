@@ -1,25 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { LoadCostBreakdown, partitionPhase } from "../src/load-progress.js";
-import { paintTask34Atlases } from "../src/task34-art.js";
-import { paintTask256Atlases } from "../src/task256-art.js";
 import { paintTask355Atlases } from "../src/task355-art.js";
 import { paintTask361Atlases } from "../src/task361-art.js";
 import { downsampleTask410Atlas, paintTask410Atlases } from "../src/task410-art.js";
 import { paintTask420Atlases } from "../src/task420-art.js";
 import { paintTask421Atlases, paintTask422Atlases, paintTask479Atlases } from "../src/task421-art.js";
-import { paintTask540Atlases } from "../src/task540-art.js";
 import { paintAdr608Atlases } from "../src/adr608-art.js";
 import { paintAdr636Atlases } from "../src/adr636-art.js";
-import { paintAdr702Atlases } from "../src/adr702-art.js";
-import { paintAdr763Atlases } from "../src/adr763-art.js";
-import { paintAdr784Atlases } from "../src/adr784-art.js";
-import { paintAdr790Atlases } from "../src/adr790-art.js";
 import { paintAdr707Atlases } from "../src/adr707-art.js";
-import { paintBloodPixels, paintFootprintPixels, paintTrackPixels } from "../src/footprints-art.js";
-import { paintSkyGlowPixels } from "../src/sky-art.js";
-import { paintWeaponAtlases } from "../src/adr774-art.js";
-import { paintAdr807Pixels } from "../src/adr807-art.js";
 
 /**
  * ADR-548: the painted bracket is split into per-group phase() marks in view.ts (+ blob.size per
@@ -31,7 +20,7 @@ import { paintAdr807Pixels } from "../src/adr807-art.js";
  * so the VM numbers are lower bounds — the phone split is what apportions paint vs encode).
  */
 
-const GROUPS = ["task34", "task256", "task355", "task361", "task410", "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702", "adr707", "adr763", "adr784", "adr790", "footprint", "track", "blood", "sky", "adr774", "adr807"] as const; // ADR-835: rod painter retired (binary held_fishing_rod art) // ADR-833: adr808 fish strip retired (binary fx_fish art) // ADR-636: +adr636 // ADR-702: +adr702 // ADR-707: +adr707 // ADR-763: +adr763 // ADR-724: +blood // ADR-721: +sky // ADR-775: +adr774 // ADR-784: +adr784 // ADR-790: +adr790 // ADR-807: +adr807 // ADR-808: +adr808
+const GROUPS = ["task355", "task361", "task410", "task420", "task421", "task422", "task479", "adr608", "adr636", "adr707"] as const; // ADR-916: 13 P0/P1 groups retired to binary atlases
 
 describe("ADR-548 partitionPhase (painted split)", () => {
   it("one entry per painter group (+ icons) summing to the painted total, residual in painted.other", () => {
@@ -66,17 +55,13 @@ describe("ADR-548 view.ts / main.ts wiring (source pins)", () => {
   it("every painter group is timed through paintGroup (icons excluded), same start order — now under one Promise.all (ADR-551)", () => {
     const calls = [...viewSrc.matchAll(/paintGroup\("([a-z0-9]+)", \(env\) => (\w+)AtlasSources\(env, paintPool\)\)/g)].map((m) => [m[1], m[2]]); // ADR-900: env carries reportBytes
     expect(calls.map(([g]) => g)).toEqual([...GROUPS]);
-    expect(calls.map(([, fn]) => fn)).toEqual([
-      "task34", "task256", "task355", "task361", "task410",
-      "task420", "task421", "task422", "task479", "task540", "adr608", "adr636", "adr702",
-      "adr707", "adr763", "adr784", "adr790", "footprint", "track", "blood", "skyGlow", "weapon", "adr807",
-    ]);
+    expect(calls.map(([, fn]) => fn)).toEqual(["task355", "task361", "task410", "task420", "task421", "task422", "task479", "adr608", "adr636", "adr707"]);
     // ADR-551: the groups start together (one Promise.all) instead of one after another;
     // the pool is created before the phase and terminated once it closes.
     expect(viewSrc).toContain(`const paintPool = createPaintWorkerPool();`);
-    expect(viewSrc.indexOf(`await Promise.all([`)).toBeLessThan(viewSrc.indexOf(`paintGroup("task34"`));
+    expect(viewSrc.indexOf(`await Promise.all([`)).toBeLessThan(viewSrc.indexOf(`paintGroup("task355"`));
     expect(viewSrc).toContain(`paintPool?.terminate();`);
-    expect(viewSrc).not.toContain(`await paintGroup("task34", task34AtlasSources);`);
+    expect(viewSrc).not.toContain(`await paintGroup("task355", task355AtlasSources);`);
     expect(viewSrc).toContain(`paintedGroups.push({ name: "painted.icons"`);
     expect(viewSrc).toContain(`partitionPhase("painted", phases[phases.length - 1]!.ms, paintedGroups)`);
     // ADR-900: byte counts are reported by the orchestrator (env.reportBytes), not fetched back from blob: URLs.
@@ -125,8 +110,6 @@ describe("ADR-548 per-group painter timings (VM, paint-only — indicative only)
   it("times every painter group the boot split will show, 3 reps, median", () => {
     const time = (fn: () => unknown): number => { const ts: number[] = []; for (let i = 0; i < 3; i++) { const t0 = performance.now(); fn(); ts.push(performance.now() - t0); } return median(ts); };
     const groups: { name: string; ms: number; atlases: number }[] = [
-      { name: "task34", ms: time(() => paintTask34Atlases()), atlases: paintTask34Atlases().length },
-      { name: "task256", ms: time(() => paintTask256Atlases()), atlases: paintTask256Atlases().length },
       { name: "task355", ms: time(() => paintTask355Atlases()), atlases: paintTask355Atlases().length },
       { name: "task361", ms: time(() => paintTask361Atlases()), atlases: paintTask361Atlases().length },
       { name: "task410", ms: time(() => paintTask410Atlases().map((a) => downsampleTask410Atlas(a))), atlases: paintTask410Atlases().length },
@@ -134,20 +117,9 @@ describe("ADR-548 per-group painter timings (VM, paint-only — indicative only)
       { name: "task421", ms: time(() => paintTask421Atlases()), atlases: paintTask421Atlases().length },
       { name: "task422", ms: time(() => paintTask422Atlases()), atlases: paintTask422Atlases().length },
       { name: "task479", ms: time(() => paintTask479Atlases()), atlases: paintTask479Atlases().length },
-      { name: "task540", ms: time(() => paintTask540Atlases()), atlases: paintTask540Atlases().length },
       { name: "adr608", ms: time(() => paintAdr608Atlases()), atlases: paintAdr608Atlases().length },
       { name: "adr636", ms: time(() => paintAdr636Atlases()), atlases: paintAdr636Atlases().length },
-      { name: "adr702", ms: time(() => paintAdr702Atlases()), atlases: paintAdr702Atlases().length },
       { name: "adr707", ms: time(() => paintAdr707Atlases()), atlases: paintAdr707Atlases().length },
-      { name: "adr763", ms: time(() => paintAdr763Atlases()), atlases: paintAdr763Atlases().length },
-      { name: "adr784", ms: time(() => paintAdr784Atlases()), atlases: paintAdr784Atlases().length }, // ADR-784
-      { name: "adr790", ms: time(() => paintAdr790Atlases()), atlases: paintAdr790Atlases().length }, // ADR-790
-      { name: "footprint", ms: time(() => paintFootprintPixels()), atlases: 1 },
-      { name: "track", ms: time(() => paintTrackPixels()), atlases: 1 },
-      { name: "blood", ms: time(() => paintBloodPixels()), atlases: 1 }, // ADR-724
-      { name: "sky", ms: time(() => paintSkyGlowPixels()), atlases: 1 }, // ADR-721
-      { name: "adr774", ms: time(() => paintWeaponAtlases()), atlases: 2 }, // ADR-775
-      { name: "adr807", ms: time(() => paintAdr807Pixels()), atlases: 1 }, // ADR-807
     ];
     const total = groups.reduce((s, g) => s + g.ms, 0);
     console.log(`[adr548] VM paint-only per-group (median of 3, no PNG encode — the phone split apportions paint vs encode):\n` +

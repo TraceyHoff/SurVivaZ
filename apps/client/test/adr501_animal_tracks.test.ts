@@ -15,7 +15,9 @@ import { makeWorld, spawnLearned } from "../../../packages/gameplay/test/helpers
 import {
   FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, snowCoverOf,
 } from "../src/footprints.js";
-import { paintFootprintPixels, paintTrackPixels, trackAtlasSources, TRACK_ATLAS_KEY, TRACK_SPRITE_KEY } from "../src/footprints-art.js";
+import { existsSync } from "node:fs";
+const TRACK_ATLAS_KEY = "animal_track";
+const TRACK_SPRITE_KEY = "animal_track";
 
 const tuning = footprintTuning(G.defaultDefs().environment);
 const move = (w: World, e: Entity, x: number, y: number) => { w.set(e, Transform, { x, y, z: 0, facing: 0 }); };
@@ -64,42 +66,12 @@ describe("ADR-501 animal tracks in snow and mud", () => {
     expect(out.map((o) => o.spriteId)).toEqual([42, 42]);
   });
 
-  it("the painted track is two small ovals: 8 distinct frames, smaller than the boot print", () => {
-    const a = paintTrackPixels();
-    expect(a.width).toBe(512); expect(a.height).toBe(64);
-    const painted = (px: { pixels: Uint8ClampedArray }, f: number): number => {
-      let n = 0;
-      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (px.pixels[(y * 512 + f * 64 + x) * 4 + 3]! > 0) n++;
-      return n;
-    };
-    let trackTotal = 0, bootTotal = 0;
-    const boot = paintFootprintPixels();
-    for (let f = 0; f < 8; f++) {
-      expect(painted(a, f), `track frame ${f}`).toBeGreaterThan(20);
-      trackTotal += painted(a, f);
-      bootTotal += painted(boot, f);
-    }
-    // Smaller than the boot print (a paw, not a boot), and a different picture.
-    expect(trackTotal).toBeLessThan(bootTotal);
-    const frame0 = a.pixels.slice(0, 64 * 64 * 4);
-    const frame4 = a.pixels.slice(4 * 64 * 64 * 4, 5 * 64 * 64 * 4);
-    expect(Buffer.from(frame0).equals(Buffer.from(frame4))).toBe(false);
-    expect(Buffer.from(a.pixels).equals(Buffer.from(boot.pixels))).toBe(false);
-  });
-
-  it("the fragment declares the animal-track atlas + sprite (layout only, dirStride 1)", () => {
-    const frag = JSON.parse(readFileSync(resolve(__dirname, "../../../packages/assets/pack/task501/manifest.task501.json"), "utf8"));
-    expect(frag.atlases).toHaveLength(1);
+  it("ships binary animal_track atlas PNG/KTX2 + @2x twins (ADR-916)", () => {
+    const dir = resolve(__dirname, "../../../packages/assets/pack/task501");
+    const frag = JSON.parse(readFileSync(resolve(dir, "manifest.task501.json"), "utf8"));
     expect(frag.atlases[0].key).toBe(TRACK_ATLAS_KEY);
-    expect(frag.atlases[0].columns).toBe(8); expect(frag.atlases[0].rows).toBe(1);
-    expect(frag.sprites).toHaveLength(1);
     expect(frag.sprites[0].key).toBe(TRACK_SPRITE_KEY);
-    expect(frag.sprites[0].animations.idle.directions).toBe(8);
-    expect(frag.sprites[0].animations.idle.dirStride).toBe(1);
-  });
-
-  it("trackAtlasSources is a no-op map in a canvas-less environment (no crash)", async () => {
-    const m = await trackAtlasSources();
-    expect(m instanceof Map).toBe(true);
+    expect(frag.atlases[0].columns).toBe(8);
+    for (const ext of [".png", ".ktx2", "@2x.png", "@2x.ktx2"]) expect(existsSync(resolve(dir, "atlases/animal_track" + ext))).toBe(true);
   });
 });

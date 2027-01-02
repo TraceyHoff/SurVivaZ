@@ -1960,3 +1960,92 @@ html[data-slot-dragging] .gm-modal .gm-panel [data-role=inv-layout] button[data-
 [data-role=thermostat-actions] button{flex:1}
 /* The thermostat footer already explains closing; a close tooltip would cover the unit status. */
 .gm-modal[data-menu="thermostat"] .gm-panel header [data-role="close"][data-tip]::before{display:none}
+
+/* ADR-916: binary icon rules (retired runtime painters for ADR-702/763/774/784/790) */
+[data-icon="stone_pike"],[data-icon="bronze_pike"],[data-icon="iron_pike"],[data-icon="steel_pike"],[data-icon="alloy_pike"],[data-icon="stone_halberd"],[data-icon="bronze_halberd"],[data-icon="iron_halberd"],[data-icon="steel_halberd"],[data-icon="alloy_halberd"],[data-icon="wooden_quarterstaff"],[data-icon="bronze_quarterstaff"],[data-icon="iron_quarterstaff"],[data-icon="steel_quarterstaff"],[data-icon="alloy_quarterstaff"],[data-icon="stone_javelin"],[data-icon="bronze_javelin"],[data-icon="iron_javelin"],[data-icon="steel_javelin"],[data-icon="alloy_javelin"],[data-icon="stone_tomahawk"],[data-icon="bronze_tomahawk"],[data-icon="iron_tomahawk"],[data-icon="steel_tomahawk"],[data-icon="alloy_tomahawk"],[data-icon="stone_flail"],[data-icon="bronze_flail"],[data-icon="iron_flail"],[data-icon="steel_flail"],[data-icon="alloy_flail"],[data-icon="stone_war_pick"],[data-icon="bronze_war_pick"],[data-icon="iron_war_pick"],[data-icon="steel_war_pick"],[data-icon="alloy_war_pick"],[data-icon="stone_sickle"],[data-icon="bronze_sickle"],[data-icon="iron_sickle"],[data-icon="steel_sickle"],[data-icon="alloy_sickle"],[data-icon="reed_blowgun"],[data-icon="hardwood_blowgun"],[data-icon="iron_blowgun"],[data-icon="steel_blowgun"],[data-icon="alloy_blowgun"],[data-icon="alloy_spear"],[data-icon="alloy_dagger"],[data-icon="alloy_crossbow"],[data-icon="combat_shotgun"],[data-icon="bronze_maul"],[data-icon="alloy_maul"],[data-icon="bone_machete"],[data-icon="bronze_machete"],[data-icon="alloy_machete"],[data-icon="wooden_bat"],[data-icon="bronze_arrow"],[data-icon="steel_arrow"],[data-icon="alloy_arrow"],[data-icon="alloy_bolt"],[data-icon="reed_dart"],[data-icon="bone_dart"],[data-icon="iron_dart"],[data-icon="steel_dart"],[data-icon="alloy_dart"]{--cz-icon:image-set(url("../../../packages/assets/pack/adr774/atlases/adr774_icons.png") 1x, url("../../../packages/assets/pack/adr774/atlases/adr774_icons@2x.png") 2x);--cz-isize:800% 800%}
+[data-icon="stone_pike"]{--cz-ipos:0% 0%}
+[data-icon="bronze_pike"]{--cz-ipos:14.29% 0%}
+[data-icon="iron_pike"]{--cz-ipos:28.57% 0%}
+[data-icon="steel_pike"]{--cz-ipos:42.86% 0%}
+[data-icon="alloy_pike"]{--cz-ipos:57.14% 0%}
+[data-icon="stone_halberd"]{--cz-ipos:71.43% 0%}
+[data-icon="bronze_halberd"]{--cz-ipos:85.71% 0%}
+[data-icon="iron_halberd"]{--cz-ipos:100% 0%}
+[data-icon="steel_halberd"]{--cz-ipos:0% 14.29%}
+[data-icon="alloy_halberd"]{--cz-ipos:14.29% 14.29%}
+[data-icon="wooden_quarterstaff"]{--cz-ipos:28.57% 14.29%}
+[data-icon="bronze_quarterstaff"]{--cz-ipos:42.86% 14.29%}
+[data-icon="iron_quarterstaff"]{--cz-ipos:57.14% 14.29%}
+[data-icon="steel_quarterstaff"]{--cz-ipos:71.43% 14.29%}
+[data-icon="alloy_quarterstaff"]{--cz-ipos:85.71% 14.29%}
+[data-icon="stone_javelin"]{--cz-ipos:100% 14.29%}
+[data-icon="bronze_javelin"]{--cz-ipos:0% 28.57%}
+[data-icon="iron_javelin"]{--cz-ipos:14.29% 28.57%}
+[data-icon="steel_javelin"]{--cz-ipos:28.57% 28.57%}
+[data-icon="alloy_javelin"]{--cz-ipos:42.86% 28.57%}
+[data-icon="stone_tomahawk"]{--cz-ipos:57.14% 28.57%}
+[data-icon="bronze_tomahawk"]{--cz-ipos:71.43% 28.57%}
+[data-icon="iron_tomahawk"]{--cz-ipos:85.71% 28.57%}
+[data-icon="steel_tomahawk"]{--cz-ipos:100% 28.57%}
+[data-icon="alloy_tomahawk"]{--cz-ipos:0% 42.86%}
+[data-icon="stone_flail"]{--cz-ipos:14.29% 42.86%}
+[data-icon="bronze_flail"]{--cz-ipos:28.57% 42.86%}
+[data-icon="iron_flail"]{--cz-ipos:42.86% 42.86%}
+[data-icon="steel_flail"]{--cz-ipos:57.14% 42.86%}
+[data-icon="alloy_flail"]{--cz-ipos:71.43% 42.86%}
+[data-icon="stone_war_pick"]{--cz-ipos:85.71% 42.86%}
+[data-icon="bronze_war_pick"]{--cz-ipos:100% 42.86%}
+[data-icon="iron_war_pick"]{--cz-ipos:0% 57.14%}
+[data-icon="steel_war_pick"]{--cz-ipos:14.29% 57.14%}
+[data-icon="alloy_war_pick"]{--cz-ipos:28.57% 57.14%}
+[data-icon="stone_sickle"]{--cz-ipos:42.86% 57.14%}
+[data-icon="bronze_sickle"]{--cz-ipos:57.14% 57.14%}
+[data-icon="iron_sickle"]{--cz-ipos:71.43% 57.14%}
+[data-icon="steel_sickle"]{--cz-ipos:85.71% 57.14%}
+[data-icon="alloy_sickle"]{--cz-ipos:100% 57.14%}
+[data-icon="reed_blowgun"]{--cz-ipos:0% 71.43%}
+[data-icon="hardwood_blowgun"]{--cz-ipos:14.29% 71.43%}
+[data-icon="iron_blowgun"]{--cz-ipos:28.57% 71.43%}
+[data-icon="steel_blowgun"]{--cz-ipos:42.86% 71.43%}
+[data-icon="alloy_blowgun"]{--cz-ipos:57.14% 71.43%}
+[data-icon="alloy_spear"]{--cz-ipos:71.43% 71.43%}
+[data-icon="alloy_dagger"]{--cz-ipos:85.71% 71.43%}
+[data-icon="alloy_crossbow"]{--cz-ipos:100% 71.43%}
+[data-icon="combat_shotgun"]{--cz-ipos:0% 85.71%}
+[data-icon="bronze_maul"]{--cz-ipos:14.29% 85.71%}
+[data-icon="alloy_maul"]{--cz-ipos:28.57% 85.71%}
+[data-icon="bone_machete"]{--cz-ipos:42.86% 85.71%}
+[data-icon="bronze_machete"]{--cz-ipos:57.14% 85.71%}
+[data-icon="alloy_machete"]{--cz-ipos:71.43% 85.71%}
+[data-icon="wooden_bat"]{--cz-ipos:85.71% 85.71%}
+[data-icon="bronze_arrow"]{--cz-ipos:100% 85.71%}
+[data-icon="steel_arrow"]{--cz-ipos:0% 100%}
+[data-icon="alloy_arrow"]{--cz-ipos:14.29% 100%}
+[data-icon="alloy_bolt"]{--cz-ipos:28.57% 100%}
+[data-icon="reed_dart"]{--cz-ipos:42.86% 100%}
+[data-icon="bone_dart"]{--cz-ipos:57.14% 100%}
+[data-icon="iron_dart"]{--cz-ipos:71.43% 100%}
+[data-icon="steel_dart"]{--cz-ipos:85.71% 100%}
+[data-icon="alloy_dart"]{--cz-ipos:100% 100%}
+[data-icon="berry_wine"],[data-icon="ale"],[data-icon="apple_cider"],[data-icon="mead"]{--cz-icon:image-set(url("../../../packages/assets/pack/adr790/atlases/adr790_icons.png") 1x, url("../../../packages/assets/pack/adr790/atlases/adr790_icons@2x.png") 2x);--cz-isize:800% 100%}
+[data-icon="berry_wine"]{--cz-ipos:0% 0%}
+[data-icon="ale"]{--cz-ipos:14.29% 0%}
+[data-icon="apple_cider"]{--cz-ipos:28.57% 0%}
+[data-icon="mead"]{--cz-ipos:42.86% 0%}
+[data-icon="sun_hat"],[data-icon="desert_robe"],[data-icon="desert_wraps"],[data-icon="souwester_hat"],[data-icon="oilskin_leggings"],[data-icon="oilskin_gloves"],[data-icon="balaclava"],[data-icon="snow_goggles"],[data-icon="mukluks"],[data-icon="arctic_parka"],[data-icon="arctic_trousers"]{--cz-icon:image-set(url("../../../packages/assets/pack/adr702/atlases/adr702_icons.png") 1x, url("../../../packages/assets/pack/adr702/atlases/adr702_icons@2x.png") 2x);--cz-isize:800% 200%}
+[data-icon="sun_hat"]{--cz-ipos:0% 0%}
+[data-icon="desert_robe"]{--cz-ipos:14.29% 0%}
+[data-icon="desert_wraps"]{--cz-ipos:28.57% 0%}
+[data-icon="souwester_hat"]{--cz-ipos:42.86% 0%}
+[data-icon="oilskin_leggings"]{--cz-ipos:57.14% 0%}
+[data-icon="oilskin_gloves"]{--cz-ipos:71.43% 0%}
+[data-icon="balaclava"]{--cz-ipos:85.71% 0%}
+[data-icon="snow_goggles"]{--cz-ipos:100% 0%}
+[data-icon="mukluks"]{--cz-ipos:0% 100%}
+[data-icon="arctic_parka"]{--cz-ipos:14.29% 100%}
+[data-icon="arctic_trousers"]{--cz-ipos:28.57% 100%}
+[data-icon="build_tailor_bench"],[data-icon="build_tailor_bench_t0"],[data-icon="build_tailor_bench_t1"],[data-icon="build_tailor_bench_t2"],[data-icon="build_tailor_bench_t3"],[data-icon="build_tailor_bench_t4"],[data-icon="build_tailor_bench_t5"]{--cz-icon:image-set(url("../../../packages/assets/pack/adr702/atlases/adr702_bench.png") 1x, url("../../../packages/assets/pack/adr702/atlases/adr702_bench@2x.png") 2x);--cz-isize:400% 400%;--cz-ipos:0% 0%}
+[data-icon="build_fermentation_barrel"],[data-icon="build_fermentation_barrel_t0"],[data-icon="build_fermentation_barrel_t1"],[data-icon="build_fermentation_barrel_t2"],[data-icon="build_fermentation_barrel_t3"],[data-icon="build_fermentation_barrel_t4"],[data-icon="build_fermentation_barrel_t5"]{--cz-icon:image-set(url("../../../packages/assets/pack/adr790/atlases/adr790_barrel.png") 1x, url("../../../packages/assets/pack/adr790/atlases/adr790_barrel@2x.png") 2x);--cz-isize:400% 500%;--cz-ipos:0% 0%}
+[data-icon="build_crew_board"],[data-icon="build_crew_board_t0"],[data-icon="build_crew_board_t1"],[data-icon="build_crew_board_t2"],[data-icon="build_crew_board_t3"],[data-icon="build_crew_board_t4"],[data-icon="build_crew_board_t5"]{--cz-icon:image-set(url("../../../packages/assets/pack/adr763/atlases/adr763_crew.png") 1x, url("../../../packages/assets/pack/adr763/atlases/adr763_crew@2x.png") 2x);--cz-isize:400% 400%;--cz-ipos:0% 0%}
+[data-icon="build_snare_trap"],[data-icon="build_snare_trap_t0"],[data-icon="build_snare_trap_t1"],[data-icon="build_snare_trap_t2"],[data-icon="build_snare_trap_t3"],[data-icon="build_snare_trap_t4"],[data-icon="build_snare_trap_t5"]{--cz-icon:image-set(url("../../../packages/assets/pack/adr784/atlases/adr784_traps.png") 1x, url("../../../packages/assets/pack/adr784/atlases/adr784_traps@2x.png") 2x);--cz-isize:400% 1500%;--cz-ipos:0% 0%}
+[data-icon="build_bait_pile"],[data-icon="build_bait_pile_t0"],[data-icon="build_bait_pile_t1"],[data-icon="build_bait_pile_t2"],[data-icon="build_bait_pile_t3"],[data-icon="build_bait_pile_t4"],[data-icon="build_bait_pile_t5"]{--cz-icon:image-set(url("../../../packages/assets/pack/adr784/atlases/adr784_traps.png") 1x, url("../../../packages/assets/pack/adr784/atlases/adr784_traps@2x.png") 2x);--cz-isize:400% 1500%;--cz-ipos:0% 57.14%}

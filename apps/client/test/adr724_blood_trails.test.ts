@@ -13,7 +13,8 @@ import {
   FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning,
   noteTrackAtPlayer, trackNoteQueue,
 } from "../src/footprints.js";
-import { paintBloodPixels } from "../src/footprints-art.js";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const tuning = footprintTuning(G.defaultDefs().environment);
 const move = (w: World, e: Entity, x: number, y: number) => { w.set(e, Transform, { x, y, z: 0, facing: 0 }); };
@@ -76,13 +77,11 @@ describe("ADR-724 blood trails & track reading", () => {
     expect([...store.stamps.values()].filter((s) => s.blood)).toHaveLength(1);
   });
 
-  it("the blood splat paints opaque red pixels", () => {
-    const { width, height, pixels } = paintBloodPixels();
-    expect(width).toBe(64); expect(height).toBe(64);
-    let red = 0;
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i + 3]! > 100 && pixels[i]! > 60 && pixels[i + 1]! < 40) red++;
-    }
-    expect(red).toBeGreaterThan(40);
+  it("ships binary blood_drop atlas PNG/KTX2 + @2x twins (ADR-916)", () => {
+    const dir = resolve(__dirname, "../../../packages/assets/pack/adr724");
+    const frag = JSON.parse(readFileSync(resolve(dir, "manifest.adr724.json"), "utf8"));
+    expect(frag.atlases[0].key).toBe("blood_drop");
+    expect(frag.sprites[0].key).toBe("blood_drop");
+    for (const ext of [".png", ".ktx2", "@2x.png", "@2x.ktx2"]) expect(existsSync(resolve(dir, "atlases/blood_drop" + ext))).toBe(true);
   });
 });

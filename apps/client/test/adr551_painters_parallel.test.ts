@@ -38,7 +38,7 @@ import {
   type PaintWorkerLike, type PaintWorkerPool,
 } from "../src/painted-parallel.js";
 import type { PaintCloseRequest, PaintClosedAck, PaintWorkerRequest, PaintWorkerResponse } from "../src/paint-worker.js";
-import { task540Specs } from "../src/task540-art.js";
+import { adr707Specs } from "../src/adr707-art.js";
 
 /** Fake Cache Storage (same shape as adr550's: match/put clone like the real one). */
 class FakeCache {
@@ -171,8 +171,8 @@ describe("ADR-551 (a) structural: >1 painter group in flight at once", () => {
     const groups = await paintPaintedGroups(env, pool);
     pool.terminate();
     expect([...groups.keys()].sort()).toEqual([...PAINTED_GROUP_NAMES].sort());
-    expect(allSourceKeys(groups)).toHaveLength(80);
-    expect(counter.paints).toBe(23); // every group painted once (cold cache)
+    expect(allSourceKeys(groups)).toHaveLength(62);
+    expect(counter.paints).toBe(10); // every group painted once (cold cache)
     expect(counter.max).toBeGreaterThan(1);
     expect(counter.max).toBeLessThanOrEqual(4); // the pool cap is honoured
 
@@ -188,9 +188,9 @@ describe("ADR-551 (a) structural: >1 painter group in flight at once", () => {
       seqGroups.set(name, await paintPaintedGroup(paintedGroupDef(name), seq.env, seqPool));
     }
     seqPool.terminate();
-    expect(allSourceKeys(seqGroups)).toHaveLength(80);
+    expect(allSourceKeys(seqGroups)).toHaveLength(62);
     expect(seqCounter.max).toBe(1);
-    expect(seqCounter.paints).toBe(23);
+    expect(seqCounter.paints).toBe(10);
   }, 120000);
 
   it("per-atlas encodes overlap inside a group (task361: 16 atlases, max encode in flight > 1)", async () => {
@@ -209,12 +209,12 @@ describe("ADR-551 (b) pixel-identity: worker path vs direct paint", () => {
     const pool = fakePool(counter, { size: 4 });
     const groups = await paintPaintedGroups(f.env, pool);
     pool.terminate();
-    expect(allSourceKeys(groups)).toHaveLength(80);
+    expect(allSourceKeys(groups)).toHaveLength(62);
     // The worker-path pixels are the ones the fake encode received (cold cache:
     // every variant missed and was encoded exactly once).
-    expect(f.encodes).toBe(84); // 80 atlases + 4 task410 @2x pages
+    expect(f.encodes).toBe(66); // 80 atlases + 4 task410 @2x pages
     const direct = directVariantHashes();
-    expect(direct.size).toBe(84);
+    expect(direct.size).toBe(66);
     for (const [key, d] of direct) {
       const got = [...f.encoded.values()].find((e) => e.hash === d.hash && e.w === d.w && e.h === d.h);
       expect(got, `variant ${key} differs between worker path and direct paint`).toBeDefined();
@@ -244,9 +244,9 @@ describe("ADR-551 (c) ADR-550 interaction: cache hit still skips paint", () => {
     const pool = fakePool(counter, { size: 4 });
     const cold = await paintPaintedGroups(f.env, pool);
     await flushPaintedStores(); // ADR-900: stores are off the critical path; settle before counting puts / warm boot
-    expect(counter.paints).toBe(23);
+    expect(counter.paints).toBe(10);
     const putsAfterCold = f.caches.painted().puts;
-    expect(putsAfterCold).toBe(84); // every variant stored once
+    expect(putsAfterCold).toBe(66); // every variant stored once
     const coldBytes = new Map<string, number[]>();
     for (const sources of cold.values()) {
       for (const [key, src] of sources) {
@@ -255,7 +255,7 @@ describe("ADR-551 (c) ADR-550 interaction: cache hit still skips paint", () => {
     }
 
     const warm = await paintPaintedGroups(f.env, pool);
-    expect(counter.paints).toBe(23); // no new paints — the pool was never asked
+    expect(counter.paints).toBe(10); // no new paints — the pool was never asked
     expect(f.caches.painted().puts).toBe(putsAfterCold); // no re-puts either
     for (const sources of warm.values()) {
       for (const [key, src] of sources) {
@@ -265,12 +265,12 @@ describe("ADR-551 (c) ADR-550 interaction: cache hit still skips paint", () => {
 
     // Evict one entry (pred_cougar): only its group repaints, and only that
     // variant is re-encoded + re-put; every other group's bytes are unchanged.
-    const cougarKey = paintedCacheKey("pred_cougar", hashPaintedSpec(task540Specs().get("pred_cougar")!));
+    const cougarKey = paintedCacheKey("adr707_tanks", hashPaintedSpec(adr707Specs().get("adr707_tanks")!));
     expect(await f.caches.painted().delete(cougarKey)).toBe(true);
     const afterEvict = await paintPaintedGroups(f.env, pool);
     await flushPaintedStores(); // ADR-900: off-path store settles before the puts count
     pool.terminate();
-    expect(counter.paints).toBe(24); // exactly one more paint: task540 (ADR-899: 23 groups + 1)
+    expect(counter.paints).toBe(11); // exactly one more paint: task540 (ADR-899: 23 groups + 1)
     expect(f.caches.painted().puts).toBe(putsAfterCold + 1);
     for (const sources of afterEvict.values()) {
       for (const [key, src] of sources) {
@@ -294,9 +294,9 @@ describe("ADR-551 worker failure falls back to main-thread paint", () => {
     const pool = fakePool(counter, { mode: "error-reply" });
     const groups = await paintPaintedGroups(f.env, pool);
     pool.terminate();
-    expect(allSourceKeys(groups)).toHaveLength(80);
-    expect(counter.paints).toBe(23); // the pool WAS asked (and failed) for every group
-    expect(f.encodes).toBe(84); // ...and the main-thread fallback encoded them all
+    expect(allSourceKeys(groups)).toHaveLength(62);
+    expect(counter.paints).toBe(10); // the pool WAS asked (and failed) for every group
+    expect(f.encodes).toBe(66); // ...and the main-thread fallback encoded them all
 
     // Construction throws (CSP / bad worker URL): the pool rejects everything
     // queued, the orchestrator paints on the main thread.
@@ -307,20 +307,20 @@ describe("ADR-551 worker failure falls back to main-thread paint", () => {
     })!;
     const groups2 = await paintPaintedGroups(g.env, throwing);
     throwing.terminate();
-    expect(allSourceKeys(groups2)).toHaveLength(80);
+    expect(allSourceKeys(groups2)).toHaveLength(62);
   }, 120000);
 
   it("a wedged worker times out (pool-level: no full paint needed) and a later job still works on a fresh worker", async () => {
     const counter = fakeWorkerCounter();
     const pool = fakePool(counter, { size: 1, timeoutMs: 50, mode: "never" });
-    await expect(pool.paint("task256")).rejects.toThrow(/timed out after 50 ms/);
+    await expect(pool.paint("adr707")).rejects.toThrow(/timed out after 50 ms/);
     // The wedged worker was terminated and dropped; a healthy worker serves
     // the next job (the pool re-creates on demand).
     const healthy = fakePool(fakeWorkerCounter(), { size: 1, timeoutMs: 5_000 });
-    const variants = await healthy.paint("task256");
+    const variants = await healthy.paint("adr707");
     healthy.terminate();
     expect(variants).toHaveLength(1);
-    expect(variants[0]!.key).toBe("crops_task256");
+    expect(variants[0]!.key).toBe("adr707_tanks");
     pool.terminate();
   }, 120000);
 
@@ -328,7 +328,7 @@ describe("ADR-551 worker failure falls back to main-thread paint", () => {
     expect(createPaintWorkerPool()).toBeUndefined(); // this VM has no Worker global
     const f = fakeEnv();
     const groups = await paintPaintedGroups(f.env, undefined);
-    expect(allSourceKeys(groups)).toHaveLength(80);
+    expect(allSourceKeys(groups)).toHaveLength(62);
   }, 120000);
 
   it("pool size clamps to 2–4 workers", () => {
@@ -349,7 +349,7 @@ describe("ADR-551 view.ts wiring (source pins — IsoView.create needs a canvas 
     expect(viewSrc).toContain(`paintPool?.terminate();`);
     expect(viewSrc.indexOf(`paintPool?.terminate();`)).toBeGreaterThan(viewSrc.indexOf(`await Promise.all([`));
     // The old sequential shape is gone.
-    expect(viewSrc).not.toContain(`await paintGroup("task34", task34AtlasSources);`);
+    expect(viewSrc).not.toContain(`await paintGroup("task355", task355AtlasSources);`);
     // ADR-548 instrumentation is untouched: per-group timing + blob.size read.
     expect(viewSrc).toContain(`paintedGroups.push({ name: \`painted.${"${name}"}\`, ms: Math.round(performance.now() - g0) })`);
     expect(viewSrc).toContain(`paintedAtlasBytes.push({ key: k, bytes })`);

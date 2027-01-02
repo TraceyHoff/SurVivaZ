@@ -1,58 +1,35 @@
-// @vitest-environment jsdom
-/**
- * ADR-702/703 art: the Tailor's Bench and the eleven new garment icons are painted at runtime
- * (adr702-art.ts) against the layout-only fragment (pack/adr702). Verified numerically — the
- * bench's rotations and damage stages are distinct, every icon is a distinct silhouette (no
- * recolors), and the painted atlas sizes match the fragment exactly.
- */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ADR702_ATLAS_KEYS, paintAdr702Atlases, type PaintedAtlas } from "../src/adr702-art.js";
 
-const frag = JSON.parse(readFileSync("packages/assets/pack/adr702/manifest.adr702.json", "utf8")) as {
-  atlases: { key: string; frameW: number; frameH: number; columns: number; rows: number }[];
-  sprites: { key: string; atlas: string }[];
-};
-const atlases = paintAdr702Atlases();
-const byKey = new Map(atlases.map((a) => [a.key, a]));
+describe("ADR-702/703 tailor bench & weather clothing (ADR-916 binary art)", () => {
+  const dir = resolve(__dirname, "../../../packages/assets/pack/adr702");
+  const frag = JSON.parse(readFileSync(resolve(dir, "manifest.adr702.json"), "utf8")) as {
+    atlases: { key: string; image: string; ktx2?: string; pages?: { scale: number; image: string; ktx2?: string }[] }[];
+    sprites: { key: string; atlas: string }[];
+  };
 
-const sig = (a: PaintedAtlas, cx: number, cy: number, w: number, h: number): string => {
-  let opaque = 0; let sum = 0;
-  for (let y = cy; y < cy + h; y++) for (let x = cx; x < cx + w; x++) {
-    const i = (y * a.width + x) * 4;
-    if (a.pixels[i + 3]! > 0) { opaque++; sum += a.pixels[i]! * 3 + a.pixels[i + 1]! * 5 + a.pixels[i + 2]! * 7; }
-  }
-  return `${opaque}:${sum}`;
-};
-
-describe("ADR-702/703 painted art", () => {
-  it("painted atlases match the fragment layout", () => {
-    expect(ADR702_ATLAS_KEYS).toEqual(["adr702_bench", "adr702_icons"]);
-    for (const fa of frag.atlases) {
-      const a = byKey.get(fa.key)!;
-      expect(a.width, fa.key).toBe(fa.frameW * fa.columns);
-      expect(a.height, fa.key).toBe(fa.frameH * fa.rows);
+  it("declares binary atlases with 1x/@2x PNG and KTX2 files on disk", () => {
+    for (const key of ["adr702_bench","adr702_icons"]) {
+      const a = frag.atlases.find((x) => x.key === key);
+      expect(a, key).toBeDefined();
+      expect(a!.image).toBe(`atlases/${key}.png`);
+      expect(existsSync(resolve(dir, a!.image)), a!.image).toBe(true);
+      expect(existsSync(resolve(dir, a!.ktx2!)), a!.ktx2!).toBe(true);
+      const p2 = a!.pages?.find((p) => p.scale === 2);
+      expect(p2, key + " @2x").toBeDefined();
+      expect(existsSync(resolve(dir, p2!.image)), p2!.image).toBe(true);
+      expect(existsSync(resolve(dir, p2!.ktx2!)), p2!.ktx2!).toBe(true);
     }
-    for (const s of frag.sprites) expect(byKey.has(s.atlas), s.key).toBe(true);
   });
 
-  it("bench rotations and damage stages all differ", () => {
-    const a = byKey.get("adr702_bench")!;
-    const sigs = new Set<string>();
-    for (let rot = 0; rot < 4; rot++)
-      for (let stage = 0; stage < 4; stage++)
-        sigs.add(sig(a, stage * 128, rot * 128, 128, 128));
-    expect(sigs.size).toBe(16);
+  it("declares expected sprite keys", () => {
+    const keys = new Set(frag.sprites.map((s) => s.key));
+    for (const k of ["tailor_bench","sun_hat","desert_robe","desert_wraps","souwester_hat","oilskin_leggings","oilskin_gloves","balaclava","snow_goggles","mukluks","arctic_parka","arctic_trousers"]) expect(keys.has(k), k).toBe(true);
   });
 
-  it("every garment icon is painted and distinct", () => {
-    const a = byKey.get("adr702_icons")!;
-    const sigs = new Set<string>();
-    for (let f = 0; f < 11; f++) {
-      const s = sig(a, (f % 8) * 32, Math.floor(f / 8) * 32, 32, 32);
-      expect(s.startsWith("0:"), `frame ${f} empty`).toBe(false);
-      sigs.add(s);
-    }
-    expect(sigs.size).toBe(11);
+  it("provides static [data-icon] CSS rules in gameplay-panels.css", () => {
+    const css = readFileSync(resolve(__dirname, "../src/gameplay-panels.css"), "utf8");
+    for (const k of ["build_tailor_bench","build_tailor_bench_t0","sun_hat","arctic_parka","snow_goggles","oilskin_gloves"]) expect(css, k).toContain(`[data-icon="${k}"]`);
   });
 });

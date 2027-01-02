@@ -21,7 +21,7 @@ import { audioSettingsRows, type AudioControls } from "./audio/settings-ui.js";
 import { fxSettingsRows, type FxControls } from "./fx/settings-ui.js";
 import { DEFAULT_QUALITY_PRESET, loadPreset, parsePreset, savePreset, QUALITY_PRESETS, type QualityPreset } from "@engine/render";
 import { iconUrl } from "./game-icons.js";
-import { GUIDE_BOOK_ICON_FILE } from "./guide-art.js";
+const GUIDE_BOOK_ICON_FILE = "guide_book.png";
 import { navPad, PadEdges, padKeyEdge, traceAction, type PadControl } from "./pad-input.js";
 const isTyping = (t: EventTarget | null): boolean => t instanceof HTMLInputElement && t.type !== "checkbox" && t.type !== "range";
 import { EasedBar } from "./load-progress.js";

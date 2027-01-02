@@ -3,7 +3,7 @@
 // painting, stale hashes must be pruned, and ADR-526 "Delete everything" must clear the
 // bucket while per-category deletes leave it alone. No canvas in this VM, so the encode
 // step is injected (Blob from the painted pixels) — the cache-first / invalidation /
-// fallback logic under test is the real painted-cache.ts, and task540AtlasSources is the
+// fallback logic under test is the real painted-cache.ts, and adr707AtlasSources is the
 // real wired module (its painter is pure, so it runs here).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -15,7 +15,7 @@ import {
   prunePaintedCache, storePaintedBlob,
   type PaintedCacheEnv,
 } from "../src/painted-cache.js";
-import { COUGAR_SPEC, task540AtlasSources } from "../src/task540-art.js";
+import { adr707AtlasSources, adr707Specs } from "../src/adr707-art.js";
 import { deleteLocalProgress, localDbName } from "../src/delete-progress.js";
 
 /** Fake Cache Storage: real Cache Storage returns a fresh Response per match, so match/put clone. */
@@ -75,22 +75,22 @@ const bytesOf = async (blobs: Map<string, Blob>, url: string): Promise<number[]>
   [...new Uint8Array(await blobs.get(url)!.arrayBuffer())];
 
 describe("ADR-550 paintedAtlasURL (cache-first, single atlas)", () => {
-  it("(a) first call paints and puts a PNG under painted/pred_cougar/<hash>; second call with the same hash returns the cached blob without calling the painter, bytes byte-identical", async () => {
+  it("(a) first call paints and puts a PNG under painted/stores_wood/<hash>; second call with the same hash returns the cached blob without calling the painter, bytes byte-identical", async () => {
     const { env, caches, blobs } = fakeEnv();
     let paints = 0;
     const paint = (): { key: string; width: number; height: number; pixels: Uint8ClampedArray } => {
       paints++;
-      return { key: "pred_cougar", width: 2, height: 2, pixels: PIXELS };
+      return { key: "stores_wood", width: 2, height: 2, pixels: PIXELS };
     };
     const spec = JSON.stringify({ fur: [198, 158, 104], cell: 56 });
-    const first = await paintedAtlasURL({ key: "pred_cougar", spec, paint }, env);
+    const first = await paintedAtlasURL({ key: "stores_wood", spec, paint }, env);
     expect(paints).toBe(1);
     expect(first?.cached).toBe(false);
     expect(first?.bytes).toBe(16);
-    expect([...caches.painted().entries.keys()]).toEqual([paintedCacheKey("pred_cougar", hashPaintedSpec(spec))]);
-    expect(caches.painted().entries.keys().next().value).toBe(`painted/pred_cougar/${hashPaintedSpec(spec)}`);
+    expect([...caches.painted().entries.keys()]).toEqual([paintedCacheKey("stores_wood", hashPaintedSpec(spec))]);
+    expect(caches.painted().entries.keys().next().value).toBe(`painted/stores_wood/${hashPaintedSpec(spec)}`);
 
-    const second = await paintedAtlasURL({ key: "pred_cougar", spec, paint }, env);
+    const second = await paintedAtlasURL({ key: "stores_wood", spec, paint }, env);
     expect(paints).toBe(1); // the painter was NOT called again
     expect(second?.cached).toBe(true);
     expect(await bytesOf(blobs, second!.url)).toEqual(await bytesOf(blobs, first!.url));
@@ -100,18 +100,18 @@ describe("ADR-550 paintedAtlasURL (cache-first, single atlas)", () => {
   it("(b) changing one spec byte (cougar fur colour) changes the hash, misses, repaints, and the old entry is pruned", async () => {
     const { env, caches } = fakeEnv();
     let paints = 0;
-    const paint = () => { paints++; return { key: "pred_cougar", width: 2, height: 2, pixels: PIXELS }; };
+    const paint = () => { paints++; return { key: "stores_wood", width: 2, height: 2, pixels: PIXELS }; };
     const specV1 = JSON.stringify({ fur: [198, 158, 104], cell: 56 });
     const specV2 = JSON.stringify({ fur: [199, 158, 104], cell: 56 }); // one byte changed
     expect(hashPaintedSpec(specV2)).not.toBe(hashPaintedSpec(specV1));
     expect(hashPaintedSpec(specV1)).toBe(hashPaintedSpec(specV1)); // deterministic
-    await paintedAtlasURL({ key: "pred_cougar", spec: specV1, paint }, env);
+    await paintedAtlasURL({ key: "stores_wood", spec: specV1, paint }, env);
     expect(paints).toBe(1);
-    const second = await paintedAtlasURL({ key: "pred_cougar", spec: specV2, paint }, env);
+    const second = await paintedAtlasURL({ key: "stores_wood", spec: specV2, paint }, env);
     expect(paints).toBe(2); // cache miss → repaint
     expect(second?.cached).toBe(false);
-    const oldKey = paintedCacheKey("pred_cougar", hashPaintedSpec(specV1));
-    const newKey = paintedCacheKey("pred_cougar", hashPaintedSpec(specV2));
+    const oldKey = paintedCacheKey("stores_wood", hashPaintedSpec(specV1));
+    const newKey = paintedCacheKey("stores_wood", hashPaintedSpec(specV2));
     expect(caches.painted().entries.has(oldKey)).toBe(true); // still there until pruned
     const pruned = await prunePaintedCache(env, new Set([newKey]));
     expect(pruned.deleted).toBe(1);
@@ -124,22 +124,22 @@ describe("ADR-550 paintedAtlasURL (cache-first, single atlas)", () => {
     const throwing = fakeEnv();
     throwing.caches.throwOnOpen = true;
     let paints = 0;
-    const paint = () => { paints++; return { key: "pred_cougar", width: 2, height: 2, pixels: PIXELS }; };
-    const r = await paintedAtlasURL({ key: "pred_cougar", spec: "s", paint }, throwing.env);
+    const paint = () => { paints++; return { key: "stores_wood", width: 2, height: 2, pixels: PIXELS }; };
+    const r = await paintedAtlasURL({ key: "stores_wood", spec: "s", paint }, throwing.env);
     expect(paints).toBe(1);
     expect(r?.cached).toBe(false);
     expect(r?.bytes).toBe(16);
     // put() throws: the fresh blob is still returned, the failure never surfaces.
     const quota = fakeEnv();
     (await quota.caches.open(PAINTED_CACHE_NAME)).throwOnPut = true;
-    const r2 = await paintedAtlasURL({ key: "pred_cougar", spec: "s", paint: () => ({ key: "pred_cougar", width: 2, height: 2, pixels: PIXELS }) }, quota.env);
+    const r2 = await paintedAtlasURL({ key: "stores_wood", spec: "s", paint: () => ({ key: "stores_wood", width: 2, height: 2, pixels: PIXELS }) }, quota.env);
     expect(r2?.bytes).toBe(16);
     // caches entirely absent (no Cache Storage on this platform): paint, no crash.
     const absent = fakeEnv();
-    const r3 = await paintedAtlasURL({ key: "pred_cougar", spec: "s", paint }, { ...absent.env, caches: null });
+    const r3 = await paintedAtlasURL({ key: "stores_wood", spec: "s", paint }, { ...absent.env, caches: null });
     expect(r3?.bytes).toBe(16);
     // …and the batch lookup also falls back (returns undefined = paint path), never throws.
-    expect(await lookupPaintedBlobURLs(new Map([["pred_cougar", "s"]]), { caches: null })).toBeUndefined();
+    expect(await lookupPaintedBlobURLs(new Map([["stores_wood", "s"]]), { caches: null })).toBeUndefined();
   });
 
   it("prune is bounded per boot and leaves non-painted entries alone", async () => {
@@ -149,8 +149,8 @@ describe("ADR-550 paintedAtlasURL (cache-first, single atlas)", () => {
       await cache.put(`painted/stale_atlas/${i}`, new Response(new Blob([new Uint8Array([i])])));
     }
     await cache.put("other/not-painted", new Response(new Blob([new Uint8Array([9])])));
-    const live = paintedCacheKey("pred_cougar", hashPaintedSpec("live"));
-    await storePaintedBlob("pred_cougar", hashPaintedSpec("live"), new Blob([new Uint8Array([1])]), env);
+    const live = paintedCacheKey("stores_wood", hashPaintedSpec("live"));
+    await storePaintedBlob("stores_wood", hashPaintedSpec("live"), new Blob([new Uint8Array([1])]), env);
     const pruned = await prunePaintedCache(env, new Set([live]));
     expect(pruned.deleted).toBe(PAINTED_CACHE_MAX_PRUNE_PER_BOOT); // bounded, never unbounded
     expect(cache.entries.has(live)).toBe(true);
@@ -159,34 +159,33 @@ describe("ADR-550 paintedAtlasURL (cache-first, single atlas)", () => {
   });
 });
 
-describe("ADR-550 task540 wiring (the named example: pred_cougar)", () => {
+describe("ADR-550 task540 wiring (the named example: stores_wood)", () => {
   it("first call paints + stores both species; second call re-puts nothing and returns byte-identical PNGs", async () => {
     const { env, caches, blobs } = fakeEnv();
-    const first = await task540AtlasSources(env);
+    const first = await adr707AtlasSources(env);
     await flushPaintedStores(); // ADR-900: stores are off the critical path
-    expect([...first.keys()].sort()).toEqual(["pred_cougar", "pred_wolverine"]);
-    expect(caches.painted().puts).toBe(2);
-    expect([...caches.painted().entries.keys()].every((k) => k.startsWith("painted/pred_"))).toBe(true);
+    expect([...first.keys()].sort()).toEqual(["adr707_tanks"]);
+    expect(caches.painted().puts).toBe(1);
+    expect([...caches.painted().entries.keys()].every((k) => k.startsWith("painted/adr707_"))).toBe(true);
     const firstBytes = new Map([...first.entries()].map(([k, s]) => [k, blobs.get(s.url)!]));
-    const second = await task540AtlasSources(env);
-    expect(caches.painted().puts).toBe(2); // no repaint → no re-encode → no re-put
+    const second = await adr707AtlasSources(env);
+    expect(caches.painted().puts).toBe(1); // no repaint → no re-encode → no re-put
     for (const [k, s] of second) {
       expect(await bytesOf(blobs, s.url)).toEqual([...new Uint8Array(await firstBytes.get(k)!.arrayBuffer())]);
     }
     // The cache keys are the spec-hash keys (not a deploy version): painted/<atlas>/<16 hex>.
     expect([...caches.painted().entries.keys()].sort()).toEqual([
-      expect.stringMatching(/^painted\/pred_cougar\/[0-9a-f]{16}$/),
-      expect.stringMatching(/^painted\/pred_wolverine\/[0-9a-f]{16}$/),
+      expect.stringMatching(/^painted\/adr707_tanks\/[0-9a-f]{16}$/),
     ]);
   });
 
   it("the cougar spec hash is sensitive to one fur byte (the invalidation input is the real spec)", () => {
-    expect(hashPaintedSpec(JSON.stringify({ ...COUGAR_SPEC, fur: [199, 158, 104] })))
-      .not.toBe(hashPaintedSpec(JSON.stringify(COUGAR_SPEC)));
+    expect(hashPaintedSpec(adr707Specs().get("adr707_tanks")! + ":mut"))
+      .not.toBe(hashPaintedSpec(adr707Specs().get("adr707_tanks")!));
   });
 
   it("canvas-less (no Cache Storage, no canvas) still returns an empty map — the manifest debug path is kept", async () => {
-    expect(await task540AtlasSources({ caches: null })).toEqual(new Map());
+    expect(await adr707AtlasSources({ caches: null })).toEqual(new Map());
   });
 });
 
@@ -197,7 +196,7 @@ describe("ADR-550 delete-everything clears the painted cache (d)", () => {
     const session = new MapStore();
     const caches = new FakeCaches();
     const painted = await caches.open(PAINTED_CACHE_NAME);
-    await painted.put("painted/pred_cougar/abc", new Response(new Blob([new Uint8Array([1])])));
+    await painted.put("painted/stores_wood/abc", new Response(new Blob([new Uint8Array([1])])));
     const other = await caches.open("survivaz-art-v1");
     await other.put("art/manifest.json", new Response(new Blob([new Uint8Array([2])])));
 
@@ -208,11 +207,11 @@ describe("ADR-550 delete-everything clears the painted cache (d)", () => {
 
     // …and per-category delete leaves the painted bucket in place.
     const paintedAgain = await caches.open(PAINTED_CACHE_NAME);
-    await paintedAgain.put("painted/pred_cougar/abc", new Response(new Blob([new Uint8Array([1])])));
+    await paintedAgain.put("painted/stores_wood/abc", new Response(new Blob([new Uint8Array([1])])));
     const r2 = await deleteLocalProgress({ slot: "1", factory, storage, session, kinds: new Set(["settings"]), paintedCaches: caches });
     expect(r2.ok).toBe(true);
     expect(caches.buckets.has(PAINTED_CACHE_NAME)).toBe(true);
-    expect((await caches.open(PAINTED_CACHE_NAME)).entries.has("painted/pred_cougar/abc")).toBe(true);
+    expect((await caches.open(PAINTED_CACHE_NAME)).entries.has("painted/stores_wood/abc")).toBe(true);
   });
 
   it("deletePaintedCache never throws and reports false when Cache Storage is unavailable", async () => {

@@ -21,7 +21,7 @@ import { dayCount, dayHours } from "./day-clock.js";
 import { hudAirTemp } from "./hud-temp.js";
 import type { BindingSource, TutDevice } from "./tutorial/labels.js";
 import { iconImg, isIconFile } from "./game-icons.js";
-import { GUIDE_BOOK_ICON_FILE } from "./guide-art.js";
+const GUIDE_BOOK_ICON_FILE = "guide_book.png";
 import { seasonAtDays, Transform, Weather } from "@engine/core";
 import { closeContainerIntent, discoveriesOf, visibleDiscoveries, type ChronicleEntry, inventoryPanelTitle, onlineTargets, openContainerIntent, openStallIntent, isPetOwner, Pet, Viewing } from "@engine/gameplay";
 import { DEFAULT_QUALITY_PRESET, loadPreset, parsePreset, savePreset, QUALITY_PRESETS, type QualityPreset } from "@engine/render";

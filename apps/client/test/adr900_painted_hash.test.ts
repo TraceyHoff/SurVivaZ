@@ -46,14 +46,13 @@ describe("ADR-900 painted group hash dependency coverage", () => {
 
   it("shared painter deps are in the closure (Px from task34-art; groundArt for task410)", () => {
     // Every art module that value-imports Px must carry task34-art.ts.
-    for (const group of ["task256", "task355", "adr608", "adr807", "sky", "footprint"] as const) {
+    for (const group of ["task355", "task361", "adr608", "adr707"] as const) {
       expect(paintedGroupDeps(group, clientDir, repoRoot).map((f) => relative(repoRoot, f)), group).toContain("apps/client/src/task34-art.ts");
     }
     expect(PAINTED_GROUP_EXTRA_DEPS.task410).toEqual(["packages/render/src/groundArt.ts"]);
     expect(paintedGroupDeps("task410", clientDir, repoRoot).map((f) => relative(repoRoot, f))).toContain("packages/render/src/groundArt.ts");
     // Groups sharing one art module share its closure.
     expect(paintedGroupDeps("task422", clientDir, repoRoot)).toEqual(paintedGroupDeps("task421", clientDir, repoRoot));
-    expect(paintedGroupDeps("blood", clientDir, repoRoot)).toEqual(paintedGroupDeps("footprint", clientDir, repoRoot));
   });
 });
 
@@ -78,11 +77,11 @@ describe("ADR-900 painted group hash stability/change", () => {
 
   it("a shared-dep change (Px) changes every group that imports it; groundArt only task410", () => {
     const px = computePaintedGroupHashes(clientDir, repoRoot, (f) => (relative(repoRoot, f) === "apps/client/src/task34-art.ts" ? "// Px tweak\n" : undefined));
-    expect(px.task34).not.toBe(base.task34);
+    expect(px.task355).not.toBe(base.task355);
     expect(px.adr608).not.toBe(base.adr608);
     const ground = computePaintedGroupHashes(clientDir, repoRoot, (f) => (relative(repoRoot, f) === "packages/render/src/groundArt.ts" ? "// ground tweak\n" : undefined));
     expect(ground.task410).not.toBe(base.task410);
-    expect(ground.task34).toBe(base.task34);
+    expect(ground.task355).toBe(base.task355);
   });
 
   it("stablePaintedSpec falls back to the legacy spec without the Vite define (vitest)", () => {

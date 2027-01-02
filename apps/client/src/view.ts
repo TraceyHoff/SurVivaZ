@@ -91,8 +91,6 @@ import { floorToTerrainZ, worldToScreen } from "@engine/world";
 import { RaidFx, useRaidBurning, type RaidPiece } from "./raid-fx.js";
 import { isConsoleHost } from "./memory-budget.js";
 import { MANIFEST_INDEX, withCharArtFragment, loadMergedManifestWith, loadWearShard, type ManifestFragmentRef, type ManifestShardRef, type WearShardIO } from "./manifest-index.js";
-import { task34AtlasSources, TASK34_ATLAS_KEYS } from "./task34-art.js";
-import { task256AtlasSources, TASK256_ATLAS_KEYS } from "./task256-art.js";
 import { task355AtlasSources, installStoreMenuIcons, TASK355_ATLAS_KEYS } from "./task355-art.js";
 import { task361AtlasSources, TASK361_ATLAS_KEYS } from "./task361-art.js";
 import { task410AtlasSources, TASK410_ATLAS_KEYS } from "./task410-art.js";
@@ -100,23 +98,20 @@ import { task420AtlasSources, installTask420MenuIcons, TASK420_ATLAS_KEYS } from
 import { task421AtlasSources, TASK421_ATLAS_KEYS } from "./task421-art.js";
 import { task422AtlasSources, TASK422_ATLAS_KEYS } from "./task421-art.js";
 import { task479AtlasSources, TASK479_ATLAS_KEYS } from "./task421-art.js";
-import { task540AtlasSources, TASK540_ATLAS_KEYS } from "./task540-art.js"; // ADR-540: cougar + wolverine
 import { adr608AtlasSources, installAdr608MenuIcons, ADR608_ATLAS_KEYS } from "./adr608-art.js"; // ADR-608: powered gates + tall / wide electric fences
-import { adr702AtlasSources, installAdr702MenuIcons } from "./adr702-art.js"; // ADR-702/703: Tailor's Bench + new clothing icons
 import { adr707AtlasSources, installAdr707MenuIcons } from "./adr707-art.js"; // ADR-707: large water tanks
-import { adr763AtlasSources, installAdr763MenuIcons } from "./adr763-art.js"; // ADR-763: Crew Station roster board
-import { adr784AtlasSources, installAdr784MenuIcons } from "./adr784-art.js"; // ADR-784: bait pile + snare art
-import { adr790AtlasSources, installAdr790ItemIcons, installAdr790MenuIcons } from "./adr790-art.js"; // ADR-790: fermentation barrel + brewed drink art
 import { adr636AtlasSources, installAdr636MenuIcons, ADR636_ATLAS_KEYS } from "./adr636-art.js"; // ADR-636: tier-variant fittings
+// ADR-916: sprite keys whose atlases now ship as binary pack assets (retired procedural painters).
+const FOOTPRINT_SPRITE_KEY = "footprint";
+const TRACK_SPRITE_KEY = "animal_track";
+const BLOOD_SPRITE_KEY = "blood_drop";
+const SKY_GLOW_SPRITE_KEY = "sky_glow";
+const EYESHINE_SPRITE_KEY = "fx_eyeshine";
 import { prunePaintedCache } from "./painted-cache.js"; // ADR-550: prune stale painted-PNG hashes after boot
 import { createPaintWorkerPool } from "./painted-parallel.js"; // ADR-551: paint the 13 groups in parallel / in Workers
 import { createPaletteEncoder } from "./palette-parallel.js"; // ADR-649: palette page-ins encode in a worker pool
 import { LightPassageIndex, isLightRelevant, lightTileKey } from "./light-passage.js"; // ADR-650: light-travel provider fed from the piece pass; ADR-911 numeric hatch keys
 import { installGuideArt } from "./task364-art.js";
-import { bloodAtlasSources, footprintAtlasSources, trackAtlasSources, BLOOD_SPRITE_KEY, FOOTPRINT_SPRITE_KEY, TRACK_SPRITE_KEY } from "./footprints-art.js"; // ADR-455: footprints' own sprite; ADR-501: the animal track's own sprite
-import { skyGlowAtlasSources, SKY_GLOW_SPRITE_KEY } from "./sky-art.js"; // ADR-721: sky-event light pools
-import { adr807AtlasSources, EYESHINE_SPRITE_KEY } from "./adr807-art.js"; // ADR-807: insect sprites + eyeshine glint
-import { weaponAtlasSources, installWeaponMenuIcons } from "./adr774-art.js"; // ADR-775: ADR-774 weapon held sprites + icons
 import { FootprintStore, sampleFootprints, collectFootprintOverlays, footprintTuning, noteTrackAtPlayer, snowCoverOf } from "./footprints.js"; // ADR-455
 import { stumpKeys, regrowStageAt, regrowProgress, regrowGrowScale } from "./stumps.js";
 import { RoofTiler, rfxStandIn, roofWallMaterial } from "./roof-tiler.js";
@@ -771,8 +766,6 @@ export class IsoView {
     const paintPool = createPaintWorkerPool();
     try {
       await Promise.all([
-        paintGroup("task34", (env) => task34AtlasSources(env, paintPool)),
-        paintGroup("task256", (env) => task256AtlasSources(env, paintPool)),
         paintGroup("task355", (env) => task355AtlasSources(env, paintPool)),
         paintGroup("task361", (env) => task361AtlasSources(env, paintPool)),
         paintGroup("task410", (env) => task410AtlasSources(env, paintPool)),
@@ -780,20 +773,9 @@ export class IsoView {
         paintGroup("task421", (env) => task421AtlasSources(env, paintPool)),
         paintGroup("task422", (env) => task422AtlasSources(env, paintPool)),
         paintGroup("task479", (env) => task479AtlasSources(env, paintPool)),
-        paintGroup("task540", (env) => task540AtlasSources(env, paintPool)),
         paintGroup("adr608", (env) => adr608AtlasSources(env, paintPool)),
         paintGroup("adr636", (env) => adr636AtlasSources(env, paintPool)),
-        paintGroup("adr702", (env) => adr702AtlasSources(env, paintPool)),
         paintGroup("adr707", (env) => adr707AtlasSources(env, paintPool)),
-        paintGroup("adr763", (env) => adr763AtlasSources(env, paintPool)),
-        paintGroup("adr784", (env) => adr784AtlasSources(env, paintPool)),
-        paintGroup("adr790", (env) => adr790AtlasSources(env, paintPool)),
-        paintGroup("footprint", (env) => footprintAtlasSources(env, paintPool)),
-        paintGroup("track", (env) => trackAtlasSources(env, paintPool)),
-        paintGroup("blood", (env) => bloodAtlasSources(env, paintPool)), // ADR-724
-        paintGroup("sky", (env) => skyGlowAtlasSources(env, paintPool)), // ADR-721
-        paintGroup("adr774", (env) => weaponAtlasSources(env, paintPool)), // ADR-775
-        paintGroup("adr807", (env) => adr807AtlasSources(env, paintPool)), // ADR-807
       ]);
     } finally {
       paintPool?.terminate();
@@ -807,8 +789,8 @@ export class IsoView {
     // right after boot resolves so every menu icon is ready without stalling the loading screen.
     const deferredIconPainters: (() => void)[] = [
       installStoreMenuIcons, installTask420MenuIcons, installAdr608MenuIcons, installAdr636MenuIcons,
-      installWeaponMenuIcons, installAdr702MenuIcons, installAdr707MenuIcons, installAdr763MenuIcons,
-      installAdr784MenuIcons, installAdr790MenuIcons, installAdr790ItemIcons, installGuideArt,
+      installAdr707MenuIcons,
+      installGuideArt,
     ];
     const scheduleDeferredIcons = (): void => {
       // ADR-896: each painter is one unsliced 90-250 ms block; the old setTimeout(0) chain ran
@@ -850,7 +832,7 @@ export class IsoView {
     // ADR-118: count atlas/KTX2 image responses as they land (Resource Timing works for fetch and <img>); expected =
     // the eager atlases (paper-doll/streamed ones load on demand later), so the fraction stays honest and capped < 1.
     // Task 34 blob URLs carry no file extension, so the png-regex watcher never counts them; exclude them so the fraction stays honest.
-    const paintedAtlas = new Set<string>([...(TASK34_ATLAS_KEYS as readonly string[]), ...(TASK256_ATLAS_KEYS as readonly string[]), ...(TASK355_ATLAS_KEYS as readonly string[]), ...(TASK361_ATLAS_KEYS as readonly string[]), ...(TASK410_ATLAS_KEYS as readonly string[]), ...(TASK420_ATLAS_KEYS as readonly string[]), ...(TASK421_ATLAS_KEYS as readonly string[]), ...(TASK422_ATLAS_KEYS as readonly string[]), ...(TASK540_ATLAS_KEYS as readonly string[]), ...(ADR608_ATLAS_KEYS as readonly string[]), ...(ADR636_ATLAS_KEYS as readonly string[])]);
+    const paintedAtlas = new Set<string>([...(TASK355_ATLAS_KEYS as readonly string[]), ...(TASK361_ATLAS_KEYS as readonly string[]), ...(TASK410_ATLAS_KEYS as readonly string[]), ...(TASK420_ATLAS_KEYS as readonly string[]), ...(TASK421_ATLAS_KEYS as readonly string[]), ...(TASK422_ATLAS_KEYS as readonly string[]), ...(ADR608_ATLAS_KEYS as readonly string[]), ...(ADR636_ATLAS_KEYS as readonly string[])]);
     const expected = [...registry.atlases.keys()].filter((k) => !custom.includes(k) && !paintedAtlas.has(k)).length;
     const stopWatch = watchResources(/\.(png|webp|ktx2|avif|jpe?g)(\?|$)/i, (n, bytes) => onStage("atlases", countFraction(n, expected), `Loading sprite atlases (${n}/${expected}${bytes ? `, ${(bytes / 1048576).toFixed(1)} MB` : ""})`));
     // ADR-380: the initial setRegistry has no frames to protect — disable the ADR-190 resize slicer for it (its
