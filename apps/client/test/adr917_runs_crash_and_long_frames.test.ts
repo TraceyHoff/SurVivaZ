@@ -58,4 +58,20 @@ describe("ADR-917: LongFrameRecorder resilience + Canvas2D counters guard", () =
     expect(src).toContain("at?.retierStats ?");
     expect(src).toContain("at?.vramStats && iso?.renderer?.fallback ?");
   });
+  it("view.ts deferred menu-icon queue tolerates a Canvas2DRenderer without quality (no 'isHoldingSamples' pageerror)", () => {
+    const src = readFileSync(new URL("../src/view.ts", import.meta.url), "utf8");
+    const line = src.split("\n").find((l) => l.includes("overBudget:") && l.includes("isHoldingSamples"));
+    expect(line).toBeDefined();
+    // Canvas2DRenderer has no `quality`: every access must be optional-chained.
+    expect(line).not.toMatch(/renderer\.quality\.[A-Za-z]/);
+    expect(line).toContain("renderer.quality?.isHoldingSamples");
+    // Evaluate the guard against a renderer stub shaped like Canvas2DRenderer.
+    const renderer: { quality?: { isHoldingSamples?: boolean; governor?: { ema?: number } } } = {};
+    const overBudget = (): boolean => !!renderer.quality?.isHoldingSamples || (renderer.quality?.governor?.ema ?? Infinity) > 20;
+    expect(() => overBudget()).not.toThrow();
+    renderer.quality = { isHoldingSamples: false, governor: { ema: 10 } };
+    expect(overBudget()).toBe(false);
+    renderer.quality = { isHoldingSamples: true, governor: { ema: 10 } };
+    expect(overBudget()).toBe(true);
+  });
 });
