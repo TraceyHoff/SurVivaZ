@@ -121,8 +121,10 @@ describe("ADR-758 gt datum", () => {
   it("a deep pit at z -40 with a -1 step keeps its step too (datum -9)", async () => {
     const blk = await bake(buildMap(-40, { "4,4": -41 }));
     expect(blk.datum).toBe(-9);
-    const fills = blk.cv.ctx.log.filter((e) => e.op === "fill");
-    expect(fills.length).toBeGreaterThan(0);
+    // ADR-917: 1-level steps around the pit warp their top art onto geom.top (2-arg drawImage under clip)
+    // instead of drawing flat-top slopeFaces fills; verify the step is still baked (not clamped flat).
+    const stepOps = blk.cv.ctx.log.filter((e) => e.op === "fill" || (e.op === "drawImage" && (e.a as number[]).length === 2));
+    expect(stepOps.length).toBeGreaterThan(0);
   });
 
   it("lowland blocks are unchanged: datum 0, pads from real heights", async () => {

@@ -655,20 +655,18 @@ export class Canvas2DRenderer {
       // skirt still wins visually, the fill shows only where the art is transparent. Near faces
       // fill as geom.fillFaces' flat-top quads, which also subsume the sliver where a tilted
       // top edge (one corner dropped, e.g. a step beside water) protrudes below the flat diamond.
-      if (cell) for (const f of cell.geom.fillFaces)
-        ops.push({ poly: offsetC2DPoly(f.poly, dx, d * 16 + GT_OY + topPad), style: this.cliffColor(cell.t, cell.wx, cell.wy, c2dCliffShade(f.side)) });
-      // ADR-572: camera-facing slope sides likewise — the gt path draws sloped tiles as flat art
-      // at full height, so the strip between the flat diamond's edge and the tilted top edge is
-      // an uncovered near face; fill its quad (geom.slopeFaces) under the art too. (Far slope
-      // sides need none: their strip is covered by the tiles behind, as the oracle measures 0.)
-      if (cell) for (const f of cell.geom.slopeFaces) if (f.side === 0 || f.side === 2)
-        ops.push({ poly: offsetC2DPoly(f.poly, dx, d * 16 + GT_OY + topPad), style: this.cliffColor(cell.t, cell.wx, cell.wy, c2dCliffShade(f.side)) });
       // ADR-760: a sloped cell's art is warped onto its tilted top at bake time (two affine
       // triangles) — the flat diamond it used to draw is why slopes read as flat ground on the
       // console path while the mesh tilts the same texture. Drops are the geom's per-corner
       // y offsets of the tilted top vs the flat diamond (0 or +16 px).
       const drops: [number, number, number, number] | undefined = cell && cell.geom.top.some((p, i) => p[1] !== cell.geom.topFlat[i]![1])
         ? [0, 1, 2, 3].map((i) => cell.geom.top[i]![1] - cell.geom.topFlat[i]![1]) as [number, number, number, number] : undefined;
+      // ADR-917: draw geom.faces (which follow the tilted top on sloped tiles and equal fillFaces
+      // on flat tiles) and omit ADR-572's flat-to-neighbour slopeFaces now that ADR-760 warps
+      // sloped art onto geom.top — leaving slopeFaces/fillFaces under warped art left the upper
+      // triangle between topFlat and top poking out as dark cliff triangles across every hillside.
+      if (cell) for (const f of cell.geom.faces)
+        ops.push({ poly: offsetC2DPoly(f.poly, dx, d * 16 + GT_OY + topPad), style: this.cliffColor(cell.t, cell.wx, cell.wy, c2dCliffShade(f.side)) });
       const wt = w ?? { x, y }; const isW = isWaterId(at(x, y));
       const mbHere = this.microBiomeAt ? this.microBiomeAt(wt.x, wt.y) : null;
       mbCurX = x; mbCurY = y; mbCur = mbHere;
@@ -697,7 +695,7 @@ export class Canvas2DRenderer {
       }
       // ADR-759: ledge lips over the cell art (the mesh's ADR-254 top-vertex darkening, which the
       // flat art otherwise loses — far-side ledges showed no dark line on the console path).
-      if (cell && cell.geom.lips.some(Boolean)) ops.push({ ltop: offsetC2DPoly(cell.geom.topFlat, dx, d * 16 + GT_OY + topPad), lips: cell.geom.lips });
+      if (cell && cell.geom.lips.some(Boolean)) ops.push({ ltop: offsetC2DPoly(cell.geom.top, dx, d * 16 + GT_OY + topPad), lips: cell.geom.lips });
     }
     const cv = hit?.cv ?? document.createElement("canvas"); cv.width = GT_W; cv.height = GT_H + topPad + botPad; const g = cv.getContext("2d"); if (!g) return null;
     g.clearRect(0, 0, GT_W, GT_H + topPad + botPad);
