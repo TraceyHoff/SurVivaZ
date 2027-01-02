@@ -500,7 +500,7 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
   counters: () => {
     const at = iso?.renderer.atlas; const cl = session.client;
     return {
-      ...(at ? { retier: { runs: at.retierStats.runs, futile: at.retierStats.futile, entry: at.retierStats.entry,
+      ...(at?.retierStats ? { retier: { runs: at.retierStats.runs, futile: at.retierStats.futile, entry: at.retierStats.entry,
         staged: at.swapStats.staged, legacy: at.swapStats.legacy, legacyFirstBuild: at.swapStats.legacyFirstBuild,
         settleCaps: 0, drainCaps: 0, drains: 0,
         // ADR-899: per-settle ms + trigger, tier-seed applied, side-bit drops, painted cache
@@ -516,7 +516,7 @@ const diag = startDiag({ renderer: () => iso?.renderer, entities: () => world.en
         pendingInputs: cl.pendingInputs, correctionLast: cl.stats.lastCorrection, correctionMax: cl.stats.maxCorrection,
         snapshots: cl.stats.snapshots },
         tiles: { msgs: cl.tiles.stats.fulls + cl.tiles.stats.deltas + cl.tiles.stats.hits, bytes: cl.tiles.stats.bytes } } : {}),
-      ...(at && iso ? { atlas: { evictions: at.vramStats.evictions, refusals: at.pageBudgetRefusals,
+      ...(at?.vramStats && iso?.renderer?.fallback ? { atlas: { evictions: at.vramStats.evictions, refusals: at.pageBudgetRefusals,
         refusalBackoffHits: at.refusalBackoffHits, pageFaults: at.pageFaults,
         fallbackStep: iso.renderer.fallback.step, fallbackName: iso.renderer.fallback.name,
         hotScale: at.tiers.hotScale, coldScale: at.tiers.coldScale,

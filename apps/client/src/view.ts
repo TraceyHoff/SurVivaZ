@@ -803,7 +803,7 @@ export class IsoView {
         deferredIconPainters.map((p, i) => ({ name: `deferred-icons-${i}`, oneShot: true, run: () => { p(); return true; } })),
         {
           paused: () => typeof document !== "undefined" && document.hidden,
-          overBudget: () => renderer.quality.isHoldingSamples || (renderer.quality.governor.ema ?? Infinity) > 20,
+          overBudget: () => !!renderer.quality?.isHoldingSamples || (renderer.quality?.governor?.ema ?? Infinity) > 20,
         },
       );
     };

@@ -272,7 +272,14 @@ export class LongFrameRecorder {
       this.worst.push(rec);
       this.worst.sort((x, y) => y.gapMs - x.gapMs);
       if (this.worst.length > LONG_FRAME_KEEP_WORST) this.worst.length = LONG_FRAME_KEEP_WORST;
-      this.onRecord(rec); // ADR-894: dump node follows every record, not a poll
+      // ADR-917: reset accum/lastBeat BEFORE invoking onRecord and guard it — a throwing
+      // callback previously skipped the reset, turning every subsequent frame into a cumulative
+      // phantom long frame (118 s+ gap/adv/draw/gl).
+      this.accum = emptyAccum();
+      this.lastBeat = now;
+      this.lastHeap = heap;
+      try { this.onRecord(rec); } catch (e) { console.error("[long-frames] onRecord failed", e); } // ADR-894: dump node follows every record, not a poll
+      return;
     }
     this.accum = emptyAccum();
     this.lastBeat = now;
