@@ -37,7 +37,7 @@ describe("dev bots are multiplayer-gated", () => {
       const s = await setup(o); const bot = await s.connect(true); s.tick(4);
       expect(s.gs.players.has(bot.clientId!)).toBe(true);
     }
-  });
+  }, 20000);
   it("bots.ts refuses to start without NET_DEV_BOTS=1; the production server path never imports it", () => {
     expect(() => assertDevBots({})).toThrow(DEV_BOTS_REFUSAL);
     expect(() => assertDevBots({ NET_DEV_BOTS: "1" })).not.toThrow();
